@@ -6,6 +6,7 @@ import { AppShell } from "./design/AppShell";
 import { Loading } from "./design/Loading";
 import { SignIn } from "./pages/SignIn";
 import { NotAMember } from "./pages/NotAMember";
+import { LinkFailed } from "./pages/LinkFailed";
 import { Home } from "./pages/Home";
 import { Family } from "./pages/Family";
 import { Activity } from "./pages/Activity";
@@ -18,26 +19,35 @@ export default function App() {
   return <MemberGate />;
 }
 
-// Links this sign-in to its Member once, then shows the app, or the
-// not-a-Member screen when the sign-in matches no Member.
+// Shows the app to a sign-in linked to its Member. A sign-in not linked yet
+// is linked once (which asks WorkOS for its verified email address), and
+// shows the not-a-Member screen when it matches no Member. A Member already
+// linked never waits on WorkOS.
+type LinkState = "idle" | "linking" | "linked" | "noMember" | "failed";
+
 function MemberGate() {
   const link = useAction(api.members.linkCurrentMember);
-  const [linkState, setLinkState] = useState<"linking" | "done" | Error>("linking");
-  const viewer = useQuery(api.members.viewer, linkState === "done" ? {} : "skip");
+  const viewer = useQuery(api.members.viewer, {});
+  const [linkState, setLinkState] = useState<LinkState>("idle");
 
   useEffect(() => {
-    let cancelled = false;
+    if (viewer !== null || linkState !== "idle") return;
+    setLinkState("linking");
     link({})
-      .then(() => !cancelled && setLinkState("done"))
-      .catch((e: unknown) => !cancelled && setLinkState(e instanceof Error ? e : new Error(String(e))));
-    return () => {
-      cancelled = true;
-    };
-  }, [link]);
+      .then((memberId) => setLinkState(memberId === null ? "noMember" : "linked"))
+      .catch((e: unknown) => {
+        console.error("Linking this sign-in to its Member failed", e);
+        setLinkState("failed");
+      });
+  }, [viewer, linkState, link]);
 
-  if (linkState instanceof Error) throw linkState;
-  if (linkState === "linking" || viewer === undefined) return <Loading />;
-  if (viewer === null) return <NotAMember />;
+  if (viewer === undefined) return <Loading />;
+  if (viewer === null) {
+    if (linkState === "failed") return <LinkFailed onRetry={() => setLinkState("idle")} />;
+    // "linked" waits for the viewer query to catch up with the new link.
+    if (linkState !== "noMember") return <Loading />;
+    return <NotAMember />;
+  }
 
   return (
     <AppShell viewer={viewer}>

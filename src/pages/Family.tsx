@@ -2,15 +2,28 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { userMessage } from "../lib/errors";
 
 export function Family({ viewer }: { viewer: Doc<"members"> }) {
   const members = useQuery(api.members.list, {});
   const remove = useMutation(api.members.remove);
   const isParent = viewer.role === "parent";
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
+  async function removeMember(memberId: Doc<"members">["_id"], name: string) {
+    if (!window.confirm(`Remove ${name} from the Family?`)) return;
+    setRemoveError(null);
+    try {
+      await remove({ memberId });
+    } catch (err) {
+      setRemoveError(userMessage(err));
+    }
+  }
 
   return (
     <section className="space-y-6 pt-4">
       <h1 className="text-2xl font-semibold">Family</h1>
+      {removeError && <p role="alert" className="text-sm text-red-700">{removeError}</p>}
       <ul aria-label="Members" className="divide-y divide-stone-200 rounded-lg bg-white">
         {members?.map((m) => (
           <li key={m._id} className="flex items-center justify-between gap-3 px-4 py-3">
@@ -25,9 +38,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
             {isParent && m._id !== viewer._id && (
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm(`Remove ${m.name} from the Family?`)) void remove({ memberId: m._id });
-                }}
+                onClick={() => void removeMember(m._id, m.name)}
                 className="min-h-11 shrink-0 px-2 text-sm text-red-700"
               >
                 Remove
@@ -58,7 +69,7 @@ function AddMember() {
       setName("");
       setEmail("");
     } catch (err) {
-      setError(err instanceof Error ? err.message.replace(/^.*Uncaught Error: /s, "").split("\n")[0] : String(err));
+      setError(userMessage(err));
     }
   }
 
