@@ -34,8 +34,19 @@ describe("members.add", () => {
       ctx.db.query("members").withIndex("by_email", (q) => q.eq("email", "robin@example.org")).unique(),
     );
     expect(robin).toMatchObject({ name: "Robin", role: "child" });
-    const audit = await t.run(async (ctx) => ctx.db.query("activity").collect());
-    expect(audit).toEqual([expect.objectContaining({ action: "member.added", actorId: parentId, subjectName: "Robin" })]);
+    const activity = await t.run(async (ctx) => ctx.db.query("activity").collect());
+    expect(activity).toEqual([expect.objectContaining({ action: "member.added", actorId: parentId, subjectName: "Robin" })]);
+  });
+
+  it("explains a bad email address or name in a message production keeps", async () => {
+    const t = newTest();
+    const { asParent } = await familyWithParentAndChild(t);
+    await expect(
+      asParent.mutation(api.members.add, { name: "Robin", email: "robin at example", role: "child" }),
+    ).rejects.toMatchObject({ data: "That is not an email address" });
+    await expect(
+      asParent.mutation(api.members.add, { name: "x".repeat(81), email: "robin@example.org", role: "child" }),
+    ).rejects.toMatchObject({ data: "A name is at most 80 characters" });
   });
 
   it("refuses a Child", async () => {
@@ -51,16 +62,30 @@ describe("members.add", () => {
     const { asParent } = await familyWithParentAndChild(t);
     await expect(
       asParent.mutation(api.members.add, { name: "Sam again", email: "SAM@example.org", role: "child" }),
-    ).rejects.toThrow("already exists");
+    ).rejects.toMatchObject({ data: "A Member with that email address already exists" });
+  });
+});
+
+describe("members.viewer", () => {
+  it("is the signed-in Member, or null for a sign-in that is no Member", async () => {
+    const t = newTest();
+    const { asChild, asStranger, childId } = await familyWithParentAndChild(t);
+    expect(await asChild.query(api.members.viewer, {})).toMatchObject({ _id: childId, role: "child" });
+    expect(await asStranger.query(api.members.viewer, {})).toBeNull();
+    expect(await t.query(api.members.viewer, {})).toBeNull();
   });
 });
 
 describe("members.remove", () => {
-  it("lets a Parent remove a Child", async () => {
+  it("lets a Parent remove a Child and records it", async () => {
     const t = newTest();
-    const { asParent, childId } = await familyWithParentAndChild(t);
+    const { asParent, childId, parentId } = await familyWithParentAndChild(t);
     await asParent.mutation(api.members.remove, { memberId: childId });
     expect(await t.run(async (ctx) => ctx.db.get("members", childId))).toBeNull();
+    const activity = await t.run(async (ctx) => ctx.db.query("activity").collect());
+    expect(activity).toEqual([
+      expect.objectContaining({ action: "member.removed", actorId: parentId, subjectId: childId, subjectName: "Sam" }),
+    ]);
   });
 
   it("keeps a Parent from removing themselves", async () => {
@@ -101,33 +126,45 @@ describe("members.linkSignIn", () => {
 });
 
 describe("members.linkCurrentMember", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("links only a verified email address", async () => {
-    const t = newTest();
-    await t.run(async (ctx) => ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child" }));
-    vi.stubEnv("WORKOS_API_KEY", "sk_test_fake");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ email: "robin@example.org", email_verified: false }))),
-    );
-    const asRobin = t.withIdentity({ subject: "user_robin" });
-    expect(await asRobin.action(api.members.linkCurrentMember, {})).toBeNull();
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
-  it("links a verified email address", async () => {
+  // Robin is a Member who has not signed in yet; WorkOS answers with `user`.
+  async function robinSignsIn(user: object | Response) {
     const t = newTest();
     const id = await t.run(async (ctx) =>
       ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child" }),
     );
     vi.stubEnv("WORKOS_API_KEY", "sk_test_fake");
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ email: "robin@example.org", email_verified: true })));
-    vi.stubGlobal("fetch", fetchMock);
-    const asRobin = t.withIdentity({ subject: "user_robin" });
-    expect(await asRobin.action(api.members.linkCurrentMember, {})).toBe(id);
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://api.workos.com/user_management/users/user_robin",
-      expect.objectContaining({ headers: { Authorization: "Bearer sk_test_fake" } }),
-    );
+    vi.stubGlobal("fetch", vi.fn(async () => (user instanceof Response ? user : new Response(JSON.stringify(user)))));
+    const result = t.withIdentity({ subject: "user_robin" }).action(api.members.linkCurrentMember, {});
+    const robin = async () => await t.run(async (ctx) => ctx.db.get("members", id));
+    return { id, result, robin };
+  }
+
+  it("links a verified email address", async () => {
+    const { id, result, robin } = await robinSignsIn({ email: "Robin@example.org", email_verified: true });
+    expect(await result).toBe(id);
+    expect(await robin()).toMatchObject({ workosUserId: "user_robin" });
+  });
+
+  it("links nothing for an unverified email address", async () => {
+    const { result, robin } = await robinSignsIn({ email: "robin@example.org", email_verified: false });
+    expect(await result).toBeNull();
+    expect((await robin())?.workosUserId).toBeUndefined();
+  });
+
+  it("links nothing for a user without an email address", async () => {
+    const { result, robin } = await robinSignsIn({ email_verified: true });
+    expect(await result).toBeNull();
+    expect((await robin())?.workosUserId).toBeUndefined();
+  });
+
+  it("fails, rather than calling the sign-in no Member, when WorkOS fails", async () => {
+    const { result, robin } = await robinSignsIn(new Response("unavailable", { status: 503 }));
+    await expect(result).rejects.toThrow("503");
+    expect((await robin())?.workosUserId).toBeUndefined();
   });
 });

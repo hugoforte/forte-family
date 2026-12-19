@@ -1,17 +1,21 @@
 import { v } from "convex/values";
-import { internalMutation } from "./_generated/server";
+import { env, internalMutation } from "./_generated/server";
 import { recordActivity } from "./lib/activity";
 import { insertMember } from "./members";
 import { DEMO_FAMILY_NAME, DEMO_MEMBERS } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` when Vercel builds a
 // branch's preview (see vercel.json): a made-up Family whose test accounts
-// the end-to-end tests sign in as. Does nothing on a deployment whose Family
-// has started, so it never touches real data.
+// the end-to-end tests sign in as. Refuses to run unless the deployment's
+// ALLOW_DEMO_SEED is "true", which only previews and dev have, and does
+// nothing on a deployment whose Family has started.
 export const preview = internalMutation({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
+    if (env.ALLOW_DEMO_SEED !== "true") {
+      throw new Error('seed:preview runs only where ALLOW_DEMO_SEED is "true" (previews and dev), never on production');
+    }
     if (await ctx.db.query("family").first()) return null;
     await ctx.db.insert("family", { name: DEMO_FAMILY_NAME });
     for (const [i, fields] of DEMO_MEMBERS.entries()) {

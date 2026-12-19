@@ -17,7 +17,7 @@ export const get = query({
 });
 
 // CLI only, once per deployment: names the Family and adds its first Parent,
-// who then signs in with that email address. See docs/guides/deploy.md.
+// who then signs in with that email address. See docs/guides/ci-and-deploy.md.
 export const start = internalMutation({
   args: { familyName: v.string(), parentName: v.string(), parentEmail: v.string() },
   returns: v.null(),

@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { action, internalMutation, mutation, query, env } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
@@ -64,10 +64,10 @@ export async function insertMember(
 ): Promise<Doc<"members">> {
   const email = requireValidEmail(fields.email);
   if (await findByEmail(ctx, email)) {
-    throw new Error(`A Member with the email address ${email} already exists`);
+    throw new ConvexError("A Member with that email address already exists");
   }
   const count = (await ctx.db.query("members").take(MAX_MEMBERS)).length;
-  if (count >= MAX_MEMBERS) throw new Error(`A Family has at most ${MAX_MEMBERS} Members`);
+  if (count >= MAX_MEMBERS) throw new ConvexError(`A Family has at most ${MAX_MEMBERS} Members`);
   const id = await ctx.db.insert("members", { name: requireName(fields.name), email, role: fields.role });
   return (await ctx.db.get("members", id))!;
 }
@@ -91,9 +91,9 @@ export const remove = mutation({
   handler: async (ctx, { memberId }) => {
     const parent = await requireParent(ctx);
     const member = await ctx.db.get("members", memberId);
-    if (!member) throw new Error("No such Member");
+    if (!member) throw new ConvexError("That Member is no longer in the Family");
     // So the Family always keeps a Parent: only a Parent removes, never themselves.
-    if (member._id === parent._id) throw new Error("A Parent cannot remove themselves");
+    if (member._id === parent._id) throw new ConvexError("A Parent cannot remove themselves");
     await ctx.db.delete("members", memberId);
     await recordActivity(ctx, "member.removed", parent._id, member);
     return null;
@@ -138,9 +138,9 @@ export const linkSignIn = internalMutation({
     const member = await findByEmail(ctx, email);
     if (!member) return null;
     if (member.workosUserId !== undefined) {
-      // Linked to another sign-in already. Refused rather than re-linked; a
-      // Parent clears it with members:resetSignIn when the account really was
-      // recreated. The id, not the address: logs are no place for an email.
+      // Linked to another sign-in already. Refused rather than re-linked; when
+      // the account really was recreated, members:resetSignIn (CLI only)
+      // clears the link. The id, not the address: logs are no place for an email.
       console.warn(`Refusing to link Member ${member._id}: already linked to another sign-in.`);
       return null;
     }
@@ -156,7 +156,7 @@ export const resetSignIn = internalMutation({
   returns: v.null(),
   handler: async (ctx, { email }) => {
     const member = await findByEmail(ctx, email);
-    if (!member) throw new Error(`No Member with the email address ${normalizeEmail(email)}`);
+    if (!member) throw new Error("No Member with that email address");
     await ctx.db.patch("members", member._id, { workosUserId: undefined, firstSignedInAt: undefined });
     return null;
   },
