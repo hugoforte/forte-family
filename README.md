@@ -10,7 +10,8 @@ ForteFamily is an open source, agent-first system for one Family: its calendar, 
 - A weekly Family Meeting the Family Agent prepares and records: the agenda, Decisions, Action Items, and the week's Meal Plan, Pantry check and Shopping List.
 - Chores that earn Points, Rewards a Parent approves, and Projects for bigger family plans.
 - Health for every Member: Observations, Lab Reports, Body Scans, Medications and Visits, with trends against reference ranges and each Member's Baseline.
-- Training, with Workouts from a Tonal and elsewhere.
+- Training, with Workouts recorded here or brought in from outside services.
+- Connectors: each outside service plugs in through one interface, so adding one needs no change to the core.
 - Agents that act only within the Access a Parent gives them. At Suggest, and for a fixed set of changes such as deleting or assigning a Chore, an Agent's change waits as a Proposal for a Parent.
 
 ## Read next
@@ -18,8 +19,7 @@ ForteFamily is an open source, agent-first system for one Family: its calendar, 
 - [GLOSSARY.md](GLOSSARY.md): the words ForteFamily uses, and the ones it avoids.
 - [docs/requirements.md](docs/requirements.md): what the first Family needs from it.
 - [docs/roadmap.md](docs/roadmap.md): the slices, in order.
-- [docs/adr/](docs/adr/): the decisions and why they were made.
-- [docs/research/2026-12-options.md](docs/research/2026-12-options.md): the options weighed before choosing to build.
+- [docs/adr/](docs/adr/): the decisions.
 - [AGENTS.md](AGENTS.md): how to work in this repository.
 
 ## License

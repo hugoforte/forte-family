@@ -4,11 +4,7 @@ status: accepted
 
 # A mobile-first web app, no native app
 
-ForteFamily is one web app that each Member pins to their iPhone's home screen, and every screen is designed for a phone first. Pinned web apps on iOS 16.4 and later receive push notifications, so a native app adds nothing the Family needs but Apple Health.
-
-## Considered options
-
-- **A native iPhone app (Expo or Swift).** It is the only way to read Apple Health (HealthKit) directly, but it costs an Apple developer account and a second client to build and keep up.
+ForteFamily is one web app that each Member pins to their iPhone's home screen, and every screen is designed for a phone first. Pinned web apps on iOS 16.4 and later receive push notifications.
 
 ## Consequences
 

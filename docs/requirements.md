@@ -24,7 +24,7 @@ What the first Family needs from ForteFamily, agreed on 2026-12-19. The words fo
 - **Food**: Recipes (imported from a web link or suggested by an Agent), the weekly Meal Plan, the Pantry with barcodes and expiry dates, and one Shopping List. A grocery store's cart comes later.
 - **Health**, for every Member: Observations (weight, body fat, blood pressure, pulse and more), Lab Reports and Lab Results, Body Scans, Medications, Schedules and Doses, Visits, and growth. Trends against the lab's reference range and the Member's Baseline, Alerts on drift, Agent write-ups, links to training, sleep and diet, and a summary for a doctor.
 - **Health sources**: Lab Reports and Body Scans as documents, read into Drafts that the Owner or a Parent approves; Apple Watch data every day through Health Auto Export (a paid Premium feature on each iPhone, which sends on a best-effort schedule and only after the phone has been unlocked); Oura; Withings.
-- **Training**: Workouts for the whole Family, Programs, coaching by an Agent, and the Tonal Connection, which must keep working.
+- **Training**: Workouts for the whole Family, Programs, coaching by an Agent, and Workouts brought in from outside training services through Connectors.
 - **Meetings**: a weekly Family Meeting for every Member. The Family Agent prepares the agenda, records the Meeting, writes its Transcript, Decisions and Action Items, and follows up. Conflicts and "how we improve as a family" are Agenda Items. The Meal Plan, the Pantry check and the Shopping List are part of it. A Meeting's record stays with the Meeting.
 - **Notes**: Members keep family Notes here. Members keep their personal notes where they already do.
 
@@ -37,7 +37,7 @@ What the first Family needs from ForteFamily, agreed on 2026-12-19. The words fo
 
 ## Data to bring in
 
-- Workout history, including Tonal Workouts, from the Family's current planner.
+- Workout history from the Family's current planner.
 - Past Lab Reports and Body Scans, and weight history.
 - Open family Tasks from Microsoft To Do and Asana.
 
@@ -46,6 +46,7 @@ What the first Family needs from ForteFamily, agreed on 2026-12-19. The words fo
 - Open source, with instructions for another family to deploy their own.
 - Security is complete wherever it is hosted: strong sign-in, per-Member access, encrypted backups kept away from the deployment.
 - Running cost as low as possible.
+- Every outside service plugs in as a Connector, so adding one needs no change to the core.
 - Mobile-first: pinned to the iPhone home screen, with no native app.
 
 ## Not now

@@ -33,8 +33,12 @@ Seen by every Member who has Access to its Area, or, when Shared with named Memb
 _Avoid_: Public, visible
 
 **Connection**:
-A Member's link to an outside service that sends or takes data, such as Google Calendar, Tonal, Oura, Withings or Health Auto Export.
-_Avoid_: Integration, device, account link
+A Member's link to an outside service through its Connector, such as their Google Calendar, Oura or Withings account.
+_Avoid_: Device, account link
+
+**Connector**:
+The plugin that links ForteFamily to one outside service and sends or takes its data. Every Connector implements the same interface, so a new service needs no change to the core.
+_Avoid_: Integration, adapter
 
 ## Agents and access
 
@@ -147,7 +151,7 @@ _Avoid_: Appointment, consultation
 ## Training
 
 **Workout**:
-One bout of training by one Member, on a Tonal or anywhere else.
+One bout of training by one Member, recorded in ForteFamily or brought in through a Connector.
 _Avoid_: Activity, routine
 
 **Exercise**:

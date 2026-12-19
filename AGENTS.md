@@ -20,6 +20,7 @@ This file is the single source of truth for how people and coding agents work in
 ## ADRs
 
 - Write an ADR only for a decision that is hard to reverse, surprising without context and the result of a real trade-off. Number it after the highest in `docs/adr/`.
+- An ADR states the decision and its consequences: what to build and what follows from it. It does not record history or the options weighed.
 - Each ADR has `status:` frontmatter: `proposed`, `accepted`, `deprecated` or `superseded by ADR-NNNN`. When a new ADR replaces one, set the old one's status to point at it.
 
 ## Writing
