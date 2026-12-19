@@ -1,0 +1,56 @@
+name: Clean up preview deployments
+
+# Vercel keeps every deployment a branch produced, one per push, and nothing
+# else deletes them. When the branch's PR closes, merged or not, they go.
+# The branch's Convex preview backend deletes itself after 5 days.
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    # pull_request never passes secrets to another repository's PR.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete this branch's Vercel preview deployments
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_PROJECT_ID" ] || [ -z "$VERCEL_TEAM_ID" ]; then
+            echo "::notice title=Cleanup skipped::Vercel secrets are not configured."
+            exit 0
+          fi
+          node -e '
+            const { VERCEL_TOKEN: token, VERCEL_PROJECT_ID: projectId, VERCEL_TEAM_ID: teamId, BRANCH: branch } = process.env;
+            const H = { Authorization: `Bearer ${token}` };
+            (async () => {
+              const all = [];
+              let until;
+              do {
+                const res = await fetch(
+                  `https://api.vercel.com/v7/deployments?projectId=${projectId}&teamId=${teamId}&branch=${encodeURIComponent(branch)}&limit=100${until ? `&until=${until}` : ""}`,
+                  { headers: H },
+                );
+                if (!res.ok) throw new Error(`Listing deployments of "${branch}" failed (${res.status}): ${await res.text()}`);
+                const page = await res.json();
+                all.push(...page.deployments);
+                until = page.pagination?.next;
+              } while (until);
+              const deployments = all.filter((d) => d.target !== "production");
+              if (deployments.length === 0) return console.log(`No preview deployments for "${branch}".`);
+              for (const d of deployments) {
+                const res = await fetch(`https://api.vercel.com/v13/deployments/${d.uid}?teamId=${teamId}`, { method: "DELETE", headers: H });
+                // Already gone is the end state this step wants.
+                if (!res.ok && res.status !== 404) throw new Error(`Deleting ${d.uid} failed (${res.status}): ${await res.text()}`);
+                console.log(`Deleted ${d.uid} (${d.url}).`);
+              }
+            })().catch((err) => { console.error(err.message); process.exit(1); });
+          '

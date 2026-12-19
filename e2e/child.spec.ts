@@ -1,0 +1,19 @@
+import { expect, test } from "./test";
+import { expectPhoneLayout } from "./phone-layout";
+
+test("a Child sees who is in the Family but no email addresses", async ({ page }) => {
+  await page.goto("/family");
+  const members = page.getByRole("list", { name: "Members" });
+  await expect(members.getByText("Pat Example")).toBeVisible();
+  await expect(members.getByText("robin@example.org")).toHaveCount(0);
+  await expect(page.getByRole("form", { name: "Add a Member" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove" })).toHaveCount(0);
+  await expectPhoneLayout(page);
+});
+
+test("a Child has no Activity", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Activity" })).toHaveCount(0);
+  await page.goto("/activity");
+  await expect(page.getByText("Only Parents see the Family's Activity.")).toBeVisible();
+});

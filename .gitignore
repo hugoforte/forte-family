@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.vite/
+.env.local
+.env
+.env.test
+*.local
+.vercel
+playwright-report/
+test-results/
+.auth/

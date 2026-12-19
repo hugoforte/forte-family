@@ -17,6 +17,14 @@ This file is the single source of truth for how people and coding agents work in
 - **No family's personal data in this repository.** Not in code, fixtures, tests, docs or screenshots. Use made-up Members.
 - **Tests come with the change.** A behavior change ships with the test that proves it.
 
+## Commands
+
+- `npm run dev`: the app on http://localhost:5173 and the Convex dev deployment, both watching.
+- `npm run check`: typecheck the backend, the app and the tests, then build. CI runs it.
+- `npm test`: unit tests (Vitest; the backend through `convex-test`).
+- `npx playwright test --project=<name>`: end-to-end tests against `PLAYWRIGHT_BASE_URL`; see [docs/guides/ci-and-deploy.md](docs/guides/ci-and-deploy.md) for the projects and how they sign in.
+- Every branch gets its own preview deployment with seeded made-up Members; verify a change there, not in production.
+
 ## ADRs
 
 - Write an ADR only for a decision that is hard to reverse, surprising without context and the result of a real trade-off. Number it after the highest in `docs/adr/`.
@@ -29,3 +37,24 @@ This file is the single source of truth for how people and coding agents work in
 - Update the docs a behavior change affects in the same change.
 - American English. No em dashes in prose; use a colon, a comma or a new sentence.
 - In Markdown, write each paragraph on one line, with no hard wraps.
+
+<!-- BEGIN:convex-agent-rules -->
+
+## This is NOT the Convex you know
+
+<!-- prettier-ignore -->
+This version of Convex may differ from your training data: APIs, conventions and
+recommended components may all have changed. Before writing any Convex code,
+read `node_modules/convex/docs/what-to-use-when.md` first, then the relevant
+guide in `node_modules/convex/docs/`. They match the installed version.
+
+<!-- prettier-ignore -->
+If your user has no Convex account, `npx convex dev` runs a backend on this
+machine only. To put the app online without an account, follow
+`node_modules/convex/docs/auth.md`.
+
+`npx convex dev` adds this block back if it's removed, so commit it with your
+work.
+
+<!-- To turn this off, run npx convex ai-files disable. -->
+<!-- END:convex-agent-rules -->

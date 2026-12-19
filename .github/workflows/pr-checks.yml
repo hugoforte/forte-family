@@ -1,0 +1,33 @@
+name: CI checks
+
+# Typecheck, build and unit tests. Deploying is not done here: Vercel's git
+# integration builds every push, and its build command (vercel.json) deploys
+# the Convex functions with it. See docs/guides/ci-and-deploy.md.
+on:
+  # No branches filter, so every layer of a stack of PRs is checked.
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push to a PR cancels the run it replaces; a run on main is never
+# cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
