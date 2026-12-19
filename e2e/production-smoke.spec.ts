@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 // Read-only and sign-in free: safe against production.
 test("production serves the app and asks to sign in", async ({ page }) => {

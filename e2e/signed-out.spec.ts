@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 
 test("a visitor with no session is asked to sign in", async ({ page }) => {

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 
 test("a Child sees who is in the Family but no email addresses", async ({ page }) => {

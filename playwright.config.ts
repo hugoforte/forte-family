@@ -11,8 +11,10 @@ import { defineConfig, devices } from "@playwright/test";
 // parent, child: signed in once by their setup project, then reusing the
 //   saved session. They change preview data, so they never run on production.
 // production-smoke: read-only and sign-in free, for production.
+//
+// e2e/test.ts adds the Vercel bypass header for deployments behind Vercel's
+// login.
 
-const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 const phone = { ...devices["Desktop Chrome"], viewport: { width: 375, height: 812 }, hasTouch: true };
 
 export default defineConfig({
@@ -23,9 +25,6 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:5173",
-    extraHTTPHeaders: bypassSecret
-      ? { "x-vercel-protection-bypass": bypassSecret, "x-vercel-set-bypass-cookie": "true" }
-      : undefined,
     trace: "on-first-retry",
   },
   projects: [

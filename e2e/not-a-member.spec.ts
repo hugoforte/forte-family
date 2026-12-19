@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { TEST_ACCOUNTS } from "../convex/seedData";
 import { signInAs } from "./auth";
 
