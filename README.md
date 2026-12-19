@@ -2,7 +2,7 @@
 
 ForteFamily is an open source, agent-first system for one Family: its calendar, Tasks and Projects, Chores and Rewards, Meals and Pantry, health and training, and its weekly Family Meetings. Each Family runs its own deployment, and each Member's Agent works with the same data and the same rules as the people do.
 
-**Status: slice 1, the foundation.** Members sign in, Parents add and remove Members, and Parents see the Family's Activity. Everything else in the [roadmap](docs/roadmap.md) comes slice by slice.
+**Status: slice 1, the foundation.** Members sign in, Parents add and remove Members, and Parents see the Family's Activity. The nightly encrypted backup, the rest of slice 1, is not built yet. Everything else in the [roadmap](docs/roadmap.md) comes slice by slice.
 
 ## What it is for
 
