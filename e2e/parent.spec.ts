@@ -1,0 +1,44 @@
+import { expect, test } from "@playwright/test";
+import { expectPhoneLayout } from "./phone-layout";
+
+test("a Parent sees every Member with their email address", async ({ page }) => {
+  await page.goto("/family");
+  const members = page.getByRole("list", { name: "Members" });
+  await expect(members.getByText("Pat Example")).toBeVisible();
+  await expect(members.getByText("Robin Example")).toBeVisible();
+  await expect(members.getByText("robin@example.org")).toBeVisible();
+  await expectPhoneLayout(page);
+});
+
+test("a Parent adds a Child, sees it in Activity, and removes them", async ({ page }) => {
+  // Previews keep their data between runs, so each run adds its own Member.
+  const name = `Jordan ${Date.now()}`;
+  const email = `jordan-${Date.now()}@example.org`;
+
+  await page.goto("/family");
+  const form = page.getByRole("form", { name: "Add a Member" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByLabel("Email address").fill(email);
+  await form.getByLabel("Child").check();
+  await form.getByRole("button", { name: "Add" }).click();
+  await expect(page.getByRole("status")).toHaveText(`${name} was added.`);
+  await expect(page.getByRole("list", { name: "Members" }).getByText(name)).toBeVisible();
+
+  await page.getByRole("link", { name: "Activity" }).click();
+  await expect(page.getByRole("list", { name: "Activity" }).getByText(`Pat Example added ${name}`)).toBeVisible();
+  await expectPhoneLayout(page);
+
+  await page.getByRole("link", { name: "Family" }).click();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("listitem").filter({ hasText: name }).getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("list", { name: "Members" }).getByText(name)).toHaveCount(0);
+});
+
+test("a Parent cannot add an email address already in the Family", async ({ page }) => {
+  await page.goto("/family");
+  const form = page.getByRole("form", { name: "Add a Member" });
+  await form.getByLabel("Name").fill("Robin again");
+  await form.getByLabel("Email address").fill("robin@example.org");
+  await form.getByRole("button", { name: "Add" }).click();
+  await expect(page.getByRole("alert")).toContainText("already exists");
+});

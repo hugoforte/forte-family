@@ -1,0 +1,13 @@
+import { describe, expect, it } from "vitest";
+import { describeActivity } from "./activity";
+
+describe("describeActivity", () => {
+  it("names who did what", () => {
+    expect(describeActivity({ action: "member.added", actorName: "Pat", subjectName: "Sam" })).toBe("Pat added Sam");
+    expect(describeActivity({ action: "member.added", subjectName: "Sam" })).toBe("Sam was added");
+    expect(describeActivity({ action: "member.signedIn", subjectName: "Sam" })).toBe("Sam signed in for the first time");
+    expect(describeActivity({ action: "family.started", subjectName: "Pat" })).toBe(
+      "The Family started with Pat as its first Parent",
+    );
+  });
+});

@@ -1,0 +1,177 @@
+name: Playwright E2E
+
+# End-to-end tests against real deployments, never a dev server in CI.
+#
+# On a pull request the tests target that branch's own Vercel preview, whose
+# build also deployed the branch's own Convex preview backend and seeded it
+# with made-up Members (vercel.json, convex/seed.ts):
+#   e2e-guest: signed out, and a sign-in that matches no Member. The merge gate.
+#   e2e-members: signed in as the test Parent and the test Child.
+# After a push to main, and weekly, production-smoke checks production
+# read-only and without signing in.
+#
+# Not on push to every branch: a PR branch would run twice per commit and the
+# two runs would race for the same deployment.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 9 * * 1"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Jobs skip with a notice, not a failure, where these are missing, so a
+  # fork or a self-hosted copy without Vercel wired up gets no red CI.
+  HAS_VERCEL: ${{ secrets.VERCEL_TOKEN != '' && secrets.VERCEL_PROJECT_ID != '' && secrets.VERCEL_TEAM_ID != '' }}
+  HAS_E2E: ${{ secrets.WORKOS_API_KEY != '' && secrets.E2E_PASSWORD != '' }}
+
+jobs:
+  e2e-guest:
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && !github.event.pull_request.head.repo.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Skip without secrets
+        if: env.HAS_VERCEL != 'true' || env.HAS_E2E != 'true'
+        run: echo "::notice title=Playwright E2E skipped::Vercel or end-to-end secrets are not configured."
+      - name: Make sure the test accounts exist
+        if: env.HAS_VERCEL == 'true' && env.HAS_E2E == 'true'
+        run: node scripts/e2e/ensure-test-accounts.mjs
+        env:
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+      - name: Wait for this commit's preview deployment
+        id: deployment
+        if: env.HAS_VERCEL == 'true' && env.HAS_E2E == 'true'
+        run: node scripts/ci/resolve-vercel-deployment-url.mjs --target=preview
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          # On pull_request, github.sha is a merge commit Vercel never builds.
+          TARGET_SHA: ${{ github.event.pull_request.head.sha }}
+      - name: Install Playwright browser
+        if: steps.deployment.outcome == 'success'
+        run: npx playwright install --with-deps chromium
+      - name: Run the signed-out tests
+        if: steps.deployment.outcome == 'success'
+        run: npx playwright test --project=guest
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ steps.deployment.outputs.deployment_url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+      - name: Upload the report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-e2e-guest
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  e2e-members:
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && !github.event.pull_request.head.repo.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Skip without secrets
+        if: env.HAS_VERCEL != 'true' || env.HAS_E2E != 'true'
+        run: echo "::notice title=Playwright E2E skipped::Vercel or end-to-end secrets are not configured."
+      - name: Make sure the test accounts exist
+        if: env.HAS_VERCEL == 'true' && env.HAS_E2E == 'true'
+        run: node scripts/e2e/ensure-test-accounts.mjs
+        env:
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+      - name: Wait for this commit's preview deployment
+        id: deployment
+        if: env.HAS_VERCEL == 'true' && env.HAS_E2E == 'true'
+        run: node scripts/ci/resolve-vercel-deployment-url.mjs --target=preview
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          TARGET_SHA: ${{ github.event.pull_request.head.sha }}
+      - name: Install Playwright browser
+        if: steps.deployment.outcome == 'success'
+        run: npx playwright install --with-deps chromium
+      - name: Run the Parent and Child tests
+        if: steps.deployment.outcome == 'success'
+        run: npx playwright test --project=parent --project=child
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ steps.deployment.outputs.deployment_url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+      - name: Upload the report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-e2e-members
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  production-smoke:
+    if: ${{ github.event_name == 'push' || github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Skip without secrets
+        if: env.HAS_VERCEL != 'true'
+        run: echo "::notice title=Production smoke skipped::Vercel secrets are not configured."
+      - name: Wait for the production deployment of this commit
+        id: deployment
+        if: env.HAS_VERCEL == 'true'
+        run: node scripts/ci/resolve-vercel-deployment-url.mjs --target=production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+      - name: Install Playwright browser
+        if: steps.deployment.outcome == 'success'
+        run: npx playwright install --with-deps chromium
+      - name: Run the read-only smoke tests
+        if: steps.deployment.outcome == 'success'
+        run: npx playwright test --project=production-smoke
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ vars.PRODUCTION_BASE_URL || steps.deployment.outputs.deployment_url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+      - name: Upload the report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-production-smoke
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

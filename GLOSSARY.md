@@ -40,6 +40,10 @@ _Avoid_: Device, account link
 The plugin that links ForteFamily to one outside service and sends or takes its data. Every Connector implements the same interface, so a new service needs no change to the core.
 _Avoid_: Integration, adapter
 
+**Activity**:
+The record of who changed what in the Family, such as adding or removing a Member, newest first. Only Parents see it.
+_Avoid_: Audit log, history, feed
+
 ## Agents and access
 
 **Agent**:

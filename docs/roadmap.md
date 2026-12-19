@@ -4,7 +4,7 @@ Where ForteFamily is going, and in what order. [GLOSSARY.md](../GLOSSARY.md) hol
 
 ## Step zero: the plan
 
-The vocabulary, the first decisions and this order of work, agreed before any application code. This is the current step.
+The vocabulary, the first decisions and this order of work, agreed before any application code. Done.
 
 ## Stage one: the first Family moves in
 
@@ -12,7 +12,7 @@ Done when the first Family has stopped using its current planner, Microsoft To D
 
 | # | Slice | Replaces | Needs |
 |---|---|---|---|
-| 1 | Foundation: one deployment, sign-in, Parents and Children, Parents invite Members, an audit log, a nightly encrypted backup kept away from the deployment, a mobile-first shell | Nothing | None |
+| 1 | Foundation: one deployment, sign-in, Parents and Children, Parents invite Members, the Activity, a nightly encrypted backup kept away from the deployment, a mobile-first shell; every branch deploys to its own preview that the end-to-end tests run against | Nothing | None |
 | 2 | Agent access: Agents sign in as their Member (outside AI clients over OAuth), Access per Area with its fixed Proposal rules, the Parents' queue of Proposals, an MCP server, the worker that runs AI work | The current planner's API tokens | 1 |
 | 3 | Chores and Rewards: Chores, Points, a Parent's confirmation, Rewards and Allowance, push notifications and Reminders | Nothing (new) | 2 |
 | 4 | Training: Workouts, Exercises, Sets and Programs; the Connector interface and a first training Connector; Workout history brought in | The current planner's training pages | 2 |
