@@ -8,7 +8,7 @@ The vocabulary, the first decisions and this order of work, agreed before any ap
 
 ## Stage one: the first Family moves in
 
-Done when the first Family has stopped using its current planner (Yuvomi), Microsoft To Do and Asana for family life. Each slice replaces one tool on the day it is ready.
+Done when the first Family has stopped using its current planner, Microsoft To Do and Asana for family life. Each slice replaces one tool on the day it is ready.
 
 | # | Slice | Replaces | Needs |
 |---|---|---|---|

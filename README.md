@@ -17,7 +17,7 @@ ForteFamily is an open source, agent-first system for one Family: its calendar, 
 ## Read next
 
 - [GLOSSARY.md](GLOSSARY.md): the words ForteFamily uses, and the ones it avoids.
-- [docs/requirements.md](docs/requirements.md): what the first Family needs from it.
+- [docs/requirements.md](docs/requirements.md): what a Family needs from it.
 - [docs/roadmap.md](docs/roadmap.md): the slices, in order.
 - [docs/adr/](docs/adr/): the decisions.
 - [AGENTS.md](AGENTS.md): how to work in this repository.
