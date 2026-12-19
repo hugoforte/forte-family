@@ -1,10 +1,10 @@
 # Requirements
 
-What the first Family needs from ForteFamily, agreed on 2026-12-19. The words follow [GLOSSARY.md](../GLOSSARY.md).
+What a Family needs from ForteFamily. The words follow [GLOSSARY.md](../GLOSSARY.md).
 
 ## The Family
 
-- Two Parents and two Children, each with their own sign-in, all on iPhones, in the US.
+- Parents and Children, each with their own sign-in, on their phones, iPhone first.
 - Parents add and invite Members in the app.
 - English only.
 - It works anywhere, with no VPN, and sends push notifications for Chores, Events and Doses.
