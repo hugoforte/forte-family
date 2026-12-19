@@ -28,13 +28,22 @@ async function workos(method, path, body) {
   return res.json();
 }
 
+const findUser = async (email) =>
+  (await workos("GET", `/user_management/users?email=${encodeURIComponent(email)}`)).data[0];
+
 for (const { name, email } of accounts) {
-  const existing = (await workos("GET", `/user_management/users?email=${encodeURIComponent(email)}`)).data[0];
-  if (existing) {
-    await workos("PUT", `/user_management/users/${existing.id}`, { password, email_verified: true });
-    console.log(`Updated ${email}`);
-  } else {
-    await workos("POST", "/user_management/users", { email, password, email_verified: true, first_name: name });
-    console.log(`Created ${email}`);
+  let existing = await findUser(email);
+  if (!existing) {
+    try {
+      await workos("POST", "/user_management/users", { email, password, email_verified: true, first_name: name });
+      console.log(`Created ${email}`);
+      continue;
+    } catch (err) {
+      // Both e2e jobs run this at once; the other may have just created it.
+      existing = await findUser(email);
+      if (!existing) throw err;
+    }
   }
+  await workos("PUT", `/user_management/users/${existing.id}`, { password, email_verified: true });
+  console.log(`Updated ${email}`);
 }

@@ -1,4 +1,8 @@
+import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
+
+// Locally, the same .env.local the app uses gives VITE_WORKOS_CLIENT_ID.
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 // Tests run against a deployed URL: in CI the branch's own Vercel preview,
 // backed by its own seeded Convex preview deployment; locally
@@ -25,7 +29,10 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:5173",
-    trace: "on-first-retry",
+    // No traces in CI: they record request bodies (the test accounts' refresh
+    // tokens) and headers (the Vercel bypass secret), and a public repo's
+    // artifacts are downloadable by anyone.
+    trace: process.env.CI ? "off" : "on-first-retry",
   },
   projects: [
     { name: "guest", testMatch: /\/(signed-out|not-a-member)\.spec\.ts$/, use: phone },

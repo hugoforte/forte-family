@@ -11,10 +11,11 @@ name: Playwright E2E
 # read-only and without signing in.
 #
 # Not on push to every branch: a PR branch would run twice per commit and the
-# two runs would race for the same deployment.
+# two runs would race for the same deployment. Not on reopen either: closing
+# the PR deleted its previews, so a reopened PR needs a push to build one.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, ready_for_review]
   push:
     branches: [main]
   schedule:
@@ -29,9 +30,14 @@ permissions:
 
 env:
   # Jobs skip with a notice, not a failure, where these are missing, so a
-  # fork or a self-hosted copy without Vercel wired up gets no red CI.
+  # fork or a self-hosted copy without Vercel wired up gets no red CI. A repo
+  # whose variable E2E_REQUIRED is "true" fails instead, so a lost secret
+  # cannot turn the merge gate green without running a test.
   HAS_VERCEL: ${{ secrets.VERCEL_TOKEN != '' && secrets.VERCEL_PROJECT_ID != '' && secrets.VERCEL_TEAM_ID != '' }}
-  HAS_E2E: ${{ secrets.WORKOS_API_KEY != '' && secrets.E2E_PASSWORD != '' }}
+  HAS_E2E: ${{ secrets.WORKOS_API_KEY != '' && secrets.E2E_PASSWORD != '' && vars.VITE_WORKOS_CLIENT_ID != '' }}
+  E2E_REQUIRED: ${{ vars.E2E_REQUIRED }}
+  # The AuthKit application the previews sign in to; public.
+  VITE_WORKOS_CLIENT_ID: ${{ vars.VITE_WORKOS_CLIENT_ID }}
 
 jobs:
   e2e-guest:
@@ -47,7 +53,12 @@ jobs:
       - run: npm ci
       - name: Skip without secrets
         if: env.HAS_VERCEL != 'true' || env.HAS_E2E != 'true'
-        run: echo "::notice title=Playwright E2E skipped::Vercel or end-to-end secrets are not configured."
+        run: |
+          if [ "$E2E_REQUIRED" = "true" ]; then
+            echo "::error title=Playwright E2E cannot run::Vercel or end-to-end secrets or variables are missing, and E2E_REQUIRED is true."
+            exit 1
+          fi
+          echo "::notice title=Playwright E2E skipped::Vercel or end-to-end secrets are not configured."
       - name: Make sure the test accounts exist
         if: env.HAS_VERCEL == 'true' && env.HAS_E2E == 'true'
         run: node scripts/e2e/ensure-test-accounts.mjs
@@ -75,7 +86,7 @@ jobs:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
-      - name: Upload the report and traces
+      - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -98,7 +109,12 @@ jobs:
       - run: npm ci
       - name: Skip without secrets
         if: env.HAS_VERCEL != 'true' || env.HAS_E2E != 'true'
-        run: echo "::notice title=Playwright E2E skipped::Vercel or end-to-end secrets are not configured."
+        run: |
+          if [ "$E2E_REQUIRED" = "true" ]; then
+            echo "::error title=Playwright E2E cannot run::Vercel or end-to-end secrets or variables are missing, and E2E_REQUIRED is true."
+            exit 1
+          fi
+          echo "::notice title=Playwright E2E skipped::Vercel or end-to-end secrets are not configured."
       - name: Make sure the test accounts exist
         if: env.HAS_VERCEL == 'true' && env.HAS_E2E == 'true'
         run: node scripts/e2e/ensure-test-accounts.mjs
@@ -125,7 +141,7 @@ jobs:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
-      - name: Upload the report and traces
+      - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -148,7 +164,12 @@ jobs:
       - run: npm ci
       - name: Skip without secrets
         if: env.HAS_VERCEL != 'true'
-        run: echo "::notice title=Production smoke skipped::Vercel secrets are not configured."
+        run: |
+          if [ "$E2E_REQUIRED" = "true" ]; then
+            echo "::error title=Production smoke cannot run::Vercel secrets are missing, and E2E_REQUIRED is true."
+            exit 1
+          fi
+          echo "::notice title=Production smoke skipped::Vercel secrets are not configured."
       - name: Wait for the production deployment of this commit
         id: deployment
         if: env.HAS_VERCEL == 'true'
@@ -166,7 +187,7 @@ jobs:
         env:
           PLAYWRIGHT_BASE_URL: ${{ vars.PRODUCTION_BASE_URL || steps.deployment.outputs.deployment_url }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-      - name: Upload the report and traces
+      - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@v4
         with:

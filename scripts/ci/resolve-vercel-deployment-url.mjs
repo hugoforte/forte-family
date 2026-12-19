@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Polls Vercel's deployments API for the READY deployment matching this
-// commit SHA, and writes `deployment_url=<url>` to $GITHUB_OUTPUT.
+// Polls Vercel's deployments API for the READY deployment of this commit SHA,
+// and writes `deployment_url=<url>` to $GITHUB_OUTPUT. Fails at once when
+// that commit's build failed or was canceled.
 // --target=preview or --target=production picks which kind to wait for.
 
 const token = process.env.VERCEL_TOKEN;
@@ -32,7 +33,9 @@ async function findReadyDeploymentUrl() {
   const delayMs = 15000;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const url = `https://api.vercel.com/v6/deployments?projectId=${encodeURIComponent(projectId)}&teamId=${encodeURIComponent(teamId)}&limit=100&state=READY`;
+    // Filtered by SHA on Vercel's side, so older deployments never push this
+    // commit's out of the page.
+    const url = `https://api.vercel.com/v6/deployments?projectId=${encodeURIComponent(projectId)}&teamId=${encodeURIComponent(teamId)}&sha=${encodeURIComponent(sha)}&limit=20`;
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -42,21 +45,21 @@ async function findReadyDeploymentUrl() {
     }
 
     const json = await res.json();
-    const deployments = json.deployments || [];
-    const match = deployments
+    const newest = (json.deployments || [])
       .filter(
         (d) =>
-          d?.meta?.githubCommitSha === sha &&
-          d?.url &&
-          (target === "production" ? d?.target === "production" : !d?.target),
+          d?.meta?.githubCommitSha === sha && (target === "production" ? d?.target === "production" : !d?.target),
       )
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
 
-    if (match?.url) {
-      return `https://${match.url}`;
+    if (newest?.state === "READY" && newest.url) {
+      return `https://${newest.url}`;
+    }
+    if (newest?.state === "ERROR" || newest?.state === "CANCELED") {
+      throw new Error(`The ${target} deployment of ${sha} ended ${newest.state}: https://${newest.url}`);
     }
 
-    console.log(`Attempt ${attempt}/${maxAttempts}: no READY ${target} deployment yet for ${sha}`);
+    console.log(`Attempt ${attempt}/${maxAttempts}: no READY ${target} deployment yet for ${sha} (${newest?.state ?? "none"})`);
     if (attempt < maxAttempts) {
       await sleep(delayMs);
     }
