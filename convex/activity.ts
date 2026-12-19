@@ -25,7 +25,7 @@ export const recent = query({
         _id: e._id,
         at: e._creationTime,
         action: e.action,
-        actorName: e.actorId ? (await ctx.db.get("members", e.actorId))?.name : undefined,
+        actorName: e.actorName ?? (e.actorId ? (await ctx.db.get("members", e.actorId))?.name : undefined),
         subjectName: e.subjectName,
       })),
     );

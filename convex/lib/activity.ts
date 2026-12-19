@@ -9,9 +9,11 @@ export async function recordActivity(
   actorId: Id<"members"> | undefined,
   subject?: Doc<"members">,
 ): Promise<void> {
+  const actor = actorId ? await ctx.db.get("members", actorId) : null;
   await ctx.db.insert("activity", {
     action,
     actorId,
+    actorName: actor?.name,
     subjectId: subject?._id,
     subjectName: subject?.name,
   });

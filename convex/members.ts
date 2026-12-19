@@ -144,20 +144,26 @@ export const linkSignIn = internalMutation({
       console.warn(`Refusing to link Member ${member._id}: already linked to another sign-in.`);
       return null;
     }
+    if (member.firstSignedInAt !== undefined) {
+      // Linked again after members:resetSignIn: not a first sign-in.
+      await ctx.db.patch("members", member._id, { workosUserId });
+      return member._id;
+    }
     await ctx.db.patch("members", member._id, { workosUserId, firstSignedInAt: Date.now() });
     await recordActivity(ctx, "member.signedIn", member._id, member);
     return member._id;
   },
 });
 
-// CLI only: lets a recreated sign-in link to its Member again.
+// CLI only: lets a recreated sign-in link to its Member again. The first
+// sign-in's time stays, so linking again records no second first sign-in.
 export const resetSignIn = internalMutation({
   args: { email: v.string() },
   returns: v.null(),
   handler: async (ctx, { email }) => {
     const member = await findByEmail(ctx, email);
     if (!member) throw new Error("No Member with that email address");
-    await ctx.db.patch("members", member._id, { workosUserId: undefined, firstSignedInAt: undefined });
+    await ctx.db.patch("members", member._id, { workosUserId: undefined });
     return null;
   },
 });

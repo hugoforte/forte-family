@@ -39,6 +39,9 @@ export default defineSchema({
     action: activityActionValidator,
     // Absent for changes made from the CLI, such as family:start.
     actorId: v.optional(v.id("members")),
+    // The actor's name when the change was made, so the entry still reads
+    // after that Member is removed.
+    actorName: v.optional(v.string()),
     // The Member the change was about. Kept as a name too, so the entry still
     // reads after that Member is removed.
     subjectId: v.optional(v.id("members")),

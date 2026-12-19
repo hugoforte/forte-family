@@ -46,6 +46,36 @@ describe("activity.recent", () => {
   });
 });
 
+describe("activity after a Member leaves", () => {
+  it("still names a removed Parent as the one who made a change", async () => {
+    const t = newTest();
+    const { asParent, parentId } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.members.add, { name: "Alex", email: "alex@example.org", role: "parent" });
+    await asParent.mutation(api.members.add, { name: "Robin", email: "robin@example.org", role: "child" });
+    await t.run(async (ctx) => {
+      const alex = await ctx.db.query("members").withIndex("by_email", (q) => q.eq("email", "alex@example.org")).unique();
+      await ctx.db.patch("members", alex!._id, { workosUserId: "user_alex" });
+    });
+    await t.withIdentity({ subject: "user_alex" }).mutation(api.members.remove, { memberId: parentId });
+    const recent = await t.withIdentity({ subject: "user_alex" }).query(api.activity.recent, {});
+    expect(recent.find((e) => e.subjectName === "Robin")).toMatchObject({ action: "member.added", actorName: "Pat" });
+  });
+});
+
+describe("members.resetSignIn", () => {
+  it("does not record a second first sign-in when the Member links again", async () => {
+    const t = newTest();
+    const { childId } = await familyWithParentAndChild(t);
+    await t.run(async (ctx) => ctx.db.patch("members", childId, { firstSignedInAt: 1 }));
+    await t.mutation(internal.members.resetSignIn, { email: "sam@example.org" });
+    await t.mutation(internal.members.linkSignIn, { workosUserId: "user_sam_new", email: "sam@example.org" });
+    const sam = await t.run(async (ctx) => ctx.db.get("members", childId));
+    expect(sam).toMatchObject({ workosUserId: "user_sam_new", firstSignedInAt: 1 });
+    const signIns = await t.run(async (ctx) => ctx.db.query("activity").collect());
+    expect(signIns.filter((e) => e.action === "member.signedIn")).toEqual([]);
+  });
+});
+
 describe("seed.preview", () => {
   afterEach(() => vi.unstubAllEnvs());
 
