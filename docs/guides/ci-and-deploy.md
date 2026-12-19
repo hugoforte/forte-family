@@ -29,7 +29,8 @@ How ForteFamily is built, tested and deployed, and how another family deploys it
 
 ```sh
 npm install
-npx convex dev            # first run: sign in to Convex and pick or create the project
+npx convex dev            # first run: sign in to Convex and pick or create the project; writes .env.local
+# add VITE_WORKOS_CLIENT_ID=<staging client ID> to .env.local (step 2 of "Deploy your own")
 npm run dev               # the app on http://localhost:5173 and the backend, both watching
 npm run check
 npm test

@@ -18,9 +18,9 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col">
-      <header className="flex items-center justify-between px-4 py-3">
-        <span className="text-lg font-semibold text-brand-800">{family?.name ?? "ForteFamily"}</span>
-        <button type="button" onClick={() => signOut()} className="min-h-11 px-2 text-sm text-stone-600">
+      <header className="flex items-center justify-between gap-3 px-4 py-3">
+        <span className="min-w-0 truncate text-lg font-semibold text-brand-800">{family?.name ?? "ForteFamily"}</span>
+        <button type="button" onClick={() => signOut()} className="min-h-11 shrink-0 px-2 text-sm text-stone-600">
           Sign out
         </button>
       </header>

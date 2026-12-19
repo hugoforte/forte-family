@@ -28,7 +28,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
         {members?.map((m) => (
           <li key={m._id} className="flex items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0">
-              <p className="font-medium">{m.name}</p>
+              <p className="break-words font-medium">{m.name}</p>
               <p className="truncate text-sm text-stone-500">
                 {m.role === "parent" ? "Parent" : "Child"}
                 {m.email ? ` · ${m.email}` : ""}
@@ -59,10 +59,15 @@ function AddMember() {
   const [role, setRole] = useState<"parent" | "child">("child");
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
+  // While an add is in flight the form is locked, so a second submit cannot
+  // repeat it and clearing the fields cannot erase newer typing.
+  const [pending, setPending] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (pending) return;
     setError(null);
+    setPending(true);
     try {
       await add({ name, email, role });
       setAdded(name.trim());
@@ -70,6 +75,8 @@ function AddMember() {
       setEmail("");
     } catch (err) {
       setError(userMessage(err));
+    } finally {
+      setPending(false);
     }
   }
 
@@ -83,6 +90,7 @@ function AddMember() {
           required
           value={name}
           onChange={(e) => setName(e.target.value)}
+          readOnly={pending}
           className="mt-1 block min-h-11 w-full rounded-md border border-stone-300 px-3"
         />
       </label>
@@ -94,10 +102,11 @@ function AddMember() {
           autoComplete="off"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
+          readOnly={pending}
           className="mt-1 block min-h-11 w-full rounded-md border border-stone-300 px-3"
         />
       </label>
-      <fieldset className="flex gap-4">
+      <fieldset disabled={pending} className="flex gap-4">
         <legend className="text-sm font-medium">Role</legend>
         {(["child", "parent"] as const).map((r) => (
           <label key={r} className="flex min-h-11 items-center gap-2">
@@ -108,8 +117,12 @@ function AddMember() {
       </fieldset>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {added && !error && <p role="status" className="text-sm text-brand-700">{added} was added.</p>}
-      <button type="submit" className="min-h-12 w-full rounded-lg bg-brand-700 px-4 font-medium text-white">
-        Add
+      <button
+        type="submit"
+        disabled={pending}
+        className="min-h-12 w-full rounded-lg bg-brand-700 px-4 font-medium text-white disabled:opacity-60"
+      >
+        {pending ? "Adding…" : "Add"}
       </button>
     </form>
   );

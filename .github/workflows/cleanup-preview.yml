@@ -12,8 +12,8 @@ permissions:
 
 jobs:
   cleanup:
-    # pull_request never passes secrets to a fork's PR.
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    # pull_request never passes secrets to another repository's PR.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
