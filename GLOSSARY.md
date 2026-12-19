@@ -1,0 +1,223 @@
+# ForteFamily
+
+ForteFamily is one family's shared system for its plans, chores, food, health, training and meetings, used by the family's Members and by their Agents.
+
+## People
+
+**Family**:
+The group of people one ForteFamily deployment serves. A person belongs to exactly one Family.
+_Avoid_: Household, home, tenant
+
+**Member**:
+A person in the Family, with their own sign-in.
+_Avoid_: User, account, profile
+
+**Parent**:
+A Member who runs the Family: invites Members, sets Access and decides Proposals. Parents see and manage their Children's records, Health included.
+_Avoid_: Adult, admin, guardian
+
+**Child**:
+A Member who is not a Parent. One Child differs from another only by Access.
+_Avoid_: Kid, minor, dependent
+
+**Owner**:
+The Member a record belongs to, who decides who else sees it.
+_Avoid_: Creator, author
+
+**Private**:
+Seen by its Owner only, and by the Parents when the Owner is a Child. Health records start Private.
+_Avoid_: Hidden, personal
+
+**Shared**:
+Seen by every Member who has Access to its Area, or, when Shared with named Members, by those Members only. Records outside Health start Shared.
+_Avoid_: Public, visible
+
+**Connection**:
+A Member's link to an outside service through its Connector, such as their Google Calendar, Oura or Withings account.
+_Avoid_: Device, account link
+
+**Connector**:
+The plugin that links ForteFamily to one outside service and sends or takes its data. Every Connector implements the same interface, so a new service needs no change to the core.
+_Avoid_: Integration, adapter
+
+## Agents and access
+
+**Agent**:
+An AI that acts for one Member and sees only what that Member may see. It runs in ForteFamily, or it is an outside AI client the Member signed in with their own sign-in.
+_Avoid_: Bot, assistant
+
+**Family Agent**:
+The Agent that acts for the Family as a whole, for example preparing and recording the Family Meeting. It sees only what is Shared with every Member, its Access is set by the Parents, and its Proposals go to the Parents.
+_Avoid_: House agent, shared agent
+
+**Area**:
+One part of the Family's life that Access is set for: Calendar, Tasks, Chores and Rewards, Food, Health, Training, Meetings or Notes.
+_Avoid_: Module, feature, scope
+
+**Access**:
+What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes that can be undone). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them.
+_Avoid_: Permission, right, scope
+
+**Proposal**:
+A change an Agent or Child asked for that waits until a Parent approves or declines it. Either Parent may decide it.
+_Avoid_: Suggestion, request, pending change
+
+## Calendar
+
+**Event**:
+Something on the Family's Google Calendar, seen by whoever Google shares that calendar with. A Task's due date is not an Event.
+_Avoid_: Appointment, booking
+
+**Reminder**:
+A message to one Member at a set time, such as a Dose to take or a Chore that is due.
+_Avoid_: Ping, nudge
+
+## Tasks and rewards
+
+**Task**:
+Something a Member is meant to do, with an optional due date and assignee.
+_Avoid_: To-do, job
+
+**Chore**:
+A Task that earns Points when a Parent confirms it was done.
+_Avoid_: Duty
+
+**Action Item**:
+A Task that a Meeting created; it is a Task, not a separate kind of thing.
+_Avoid_: Follow-up, takeaway
+
+**Project**:
+A group of Tasks toward one goal, such as painting the deck or planning a trip.
+_Avoid_: Board, epic
+
+**Points**:
+What a Child earns from Chores and spends on Rewards.
+_Avoid_: Credits, stars, coins
+
+**Reward**:
+Something a Child can buy with Points, such as screen time, a treat or money.
+_Avoid_: Prize, perk
+
+**Allowance**:
+A Reward paid in money.
+_Avoid_: Pocket money, salary
+
+## Health
+
+**Observation**:
+One health value for one Member at one time: a weight, a blood pressure, a Lab Result or a figure from a Body Scan.
+_Avoid_: Measurement, reading, vital, data point
+
+**Baseline**:
+A Member's own usual range for one kind of Observation, worked out from their past Observations.
+_Avoid_: Norm, average
+
+**Lab Report**:
+The document a lab issues for one blood test, holding several Lab Results.
+_Avoid_: Blood work, test results
+
+**Lab Result**:
+An Observation that comes from a Lab Report, with the lab's reference range.
+_Avoid_: Biomarker, lab value
+
+**Body Scan**:
+A body composition scan, for example by DEXA, and the document it produced.
+_Avoid_: Scan report
+
+**Draft**:
+An Observation read from a document that neither its Owner nor a Parent has approved yet; it does not count in trends or Alerts.
+_Avoid_: Unverified, parsed value
+
+**Alert**:
+A flag that a Member's Observations have drifted from the reference range or their Baseline.
+_Avoid_: Warning, alarm
+
+**Medication**:
+A medicine or supplement a Member takes, on a Schedule.
+_Avoid_: Med, drug, prescription
+
+**Schedule**:
+When a Medication is meant to be taken.
+_Avoid_: Regimen
+
+**Dose**:
+One taking of a Medication, recorded as taken or missed.
+_Avoid_: Intake, pill
+
+**Visit**:
+A Member's time with a doctor or dentist, and what came of it.
+_Avoid_: Appointment, consultation
+
+## Training
+
+**Workout**:
+One bout of training by one Member, recorded in ForteFamily or brought in through a Connector.
+_Avoid_: Activity, routine
+
+**Exercise**:
+One movement in a Workout, such as a squat.
+_Avoid_: Movement, lift
+
+**Set**:
+One run of an Exercise: its repetitions and weight.
+_Avoid_: Round
+
+**Program**:
+Workouts laid out over weeks, such as StrongLifts 5×5.
+_Avoid_: Routine, training plan
+
+## Food
+
+**Meal Plan**:
+The Meals the Family means to eat in one week, settled in the Family Meeting.
+_Avoid_: Menu, food plan
+
+**Recipe**:
+How to cook one dish.
+_Avoid_: Cookbook entry
+
+**Meal**:
+One slot of the Meal Plan (breakfast, lunch or dinner on one day) and what is eaten in it: a Recipe, leftovers or eating out.
+_Avoid_: Course, food entry
+
+**Pantry**:
+Everything the Family has in stock at home, as Stock Items.
+_Avoid_: Inventory, fridge, larder
+
+**Stock Item**:
+One food or home supply in the Pantry, with an amount and, where it has one, an expiry date.
+_Avoid_: Product, ingredient, inventory item
+
+**Shopping List**:
+The one list of what the Family needs to buy.
+_Avoid_: Grocery list, cart
+
+## Meetings and notes
+
+**Meeting**:
+A time the Family, or the Parents, sit down together, with an agenda, a Transcript, Decisions and Action Items. It is either a Family Meeting or a Parents' Meeting.
+_Avoid_: Check-in, sync
+
+**Family Meeting**:
+The weekly Meeting of every Member, prepared and recorded by the Family Agent.
+_Avoid_: Family council
+
+**Parents' Meeting**:
+A Meeting of the Parents only, prepared and recorded by a Parent's Agent. Everything in it is Shared with the Parents only.
+_Avoid_: Adults' meeting
+
+**Agenda Item**:
+One thing a Meeting means to discuss, including a conflict or "how we improve as a family".
+_Avoid_: Topic, point, issue
+
+**Transcript**:
+What was said in a Meeting, written out from its recording.
+_Avoid_: Minutes, recording
+
+**Decision**:
+Something a Meeting agreed, recorded with the Meeting.
+_Avoid_: Resolution, ruling
+
+**Note**:
+Free text a Member keeps in ForteFamily, Private or Shared like any other record.
+_Avoid_: Memo, doc, page
