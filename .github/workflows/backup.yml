@@ -1,58 +1,63 @@
 name: Backup
 
-# The nightly encrypted backup, as a reusable workflow. It never runs in this
-# repository: a private backups repository calls it on a schedule, and holds
-# the production deploy key and the releases. A called workflow runs in its
-# caller's context, so the key and the token that writes releases exist only
-# in runs the backups repository starts, never in a pull request here.
-# See docs/guides/backup-and-restore.md.
+# The nightly encrypted Backup of the production Convex deployment, kept as
+# a release in a private backups repository. See
+# docs/guides/backup-and-restore.md.
 #
-# The caller grants `contents: write` (releases) and `issues: write` (a
-# failed run opens an issue) and passes its CONVEX_DEPLOY_KEY secret.
+# The job runs in the "backup" environment, which only main may use. It holds
+# the two secrets: CONVEX_DEPLOY_KEY (production) and BACKUP_REPO_TOKEN (a
+# fine-grained token with contents and issues write on the backups
+# repository alone). A pull request's code never runs in that environment,
+# so it never reaches them. The run's log is public: it shows sizes, tags and
+# the deployment's name, never data or keys.
+#
+# A copy of ForteFamily that has not set up Backups (no BACKUP_REPO
+# variable) skips the job.
 on:
-  workflow_call:
-    inputs:
-      app-repository:
-        description: The copy of ForteFamily whose backup scripts run, as owner/name; the same repository as in the caller's `uses:`.
-        type: string
-        required: true
-      app-ref:
-        description: The branch, tag or commit of app-repository to run; the same ref as in the caller's `uses:`, so the workflow and the scripts come from one commit. Production's branch takes the export with production's Convex version.
-        type: string
-        default: main
-      keep:
-        description: How many backup releases to keep.
-        type: number
-        default: 30
-      recipients-file:
-        description: Path in the calling repository to the age recipients, one public key per line.
-        type: string
-        default: recipients.txt
-    secrets:
-      CONVEX_DEPLOY_KEY:
-        description: A deploy key for the production Convex deployment.
-        required: true
+  schedule:
+    # 02:23 UTC: 03:23 in Sweden in winter, 04:23 in summer.
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+# Never two at once, and never cancel one part-way through an upload.
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   backup:
+    if: vars.BACKUP_REPO != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
-      issues: write
+    environment: backup
+    env:
+      BACKUP_REPO: ${{ vars.BACKUP_REPO }}
     steps:
-      - name: Check out the backups repository (recipients)
-        uses: actions/checkout@v4
-        with:
-          path: backups
-          persist-credentials: false
+      - name: Check the secrets
+        env:
+          HAS_KEY: ${{ secrets.CONVEX_DEPLOY_KEY != '' }}
+          HAS_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN != '' }}
+        run: |
+          if [ "$HAS_KEY" != "true" ] || [ "$HAS_TOKEN" != "true" ]; then
+            echo "::error title=Backup secrets missing::The backup environment needs CONVEX_DEPLOY_KEY and BACKUP_REPO_TOKEN (docs/guides/backup-and-restore.md)."
+            exit 1
+          fi
 
       - name: Check out ForteFamily (backup scripts)
         uses: actions/checkout@v4
         with:
-          repository: ${{ inputs.app-repository }}
-          ref: ${{ inputs.app-ref }}
           path: app
+          persist-credentials: false
+
+      - name: Check out the backups repository (recipients)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.BACKUP_REPO }}
+          token: ${{ secrets.BACKUP_REPO_TOKEN }}
+          path: backups
           persist-credentials: false
 
       - uses: actions/setup-node@v4
@@ -77,33 +82,29 @@ jobs:
         working-directory: app
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-          GH_TOKEN: ${{ github.token }}
-          RECIPIENTS_FILE: ${{ github.workspace }}/backups/${{ inputs.recipients-file }}
-          BACKUP_REPO: ${{ github.repository }}
-          KEEP: ${{ inputs.keep }}
-          APP_REPOSITORY: ${{ inputs.app-repository }}
+          GH_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
+          RECIPIENTS_FILE: ${{ github.workspace }}/backups/recipients.txt
+          KEEP: "30"
+          APP_REPOSITORY: ${{ github.repository }}
+          APP_COMMIT: ${{ github.sha }}
           REQUIRE_PRODUCTION_KEY: "true"
-        run: |
-          if [ -z "$CONVEX_DEPLOY_KEY" ]; then
-            echo "::error title=No deploy key::The calling repository has no CONVEX_DEPLOY_KEY secret: add a production deploy key (docs/guides/backup-and-restore.md)."
-            exit 1
-          fi
-          APP_COMMIT="$(git rev-parse HEAD)" node scripts/backup/backup.mjs
+        run: node scripts/backup/backup.mjs
 
-      # One open issue at a time: a second failure comments on it instead. A
-      # run that hits its time limit counts as cancelled, so it opens one too.
+      # One open issue at a time, in the backups repository: a second failure
+      # comments on it instead. A run that hits its time limit counts as
+      # cancelled, so it opens one too.
       - name: Open an issue
         if: failure() || cancelled()
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           day="$(date -u +%F)"
-          body="The backup run of ${day} failed: ${RUN_URL}. Old backups are deleted only after a new one is uploaded and checked whole, so this failure lost none. See the run's log, fix the cause, then run the workflow again by hand."
-          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title \
+          body="The backup run of ${day} failed: ${RUN_URL}. Old backups are deleted only after a new one is uploaded and checked whole, so this failure lost none. See the run's log, fix the cause, then run the Backup workflow again by hand."
+          open="$(gh issue list --repo "$BACKUP_REPO" --state open --limit 100 --json number,title \
             --jq 'map(select(.title | startswith("Nightly backup failed"))) | .[0].number // empty')"
           if [ -n "$open" ]; then
-            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+            gh issue comment "$open" --repo "$BACKUP_REPO" --body "$body"
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "Nightly backup failed: ${day}" --body "$body"
+            gh issue create --repo "$BACKUP_REPO" --title "Nightly backup failed: ${day}" --body "$body"
           fi

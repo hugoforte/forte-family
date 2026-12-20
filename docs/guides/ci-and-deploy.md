@@ -12,7 +12,7 @@ How ForteFamily is built, tested and deployed, and how another family deploys it
 ## Checks
 
 - `pr-checks.yml`, on every pull request and every push to `main`: `npm run check` (typechecks the backend, the app, the tests and the backup scripts, then builds) and `npm test` (Vitest: the backend with `convex-test`, the app's helpers with jsdom, the backup scripts' logic with Node).
-- `backup.yml` never runs in this repository: it is the reusable workflow a private backups repository calls every night ([backup-and-restore.md](backup-and-restore.md)).
+- `backup.yml`, every night and by hand, on `main` only: the encrypted Backup of production, kept in a private backups repository. It skips where the repository variable `BACKUP_REPO` is not set ([backup-and-restore.md](backup-and-restore.md)).
 - `preview-playwright.yml` runs Playwright against real deployments, on a phone-sized screen:
   - `e2e-guest`, on a pull request, against the branch's preview: a visitor with no session is asked to sign in on every path, and a sign-in that matches no Member sees nothing. This is the merge gate.
   - `e2e-members`, on a pull request, against the branch's preview: the test Parent sees email addresses, adds a Child (who has no sign-in to reset yet), sees it in the Activity and removes them; the test Child sees no email addresses, no add form and no Activity.

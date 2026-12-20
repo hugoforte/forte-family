@@ -11,7 +11,7 @@ How a Family's data is backed up every night, kept away from its deployment, and
   - `forte-family-<tag>.manifest.json`: unencrypted, so it names nothing from inside the export: the deployment it came from (such as `prod:happy-otter-123`), the app repository and commit that took it, and the encrypted file's size and SHA-256, which the restore checks.
 - Once GitHub shows both files at their full size, and its release list shows the new Backup as the newest complete one, Backups beyond the newest 30 are deleted. The list can lag a new release, so the run reads it up to 6 times, 5 seconds apart. If it still does not show the Backup, or shows a newer one from another run, the run fails without pruning; the new Backup is whole and recorded, and the next run prunes. The newest 30 are 30 nights, unless Backups are also run by hand, since every run makes one. A release that did not upload whole is deleted instead; if even that fails, it is never picked for a restore and the next run deletes it.
 - Only production is uploaded: `backup.mjs` refuses a deployment whose `ALLOW_DEMO_SEED` is `true`, which dev and previews have (see "Deploy your own" in [ci-and-deploy.md](ci-and-deploy.md)), and the nightly run refuses a deploy key that is not a production key. A dev Backup can never become the newest Backup or push the real ones out.
-- A run that fails or hits its time limit opens an issue in the backups repository titled `Nightly backup failed: YYYY-MM-DD`, or comments on the one already open. A run that never starts (no Actions minutes left, or the called workflow missing) opens none; GitHub only emails about it. The warning below covers that case.
+- A run that fails or hits its time limit opens an issue in the backups repository titled `Nightly backup failed: YYYY-MM-DD`, or comments on the one already open. A run that never starts (a schedule GitHub turned off, see below) opens none; GitHub only emails about it. The warning below covers that case.
 
 ### When Backups stop
 
@@ -23,11 +23,15 @@ The time is recorded only by scripts that have `backups:record`, against a deplo
 - **Production must be at least as new as the scripts.** If production lacks `backups:record` (a failed deploy, or a restore that deployed an older commit), the run uploads the Backup, checks it, then fails with "the step after the upload failed, so nothing was pruned". That Backup is whole; deploy `main` again and the next run records.
 - **After a restore**, the deployment holds the time recorded before that Backup was taken, or none for a Backup older than the warning. Step 4 of "Restore" records a fresh one.
 
-### Why two repositories
+### Where it runs
 
-The work is done by the reusable workflow [`.github/workflows/backup.yml`](../../.github/workflows/backup.yml) in this repository, which never runs here. The private backups repository calls it on a schedule and holds the three things that must stay private: the production deploy key (secret `CONVEX_DEPLOY_KEY`), the recipients and the releases. A called workflow runs in its caller's context, so the deploy key and the token that writes releases exist only in runs the backups repository starts. Code in a pull request to this repository never runs with them.
+The workflow [`.github/workflows/backup.yml`](../../.github/workflows/backup.yml) runs in this repository, on its `main`, which is what production runs: the export is taken with production's Convex version and schema. Actions minutes are free for a public repository, so the run does not stop when a private repository's free minutes run out.
 
-The caller runs this repository's `main`, which is what production runs, so the export is taken with the same Convex version and schema as production. That also means the key is as safe as what merges to `main`. The job installs only the app's runtime packages, with no install scripts. To review each change before it runs with the key, pin `uses:` and `app-ref` to the same commit and move both by pull request in the backups repository.
+Its job runs in the GitHub environment `backup`, which only `main` may use and which holds the two secrets: the production deploy key and a token for the private backups repository. A pull request's code never runs in that environment, so it never reaches them, and the key is as safe as what merges to `main`. The job installs only the app's runtime packages, with no install scripts. The run's log is public: it shows sizes, tags and the deployment's name, never data or keys.
+
+GitHub turns off the schedule of a public repository with no commits for 60 days, and only emails about it. Watch for that email, and run the workflow once by hand to turn it back on.
+
+The private backups repository holds what must stay private and needs no Actions minutes: `recipients.txt` and the releases, and the failure issues open there.
 
 ## Set it up
 
@@ -35,39 +39,17 @@ For your own deployment, once production runs (step 6 of "Deploy your own" in [c
 
 1. **Create a private repository** for the Backups, such as `<you>/forte-family-backups`.
 2. **Add `recipients.txt`**: one age or SSH public key per line (`age1…`, `ssh-ed25519 …` or `ssh-rsa …`), and lines that are empty or start with `#`. age is strict: no space before a key and nothing after an `age1…` key (an SSH key may have a comment after it). List the SSH key of each machine you would restore from, and one age key kept somewhere safe away from all of them (`age-keygen` makes one). Anyone holding the private half of any key can read every Backup taken while it was listed.
-3. **Add the caller workflow** as `.github/workflows/nightly.yml`:
-
-   ```yaml
-   name: Nightly backup
-   on:
-     schedule:
-       - cron: "23 2 * * *"
-     workflow_dispatch:
-   concurrency:
-     group: nightly-backup
-     cancel-in-progress: false
-   permissions:
-     contents: write # releases
-     issues: write # a failed run opens an issue
-   jobs:
-     backup:
-       uses: <you>/forte-family/.github/workflows/backup.yml@main
-       with:
-         app-repository: <you>/forte-family
-         app-ref: main
-       secrets:
-         CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-   ```
-
-   `app-repository` and `app-ref` name the same copy and ref of ForteFamily as `uses:`; the workflow checks out its scripts from there. `keep` (default 30) and `recipients-file` (default `recipients.txt`) are optional inputs. Merge ForteFamily's `backup.yml` to `main` before this file, or every run fails to start.
-4. **Add the deploy key** as the backups repository's `CONVEX_DEPLOY_KEY` secret. From a checkout of ForteFamily linked to your Convex project, this makes a production deploy key and stores it without ever showing it:
+3. **Create the `backup` environment** in your copy of ForteFamily (Settings, Environments, New environment), and under "Deployment branches and tags" allow only `main`.
+4. **Add the token** as the environment secret `BACKUP_REPO_TOKEN`: a fine-grained personal access token (Settings, Developer settings, Personal access tokens, Fine-grained tokens) for the backups repository alone, with repository permissions Contents "Read and write" and Issues "Read and write". Paste it straight into the secret's page.
+5. **Add the deploy key** as the environment secret `CONVEX_DEPLOY_KEY`. From a checkout of ForteFamily linked to your Convex project, this makes a production deploy key and stores it without ever showing it:
 
    ```sh
-   npx convex deployment token create nightly-backup --prod | gh secret set CONVEX_DEPLOY_KEY --repo <you>/forte-family-backups
+   npx convex deployment token create nightly-backup --prod | gh secret set CONVEX_DEPLOY_KEY --env backup --repo <you>/forte-family
    ```
 
-   A Convex deploy key can also deploy and change data, not only export it, so keep it in that repository alone.
-5. **Run it once by hand** (`gh workflow run nightly.yml --repo <you>/forte-family-backups`), check the release, then run the drill below.
+   A Convex deploy key can also deploy and change data, not only export it, so keep it in that environment alone.
+6. **Name the backups repository** in the repository variable `BACKUP_REPO`: `gh variable set BACKUP_REPO --body <you>/forte-family-backups --repo <you>/forte-family`. Without it the workflow skips its job, so a copy that has not set up Backups gets no failing run.
+7. **Run it once by hand** (`gh workflow run backup.yml --repo <you>/forte-family`), check the release, then run the drill below.
 
 ## Restore
 
