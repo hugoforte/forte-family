@@ -5,8 +5,11 @@
 //
 // It reads the GitHub Deployments that Vercel's git integration creates
 // (project setting "Create Deployments in GitHub"), with the job's own
-// GITHUB_TOKEN, so jobs that run pull request code never hold a Vercel token.
+// GITHUB_TOKEN, so the jobs that run pull request code hold no Vercel token.
 // Needs GITHUB_TOKEN (permission deployments: read) and GITHUB_REPOSITORY.
+// VERCEL_PROJECT_NAME is needed only when several Vercel projects deploy this
+// repository, which makes Vercel add the project to the environment name.
+import { environmentName, newestDeployment, verdict } from "./deployment-status.mjs";
 
 const token = process.env.GITHUB_TOKEN;
 const repo = process.env.GITHUB_REPOSITORY;
@@ -29,9 +32,7 @@ if (!sha) {
   throw new Error("Missing TARGET_SHA / GITHUB_SHA");
 }
 
-// Vercel names the environments "Preview" and "Production", with the project
-// name after them when several projects deploy one repository.
-const environmentPrefix = target === "production" ? "Production" : "Preview";
+const environment = environmentName(target, process.env.VERCEL_PROJECT_NAME);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -49,14 +50,15 @@ async function github(path) {
   return res.json();
 }
 
-/** The newest status of the newest matching deployment, or undefined. */
-async function latestStatus() {
-  const deployments = (await github(`/deployments?sha=${encodeURIComponent(sha)}&per_page=100`))
-    .filter((d) => d.creator?.login === "vercel[bot]" && d.environment?.startsWith(environmentPrefix))
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  if (deployments.length === 0) return undefined;
-  const [status] = await github(`/deployments/${deployments[0].id}/statuses?per_page=1`);
-  return { environment: deployments[0].environment, state: status?.state ?? "pending", status };
+// Without Vercel's GitHub Deployments the wait below could only time out, so
+// a repository that has none at all fails at once and says why.
+async function requireVercelDeployments() {
+  const recent = await github("/deployments?per_page=100");
+  if (!recent.some((d) => d.creator?.login === "vercel[bot]")) {
+    throw new Error(
+      `${repo} has no GitHub Deployments from Vercel. Turn on "Create Deployments in GitHub" in the Vercel project's Git settings (docs/guides/ci-and-deploy.md).`,
+    );
+  }
 }
 
 async function findReadyDeploymentUrl() {
@@ -64,22 +66,22 @@ async function findReadyDeploymentUrl() {
   const delayMs = 15000;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const found = await latestStatus();
+    const deployment = newestDeployment(await github(`/deployments?sha=${encodeURIComponent(sha)}&per_page=100`), environment);
+    if (!deployment && attempt === 1) await requireVercelDeployments();
+    const v = deployment
+      ? verdict(await github(`/deployments/${deployment.id}/statuses?per_page=100`))
+      : { kind: "waiting", detail: "no deployment yet" };
 
-    if (found?.state === "success" && found.status.environment_url) {
-      return found.status.environment_url.replace(/\/$/, "");
-    }
-    if (found?.state === "failure" || found?.state === "error") {
-      throw new Error(`The ${target} deployment of ${sha} ended ${found.state}: ${found.status.log_url || found.status.target_url || ""}`);
-    }
+    if (v.kind === "ready") return v.url;
+    if (v.kind === "failed") throw new Error(`The ${environment} deployment of ${sha} (GitHub deployment ${deployment.id}) ${v.reason}`);
 
-    console.log(`Attempt ${attempt}/${maxAttempts}: no successful ${target} deployment yet for ${sha} (${found?.state ?? "none"})`);
+    console.log(`Attempt ${attempt}/${maxAttempts}: the ${environment} deployment of ${sha} is not ready (${v.detail})`);
     if (attempt < maxAttempts) {
       await sleep(delayMs);
     }
   }
 
-  throw new Error(`No successful ${target} deployment found for commit ${sha} after waiting 10 minutes`);
+  throw new Error(`No ready ${environment} deployment of ${sha} after waiting 10 minutes`);
 }
 
 const deploymentUrl = await findReadyDeploymentUrl();

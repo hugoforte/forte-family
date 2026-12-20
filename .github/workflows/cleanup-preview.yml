@@ -5,9 +5,11 @@ name: Clean up preview deployments
 # The branch's Convex preview backend deletes itself after 5 days.
 #
 # pull_request_target, not pull_request: it runs this file as it is on the
-# base branch, never the PR's copy, so pull request code cannot reach the
-# Vercel token. This job is the only one that holds it, and it never checks
-# out or runs the PR's code.
+# base branch, never the PR's copy. It is the only job given the Vercel
+# token, and it never checks out or runs the PR's code, so no dependency or
+# test of a PR runs with the token in reach. The token is still a repository
+# secret: a branch of this repository could add a workflow that reads it, so
+# only people trusted with it may push branches here.
 on:
   pull_request_target:
     types: [closed]

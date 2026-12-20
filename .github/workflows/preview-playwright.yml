@@ -35,13 +35,17 @@ env:
   # Jobs skip with a notice, not a failure, where these are missing, so a
   # fork or a self-hosted copy without Vercel wired up gets no red CI. A repo
   # whose variable E2E_REQUIRED is "true" fails instead, so a lost secret
-  # cannot turn the merge gate green without running a test.
+  # cannot turn the merge gate green without running a test. A copy with the
+  # secrets but without Vercel's GitHub Deployments fails at once, saying so.
   # Previews sit behind Vercel's login; the bypass secret lets the tests in.
   HAS_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET != '' }}
   HAS_E2E: ${{ secrets.WORKOS_API_KEY != '' && secrets.E2E_PASSWORD != '' && vars.VITE_WORKOS_CLIENT_ID != '' }}
   E2E_REQUIRED: ${{ vars.E2E_REQUIRED }}
   # The AuthKit application the previews sign in to; public.
   VITE_WORKOS_CLIENT_ID: ${{ vars.VITE_WORKOS_CLIENT_ID }}
+  # Set only when several Vercel projects deploy this repository
+  # (scripts/ci/resolve-vercel-deployment-url.mjs).
+  VERCEL_PROJECT_NAME: ${{ vars.VERCEL_PROJECT_NAME }}
 
 jobs:
   e2e-guest:
