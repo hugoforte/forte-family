@@ -1,0 +1,79 @@
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The gate's inputs: the viewer query and the link action. Each test sets them.
+let viewer: unknown;
+const link = vi.fn();
+
+vi.mock("convex/react", () => ({
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+  useQuery: () => viewer,
+  useAction: () => link,
+  useMutation: () => vi.fn(),
+}));
+vi.mock("@workos-inc/authkit-react", () => ({
+  useAuth: () => ({ user: { email: "sam@example.org" }, signOut: vi.fn() }),
+}));
+// The signed-in pages are not under test here.
+vi.mock("./design/AppShell", () => ({ AppShell: () => <p>The app</p> }));
+
+const { default: App } = await import("./App");
+
+function renderApp() {
+  return render(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+describe("the gate after sign-in", () => {
+  beforeEach(() => {
+    viewer = null;
+    link.mockReset();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("tells a sign-in that matches no Member to ask to be added", async () => {
+    link.mockResolvedValue({ status: "notMember" });
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "You're not a Member of this Family" })).toBeInTheDocument();
+  });
+
+  it("tells a Member whose address is linked to another sign-in to ask for a reset", async () => {
+    link.mockResolvedValue({ status: "linkedToAnotherSignIn" });
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "Your sign-in needs a reset" })).toBeInTheDocument();
+    expect(screen.queryByText(/Ask a Parent to add you/)).not.toBeInTheDocument();
+  });
+
+  it("links again, rather than waiting forever, when a reset unlinks an open app", async () => {
+    link.mockResolvedValue({ status: "linked", memberId: "m1" });
+    const { rerender } = renderApp();
+    await act(async () => {});
+    expect(link).toHaveBeenCalledTimes(1);
+
+    viewer = { _id: "m1", name: "Sam", role: "child" };
+    rerender(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("The app")).toBeInTheDocument();
+
+    // A Parent resets Sam's sign-in: the viewer query goes back to null.
+    link.mockResolvedValue({ status: "linkedToAnotherSignIn" });
+    viewer = null;
+    rerender(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("heading", { name: "Your sign-in needs a reset" })).toBeInTheDocument();
+    expect(link).toHaveBeenCalledTimes(2);
+  });
+});

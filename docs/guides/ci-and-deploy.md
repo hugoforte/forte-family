@@ -15,7 +15,7 @@ How ForteFamily is built, tested and deployed, and how another family deploys it
 - `backup.yml` never runs in this repository: it is the reusable workflow a private backups repository calls every night ([backup-and-restore.md](backup-and-restore.md)).
 - `preview-playwright.yml` runs Playwright against real deployments, on a phone-sized screen:
   - `e2e-guest`, on a pull request, against the branch's preview: a visitor with no session is asked to sign in on every path, and a sign-in that matches no Member sees nothing. This is the merge gate.
-  - `e2e-members`, on a pull request, against the branch's preview: the test Parent sees email addresses, adds a Child, sees it in the Activity and removes them; the test Child sees no email addresses, no add form and no Activity.
+  - `e2e-members`, on a pull request, against the branch's preview: the test Parent sees email addresses, adds a Child (who has no sign-in to reset yet), sees it in the Activity and removes them; the test Child sees no email addresses, no add form and no Activity.
   - `production-smoke`, after a push to `main` and every Monday: production serves the app and asks to sign in. It is read-only and never signs in.
 - The Playwright jobs find the deployment to test in the GitHub Deployments that Vercel creates for each commit, with the job's own `GITHUB_TOKEN`. No job that runs a pull request's code (its dependencies, its tests) is given a Vercel token: only `cleanup-preview.yml` is, and it runs on `pull_request_target`, so its steps come from the base branch and it never checks out the pull request. The token is still a repository secret, which a workflow added on a branch of this repository could read, so only people trusted with it may push branches. Forks get no secrets. When several Vercel projects deploy the repository, set the variable `VERCEL_PROJECT_NAME`: Vercel then names the environments `Preview – <project>`.
 - A job that lacks its secrets skips with a notice instead of failing, so a fork or a copy without Vercel gets no red CI. Where the repository variable `E2E_REQUIRED` is `true`, a missing secret fails the job instead, so the merge gate cannot pass without running a test.
@@ -61,3 +61,13 @@ One Family, one deployment (ADR-0002). You need a Convex account, a Vercel accou
    The first Parent adds every other Member in the app.
 
 7. **Back it up.** Set up the nightly encrypted backup in a private repository of its own, then run the restore drill once: [backup-and-restore.md](backup-and-restore.md).
+
+## When a sign-in no longer links
+
+A Member whose sign-in was recreated (a new WorkOS user with the same email address) sees "Your sign-in needs a reset". A Parent taps **Reset sign-in** beside them on the Family page, and their next sign-in links again. When no Parent can sign in, for example the only Parent's own sign-in was recreated, reset it from the Convex CLI:
+
+```sh
+npx convex run --prod members:resetSignInByEmail '{"email": "pat@example.org"}'
+```
+
+Both are recorded in the Activity. A reset signs no one out.

@@ -138,12 +138,29 @@ describe("members.resetSignIn", () => {
 
     const sam = await t.run(async (ctx) => ctx.db.get("members", childId));
     expect(sam?.workosUserId).toBeUndefined();
-    expect((await asParent.query(api.members.list, {}))[1]).toMatchObject({ name: "Sam", signedIn: false });
+    expect((await asParent.query(api.members.list, {}))[1]).toMatchObject({
+      name: "Sam",
+      signedIn: false,
+      signedInBefore: true,
+    });
     const recent = await asParent.query(api.activity.recent, {});
     expect(recent[0]).toMatchObject({ action: "member.signInReset", actorName: "Pat", subjectName: "Sam" });
 
     const linked = await t.mutation(internal.members.linkSignIn, { workosUserId: "user_sam_new", email: "sam@example.org" });
     expect(linked).toEqual({ status: "linked", memberId: childId });
+    // A Parent sees which sign-in took the link after the reset.
+    const after = await asParent.query(api.activity.recent, {});
+    expect(after[0]).toMatchObject({ action: "member.signedInAgain", subjectName: "Sam" });
+  });
+
+  it("tells a Parent when the sign-in is already reset", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await t.run(async (ctx) => ctx.db.patch("members", childId, { firstSignedInAt: 1 }));
+    await asParent.mutation(api.members.resetSignIn, { memberId: childId });
+    await expect(asParent.mutation(api.members.resetSignIn, { memberId: childId })).rejects.toMatchObject({
+      data: "The sign-in of Sam is already reset",
+    });
   });
 
   it("refuses a Child", async () => {
@@ -155,9 +172,9 @@ describe("members.resetSignIn", () => {
   it("refuses a Parent's own sign-in, which they are using", async () => {
     const t = newTest();
     const { asParent, parentId } = await familyWithParentAndChild(t);
-    await expect(asParent.mutation(api.members.resetSignIn, { memberId: parentId })).rejects.toThrow(
-      "cannot reset their own sign-in",
-    );
+    await expect(asParent.mutation(api.members.resetSignIn, { memberId: parentId })).rejects.toMatchObject({
+      data: "A Parent cannot reset their own sign-in",
+    });
   });
 
   it("refuses a Member who has not signed in, and records nothing", async () => {
@@ -166,7 +183,19 @@ describe("members.resetSignIn", () => {
     const robin = await t.run(async (ctx) =>
       ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child" }),
     );
-    await expect(asParent.mutation(api.members.resetSignIn, { memberId: robin })).rejects.toThrow("has not signed in");
+    await expect(asParent.mutation(api.members.resetSignIn, { memberId: robin })).rejects.toMatchObject({
+      data: "Robin has not signed in yet",
+    });
+    expect(await t.run(async (ctx) => ctx.db.query("activity").collect())).toEqual([]);
+  });
+
+  it("from the CLI, refuses a Member with no sign-in, and records nothing", async () => {
+    const t = newTest();
+    await familyWithParentAndChild(t);
+    await t.run(async (ctx) => ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child" }));
+    await expect(t.mutation(internal.members.resetSignInByEmail, { email: "robin@example.org" })).rejects.toThrow(
+      "has not signed in",
+    );
     expect(await t.run(async (ctx) => ctx.db.query("activity").collect())).toEqual([]);
   });
 });

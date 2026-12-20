@@ -15,6 +15,8 @@ export function describeActivity(e: Pick<Entry, "action"> & Partial<Pick<Entry, 
       return `${who} signed in for the first time`;
     case "member.signInReset":
       return e.actorName ? `${e.actorName} reset the sign-in of ${who}` : `The sign-in of ${who} was reset`;
+    case "member.signedInAgain":
+      return `${who} signed in again after a reset`;
     case "member.removed":
       return `${e.actorName ?? "Someone"} removed ${who}`;
   }

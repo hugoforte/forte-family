@@ -15,9 +15,11 @@ const memberEntry = v.object({
   _id: v.id("members"),
   name: v.string(),
   role: roleValidator,
-  // Only a Parent sees these two.
+  // Only a Parent sees these. signedInBefore with signedIn false means the
+  // sign-in was reset and the Member has not signed in again.
   email: v.optional(v.string()),
   signedIn: v.optional(v.boolean()),
+  signedInBefore: v.optional(v.boolean()),
 });
 
 async function allMembers(ctx: QueryCtx): Promise<Doc<"members">[]> {
@@ -53,7 +55,9 @@ export const list = query({
       _id: m._id,
       name: m.name,
       role: m.role,
-      ...(isParent ? { email: m.email, signedIn: m.workosUserId !== undefined } : {}),
+      ...(isParent
+        ? { email: m.email, signedIn: m.workosUserId !== undefined, signedInBefore: m.firstSignedInAt !== undefined }
+        : {}),
     }));
   },
 });
@@ -154,8 +158,10 @@ export const linkSignIn = internalMutation({
       return { status: "linkedToAnotherSignIn" };
     }
     if (member.firstSignedInAt !== undefined) {
-      // Linked again after a reset: not a first sign-in.
+      // Linked again after a reset: not a first sign-in, but recorded, so a
+      // Parent sees that a sign-in took the link.
       await ctx.db.patch("members", member._id, { workosUserId });
+      await recordActivity(ctx, "member.signedInAgain", member._id, member);
       return { status: "linked", memberId: member._id };
     }
     await ctx.db.patch("members", member._id, { workosUserId, firstSignedInAt: Date.now() });
@@ -165,9 +171,17 @@ export const linkSignIn = internalMutation({
 });
 
 // Clears a Member's link to their sign-in, so the next sign-in with their
-// email address links instead. The first sign-in's time stays, so linking
-// again records no second first sign-in.
+// email address links instead. It signs no one out: a session of the old
+// sign-in that still works can take the link again. The first sign-in's time
+// stays, so linking again records no second first sign-in.
 async function clearSignIn(ctx: MutationCtx, member: Doc<"members">, actorId: Id<"members"> | undefined) {
+  if (member.workosUserId === undefined) {
+    throw new ConvexError(
+      member.firstSignedInAt === undefined
+        ? `${member.name} has not signed in yet`
+        : `The sign-in of ${member.name} is already reset`,
+    );
+  }
   await ctx.db.patch("members", member._id, { workosUserId: undefined });
   await recordActivity(ctx, "member.signInReset", actorId, member);
 }
@@ -181,7 +195,6 @@ export const resetSignIn = mutation({
     const member = await ctx.db.get("members", memberId);
     if (!member) throw new ConvexError("That Member is no longer in the Family");
     if (member._id === parent._id) throw new ConvexError("A Parent cannot reset their own sign-in");
-    if (member.workosUserId === undefined) throw new ConvexError(`${member.name} has not signed in yet`);
     await clearSignIn(ctx, member, parent._id);
     return null;
   },

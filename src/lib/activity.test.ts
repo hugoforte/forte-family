@@ -13,5 +13,8 @@ describe("describeActivity", () => {
       "Pat reset the sign-in of Sam",
     );
     expect(describeActivity({ action: "member.signInReset", subjectName: "Sam" })).toBe("The sign-in of Sam was reset");
+    expect(describeActivity({ action: "member.signedInAgain", subjectName: "Sam" })).toBe(
+      "Sam signed in again after a reset",
+    );
   });
 });

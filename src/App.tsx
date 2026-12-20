@@ -31,6 +31,12 @@ function MemberGate() {
   const viewer = useQuery(api.members.viewer, {});
   const [linkState, setLinkState] = useState<LinkState>("idle");
 
+  // Once linked, forget how linking went: if a Parent later resets this
+  // sign-in, the viewer turns null again and linking starts over.
+  useEffect(() => {
+    if (viewer && linkState !== "idle") setLinkState("idle");
+  }, [viewer, linkState]);
+
   useEffect(() => {
     if (viewer !== null || linkState !== "idle") return;
     setLinkState("linking");

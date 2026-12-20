@@ -33,7 +33,11 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
               <p className="truncate text-sm text-stone-500">
                 {m.role === "parent" ? "Parent" : "Child"}
                 {m.email ? ` · ${m.email}` : ""}
-                {isParent && m.signedIn === false ? " · not signed in yet" : ""}
+                {isParent && m.signedIn === false
+                  ? m.signedInBefore
+                    ? " · sign-in reset, not signed in again yet"
+                    : " · not signed in yet"
+                  : ""}
               </p>
             </div>
             {isParent && m._id !== viewer._id && (
@@ -44,7 +48,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
                     type="button"
                     onClick={() =>
                       void confirmAndRun(
-                        `Reset the sign-in of ${m.name}? They sign in again with the same email address.`,
+                        `Reset the sign-in of ${m.name}? Use this when their sign-in was recreated and no longer gets them in. It signs no one out: the next sign-in with their email address takes over.`,
                         () => resetSignIn({ memberId: m._id }),
                       )
                     }
