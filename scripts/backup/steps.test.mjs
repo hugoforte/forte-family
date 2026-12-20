@@ -12,7 +12,8 @@ const listed = (tag) => JSON.stringify({ tag, assets: Object.values(backupFileNa
 /**
  * A fake `gh` that records each call and answers from `answers`, keyed by
  * the subcommand ("release create", "release view", "api", "release delete").
- * @param {Record<string, string | Error>} answers
+ * A list of answers is given one per call, the last one repeating.
+ * @param {Record<string, string | Error | string[]>} answers
  */
 function fakeRunner(answers) {
   /** @type {string[]} */
@@ -20,7 +21,8 @@ function fakeRunner(answers) {
   const runner = vi.fn((/** @type {string} */ _cmd, /** @type {string[]} */ args) => {
     const key = args[0] === "api" ? "api" : `${args[0]} ${args[1]}`;
     calls.push(key === "release delete" ? `release delete ${args[2]}` : key);
-    const answer = answers[key] ?? "";
+    const given = answers[key] ?? "";
+    const answer = Array.isArray(given) ? ((given.length > 1 ? given.shift() : given[0]) ?? "") : given;
     if (answer instanceof Error) throw answer;
     return answer;
   });
@@ -37,6 +39,7 @@ const base = {
   manifestPath: "/tmp/x.manifest.json",
   manifestSize: 10,
   keep: 2,
+  pause: () => {},
 };
 const wholeAssets = JSON.stringify([
   { name: fileName, size: 100 },
@@ -95,12 +98,28 @@ describe("publishBackup", () => {
     expect(calls).toEqual(["release create", `release delete ${TAG}`]);
   });
 
-  test("prunes nothing when the listing does not show the new backup as the newest complete one", () => {
+  test("prunes nothing when the listing never shows the new backup as the newest complete one", () => {
     const { runner, calls } = fakeRunner({
       "release view": wholeAssets,
       api: [listed("backup-2026-12-19-022300"), listed("backup-2026-12-18-022300"), listed("backup-2026-12-17-022300")].join("\n"),
     });
-    expect(() => publishBackup({ ...base, runner })).toThrow("not pruning");
-    expect(calls).toEqual(["release create", "release view", "api"]);
+    const pause = vi.fn();
+    expect(() => publishBackup({ ...base, runner, listAttempts: 3, listPauseMs: 5000, pause })).toThrow(
+      `After 3 reads the release list does not show ${TAG} as the newest complete backup; not pruning`,
+    );
+    expect(calls).toEqual(["release create", "release view", "api", "api", "api"]);
+    expect(pause.mock.calls).toEqual([[5000], [5000]]);
+  });
+
+  test("reads the listing again while it lags the new release, then prunes", () => {
+    const older = [listed("backup-2026-12-19-022300"), listed("backup-2026-12-18-022300")];
+    const { runner, calls } = fakeRunner({
+      "release view": wholeAssets,
+      api: [older.join("\n"), [listed(TAG), ...older].join("\n")],
+    });
+    const pause = vi.fn();
+    publishBackup({ ...base, runner, pause });
+    expect(calls).toEqual(["release create", "release view", "api", "api", "release delete backup-2026-12-18-022300"]);
+    expect(pause).toHaveBeenCalledTimes(1);
   });
 });

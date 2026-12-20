@@ -84,17 +84,39 @@ export function listReleases(runner, repo) {
     .map((line) => JSON.parse(line));
 }
 
+/** Blocks for `ms` milliseconds; the steps here are synchronous. @param {number} ms */
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 /**
  * Uploads a backup as a release, checks GitHub holds both files at their
  * full size, runs `afterUpload`, then deletes the backups beyond `keep`. A
  * release that did not upload whole is deleted again. Nothing is pruned when
  * `afterUpload` fails, which leaves the whole release in place, or unless the
- * new release is listed complete.
+ * new release is listed complete. GitHub's release list can lag a release
+ * that was just created, so it is read again every `listPauseMs` for up to
+ * `listAttempts` reads before giving up.
  * @param {{ runner: Runner, repo: string, tag: string, title: string, notes: string,
  *   encryptedPath: string, encryptedSize: number, manifestPath: string, manifestSize: number, keep: number,
- *   afterUpload?: () => void }} options
+ *   afterUpload?: () => void, listAttempts?: number, listPauseMs?: number, pause?: (ms: number) => void }} options
  */
-export function publishBackup({ runner, repo, tag, title, notes, encryptedPath, encryptedSize, manifestPath, manifestSize, keep, afterUpload }) {
+export function publishBackup({
+  runner,
+  repo,
+  tag,
+  title,
+  notes,
+  encryptedPath,
+  encryptedSize,
+  manifestPath,
+  manifestSize,
+  keep,
+  afterUpload,
+  listAttempts = 6,
+  listPauseMs = 5000,
+  pause = sleep,
+}) {
   const { fileName, manifestName } = backupFileNames(tag);
   try {
     runner("gh", ["release", "create", tag, encryptedPath, manifestPath, "--repo", repo, "--title", title, "--notes", notes]);
@@ -124,8 +146,15 @@ export function publishBackup({ runner, repo, tag, title, notes, encryptedPath, 
     }
   }
 
-  const releases = listReleases(runner, repo);
-  if (newestCompleteBackup(releases) !== tag) throw new Error(`The release list does not show ${tag} as the newest complete backup; not pruning`);
+  let releases = listReleases(runner, repo);
+  for (let read = 1; newestCompleteBackup(releases) !== tag && read < listAttempts; read++) {
+    console.log(`The release list does not show ${tag} yet; reading it again in ${listPauseMs / 1000} s`);
+    pause(listPauseMs);
+    releases = listReleases(runner, repo);
+  }
+  if (newestCompleteBackup(releases) !== tag) {
+    throw new Error(`After ${listAttempts} reads the release list does not show ${tag} as the newest complete backup; not pruning`);
+  }
   for (const old of releasesToDelete(releases, keep)) {
     runner("gh", ["release", "delete", old, "--repo", repo, "--cleanup-tag", "--yes"]);
     console.log(`Deleted old backup ${old}`);
