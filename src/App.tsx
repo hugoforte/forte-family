@@ -21,20 +21,27 @@ export default function App() {
 
 // Shows the app to a sign-in linked to its Member. A sign-in not linked yet
 // is linked once (which asks WorkOS for its verified email address), and
-// shows the not-a-Member screen when it matches no Member. A Member already
+// shows the not-a-Member screen when it matches no Member, or when its
+// address is a Member's but linked to another sign-in. A Member already
 // linked never waits on WorkOS.
-type LinkState = "idle" | "linking" | "linked" | "noMember" | "failed";
+type LinkState = "idle" | "linking" | "linked" | "notMember" | "linkedToAnotherSignIn" | "failed";
 
 function MemberGate() {
   const link = useAction(api.members.linkCurrentMember);
   const viewer = useQuery(api.members.viewer, {});
   const [linkState, setLinkState] = useState<LinkState>("idle");
 
+  // Once linked, forget how linking went: if a Parent later resets this
+  // sign-in, the viewer turns null again and linking starts over.
+  useEffect(() => {
+    if (viewer && linkState !== "idle") setLinkState("idle");
+  }, [viewer, linkState]);
+
   useEffect(() => {
     if (viewer !== null || linkState !== "idle") return;
     setLinkState("linking");
     link({})
-      .then((memberId) => setLinkState(memberId === null ? "noMember" : "linked"))
+      .then((result) => setLinkState(result.status))
       .catch((e: unknown) => {
         console.error("Linking this sign-in to its Member failed", e);
         setLinkState("failed");
@@ -45,8 +52,8 @@ function MemberGate() {
   if (viewer === null) {
     if (linkState === "failed") return <LinkFailed onRetry={() => setLinkState("idle")} />;
     // "linked" waits for the viewer query to catch up with the new link.
-    if (linkState !== "noMember") return <Loading />;
-    return <NotAMember />;
+    if (linkState === "notMember" || linkState === "linkedToAnotherSignIn") return <NotAMember reason={linkState} />;
+    return <Loading />;
   }
 
   return (

@@ -1,7 +1,7 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { action, internalMutation, mutation, query, env } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { getCurrentMember, requireMember, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
@@ -15,9 +15,11 @@ const memberEntry = v.object({
   _id: v.id("members"),
   name: v.string(),
   role: roleValidator,
-  // Only a Parent sees these two.
+  // Only a Parent sees these. signedInBefore with signedIn false means the
+  // sign-in was reset and the Member has not signed in again.
   email: v.optional(v.string()),
   signedIn: v.optional(v.boolean()),
+  signedInBefore: v.optional(v.boolean()),
 });
 
 async function allMembers(ctx: QueryCtx): Promise<Doc<"members">[]> {
@@ -53,7 +55,9 @@ export const list = query({
       _id: m._id,
       name: m.name,
       role: m.role,
-      ...(isParent ? { email: m.email, signedIn: m.workosUserId !== undefined } : {}),
+      ...(isParent
+        ? { email: m.email, signedIn: m.workosUserId !== undefined, signedInBefore: m.firstSignedInAt !== undefined }
+        : {}),
     }));
   },
 });
@@ -100,14 +104,23 @@ export const remove = mutation({
   },
 });
 
+// What linking a sign-in to its Member came to. Only "linked" grants
+// anything. "linkedToAnotherSignIn" tells the person signed in that their own
+// verified address is a Member's, so a Parent can reset that sign-in.
+const linkResult = v.union(
+  v.object({ status: v.literal("linked"), memberId: v.id("members") }),
+  v.object({ status: v.literal("notMember") }),
+  v.object({ status: v.literal("linkedToAnotherSignIn") }),
+);
+type LinkResult = Infer<typeof linkResult>;
+
 // Links this sign-in to the Member a Parent added under the same verified
-// email address. The app calls it once after sign-in; null means "not a
-// Member of this Family" and grants nothing. WorkOS access tokens carry no
-// email address, so it is read from the WorkOS user record.
+// email address. The app calls it once after sign-in. WorkOS access tokens
+// carry no email address, so it is read from the WorkOS user record.
 export const linkCurrentMember = action({
   args: {},
-  returns: v.union(v.null(), v.id("members")),
-  handler: async (ctx): Promise<Doc<"members">["_id"] | null> => {
+  returns: linkResult,
+  handler: async (ctx): Promise<LinkResult> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not signed in");
     const res = await fetch(`https://api.workos.com/user_management/users/${encodeURIComponent(identity.subject)}`, {
@@ -117,7 +130,7 @@ export const linkCurrentMember = action({
       throw new Error(`Reading the WorkOS user ${identity.subject} failed: ${res.status} ${await res.text()}`);
     }
     const user = (await res.json()) as { email?: string; email_verified?: boolean };
-    if (!user.email || user.email_verified !== true) return null;
+    if (!user.email || user.email_verified !== true) return { status: "notMember" };
     return await ctx.runMutation(internal.members.linkSignIn, {
       workosUserId: identity.subject,
       email: user.email,
@@ -127,43 +140,75 @@ export const linkCurrentMember = action({
 
 export const linkSignIn = internalMutation({
   args: { workosUserId: v.string(), email: v.string() },
-  returns: v.union(v.null(), v.id("members")),
-  handler: async (ctx, { workosUserId, email }) => {
+  returns: linkResult,
+  handler: async (ctx, { workosUserId, email }): Promise<LinkResult> => {
     const linked = await ctx.db
       .query("members")
       .withIndex("by_workos_user", (q) => q.eq("workosUserId", workosUserId))
       .unique();
-    if (linked) return linked._id;
+    if (linked) return { status: "linked", memberId: linked._id };
 
     const member = await findByEmail(ctx, email);
-    if (!member) return null;
+    if (!member) return { status: "notMember" };
     if (member.workosUserId !== undefined) {
-      // Linked to another sign-in already. Refused rather than re-linked; when
-      // the account really was recreated, members:resetSignIn (CLI only)
-      // clears the link. The id, not the address: logs are no place for an email.
+      // Linked to another sign-in already. Refused rather than re-linked;
+      // when the account really was recreated, a Parent resets the sign-in
+      // (resetSignIn). The id, not the address: logs are no place for an email.
       console.warn(`Refusing to link Member ${member._id}: already linked to another sign-in.`);
-      return null;
+      return { status: "linkedToAnotherSignIn" };
     }
     if (member.firstSignedInAt !== undefined) {
-      // Linked again after members:resetSignIn: not a first sign-in.
+      // Linked again after a reset: not a first sign-in, but recorded, so a
+      // Parent sees that a sign-in took the link.
       await ctx.db.patch("members", member._id, { workosUserId });
-      return member._id;
+      await recordActivity(ctx, "member.signedInAgain", member._id, member);
+      return { status: "linked", memberId: member._id };
     }
     await ctx.db.patch("members", member._id, { workosUserId, firstSignedInAt: Date.now() });
     await recordActivity(ctx, "member.signedIn", member._id, member);
-    return member._id;
+    return { status: "linked", memberId: member._id };
   },
 });
 
-// CLI only: lets a recreated sign-in link to its Member again. The first
-// sign-in's time stays, so linking again records no second first sign-in.
-export const resetSignIn = internalMutation({
+// Clears a Member's link to their sign-in, so the next sign-in with their
+// email address links instead. It signs no one out: a session of the old
+// sign-in that still works can take the link again. The first sign-in's time
+// stays, so linking again records no second first sign-in.
+async function clearSignIn(ctx: MutationCtx, member: Doc<"members">, actorId: Id<"members"> | undefined) {
+  if (member.workosUserId === undefined) {
+    throw new ConvexError(
+      member.firstSignedInAt === undefined
+        ? `${member.name} has not signed in yet`
+        : `The sign-in of ${member.name} is already reset`,
+    );
+  }
+  await ctx.db.patch("members", member._id, { workosUserId: undefined });
+  await recordActivity(ctx, "member.signInReset", actorId, member);
+}
+
+// A Parent resets the sign-in of a Member whose sign-in was recreated.
+export const resetSignIn = mutation({
+  args: { memberId: v.id("members") },
+  returns: v.null(),
+  handler: async (ctx, { memberId }) => {
+    const parent = await requireParent(ctx);
+    const member = await ctx.db.get("members", memberId);
+    if (!member) throw new ConvexError("That Member is no longer in the Family");
+    if (member._id === parent._id) throw new ConvexError("A Parent cannot reset their own sign-in");
+    await clearSignIn(ctx, member, parent._id);
+    return null;
+  },
+});
+
+// CLI only, for when no Parent can sign in to reset it: a Parent's own
+// sign-in, for example.
+export const resetSignInByEmail = internalMutation({
   args: { email: v.string() },
   returns: v.null(),
   handler: async (ctx, { email }) => {
     const member = await findByEmail(ctx, email);
     if (!member) throw new Error("No Member with that email address");
-    await ctx.db.patch("members", member._id, { workosUserId: undefined });
+    await clearSignIn(ctx, member, undefined);
     return null;
   },
 });

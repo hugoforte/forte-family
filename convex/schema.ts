@@ -7,6 +7,8 @@ export const activityActionValidator = v.union(
   v.literal("family.started"),
   v.literal("member.added"),
   v.literal("member.signedIn"),
+  v.literal("member.signInReset"),
+  v.literal("member.signedInAgain"),
   v.literal("member.removed"),
 );
 
