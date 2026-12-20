@@ -11,7 +11,13 @@ How a Family's data is backed up every night, kept away from its deployment, and
   - `forte-family-<tag>.manifest.json`: unencrypted, so it names nothing from inside the export: the deployment it came from (such as `prod:happy-otter-123`), the app repository and commit that took it, and the encrypted file's size and SHA-256, which the restore checks.
 - Once GitHub shows both files at their full size, backups beyond the newest 30 are deleted: 30 nights, unless backups are also run by hand, since every run makes one. A release that did not upload whole is deleted instead; if even that fails, it is never picked for a restore and the next run deletes it.
 - Only production is uploaded: the backup refuses a deployment whose `ALLOW_DEMO_SEED` is `true`, which dev and previews have (see "Deploy your own" in [ci-and-deploy.md](ci-and-deploy.md)), and the nightly run refuses a deploy key that is not a production key. A dev backup can never become the newest backup or push the real ones out.
-- A run that fails or hits its time limit opens an issue in the backups repository titled `Nightly backup failed: YYYY-MM-DD`, or comments on the one already open. A run that never starts (no Actions minutes left, or the called workflow missing) opens none; GitHub only emails about it.
+- A run that fails or hits its time limit opens an issue in the backups repository titled `Nightly backup failed: YYYY-MM-DD`, or comments on the one already open. A run that never starts (no Actions minutes left, or the called workflow missing) opens none; GitHub only emails about it. The warning below covers that case.
+
+### When Backups stop
+
+Once a Backup is uploaded and checked, the run records the time on the deployment itself (`backups:record`, by the deployment's own clock). Every Parent then sees a warning at the top of every page when the newest Backup is more than 36 hours old, or when none has been taken. The warning lives in the deployment, not where the Backups run, so it shows whatever stopped them: a failing run, a run that never starts, a machine that is off or a token that expired. Dev and preview deployments (`ALLOW_DEMO_SEED` is `true`) are not backed up and show no warning.
+
+After a restore, the deployment holds the time recorded before that Backup was taken, so the warning can show until the next nightly run.
 
 ### Why two repositories
 

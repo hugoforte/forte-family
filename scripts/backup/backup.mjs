@@ -127,6 +127,9 @@ try {
       manifestSize: statSync(manifestPath).size,
       keep,
     });
+    // The deployment keeps the time, so Parents are warned if this stops.
+    run("npx", ["convex", "run", "backups:record", ...deploymentArgs]);
+    console.log(`Recorded the backup on ${deployment}`);
   }
 } finally {
   rmSync(work, { recursive: true, force: true });

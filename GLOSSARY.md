@@ -44,6 +44,10 @@ _Avoid_: Integration, adapter
 The record of who changed what in the Family, such as adding or removing a Member, newest first. Only Parents see it.
 _Avoid_: Audit log, history, feed
 
+**Backup**:
+An encrypted copy of all the Family's data, taken every night and kept away from the deployment, from which the Family can be restored. Parents are warned when the newest is more than 36 hours old.
+_Avoid_: Snapshot, dump
+
 ## Agents and access
 
 **Agent**:
