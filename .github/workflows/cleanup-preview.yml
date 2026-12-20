@@ -63,6 +63,9 @@ jobs:
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
           GITHUB_TOKEN: ${{ github.token }}
           COMMIT_SHA: ${{ github.sha }}
+          # A push can carry several merges (a stack landing): the script
+          # looks at every commit between before and the head.
+          BEFORE_SHA: ${{ github.event.before }}
           BRANCH: ${{ inputs.branch }}
           MODE: ${{ github.event_name == 'push' && 'merged' || (inputs.branch != '' && 'branch' || 'sweep') }}
           DRY_RUN: ${{ inputs.dry_run == true }}

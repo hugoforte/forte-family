@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { mergedBranches, previewsOfBranch, previewsToSweep, SWEEP_GRACE_MS } from "./preview-cleanup.mjs";
+import {
+  mergedBranches,
+  previewsBeforeMerge,
+  previewsOfBranch,
+  previewsToSweep,
+  prsMergedByPush,
+  SWEEP_GRACE_MS,
+} from "./preview-cleanup.mjs";
 
 const NOW = Date.parse("2026-12-21T03:00:00Z");
 const old = NOW - SWEEP_GRACE_MS - 1;
@@ -54,9 +61,14 @@ describe("mergedBranches", () => {
   const REPO = "owner/repo";
   const pr = (ref, mergedAt, repo = REPO) => ({ merged_at: mergedAt, head: { ref, repo: { full_name: repo } } });
 
-  it("returns the head branch of each merged pull request of this repository", () => {
-    const prs = [pr("feat/a", "2026-12-20T23:25:34Z"), pr("feat/b", "2026-12-20T23:25:34Z")];
-    expect(mergedBranches(prs, REPO, new Set())).toEqual(["feat/a", "feat/b"]);
+  const T = "2026-12-20T23:25:34Z";
+
+  it("returns the head branch of each merged pull request of this repository, with when it merged", () => {
+    const prs = [pr("feat/a", T), pr("feat/b", T)];
+    expect(mergedBranches(prs, REPO, new Set())).toEqual([
+      { branch: "feat/a", mergedAt: Date.parse(T) },
+      { branch: "feat/b", mergedAt: Date.parse(T) },
+    ]);
   });
 
   it("skips unmerged pull requests, forks, deleted fork repos, main, and branches with an open pull request", () => {
@@ -70,8 +82,31 @@ describe("mergedBranches", () => {
     expect(mergedBranches(prs, REPO, new Set(["feat/reopened"]))).toEqual([]);
   });
 
-  it("returns a branch once", () => {
-    const prs = [pr("feat/a", "2026-12-20T23:25:34Z"), pr("feat/a", "2026-12-19T10:00:00Z")];
-    expect(mergedBranches(prs, REPO, new Set())).toEqual(["feat/a"]);
+  it("returns a branch once, with its latest merge", () => {
+    const prs = [pr("feat/a", T), pr("feat/a", "2026-12-19T10:00:00Z")];
+    expect(mergedBranches(prs, REPO, new Set())).toEqual([{ branch: "feat/a", mergedAt: Date.parse(T) }]);
+  });
+});
+
+describe("prsMergedByPush", () => {
+  const pr = (ref, sha) => ({ merged_at: "2026-12-20T23:25:34Z", merge_commit_sha: sha, head: { ref, repo: null } });
+
+  it("adds the closed pull requests whose merge commit the push carried, as when a stack lands in one push", () => {
+    const head = [pr("feat/top", "sha-top")];
+    const closed = [pr("feat/top", "sha-top"), pr("feat/bottom", "sha-bottom"), pr("feat/earlier", "sha-earlier")];
+    const prs = prsMergedByPush(head, closed, new Set(["sha-bottom", "sha-top"]));
+    expect(prs.map((p) => p.head.ref)).toEqual(["feat/top", "feat/top", "feat/bottom"]);
+  });
+
+  it("skips closed pull requests with no merge commit", () => {
+    expect(prsMergedByPush([], [pr("feat/x", null)], new Set(["sha"]))).toEqual([]);
+  });
+});
+
+describe("previewsBeforeMerge", () => {
+  it("keeps a preview of the same branch name built after the merge", () => {
+    const merged = NOW - 1000;
+    const previews = [dep("before", "feat/a", merged - 1), dep("at", "feat/a", merged), dep("after", "feat/a", merged + 1)];
+    expect(previewsBeforeMerge(previews, "feat/a", merged).map((d) => d.uid)).toEqual(["before", "at"]);
   });
 });

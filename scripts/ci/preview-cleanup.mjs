@@ -32,23 +32,56 @@ export function previewsOfBranch(deployments, branch) {
 }
 
 /**
- * @typedef {{ merged_at: string | null, head: { ref: string, repo: { full_name: string } | null } }} PullRequest
+ * @typedef {{ merged_at: string | null, merge_commit_sha?: string | null, head: { ref: string, repo: { full_name: string } | null } }} PullRequest
  */
 
 /**
- * The branches whose previews to delete after a push to main: the head
- * branches of the pull requests the pushed commit merged, from this
- * repository, except main and any branch that has an open pull request again.
- * @param {PullRequest[]} prsOfCommit GitHub's pull requests associated with the commit
+ * The pull requests a push to main merged: those GitHub associates with the
+ * pushed head commit, and the recently closed ones whose merge commit is one
+ * of the pushed commits (a push can carry several merges, as a stack's
+ * does).
+ * @param {PullRequest[]} prsOfHeadCommit
+ * @param {PullRequest[]} recentlyClosedPrs
+ * @param {Set<string>} pushedShas
+ */
+export function prsMergedByPush(prsOfHeadCommit, recentlyClosedPrs, pushedShas) {
+  return [
+    ...prsOfHeadCommit,
+    ...recentlyClosedPrs.filter((pr) => pr.merge_commit_sha && pushedShas.has(pr.merge_commit_sha)),
+  ];
+}
+
+/**
+ * The branches whose previews to delete after a push to main, each with the
+ * time its pull request merged: the head branches of the merged pull
+ * requests from this repository, except main and any branch that has an
+ * open pull request again.
+ * @param {PullRequest[]} prs
  * @param {string} repository owner/name
  * @param {Set<string>} openPrBranches
+ * @returns {{ branch: string, mergedAt: number }[]}
  */
-export function mergedBranches(prsOfCommit, repository, openPrBranches) {
-  const branches = prsOfCommit
-    .filter((pr) => pr.merged_at && pr.head.repo?.full_name === repository)
-    .map((pr) => pr.head.ref)
-    .filter((branch) => branch !== "main" && !openPrBranches.has(branch));
-  return [...new Set(branches)];
+export function mergedBranches(prs, repository, openPrBranches) {
+  /** @type {Map<string, number>} */
+  const latest = new Map();
+  for (const pr of prs) {
+    const branch = pr.head.ref;
+    if (!pr.merged_at || pr.head.repo?.full_name !== repository) continue;
+    if (branch === "main" || openPrBranches.has(branch)) continue;
+    latest.set(branch, Math.max(latest.get(branch) ?? 0, Date.parse(pr.merged_at)));
+  }
+  return [...latest].map(([branch, mergedAt]) => ({ branch, mergedAt }));
+}
+
+/**
+ * The previews of a merged branch built before it merged, so a preview of
+ * the same branch name pushed again afterwards is kept.
+ * @param {VercelDeployment[]} deployments
+ * @param {string} branch
+ * @param {number} mergedAt
+ */
+export function previewsBeforeMerge(deployments, branch, mergedAt) {
+  return previewsOfBranch(deployments, branch).filter((d) => d.createdAt <= mergedAt);
 }
 
 /**
