@@ -7,23 +7,24 @@ import { userMessage } from "../lib/errors";
 export function Family({ viewer }: { viewer: Doc<"members"> }) {
   const members = useQuery(api.members.list, {});
   const remove = useMutation(api.members.remove);
+  const resetSignIn = useMutation(api.members.resetSignIn);
   const isParent = viewer.role === "parent";
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  async function removeMember(memberId: Doc<"members">["_id"], name: string) {
-    if (!window.confirm(`Remove ${name} from the Family?`)) return;
-    setRemoveError(null);
+  async function confirmAndRun(question: string, run: () => Promise<unknown>) {
+    if (!window.confirm(question)) return;
+    setActionError(null);
     try {
-      await remove({ memberId });
+      await run();
     } catch (err) {
-      setRemoveError(userMessage(err));
+      setActionError(userMessage(err));
     }
   }
 
   return (
     <section className="space-y-6 pt-4">
       <h1 className="text-2xl font-semibold">Family</h1>
-      {removeError && <p role="alert" className="text-sm text-red-700">{removeError}</p>}
+      {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
       <ul aria-label="Members" className="divide-y divide-stone-200 rounded-lg bg-white">
         {members?.map((m) => (
           <li key={m._id} className="flex items-center justify-between gap-3 px-4 py-3">
@@ -36,13 +37,30 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
               </p>
             </div>
             {isParent && m._id !== viewer._id && (
-              <button
-                type="button"
-                onClick={() => void removeMember(m._id, m.name)}
-                className="min-h-11 shrink-0 px-2 text-sm text-red-700"
-              >
-                Remove
-              </button>
+              <div className="flex shrink-0 flex-col items-end">
+                {m.signedIn && (
+                  // For a Member whose sign-in was recreated and no longer links.
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void confirmAndRun(
+                        `Reset the sign-in of ${m.name}? They sign in again with the same email address.`,
+                        () => resetSignIn({ memberId: m._id }),
+                      )
+                    }
+                    className="min-h-11 px-2 text-sm text-stone-700"
+                  >
+                    Reset sign-in
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void confirmAndRun(`Remove ${m.name} from the Family?`, () => remove({ memberId: m._id }))}
+                  className="min-h-11 px-2 text-sm text-red-700"
+                >
+                  Remove
+                </button>
+              </div>
             )}
           </li>
         ))}

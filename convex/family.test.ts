@@ -62,17 +62,19 @@ describe("activity after a Member leaves", () => {
   });
 });
 
-describe("members.resetSignIn", () => {
+describe("members.resetSignInByEmail", () => {
   it("does not record a second first sign-in when the Member links again", async () => {
     const t = newTest();
     const { childId } = await familyWithParentAndChild(t);
     await t.run(async (ctx) => ctx.db.patch("members", childId, { firstSignedInAt: 1 }));
-    await t.mutation(internal.members.resetSignIn, { email: "sam@example.org" });
+    await t.mutation(internal.members.resetSignInByEmail, { email: "sam@example.org" });
     await t.mutation(internal.members.linkSignIn, { workosUserId: "user_sam_new", email: "sam@example.org" });
     const sam = await t.run(async (ctx) => ctx.db.get("members", childId));
     expect(sam).toMatchObject({ workosUserId: "user_sam_new", firstSignedInAt: 1 });
     const signIns = await t.run(async (ctx) => ctx.db.query("activity").collect());
     expect(signIns.filter((e) => e.action === "member.signedIn")).toEqual([]);
+    // A reset from the CLI has no acting Member, but the Activity still shows it.
+    expect(signIns.filter((e) => e.action === "member.signInReset")).toMatchObject([{ subjectName: "Sam" }]);
   });
 });
 

@@ -9,5 +9,9 @@ describe("describeActivity", () => {
     expect(describeActivity({ action: "family.started", subjectName: "Pat" })).toBe(
       "The Family started with Pat as its first Parent",
     );
+    expect(describeActivity({ action: "member.signInReset", actorName: "Pat", subjectName: "Sam" })).toBe(
+      "Pat reset the sign-in of Sam",
+    );
+    expect(describeActivity({ action: "member.signInReset", subjectName: "Sam" })).toBe("The sign-in of Sam was reset");
   });
 });

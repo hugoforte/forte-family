@@ -108,20 +108,66 @@ describe("members.linkSignIn", () => {
       ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child" }),
     );
     const linked = await t.mutation(internal.members.linkSignIn, { workosUserId: "user_robin", email: "Robin@example.org" });
-    expect(linked).toBe(id);
+    expect(linked).toEqual({ status: "linked", memberId: id });
     expect(await t.run(async (ctx) => ctx.db.get("members", id))).toMatchObject({ workosUserId: "user_robin" });
   });
 
-  it("refuses to relink a Member linked to another sign-in", async () => {
+  it("refuses to relink a Member linked to another sign-in, and says so", async () => {
     const t = newTest();
-    await familyWithParentAndChild(t);
+    const { childId } = await familyWithParentAndChild(t);
     const linked = await t.mutation(internal.members.linkSignIn, { workosUserId: "user_other", email: "sam@example.org" });
-    expect(linked).toBeNull();
+    expect(linked).toEqual({ status: "linkedToAnotherSignIn" });
+    expect(await t.run(async (ctx) => ctx.db.get("members", childId))).toMatchObject({ workosUserId: "user_child" });
   });
 
-  it("returns null for an address no Member has", async () => {
+  it("says no Member has an address no Member has", async () => {
     const t = newTest();
-    expect(await t.mutation(internal.members.linkSignIn, { workosUserId: "u", email: "x@example.org" })).toBeNull();
+    expect(await t.mutation(internal.members.linkSignIn, { workosUserId: "u", email: "x@example.org" })).toEqual({
+      status: "notMember",
+    });
+  });
+});
+
+describe("members.resetSignIn", () => {
+  it("lets a Parent reset a Member's sign-in, records it, and the next sign-in links", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await t.run(async (ctx) => ctx.db.patch("members", childId, { firstSignedInAt: 1 }));
+
+    await asParent.mutation(api.members.resetSignIn, { memberId: childId });
+
+    const sam = await t.run(async (ctx) => ctx.db.get("members", childId));
+    expect(sam?.workosUserId).toBeUndefined();
+    expect((await asParent.query(api.members.list, {}))[1]).toMatchObject({ name: "Sam", signedIn: false });
+    const recent = await asParent.query(api.activity.recent, {});
+    expect(recent[0]).toMatchObject({ action: "member.signInReset", actorName: "Pat", subjectName: "Sam" });
+
+    const linked = await t.mutation(internal.members.linkSignIn, { workosUserId: "user_sam_new", email: "sam@example.org" });
+    expect(linked).toEqual({ status: "linked", memberId: childId });
+  });
+
+  it("refuses a Child", async () => {
+    const t = newTest();
+    const { asChild, parentId } = await familyWithParentAndChild(t);
+    await expect(asChild.mutation(api.members.resetSignIn, { memberId: parentId })).rejects.toThrow("Only a Parent");
+  });
+
+  it("refuses a Parent's own sign-in, which they are using", async () => {
+    const t = newTest();
+    const { asParent, parentId } = await familyWithParentAndChild(t);
+    await expect(asParent.mutation(api.members.resetSignIn, { memberId: parentId })).rejects.toThrow(
+      "cannot reset their own sign-in",
+    );
+  });
+
+  it("refuses a Member who has not signed in, and records nothing", async () => {
+    const t = newTest();
+    const { asParent } = await familyWithParentAndChild(t);
+    const robin = await t.run(async (ctx) =>
+      ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child" }),
+    );
+    await expect(asParent.mutation(api.members.resetSignIn, { memberId: robin })).rejects.toThrow("has not signed in");
+    expect(await t.run(async (ctx) => ctx.db.query("activity").collect())).toEqual([]);
   });
 });
 
@@ -146,19 +192,19 @@ describe("members.linkCurrentMember", () => {
 
   it("links a verified email address", async () => {
     const { id, result, robin } = await robinSignsIn({ email: "Robin@example.org", email_verified: true });
-    expect(await result).toBe(id);
+    expect(await result).toEqual({ status: "linked", memberId: id });
     expect(await robin()).toMatchObject({ workosUserId: "user_robin" });
   });
 
   it("links nothing for an unverified email address", async () => {
     const { result, robin } = await robinSignsIn({ email: "robin@example.org", email_verified: false });
-    expect(await result).toBeNull();
+    expect(await result).toEqual({ status: "notMember" });
     expect((await robin())?.workosUserId).toBeUndefined();
   });
 
   it("links nothing for a user without an email address", async () => {
     const { result, robin } = await robinSignsIn({ email_verified: true });
-    expect(await result).toBeNull();
+    expect(await result).toEqual({ status: "notMember" });
     expect((await robin())?.workosUserId).toBeUndefined();
   });
 
