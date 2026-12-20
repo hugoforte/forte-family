@@ -11,8 +11,9 @@ name: Playwright E2E
 # read-only and without signing in.
 #
 # Not on push to every branch: a PR branch would run twice per commit and the
-# two runs would race for the same deployment. Not on reopen either: closing
-# the PR deleted its previews, so a reopened PR needs a push to build one.
+# two runs would race for the same deployment. Not on reopen either: a closed
+# PR's previews are deleted (on merge, or by the nightly sweep), so a
+# reopened PR needs a push to build one.
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review]

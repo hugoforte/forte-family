@@ -3,10 +3,12 @@ name: Clean up preview deployments
 # Vercel keeps every deployment a branch produced, one per push, and nothing
 # else deletes them. This deletes a branch's previews:
 #   - when its pull request is merged into main;
-#   - every night, for each branch with no open pull request whose previews
-#     are over a day old: pull requests closed unmerged, stacked pull
+#   - every night, for each branch with no open pull request whose newest
+#     preview is over 3 days old: pull requests closed unmerged, stacked pull
 #     requests merged into another branch, branches never opened as one;
-#   - by hand: gh workflow run cleanup-preview.yml -f branch=<branch>
+#   - by hand, one branch: gh workflow run cleanup-preview.yml -f branch=<branch>
+#   - by hand, the nightly sweep: gh workflow run cleanup-preview.yml
+#     (add -f dry_run=true to list what would go and delete nothing).
 # The branch's Convex preview backend deletes itself after 5 days.
 #
 # The Vercel token lives only in the "vercel-cleanup" environment, which
@@ -23,9 +25,14 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: "The branch whose Vercel preview deployments to delete"
-        required: true
+        description: "The branch whose Vercel previews to delete; empty runs the nightly sweep"
+        required: false
         type: string
+      dry_run:
+        description: "List what would be deleted and delete nothing"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,11 +47,16 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'pull_request' ||
         (github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository))
-    environment: vercel-cleanup
+    environment:
+      name: vercel-cleanup
+      # The environment only guards the token; a run is not a deployment.
+      deployment: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -55,14 +67,21 @@ jobs:
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
           GITHUB_TOKEN: ${{ github.token }}
           BRANCH: ${{ inputs.branch || github.event.pull_request.head.ref }}
-          SWEEP: ${{ github.event_name == 'schedule' }}
+          SWEEP: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.branch == '') }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
+          # A copy of this repository without Vercel skips; one whose
+          # variable E2E_REQUIRED is "true" fails, so a lost secret shows.
+          E2E_REQUIRED: ${{ vars.E2E_REQUIRED }}
         run: |
           if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_PROJECT_ID" ] || [ -z "$VERCEL_TEAM_ID" ]; then
+            if [ "$E2E_REQUIRED" = "true" ]; then
+              echo "::error title=Cleanup cannot run::The vercel-cleanup environment lacks VERCEL_TOKEN, VERCEL_PROJECT_ID or VERCEL_TEAM_ID, and E2E_REQUIRED is true."
+              exit 1
+            fi
             echo "::notice title=Cleanup skipped::The vercel-cleanup environment has no Vercel secrets."
             exit 0
           fi
-          if [ "$SWEEP" = "true" ]; then
-            node scripts/ci/cleanup-previews.mjs --sweep
-          else
-            node scripts/ci/cleanup-previews.mjs
-          fi
+          args=()
+          if [ "$SWEEP" = "true" ]; then args+=(--sweep); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node scripts/ci/cleanup-previews.mjs "${args[@]}"

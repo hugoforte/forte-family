@@ -6,8 +6,20 @@
  * @typedef {{ uid: string, url?: string, target?: string | null, createdAt: number, meta?: { githubCommitRef?: string } }} VercelDeployment
  */
 
-/** A branch's previews are kept this long after its last PR closes or before its first opens. */
-export const SWEEP_GRACE_MS = 24 * 60 * 60 * 1000;
+/**
+ * The sweep spares a branch with no open pull request until its newest
+ * deployment is this old, so a branch pushed days before its pull request
+ * opens keeps its preview for the merge gate.
+ */
+export const SWEEP_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * @param {VercelDeployment} d
+ * @returns {d is VercelDeployment & { meta: { githubCommitRef: string } }}
+ */
+function isBranchPreview(d) {
+  return d.target !== "production" && Boolean(d.meta?.githubCommitRef);
+}
 
 /**
  * The preview deployments of one branch. Production deployments are never
@@ -16,27 +28,29 @@ export const SWEEP_GRACE_MS = 24 * 60 * 60 * 1000;
  * @param {string} branch
  */
 export function previewsOfBranch(deployments, branch) {
-  return deployments.filter((d) => d.target !== "production" && d.meta?.githubCommitRef === branch);
+  return deployments.filter((d) => isBranchPreview(d) && d.meta.githubCommitRef === branch);
 }
 
 /**
- * The preview deployments the daily sweep deletes: those of a branch with no
- * open pull request, older than the grace period, so a branch pushed a
- * moment before its pull request opens keeps its preview. Production
- * deployments, and deployments with no branch, are never returned.
+ * The preview deployments the nightly sweep deletes: every preview of each
+ * branch other than main that has no open pull request and whose newest
+ * preview is older than SWEEP_GRACE_MS. Production deployments, and
+ * deployments with no branch, are never returned.
  * @param {VercelDeployment[]} deployments
  * @param {Set<string>} openPrBranches
  * @param {number} now
  */
 export function previewsToSweep(deployments, openPrBranches, now) {
-  return deployments.filter((d) => {
-    const branch = d.meta?.githubCommitRef;
-    return (
-      d.target !== "production" &&
-      Boolean(branch) &&
-      branch !== "main" &&
-      !openPrBranches.has(/** @type {string} */ (branch)) &&
-      now - d.createdAt > SWEEP_GRACE_MS
-    );
+  /** @type {Map<string, VercelDeployment[]>} */
+  const byBranch = new Map();
+  for (const d of deployments) {
+    if (!isBranchPreview(d)) continue;
+    const branch = d.meta.githubCommitRef;
+    if (branch === "main" || openPrBranches.has(branch)) continue;
+    byBranch.set(branch, [...(byBranch.get(branch) ?? []), d]);
+  }
+  return [...byBranch.values()].flatMap((previews) => {
+    const newest = Math.max(...previews.map((d) => d.createdAt));
+    return now - newest > SWEEP_GRACE_MS ? previews : [];
   });
 }
