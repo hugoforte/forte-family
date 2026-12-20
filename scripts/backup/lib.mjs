@@ -10,27 +10,86 @@ export const MAX_ASSET_BYTES = 2 * 1024 ** 3;
 /** Release tags the backup makes, and the only ones the pruning may delete. */
 export const TAG_PATTERN = /^backup-\d{4}-\d{2}-\d{2}-\d{6}$/;
 
-const RECIPIENT_PATTERN = /^(age1[0-9a-z]{58}|ssh-ed25519 \S+|ssh-rsa \S+)(\s.*)?$/;
+// age takes an SSH key with a comment after it, but nothing after an age key,
+// and no space before either.
+const RECIPIENT_PATTERN = /^(age1[0-9a-z]{58}|(ssh-ed25519|ssh-rsa) [A-Za-z0-9+/=]+( .*)?)$/;
 
 /**
- * The age recipients in a recipients.txt: one per line, `#` starts a comment.
- * Throws on an empty list or on a line age would not take, so a broken file
- * stops the backup before anything is exported.
+ * The age recipients in a recipients.txt, read by age's own rules: one per
+ * line, LF or CRLF; a line that is empty or starts with `#` is skipped, and
+ * any other line must be a key with no space before it. Throws on an empty
+ * list or a line age would refuse, so a broken file stops the backup before
+ * anything is exported.
  * @param {string} text
  * @returns {string[]}
  */
 export function parseRecipients(text) {
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("#"));
-  lines.forEach((line, i) => {
+  /** @type {string[]} */
+  const recipients = [];
+  text.split("\n").forEach((raw, i) => {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (line === "" || line.startsWith("#")) return;
     if (!RECIPIENT_PATTERN.test(line)) {
-      throw new Error(`recipients.txt entry ${i + 1} is not an age, ssh-ed25519 or ssh-rsa public key: "${line.slice(0, 24)}…"`);
+      throw new Error(`recipients.txt line ${i + 1} is not an age, ssh-ed25519 or ssh-rsa public key as age reads one: "${line.slice(0, 24)}…"`);
     }
+    recipients.push(line);
   });
-  if (lines.length === 0) throw new Error("recipients.txt lists no recipients");
-  return lines;
+  if (recipients.length === 0) throw new Error("recipients.txt lists no recipients");
+  return recipients;
+}
+
+/**
+ * The deployment a Convex deploy key belongs to (`prod:happy-otter-123`):
+ * the part before `|`, which is not secret.
+ * @param {string} key
+ */
+export function deploymentOfKey(key) {
+  const at = key.indexOf("|");
+  return at > 0 ? key.slice(0, at) : "unknown";
+}
+
+/**
+ * The backup uploads only from a deployment without `ALLOW_DEMO_SEED=true`:
+ * dev and previews have it, production never does, so a dev backup can never
+ * become the newest "production" backup or prune the real ones.
+ * @param {string} deployment
+ * @param {string} allowDemoSeed  the deployment's ALLOW_DEMO_SEED, "" when unset
+ */
+export function refuseDemoDeployment(deployment, allowDemoSeed) {
+  if (allowDemoSeed === "true") {
+    throw new Error(`${deployment} has ALLOW_DEMO_SEED=true, so it is a dev or preview deployment: its backup is not uploaded. Use --no-upload.`);
+  }
+}
+
+/**
+ * The drill replaces its target's data, so it targets only a deployment with
+ * `ALLOW_DEMO_SEED=true`, which production never has.
+ * @param {string} deployment
+ * @param {string} allowDemoSeed  the deployment's ALLOW_DEMO_SEED, "" when unset
+ */
+export function refuseUnlessDemoDeployment(deployment, allowDemoSeed) {
+  if (/^(prod|production)$/i.test(deployment)) throw new Error("The drill never targets production");
+  if (allowDemoSeed !== "true") {
+    throw new Error(`${deployment} has ALLOW_DEMO_SEED=${JSON.stringify(allowDemoSeed)}, not "true": only dev and preview deployments do, so this may be production. Not touching it.`);
+  }
+}
+
+/** The names of a backup's two release files. @param {string} tag */
+export function backupFileNames(tag) {
+  return { fileName: `forte-family-${tag}.zip.age`, manifestName: `forte-family-${tag}.manifest.json` };
+}
+
+/** @typedef {{ tag: string, assets: string[] }} Release */
+
+/**
+ * A backup release that holds both its files. A run that failed part-way can
+ * leave one without; it is no backup.
+ * @param {Release} release
+ */
+export function isCompleteBackup(release) {
+  if (!TAG_PATTERN.test(release.tag)) return false;
+  const { fileName, manifestName } = backupFileNames(release.tag);
+  return release.assets.includes(fileName) && release.assets.includes(manifestName);
 }
 
 /**
@@ -43,26 +102,36 @@ export function releaseTag(date) {
 }
 
 /**
- * The backup releases to delete so that the newest `keep` remain. Tags that
- * are not backup tags are never returned.
- * @param {string[]} tags
+ * The backup releases to delete so that the newest `keep` complete backups
+ * remain, newest first. An incomplete backup does not count as kept; it is
+ * deleted once a complete backup newer than it exists. A release that is not
+ * a backup is never returned.
+ * @param {Release[]} releases
  * @param {number} keep
  */
-export function releasesToDelete(tags, keep) {
+export function releasesToDelete(releases, keep) {
   if (!Number.isInteger(keep) || keep < 1) throw new Error(`keep must be a whole number of at least 1, got ${keep}`);
-  return tags
-    .filter((tag) => TAG_PATTERN.test(tag))
-    .sort()
-    .reverse()
-    .slice(keep);
+  const backups = releases.filter((r) => TAG_PATTERN.test(r.tag)).sort((a, b) => b.tag.localeCompare(a.tag));
+  const newestComplete = backups.find(isCompleteBackup)?.tag;
+  let kept = 0;
+  return backups
+    .filter((r) => {
+      if (isCompleteBackup(r)) return ++kept > keep;
+      return newestComplete !== undefined && r.tag < newestComplete;
+    })
+    .map((r) => r.tag);
 }
 
 /**
- * The newest backup tag, or undefined when there is none.
- * @param {string[]} tags
+ * The newest complete backup's tag, or undefined when there is none.
+ * @param {Release[]} releases
  */
-export function newestBackupTag(tags) {
-  return tags.filter((tag) => TAG_PATTERN.test(tag)).sort().at(-1);
+export function newestCompleteBackup(releases) {
+  return releases
+    .filter(isCompleteBackup)
+    .map((r) => r.tag)
+    .sort()
+    .at(-1);
 }
 
 /** @param {Uint8Array} bytes */
@@ -87,14 +156,16 @@ export function isAgeFile(bytes) {
 
 /**
  * The manifest stored beside each encrypted export. It is not encrypted, so
- * it names nothing inside the export: only which app code took it and the
- * encrypted file's size and hash, which the restore checks.
- * @param {{ createdAt: Date, appRepository: string, appCommit: string, fileName: string, encrypted: Uint8Array, recipients: number }} input
+ * it names nothing inside the export: only the deployment it came from, which
+ * app code took it and the encrypted file's size and hash, which the restore
+ * checks.
+ * @param {{ createdAt: Date, deployment: string, appRepository: string, appCommit: string, fileName: string, encrypted: Uint8Array, recipients: number }} input
  */
-export function buildManifest({ createdAt, appRepository, appCommit, fileName, encrypted, recipients }) {
+export function buildManifest({ createdAt, deployment, appRepository, appCommit, fileName, encrypted, recipients }) {
   return {
     format: 1,
     createdAt: createdAt.toISOString(),
+    deployment,
     app: { repository: appRepository, commit: appCommit },
     file: { name: fileName, size: encrypted.length, sha256: sha256(encrypted) },
     recipients,
@@ -201,9 +272,10 @@ export function readZip(bytes) {
 }
 
 /**
- * @typedef {{ tables: Map<string, Map<string, string>>, files: Map<string, string> }} Snapshot
- * Each table's documents as canonical JSON by `_id`, and each stored file's
- * SHA-256 by its path in the export.
+ * @typedef {{ tables: Map<string, Map<string, string>>, files: Map<string, string>, documents: number, unrecognized: string[] }} Snapshot
+ * Each table's documents as canonical JSON by `_id`, each stored file's
+ * SHA-256 by its path in the export, the number of documents, and the
+ * entries that are none of these nor known metadata.
  */
 
 /** @param {unknown} value @returns {unknown} */
@@ -223,14 +295,17 @@ function sortKeys(value) {
  * What a `convex export` ZIP holds, in a form two exports can be compared in.
  * A table is a folder with a documents.jsonl (component tables keep their
  * `_components/...` path); `_tables`, the README and the generated schemas
- * describe the export rather than the data, and are left out.
+ * describe the export rather than the data, and are left out. Anything else
+ * is listed as unrecognized, so a change in the export's format shows up
+ * instead of two empty snapshots comparing equal.
  * @param {Map<string, Buffer>} entries
  * @returns {Snapshot}
  */
 export function snapshotContents(entries) {
   /** @type {Snapshot} */
-  const snapshot = { tables: new Map(), files: new Map() };
+  const snapshot = { tables: new Map(), files: new Map(), documents: 0, unrecognized: [] };
   for (const [name, data] of entries) {
+    if (name === "README.md" || name.endsWith("/generated_schema.jsonl")) continue;
     if (name.endsWith("/documents.jsonl")) {
       const table = name.slice(0, -"/documents.jsonl".length);
       if (table === "_tables" || table.endsWith("/_tables")) continue;
@@ -251,8 +326,11 @@ export function snapshotContents(entries) {
           docs.set(doc._id, JSON.stringify(sortKeys(doc)));
         });
       snapshot.tables.set(table, docs);
+      snapshot.documents += docs.size;
     } else if (/(^|\/)_storage\/[^/]+$/.test(name)) {
       snapshot.files.set(name, sha256(data));
+    } else {
+      snapshot.unrecognized.push(name);
     }
   }
   return snapshot;

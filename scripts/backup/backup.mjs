@@ -7,23 +7,38 @@
 // See docs/guides/backup-and-restore.md.
 //
 // Which deployment: CONVEX_DEPLOY_KEY (CI), or --deployment <name> with the
-// machine's Convex login (a local run).
+// machine's Convex login (a local run). Only a deployment without
+// ALLOW_DEMO_SEED=true (production) is uploaded; dev and previews need
+// --no-upload.
 // Environment:
 //   RECIPIENTS_FILE  path to recipients.txt (required)
 //   BACKUP_REPO      owner/name of the private repository that keeps the
 //                    releases (required unless --no-upload); gh must be able
 //                    to write releases there (GH_TOKEN in CI)
 //   KEEP             how many backup releases to keep (default 30)
+//   REQUIRE_PRODUCTION_KEY  "true" refuses a CONVEX_DEPLOY_KEY that is not a
+//                    production key (the nightly workflow sets it)
 //   APP_REPOSITORY, APP_COMMIT  recorded in the manifest
 // Options:
 //   --no-upload      leave the encrypted file and manifest in --out-dir
 //   --out-dir <dir>  where --no-upload leaves them (default: the current folder)
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { buildManifest, isAgeFile, isZip, MAX_ASSET_BYTES, parseRecipients, releaseTag, releasesToDelete } from "./lib.mjs";
-import { backupFileNames, run } from "./steps.mjs";
+import {
+  backupFileNames,
+  buildManifest,
+  deploymentOfKey,
+  isAgeFile,
+  isZip,
+  MAX_ASSET_BYTES,
+  parseRecipients,
+  refuseDemoDeployment,
+  releasesToDelete,
+  releaseTag,
+} from "./lib.mjs";
+import { cleanUpOnInterrupt, headOf, publishBackup, run } from "./steps.mjs";
 
 const { values: args } = parseArgs({
   options: {
@@ -36,6 +51,9 @@ const { values: args } = parseArgs({
 const recipientsFile = process.env.RECIPIENTS_FILE;
 if (!recipientsFile) throw new Error("Missing RECIPIENTS_FILE: the path to recipients.txt");
 const recipients = parseRecipients(readFileSync(recipientsFile, "utf8"));
+// age is the final judge of the file: try it before anything is exported.
+run("age", ["--encrypt", "--recipients-file", resolve(recipientsFile), "--output", join(tmpdir(), `forte-family-recipients-check-${process.pid}.age`)]);
+rmSync(join(tmpdir(), `forte-family-recipients-check-${process.pid}.age`), { force: true });
 
 const upload = !args["no-upload"];
 const repo = process.env.BACKUP_REPO;
@@ -43,11 +61,21 @@ if (upload && !repo) throw new Error("Missing BACKUP_REPO (owner/name), or pass 
 const keep = Number(process.env.KEEP || "30");
 releasesToDelete([], keep); // validates KEEP before any work
 
-const hasKey = Boolean(process.env.CONVEX_DEPLOY_KEY);
-if (hasKey === Boolean(args.deployment)) {
-  throw new Error("Give exactly one of CONVEX_DEPLOY_KEY or --deployment <name>");
+const key = process.env.CONVEX_DEPLOY_KEY ?? "";
+if (Boolean(key) === Boolean(args.deployment)) {
+  throw new Error("Give exactly one of CONVEX_DEPLOY_KEY (empty or missing here) or --deployment <name>");
+}
+const deployment = key ? deploymentOfKey(key) : /** @type {string} */ (args.deployment);
+if (key && process.env.REQUIRE_PRODUCTION_KEY === "true" && !deployment.startsWith("prod:")) {
+  throw new Error(`CONVEX_DEPLOY_KEY belongs to ${deployment}, not to a production deployment (prod:…)`);
+}
+const deploymentArgs = args.deployment ? ["--deployment", args.deployment] : [];
+if (upload) {
+  const allowDemoSeed = run("npx", ["convex", "env", "get", "ALLOW_DEMO_SEED", ...deploymentArgs]).trim();
+  refuseDemoDeployment(deployment, allowDemoSeed);
 }
 
+cleanUpOnInterrupt();
 const createdAt = new Date();
 const tag = releaseTag(createdAt);
 const { fileName, manifestName } = backupFileNames(tag);
@@ -56,22 +84,22 @@ const { fileName, manifestName } = backupFileNames(tag);
 const work = mkdtempSync(join(tmpdir(), "forte-family-backup-"));
 try {
   const exportPath = join(work, "export.zip");
-  const exportArgs = ["convex", "export", "--include-file-storage", "--path", exportPath];
-  if (args.deployment) exportArgs.push("--deployment", args.deployment);
-  run("npx", exportArgs);
-  if (!isZip(readFileSync(exportPath))) throw new Error("convex export did not produce a ZIP file");
-  console.log("Exported the deployment's data and files");
+  run("npx", ["convex", "export", "--include-file-storage", "--path", exportPath, ...deploymentArgs]);
+  if (!isZip(headOf(exportPath))) throw new Error("convex export did not produce a ZIP file");
+  console.log(`Exported ${deployment}'s data and files`);
 
   const encryptedPath = join(work, fileName);
   run("age", ["--encrypt", "--recipients-file", resolve(recipientsFile), "--output", encryptedPath, exportPath]);
   rmSync(exportPath);
+  const encryptedSize = statSync(encryptedPath).size;
+  if (encryptedSize >= MAX_ASSET_BYTES) throw new Error(`The encrypted export is ${encryptedSize} bytes, past GitHub's 2 GiB release asset limit`);
   const encrypted = readFileSync(encryptedPath);
   if (!isAgeFile(encrypted)) throw new Error("age did not produce an age-encrypted file");
-  if (encrypted.length >= MAX_ASSET_BYTES) throw new Error(`The encrypted export is ${encrypted.length} bytes, past GitHub's 2 GiB release asset limit`);
-  console.log(`Encrypted to ${recipients.length} recipients: ${encrypted.length} bytes`);
+  console.log(`Encrypted to ${recipients.length} recipients: ${encryptedSize} bytes`);
 
   const manifest = buildManifest({
     createdAt,
+    deployment,
     appRepository: process.env.APP_REPOSITORY || "unknown",
     appCommit: process.env.APP_COMMIT || "unknown",
     fileName,
@@ -87,46 +115,18 @@ try {
     copyFileSync(manifestPath, join(outDir, manifestName));
     console.log(`Left ${fileName} and ${manifestName} in ${outDir}; nothing uploaded`);
   } else {
-    const r = /** @type {string} */ (repo);
-    try {
-      run("gh", [
-        "release", "create", tag, encryptedPath, manifestPath,
-        "--repo", r,
-        "--title", `Backup ${createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC`,
-        "--notes", `Encrypted export of the Convex deployment, from ${manifest.app.repository}@${manifest.app.commit}. Restore: docs/guides/backup-and-restore.md in ${manifest.app.repository}.`,
-      ]);
-
-      // Prune only once GitHub shows both files whole, so a failed upload
-      // never costs an older backup.
-      const assets = /** @type {{ name: string, size: number }[]} */ (
-        JSON.parse(run("gh", ["release", "view", tag, "--repo", r, "--json", "assets", "--jq", ".assets"]))
-      );
-      const uploaded = assets.find((a) => a.name === fileName);
-      const uploadedManifest = assets.find((a) => a.name === manifestName);
-      if (uploaded?.size !== encrypted.length || !uploadedManifest || uploadedManifest.size !== readFileSync(manifestPath).length) {
-        throw new Error(`Release ${tag} does not hold both files at their full size: ${JSON.stringify(assets)}`);
-      }
-    } catch (error) {
-      // A half-made release must not count as a backup, nor be kept in place
-      // of a good one by the pruning.
-      try {
-        run("gh", ["release", "delete", tag, "--repo", r, "--cleanup-tag", "--yes"]);
-        console.error(`Deleted the incomplete release ${tag}`);
-      } catch (cleanupError) {
-        console.error(`Could not delete the incomplete release ${tag}: ${/** @type {Error} */ (cleanupError).message}`);
-      }
-      throw error;
-    }
-    console.log(`Uploaded release ${tag} to ${r}`);
-
-    const tags = run("gh", ["release", "list", "--repo", r, "--limit", "1000", "--json", "tagName", "--jq", ".[].tagName"])
-      .split(/\r?\n/)
-      .filter(Boolean);
-    if (!tags.includes(tag)) throw new Error(`Release list does not show ${tag}; not pruning`);
-    for (const old of releasesToDelete(tags, keep)) {
-      run("gh", ["release", "delete", old, "--repo", r, "--cleanup-tag", "--yes"]);
-      console.log(`Deleted old backup ${old}`);
-    }
+    publishBackup({
+      runner: run,
+      repo: /** @type {string} */ (repo),
+      tag,
+      title: `Backup ${createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC`,
+      notes: `Encrypted export of ${deployment}, from ${manifest.app.repository}@${manifest.app.commit}. Restore: docs/guides/backup-and-restore.md in ${manifest.app.repository}.`,
+      encryptedPath,
+      encryptedSize,
+      manifestPath,
+      manifestSize: statSync(manifestPath).size,
+      keep,
+    });
   }
 } finally {
   rmSync(work, { recursive: true, force: true });

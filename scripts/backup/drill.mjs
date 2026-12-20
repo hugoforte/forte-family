@@ -16,8 +16,8 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { compareSnapshots, readZip, snapshotContents } from "./lib.mjs";
-import { fetchBackup, run } from "./steps.mjs";
+import { compareSnapshots, readZip, refuseUnlessDemoDeployment, snapshotContents } from "./lib.mjs";
+import { cleanUpOnInterrupt, fetchBackup, run } from "./steps.mjs";
 
 const { values: args } = parseArgs({
   options: {
@@ -32,23 +32,27 @@ if (!args.repo || !args.identity || !args.deployment) {
 }
 if (process.env.CONVEX_DEPLOY_KEY) throw new Error("Unset CONVEX_DEPLOY_KEY: the drill uses the machine's Convex login and --deployment");
 const deployment = args.deployment;
-if (/^(prod|production)$/i.test(deployment)) throw new Error("The drill never targets production");
-const allowSeed = run("npx", ["convex", "env", "get", "ALLOW_DEMO_SEED", "--deployment", deployment]).trim();
-if (allowSeed !== "true") {
-  throw new Error(`${deployment} has ALLOW_DEMO_SEED=${JSON.stringify(allowSeed)}, not "true": only dev and preview deployments do, so this may be production. Not touching it.`);
-}
+refuseUnlessDemoDeployment(deployment, "true"); // the name check, before any request
+refuseUnlessDemoDeployment(deployment, run("npx", ["convex", "env", "get", "ALLOW_DEMO_SEED", "--deployment", deployment]).trim());
+cleanUpOnInterrupt();
 
 /** @param {string} path */
-const contentsOf = (path) => snapshotContents(readZip(readFileSync(path)));
+function contentsOf(path) {
+  const snapshot = snapshotContents(readZip(readFileSync(path)));
+  if (snapshot.unrecognized.length > 0) {
+    throw new Error(`The export holds entries the drill does not recognize, so it cannot vouch for them: ${snapshot.unrecognized.slice(0, 10).join(", ")}`);
+  }
+  return snapshot;
+}
 
 /** @param {string} path */
 function exportTo(path) {
   run("npx", ["convex", "export", "--include-file-storage", "--deployment", deployment, "--path", path]);
 }
 
-/** @param {string} path */
-function importFrom(path) {
-  run("npx", ["convex", "import", "--replace-all", "--yes", "--deployment", deployment, path]);
+/** @param {string} path @param {boolean} [cleanup] still runs after Ctrl+C */
+function importFrom(path, cleanup = false) {
+  run("npx", ["convex", "import", "--replace-all", "--yes", "--deployment", deployment, path], { cleanup });
 }
 
 /**
@@ -75,8 +79,8 @@ let ok = true;
 try {
   const { tag } = fetchBackup({ repo: args.repo, tag: args.tag, identity: args.identity, out: backupZip });
   const backup = contentsOf(backupZip);
-  const rows = [...backup.tables.values()].reduce((n, t) => n + t.size, 0);
-  console.log(`${tag}: ${backup.tables.size} tables, ${rows} documents, ${backup.files.size} stored files`);
+  console.log(`${tag}: ${backup.tables.size} tables, ${backup.documents} documents, ${backup.files.size} stored files`);
+  if (backup.documents === 0) throw new Error(`${tag} holds no documents: there is nothing to prove a restore with`);
 
   exportTo(savedZip);
   const saved = contentsOf(savedZip);
@@ -99,7 +103,7 @@ try {
   console.error(`FAIL ${/** @type {Error} */ (error).message}`);
   if (imported) {
     try {
-      importFrom(savedZip);
+      importFrom(savedZip, true);
       console.error(`Put ${deployment}'s own data back`);
     } catch (putBackError) {
       // Keep the deployment's own data, so it can be put back by hand. The

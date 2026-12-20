@@ -9,3 +9,7 @@ dist/
 playwright-report/
 test-results/
 .auth/
+# Backups and restores: a decrypted export holds a Family's data unencrypted.
+*.zip
+*.zip.age
+forte-family-*.manifest.json

@@ -1,23 +1,43 @@
 // @ts-check
 // The side-effecting steps the backup, the restore and the drill share:
-// running a command, and fetching, checking and decrypting one backup.
+// running a command, publishing a backup, and fetching, checking and
+// decrypting one.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { isZip, newestBackupTag, TAG_PATTERN, verifyAgainstManifest } from "./lib.mjs";
+import { backupFileNames, isZip, newestCompleteBackup, releasesToDelete, TAG_PATTERN, verifyAgainstManifest } from "./lib.mjs";
+
+/** @typedef {(cmd: string, args: string[], options?: { env?: NodeJS.ProcessEnv, interactive?: boolean, cleanup?: boolean }) => string} Runner */
+
+let interrupted = "";
+
+/**
+ * Turns Ctrl+C and SIGTERM into an error thrown after the running command, so
+ * the caller's own cleanup runs (put a deployment's data back, delete
+ * plaintext) instead of Node exiting on the spot.
+ */
+export function cleanUpOnInterrupt() {
+  for (const signal of /** @type {const} */ (["SIGINT", "SIGTERM"])) {
+    process.on(signal, () => {
+      if (interrupted) process.exit(130);
+      interrupted = signal;
+      console.error(`${signal}: stopping after the current step and cleaning up; send it again to quit at once`);
+    });
+  }
+}
 
 /**
  * Runs a command and returns its stdout; throws with the end of its stderr on
  * failure. On Windows `npx` is a .cmd file, which Node runs only through a
  * shell, so its arguments are quoted there.
- * @param {string} cmd
- * @param {string[]} args
- * @param {{ env?: NodeJS.ProcessEnv, interactive?: boolean }} [options]
+ * @type {Runner}
  *   interactive: stdin stays the terminal, so age can ask for an SSH key's
  *   passphrase
+ *   cleanup: a cleanup step, which still runs after an interrupt
  */
 export function run(cmd, args, options = {}) {
+  if (interrupted && !options.cleanup) throw new Error(`Interrupted (${interrupted})`);
   const shell = process.platform === "win32" && cmd === "npx";
   if (shell && args.some((a) => /["%!]/.test(a))) throw new Error(`An npx argument holds a character cmd.exe would expand: ${args.join(" ")}`);
   const r = spawnSync(cmd, shell ? args.map((a) => (/[\s&|<>^()]/.test(a) ? `"${a}"` : a)) : args, {
@@ -27,6 +47,7 @@ export function run(cmd, args, options = {}) {
     stdio: [options.interactive ? "inherit" : "ignore", "pipe", "pipe"],
     maxBuffer: 64 * 1024 * 1024,
   });
+  if (interrupted && !options.cleanup) throw new Error(`Interrupted (${interrupted})`);
   if (r.error) throw new Error(`${cmd} could not start: ${r.error.message}`);
   if (r.status !== 0) {
     const what = cmd === "npx" ? `${args[0]} ${args[1]}` : `${cmd} ${args[0]}`;
@@ -35,22 +56,83 @@ export function run(cmd, args, options = {}) {
   return r.stdout;
 }
 
-/** The names of a backup's two release files. @param {string} tag */
-export function backupFileNames(tag) {
-  return { fileName: `forte-family-${tag}.zip.age`, manifestName: `forte-family-${tag}.manifest.json` };
+/**
+ * A file's first bytes, enough to tell a ZIP or an age file, without reading
+ * a large file whole.
+ * @param {string} path
+ */
+export function headOf(path) {
+  const fd = openSync(path, "r");
+  try {
+    const head = Buffer.alloc(32);
+    return head.subarray(0, readSync(fd, head, 0, head.length, 0));
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
- * Downloads one backup release (the newest when `tag` is not given), refuses
- * it unless it matches its manifest, and decrypts it to `out`, a ZIP file
- * `npx convex import` takes. Returns the tag and the manifest.
+ * Every release in `repo` with its asset names, newest or not.
+ * @param {Runner} runner
+ * @param {string} repo
+ * @returns {import("./lib.mjs").Release[]}
+ */
+export function listReleases(runner, repo) {
+  return runner("gh", ["api", "--paginate", `repos/${repo}/releases`, "--jq", ".[] | {tag: .tag_name, assets: [.assets[].name]}"])
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+/**
+ * Uploads a backup as a release, checks GitHub holds both files at their
+ * full size, then deletes the backups beyond `keep`. A release that did not
+ * upload whole is deleted again, and nothing is pruned unless the new
+ * release is listed complete.
+ * @param {{ runner: Runner, repo: string, tag: string, title: string, notes: string,
+ *   encryptedPath: string, encryptedSize: number, manifestPath: string, manifestSize: number, keep: number }} options
+ */
+export function publishBackup({ runner, repo, tag, title, notes, encryptedPath, encryptedSize, manifestPath, manifestSize, keep }) {
+  const { fileName, manifestName } = backupFileNames(tag);
+  try {
+    runner("gh", ["release", "create", tag, encryptedPath, manifestPath, "--repo", repo, "--title", title, "--notes", notes]);
+    const assets = /** @type {{ name: string, size: number }[]} */ (
+      JSON.parse(runner("gh", ["release", "view", tag, "--repo", repo, "--json", "assets", "--jq", ".assets"]))
+    );
+    const encrypted = assets.find((a) => a.name === fileName);
+    const manifest = assets.find((a) => a.name === manifestName);
+    if (encrypted?.size !== encryptedSize || manifest?.size !== manifestSize) {
+      throw new Error(`Release ${tag} does not hold both files at their full size: ${JSON.stringify(assets)}`);
+    }
+  } catch (error) {
+    try {
+      runner("gh", ["release", "delete", tag, "--repo", repo, "--cleanup-tag", "--yes"], { cleanup: true });
+      console.error(`Deleted the incomplete release ${tag}`);
+    } catch (cleanupError) {
+      console.error(`Could not delete the incomplete release ${tag}; it is no backup, and the next run deletes it: ${/** @type {Error} */ (cleanupError).message}`);
+    }
+    throw error;
+  }
+  console.log(`Uploaded release ${tag} to ${repo}`);
+
+  const releases = listReleases(runner, repo);
+  if (newestCompleteBackup(releases) !== tag) throw new Error(`The release list does not show ${tag} as the newest complete backup; not pruning`);
+  for (const old of releasesToDelete(releases, keep)) {
+    runner("gh", ["release", "delete", old, "--repo", repo, "--cleanup-tag", "--yes"]);
+    console.log(`Deleted old backup ${old}`);
+  }
+}
+
+/**
+ * Downloads one backup release (the newest complete one when `tag` is not
+ * given), refuses it unless it matches its manifest, and decrypts it to
+ * `out`, a ZIP file `npx convex import` takes. Returns the tag and manifest.
  * @param {{ repo: string, tag?: string, identity: string, out: string }} options
  */
 export function fetchBackup({ repo, tag, identity, out }) {
   if (!tag) {
-    const tags = run("gh", ["release", "list", "--repo", repo, "--limit", "1000", "--json", "tagName", "--jq", ".[].tagName"]).split(/\r?\n/);
-    tag = newestBackupTag(tags);
-    if (!tag) throw new Error(`${repo} has no backup releases`);
+    tag = newestCompleteBackup(listReleases(run, repo));
+    if (!tag) throw new Error(`${repo} has no complete backup releases`);
   }
   if (!TAG_PATTERN.test(tag)) throw new Error(`${tag} is not a backup tag (backup-YYYY-MM-DD-HHMMSS)`);
 
@@ -61,10 +143,10 @@ export function fetchBackup({ repo, tag, identity, out }) {
     const encrypted = readFileSync(join(work, fileName));
     const manifest = JSON.parse(readFileSync(join(work, manifestName), "utf8"));
     verifyAgainstManifest(manifest, fileName, encrypted);
-    console.log(`${tag}: taken ${manifest.createdAt} by ${manifest.app.repository}@${manifest.app.commit}; matches its manifest`);
+    console.log(`${tag}: taken ${manifest.createdAt} from ${manifest.deployment ?? "an unrecorded deployment"} by ${manifest.app.repository}@${manifest.app.commit}; matches its manifest`);
 
     run("age", ["--decrypt", "--identity", resolve(identity), "--output", out, join(work, fileName)], { interactive: true });
-    if (!isZip(readFileSync(out))) {
+    if (!isZip(headOf(out))) {
       rmSync(out, { force: true });
       throw new Error("The decrypted file is not a ZIP file");
     }

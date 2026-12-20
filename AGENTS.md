@@ -20,7 +20,7 @@ This file is the single source of truth for how people and coding agents work in
 ## Commands
 
 - `npm run dev`: the app on http://localhost:5173 and the Convex dev deployment, both watching.
-- `npm run check`: typecheck the backend, the app and the tests, then build. CI runs it.
+- `npm run check`: typecheck the backend, the app, the tests and the backup scripts, then build. CI runs it.
 - `npm test`: unit tests (Vitest; the backend through `convex-test`).
 - `npx playwright test --project=<name>`: end-to-end tests against `PLAYWRIGHT_BASE_URL`; see [docs/guides/ci-and-deploy.md](docs/guides/ci-and-deploy.md) for the projects and how they sign in.
 - Every branch gets its own preview deployment with seeded made-up Members; verify a change there, not in production.

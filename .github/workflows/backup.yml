@@ -13,11 +13,11 @@ on:
   workflow_call:
     inputs:
       app-repository:
-        description: The copy of ForteFamily whose backup scripts run, as owner/name; the repository this workflow is called from.
+        description: The copy of ForteFamily whose backup scripts run, as owner/name; the same repository as in the caller's `uses:`.
         type: string
         required: true
       app-ref:
-        description: The branch, tag or commit of app-repository to run; production's branch, so the export is taken with production's Convex version.
+        description: The branch, tag or commit of app-repository to run; the same ref as in the caller's `uses:`, so the workflow and the scripts come from one commit. Production's branch takes the export with production's Convex version.
         type: string
         default: main
       keep:
@@ -61,11 +61,11 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
 
-      # No install scripts: nothing the export needs runs one, and this job
-      # holds the production deploy key.
+      # Only the app's runtime packages, which include the Convex CLI, and no
+      # install scripts: this job holds the production deploy key.
       - name: Install
         working-directory: app
-        run: npm ci --ignore-scripts
+        run: npm ci --omit=dev --ignore-scripts
 
       - name: Install age
         run: |
@@ -82,11 +82,18 @@ jobs:
           BACKUP_REPO: ${{ github.repository }}
           KEEP: ${{ inputs.keep }}
           APP_REPOSITORY: ${{ inputs.app-repository }}
-        run: APP_COMMIT="$(git rev-parse HEAD)" node scripts/backup/backup.mjs
+          REQUIRE_PRODUCTION_KEY: "true"
+        run: |
+          if [ -z "$CONVEX_DEPLOY_KEY" ]; then
+            echo "::error title=No deploy key::The calling repository has no CONVEX_DEPLOY_KEY secret: add a production deploy key (docs/guides/backup-and-restore.md)."
+            exit 1
+          fi
+          APP_COMMIT="$(git rev-parse HEAD)" node scripts/backup/backup.mjs
 
-      # One open issue at a time: a second failure comments on it instead.
+      # One open issue at a time: a second failure comments on it instead. A
+      # run that hits its time limit counts as cancelled, so it opens one too.
       - name: Open an issue
-        if: failure()
+        if: failure() || cancelled()
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

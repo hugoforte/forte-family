@@ -1,13 +1,18 @@
 import { crc32, deflateRawSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
 import {
+  backupFileNames,
   buildManifest,
   compareSnapshots,
+  deploymentOfKey,
   isAgeFile,
+  isCompleteBackup,
   isZip,
-  newestBackupTag,
+  newestCompleteBackup,
   parseRecipients,
   readZip,
+  refuseDemoDeployment,
+  refuseUnlessDemoDeployment,
   releasesToDelete,
   releaseTag,
   sha256,
@@ -18,11 +23,13 @@ import {
 /**
  * A ZIP file as Convex writes one: sizes and CRC only in the central
  * directory (flag bit 3), each entry's sizes and offset in a ZIP64 extra
- * field (unless `zip64` is false), deflated unless `stored`.
+ * field, deflated unless `stored`. `zip64: "offset"` puts only the offset
+ * there, and `false` none; `end64` adds a ZIP64 end record and locator and
+ * points the plain end record at them.
  * @param {Record<string, string | Buffer>} files
- * @param {{ stored?: boolean, zip64?: boolean }} [options]
+ * @param {{ stored?: boolean, zip64?: boolean | "offset", end64?: boolean }} [options]
  */
-function makeZip(files, { stored = false, zip64 = true } = {}) {
+function makeZip(files, { stored = false, zip64 = true, end64 = false } = {}) {
   const locals = [];
   const centrals = [];
   let offset = 0;
@@ -44,8 +51,8 @@ function makeZip(files, { stored = false, zip64 = true } = {}) {
     central.writeUInt16LE(stored ? 0 : 8, 10);
     central.writeUInt32LE(crc32(data), 16);
     central.writeUInt16LE(nameBytes.length, 28);
-    const extra = Buffer.alloc(zip64 ? 28 : 0);
-    if (zip64) {
+    const extra = Buffer.alloc(zip64 === true ? 28 : zip64 === "offset" ? 12 : 0);
+    if (zip64 === true) {
       central.writeUInt32LE(0xffffffff, 20);
       central.writeUInt32LE(0xffffffff, 24);
       central.writeUInt32LE(0xffffffff, 42);
@@ -55,6 +62,14 @@ function makeZip(files, { stored = false, zip64 = true } = {}) {
       extra.writeBigUInt64LE(BigInt(data.length), 4);
       extra.writeBigUInt64LE(BigInt(body.length), 12);
       extra.writeBigUInt64LE(BigInt(offset), 20);
+    } else if (zip64 === "offset") {
+      central.writeUInt32LE(body.length, 20);
+      central.writeUInt32LE(data.length, 24);
+      central.writeUInt32LE(0xffffffff, 42);
+      central.writeUInt16LE(extra.length, 30);
+      extra.writeUInt16LE(0x0001, 0);
+      extra.writeUInt16LE(8, 2);
+      extra.writeBigUInt64LE(BigInt(offset), 4);
     } else {
       central.writeUInt32LE(body.length, 20);
       central.writeUInt32LE(data.length, 24);
@@ -65,13 +80,31 @@ function makeZip(files, { stored = false, zip64 = true } = {}) {
     offset += local.length + nameBytes.length + body.length;
   }
   const directory = Buffer.concat(centrals);
+  const count = Object.keys(files).length;
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(Object.keys(files).length, 8);
-  end.writeUInt16LE(Object.keys(files).length, 10);
   end.writeUInt32LE(directory.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, directory, end]);
+  if (!end64) {
+    end.writeUInt16LE(count, 8);
+    end.writeUInt16LE(count, 10);
+    end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, directory, end]);
+  }
+  end.writeUInt16LE(0xffff, 8);
+  end.writeUInt16LE(0xffff, 10);
+  end.writeUInt32LE(0xffffffff, 16);
+  const record = Buffer.alloc(56);
+  record.writeUInt32LE(0x06064b50, 0);
+  record.writeBigUInt64LE(44n, 4);
+  record.writeBigUInt64LE(BigInt(count), 24);
+  record.writeBigUInt64LE(BigInt(count), 32);
+  record.writeBigUInt64LE(BigInt(directory.length), 40);
+  record.writeBigUInt64LE(BigInt(offset), 48);
+  const locator = Buffer.alloc(20);
+  locator.writeUInt32LE(0x07064b50, 0);
+  locator.writeBigUInt64LE(BigInt(offset + directory.length), 8);
+  locator.writeUInt32LE(1, 16);
+  return Buffer.concat([...locals, directory, record, locator, end]);
 }
 
 /** @param {object[]} docs */
@@ -100,8 +133,8 @@ const AGE_KEY = `age1${"q".repeat(58)}`;
 const SSH_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExampl";
 
 describe("parseRecipients", () => {
-  test("takes age and SSH keys, skipping comments and blank lines", () => {
-    const text = `# backups\n\n${SSH_KEY} laptop\r\n  # recovery\n${AGE_KEY}\n`;
+  test("takes age and SSH keys, skipping comments and empty lines, with LF or CRLF", () => {
+    const text = `# backups\n\n${SSH_KEY} laptop\r\n# recovery\r\n${AGE_KEY}\n`;
     expect(parseRecipients(text)).toEqual([`${SSH_KEY} laptop`, AGE_KEY]);
   });
 
@@ -110,7 +143,18 @@ describe("parseRecipients", () => {
   });
 
   test("refuses a line age would not take, such as a private key", () => {
-    expect(() => parseRecipients(`${AGE_KEY}\nAGE-SECRET-KEY-1ABC\n`)).toThrow("entry 2 is not");
+    expect(() => parseRecipients(`${AGE_KEY}\nAGE-SECRET-KEY-1ABC\n`)).toThrow("line 2 is not");
+  });
+
+  // Each of these makes age 1.3 fail with "malformed recipient".
+  test.each([
+    ["an indented comment", `  # recovery\n${AGE_KEY}\n`],
+    ["a comment after an age key", `${AGE_KEY} # recovery\n`],
+    ["a leading space", ` ${AGE_KEY}\n`],
+    ["a trailing space", `${AGE_KEY} \n`],
+    ["a line of only whitespace", `\t\n${AGE_KEY}\n`],
+  ])("refuses %s, as age does", (_name, text) => {
+    expect(() => parseRecipients(text)).toThrow("is not");
   });
 });
 
@@ -120,39 +164,89 @@ describe("releaseTag", () => {
   });
 });
 
-describe("releasesToDelete", () => {
-  const tags = [
-    "backup-2026-12-18-022300",
-    "backup-2026-12-20-022300",
-    "backup-2026-12-19-022300",
-    "backup-2026-12-20-101500",
-  ];
+/** A backup release as the GitHub API lists it. @param {string} tag @param {boolean} [complete] */
+function release(tag, complete = true) {
+  const { fileName, manifestName } = backupFileNames(tag);
+  return { tag, assets: complete ? [fileName, manifestName] : [manifestName] };
+}
 
-  test("keeps the newest and returns the rest, oldest last", () => {
-    expect(releasesToDelete(tags, 2)).toEqual(["backup-2026-12-19-022300", "backup-2026-12-18-022300"]);
-  });
-
-  test("returns nothing while there are no more than keep", () => {
-    expect(releasesToDelete(tags, 4)).toEqual([]);
-    expect(releasesToDelete(tags, 30)).toEqual([]);
-  });
-
-  test("never returns a release that is not a backup", () => {
-    expect(releasesToDelete(["v1.0.0", "backup-old", "backup-2026-12-20-022300"], 1)).toEqual([]);
-  });
-
-  test("refuses to keep fewer than one", () => {
-    expect(() => releasesToDelete(tags, 0)).toThrow("at least 1");
-    expect(() => releasesToDelete(tags, Number.NaN)).toThrow("at least 1");
+describe("isCompleteBackup", () => {
+  test("is true only for a backup tag holding both of its files", () => {
+    expect(isCompleteBackup(release("backup-2026-12-20-022300"))).toBe(true);
+    expect(isCompleteBackup(release("backup-2026-12-20-022300", false))).toBe(false);
+    expect(isCompleteBackup({ tag: "v1", assets: [] })).toBe(false);
   });
 });
 
-describe("newestBackupTag", () => {
-  test("picks the newest backup and ignores other tags", () => {
-    expect(newestBackupTag(["backup-2026-12-19-022300", "zzz", "backup-2026-12-20-022300", ""])).toBe(
-      "backup-2026-12-20-022300",
-    );
-    expect(newestBackupTag(["v1"])).toBeUndefined();
+describe("releasesToDelete", () => {
+  const releases = [
+    release("backup-2026-12-18-022300"),
+    release("backup-2026-12-20-022300"),
+    release("backup-2026-12-19-022300"),
+    release("backup-2026-12-20-101500"),
+  ];
+
+  test("keeps the newest complete backups and returns the rest, oldest last", () => {
+    expect(releasesToDelete(releases, 2)).toEqual(["backup-2026-12-19-022300", "backup-2026-12-18-022300"]);
+  });
+
+  test("returns nothing while there are no more than keep", () => {
+    expect(releasesToDelete(releases, 4)).toEqual([]);
+    expect(releasesToDelete(releases, 30)).toEqual([]);
+  });
+
+  test("never returns a release that is not a backup", () => {
+    expect(releasesToDelete([{ tag: "v1.0.0", assets: [] }, { tag: "backup-old", assets: [] }, release("backup-2026-12-20-022300")], 1)).toEqual([]);
+  });
+
+  test("does not count an incomplete backup as kept, and deletes it once a newer complete one exists", () => {
+    const withBroken = [...releases, release("backup-2026-12-19-120000", false)];
+    expect(releasesToDelete(withBroken, 3)).toEqual(["backup-2026-12-19-120000", "backup-2026-12-18-022300"]);
+  });
+
+  test("keeps an incomplete backup newer than every complete one", () => {
+    expect(releasesToDelete([release("backup-2026-12-18-022300"), release("backup-2026-12-21-000000", false)], 1)).toEqual([]);
+  });
+
+  test("refuses to keep fewer than one", () => {
+    expect(() => releasesToDelete(releases, 0)).toThrow("at least 1");
+    expect(() => releasesToDelete(releases, Number.NaN)).toThrow("at least 1");
+  });
+});
+
+describe("newestCompleteBackup", () => {
+  test("picks the newest backup that holds both files, ignoring other tags", () => {
+    expect(
+      newestCompleteBackup([
+        release("backup-2026-12-19-022300"),
+        { tag: "zzz", assets: [] },
+        release("backup-2026-12-20-022300"),
+        release("backup-2026-12-21-022300", false),
+      ]),
+    ).toBe("backup-2026-12-20-022300");
+    expect(newestCompleteBackup([{ tag: "v1", assets: [] }])).toBeUndefined();
+  });
+});
+
+describe("deploymentOfKey", () => {
+  test("names the deployment a deploy key belongs to, never the secret part", () => {
+    expect(deploymentOfKey("prod:happy-otter-123|eyJ2MiI6Im1hZGUtdXAifQ==")).toBe("prod:happy-otter-123");
+    expect(deploymentOfKey("dev:brave-fox-1|secret")).toBe("dev:brave-fox-1");
+    expect(deploymentOfKey("no-separator-secret")).toBe("unknown");
+  });
+});
+
+describe("refuseDemoDeployment / refuseUnlessDemoDeployment", () => {
+  test("the backup uploads only from a deployment without ALLOW_DEMO_SEED, as production is", () => {
+    expect(() => refuseDemoDeployment("prod", "")).not.toThrow();
+    expect(() => refuseDemoDeployment("dev", "true")).toThrow("ALLOW_DEMO_SEED");
+  });
+
+  test("the drill targets only a deployment with ALLOW_DEMO_SEED true, as dev and previews are", () => {
+    expect(() => refuseUnlessDemoDeployment("dev", "true")).not.toThrow();
+    expect(() => refuseUnlessDemoDeployment("happy-otter-123", "")).toThrow("may be production");
+    expect(() => refuseUnlessDemoDeployment("happy-otter-123", "false")).toThrow("may be production");
+    expect(() => refuseUnlessDemoDeployment("prod", "true")).toThrow("never targets production");
   });
 });
 
@@ -171,6 +265,7 @@ describe("manifest", () => {
   const fileName = "forte-family-backup-2026-12-20-022305.zip.age";
   const manifest = buildManifest({
     createdAt: new Date("2026-12-20T02:23:05Z"),
+    deployment: "prod:happy-otter-123",
     appRepository: "example/forte-family",
     appCommit: "abc123",
     fileName,
@@ -178,10 +273,11 @@ describe("manifest", () => {
     recipients: 4,
   });
 
-  test("records the encrypted file's size and hash, and nothing from inside it", () => {
+  test("records where it came from and the encrypted file's size and hash, and nothing from inside it", () => {
     expect(manifest).toEqual({
       format: 1,
       createdAt: "2026-12-20T02:23:05.000Z",
+      deployment: "prod:happy-otter-123",
       app: { repository: "example/forte-family", commit: "abc123" },
       file: { name: fileName, size: encrypted.length, sha256: sha256(encrypted) },
       recipients: 4,
@@ -207,7 +303,7 @@ describe("manifest", () => {
 
   test("refuses a file that matches but is not encrypted", () => {
     const plain = Buffer.from("PK\u0003\u0004 plaintext", "latin1");
-    const plainManifest = buildManifest({ ...manifest, createdAt: new Date(), appRepository: "x", appCommit: "y", fileName, encrypted: plain, recipients: 1 });
+    const plainManifest = buildManifest({ createdAt: new Date(), deployment: "prod", appRepository: "x", appCommit: "y", fileName, encrypted: plain, recipients: 1 });
     expect(() => verifyAgainstManifest(plainManifest, fileName, plain)).toThrow("not an age-encrypted file");
   });
 });
@@ -221,6 +317,15 @@ describe("readZip", () => {
         expect(files.get("a/documents.jsonl")?.toString()).toBe("line\n".repeat(50));
         expect(files.get("empty.txt")?.length).toBe(0);
       }
+    }
+  });
+
+  test("reads entries with only some fields in ZIP64, a ZIP64 end record, and skips folder entries", () => {
+    const content = { "a/": "", "a/documents.jsonl": "one\n", "b/documents.jsonl": "two\n" };
+    for (const options of [{ zip64: /** @type {const} */ ("offset") }, { end64: true }, { zip64: false, end64: true }]) {
+      const files = readZip(makeZip(content, options));
+      expect([...files.keys()]).toEqual(["a/documents.jsonl", "b/documents.jsonl"]);
+      expect(files.get("b/documents.jsonl")?.toString()).toBe("two\n");
     }
   });
 
@@ -260,6 +365,15 @@ describe("snapshotContents", () => {
   test("reads component tables under their path", () => {
     const contents = snapshotContents(readZip(exportZip({ "_components/workos/users/documents.jsonl": jsonl([PAT]) })));
     expect(contents.tables.get("_components/workos/users")?.size).toBe(1);
+  });
+
+  test("lists entries it does not recognize, so a changed export format cannot pass unseen", () => {
+    expect(snapshotContents(readZip(exportZip())).unrecognized).toEqual([]);
+    expect(snapshotContents(readZip(exportZip({ "members/documents.json": "[]" }))).unrecognized).toEqual(["members/documents.json"]);
+  });
+
+  test("counts documents across tables", () => {
+    expect(snapshotContents(readZip(exportZip())).documents).toBe(3);
   });
 });
 
