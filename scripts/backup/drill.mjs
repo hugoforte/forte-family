@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+// @ts-check
+// The restore drill: proves a backup restores by doing it. It fetches,
+// checks and decrypts one backup, saves the target deployment's own data,
+// imports the backup with --replace-all, exports the deployment again and
+// compares every table's documents and every stored file with the backup,
+// then imports the saved data back and checks that too.
+// See docs/guides/backup-and-restore.md.
+//
+// Usage: node scripts/backup/drill.mjs --repo <owner/name> --identity <key file> --deployment <name> [--tag <backup tag>]
+//   --deployment  a dev or preview deployment, never production: the drill
+//                 refuses a deployment whose ALLOW_DEMO_SEED is not "true",
+//                 which production never has
+// Uses the machine's Convex login; CONVEX_DEPLOY_KEY must not be set.
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { compareSnapshots, readZip, snapshotContents } from "./lib.mjs";
+import { fetchBackup, run } from "./steps.mjs";
+
+const { values: args } = parseArgs({
+  options: {
+    repo: { type: "string" },
+    identity: { type: "string" },
+    deployment: { type: "string" },
+    tag: { type: "string" },
+  },
+});
+if (!args.repo || !args.identity || !args.deployment) {
+  throw new Error("Usage: drill.mjs --repo <owner/name> --identity <key file> --deployment <name> [--tag <backup tag>]");
+}
+if (process.env.CONVEX_DEPLOY_KEY) throw new Error("Unset CONVEX_DEPLOY_KEY: the drill uses the machine's Convex login and --deployment");
+const deployment = args.deployment;
+if (/^(prod|production)$/i.test(deployment)) throw new Error("The drill never targets production");
+const allowSeed = run("npx", ["convex", "env", "get", "ALLOW_DEMO_SEED", "--deployment", deployment]).trim();
+if (allowSeed !== "true") {
+  throw new Error(`${deployment} has ALLOW_DEMO_SEED=${JSON.stringify(allowSeed)}, not "true": only dev and preview deployments do, so this may be production. Not touching it.`);
+}
+
+/** @param {string} path */
+const contentsOf = (path) => snapshotContents(readZip(readFileSync(path)));
+
+/** @param {string} path */
+function exportTo(path) {
+  run("npx", ["convex", "export", "--include-file-storage", "--deployment", deployment, "--path", path]);
+}
+
+/** @param {string} path */
+function importFrom(path) {
+  run("npx", ["convex", "import", "--replace-all", "--yes", "--deployment", deployment, path]);
+}
+
+/**
+ * @param {string} what
+ * @param {string[]} differences
+ */
+function report(what, differences) {
+  if (differences.length === 0) {
+    console.log(`PASS ${what}`);
+    return true;
+  }
+  console.error(`FAIL ${what}: ${differences.length} differences`);
+  for (const d of differences.slice(0, 50)) console.error(`  ${d}`);
+  return false;
+}
+
+// Plaintext (the backup and the deployment's own data) lives only here, and
+// is removed however the drill ends.
+const work = mkdtempSync(join(tmpdir(), "forte-family-drill-"));
+const backupZip = join(work, "backup.zip");
+const savedZip = join(work, "saved.zip");
+let imported = false;
+let ok = true;
+try {
+  const { tag } = fetchBackup({ repo: args.repo, tag: args.tag, identity: args.identity, out: backupZip });
+  const backup = contentsOf(backupZip);
+  const rows = [...backup.tables.values()].reduce((n, t) => n + t.size, 0);
+  console.log(`${tag}: ${backup.tables.size} tables, ${rows} documents, ${backup.files.size} stored files`);
+
+  exportTo(savedZip);
+  const saved = contentsOf(savedZip);
+  console.log(`Saved ${deployment}'s own data`);
+  if (compareSnapshots(backup, saved).length === 0) {
+    console.warn(`WARN ${deployment} already holds exactly the backup's data, so this run cannot show that the import restored anything`);
+  }
+
+  imported = true;
+  importFrom(backupZip);
+  exportTo(join(work, "restored.zip"));
+  ok = report(`${tag} restored into ${deployment} matches the backup`, compareSnapshots(backup, contentsOf(join(work, "restored.zip"))));
+
+  importFrom(savedZip);
+  imported = false;
+  exportTo(join(work, "put-back.zip"));
+  ok = report(`${deployment}'s own data is back`, compareSnapshots(saved, contentsOf(join(work, "put-back.zip")))) && ok;
+} catch (error) {
+  ok = false;
+  console.error(`FAIL ${/** @type {Error} */ (error).message}`);
+  if (imported) {
+    try {
+      importFrom(savedZip);
+      console.error(`Put ${deployment}'s own data back`);
+    } catch (putBackError) {
+      // Keep the deployment's own data, so it can be put back by hand. The
+      // backup's plaintext is still removed below.
+      const kept = join(tmpdir(), `forte-family-drill-saved-${Date.now()}.zip`);
+      copyFileSync(savedZip, kept);
+      console.error(`Could not put ${deployment}'s own data back: ${/** @type {Error} */ (putBackError).message}`);
+      console.error(`${deployment} still holds the backup's data. Its own data is in ${kept}: npx convex import --replace-all --deployment ${deployment} "${kept}"`);
+    }
+  }
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+process.exitCode = ok ? 0 : 1;

@@ -1,0 +1,102 @@
+name: Backup
+
+# The nightly encrypted backup, as a reusable workflow. It never runs in this
+# repository: a private backups repository calls it on a schedule, and holds
+# the production deploy key and the releases. A called workflow runs in its
+# caller's context, so the key and the token that writes releases exist only
+# in runs the backups repository starts, never in a pull request here.
+# See docs/guides/backup-and-restore.md.
+#
+# The caller grants `contents: write` (releases) and `issues: write` (a
+# failed run opens an issue) and passes its CONVEX_DEPLOY_KEY secret.
+on:
+  workflow_call:
+    inputs:
+      app-repository:
+        description: The copy of ForteFamily whose backup scripts run, as owner/name; the repository this workflow is called from.
+        type: string
+        required: true
+      app-ref:
+        description: The branch, tag or commit of app-repository to run; production's branch, so the export is taken with production's Convex version.
+        type: string
+        default: main
+      keep:
+        description: How many backup releases to keep.
+        type: number
+        default: 30
+      recipients-file:
+        description: Path in the calling repository to the age recipients, one public key per line.
+        type: string
+        default: recipients.txt
+    secrets:
+      CONVEX_DEPLOY_KEY:
+        description: A deploy key for the production Convex deployment.
+        required: true
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Check out the backups repository (recipients)
+        uses: actions/checkout@v4
+        with:
+          path: backups
+          persist-credentials: false
+
+      - name: Check out ForteFamily (backup scripts)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.app-repository }}
+          ref: ${{ inputs.app-ref }}
+          path: app
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      # No install scripts: nothing the export needs runs one, and this job
+      # holds the production deploy key.
+      - name: Install
+        working-directory: app
+        run: npm ci --ignore-scripts
+
+      - name: Install age
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+          age --version
+
+      - name: Back up
+        working-directory: app
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          RECIPIENTS_FILE: ${{ github.workspace }}/backups/${{ inputs.recipients-file }}
+          BACKUP_REPO: ${{ github.repository }}
+          KEEP: ${{ inputs.keep }}
+          APP_REPOSITORY: ${{ inputs.app-repository }}
+        run: APP_COMMIT="$(git rev-parse HEAD)" node scripts/backup/backup.mjs
+
+      # One open issue at a time: a second failure comments on it instead.
+      - name: Open an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          day="$(date -u +%F)"
+          body="The backup run of ${day} failed: ${RUN_URL}. Old backups are deleted only after a new one is uploaded and checked whole, so this failure lost none. See the run's log, fix the cause, then run the workflow again by hand."
+          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title \
+            --jq 'map(select(.title | startswith("Nightly backup failed"))) | .[0].number // empty')"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Nightly backup failed: ${day}" --body "$body"
+          fi
