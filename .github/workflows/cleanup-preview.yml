@@ -3,8 +3,13 @@ name: Clean up preview deployments
 # Vercel keeps every deployment a branch produced, one per push, and nothing
 # else deletes them. When the branch's PR closes, merged or not, they go.
 # The branch's Convex preview backend deletes itself after 5 days.
+#
+# pull_request_target, not pull_request: it runs this file as it is on the
+# base branch, never the PR's copy, so pull request code cannot reach the
+# Vercel token. This job is the only one that holds it, and it never checks
+# out or runs the PR's code.
 on:
-  pull_request:
+  pull_request_target:
     types: [closed]
 
 permissions:
@@ -12,7 +17,7 @@ permissions:
 
 jobs:
   cleanup:
-    # pull_request never passes secrets to another repository's PR.
+    # Another repository's PR has no previews in this project to delete.
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
