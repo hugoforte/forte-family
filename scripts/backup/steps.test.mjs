@@ -12,15 +12,22 @@ const listed = (tag) => JSON.stringify({ tag, assets: Object.values(backupFileNa
 /**
  * A fake `gh` that records each call and answers from `answers`, keyed by
  * the subcommand ("release create", "release view", "api", "release delete").
- * @param {Record<string, string | Error>} answers
+ * A list of answers is given one per call, the last one repeating. A pause
+ * (a child process that only waits) is recorded as "pause <ms>".
+ * @param {Record<string, string | Error | (string | Error)[]>} answers
  */
 function fakeRunner(answers) {
   /** @type {string[]} */
   const calls = [];
-  const runner = vi.fn((/** @type {string} */ _cmd, /** @type {string[]} */ args) => {
+  const runner = vi.fn((/** @type {string} */ cmd, /** @type {string[]} */ args) => {
+    if (cmd === process.execPath) {
+      calls.push(`pause ${/setTimeout\(\(\) => \{\}, (\d+)\)/.exec(args[1])?.[1]}`);
+      return "";
+    }
     const key = args[0] === "api" ? "api" : `${args[0]} ${args[1]}`;
     calls.push(key === "release delete" ? `release delete ${args[2]}` : key);
-    const answer = answers[key] ?? "";
+    const given = answers[key] ?? "";
+    const answer = Array.isArray(given) ? ((given.length > 1 ? given.shift() : given[0]) ?? "") : given;
     if (answer instanceof Error) throw answer;
     return answer;
   });
@@ -95,12 +102,67 @@ describe("publishBackup", () => {
     expect(calls).toEqual(["release create", `release delete ${TAG}`]);
   });
 
-  test("prunes nothing when the listing does not show the new backup as the newest complete one", () => {
+  test("by default reads the listing 6 times, pausing 5 seconds in a child process between reads", () => {
+    const { runner, calls } = fakeRunner({ "release view": wholeAssets, api: listed("backup-2026-12-19-022300") });
+    expect(() => publishBackup({ ...base, runner })).toThrow(
+      `Release ${TAG} is uploaded and whole, but after 6 reads the release list does not show it as the newest complete backup, so nothing was pruned`,
+    );
+    expect(calls).toEqual(["release create", "release view", ...Array(5).fill(["api", "pause 5000"]).flat(), "api"]);
+  });
+
+  test("reads the listing again while it lags the new release, then prunes", () => {
+    const older = [listed("backup-2026-12-19-022300"), listed("backup-2026-12-18-022300")];
     const { runner, calls } = fakeRunner({
       "release view": wholeAssets,
-      api: [listed("backup-2026-12-19-022300"), listed("backup-2026-12-18-022300"), listed("backup-2026-12-17-022300")].join("\n"),
+      api: [older.join("\n"), [listed(TAG), ...older].join("\n")],
     });
-    expect(() => publishBackup({ ...base, runner })).toThrow("not pruning");
+    publishBackup({ ...base, runner, listPauseMs: 10 });
+    expect(calls).toEqual(["release create", "release view", "api", "pause 10", "api", "release delete backup-2026-12-18-022300"]);
+  });
+
+  test("reads the listing again while it shows the new release without both files", () => {
+    const older = [listed("backup-2026-12-19-022300"), listed("backup-2026-12-18-022300")];
+    const partial = JSON.stringify({ tag: TAG, assets: [fileName] });
+    const { runner, calls } = fakeRunner({
+      "release view": wholeAssets,
+      api: [[partial, ...older].join("\n"), [listed(TAG), ...older].join("\n")],
+    });
+    publishBackup({ ...base, runner, listPauseMs: 10 });
+    expect(calls).toEqual(["release create", "release view", "api", "pause 10", "api", "release delete backup-2026-12-18-022300"]);
+  });
+
+  test("stops at once, pruning nothing, when the listing shows a newer complete backup", () => {
+    const newer = "backup-2026-12-20-023500";
+    const { runner, calls } = fakeRunner({
+      "release view": wholeAssets,
+      api: [listed(newer), listed(TAG), listed("backup-2026-12-18-022300")].join("\n"),
+    });
+    expect(() => publishBackup({ ...base, runner, afterUpload: () => {} })).toThrow(
+      `Release ${TAG} is uploaded, whole and recorded, but the release list shows a newer complete backup, ${newer}, from another run; not pruning`,
+    );
+    expect(calls).toEqual(["release create", "release view", "api"]);
+  });
+
+  test("reads the listing again after a failed read", () => {
+    const { runner, calls } = fakeRunner({
+      "release view": wholeAssets,
+      api: [new Error("gh api failed (exit 1): HTTP 502"), [listed(TAG), listed("backup-2026-12-19-022300"), listed("backup-2026-12-18-022300")].join("\n")],
+    });
+    publishBackup({ ...base, runner, listPauseMs: 10 });
+    expect(calls).toEqual(["release create", "release view", "api", "pause 10", "api", "release delete backup-2026-12-18-022300"]);
+  });
+
+  test("says the backup is whole, and why, when every read fails", () => {
+    const { runner, calls } = fakeRunner({ "release view": wholeAssets, api: new Error("gh api failed (exit 1): HTTP 502") });
+    expect(() => publishBackup({ ...base, runner, listAttempts: 2, listPauseMs: 10, afterUpload: () => {} })).toThrow(
+      `Release ${TAG} is uploaded, whole and recorded, but after 2 reads the release list does not show it as the newest complete backup, so nothing was pruned: gh api failed (exit 1): HTTP 502`,
+    );
+    expect(calls).toEqual(["release create", "release view", "api", "pause 10", "api"]);
+  });
+
+  test("does not read again after an interrupt", () => {
+    const { runner, calls } = fakeRunner({ "release view": wholeAssets, api: new Error("Interrupted (SIGINT)") });
+    expect(() => publishBackup({ ...base, runner, listPauseMs: 10 })).toThrow("Interrupted (SIGINT)");
     expect(calls).toEqual(["release create", "release view", "api"]);
   });
 });

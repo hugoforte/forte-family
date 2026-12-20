@@ -85,16 +85,45 @@ export function listReleases(runner, repo) {
 }
 
 /**
+ * Waits `ms` milliseconds in a child process. Blocking in this process would
+ * hold back Ctrl+C until after the next step; a child is stopped by it, and
+ * `run` then throws before anything else happens.
+ * @param {Runner} runner
+ * @param {number} ms
+ */
+function pauseFor(runner, ms) {
+  runner(process.execPath, ["-e", `setTimeout(() => {}, ${ms})`]);
+}
+
+/**
  * Uploads a backup as a release, checks GitHub holds both files at their
  * full size, runs `afterUpload`, then deletes the backups beyond `keep`. A
  * release that did not upload whole is deleted again. Nothing is pruned when
  * `afterUpload` fails, which leaves the whole release in place, or unless the
- * new release is listed complete.
+ * release list shows the new release as the newest complete backup.
+ * GitHub's release list can lag a release that was just created, and reading
+ * it can fail, so it is read again every `listPauseMs` for up to
+ * `listAttempts` reads. A newer complete backup in the list (another run)
+ * stops it at once, since waiting cannot change that.
  * @param {{ runner: Runner, repo: string, tag: string, title: string, notes: string,
  *   encryptedPath: string, encryptedSize: number, manifestPath: string, manifestSize: number, keep: number,
- *   afterUpload?: () => void }} options
+ *   afterUpload?: () => void, listAttempts?: number, listPauseMs?: number }} options
  */
-export function publishBackup({ runner, repo, tag, title, notes, encryptedPath, encryptedSize, manifestPath, manifestSize, keep, afterUpload }) {
+export function publishBackup({
+  runner,
+  repo,
+  tag,
+  title,
+  notes,
+  encryptedPath,
+  encryptedSize,
+  manifestPath,
+  manifestSize,
+  keep,
+  afterUpload,
+  listAttempts = 6,
+  listPauseMs = 5000,
+}) {
   const { fileName, manifestName } = backupFileNames(tag);
   try {
     runner("gh", ["release", "create", tag, encryptedPath, manifestPath, "--repo", repo, "--title", title, "--notes", notes]);
@@ -124,8 +153,38 @@ export function publishBackup({ runner, repo, tag, title, notes, encryptedPath, 
     }
   }
 
-  const releases = listReleases(runner, repo);
-  if (newestCompleteBackup(releases) !== tag) throw new Error(`The release list does not show ${tag} as the newest complete backup; not pruning`);
+  const state = afterUpload ? "uploaded, whole and recorded" : "uploaded and whole";
+  /** @type {ReturnType<typeof listReleases> | undefined} */
+  let releases;
+  /** @type {Error | undefined} */
+  let readError;
+  for (let read = 1; read <= listAttempts && !releases; read++) {
+    if (read > 1) {
+      console.log(`Reading the release list again in ${listPauseMs / 1000} s`);
+      pauseFor(runner, listPauseMs);
+    }
+    /** @type {ReturnType<typeof listReleases>} */
+    let listed;
+    try {
+      listed = listReleases(runner, repo);
+      readError = undefined;
+    } catch (error) {
+      readError = /** @type {Error} */ (error);
+      // An interrupt is the user stopping the run, not a failed read.
+      if (readError.message.startsWith("Interrupted")) throw readError;
+      console.log(`Reading the release list failed: ${readError.message}`);
+      continue;
+    }
+    const newest = newestCompleteBackup(listed);
+    if (newest === tag) releases = listed;
+    else if (newest !== undefined && newest > tag) {
+      throw new Error(`Release ${tag} is ${state}, but the release list shows a newer complete backup, ${newest}, from another run; not pruning`);
+    } else console.log(`The release list does not show ${tag} as complete yet`);
+  }
+  if (!releases) {
+    const why = readError ? `: ${readError.message}` : "";
+    throw new Error(`Release ${tag} is ${state}, but after ${listAttempts} reads the release list does not show it as the newest complete backup, so nothing was pruned${why}`, { cause: readError });
+  }
   for (const old of releasesToDelete(releases, keep)) {
     runner("gh", ["release", "delete", old, "--repo", repo, "--cleanup-tag", "--yes"]);
     console.log(`Deleted old backup ${old}`);
