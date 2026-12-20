@@ -4,23 +4,35 @@ name: Clean up preview deployments
 # else deletes them. When the branch's PR closes, merged or not, they go.
 # The branch's Convex preview backend deletes itself after 5 days.
 #
-# pull_request_target, not pull_request: it runs this file as it is on the
-# base branch, never the PR's copy. It is the only job given the Vercel
-# token, and it never checks out or runs the PR's code, so no dependency or
-# test of a PR runs with the token in reach. The token is still a repository
-# secret: a branch of this repository could add a workflow that reads it, so
-# only people trusted with it may push branches here.
+# GitHub starts no pull_request run for a PR with a merge conflict, closing
+# included. For such a branch, or one whose cleanup failed, run this workflow
+# by hand with the branch's name (workflow_dispatch).
+#
+# It is the only job given the Vercel token. It checks out none of the PR's
+# code, so no dependency or test of a PR runs with the token in reach. But on
+# pull_request this file itself comes from the PR: a PR's own copy of it runs
+# with the token when that PR closes, merged or not. Review a change to this
+# file like a change to the token. The token is a repository secret, so only
+# people trusted with it may push branches here. (Not pull_request_target:
+# GitHub blocks it by default in public repositories since December 2026,
+# unless an Actions event policy allows it, and the run fails to start.)
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "The branch whose Vercel preview deployments to delete"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   cleanup:
-    # Another repository's PR has no previews in this project to delete.
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    # pull_request never passes secrets to another repository's PR.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -29,8 +41,12 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
-          BRANCH: ${{ github.event.pull_request.head.ref }}
+          BRANCH: ${{ inputs.branch || github.event.pull_request.head.ref }}
         run: |
+          if [ -z "$BRANCH" ]; then
+            echo "::error title=No branch::Give the branch whose previews to delete."
+            exit 1
+          fi
           if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_PROJECT_ID" ] || [ -z "$VERCEL_TEAM_ID" ]; then
             echo "::notice title=Cleanup skipped::Vercel secrets are not configured."
             exit 0
