@@ -9,6 +9,7 @@
  */
 
 import type * as activity from "../activity.js";
+import type * as backups from "../backups.js";
 import type * as family from "../family.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_activity from "../lib/activity.js";
@@ -25,6 +26,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   activity: typeof activity;
+  backups: typeof backups;
   family: typeof family;
   "lib/access": typeof lib_access;
   "lib/activity": typeof lib_activity;

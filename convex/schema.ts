@@ -17,6 +17,9 @@ export default defineSchema({
   // one document. It exists once family:start has run.
   family: defineTable({
     name: v.string(),
+    // When the newest Backup was uploaded and checked whole (backups:record),
+    // so Parents are warned when the nightly Backups stop.
+    lastBackupAt: v.optional(v.number()),
   }),
 
   // A Parent adds a Member by email address; the person's first sign-in links

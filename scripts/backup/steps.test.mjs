@@ -53,6 +53,36 @@ describe("publishBackup", () => {
     expect(calls).toEqual(["release create", "release view", "api", "release delete backup-2026-12-18-022300"]);
   });
 
+  test("runs afterUpload once the upload is whole, before pruning", () => {
+    const { runner, calls } = fakeRunner({
+      "release view": wholeAssets,
+      api: [listed(TAG), listed("backup-2026-12-19-022300"), listed("backup-2026-12-18-022300")].join("\n"),
+    });
+    publishBackup({ ...base, runner, afterUpload: () => calls.push("after upload") });
+    expect(calls).toEqual(["release create", "release view", "after upload", "api", "release delete backup-2026-12-18-022300"]);
+  });
+
+  test("keeps the whole release and prunes nothing when afterUpload fails", () => {
+    const { runner, calls } = fakeRunner({ "release view": wholeAssets });
+    expect(() =>
+      publishBackup({
+        ...base,
+        runner,
+        afterUpload: () => {
+          throw new Error("record failed");
+        },
+      }),
+    ).toThrow(`Release ${TAG} is uploaded and whole, but the step after the upload failed, so nothing was pruned: record failed`);
+    expect(calls).toEqual(["release create", "release view"]);
+  });
+
+  test("runs no afterUpload when the upload is not whole", () => {
+    const { runner } = fakeRunner({ "release view": JSON.stringify([{ name: fileName, size: 50 }]) });
+    const afterUpload = vi.fn();
+    expect(() => publishBackup({ ...base, runner, afterUpload })).toThrow("full size");
+    expect(afterUpload).not.toHaveBeenCalled();
+  });
+
   test("deletes a release that did not upload whole, prunes nothing, and fails", () => {
     const { runner, calls } = fakeRunner({ "release view": JSON.stringify([{ name: fileName, size: 50 }]) });
     expect(() => publishBackup({ ...base, runner })).toThrow("full size");

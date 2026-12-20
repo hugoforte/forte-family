@@ -9,9 +9,19 @@ How a Family's data is backed up every night, kept away from its deployment, and
 - It is kept as a GitHub release in a **private backups repository**, tagged `backup-YYYY-MM-DD-HHMMSS` (UTC). Each release holds two files:
   - `forte-family-<tag>.zip.age`: the encrypted export, at most 2 GiB (GitHub's limit for a release file).
   - `forte-family-<tag>.manifest.json`: unencrypted, so it names nothing from inside the export: the deployment it came from (such as `prod:happy-otter-123`), the app repository and commit that took it, and the encrypted file's size and SHA-256, which the restore checks.
-- Once GitHub shows both files at their full size, backups beyond the newest 30 are deleted: 30 nights, unless backups are also run by hand, since every run makes one. A release that did not upload whole is deleted instead; if even that fails, it is never picked for a restore and the next run deletes it.
-- Only production is uploaded: the backup refuses a deployment whose `ALLOW_DEMO_SEED` is `true`, which dev and previews have (see "Deploy your own" in [ci-and-deploy.md](ci-and-deploy.md)), and the nightly run refuses a deploy key that is not a production key. A dev backup can never become the newest backup or push the real ones out.
-- A run that fails or hits its time limit opens an issue in the backups repository titled `Nightly backup failed: YYYY-MM-DD`, or comments on the one already open. A run that never starts (no Actions minutes left, or the called workflow missing) opens none; GitHub only emails about it.
+- Once GitHub shows both files at their full size, Backups beyond the newest 30 are deleted: 30 nights, unless Backups are also run by hand, since every run makes one. A release that did not upload whole is deleted instead; if even that fails, it is never picked for a restore and the next run deletes it.
+- Only production is uploaded: `backup.mjs` refuses a deployment whose `ALLOW_DEMO_SEED` is `true`, which dev and previews have (see "Deploy your own" in [ci-and-deploy.md](ci-and-deploy.md)), and the nightly run refuses a deploy key that is not a production key. A dev Backup can never become the newest Backup or push the real ones out.
+- A run that fails or hits its time limit opens an issue in the backups repository titled `Nightly backup failed: YYYY-MM-DD`, or comments on the one already open. A run that never starts (no Actions minutes left, or the called workflow missing) opens none; GitHub only emails about it. The warning below covers that case.
+
+### When Backups stop
+
+Once a Backup is uploaded and checked whole, and before old ones are pruned, the run records the time on the deployment itself (`backups:record`, by the deployment's own clock). Every Parent then sees a warning at the top of every page when the newest Backup is more than 36 hours old (judged by the Parent's device clock), or when none has been recorded. An open tab checks again every minute and when it comes back into view. The warning lives in the deployment, not where the Backups run, so it shows whatever stopped them: a failing run, a run that never starts, a machine that is off or a token that expired. Dev and preview deployments (`ALLOW_DEMO_SEED` is `true`) are not backed up and show no warning.
+
+The time is recorded only by scripts that have `backups:record`, against a deployment that has it:
+
+- **After deploying the warning for the first time**, the warning shows "No Backup … has been recorded yet" until the next nightly run. Run the Backup once by hand to record one at once. Anything that runs older scripts (a workflow pinned to an older commit, a machine with an old checkout) never records, so move it to a commit that has `backups:record`.
+- **Production must be at least as new as the scripts.** If production lacks `backups:record` (a failed deploy, or a restore that deployed an older commit), the run uploads the Backup, checks it, then fails with "the step after the upload failed, so nothing was pruned". That Backup is whole; deploy `main` again and the next run records.
+- **After a restore**, the deployment holds the time recorded before that Backup was taken, or none for a Backup older than the warning. Step 4 of "Restore" records a fresh one.
 
 ### Why two repositories
 
@@ -23,8 +33,8 @@ The caller runs this repository's `main`, which is what production runs, so the 
 
 For your own deployment, once production runs (step 6 of "Deploy your own" in [ci-and-deploy.md](ci-and-deploy.md)):
 
-1. **Create a private repository** for the backups, such as `<you>/forte-family-backups`.
-2. **Add `recipients.txt`**: one age or SSH public key per line (`age1…`, `ssh-ed25519 …` or `ssh-rsa …`), and lines that are empty or start with `#`. age is strict: no space before a key and nothing after an `age1…` key (an SSH key may have a comment after it). List the SSH key of each machine you would restore from, and one age key kept somewhere safe away from all of them (`age-keygen` makes one). Anyone holding the private half of any key can read every backup taken while it was listed.
+1. **Create a private repository** for the Backups, such as `<you>/forte-family-backups`.
+2. **Add `recipients.txt`**: one age or SSH public key per line (`age1…`, `ssh-ed25519 …` or `ssh-rsa …`), and lines that are empty or start with `#`. age is strict: no space before a key and nothing after an `age1…` key (an SSH key may have a comment after it). List the SSH key of each machine you would restore from, and one age key kept somewhere safe away from all of them (`age-keygen` makes one). Anyone holding the private half of any key can read every Backup taken while it was listed.
 3. **Add the caller workflow** as `.github/workflows/nightly.yml`:
 
    ```yaml
@@ -61,15 +71,15 @@ For your own deployment, once production runs (step 6 of "Deploy your own" in [c
 
 ## Restore
 
-Restoring takes two steps on purpose: the restore script fetches, checks and decrypts a backup, and replacing a deployment's data is a separate command you run yourself. You need Node, `gh` logged in with read access to the backups repository, `age`, and the private half of one of the backup's recipients. The commands work in bash and PowerShell.
+Restoring takes two steps on purpose: the restore script fetches, checks and decrypts a Backup, and replacing a deployment's data is a separate command you run yourself. You need Node, `gh` logged in with read access to the backups repository, `age`, and the private half of one of the Backup's recipients. The commands work in bash and PowerShell.
 
-1. From a checkout of ForteFamily, fetch and decrypt the newest complete backup (or `--tag backup-YYYY-MM-DD-HHMMSS` for another):
+1. From a checkout of ForteFamily, fetch and decrypt the newest complete Backup (or `--tag backup-YYYY-MM-DD-HHMMSS` for another):
 
    ```sh
    node scripts/backup/restore.mjs --repo <you>/forte-family-backups --identity $HOME/.ssh/id_ed25519 --out restore.zip
    ```
 
-   It prints the deployment and the app commit the backup came from. It refuses a file whose size or SHA-256 differs from its manifest, and a decrypted file that is not a ZIP file. With an SSH key that has a passphrase, age asks for it. The checkout's `.gitignore` keeps `*.zip` out of git.
+   It prints the deployment and the app commit the Backup came from. It refuses a file whose size or SHA-256 differs from its manifest, and a decrypted file that is not a ZIP file. With an SSH key that has a passphrase, age asks for it. The checkout's `.gitignore` keeps `*.zip` out of git.
 2. Check out the commit the manifest names, so the deployment's schema matches the data, and deploy it if production runs something else.
 3. Import, replacing all data, then delete the decrypted file: it holds the Family's data unencrypted.
 
@@ -77,7 +87,8 @@ Restoring takes two steps on purpose: the restore script fetches, checks and dec
    npx convex import --replace-all --prod restore.zip
    ```
 
-   `--replace-all` deletes every table the backup does not hold. Anything written since the backup is lost.
+   `--replace-all` deletes every table the Backup does not hold. Anything written since the Backup is lost.
+4. Run a Backup by hand, so the deployment records a fresh time and Parents are not warned about the one the restored data holds.
 
 ### By hand
 
@@ -85,29 +96,29 @@ Without Node: `gh release download <tag> --repo <you>/forte-family-backups`, com
 
 ## The restore drill
 
-A backup counts only once it has been restored. The drill restores one into a dev or preview deployment and compares it with the backup. Deploy the commit the backup's manifest names to the target first, so its schema takes the data:
+A Backup counts only once it has been restored. The drill restores one into a dev or preview deployment and compares it with the Backup. Deploy the commit the Backup's manifest names to the target first, so its schema takes the data:
 
 ```sh
 node scripts/backup/drill.mjs --repo <you>/forte-family-backups --identity $HOME/.ssh/id_ed25519 --deployment dev
 ```
 
-1. It fetches, checks and decrypts the backup, as the restore does.
+1. It fetches, checks and decrypts the Backup, as the restore does.
 2. It exports the target deployment, to put it back afterwards.
-3. It imports the backup with `--replace-all`, exports the deployment again and compares every table's documents, field by field, and every stored file's SHA-256 with the backup.
+3. It imports the Backup with `--replace-all`, exports the deployment again and compares every table's documents, field by field, and every stored file's SHA-256 with the Backup.
 4. It imports the saved data back and checks that the target holds what it held before.
 
-It passes only when both comparisons find nothing. It fails on a backup with no documents, and on an export holding anything it does not recognize, so a change in Convex's export format cannot pass unseen. It refuses a deployment whose `ALLOW_DEMO_SEED` is not `true`, which production never has, and it uses your Convex login, never a deploy key.
+It passes only when both comparisons find nothing. It fails on a Backup with no documents, and on an export holding anything it does not recognize, so a change in Convex's export format cannot pass unseen. It refuses a deployment whose `ALLOW_DEMO_SEED` is not `true`, which production never has, and it uses your Convex login, never a deploy key.
 
-Its decrypted files live in one temporary folder that is deleted at the end, also after Ctrl+C, which first puts the target's own data back (press it twice to quit at once, and skip that). If putting the data back fails, it keeps the target's own data (never the backup's) in a file and prints the command to import it.
+Its decrypted files live in one temporary folder that is deleted at the end, also after Ctrl+C, which first puts the target's own data back (press it twice to quit at once, and skip that). If putting the data back fails, it keeps the target's own data (never the Backup's) in a file and prints the command to import it.
 
 While the drill runs, the target deployment holds the Family's real data. Dev and previews sign in through the staging WorkOS environment, where no real Member has an account, and slice 1 has no Connectors, so nothing in the deployment reaches the Family's outside accounts.
 
 ## Run it locally
 
-`backup.mjs` takes a backup from your machine, with your Convex login. A dev or preview deployment's backup stays on disk:
+`backup.mjs` takes a Backup from your machine, with your Convex login. A dev or preview deployment's Backup stays on disk:
 
 ```sh
 RECIPIENTS_FILE=recipients.txt node scripts/backup/backup.mjs --deployment dev --no-upload --out-dir .
 ```
 
-With `--deployment prod`, `BACKUP_REPO=<owner>/<name>` and without `--no-upload`, it uploads and prunes as the nightly run does. The parts that decide things (recipients, tags, pruning, the manifest, reading the export and comparing two) are in `scripts/backup/lib.mjs`, the upload's order of steps in `scripts/backup/steps.mjs`, and `npm test` tests both.
+With `--deployment prod`, `BACKUP_REPO=<owner>/<name>` and without `--no-upload`, it uploads, records the time on production (`backups:record`) and prunes, as the nightly run does. The parts that decide things (recipients, tags, pruning, the manifest, reading the export and comparing two) are in `scripts/backup/lib.mjs`, the upload's order of steps in `scripts/backup/steps.mjs`, and `npm test` tests both.

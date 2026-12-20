@@ -126,6 +126,13 @@ try {
       manifestPath,
       manifestSize: statSync(manifestPath).size,
       keep,
+      // The deployment keeps the time, so Parents are warned if this stops.
+      // Before pruning, so a pruning problem cannot leave a whole Backup
+      // unrecorded.
+      afterUpload: () => {
+        run("npx", ["convex", "run", "backups:record", ...deploymentArgs]);
+        console.log(`Recorded the Backup on ${deployment}`);
+      },
     });
   }
 } finally {
