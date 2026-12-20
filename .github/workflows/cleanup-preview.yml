@@ -2,7 +2,7 @@ name: Clean up preview deployments
 
 # Vercel keeps every deployment a branch produced, one per push, and nothing
 # else deletes them. This deletes a branch's previews:
-#   - when its pull request is merged into main;
+#   - when its pull request is merged into main (on the push to main);
 #   - every night, for each branch with no open pull request whose newest
 #     preview is over 3 days old: pull requests closed unmerged, stacked pull
 #     requests merged into another branch, branches never opened as one;
@@ -14,12 +14,12 @@ name: Clean up preview deployments
 # The Vercel token lives only in the "vercel-cleanup" environment, which
 # GitHub hands to runs of main alone (its deployment branch rule), so no
 # branch's code, this file as a branch changes it included, can read it.
-# A merged pull request's close runs as main, with main's copy of this file;
-# a pull request closed unmerged runs as refs/pull/N/merge, which the
-# environment refuses, so that case waits for the nightly sweep.
+# Not on pull_request: even a merged pull request's close runs as
+# refs/pull/N/merge, with the pull request's copy of this file, and the
+# environment refuses it.
 on:
-  pull_request:
-    types: [closed]
+  push:
+    branches: [main]
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
@@ -36,17 +36,13 @@ on:
 
 permissions:
   contents: read
-  # The nightly sweep keeps the previews of branches with an open pull request.
+  # The pull requests a push merged, and those still open (kept).
   pull-requests: read
 
 jobs:
   cleanup:
-    # Only what runs as main: a pull request of this repository merged into
-    # main, the schedule (always main), or a dispatch from main.
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name != 'pull_request' ||
-        (github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository))
+    # A dispatch from a branch would be refused by the environment anyway.
+    if: github.ref == 'refs/heads/main'
     environment:
       name: vercel-cleanup
       # The environment only guards the token; a run is not a deployment.
@@ -66,8 +62,9 @@ jobs:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
           GITHUB_TOKEN: ${{ github.token }}
-          BRANCH: ${{ inputs.branch || github.event.pull_request.head.ref }}
-          SWEEP: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.branch == '') }}
+          COMMIT_SHA: ${{ github.sha }}
+          BRANCH: ${{ inputs.branch }}
+          MODE: ${{ github.event_name == 'push' && 'merged' || (inputs.branch != '' && 'branch' || 'sweep') }}
           DRY_RUN: ${{ inputs.dry_run == true }}
           # A copy of this repository without Vercel skips; one whose
           # variable E2E_REQUIRED is "true" fails, so a lost secret shows.
@@ -82,6 +79,9 @@ jobs:
             exit 0
           fi
           args=()
-          if [ "$SWEEP" = "true" ]; then args+=(--sweep); fi
+          case "$MODE" in
+            merged) args+=(--merged) ;;
+            sweep) args+=(--sweep) ;;
+          esac
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           node scripts/ci/cleanup-previews.mjs "${args[@]}"

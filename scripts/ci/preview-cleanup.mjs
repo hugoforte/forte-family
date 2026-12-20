@@ -32,6 +32,26 @@ export function previewsOfBranch(deployments, branch) {
 }
 
 /**
+ * @typedef {{ merged_at: string | null, head: { ref: string, repo: { full_name: string } | null } }} PullRequest
+ */
+
+/**
+ * The branches whose previews to delete after a push to main: the head
+ * branches of the pull requests the pushed commit merged, from this
+ * repository, except main and any branch that has an open pull request again.
+ * @param {PullRequest[]} prsOfCommit GitHub's pull requests associated with the commit
+ * @param {string} repository owner/name
+ * @param {Set<string>} openPrBranches
+ */
+export function mergedBranches(prsOfCommit, repository, openPrBranches) {
+  const branches = prsOfCommit
+    .filter((pr) => pr.merged_at && pr.head.repo?.full_name === repository)
+    .map((pr) => pr.head.ref)
+    .filter((branch) => branch !== "main" && !openPrBranches.has(branch));
+  return [...new Set(branches)];
+}
+
+/**
  * The preview deployments the nightly sweep deletes: every preview of each
  * branch other than main that has no open pull request and whose newest
  * preview is older than SWEEP_GRACE_MS. Production deployments, and

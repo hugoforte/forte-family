@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { previewsOfBranch, previewsToSweep, SWEEP_GRACE_MS } from "./preview-cleanup.mjs";
+import { mergedBranches, previewsOfBranch, previewsToSweep, SWEEP_GRACE_MS } from "./preview-cleanup.mjs";
 
 const NOW = Date.parse("2026-12-21T03:00:00Z");
 const old = NOW - SWEEP_GRACE_MS - 1;
@@ -47,5 +47,31 @@ describe("previewsToSweep", () => {
     expect(swept).not.toContain("main-preview");
     expect(swept).not.toContain("no-branch");
     expect(swept).not.toContain("open-old");
+  });
+});
+
+describe("mergedBranches", () => {
+  const REPO = "owner/repo";
+  const pr = (ref, mergedAt, repo = REPO) => ({ merged_at: mergedAt, head: { ref, repo: { full_name: repo } } });
+
+  it("returns the head branch of each merged pull request of this repository", () => {
+    const prs = [pr("feat/a", "2026-12-20T23:25:34Z"), pr("feat/b", "2026-12-20T23:25:34Z")];
+    expect(mergedBranches(prs, REPO, new Set())).toEqual(["feat/a", "feat/b"]);
+  });
+
+  it("skips unmerged pull requests, forks, deleted fork repos, main, and branches with an open pull request", () => {
+    const prs = [
+      pr("feat/open-closed", null),
+      pr("feat/fork", "2026-12-20T23:25:34Z", "someone/repo"),
+      { merged_at: "2026-12-20T23:25:34Z", head: { ref: "feat/gone", repo: null } },
+      pr("main", "2026-12-20T23:25:34Z"),
+      pr("feat/reopened", "2026-12-20T23:25:34Z"),
+    ];
+    expect(mergedBranches(prs, REPO, new Set(["feat/reopened"]))).toEqual([]);
+  });
+
+  it("returns a branch once", () => {
+    const prs = [pr("feat/a", "2026-12-20T23:25:34Z"), pr("feat/a", "2026-12-19T10:00:00Z")];
+    expect(mergedBranches(prs, REPO, new Set())).toEqual(["feat/a"]);
   });
 });
