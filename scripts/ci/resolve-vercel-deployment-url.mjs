@@ -1,12 +1,18 @@
 #!/usr/bin/env node
-// Polls Vercel's deployments API for the READY deployment of this commit SHA,
-// and writes `deployment_url=<url>` to $GITHUB_OUTPUT. Fails at once when
-// that commit's build failed or was canceled.
-// --target=preview or --target=production picks which kind to wait for.
+// Waits for Vercel's deployment of one commit and writes
+// `deployment_url=<url>` to $GITHUB_OUTPUT. Fails at once when that build
+// failed. --target=preview or --target=production picks which kind.
+//
+// It reads the GitHub Deployments that Vercel's git integration creates
+// (project setting "Create Deployments in GitHub"), with the job's own
+// GITHUB_TOKEN, so the jobs that run pull request code hold no Vercel token.
+// Needs GITHUB_TOKEN (permission deployments: read) and GITHUB_REPOSITORY.
+// VERCEL_PROJECT_NAME is needed only when several Vercel projects deploy this
+// repository, which makes Vercel add the project to the environment name.
+import { environmentName, newestDeployment, verdict } from "./deployment-status.mjs";
 
-const token = process.env.VERCEL_TOKEN;
-const projectId = process.env.VERCEL_PROJECT_ID;
-const teamId = process.env.VERCEL_TEAM_ID;
+const token = process.env.GITHUB_TOKEN;
+const repo = process.env.GITHUB_REPOSITORY;
 // TARGET_SHA, not GITHUB_SHA: on a `pull_request` event GITHUB_SHA is a
 // synthetic merge commit (PR head merged into base) that Vercel never builds,
 // so matching on it polls forever. The workflow passes the PR head SHA here.
@@ -16,8 +22,8 @@ const outFile = process.env.GITHUB_OUTPUT;
 const targetArg = process.argv.find((arg) => arg.startsWith("--target="));
 const target = targetArg?.split("=")[1];
 
-if (!token || !projectId || !teamId) {
-  throw new Error("Missing VERCEL_TOKEN, VERCEL_PROJECT_ID, or VERCEL_TEAM_ID");
+if (!token || !repo) {
+  throw new Error("Missing GITHUB_TOKEN or GITHUB_REPOSITORY");
 }
 if (target !== "preview" && target !== "production") {
   throw new Error(`--target must be "preview" or "production", got: ${target}`);
@@ -26,46 +32,56 @@ if (!sha) {
   throw new Error("Missing TARGET_SHA / GITHUB_SHA");
 }
 
+const environment = environmentName(target, process.env.VERCEL_PROJECT_NAME);
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function github(path) {
+  const res = await fetch(`https://api.github.com/repos/${repo}${path}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`GET ${path} failed: ${res.status} ${await res.text()}`);
+  }
+  return res.json();
+}
+
+// Without Vercel's GitHub Deployments the wait below could only time out, so
+// a repository that has none at all fails at once and says why.
+async function requireVercelDeployments() {
+  const recent = await github("/deployments?per_page=100");
+  if (!recent.some((d) => d.creator?.login === "vercel[bot]")) {
+    throw new Error(
+      `${repo} has no GitHub Deployments from Vercel. Turn on "Create Deployments in GitHub" in the Vercel project's Git settings (docs/guides/ci-and-deploy.md).`,
+    );
+  }
+}
 
 async function findReadyDeploymentUrl() {
   const maxAttempts = 40;
   const delayMs = 15000;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    // Filtered by SHA on Vercel's side, so older deployments never push this
-    // commit's out of the page.
-    const url = `https://api.vercel.com/v6/deployments?projectId=${encodeURIComponent(projectId)}&teamId=${encodeURIComponent(teamId)}&sha=${encodeURIComponent(sha)}&limit=20`;
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const deployment = newestDeployment(await github(`/deployments?sha=${encodeURIComponent(sha)}&per_page=100`), environment);
+    if (!deployment && attempt === 1) await requireVercelDeployments();
+    const v = deployment
+      ? verdict(await github(`/deployments/${deployment.id}/statuses?per_page=100`))
+      : { kind: "waiting", detail: "no deployment yet" };
 
-    if (!res.ok) {
-      throw new Error(`Failed to fetch deployments: ${res.status} ${await res.text()}`);
-    }
+    if (v.kind === "ready") return v.url;
+    if (v.kind === "failed") throw new Error(`The ${environment} deployment of ${sha} (GitHub deployment ${deployment.id}) ${v.reason}`);
 
-    const json = await res.json();
-    const newest = (json.deployments || [])
-      .filter(
-        (d) =>
-          d?.meta?.githubCommitSha === sha && (target === "production" ? d?.target === "production" : !d?.target),
-      )
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
-
-    if (newest?.state === "READY" && newest.url) {
-      return `https://${newest.url}`;
-    }
-    if (newest?.state === "ERROR" || newest?.state === "CANCELED") {
-      throw new Error(`The ${target} deployment of ${sha} ended ${newest.state}: https://${newest.url}`);
-    }
-
-    console.log(`Attempt ${attempt}/${maxAttempts}: no READY ${target} deployment yet for ${sha} (${newest?.state ?? "none"})`);
+    console.log(`Attempt ${attempt}/${maxAttempts}: the ${environment} deployment of ${sha} is not ready (${v.detail})`);
     if (attempt < maxAttempts) {
       await sleep(delayMs);
     }
   }
 
-  throw new Error(`No READY ${target} deployment found for commit ${sha} after waiting 10 minutes`);
+  throw new Error(`No ready ${environment} deployment of ${sha} after waiting 10 minutes`);
 }
 
 const deploymentUrl = await findReadyDeploymentUrl();

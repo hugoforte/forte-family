@@ -27,17 +27,25 @@ concurrency:
 
 permissions:
   contents: read
+  # The preview and production URLs come from the GitHub Deployments that
+  # Vercel creates, so no job here holds a Vercel token.
+  deployments: read
 
 env:
   # Jobs skip with a notice, not a failure, where these are missing, so a
   # fork or a self-hosted copy without Vercel wired up gets no red CI. A repo
   # whose variable E2E_REQUIRED is "true" fails instead, so a lost secret
-  # cannot turn the merge gate green without running a test.
-  HAS_VERCEL: ${{ secrets.VERCEL_TOKEN != '' && secrets.VERCEL_PROJECT_ID != '' && secrets.VERCEL_TEAM_ID != '' }}
+  # cannot turn the merge gate green without running a test. A copy with the
+  # secrets but without Vercel's GitHub Deployments fails at once, saying so.
+  # Previews sit behind Vercel's login; the bypass secret lets the tests in.
+  HAS_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET != '' }}
   HAS_E2E: ${{ secrets.WORKOS_API_KEY != '' && secrets.E2E_PASSWORD != '' && vars.VITE_WORKOS_CLIENT_ID != '' }}
   E2E_REQUIRED: ${{ vars.E2E_REQUIRED }}
   # The AuthKit application the previews sign in to; public.
   VITE_WORKOS_CLIENT_ID: ${{ vars.VITE_WORKOS_CLIENT_ID }}
+  # Set only when several Vercel projects deploy this repository
+  # (scripts/ci/resolve-vercel-deployment-url.mjs).
+  VERCEL_PROJECT_NAME: ${{ vars.VERCEL_PROJECT_NAME }}
 
 jobs:
   e2e-guest:
@@ -54,27 +62,25 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Skip without secrets
-        if: env.HAS_VERCEL != 'true' || env.HAS_E2E != 'true'
+        if: env.HAS_BYPASS != 'true' || env.HAS_E2E != 'true'
         run: |
           if [ "$E2E_REQUIRED" = "true" ]; then
-            echo "::error title=Playwright E2E cannot run::Vercel or end-to-end secrets or variables are missing, and E2E_REQUIRED is true."
+            echo "::error title=Playwright E2E cannot run::The Vercel bypass secret or end-to-end secrets or variables are missing, and E2E_REQUIRED is true."
             exit 1
           fi
-          echo "::notice title=Playwright E2E skipped::Vercel or end-to-end secrets are not configured."
+          echo "::notice title=Playwright E2E skipped::The Vercel bypass secret or end-to-end secrets are not configured."
       - name: Make sure the test accounts exist
-        if: env.HAS_VERCEL == 'true' && env.HAS_E2E == 'true'
+        if: env.HAS_BYPASS == 'true' && env.HAS_E2E == 'true'
         run: node scripts/e2e/ensure-test-accounts.mjs
         env:
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
       - name: Wait for this commit's preview deployment
         id: deployment
-        if: env.HAS_VERCEL == 'true' && env.HAS_E2E == 'true'
+        if: env.HAS_BYPASS == 'true' && env.HAS_E2E == 'true'
         run: node scripts/ci/resolve-vercel-deployment-url.mjs --target=preview
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
           # On pull_request, github.sha is a merge commit Vercel never builds.
           TARGET_SHA: ${{ github.event.pull_request.head.sha }}
       - name: Install Playwright browser
@@ -112,27 +118,25 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Skip without secrets
-        if: env.HAS_VERCEL != 'true' || env.HAS_E2E != 'true'
+        if: env.HAS_BYPASS != 'true' || env.HAS_E2E != 'true'
         run: |
           if [ "$E2E_REQUIRED" = "true" ]; then
-            echo "::error title=Playwright E2E cannot run::Vercel or end-to-end secrets or variables are missing, and E2E_REQUIRED is true."
+            echo "::error title=Playwright E2E cannot run::The Vercel bypass secret or end-to-end secrets or variables are missing, and E2E_REQUIRED is true."
             exit 1
           fi
-          echo "::notice title=Playwright E2E skipped::Vercel or end-to-end secrets are not configured."
+          echo "::notice title=Playwright E2E skipped::The Vercel bypass secret or end-to-end secrets are not configured."
       - name: Make sure the test accounts exist
-        if: env.HAS_VERCEL == 'true' && env.HAS_E2E == 'true'
+        if: env.HAS_BYPASS == 'true' && env.HAS_E2E == 'true'
         run: node scripts/e2e/ensure-test-accounts.mjs
         env:
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
       - name: Wait for this commit's preview deployment
         id: deployment
-        if: env.HAS_VERCEL == 'true' && env.HAS_E2E == 'true'
+        if: env.HAS_BYPASS == 'true' && env.HAS_E2E == 'true'
         run: node scripts/ci/resolve-vercel-deployment-url.mjs --target=preview
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
           TARGET_SHA: ${{ github.event.pull_request.head.sha }}
       - name: Install Playwright browser
         if: steps.deployment.outcome == 'success'
@@ -166,27 +170,29 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Skip without secrets
-        if: env.HAS_VERCEL != 'true'
+      # Production is reachable at PRODUCTION_BASE_URL (a custom domain, open
+      # to all), or at its vercel.app URL with the bypass secret.
+      - name: Skip without a way in
+        if: vars.PRODUCTION_BASE_URL == '' && env.HAS_BYPASS != 'true'
         run: |
           if [ "$E2E_REQUIRED" = "true" ]; then
-            echo "::error title=Production smoke cannot run::Vercel secrets are missing, and E2E_REQUIRED is true."
+            echo "::error title=Production smoke cannot run::Neither PRODUCTION_BASE_URL nor the Vercel bypass secret is set, and E2E_REQUIRED is true."
             exit 1
           fi
-          echo "::notice title=Production smoke skipped::Vercel secrets are not configured."
+          echo "::notice title=Production smoke skipped::Neither PRODUCTION_BASE_URL nor the Vercel bypass secret is set."
+      # After a push, wait until this commit is live, so the test checks it.
+      # The weekly run tests whatever PRODUCTION_BASE_URL serves.
       - name: Wait for the production deployment of this commit
         id: deployment
-        if: env.HAS_VERCEL == 'true'
+        if: (vars.PRODUCTION_BASE_URL != '' || env.HAS_BYPASS == 'true') && (github.event_name == 'push' || vars.PRODUCTION_BASE_URL == '')
         run: node scripts/ci/resolve-vercel-deployment-url.mjs --target=production
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Install Playwright browser
-        if: steps.deployment.outcome == 'success'
+        if: steps.deployment.outcome == 'success' || (github.event_name == 'schedule' && vars.PRODUCTION_BASE_URL != '')
         run: npx playwright install --with-deps chromium
       - name: Run the read-only smoke tests
-        if: steps.deployment.outcome == 'success'
+        if: steps.deployment.outcome == 'success' || (github.event_name == 'schedule' && vars.PRODUCTION_BASE_URL != '')
         run: npx playwright test --project=production-smoke
         env:
           PLAYWRIGHT_BASE_URL: ${{ vars.PRODUCTION_BASE_URL || steps.deployment.outputs.deployment_url }}
