@@ -86,13 +86,15 @@ export function listReleases(runner, repo) {
 
 /**
  * Uploads a backup as a release, checks GitHub holds both files at their
- * full size, then deletes the backups beyond `keep`. A release that did not
- * upload whole is deleted again, and nothing is pruned unless the new
- * release is listed complete.
+ * full size, runs `afterUpload`, then deletes the backups beyond `keep`. A
+ * release that did not upload whole is deleted again. Nothing is pruned when
+ * `afterUpload` fails, which leaves the whole release in place, or unless the
+ * new release is listed complete.
  * @param {{ runner: Runner, repo: string, tag: string, title: string, notes: string,
- *   encryptedPath: string, encryptedSize: number, manifestPath: string, manifestSize: number, keep: number }} options
+ *   encryptedPath: string, encryptedSize: number, manifestPath: string, manifestSize: number, keep: number,
+ *   afterUpload?: () => void }} options
  */
-export function publishBackup({ runner, repo, tag, title, notes, encryptedPath, encryptedSize, manifestPath, manifestSize, keep }) {
+export function publishBackup({ runner, repo, tag, title, notes, encryptedPath, encryptedSize, manifestPath, manifestSize, keep, afterUpload }) {
   const { fileName, manifestName } = backupFileNames(tag);
   try {
     runner("gh", ["release", "create", tag, encryptedPath, manifestPath, "--repo", repo, "--title", title, "--notes", notes]);
@@ -114,6 +116,13 @@ export function publishBackup({ runner, repo, tag, title, notes, encryptedPath, 
     throw error;
   }
   console.log(`Uploaded release ${tag} to ${repo}`);
+  if (afterUpload) {
+    try {
+      afterUpload();
+    } catch (error) {
+      throw new Error(`Release ${tag} is uploaded and whole, but the step after the upload failed, so nothing was pruned: ${/** @type {Error} */ (error).message}`, { cause: error });
+    }
+  }
 
   const releases = listReleases(runner, repo);
   if (newestCompleteBackup(releases) !== tag) throw new Error(`The release list does not show ${tag} as the newest complete backup; not pruning`);

@@ -7,7 +7,7 @@ export const STALE_AFTER_HOURS = 36;
 type Status = FunctionReturnType<typeof api.backups.status>;
 
 // Whether Parents should be warned that Backups have stopped: `since` is the
-// newest Backup's time, or null when none has been taken. Null when there is
+// newest Backup's time, or null when none has been recorded. Null when there is
 // nothing to warn about, or nothing known yet (`undefined` while loading).
 export function backupWarning(status: Status | undefined, now: number): { since: number | null } | null {
   if (!status) return null;

@@ -3,9 +3,9 @@ import { env, internalMutation, query } from "./_generated/server";
 import { requireParent } from "./lib/access";
 
 // CLI only: scripts/backup/backup.mjs runs it once a Backup is uploaded and
-// checked whole. The time is the deployment's own clock, so a backup machine
-// with a wrong clock cannot hide stale Backups. See
-// docs/guides/backup-and-restore.md.
+// checked whole, before old ones are pruned. The time is the deployment's own
+// clock, so the backup machine's clock does not matter; the Parent's device
+// judges how old it is. See docs/guides/backup-and-restore.md.
 export const record = internalMutation({
   args: {},
   returns: v.null(),
