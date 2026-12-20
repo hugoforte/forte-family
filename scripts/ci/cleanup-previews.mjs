@@ -96,23 +96,45 @@ async function openPrBranches() {
   }
 }
 
-/** The commits a push to main carried: the head alone when before is unknown. */
-async function pushedShas(sha, before) {
-  const shas = new Set([sha]);
-  if (!before || /^0+$/.test(before)) return shas;
-  const comparison = await github().get(`/compare/${before}...${sha}`, { notFoundIsNull: true });
-  for (const c of comparison?.commits ?? []) shas.add(c.sha);
-  return shas;
+/**
+ * The commits a push to main carried, each with its parents: the head alone
+ * when before is unknown or GitHub cannot compare (a warning says so).
+ */
+async function pushedCommits(sha, before) {
+  /** @type {{ sha: string, parents: { sha: string }[] }[]} */
+  const commits = [];
+  if (before && !/^0+$/.test(before)) {
+    for (let page = 1; ; page += 1) {
+      const comparison = await github().get(`/compare/${before}...${sha}?per_page=100&page=${page}`, {
+        notFoundIsNull: true,
+      });
+      if (!comparison) {
+        console.log(`::warning title=Cleanup looked at the head commit only::GitHub cannot compare ${before}...${sha}; merges before the head wait for the nightly sweep.`);
+        break;
+      }
+      commits.push(...comparison.commits);
+      if (comparison.commits.length < 100) break;
+    }
+  }
+  if (!commits.some((c) => c.sha === sha)) commits.push({ sha, parents: [] });
+  return commits;
 }
 
 async function previewsOfMergedBranches() {
   const { COMMIT_SHA: sha, BEFORE_SHA: before } = process.env;
   if (!sha) throw new Error("Missing COMMIT_SHA for --merged");
   const { repo, get } = github();
+  const commits = await pushedCommits(sha, before);
+  // GitHub links a pull request to its merge commit; ask for the head and
+  // every merge commit the push carried.
+  const prsOfCommits = [];
+  for (const c of commits.filter((c) => c.sha === sha || c.parents.length > 1)) {
+    prsOfCommits.push(...(await get(`/commits/${c.sha}/pulls?per_page=100`)));
+  }
   const prs = prsMergedByPush(
-    await get(`/commits/${sha}/pulls?per_page=100`),
+    prsOfCommits,
     await get(`/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100`),
-    await pushedShas(sha, before),
+    new Set(commits.map((c) => c.sha)),
   );
   const branches = mergedBranches(prs, repo, await openPrBranches());
   if (branches.length === 0) console.log(`The push to ${sha} merged no pull request of ${repo}.`);

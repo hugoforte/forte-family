@@ -37,9 +37,9 @@ export function previewsOfBranch(deployments, branch) {
 
 /**
  * The pull requests a push to main merged: those GitHub associates with the
- * pushed head commit, and the recently closed ones whose merge commit is one
- * of the pushed commits (a push can carry several merges, as a stack's
- * does).
+ * pushed head commit and merge commits, and the recently closed ones whose
+ * merge commit is one of the pushed commits (a push can carry several
+ * merges, as a stack's does; a squash or rebase merge makes no merge commit).
  * @param {PullRequest[]} prsOfHeadCommit
  * @param {PullRequest[]} recentlyClosedPrs
  * @param {Set<string>} pushedShas
