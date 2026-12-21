@@ -202,20 +202,14 @@ describe("the old planner's import from the command line", () => {
     expect(sam).toMatchObject({ plannerWorkouts: 2, follows: "stronglifts" });
   });
 
-  it("brings a Member's Workouts in as theirs, adding the Exercises it needs even for a Child, and says it came from the command line", async () => {
-    const { t, childId } = await setup();
+  it("brings a Parent's Workouts in as theirs, adding the Exercises the Family lacks, and says it came from the command line", async () => {
+    const { t, parentId } = await setup();
     const sent = [strongLift("10", NOW - 3 * DAY), byHand("12", NOW - 2 * DAY)];
-    expect(
-      await t.mutation(internal.imports.cliWorkouts, {
-        memberId: childId,
-        workouts: sent,
-        first: true,
-      }),
-    ).toEqual({ added: 2, untagged: 0, refused: [] });
+    expect(await t.mutation(internal.imports.cliWorkouts, { memberId: parentId, workouts: sent, first: true })).toEqual({ added: 2, untagged: 0, refused: [] });
     const workouts = await t.run(async (ctx) => ctx.db.query("workouts").collect());
     expect(workouts.map((w) => [w.memberId, w.source?.connectorId, w.source?.externalId, w.program?.workoutKey])).toEqual([
-      [childId, "yuvomi", "10", "A"],
-      [childId, "yuvomi", "12", undefined],
+      [parentId, "yuvomi", "10", "A"],
+      [parentId, "yuvomi", "12", undefined],
     ]);
     expect(await t.run(async (ctx) => (await ctx.db.query("exercises").collect()).map((e) => e.name))).toEqual(["Single Arm Curl", "Farmer walk"]);
     const activity = await t.run(async (ctx) => (await ctx.db.query("activity").collect()).map((a) => [a.action, a.summary]));
@@ -225,89 +219,62 @@ describe("the old planner's import from the command line", () => {
     ]);
   });
 
+  it("adds no Exercise for a Child's history, as the page does: a Workout that needs one is refused and named", async () => {
+    const { t, childId } = await setup();
+    const result = await t.mutation(internal.imports.cliWorkouts, { memberId: childId, workouts: [strongLift("10", NOW - 3 * DAY), byHand("12", NOW - 2 * DAY)], first: true });
+    expect(result.added).toBe(1);
+    expect(result.refused).toHaveLength(1);
+    expect(await t.run(async (ctx) => (await ctx.db.query("exercises").collect()).length)).toBe(0);
+  });
+
   it("refuses a first batch for a Member whose planner Workouts came in already, so the import runs once", async () => {
     const { t, asParent, childId, parentId } = await setup();
-    await t.mutation(internal.imports.cliWorkouts, {
-      memberId: childId,
-      workouts: [strongLift("10", NOW - 3 * DAY)],
-      first: true,
-    });
-    expect(
-      (
-        await t.mutation(internal.imports.cliWorkouts, {
-          memberId: childId,
-          workouts: [byHand("12", NOW - 2 * DAY)],
-          first: false,
-        })
-      ).added,
-    ).toBe(1);
-    await expect(
-      t.mutation(internal.imports.cliWorkouts, {
-        memberId: childId,
-        workouts: [byHand("13", NOW - DAY)],
-        first: true,
-      }),
-    ).rejects.toThrow("Sam has 2 Workouts from the old planner already, so it was brought in before; refusing to run again");
-    await asParent.mutation(api.imports.workouts, {
-      memberId: parentId,
-      workouts: [byHand("20", NOW - DAY)],
-    });
-    await expect(
-      t.mutation(internal.imports.cliWorkouts, {
-        memberId: parentId,
-        workouts: [],
-        first: true,
-      }),
-    ).rejects.toThrow("Pat has 1 Workout from the old planner already");
+    await t.mutation(internal.imports.cliWorkouts, { memberId: childId, workouts: [strongLift("10", NOW - 3 * DAY)], first: true });
+    expect((await t.mutation(internal.imports.cliWorkouts, { memberId: childId, workouts: [strongLift("11", NOW - 2 * DAY)], first: false })).added).toBe(1);
+    await expect(t.mutation(internal.imports.cliWorkouts, { memberId: childId, workouts: [strongLift("13", NOW - DAY)], first: true })).rejects.toThrow(
+      "Sam has Workouts from the old planner already, so it was brought in before; refusing to run again",
+    );
+    await asParent.mutation(api.imports.workouts, { memberId: parentId, workouts: [byHand("20", NOW - DAY)] });
+    await expect(t.mutation(internal.imports.cliWorkouts, { memberId: parentId, workouts: [], first: true })).rejects.toThrow("Pat has Workouts from the old planner already");
     expect(await t.run(async (ctx) => (await ctx.db.query("workouts").collect()).length)).toBe(3);
+  });
+
+  it("names the planner's ids of a Member's Workouts that came in, so a stopped run can be finished", async () => {
+    const { t, childId, parentId } = await setup();
+    await t.mutation(internal.imports.cliWorkouts, { memberId: childId, workouts: [strongLift("10", NOW - 3 * DAY), strongLift("11", NOW - 2 * DAY)], first: true });
+    expect((await t.query(internal.imports.cliPlannerIds, { memberId: childId })).sort()).toEqual(["10", "11"]);
+    expect(await t.query(internal.imports.cliPlannerIds, { memberId: parentId })).toEqual([]);
   });
 
   it("refuses more than a batch, and a Member no longer in the Family", async () => {
     const { t, childId } = await setup();
     const many = Array.from({ length: IMPORT_BATCH + 1 }, (_, i) => byHand(`m${i}`, NOW - DAY));
-    await expect(
-      t.mutation(internal.imports.cliWorkouts, {
-        memberId: childId,
-        workouts: many,
-        first: true,
-      }),
-    ).rejects.toThrow(`Send at most ${IMPORT_BATCH} Workouts at a time`);
+    await expect(t.mutation(internal.imports.cliWorkouts, { memberId: childId, workouts: many, first: true })).rejects.toThrow(`Send at most ${IMPORT_BATCH} Workouts at a time`);
     await t.run(async (ctx) => ctx.db.delete("members", childId));
-    await expect(
-      t.mutation(internal.imports.cliWorkouts, {
-        memberId: childId,
-        workouts: [],
-        first: true,
-      }),
-    ).rejects.toThrow("That Member is no longer in the Family");
+    await expect(t.mutation(internal.imports.cliWorkouts, { memberId: childId, workouts: [], first: true })).rejects.toThrow("That Member is no longer in the Family");
   });
 
   it("starts StrongLifts where the planner left it, as the page does", async () => {
     const { t, asParent, childId } = await setup();
-    await t.mutation(internal.imports.cliWorkouts, {
-      memberId: childId,
-      workouts: [strongLift("10", NOW - 3 * DAY)],
-      first: true,
-    });
-    expect(
-      await t.mutation(internal.imports.cliProgram, {
-        memberId: childId,
-        program: carried,
-      }),
-    ).toEqual({ leftOut: ["squat on the tonal at 120 lb"] });
-    const program = (await asParent.query(api.programs.get, {
-      memberId: childId,
-    }))!;
+    await t.mutation(internal.imports.cliWorkouts, { memberId: childId, workouts: [strongLift("10", NOW - 3 * DAY)], first: true });
+    expect(await t.mutation(internal.imports.cliProgram, { memberId: childId, program: carried })).toEqual({ leftOut: ["squat on the tonal at 120 lb"] });
+    const program = (await asParent.query(api.programs.get, { memberId: childId }))!;
     expect(program.next.exercises.map((e) => [e.key, e.weight, e.failures])).toEqual([
       ["squat", 230, 1],
       ["bench", 150, 0],
       ["row", 45, 0],
     ]);
-    await expect(
-      t.mutation(internal.imports.cliProgram, {
-        memberId: childId,
-        program: carried,
-      }),
-    ).rejects.toThrow("Sam already follows StrongLifts 5×5; stop it first");
+    await expect(t.mutation(internal.imports.cliProgram, { memberId: childId, program: carried })).rejects.toThrow("Sam already follows StrongLifts 5×5; stop it first");
+  });
+
+  it("checks what StrongLifts would carry over, and refuses as cliProgram would, without starting it", async () => {
+    const { t, asParent, childId } = await setup();
+    expect(await t.query(internal.imports.cliCheckProgram, { memberId: childId, program: carried })).toEqual({ leftOut: ["squat on the tonal at 120 lb"] });
+    expect(await asParent.query(api.programs.get, { memberId: childId })).toBeNull();
+    const deload = { ...carried, weights: [{ exercise: "squat", equipment: "barbell", weightLb: 230, failures: 3 }] };
+    await expect(t.query(internal.imports.cliCheckProgram, { memberId: childId, program: deload })).rejects.toThrow("Misses in a row are a whole number from 0 to 2");
+    await expect(t.query(internal.imports.cliCheckProgram, { memberId: childId, program: { ...carried, nextKey: "C" } })).rejects.toThrow("StrongLifts 5×5 has no workout C");
+    await t.mutation(internal.imports.cliProgram, { memberId: childId, program: carried });
+    await expect(t.query(internal.imports.cliCheckProgram, { memberId: childId, program: carried })).rejects.toThrow("Sam already follows StrongLifts 5×5; stop it first");
   });
 });

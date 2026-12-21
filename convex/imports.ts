@@ -19,7 +19,7 @@ import { recordChangeIn } from "./lib/activity";
 import { ExerciseFinder, type OutsideExercise } from "./lib/exercises";
 import { bringInWorkouts, type OutsideService } from "./lib/outsideWorkouts";
 import { nextWorkoutKey, PROGRAM_EQUIPMENT, PROGRAMS } from "./lib/programRules";
-import { enrollmentOf, startCarriedOver } from "./lib/programs";
+import { checkCarriedOver, enrollmentOf, startCarriedOver, type CarriedOver } from "./lib/programs";
 import { IMPORT_BATCH } from "./lib/trainingRules";
 
 export { IMPORT_BATCH };
@@ -141,20 +141,38 @@ export const cliMembers = internalQuery({
   },
 });
 
+// CLI only: the ids the planner gave the Member's Workouts that came in from
+// it, so a run that stopped partway can be finished with the same file.
+export const cliPlannerIds = internalQuery({
+  args: { memberId: v.id("members") },
+  returns: v.array(v.string()),
+  handler: async (ctx, args) => {
+    const rows = await ctx.db
+      .query("workouts")
+      .withIndex("by_source", (q) => q.eq("memberId", args.memberId).eq("source.connectorId", PLANNER.id))
+      .collect();
+    return rows.map((w) => w.source?.externalId ?? "");
+  },
+});
+
 // CLI only: a batch of the planner's Workouts. `first` marks the first batch
-// of a run, refused when the Member has any of the planner's Workouts.
+// of a run, refused when the Member has any of the planner's Workouts; a run
+// finishing one that stopped sends none marked. As on the page, only a
+// Parent's history adds the Exercises the Family lacks: a Child's file names
+// whatever its maker wrote, so a Workout that needs one is refused and named.
 export const cliWorkouts = internalMutation({
   args: { memberId: v.id("members"), workouts: v.array(v.any()), first: v.boolean() },
   returns: broughtIn,
   handler: async (ctx, args) => {
     const { caller, member } = await cliMember(ctx, args.memberId);
     if (args.first) {
-      const already = await plannerWorkouts(ctx, member._id);
-      if (already > 0) {
-        throw new ConvexError(`${member.name} has ${already} Workout${already === 1 ? "" : "s"} from the old planner already, so it was brought in before; refusing to run again`);
-      }
+      const one = await ctx.db
+        .query("workouts")
+        .withIndex("by_source", (q) => q.eq("memberId", member._id).eq("source.connectorId", PLANNER.id))
+        .first();
+      if (one) throw new ConvexError(`${member.name} has Workouts from the old planner already, so it was brought in before; refusing to run again`);
     }
-    return await bringInBatch(ctx, caller, member, args.workouts, true, FROM_CLI);
+    return await bringInBatch(ctx, caller, member, args.workouts, member.role === "parent", FROM_CLI);
   },
 });
 
@@ -168,7 +186,29 @@ export const cliProgram = internalMutation({
   },
 });
 
+// CLI only: what cliProgram would carry over and leave out, or why it would
+// refuse, without starting anything, so the command line refuses before it
+// writes a Workout.
+export const cliCheckProgram = internalQuery({
+  args: { memberId: v.id("members"), program: carriedProgram },
+  returns: v.object({ leftOut: v.array(v.string()) }),
+  handler: async (ctx, args) => {
+    const member = await ctx.db.get("members", args.memberId);
+    if (!member) throw new ConvexError("That Member is no longer in the Family");
+    const { carried, leftOut } = carriedFrom(args.program);
+    await checkCarriedOver(ctx, member, carried);
+    return { leftOut };
+  },
+});
+
 async function carryOver(ctx: MutationCtx, caller: Caller, member: Doc<"members">, given: Infer<typeof carriedProgram>): Promise<{ leftOut: string[] }> {
+  const { carried, leftOut } = carriedFrom(given);
+  await startCarriedOver(ctx, caller, member, carried);
+  return { leftOut };
+}
+
+// What carries over of the planner's StrongLifts, and what is left out.
+function carriedFrom(given: Infer<typeof carriedProgram>): { carried: CarriedOver; leftOut: string[] } {
   if (given.id !== "stronglifts") throw new ConvexError(`The old planner's Program ${given.id.slice(0, 40)} is not one ForteFamily has`);
   const program = PROGRAMS.stronglifts;
   const keys = Object.keys(program.workouts);
@@ -184,10 +224,12 @@ async function carryOver(ctx: MutationCtx, caller: Caller, member: Doc<"members"
   // The planner let a deload go below the empty bar; StrongLifts here starts there.
   const bar = program.units.lb.barbell.bar;
   for (const w of carried) if (w.weightLb < bar) leftOut.push(`${w.exercise} at ${w.weightLb} lb, raised to the ${bar} lb bar`);
-  await startCarriedOver(ctx, caller, member, {
-    warmUps: given.warmUps,
-    ...(lastKey !== undefined ? { lastKey } : {}),
-    weights: carried.map((w) => ({ exercise: w.exercise, weight: Math.max(w.weightLb, bar), failures: w.failures })),
-  });
-  return { leftOut };
+  return {
+    carried: {
+      warmUps: given.warmUps,
+      ...(lastKey !== undefined ? { lastKey } : {}),
+      weights: carried.map((w) => ({ exercise: w.exercise, weight: Math.max(w.weightLb, bar), failures: w.failures })),
+    },
+    leftOut,
+  };
 }
