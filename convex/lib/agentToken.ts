@@ -53,7 +53,8 @@ export async function verifyAgentToken(
 // whose key id the kept set lacks makes one more read, at most every 30
 // seconds counting failed reads, so a new key (AuthKit gives each its own id)
 // works at once, and neither forged tokens nor an AuthKit outage make this
-// deployment hammer AuthKit.
+// deployment hammer AuthKit. The keys and times live in module memory, so the
+// limit holds per running instance of this code, not across all of them.
 const KEEP_MS = 60 * 60 * 1000;
 const COOLDOWN_MS = 30 * 1000;
 const kept = new Map<string, { set: JWTVerifyGetKey; readAt: number }>();
