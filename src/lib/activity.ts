@@ -77,6 +77,12 @@ export function describeActivity(
       return `${actor(e)} deleted the Workout ${e.summary ?? ""}`.trim();
     case "exercise.added":
       return `${actor(e)} added the Exercise ${e.summary ?? ""}`.trim();
+    case "program.started":
+      return `${actor(e)} started ${e.summary ?? "a Program"}`;
+    case "program.changed":
+      return `${actor(e)} changed ${e.summary ?? "a Program"}`;
+    case "program.stopped":
+      return `${actor(e)} stopped ${e.summary ?? "a Program"}`;
   }
 }
 

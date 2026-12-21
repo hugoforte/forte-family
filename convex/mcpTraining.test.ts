@@ -114,4 +114,23 @@ describe("the Training tools", () => {
     expect(await t.mutation(internal.mcpTraining.addExercise, as(PARENT, { name: "Sled push", type: "weightDistance" }))).toEqual({ status: "done" });
     expect((await t.mutation(internal.mcpTraining.addExercise, as(CHILD, { name: "Box jump", type: "reps" }))).status).toBe("proposed");
   });
+
+  it("say a Member's next Program workout in kilograms, and log it as that workout", async () => {
+    const { t, asChild, childId } = await setup();
+    expect(await t.query(internal.mcpTraining.getProgram, as(CHILD))).toEqual({ following: false });
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb", weights: [{ exercise: "squat", weight: 135 }] });
+    const got = await t.query(internal.mcpTraining.getProgram, as(PARENT, { member: "Sam" }));
+    expect(got).toMatchObject({ following: true, program: "StrongLifts 5×5", next: { title: "StrongLift A", program: { id: "stronglifts", workoutKey: "A" } } });
+    if (!got.following) throw new Error("Sam follows StrongLifts");
+    const [squat] = got.next.exercises;
+    expect(squat).toMatchObject({ exerciseId: "lib:Barbell_Squat", sets: 5, reps: 5, weightKg: 61.235, missedInARow: 0 });
+    expect(squat.warmUps.map((w) => w.weightKg)).toEqual([20.412, 20.412, 40.823]);
+
+    vi.setSystemTime(new Date("2026-12-20T12:01:00Z"));
+    const exercises = got.next.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: Array.from({ length: e.sets }, () => ({ reps: e.reps, weightKg: e.weightKg })) }));
+    expect(await t.mutation(internal.mcpTraining.logWorkout, as(CHILD, { at: "2026-12-20T13:00:00+01:00", title: got.next.title, program: got.next.program, exercises }))).toEqual({ status: "done" });
+    const after = await t.query(internal.mcpTraining.getProgram, as(CHILD));
+    expect(after).toMatchObject({ next: { title: "StrongLift B", exercises: [{ name: "Squat", weightKg: 63.503 }, {}, {}] } });
+    expect((await t.query(internal.mcpTraining.listWorkouts, as(CHILD))).workouts[0].program).toEqual({ id: "stronglifts", workoutKey: "A" });
+  });
 });

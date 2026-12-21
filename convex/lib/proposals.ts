@@ -10,6 +10,7 @@ import { ACCESS_LEVEL_NAMES, AREA_NAMES, type Area, type Change } from "./access
 import { recordActivity } from "./activity";
 import { CHORE_KINDS } from "./chores";
 import { EXERCISE_KINDS } from "./exercises";
+import { PROGRAM_KINDS } from "./programs";
 import { REWARD_KINDS } from "./rewards";
 import { WORKOUT_KINDS } from "./workouts";
 
@@ -56,7 +57,7 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
 // modules that import this one, so at load time their kinds may not exist yet.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
 export function proposalKinds(): ProposalKinds {
-  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS };
+  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS };
 }
 
 function kindOf(kinds: ProposalKinds, kind: string) {
