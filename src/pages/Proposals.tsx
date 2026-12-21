@@ -3,16 +3,10 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
-import { AREA_NAMES } from "../../convex/lib/accessRules";
+import { AREA_NAMES, PROPOSAL_STATUS_NAMES } from "../../convex/lib/accessRules";
 import { userMessage } from "../lib/errors";
 
 type Entry = FunctionReturnType<typeof api.proposals.mine>[number];
-
-const STATUS_TEXT: Record<Entry["status"], string> = {
-  pending: "Waiting for a Parent",
-  approved: "Approved",
-  declined: "Declined",
-};
 
 // Parents decide the Proposals waiting for them; every Member sees their own
 // and their Agent's.
@@ -82,7 +76,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
             <li key={p._id} className="px-4 py-3">
               <ProposalText p={p} />
               <p className="text-sm text-stone-600">
-                {STATUS_TEXT[p.status]}
+                {PROPOSAL_STATUS_NAMES[p.status]}
                 {p.decidedByName ? ` by ${p.decidedByName}` : ""}
               </p>
             </li>

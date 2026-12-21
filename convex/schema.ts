@@ -1,6 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { accessLevelValidator, areaValidator, callerKindValidator } from "./lib/accessRules";
+import { accessLevelValidator, areaValidator, callerKindValidator, proposalStatusValidator } from "./lib/accessRules";
 
 export const roleValidator = v.union(v.literal("parent"), v.literal("child"));
 
@@ -24,7 +24,7 @@ export const activityActionValidator = v.union(
 // Family Agent.
 export const proposerKindValidator = callerKindValidator;
 
-export const proposalStatusValidator = v.union(v.literal("pending"), v.literal("approved"), v.literal("declined"));
+export { proposalStatusValidator };
 
 export default defineSchema({
   // One deployment serves one Family (ADR-0002), so this table holds at most

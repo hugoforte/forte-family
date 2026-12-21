@@ -48,6 +48,14 @@ export type Operation = "read" | Change;
 
 export type Decision = "refuse" | "allow" | "propose";
 
+export const PROPOSAL_STATUSES = ["pending", "approved", "declined"] as const;
+export const proposalStatusValidator = v.union(...PROPOSAL_STATUSES.map((s) => v.literal(s)));
+export const PROPOSAL_STATUS_NAMES: Record<(typeof PROPOSAL_STATUSES)[number], string> = {
+  pending: "Waiting for a Parent",
+  approved: "Approved",
+  declined: "Declined",
+};
+
 export function decide(caller: CallerKind, level: AccessLevel, operation: Operation): Decision {
   if (level === "off") return "refuse";
   if (operation === "read") return "allow";

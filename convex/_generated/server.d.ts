@@ -32,6 +32,7 @@ type Env = {
   readonly CONVEX_SITE_URL: string;
   readonly ALLOW_DEMO_SEED: string | undefined;
   readonly WORKOS_API_KEY: string;
+  readonly WORKOS_AUTHKIT_DOMAIN: string | undefined;
   readonly WORKOS_CLIENT_ID: string;
 };
 

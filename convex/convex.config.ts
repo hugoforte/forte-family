@@ -6,11 +6,14 @@ import { v } from "convex/values";
 // user's verified email address, which WorkOS access tokens do not carry.
 // ALLOW_DEMO_SEED is "true" only on preview and dev deployments: seed:preview
 // refuses to run anywhere else, so production never gets the made-up Family.
+// WORKOS_AUTHKIT_DOMAIN (the AuthKit domain, such as example.authkit.app) lets
+// outside AI clients sign in to the MCP endpoint (mcp.ts); unset, it is off.
 const app = defineApp({
   env: {
     WORKOS_CLIENT_ID: v.string(),
     WORKOS_API_KEY: v.string(),
     ALLOW_DEMO_SEED: v.optional(v.string()),
+    WORKOS_AUTHKIT_DOMAIN: v.optional(v.string()),
   },
 });
 
