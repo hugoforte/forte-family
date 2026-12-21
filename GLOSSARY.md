@@ -63,7 +63,7 @@ One part of the Family's life that Access is set for: Calendar, Tasks, Chores an
 _Avoid_: Module, feature, scope
 
 **Access**:
-What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them.
+What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them. In Chores and Rewards, a Child and their Agent may only mark the Child's own Chores done and spend the Child's own Points; every other change they make there waits as a Proposal.
 _Avoid_: Permission, right, scope
 
 **Proposal**:
@@ -85,7 +85,7 @@ Something on the Family's Google Calendar, seen by whoever Google shares that ca
 _Avoid_: Appointment, booking
 
 **Reminder**:
-A message to one Member at a set time, such as a Dose to take or a Chore that is due.
+A message at a set time to the Member it concerns, such as a Dose to take or a Chore that is due; a Chore open to any Child reminds every Child.
 _Avoid_: Ping, nudge
 
 ## Tasks and rewards
@@ -117,6 +117,10 @@ _Avoid_: Prize, perk
 **Allowance**:
 A Reward paid in money.
 _Avoid_: Pocket money, salary
+
+**Purchase**:
+A Child's buying of one Reward with Points. The Points are spent at once; the Purchase waits until a Parent gives the Reward, or refunds the Points.
+_Avoid_: Redemption, order, claim
 
 ## Health
 

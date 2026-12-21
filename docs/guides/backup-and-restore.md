@@ -89,6 +89,13 @@ Restoring takes two steps on purpose: the restore script fetches, checks and dec
 
    `--replace-all` deletes every table the Backup does not hold. Anything written since the Backup is lost.
 4. Run a Backup by hand, so the deployment records a fresh time and Parents are not warned about the one the restored data holds.
+5. Set the Chores' Reminders again: a Backup holds the Reminders but not the scheduled jobs that send them. It prints how many open Chores it went through.
+
+   ```sh
+   npx convex run --prod push:resyncReminders
+   ```
+
+   A Backup also holds each device's push address and keys (`pushSubscriptions`), so restored devices keep their notifications.
 
 ### By hand
 

@@ -45,7 +45,38 @@ export function describeActivity(
       const area = e.area ? ` in ${AREA_NAMES[e.area]}` : "";
       return `${e.actorName ?? "Someone"} ${verb} what ${proposer} proposed${area}: ${e.summary ?? "a change"}`;
     }
+    case "chore.added":
+      return `${actor(e)} added the Chore ${e.summary ?? ""}`.trim();
+    case "chore.changed":
+      return `${actor(e)} changed a Chore: ${e.summary ?? ""}`.trim();
+    case "chore.deleted":
+      return `${actor(e)} deleted the Chore ${e.summary ?? ""}`.trim();
+    case "chore.done":
+      return `${actor(e)} marked the Chore ${e.summary ?? ""} done`;
+    case "chore.confirmed":
+      return `${actor(e)} confirmed ${who}'s Chore ${e.summary ?? ""}`.trim();
+    case "chore.sentBack":
+      return `${actor(e)} sent ${who}'s Chore ${e.summary ?? ""} back to be done again`;
+    case "reward.added":
+      return `${actor(e)} added the Reward ${e.summary ?? ""}`.trim();
+    case "reward.changed":
+      return `${actor(e)} changed a Reward: ${e.summary ?? ""}`.trim();
+    case "reward.deleted":
+      return `${actor(e)} deleted the Reward ${e.summary ?? ""}`.trim();
+    case "reward.bought":
+      return `${actor(e)} bought the Reward ${e.summary ?? ""}`.trim();
+    case "purchase.given":
+      return `${actor(e)} gave ${who} ${e.summary ?? "a Reward"}`;
+    case "purchase.refunded":
+      return `${actor(e)} refunded ${who}'s Purchase of ${e.summary ?? "a Reward"}`;
   }
+}
+
+// Who made a change: a Member, a Member's Agent or the Family Agent.
+function actor(e: Partial<Pick<Entry, "actorName" | "proposer">>): string {
+  if (e.proposer === "familyAgent") return "The Family Agent";
+  const name = e.actorName ?? "Someone";
+  return e.proposer === "agent" ? `${name}'s Agent` : name;
 }
 
 function proposerName(proposer: Entry["proposer"], who: string): string {

@@ -9,6 +9,9 @@ import { NotAMember } from "./pages/NotAMember";
 import { LinkFailed } from "./pages/LinkFailed";
 import { Home } from "./pages/Home";
 import { Family } from "./pages/Family";
+import { Chores } from "./pages/Chores";
+import { Rewards } from "./pages/Rewards";
+import { Notifications } from "./pages/Notifications";
 import { Activity } from "./pages/Activity";
 import { Access } from "./pages/Access";
 import { Proposals } from "./pages/Proposals";
@@ -62,6 +65,9 @@ function MemberGate() {
     <AppShell viewer={viewer}>
       <Routes>
         <Route path="/" element={<Home viewer={viewer} />} />
+        <Route path="/chores" element={<Chores viewer={viewer} />} />
+        <Route path="/chores/rewards" element={<Rewards viewer={viewer} />} />
+        <Route path="/notifications" element={<Notifications />} />
         <Route path="/family" element={<Family viewer={viewer} />} />
         <Route path="/activity" element={<Activity viewer={viewer} />} />
         <Route path="/access" element={<Access viewer={viewer} />} />

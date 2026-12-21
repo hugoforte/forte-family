@@ -103,7 +103,8 @@ export async function requireAccess(
   operation: Operation,
 ): Promise<Exclude<Decision, "refuse">> {
   const level = await levelFor(ctx, caller, area);
-  const decision = decide(caller.kind, level, operation);
+  const child = caller.kind !== "familyAgent" && caller.member.role === "child";
+  const decision = decide(caller.kind, level, operation, { area, child });
   if (decision === "refuse") {
     throw new ConvexError(
       level === "off" ? `No Access to ${AREA_NAMES[area]}` : `Access to ${AREA_NAMES[area]} is See: no changes`,

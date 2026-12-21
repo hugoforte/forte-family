@@ -21,6 +21,7 @@ vi.mock("convex/react", () => ({
     }
     throw new Error(`Unexpected query ${name}`);
   },
+  useMutation: () => async () => false,
 }));
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({ signOut: () => {} }),

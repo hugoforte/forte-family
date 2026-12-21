@@ -9,6 +9,7 @@ import { ACCESS_LEVEL_NAMES, AREA_NAMES, AREAS, PROPOSAL_STATUS_NAMES, type Area
 import { AgentTokenError, AuthkitUnavailableError, authkitKeys, verifyAgentToken } from "./lib/agentToken";
 import { handleMcpMessage, type McpTool } from "./lib/mcp";
 import { allMembers } from "./members";
+import { choresAndRewardsTools } from "./mcpChores";
 import { roleValidator } from "./schema";
 
 const MAX_MESSAGE_BYTES = 64 * 1024;
@@ -201,6 +202,7 @@ export const endpoint = httpAction(async (ctx, request) => {
         "Your newest Proposals: changes you asked for that wait for a Parent, or that a Parent approved or declined.",
       run: () => ctx.runQuery(internal.mcp.myProposals, { workosUserId }),
     },
+    ...choresAndRewardsTools(ctx, workosUserId),
   ];
   const reply = await handleMcpMessage(message, tools);
   return reply.body === undefined

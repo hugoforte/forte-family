@@ -50,4 +50,41 @@ describe("describeActivity", () => {
       describeActivity({ action: "proposal.declined", actorName: "Pat", proposer: "familyAgent", area, summary }),
     ).toBe("Pat declined what the Family Agent proposed in Food: Add milk to the Shopping List");
   });
+
+  it("says who did what to a Chore", () => {
+    const by = { actorName: "Pat", proposer: "member" as const };
+    expect(describeActivity({ action: "chore.added", ...by, summary: "Feed the cat (5 Points, for Sam)" })).toBe(
+      "Pat added the Chore Feed the cat (5 Points, for Sam)",
+    );
+    expect(describeActivity({ action: "chore.added", actorName: "Pat", proposer: "agent", summary: "Dishes (2 Points, for any Child)" })).toBe(
+      "Pat's Agent added the Chore Dishes (2 Points, for any Child)",
+    );
+    expect(describeActivity({ action: "chore.changed", ...by, summary: "Dishes (3 Points, for any Child)" })).toBe(
+      "Pat changed a Chore: Dishes (3 Points, for any Child)",
+    );
+    expect(describeActivity({ action: "chore.deleted", ...by, summary: "Dishes" })).toBe("Pat deleted the Chore Dishes");
+    expect(describeActivity({ action: "chore.done", actorName: "Sam", proposer: "member", subjectName: "Sam", summary: "Dishes" })).toBe(
+      "Sam marked the Chore Dishes done",
+    );
+    expect(describeActivity({ action: "chore.confirmed", actorName: "Pat", subjectName: "Sam", summary: "Dishes: 3 Points" })).toBe(
+      "Pat confirmed Sam's Chore Dishes: 3 Points",
+    );
+    expect(describeActivity({ action: "chore.sentBack", actorName: "Pat", subjectName: "Sam", summary: "Dishes" })).toBe(
+      "Pat sent Sam's Chore Dishes back to be done again",
+    );
+  });
+
+  it("says who did what to a Reward and a Purchase", () => {
+    const by = { actorName: "Pat", proposer: "member" as const };
+    expect(describeActivity({ action: "reward.added", ...by, summary: "Movie night (40 Points)" })).toBe("Pat added the Reward Movie night (40 Points)");
+    expect(describeActivity({ action: "reward.changed", ...by, summary: "Movie night (50 Points)" })).toBe("Pat changed a Reward: Movie night (50 Points)");
+    expect(describeActivity({ action: "reward.deleted", ...by, summary: "Movie night" })).toBe("Pat deleted the Reward Movie night");
+    expect(describeActivity({ action: "reward.bought", actorName: "Sam", proposer: "agent", subjectName: "Sam", summary: "Movie night (40 Points)" })).toBe(
+      "Sam's Agent bought the Reward Movie night (40 Points)",
+    );
+    expect(describeActivity({ action: "purchase.given", actorName: "Pat", subjectName: "Sam", summary: "Movie night" })).toBe("Pat gave Sam Movie night");
+    expect(describeActivity({ action: "purchase.refunded", actorName: "Pat", subjectName: "Sam", summary: "Movie night: 40 Points" })).toBe(
+      "Pat refunded Sam's Purchase of Movie night: 40 Points",
+    );
+  });
 });

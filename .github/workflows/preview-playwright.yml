@@ -6,7 +6,8 @@ name: Playwright E2E
 # build also deployed the branch's own Convex preview backend and seeded it
 # with made-up Members (vercel.json, convex/seed.ts):
 #   e2e-guest: signed out, and a sign-in that matches no Member. The merge gate.
-#   e2e-members: signed in as the test Parent and the test Child.
+#   e2e-members: signed in as the test Parent and the test Child, apart and
+#   together.
 # After a push to main, and weekly, production-smoke checks production
 # read-only and without signing in.
 #
@@ -144,7 +145,7 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run the Parent and Child tests
         if: steps.deployment.outcome == 'success'
-        run: npx playwright test --project=parent --project=child
+        run: npx playwright test --project=parent --project=child --project=family
         env:
           PLAYWRIGHT_BASE_URL: ${{ steps.deployment.outputs.deployment_url }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}

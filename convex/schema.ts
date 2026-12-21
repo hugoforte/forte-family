@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { accessLevelValidator, areaValidator, callerKindValidator, proposalStatusValidator } from "./lib/accessRules";
+import { repeatsValidator } from "./lib/repeat";
 
 export const roleValidator = v.union(v.literal("parent"), v.literal("child"));
 
@@ -18,7 +19,25 @@ export const activityActionValidator = v.union(
   v.literal("proposal.made"),
   v.literal("proposal.approved"),
   v.literal("proposal.declined"),
+  v.literal("chore.added"),
+  v.literal("chore.changed"),
+  v.literal("chore.deleted"),
+  v.literal("chore.done"),
+  v.literal("chore.confirmed"),
+  v.literal("chore.sentBack"),
+  v.literal("reward.added"),
+  v.literal("reward.changed"),
+  v.literal("reward.deleted"),
+  v.literal("reward.bought"),
+  v.literal("purchase.given"),
+  v.literal("purchase.refunded"),
 );
+
+// A Reward paid in money is an Allowance: the amount in the currency's
+// smallest unit (cents), and the ISO 4217 code.
+export const allowanceValidator = v.object({ amount: v.number(), currency: v.string() });
+
+export const choreStatusValidator = v.union(v.literal("open"), v.literal("done"), v.literal("confirmed"));
 
 // Who made a Proposal: a Member (a Child at Suggest), a Member's Agent, or the
 // Family Agent.
@@ -109,7 +128,7 @@ export default defineSchema({
   // declines them (lib/proposals.ts).
   proposals: defineTable({
     area: areaValidator,
-    // A key of PROPOSAL_KINDS: the code that applies the change.
+    // A key of proposalKinds() (lib/proposals.ts): the code that applies the change.
     kind: v.string(),
     // The change's arguments as JSON, checked by the kind when it is made and
     // again when it is applied.
@@ -129,6 +148,105 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_proposer", ["proposerKind", "proposerId"])
     .index("by_proposer_status", ["proposerKind", "proposerId", "status"]),
+
+  // Chores (lib/chores.ts). Shared with every Member who has Access to Chores
+  // and Rewards. open: to do; done: the Child says it is done and it waits for
+  // a Parent; confirmed: a Parent confirmed it and its Points were earned.
+  chores: defineTable({
+    title: v.string(),
+    points: v.number(),
+    // A Child. Absent means any Child may do it; the one who marks it done is
+    // kept in doneById, and the Chore stays open to any Child.
+    assigneeId: v.optional(v.id("members")),
+    dueAt: v.optional(v.number()),
+    repeats: repeatsValidator,
+    // The IANA time zone the Chore was set in, and the minutes past midnight
+    // it was set to be due at there, so a repeating Chore keeps its
+    // wall-clock time (lib/repeat.ts). dueMinutes is set with dueAt.
+    timeZone: v.string(),
+    dueMinutes: v.optional(v.number()),
+    status: choreStatusValidator,
+    // Goes up by one whenever the Chore's details change (title, Points, due
+    // time, repeat), so an edit or delete waiting as a Proposal is applied
+    // only to the Chore as its proposer saw it. Being done, sent back or
+    // given to another Child does not count.
+    version: v.number(),
+    // The Child who marked it done, who earns its Points: its assignee, or
+    // for a Chore open to any Child, whoever did it first. A Chore open to any
+    // Child stays open to any Child, and so does its next one.
+    doneAt: v.optional(v.number()),
+    doneById: v.optional(v.id("members")),
+    confirmedAt: v.optional(v.number()),
+    confirmedById: v.optional(v.id("members")),
+    confirmedByName: v.optional(v.string()),
+  })
+    .index("by_status", ["status"])
+    .index("by_status_confirmed", ["status", "confirmedAt"])
+    .index("by_assignee", ["assigneeId", "status"])
+    .index("by_doneBy", ["doneById", "status"]),
+
+  // Every change to a Member's Points, oldest first. balanceAfter is the
+  // Member's Points after this row, so a balance is one indexed read.
+  pointEntries: defineTable({
+    memberId: v.id("members"),
+    amount: v.number(),
+    balanceAfter: v.number(),
+    // What it was for, in words, kept as text so it still reads after the
+    // Chore is gone.
+    note: v.string(),
+    choreId: v.optional(v.id("chores")),
+    byId: v.optional(v.id("members")),
+    byName: v.optional(v.string()),
+    purchaseId: v.optional(v.id("purchases")),
+  }).index("by_member", ["memberId"]),
+
+  // Rewards a Child can buy with Points (lib/rewards.ts). Shared with every
+  // Member who has Access to Chores and Rewards.
+  rewards: defineTable({
+    title: v.string(),
+    // What it costs, in Points.
+    points: v.number(),
+    allowance: v.optional(allowanceValidator),
+    // Goes up by one on every change, as a Chore's does.
+    version: v.number(),
+  }),
+
+  // A Child's Purchases of Rewards. The Reward's title, cost and Allowance
+  // are copied, so a Purchase still reads after the Reward changes or goes.
+  purchases: defineTable({
+    memberId: v.id("members"),
+    rewardId: v.id("rewards"),
+    title: v.string(),
+    points: v.number(),
+    allowance: v.optional(allowanceValidator),
+    status: v.union(v.literal("waiting"), v.literal("given"), v.literal("refunded")),
+    decidedAt: v.optional(v.number()),
+    decidedById: v.optional(v.id("members")),
+    decidedByName: v.optional(v.string()),
+  })
+    .index("by_status_decided", ["status", "decidedAt"])
+    .index("by_member_status", ["memberId", "status"]),
+
+  // A device a Member turned notifications on for: its Web Push endpoint
+  // and the keys that encrypt a message to it.
+  pushSubscriptions: defineTable({
+    memberId: v.id("members"),
+    endpoint: v.string(),
+    p256dh: v.string(),
+    auth: v.string(),
+  })
+    .index("by_member", ["memberId"])
+    .index("by_endpoint", ["endpoint"]),
+
+  // A Reminder waiting for its time, with the scheduled job that sends it,
+  // so a change to what it reminds of can cancel it. The job's id is kept as
+  // a string: a restored Backup brings the row back without the job.
+  reminders: defineTable({
+    kind: v.literal("choreDue"),
+    choreId: v.id("chores"),
+    at: v.number(),
+    jobId: v.string(),
+  }).index("by_chore", ["choreId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

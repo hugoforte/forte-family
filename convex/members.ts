@@ -9,6 +9,9 @@ import { normalizeEmail, requireName, requireValidEmail } from "./lib/email";
 import { AREAS } from "./lib/accessRules";
 import { markDecided, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
 import { dropAiWorkOf } from "./aiWork";
+import { releaseChoresOf } from "./lib/chores";
+import { forgetDevicesOf } from "./lib/notify";
+import { closePurchasesOf } from "./lib/rewards";
 import schema, { roleValidator } from "./schema";
 
 // A Family's Member list is small; this caps every read of it.
@@ -119,6 +122,9 @@ export const remove = mutation({
       for (const proposal of waiting) await markDecided(ctx, proposal, false, parent);
     }
     await dropAiWorkOf(ctx, member);
+    await releaseChoresOf(ctx, member._id);
+    await closePurchasesOf(ctx, member, parent);
+    await forgetDevicesOf(ctx, member._id);
     await ctx.db.delete("members", memberId);
     await recordActivity(ctx, "member.removed", parent._id, member);
     return null;
