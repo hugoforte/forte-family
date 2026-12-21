@@ -87,4 +87,25 @@ describe("describeActivity", () => {
       "Pat refunded Sam's Purchase of Movie night: 40 Points",
     );
   });
+  it("says who did what to a Workout and an Exercise", () => {
+    const summary = "Leg day (Sam, Dec 20, 1 Exercise, 2 Sets)";
+    expect(describeActivity({ action: "workout.added", actorName: "Sam", summary })).toBe(`Sam logged the Workout ${summary}`);
+    expect(describeActivity({ action: "workout.changed", actorName: "Pat", summary })).toBe(`Pat changed the Workout ${summary}`);
+    expect(describeActivity({ action: "workout.deleted", actorName: "Sam", proposer: "agent", summary })).toBe(`Sam's Agent deleted the Workout ${summary}`);
+    expect(describeActivity({ action: "exercise.added", proposer: "familyAgent", summary: "Sled push" })).toBe("The Family Agent added the Exercise Sled push");
+    expect(describeActivity({ action: "program.started", actorName: "Sam", summary: "StrongLifts 5×5 (Sam)" })).toBe("Sam started StrongLifts 5×5 (Sam)");
+    expect(describeActivity({ action: "program.changed", actorName: "Pat", summary: "StrongLifts 5×5 (Sam): Squat at 60 kg" })).toBe("Pat changed StrongLifts 5×5 (Sam): Squat at 60 kg");
+    expect(describeActivity({ action: "program.stopped", actorName: "Sam", summary: "StrongLifts 5×5 (Sam)" })).toBe("Sam stopped StrongLifts 5×5 (Sam)");
+  });
+  it("says what came in from outside, and who brought it in for someone else", () => {
+    expect(describeActivity({ action: "connection.added", actorName: "Sam", summary: "Tonal (sam@example.com)" })).toBe("Sam connected Tonal (sam@example.com)");
+    expect(describeActivity({ action: "connection.removed", actorName: "Sam", summary: "Tonal (sam@example.com)" })).toBe("Sam disconnected Tonal (sam@example.com)");
+    expect(describeActivity({ action: "exercise.broughtIn", actorName: "Sam", summary: "2 Exercises from Tonal: Face Pull (Tonal), Lunge" })).toBe(
+      "Sam brought in 2 Exercises from Tonal: Face Pull (Tonal), Lunge",
+    );
+    expect(describeActivity({ action: "workout.imported", actorName: "Sam", subjectName: "Sam", summary: "3 Workouts from Tonal" })).toBe("3 Workouts from Tonal came in for Sam");
+    expect(describeActivity({ action: "workout.imported", actorName: "Pat", subjectName: "Sam", summary: "40 Workouts from the old planner" })).toBe(
+      "Pat brought in 40 Workouts from the old planner for Sam",
+    );
+  });
 });

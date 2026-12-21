@@ -183,6 +183,10 @@ describe("the MCP endpoint", () => {
     expect(tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(["list_chores", "add_chore", "mark_chore_done", "list_rewards", "add_reward", "change_reward", "buy_reward", "points"]),
     );
+    expect(tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(["list_workouts", "get_program", "find_exercises", "log_workout", "change_workout", "delete_workout", "add_exercise"]),
+    );
+    expect(tools.find((tool) => tool.name === "log_workout")!.inputSchema.required).toEqual(["at", "title", "exercises"]);
     expect(tools.find((tool) => tool.name === "add_chore")!.inputSchema.required).toEqual(["title", "points"]);
     expect(tools.find((tool) => tool.name === "who_am_i")!.inputSchema).toEqual({ type: "object", properties: {}, additionalProperties: false });
 

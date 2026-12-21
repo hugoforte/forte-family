@@ -1,7 +1,10 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { accessLevelValidator, areaValidator, callerKindValidator, proposalStatusValidator } from "./lib/accessRules";
+import { exerciseTypeValidator } from "./lib/trainingRules";
 import { repeatsValidator } from "./lib/repeat";
+import { PROGRAM_IDS } from "./lib/programRules";
+import { workoutExerciseValidator, workoutProgramValidator } from "./lib/workouts";
 
 export const roleValidator = v.union(v.literal("parent"), v.literal("child"));
 
@@ -31,7 +34,26 @@ export const activityActionValidator = v.union(
   v.literal("reward.bought"),
   v.literal("purchase.given"),
   v.literal("purchase.refunded"),
+  v.literal("workout.added"),
+  v.literal("workout.changed"),
+  v.literal("workout.deleted"),
+  v.literal("exercise.added"),
+  v.literal("exercise.broughtIn"),
+  v.literal("program.started"),
+  v.literal("program.changed"),
+  v.literal("program.stopped"),
+  v.literal("connection.added"),
+  v.literal("connection.removed"),
+  v.literal("workout.imported"),
 );
+
+export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
+
+export const programIdValidator = v.union(...PROGRAM_IDS.map((id) => v.literal(id)));
+
+// One Exercise of a Program on one piece of equipment: its working weight,
+// in the Enrollment's unit, and its misses in a row.
+export const programStateValidator = v.object({ exercise: v.string(), equipment: v.string(), weight: v.number(), failures: v.number() });
 
 // A Reward paid in money is an Allowance: the amount in the currency's
 // smallest unit (cents), and the ISO 4217 code.
@@ -95,6 +117,9 @@ export default defineSchema({
     // sign-in.
     workosUserId: v.optional(v.string()),
     firstSignedInAt: v.optional(v.number()),
+    // The unit the Member sees and types weights in; kilograms when absent.
+    // Weights are stored in kilograms whatever it is.
+    weightUnit: v.optional(weightUnitValidator),
   })
     .index("by_email", ["email"])
     .index("by_workos_user", ["workosUserId"]),
@@ -247,6 +272,84 @@ export default defineSchema({
     at: v.number(),
     jobId: v.string(),
   }).index("by_chore", ["choreId"]),
+
+  // Workouts (lib/workouts.ts), each with its Exercises and their Sets, so a
+  // Workout reads, changes and backs up as one record. Shared with every
+  // Member who has Access to Training. A removed Member's Workouts stay, as
+  // their Chores' history does.
+  workouts: defineTable({
+    memberId: v.id("members"),
+    // When it started, to the minute.
+    at: v.number(),
+    durationMin: v.optional(v.number()),
+    title: v.string(),
+    notes: v.optional(v.string()),
+    exercises: v.array(workoutExerciseValidator),
+    // The time zone it was logged from, for the day the Activity says.
+    timeZone: v.optional(v.string()),
+    program: v.optional(workoutProgramValidator),
+    // Where a Workout brought in from outside came from (a Connector's id, or
+    // "yuvomi" for the old planner's history) and its id there, so it comes in once.
+    source: v.optional(v.object({ connectorId: v.string(), externalId: v.string() })),
+    // Goes up by one on every change, as a Chore's does.
+    version: v.number(),
+  })
+    .index("by_at", ["at"])
+    .index("by_member_at", ["memberId", "at"])
+    .index("by_member_program", ["memberId", "program.id"])
+    .index("by_source", ["memberId", "source.connectorId", "source.externalId"]),
+
+  // A Member following a Program (lib/programs.ts): at most one each. Where
+  // each of its Exercises stands is not stored but replayed from the
+  // baseline over the Program's Workouts logged since.
+  enrollments: defineTable({
+    memberId: v.id("members"),
+    programId: programIdValidator,
+    // Fixed when the Member starts, so the increments and plates stay whole.
+    unit: weightUnitValidator,
+    equipment: v.string(),
+    warmUps: v.boolean(),
+    baseline: v.array(programStateValidator),
+    // The last workout before since, so the next one is known before any is logged.
+    lastKey: v.optional(v.string()),
+    since: v.number(),
+    // Starts at the time the Enrollment started (firstVersion in
+    // lib/programs.ts) and goes up by one on every change, so a request or
+    // Proposal made for an Enrollment since stopped never matches the next.
+    version: v.number(),
+  }).index("by_member", ["memberId"]),
+
+  // A Member's sign-in to an outside service through a Connector
+  // (connections.ts), at most one a Connector. Only the Member sees or uses it; Parents see in the Activity that it was added.
+  connections: defineTable({
+    memberId: v.id("members"),
+    connectorId: v.string(),
+    // Who the Member is at the service, such as their email address.
+    account: v.string(),
+    // The Connector's secret (lib/sealing.ts), bound to this Member and Connector.
+    sealed: v.string(),
+    // Where the Connector's next poll starts.
+    cursor: v.optional(v.string()),
+    lastPolledAt: v.optional(v.number()),
+    // The last poll's failure, or Workouts it could not bring in.
+    error: v.optional(v.string()),
+    // Failed polls in a row, for the back-off.
+    failures: v.number(),
+    nextPollAt: v.number(),
+  })
+    .index("by_member", ["memberId"])
+    .index("by_connector_next_poll", ["connectorId", "nextPollAt"]),
+
+  // The Family's own Exercises (lib/exercises.ts), beside the bundled
+  // catalog. Shared with every Member who has Access to Training.
+  exercises: defineTable({
+    name: v.string(),
+    type: exerciseTypeValidator,
+    equipment: v.optional(v.string()),
+    createdById: v.optional(v.id("members")),
+    // Added for an outside service's exercise the catalog lacks: the service, and its id there.
+    source: v.optional(v.object({ connectorId: v.string(), externalId: v.string() })),
+  }).index("by_source", ["source.connectorId", "source.externalId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

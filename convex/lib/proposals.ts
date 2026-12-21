@@ -9,7 +9,10 @@ import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { ACCESS_LEVEL_NAMES, AREA_NAMES, type Area, type Change } from "./accessRules";
 import { recordActivity } from "./activity";
 import { CHORE_KINDS } from "./chores";
+import { EXERCISE_KINDS } from "./exercises";
+import { PROGRAM_KINDS } from "./programs";
 import { REWARD_KINDS } from "./rewards";
+import { WORKOUT_KINDS } from "./workouts";
 
 // So a Parent can read through the queue, and a runaway Agent cannot flood it.
 export const MAX_WAITING_PER_PROPOSER = 50;
@@ -17,8 +20,9 @@ export const MAX_WAITING_PER_PROPOSER = 50;
 // One kind of change: the Area it belongs to, the operation Access judges it
 // as, how to check its arguments, how to say it in words, and how to apply it.
 //
-// - operation may depend on the arguments: adding a Chore for a Child is
-//   assigning it, adding one for anyone is an add.
+// - operation may depend on the arguments and the caller: adding a Chore for
+//   a Child is assigning it, adding one for anyone is an add; logging one's
+//   own Workout is doOwn, logging someone else's an add.
 // - parse returns the arguments as plain JSON values; only what it returns is
 //   kept, and it runs again on approval.
 // - check, when given, runs against the database once Access has let the
@@ -33,7 +37,7 @@ export const MAX_WAITING_PER_PROPOSER = 50;
 //   and throws a ConvexError if it has, which leaves the Proposal waiting.
 export type ProposalKind<Args = never> = {
   area: Area;
-  operation: Change | ((args: Args) => Change);
+  operation: Change | ((args: Args, caller: Caller) => Change);
   parse: (args: unknown) => Args;
   check?: (ctx: MutationCtx, args: Args, caller: Caller) => Promise<void>;
   summarize: (args: Args, ctx: MutationCtx) => string | Promise<string>;
@@ -53,7 +57,7 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
 // modules that import this one, so at load time their kinds may not exist yet.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
 export function proposalKinds(): ProposalKinds {
-  return { ...CHORE_KINDS, ...REWARD_KINDS };
+  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS };
 }
 
 function kindOf(kinds: ProposalKinds, kind: string) {
@@ -84,7 +88,7 @@ export async function applyOrPropose(
 ): Promise<{ status: "applied" } | { status: "proposed"; proposalId: Id<"proposals"> }> {
   const k = kindOf(kinds, kind);
   const parsed = k.parse(args);
-  const operation = typeof k.operation === "function" ? k.operation(parsed) : k.operation;
+  const operation = typeof k.operation === "function" ? k.operation(parsed, caller) : k.operation;
   const decision = await requireAccess(ctx, caller, k.area, operation);
   if (k.check) await k.check(ctx, parsed, caller);
   if (decision === "allow") {

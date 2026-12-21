@@ -1,0 +1,69 @@
+# Connectors
+
+How outside services bring their data in. The words follow [GLOSSARY.md](../../GLOSSARY.md); the rules come from [ADR-0011](../adr/0011-outside-services-plug-in-as-connectors.md).
+
+## How it works
+
+- A Connector reaches one outside service, such as a training app. It lives in its own folder under [`convex/connectors/`](../../convex/connectors/) and implements the interface in [`types.ts`](../../convex/connectors/types.ts). The core, [`convex/connections.ts`](../../convex/connections.ts), never names a service.
+- A Member connects a service from **Training**, then **Connections**: they fill in the fields the Connector asks for, such as an email address and a password. The Connector signs in and returns what lets it call the service again, such as a refresh token. That is a Connection.
+- The core seals what the Connector keeps with AES-256-GCM under `CONNECTOR_SEALING_KEY`, bound to that Member and that Connector, before it stores it. The Member's password is never stored unless the service takes nothing else, and is never logged.
+- Every 5 minutes the core polls each Connection that is due. The Connector returns the Workouts since its last poll, at most 100 at a time, oldest first, with a cursor for the next poll; when the service has more, the Connection is due again at once. Otherwise it is due again after the Connector's own interval. A Connection whose Connector is turned off is left as it is, and polled once it is on again.
+- Each Workout comes in once, as the Member's own: the core keeps the service's id for it and skips one that Member already has. It goes through the same Training rules as a Workout logged by hand. A Workout those rules refuse, such as one dated in the future or one over 64 KB, is skipped and counted on the Connection until the next poll.
+- Each of the service's exercises becomes an Exercise: the catalog's when the Connector names one; else the Family's own it added for that exercise before; else the Family's own of the same name and type; else the catalog's one of the same name and type; else a new Exercise of the Family's own, added for the Member without a Proposal, since it only names what they did. A name the Family or the catalog already uses for another type gets the service's name after it, such as "Row (Tonal)", then "Row (Tonal 2)". The Exercises a Connector adds count toward the Family's 500 of its own; a Workout that would need one past that is refused.
+- A Workout with more Exercises or Sets than the Training rules allow is refused before any of its Exercises is added.
+- A Connection logs Workouts as its Member, so connecting and every poll need that Member to have Act in Training. Without it, the Connection shows why, and the service is not called until Act comes back. A Member who leaves the Family takes their Connections with them.
+- When a poll fails, the Connection shows why and waits twice as long each time, up to a day. A secret the service rotated is kept the moment the Connector has it, before the poll goes on, so a failure after it never leaves a spent one. A refusal the Connector words for the Member, such as a password that changed, is shown as it is; any other failure shows "The Connector failed; it will try again later" and is logged in full for whoever runs the deployment.
+- Disconnecting deletes the Connection and its sealed sign-in. The Workouts it brought in stay.
+- Parents see each Connection added or removed, each batch of Workouts brought in, and the Exercises a batch added, in the Activity.
+
+## Turn Connectors on
+
+A deployment uses only the Connectors it names, so a fork turns on what its Family uses.
+
+1. Make the sealing key and give it to the deployment. The script hands the key to `npx convex` on its stdin, so it never shows in a terminal or a command line:
+
+   ```sh
+   node scripts/connectors/sealing-key.mjs env set --deployment <production deployment name>
+   ```
+
+   Give the previews a key of their own:
+
+   ```sh
+   node scripts/connectors/sealing-key.mjs env default set --type preview --deployment <production deployment name>
+   ```
+
+   A new key leaves every sealed sign-in unopenable: each Connection then asks its Member to disconnect and connect again. Connecting refuses, before anyone signs in to a service, while the key is missing or not 32 bytes.
+
+2. Name the Connectors to turn on, by id, comma-separated:
+
+   ```sh
+   npx convex env set CONNECTORS <id>,<id> --deployment <production deployment name>
+   ```
+
+   An id that names no Connector is logged with the list of Connectors there are, and left off; the others work. Unset, the Connections page says no Connectors are turned on.
+
+## Tonal
+
+The Tonal Connector (`tonal`, in [`convex/connectors/tonal/`](../../convex/connectors/tonal/)) brings a Member's Tonal workouts in every hour, from their first, up to 10,000 in all.
+
+- It uses Tonal's own private API, the one Tonal's apps call, which Tonal does not document and may change. A change shows on each Connection as a failure, logged for whoever runs the deployment: pages that do not come newest first or do not move on, or a page with no activity that has an id and a start time, fail the poll rather than bring in nothing quietly. A single activity without them is skipped, so one odd record does not stop the Connection for good.
+- The Member signs in with their Tonal email and password once. The password goes to Tonal's sign-in and nowhere else; what is kept is the refresh token it gives, sealed. Each poll trades it for a fresh id token, and keeps the new refresh token at once when Tonal rotates it. Signing in with the password on every poll would sign the Member's phone and trainer out of Tonal, which keeps few sessions per account.
+- Each exercise Tonal names is an Exercise done on the Tonal (equipment `tonal`), one per Workout however many blocks repeat it. The barbell lifts StrongLifts names, and those with a catalog Exercise's exact name and type, are the catalog's; the rest become the Family's own. Tonal counts pounds per arm; an exercise that pulls both arms at once is brought in at their sum, as the trainer's dial shows it. Tonal Workouts are never tagged with a Program, so they do not move a Program's weights.
+- Its cursor holds the start time of the last workout brought in and the ids brought in at that time, so a Tonal Workout the Member deletes in ForteFamily is not brought back.
+- A workout keeps the title Tonal gives it, when Tonal answers within the poll's time; otherwise it is named for its kind, such as "Free Lift", and keeps that name.
+- It does not yet send Program workouts to the Tonal.
+
+To turn it on, add `tonal` to `CONNECTORS` once `CONNECTOR_SEALING_KEY` is set.
+
+## Write a Connector
+
+1. Add a folder under `convex/connectors/` with a module that exports a `Connector`:
+   - `id`, `name` and `area` (`"training"`).
+   - `signIn`: the fields the Member fills in. A field with `secret: true` shows as a password field.
+   - `arrives`: how often to poll, in minutes, at least 15; a Connector that asks for less is logged and left off.
+   - `connect(fields)`: signs in and returns the account to show, the secret to keep and, if it has one, the first cursor.
+   - `poll(secret, cursor, limit, keep)`: returns at most `limit` Workouts, oldest first, each with the service's own id for that Member, and the cursor just after the last one; `more: true` when the service has more. When the service rotates the secret, it calls `keep(newSecret)` at once, before anything else that can fail. A poll ends within the 10 minutes an action may run; one stopped there shows no error.
+2. Throw `ConnectorRefusal` with words a Member can act on when the service refuses, such as a wrong password. Any other error is treated as a fault.
+3. Give each exercise in a Workout as the service names it: its id there, its name, its type (how a Set of it is recorded) and its equipment. Add `catalogId` where it is an Exercise of the bundled catalog, [`convex/lib/exerciseLibrary/exercises.json`](../../convex/lib/exerciseLibrary/exercises.json), under another name, so its history joins the catalog's.
+4. Add it to `ALL_CONNECTORS` in [`convex/connectors/index.ts`](../../convex/connectors/index.ts).
+5. Test it against recorded responses, never the live service, and drive the core with it as [`connections.test.ts`](../../convex/connections.test.ts) drives its fake Connector.

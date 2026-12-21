@@ -69,6 +69,31 @@ export function describeActivity(
       return `${actor(e)} gave ${who} ${e.summary ?? "a Reward"}`;
     case "purchase.refunded":
       return `${actor(e)} refunded ${who}'s Purchase of ${e.summary ?? "a Reward"}`;
+    case "workout.added":
+      return `${actor(e)} logged the Workout ${e.summary ?? ""}`.trim();
+    case "workout.changed":
+      return `${actor(e)} changed the Workout ${e.summary ?? ""}`.trim();
+    case "workout.deleted":
+      return `${actor(e)} deleted the Workout ${e.summary ?? ""}`.trim();
+    case "exercise.added":
+      return `${actor(e)} added the Exercise ${e.summary ?? ""}`.trim();
+    case "exercise.broughtIn":
+      return `${actor(e)} brought in ${e.summary ?? "Exercises"}`;
+    case "program.started":
+      return `${actor(e)} started ${e.summary ?? "a Program"}`;
+    case "program.changed":
+      return `${actor(e)} changed ${e.summary ?? "a Program"}`;
+    case "program.stopped":
+      return `${actor(e)} stopped ${e.summary ?? "a Program"}`;
+    case "connection.added":
+      return `${actor(e)} connected ${e.summary ?? "an outside service"}`;
+    case "connection.removed":
+      return `${actor(e)} disconnected ${e.summary ?? "an outside service"}`;
+    case "workout.imported":
+      // A Connection's poll is logged as its own Member's; an import names whoever ran it.
+      return e.actorName && e.actorName !== e.subjectName
+        ? `${actor(e)} brought in ${e.summary ?? "Workouts"} for ${who}`
+        : `${e.summary ?? "Workouts"} came in for ${who}`;
   }
 }
 

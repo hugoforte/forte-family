@@ -16,7 +16,7 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { compareSnapshots, readZip, refuseUnlessDemoDeployment, snapshotContents } from "./lib.mjs";
+import { compareSnapshots, readZip, refuseConnectorsOn, refuseUnlessDemoDeployment, snapshotContents } from "./lib.mjs";
 import { cleanUpOnInterrupt, fetchBackup, run } from "./steps.mjs";
 
 const { values: args } = parseArgs({
@@ -34,6 +34,7 @@ if (process.env.CONVEX_DEPLOY_KEY) throw new Error("Unset CONVEX_DEPLOY_KEY: the
 const deployment = args.deployment;
 refuseUnlessDemoDeployment(deployment, "true"); // the name check, before any request
 refuseUnlessDemoDeployment(deployment, run("npx", ["convex", "env", "get", "ALLOW_DEMO_SEED", "--deployment", deployment]).trim());
+refuseConnectorsOn(deployment, run("npx", ["convex", "env", "get", "CONNECTORS", "--deployment", deployment]));
 cleanUpOnInterrupt();
 
 /** @param {string} path */

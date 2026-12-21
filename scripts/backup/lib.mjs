@@ -74,6 +74,18 @@ export function refuseUnlessDemoDeployment(deployment, allowDemoSeed) {
   }
 }
 
+/**
+ * The drill compares the restored data with the Backup, so the target must not
+ * poll Connections, which changes them, while it runs.
+ * @param {string} deployment
+ * @param {string} connectors the target's CONNECTORS
+ */
+export function refuseConnectorsOn(deployment, connectors) {
+  if (connectors.trim() !== "") {
+    throw new Error(`${deployment} has CONNECTORS=${JSON.stringify(connectors)}: its polls would change the restored Connections during the compare. Unset it on ${deployment} first.`);
+  }
+}
+
 /** The names of a backup's two release files. @param {string} tag */
 export function backupFileNames(tag) {
   return { fileName: `forte-family-${tag}.zip.age`, manifestName: `forte-family-${tag}.manifest.json` };
