@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { userMessage } from "../lib/errors";
+import { WorkerCheck } from "./WorkerCheck";
 
 export function Family({ viewer }: { viewer: Doc<"members"> }) {
   const members = useQuery(api.members.list, {});
@@ -69,7 +71,17 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
           </li>
         ))}
       </ul>
+      {isParent && (
+        <Link
+          to="/access"
+          className="flex min-h-12 items-center justify-between rounded-lg bg-white px-4 font-medium text-brand-800"
+        >
+          Access: what Members and Agents may do
+          <span aria-hidden="true">›</span>
+        </Link>
+      )}
       {isParent && <AddMember />}
+      {isParent && <WorkerCheck />}
     </section>
   );
 }

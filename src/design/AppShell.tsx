@@ -5,6 +5,7 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { BackupWarning } from "./BackupWarning";
+import { WorkerWarning } from "./WorkerWarning";
 
 // Phone first: the Family's name on top, the content, and a tab bar at the
 // bottom within thumb reach. Every tab is at least 44px tall.
@@ -14,6 +15,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   const tabs = [
     { to: "/", label: "Home" },
     { to: "/family", label: "Family" },
+    { to: "/proposals", label: "Proposals" },
     ...(viewer.role === "parent" ? [{ to: "/activity", label: "Activity" }] : []),
   ];
 
@@ -25,7 +27,12 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
           Sign out
         </button>
       </header>
-      {viewer.role === "parent" && <BackupWarning />}
+      {viewer.role === "parent" && (
+        <>
+          <BackupWarning />
+          <WorkerWarning />
+        </>
+      )}
       <main className="flex-1 px-4 pb-24">{children}</main>
       <nav
         aria-label="Main"

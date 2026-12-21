@@ -7,7 +7,8 @@ export async function recordActivity(
   ctx: MutationCtx,
   action: Infer<typeof activityActionValidator>,
   actorId: Id<"members"> | undefined,
-  subject?: Doc<"members">,
+  subject?: Doc<"members"> | null,
+  detail: Partial<Pick<Doc<"activity">, "accessSubject" | "area" | "level" | "proposer" | "summary">> = {},
 ): Promise<void> {
   const actor = actorId ? await ctx.db.get("members", actorId) : null;
   await ctx.db.insert("activity", {
@@ -16,5 +17,6 @@ export async function recordActivity(
     actorName: actor?.name,
     subjectId: subject?._id,
     subjectName: subject?.name,
+    ...detail,
   });
 }

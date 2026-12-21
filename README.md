@@ -2,7 +2,7 @@
 
 ForteFamily is an open source, agent-first system for one Family: its calendar, Tasks and Projects, Chores and Rewards, Meals and Pantry, health and training, and its weekly Family Meetings. Each Family runs its own deployment, and each Member's Agent works with the same data and the same rules as the people do.
 
-**Status: slice 1, the foundation.** Members sign in, Parents add and remove Members and reset a Member's sign-in, Parents see the Family's Activity, and the Family's data is backed up every night, encrypted, away from the deployment. Everything else in the [roadmap](docs/roadmap.md) comes slice by slice.
+**Status: slice 1, the foundation, and slice 2 under way.** Members sign in, Parents add and remove Members and reset a Member's sign-in, Parents see the Family's Activity, and the Family's data is backed up every night, encrypted, away from the deployment. Parents set the Access of each Child, each Member's Agent and the Family Agent in every Area, and approve or decline the Proposals waiting for them. Outside AI clients sign in as a Member and act as that Member's Agent through the Family's MCP server, and AI Work waits for a Worker the Family runs. Everything else in the [roadmap](docs/roadmap.md) comes slice by slice.
 
 ## What it is for
 
@@ -22,6 +22,8 @@ ForteFamily is an open source, agent-first system for one Family: its calendar, 
 - [docs/adr/](docs/adr/): the decisions.
 - [docs/guides/ci-and-deploy.md](docs/guides/ci-and-deploy.md): how it deploys and is tested, and how another family deploys its own.
 - [docs/guides/backup-and-restore.md](docs/guides/backup-and-restore.md): the nightly encrypted backup, the restore and the restore drill.
+- [docs/guides/outside-ai-clients.md](docs/guides/outside-ai-clients.md): how an outside AI client signs in as a Member's Agent, and how to set it up.
+- [docs/guides/worker.md](docs/guides/worker.md): the Worker that runs AI Work on a machine the Family controls, and how to set it up.
 - [AGENTS.md](AGENTS.md): how to work in this repository.
 
 ## License

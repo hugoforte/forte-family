@@ -38,11 +38,55 @@ test("a Parent adds a Child, sees it in Activity, and removes them", async ({ pa
   await expect(page.getByRole("list", { name: "Members" }).getByText(name)).toHaveCount(0);
 });
 
+test("a Parent sets an Agent's Access and sees it in Activity", async ({ page }) => {
+  await page.goto("/family");
+  await page.getByRole("link", { name: /^Access/ }).click();
+  await page.getByLabel("Whose Access").selectOption({ label: "Robin Example's Agent" });
+  const health = page.getByRole("list", { name: "Access of Robin Example's Agent" }).getByLabel("Health");
+  // Previews keep their data between runs, so start from Off either way.
+  if ((await health.inputValue()) !== "off") {
+    await health.selectOption("off");
+    await expect(health).toBeEnabled();
+  }
+  await health.selectOption("see");
+  await expect(health).toBeEnabled();
+  await expect(health).toHaveValue("see");
+  await expectPhoneLayout(page);
+
+  await page.getByRole("link", { name: "Activity" }).click();
+  await expect(
+    page.getByRole("list", { name: "Activity" }).getByText("Pat Example set the Access of Robin Example's Agent in Health to See").first(),
+  ).toBeVisible();
+
+  await page.goto("/access");
+  await page.getByLabel("Whose Access").selectOption({ label: "Robin Example's Agent" });
+  await page.getByRole("list", { name: "Access of Robin Example's Agent" }).getByLabel("Health").selectOption("off");
+});
+
+// No kind of change can be proposed until an Area's slice registers one, so
+// these check the page, not a Proposal.
+test("a Parent sees the Proposals waiting for a Parent", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Proposals" }).click();
+  await expect(page.getByRole("heading", { name: "Waiting for a Parent" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Yours and your Agent's" })).toBeVisible();
+  await expectPhoneLayout(page);
+});
+
 test("a Parent cannot add an email address already in the Family", async ({ page }) => {
   await page.goto("/family");
   const form = page.getByRole("form", { name: "Add a Member" });
   await form.getByLabel("Name").fill("Robin again");
   await form.getByLabel("Email address").fill("robin@example.org");
   await form.getByRole("button", { name: "Add" }).click();
-  await expect(page.getByRole("alert")).toContainText("already exists");
+  await expect(form.getByRole("alert")).toContainText("already exists");
+});
+
+// Previews have no Worker, so the Family page says so and offers no check.
+test("a Parent is told that no Worker is set up", async ({ page }) => {
+  await page.goto("/family");
+  await expect(page.getByText("No Worker is set up for this Family yet. docs/guides/worker.md says how.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check the Worker" })).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: /AI Work (is|are) waiting/ })).toHaveCount(0);
+  await expectPhoneLayout(page);
 });

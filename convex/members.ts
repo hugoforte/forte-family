@@ -6,6 +6,9 @@ import { internal } from "./_generated/api";
 import { getCurrentMember, requireMember, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { normalizeEmail, requireName, requireValidEmail } from "./lib/email";
+import { AREAS } from "./lib/accessRules";
+import { markDecided, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
+import { dropAiWorkOf } from "./aiWork";
 import schema, { roleValidator } from "./schema";
 
 // A Family's Member list is small; this caps every read of it.
@@ -22,7 +25,8 @@ const memberEntry = v.object({
   signedInBefore: v.optional(v.boolean()),
 });
 
-async function allMembers(ctx: QueryCtx): Promise<Doc<"members">[]> {
+// Parents first, then by name.
+export async function allMembers(ctx: QueryCtx): Promise<Doc<"members">[]> {
   const members = await ctx.db.query("members").take(MAX_MEMBERS);
   return members.sort(
     (a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === "parent" ? -1 : 1),
@@ -98,6 +102,23 @@ export const remove = mutation({
     if (!member) throw new ConvexError("That Member is no longer in the Family");
     // So the Family always keeps a Parent: only a Parent removes, never themselves.
     if (member._id === parent._id) throw new ConvexError("A Parent cannot remove themselves");
+    for (const subjectKind of ["member", "agent"] as const) {
+      const rows = await ctx.db
+        .query("access")
+        .withIndex("by_subject", (q) => q.eq("subjectKind", subjectKind).eq("memberId", memberId))
+        .take(AREAS.length);
+      for (const row of rows) await ctx.db.delete("access", row._id);
+      // A waiting Proposal of someone who left can no longer be applied: the
+      // Parent who removes them declines it.
+      const waiting = await ctx.db
+        .query("proposals")
+        .withIndex("by_proposer_status", (q) =>
+          q.eq("proposerKind", subjectKind).eq("proposerId", memberId).eq("status", "pending"),
+        )
+        .take(MAX_WAITING_PER_PROPOSER);
+      for (const proposal of waiting) await markDecided(ctx, proposal, false, parent);
+    }
+    await dropAiWorkOf(ctx, member);
     await ctx.db.delete("members", memberId);
     await recordActivity(ctx, "member.removed", parent._id, member);
     return null;

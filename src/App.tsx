@@ -10,6 +10,8 @@ import { LinkFailed } from "./pages/LinkFailed";
 import { Home } from "./pages/Home";
 import { Family } from "./pages/Family";
 import { Activity } from "./pages/Activity";
+import { Access } from "./pages/Access";
+import { Proposals } from "./pages/Proposals";
 import { NotFound } from "./pages/NotFound";
 
 export default function App() {
@@ -62,6 +64,8 @@ function MemberGate() {
         <Route path="/" element={<Home viewer={viewer} />} />
         <Route path="/family" element={<Family viewer={viewer} />} />
         <Route path="/activity" element={<Activity viewer={viewer} />} />
+        <Route path="/access" element={<Access viewer={viewer} />} />
+        <Route path="/proposals" element={<Proposals viewer={viewer} />} />
         <Route path="/callback" element={<Navigate to="/" replace />} />
         <Route path="*" element={<NotFound />} />
       </Routes>

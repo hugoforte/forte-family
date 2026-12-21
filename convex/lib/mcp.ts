@@ -1,0 +1,86 @@
+// The Family's MCP server, as plain JSON-RPC over HTTP: the stateless subset
+// of MCP's Streamable HTTP transport (one POST, one JSON answer, no sessions,
+// no server-sent events). Kept to what outside AI clients need to list and
+// call tools.
+import { ConvexError } from "convex/values";
+
+// Newest first.
+// Not 2025-03-26: it requires taking JSON-RPC batches, which this server
+// refuses; later versions dropped them.
+const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18"];
+export const LATEST_PROTOCOL_VERSION = PROTOCOL_VERSIONS[0];
+
+export type McpTool = {
+  name: string;
+  description: string;
+  // Returns an object. A ConvexError is a refusal the Agent reads; any other
+  // error is a bug and surfaces.
+  run: (args: Record<string, unknown>) => Promise<unknown>;
+};
+
+type Reply = { status: 200 | 202 | 400; body?: unknown };
+type Id = string | number;
+
+const ok = (id: Id, result: unknown): Reply => ({ status: 200, body: { jsonrpc: "2.0", id, result } });
+const fail = (id: Id | null, code: number, message: string, status: 200 | 400 = 200): Reply => ({
+  status,
+  body: { jsonrpc: "2.0", id, error: { code, message } },
+});
+
+function isObject(x: unknown): x is Record<string, unknown> {
+  return typeof x === "object" && x !== null && !Array.isArray(x);
+}
+
+export async function handleMcpMessage(message: unknown, tools: McpTool[]): Promise<Reply> {
+  if (Array.isArray(message)) return fail(null, -32600, "Batches are not supported", 400);
+  if (!isObject(message) || message.jsonrpc !== "2.0") return fail(null, -32600, "Not a JSON-RPC 2.0 message", 400);
+  const { id, method } = message;
+  // A client's answer to a request this server never sends.
+  if (method === undefined && ("result" in message || "error" in message)) return { status: 202 };
+  if (typeof method !== "string") return fail(null, -32600, "method must be a string", 400);
+  // A notification.
+  if (id === undefined) return { status: 202 };
+  if (typeof id !== "string" && typeof id !== "number") return fail(null, -32600, "The id must be a string or a number", 400);
+  if (message.params !== undefined && !isObject(message.params)) return fail(id, -32602, "params must be an object");
+  const params = message.params ?? {};
+
+  switch (method) {
+    case "initialize": {
+      const asked = params.protocolVersion;
+      return ok(id, {
+        protocolVersion: typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked) ? asked : LATEST_PROTOCOL_VERSION,
+        capabilities: { tools: {} },
+        serverInfo: { name: "ForteFamily", version: "1" },
+        instructions:
+          "You act as the Agent of the Member who signed in, within the Access a Parent gave that Agent. Changes you may only suggest wait as Proposals for a Parent.",
+      });
+    }
+    case "ping":
+      return ok(id, {});
+    case "tools/list":
+      return ok(id, {
+        tools: tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        })),
+      });
+    case "tools/call": {
+      const tool = tools.find((t) => t.name === params.name);
+      if (!tool) return fail(id, -32602, `No tool ${String(params.name)}`);
+      let result: unknown;
+      try {
+        result = await tool.run(isObject(params.arguments) ? params.arguments : {});
+      } catch (err) {
+        if (!(err instanceof ConvexError)) throw err;
+        const text = typeof err.data === "string" ? err.data : JSON.stringify(err.data);
+        return ok(id, { isError: true, content: [{ type: "text", text }] });
+      }
+      // MCP requires structured content to be an object.
+      if (!isObject(result)) throw new Error(`Tool ${tool.name} returned something other than an object`);
+      return ok(id, { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result });
+    }
+    default:
+      return fail(id, -32601, `No method ${method}`);
+  }
+}

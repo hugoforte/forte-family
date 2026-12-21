@@ -12,6 +12,7 @@ What a Family needs from ForteFamily. The words follow [GLOSSARY.md](../GLOSSARY
 ## Who sees what
 
 - A Member sees an Area only with Access to it, and within it the records they own or that are Shared with them.
+- Until a Parent changes it, a Child has Act in every Area, and every Agent, the Family Agent included, has Off. A Parent always has Act, which no one can change. An Agent never gets more than its Member. The fixed list of changes that always wait as a Proposal holds for Agents; what a Child may do in Chores and Rewards comes with that slice.
 - Parents see and manage their Children's records, Health included.
 - Health records start Private to their Owner; other records start Shared. An Owner can share a record with the Family or with named Members.
 - A Parents' Meeting and everything in it is Shared with the Parents only. A Member's conversations with their Agent are Private.

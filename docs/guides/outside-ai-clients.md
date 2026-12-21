@@ -1,0 +1,47 @@
+# Outside AI clients
+
+How an AI client outside ForteFamily (a chat app or a coding agent that speaks MCP) signs in as a Member and acts as that Member's Agent. The words follow [GLOSSARY.md](../../GLOSSARY.md); the rules come from [ADR-0003](../adr/0003-workos-authkit-for-sign-in.md) and [ADR-0005](../adr/0005-agents-act-through-access-and-proposals.md).
+
+## How it works
+
+- Each deployment serves an MCP server at `https://<deployment>.convex.site/mcp`: one POST per JSON-RPC message, a JSON answer, no sessions and no server-sent events. It answers programs only: a request from a web page (one with an `Origin` header) is refused.
+- The client signs in over OAuth through the Family's AuthKit, as a Member. AuthKit gives it an access token for that URL, valid for a few minutes, and a refresh token to get the next one. The refresh token lives as long as the Member's consent, so stop a client as "Stop a client" says.
+- The endpoint checks the token against AuthKit's keys, its issuer, its audience (the MCP URL) and its expiry, and refuses one issued to an autonomous AI agent rather than a person.
+- The sign-in must already be linked to a Member, which happens the first time that person signs in to the Family's app. Until then the endpoint says to sign in to the app once.
+- The client then acts as **that Member's Agent**: it never has more Access than its Member, and Agents start with Off in every Area until a Parent changes it on the Access page. With Off everywhere it learns nothing but whose Agent it is. At Suggest, and for the fixed list of changes such as deleting, its changes wait as Proposals for a Parent.
+- Only the MCP endpoint accepts these tokens. The app's backend functions accept only the app's own sign-in (`convex/auth.config.ts`), so an Agent's token opens nothing but the MCP tools.
+- Without the setup below the endpoint answers 404. Preview deployments stay that way, since each has its own URL.
+
+### Tools
+
+| Tool | What it gives |
+|---|---|
+| `who_am_i` | Whose Agent the client is, and its Access in every Area |
+| `list_members` | The Members' names and whether each is a Parent or a Child (once the Agent has Access to some Area) |
+| `my_proposals` | The Agent's newest Proposals and how they were decided, in the Areas it may still see |
+
+Each later slice adds the tools of its Area, behind the same Access checks.
+
+## Set it up for a deployment
+
+1. In the WorkOS dashboard, for the environment the deployment's AuthKit application is in, open _Connect_, then _Configuration_:
+   - Turn on **Client ID Metadata Document**, which current MCP clients use to register.
+   - Turn on **Dynamic Client Registration** too, for older clients.
+   - Add the deployment's MCP URL, `https://<deployment>.convex.site/mcp`, as a **Resource Indicator**.
+2. Note the environment's AuthKit domain (such as `example-family.authkit.app`, shown under _Domains_) and set it on the deployment:
+
+   ```sh
+   npx convex env set WORKOS_AUTHKIT_DOMAIN example-family.authkit.app --deployment <production deployment name>
+   ```
+
+3. Check: `https://<deployment>.convex.site/.well-known/oauth-protected-resource/mcp` names the MCP URL and the AuthKit domain.
+
+## Connect a client
+
+Sign in to the Family's app once as the Member the client should act for, if that has not happened yet. Then add a custom connector, or remote MCP server, with the MCP URL. The client opens the Family's sign-in page; sign in as that Member. A Parent then sets that Member's Agent's Access on the Access page; until then `who_am_i` shows Off everywhere.
+
+## Stop a client
+
+- A Parent sets the Member's Agent to Off in every Area: every client of that Member then learns nothing but whose Agent it is. This stops all of that Member's clients, not one.
+- To stop one client, the Member removes it in the client itself, and its access ends when its token expires, within minutes. Revoking the consent in WorkOS also ends its refresh token.
+- Removing the Member stops all their clients at once. Resetting their sign-in does not: their next sign-in to the app links the same sign-in again, and a client whose token has not expired works again. Set their Agent to Off instead.
