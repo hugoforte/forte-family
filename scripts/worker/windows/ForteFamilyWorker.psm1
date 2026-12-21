@@ -33,65 +33,89 @@ function Test-WorkerEnvFile {
 function Read-WorkerEnvFile {
     <#
     The settings in an env file, NAME to value, as Node's --env-file reads them: one NAME=value
-    per line, # comments, values optionally in quotes. Never print what it returns: it holds the key.
+    per line, an optional export prefix, # comments; a quoted value ends at its closing quote, an
+    unquoted one at a #. Never print what it returns: it holds the key.
     #>
     param([Parameter(Mandatory)][string]$Path)
     $settings = @{}
     foreach ($line in [IO.File]::ReadAllLines($Path)) {
-        if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$') {
-            $name, $value = $Matches[1], $Matches[2]
-            if ($value -match '^(["''])(.*)\1$') { $value = $Matches[2] }
-            $settings[$name] = $value
-        }
+        if ($line -notmatch '^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') { continue }
+        $name, $rest = $Matches[1], $Matches[2]
+        if ($rest -match '^([''"`])(.*?)\1') { $value = $Matches[2] }
+        else { $value = ($rest -split '#', 2)[0].Trim() }
+        $settings[$name] = $value
     }
     $settings
 }
 
 function Get-OllamaUrl {
     <#
-    Ollama's address when the Worker uses Ollama on this machine: the first AI_BASE_URL, default
-    or per kind, on a loopback address at Ollama's port, 11434, as scheme://host:port; else $null.
+    Ollama's address when the Worker uses Ollama's server on this machine where it listens by
+    default: the first AI_BASE_URL, default or per kind, that is http on 127.0.0.1, localhost or
+    [::1] at port 11434, as http://host:port; else $null.
     #>
     param([Parameter(Mandatory)][hashtable]$Settings)
     foreach ($name in @($Settings.Keys | Where-Object { $_ -match '^AI_BASE_URL(_.+)?$' } | Sort-Object)) {
         $uri = $null
-        if ([Uri]::TryCreate($Settings[$name], 'Absolute', [ref]$uri) -and $uri.IsLoopback -and $uri.Port -eq 11434) {
-            return "$($uri.Scheme)://$($uri.Authority)"
-        }
+        if (-not [Uri]::TryCreate($Settings[$name], 'Absolute', [ref]$uri) -or $uri.Scheme -ne 'http' -or $uri.Port -ne 11434) { continue }
+        # Windows PowerShell spells ::1 out in full.
+        $hostName = if ($uri.HostNameType -eq 'IPv6' -and $uri.IsLoopback) { '[::1]' } else { $uri.Host }
+        if (@('127.0.0.1', 'localhost', '[::1]') -contains $hostName) { return "http://$($hostName):11434" }
     }
     $null
 }
 
+function Get-UserOllamaSettings {
+    <# The OLLAMA_* variables set for this user or machine now, as a new logon would get them. #>
+    $settings = @{}
+    foreach ($scope in 'Machine', 'User') {
+        $vars = [Environment]::GetEnvironmentVariables($scope)
+        foreach ($name in @($vars.Keys | Where-Object { $_ -like 'OLLAMA_*' })) { $settings[$name] = $vars[$name] }
+    }
+    $settings
+}
+
 function Restore-OllamaServer {
     <#
-    Keeps Ollama's server answering at Url. When it does not, waits GraceSeconds for it to come
-    back by itself (Ollama's app starts it at logon), then starts ollama serve hidden, its log in
-    LogPath. Returns what it did, or $null when the server answered.
+    One look at Ollama's server, for a loop that calls it every few seconds; it never waits.
+    State (a hashtable kept between calls) remembers since when the server has been down. Once it
+    has been down for GraceSeconds (Ollama's app starts it at logon), this starts Ollama's app when
+    it does not run, else ollama serve hidden with its log in a file of its own in LogDir (the last
+    5 kept); then waits RetrySeconds before starting anything again. Either gets the user's
+    OLLAMA_* settings as they are now. Returns what it did, or $null.
     #>
     param(
         [Parameter(Mandatory)][string]$Url,
         [string]$OllamaPath,
-        [Parameter(Mandatory)][string]$LogPath,
+        [string]$AppPath,
+        [Parameter(Mandatory)][string]$LogDir,
+        [Parameter(Mandatory)][hashtable]$State,
+        [datetime]$Now = (Get-Date),
         [int]$GraceSeconds = 20,
-        [int]$WaitSeconds = 30
+        [int]$RetrySeconds = 60
     )
-    $answers = {
-        try { $null = Invoke-WebRequest -Uri "$Url/api/version" -UseBasicParsing -TimeoutSec 5; $true } catch { $false }
-    }
-    $within = {
-        param([int]$Seconds)
-        for ($i = 0; $i -lt $Seconds; $i++) { if (& $answers) { return $true }; Start-Sleep -Seconds 1 }
-        [bool](& $answers)
-    }
-    if (& $answers) { return $null }
+    $answers = try { $null = Invoke-WebRequest -Uri "$Url/api/version" -UseBasicParsing -TimeoutSec 2; $true } catch { $false }
+    if ($answers) { $State.DownSince = $null; return $null }
+    if (-not $State.DownSince) { $State.DownSince = $Now }
+    if (($Now - $State.DownSince).TotalSeconds -lt $GraceSeconds) { return $null }
+    if ($State.TriedAt -and ($Now - $State.TriedAt).TotalSeconds -lt $RetrySeconds) { return $null }
+    $State.TriedAt = $Now
     if (-not $OllamaPath) { return "Ollama's server at $Url does not answer and ollama.exe is not installed" }
-    if (& $within $GraceSeconds) { return $null }
-    # ollama serve listens where OLLAMA_HOST says; make that the address the Worker uses.
-    $env:OLLAMA_HOST = ([Uri]$Url).Authority
-    Start-Process -FilePath $OllamaPath -ArgumentList 'serve' -WindowStyle Hidden `
-        -RedirectStandardError $LogPath -RedirectStandardOutput "$LogPath.out" | Out-Null
-    if (& $within $WaitSeconds) { return "Ollama's server at $Url was down: started it" }
-    "Ollama's server at $Url was down and did not answer $WaitSeconds s after a start (see $LogPath)"
+    $user = Get-UserOllamaSettings
+    foreach ($name in $user.Keys) { [Environment]::SetEnvironmentVariable($name, $user[$name], 'Process') }
+    try {
+        if ($AppPath -and -not (Get-Process -Name 'ollama app' -ErrorAction SilentlyContinue)) {
+            Start-Process -FilePath $AppPath | Out-Null
+            return "Ollama's server at $Url was down: started Ollama's app"
+        }
+        $log = Join-Path $LogDir "ollama-$($Now.ToString('yyyyMMdd-HHmmss')).log"
+        Start-Process -FilePath $OllamaPath -ArgumentList 'serve' -WindowStyle Hidden `
+            -RedirectStandardError $log -RedirectStandardOutput "$log.out" | Out-Null
+        Get-ChildItem -LiteralPath $LogDir -Filter 'ollama-*.log' | Sort-Object Name -Descending | Select-Object -Skip 5 |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName, "$($_.FullName).out" -ErrorAction SilentlyContinue }
+        "Ollama's server at $Url was down: started ollama serve (log in $log)"
+    }
+    catch { "Ollama's server at $Url was down and could not be started: $($_.Exception.Message)" }
 }
 
 function Find-Ollama {
@@ -223,4 +247,4 @@ function Get-WorkerTaskDrift {
     $drift.ToArray()
 }
 
-Export-ModuleMember -Function Test-WorkerEnvFile, Read-WorkerEnvFile, Get-OllamaUrl, Restore-OllamaServer, Find-Ollama, Clear-InheritedWorkerEnv, Get-WorkerRecord, Test-SameWorker, Get-StartLock, Start-WorkerNode, Wait-WorkerPause, Get-WorkerTaskDrift
+Export-ModuleMember -Function Test-WorkerEnvFile, Read-WorkerEnvFile, Get-OllamaUrl, Get-UserOllamaSettings, Restore-OllamaServer, Find-Ollama, Clear-InheritedWorkerEnv, Get-WorkerRecord, Test-SameWorker, Get-StartLock, Start-WorkerNode, Wait-WorkerPause, Get-WorkerTaskDrift
