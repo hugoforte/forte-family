@@ -17,7 +17,7 @@ vi.mock("convex/react", () => ({
     if (name === "family:get") return { name: "The Testers" };
     if (name === "aiWork:status") {
       if (backups.status instanceof Error) throw backups.status;
-      return { waiting: 0, workerSeenAt: null, lastCheck: null };
+      return { workerSetUp: false, waiting: 0, workerSeenAt: null, lastCheck: null };
     }
     throw new Error(`Unexpected query ${name}`);
   },

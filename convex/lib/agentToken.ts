@@ -50,9 +50,9 @@ export async function verifyAgentToken(
 }
 
 // AuthKit's signing keys, read from its JWKS URL and kept for an hour. A token
-// whose key the kept set lacks, or whose signature fails against it, makes
-// one more read, at most every 30 seconds, so AuthKit's key rotation works
-// and forged tokens cannot make this deployment hammer AuthKit.
+// whose key id the kept set lacks makes one more read, at most every 30
+// seconds, so a new key (AuthKit gives each its own id) works at once and
+// forged tokens cannot make this deployment hammer AuthKit.
 const KEEP_MS = 60 * 60 * 1000;
 const COOLDOWN_MS = 30 * 1000;
 const kept = new Map<string, { set: JWTVerifyGetKey; readAt: number }>();

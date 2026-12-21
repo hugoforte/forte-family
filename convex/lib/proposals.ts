@@ -104,17 +104,24 @@ export async function applyOrPropose(
   return { status: "proposed", proposalId };
 }
 
+// Marks a Proposal decided by a Parent, and records it in the Activity.
 export async function markDecided(
   ctx: MutationCtx,
-  proposalId: Id<"proposals">,
+  proposal: Doc<"proposals">,
   approve: boolean,
   parent: Doc<"members">,
 ): Promise<void> {
-  await ctx.db.patch("proposals", proposalId, {
+  await ctx.db.patch("proposals", proposal._id, {
     status: approve ? "approved" : "declined",
     decidedById: parent._id,
     decidedByName: parent.name,
     decidedAt: Date.now(),
+  });
+  const subject = proposal.proposerId ? await ctx.db.get("members", proposal.proposerId) : null;
+  await recordActivity(ctx, approve ? "proposal.approved" : "proposal.declined", parent._id, subject, {
+    proposer: proposal.proposerKind,
+    area: proposal.area,
+    summary: proposal.summary,
   });
 }
 
@@ -146,11 +153,5 @@ export async function decideProposal(
     const k = kinds[proposal.kind];
     await k.apply(ctx, k.parse(JSON.parse(proposal.args)), proposer);
   }
-  await markDecided(ctx, proposal._id, approve, parent);
-  const subject = proposal.proposerId ? await ctx.db.get("members", proposal.proposerId) : null;
-  await recordActivity(ctx, approve ? "proposal.approved" : "proposal.declined", parent._id, subject, {
-    proposer: proposal.proposerKind,
-    area: proposal.area,
-    summary: proposal.summary,
-  });
+  await markDecided(ctx, proposal, approve, parent);
 }

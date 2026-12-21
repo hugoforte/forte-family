@@ -106,14 +106,20 @@ describe("the MCP endpoint", () => {
     expect(res.headers.get("WWW-Authenticate")).toBeNull();
   });
 
-  it("tells someone not linked to a Member to sign in to the app first", async () => {
+  // Someone never linked and a Member a Parent removed look the same here, so
+  // the message serves both.
+  it("tells someone not linked to a Member what to do, whether never linked or removed", async () => {
     const t = newTest();
-    await familyWithParentAndChild(t);
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    const notLinked = {
+      error:
+        "This sign-in is not linked to a Member of this Family. A Member signs in to the Family's app once, then tries again; anyone else asks a Parent",
+    };
     const res = await rpc(t, await tokenFor("user_stranger"), ping);
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({
-      error: "This sign-in is not linked to a Member of this Family: sign in to the Family's app once, then try again",
-    });
+    expect(await res.json()).toEqual(notLinked);
+    await asParent.mutation(api.members.remove, { memberId: childId });
+    expect(await (await rpc(t, await tokenFor("user_child"), ping)).json()).toEqual(notLinked);
   });
 
   it("refuses requests from a web page, and messages that are too large", async () => {

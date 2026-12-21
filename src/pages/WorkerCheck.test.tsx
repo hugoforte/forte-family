@@ -16,7 +16,7 @@ vi.mock("convex/react", () => ({
 
 import { WorkerCheck } from "./WorkerCheck";
 
-const status = (lastCheck: unknown) => ({ waiting: 0, workerSeenAt: null, lastCheck });
+const status = (lastCheck: unknown) => ({ workerSetUp: true, waiting: 0, workerSeenAt: null, lastCheck });
 
 afterEach(() => {
   cleanup();
@@ -54,6 +54,13 @@ describe("WorkerCheck", () => {
     expect(screen.getByText(/the check failed: timeout/).textContent).toContain(
       new Date(Date.parse("2026-12-20T12:00:00Z")).toLocaleString(),
     );
+  });
+
+  it("says so, and offers no check, while no Worker is set up", () => {
+    state.status = { workerSetUp: false, waiting: 0, workerSeenAt: null, lastCheck: null };
+    render(<WorkerCheck />);
+    expect(screen.getByText("No Worker is set up for this Family yet. docs/guides/worker.md says how.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check the Worker" })).toBeNull();
   });
 
   it("keeps the page when the status cannot load", () => {

@@ -30,7 +30,7 @@ afterEach(() => {
 
 describe("WorkerWarning", () => {
   it("says AI Work waits for a Worker that has never been seen", () => {
-    state.status = { waiting: 2, workerSeenAt: null, lastCheck: null };
+    state.status = { workerSetUp: true, waiting: 2, workerSeenAt: null, lastCheck: null };
     render(<WorkerWarning />);
     expect(screen.getByRole("alert")).toHaveTextContent(
       "2 pieces of AI Work are waiting, and no Worker has ever asked for any. Tell whoever looks after the Family's Worker.",
@@ -38,19 +38,19 @@ describe("WorkerWarning", () => {
   });
 
   it("says when the Worker was last seen", () => {
-    state.status = { waiting: 1, workerSeenAt: NOW - 60 * 60 * 1000, lastCheck: null };
+    state.status = { workerSetUp: true, waiting: 1, workerSeenAt: NOW - 60 * 60 * 1000, lastCheck: null };
     render(<WorkerWarning />);
     expect(screen.getByRole("alert")).toHaveTextContent("1 piece of AI Work is waiting: the Worker was last seen");
   });
 
   it("says when it stopped counting", () => {
-    state.status = { waiting: MAX_AI_WORK_COUNTED, workerSeenAt: null, lastCheck: null };
+    state.status = { workerSetUp: true, waiting: MAX_AI_WORK_COUNTED, workerSeenAt: null, lastCheck: null };
     render(<WorkerWarning />);
     expect(screen.getByRole("alert")).toHaveTextContent(`${MAX_AI_WORK_COUNTED} or more pieces of AI Work are waiting`);
   });
 
   it("shows nothing when nothing waits, and keeps the page when the status cannot load", () => {
-    state.status = { waiting: 0, workerSeenAt: null, lastCheck: null };
+    state.status = { workerSetUp: true, waiting: 0, workerSeenAt: null, lastCheck: null };
     const { unmount } = render(<WorkerWarning />);
     expect(screen.queryByRole("alert")).toBeNull();
     unmount();

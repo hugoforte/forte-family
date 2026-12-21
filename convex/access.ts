@@ -1,7 +1,7 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { levelFor, requireMember, requireParent, storedLevel, type Caller } from "./lib/access";
+import { levelFor, requireParent, storedLevel } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { AREAS, accessLevelValidator, areaValidator, type AccessLevel, type Area } from "./lib/accessRules";
 import { allMembers } from "./members";
@@ -62,22 +62,6 @@ export const forFamily = query({
       levels: await levels((area) => levelFor(ctx, { kind: "familyAgent" }, area)),
     };
     return [...(await Promise.all(memberRows)), ...(await Promise.all(agentRows)), familyAgentRow];
-  },
-});
-
-// The signed-in Member's Access in each Area, and their Agent's as it acts:
-// never more than the Member's.
-export const mine = query({
-  args: {},
-  returns: v.object({ member: levelsValidator, agent: levelsValidator }),
-  handler: async (ctx) => {
-    const member = await requireMember(ctx);
-    const asMember: Caller = { kind: "member", member };
-    const asAgent: Caller = { kind: "agent", member };
-    return {
-      member: await levels((area) => levelFor(ctx, asMember, area)),
-      agent: await levels((area) => levelFor(ctx, asAgent, area)),
-    };
   },
 });
 

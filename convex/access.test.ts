@@ -109,20 +109,6 @@ describe("access.set", () => {
   });
 });
 
-describe("access.mine", () => {
-  it("shows a Member their own Access and their Agent's", async () => {
-    const t = newTest();
-    const { asParent, asChild, childId } = await familyWithParentAndChild(t);
-    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "health", level: "see" });
-    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "health", level: "act" });
-    const mine = await asChild.query(api.access.mine, {});
-    expect(mine.member.health).toBe("see");
-    // Capped at what the Member has.
-    expect(mine.agent.health).toBe("see");
-    expect(mine.agent.food).toBe("off");
-  });
-});
-
 describe("members.remove", () => {
   it("deletes the removed Member's Access and their Agent's", async () => {
     const t = newTest();

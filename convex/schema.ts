@@ -61,7 +61,8 @@ export default defineSchema({
     requestedById: v.optional(v.id("members")),
   })
     .index("by_status", ["status"])
-    .index("by_kind", ["kind"]),
+    .index("by_kind", ["kind"])
+    .index("by_member_status", ["memberId", "status"]),
 
   // A Parent adds a Member by email address; the person's first sign-in links
   // to that row. Nothing here is copied from the sign-in provider.

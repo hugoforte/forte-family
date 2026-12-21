@@ -16,7 +16,7 @@ const LEVEL_HELP: Record<AccessLevel, string> = {
   off: "nothing",
   see: "read only",
   suggest: "read, and every change waits as a Proposal",
-  act: "read and make changes that can be undone",
+  act: "read and make changes; an Agent's deletes and the other big changes still wait as a Proposal",
 };
 
 type Subject = { kind: "member" | "agent"; memberId: string } | { kind: "familyAgent" };

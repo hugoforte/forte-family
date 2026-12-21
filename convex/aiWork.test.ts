@@ -20,8 +20,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const startClock = () => vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-20T12:00:00Z") });
-const passStale = () => vi.setSystemTime(Date.now() + STALE_AFTER_MS + 1000);
+// The clock, timers included, so a piece's expiry (scheduled when it is
+// taken) runs when the test moves time on.
+const startClock = () => vi.useFakeTimers({ now: Date.parse("2026-12-20T12:00:00Z") });
+const passStale = async (t: ReturnType<typeof newTest>) => {
+  vi.advanceTimersByTime(STALE_AFTER_MS + 1000);
+  await t.finishInProgressScheduledFunctions();
+};
 
 describe("aiWork.checkWorker", () => {
   it("queues one check of the Worker for the Family Agent, and no second while it waits", async () => {
@@ -34,14 +39,21 @@ describe("aiWork.checkWorker", () => {
     await expect(asChild.mutation(api.aiWork.checkWorker, {})).rejects.toThrow("Only a Parent");
   });
 
-  it("queues a new check when the last one went quiet", async () => {
+  it("refuses while no Worker is set up, so nothing waits for good", async () => {
+    vi.stubEnv("WORKER_TOKEN_SHA256", "");
+    const t = newTest();
+    const { asParent } = await familyWithParentAndChild(t);
+    await expect(asParent.mutation(api.aiWork.checkWorker, {})).rejects.toThrow("No Worker is set up for this Family yet");
+    expect(await t.run(async (ctx) => ctx.db.query("aiWork").collect())).toEqual([]);
+  });
+
+  it("gives the same check again while the Worker runs it", async () => {
     startClock();
     const t = newTest();
     const { asParent } = await familyWithParentAndChild(t);
     const first = await asParent.mutation(api.aiWork.checkWorker, {});
     await t.mutation(internal.aiWork.take, {});
-    passStale();
-    expect(await asParent.mutation(api.aiWork.checkWorker, {})).not.toBe(first);
+    expect(await asParent.mutation(api.aiWork.checkWorker, {})).toBe(first);
   });
 });
 
@@ -49,7 +61,12 @@ describe("aiWork.status", () => {
   it("tells Parents what waits, when the Worker was last seen and how the newest check went", async () => {
     const t = newTest();
     const { asParent, asChild } = await familyWithParentAndChild(t);
-    expect(await asParent.query(api.aiWork.status, {})).toEqual({ waiting: 0, workerSeenAt: null, lastCheck: null });
+    expect(await asParent.query(api.aiWork.status, {})).toEqual({
+      workerSetUp: true,
+      waiting: 0,
+      workerSeenAt: null,
+      lastCheck: null,
+    });
     await asParent.mutation(api.aiWork.checkWorker, {});
     expect(await asParent.query(api.aiWork.status, {})).toMatchObject({
       waiting: 1,
@@ -57,17 +74,33 @@ describe("aiWork.status", () => {
       lastCheck: { status: "waiting" },
     });
     await expect(asChild.query(api.aiWork.status, {})).rejects.toThrow("Only a Parent");
+    vi.stubEnv("WORKER_TOKEN_SHA256", "");
+    expect(await asParent.query(api.aiWork.status, {})).toMatchObject({ workerSetUp: false });
   });
 
-  it("counts a piece the Worker took and went quiet on as waiting", async () => {
+  // A query is re-run when data changes, not as time passes, so a piece the
+  // Worker went quiet on must change in the database to show on open pages.
+  it("counts a piece the Worker took and went quiet on as waiting again, as a change in the data", async () => {
     startClock();
     const t = newTest();
     const { asParent } = await familyWithParentAndChild(t);
-    await asParent.mutation(api.aiWork.checkWorker, {});
+    const id = await asParent.mutation(api.aiWork.checkWorker, {});
     await t.mutation(internal.aiWork.take, {});
     expect(await asParent.query(api.aiWork.status, {})).toMatchObject({ waiting: 0, lastCheck: { status: "running" } });
-    passStale();
+    await passStale(t);
+    expect(await t.run(async (ctx) => ctx.db.get("aiWork", id))).toMatchObject({ status: "waiting", attempts: 1 });
     expect(await asParent.query(api.aiWork.status, {})).toMatchObject({ waiting: 1, lastCheck: { status: "waiting" } });
+  });
+
+  it("leaves a finished piece alone when its try's time runs out", async () => {
+    startClock();
+    const t = newTest();
+    const { asParent } = await familyWithParentAndChild(t);
+    const id = await asParent.mutation(api.aiWork.checkWorker, {});
+    await t.mutation(internal.aiWork.take, {});
+    await t.mutation(internal.aiWork.finish, { id, attempt: 1, result: RESULT });
+    await passStale(t);
+    expect(await t.run(async (ctx) => ctx.db.get("aiWork", id))).toMatchObject({ status: "done" });
   });
 
   it("survives a result it cannot read", async () => {
@@ -91,6 +124,20 @@ describe("the Worker's queue", () => {
     expect(await t.run(async (ctx) => ctx.db.get("aiWork", id))).toMatchObject({ status: "running", attempts: 1 });
   });
 
+  it("drops the AI Work of a Member a Parent removes", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    const id = await t.run(async (ctx) =>
+      ctx.db.insert("aiWork", { kind: "checkWorker", actsFor: "agent", memberId: childId, input: "{}", status: "waiting", attempts: 0 }),
+    );
+    await asParent.mutation(api.members.remove, { memberId: childId });
+    expect(await t.run(async (ctx) => ctx.db.get("aiWork", id))).toMatchObject({
+      status: "failed",
+      error: "Sam was removed from the Family",
+    });
+    expect(await t.mutation(internal.aiWork.take, {})).toBeNull();
+  });
+
   it("writes when the Worker was seen at most once a minute", async () => {
     startClock();
     const t = newTest();
@@ -112,7 +159,7 @@ describe("the Worker's queue", () => {
     const id = await asParent.mutation(api.aiWork.checkWorker, {});
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       expect(await t.mutation(internal.aiWork.take, {})).toMatchObject({ id, attempt });
-      passStale();
+      await passStale(t);
     }
     expect(await t.mutation(internal.aiWork.take, {})).toBeNull();
     expect(await t.run(async (ctx) => ctx.db.get("aiWork", id))).toMatchObject({
@@ -127,7 +174,7 @@ describe("the Worker's queue", () => {
     const { asParent } = await familyWithParentAndChild(t);
     const id = await asParent.mutation(api.aiWork.checkWorker, {});
     await t.mutation(internal.aiWork.take, {});
-    passStale();
+    await passStale(t);
     await t.mutation(internal.aiWork.take, {});
     expect(await t.mutation(internal.aiWork.finish, { id, attempt: 1, result: RESULT })).toBe("notHeld");
     expect(await t.mutation(internal.aiWork.finish, { id, attempt: 2, result: RESULT })).toBe("recorded");

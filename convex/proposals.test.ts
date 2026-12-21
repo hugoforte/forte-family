@@ -237,6 +237,20 @@ describe("decideProposal", () => {
     await asParent.run(async (ctx) => decideProposal(ctx, proposalId, false, KINDS));
   });
 
+  it("cannot approve an Agent's Proposal once its Member may no longer suggest in that Area", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "notes", level: "suggest" });
+    const agent = await agentOf(t, childId);
+    const made = await t.run(async (ctx) => applyOrPropose(ctx, agent, "test.renameFamily", { name: "Agent's idea" }, KINDS));
+    if (made.status !== "proposed") throw new Error("expected a Proposal");
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "notes", level: "see" });
+    await expect(asParent.run(async (ctx) => decideProposal(ctx, made.proposalId, true, KINDS))).rejects.toMatchObject({
+      data: "Sam's Agent now has See in Notes; decline it instead",
+    });
+    expect(await familyName(t)).toBe("Test Family");
+  });
+
   it("cannot approve a kind of change this deployment no longer has, but can decline it", async () => {
     const t = newTest();
     const { asParent, proposalId } = await pendingProposal(t);
@@ -291,6 +305,15 @@ describe("proposals.pending and proposals.mine", () => {
     ]);
     expect(await asParent.query(api.proposals.mine, {})).toEqual([]);
   });
+
+  it("shows a Member no Proposals in an Area they can no longer see", async () => {
+    const t = newTest();
+    const { asParent, asChild, childId } = await pendingProposal(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "notes", level: "off" });
+    expect(await asChild.query(api.proposals.mine, {})).toEqual([]);
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "notes", level: "see" });
+    expect(await asChild.query(api.proposals.mine, {})).toHaveLength(1);
+  });
 });
 
 describe("members.remove", () => {
@@ -306,5 +329,12 @@ describe("members.remove", () => {
       ["agent", "approved", undefined],
     ]);
     expect(left[0]._id).toBe(proposalId);
+    const declined = await t.run(async (ctx) =>
+      (await ctx.db.query("activity").collect()).filter((a) => a.action === "proposal.declined"),
+    );
+    expect(declined.map((a) => [a.proposer, a.subjectName, a.summary])).toEqual([
+      ["member", "Sam", "Rename the Family to Proposed name"],
+      ["agent", "Sam", "Proposal 0"],
+    ]);
   });
 });

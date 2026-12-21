@@ -63,7 +63,7 @@ One part of the Family's life that Access is set for: Calendar, Tasks, Chores an
 _Avoid_: Module, feature, scope
 
 **Access**:
-What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes that can be undone). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them.
+What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them.
 _Avoid_: Permission, right, scope
 
 **Proposal**:

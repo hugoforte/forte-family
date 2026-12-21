@@ -37,6 +37,15 @@ function Check() {
     }
   }
 
+  if (status && !status.workerSetUp) {
+    return (
+      <div className="space-y-2 rounded-lg bg-white p-4">
+        <h2 className="text-lg font-semibold">The Worker</h2>
+        <p className="text-sm text-stone-600">No Worker is set up for this Family yet. docs/guides/worker.md says how.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2 rounded-lg bg-white p-4">
       <h2 className="text-lg font-semibold">The Worker</h2>

@@ -11,6 +11,8 @@ How AI Work runs. The words follow [GLOSSARY.md](../../GLOSSARY.md); the rules c
 - The deployment keeps only a result that fits its kind of AI Work; it refuses anything else (400), and the Worker then sends the refusal back as the piece's error so Parents see why. The Worker gives a model 5 minutes to answer, and calls an empty answer an error.
 - While AI Work waits and the Worker has not asked for any in 5 minutes, every Parent sees a notice at the top of every page. Everything else keeps working.
 - On the Family page, **Check the Worker** queues a small piece that asks the model for one word, and shows the model's answer and how long it took. Each later slice adds its own kinds of AI Work.
+- Until `WORKER_TOKEN_SHA256` is set, the Family page says no Worker is set up, offers no check, and no Parent sees the notice.
+- When a Parent removes a Member, that Member's AI Work fails and never reaches a model.
 
 ## Set it up
 

@@ -165,7 +165,10 @@ export const endpoint = httpAction(async (ctx, request) => {
   }
   if (!(await ctx.runQuery(internal.mcp.isMember, { workosUserId }))) {
     return json(
-      { error: "This sign-in is not linked to a Member of this Family: sign in to the Family's app once, then try again" },
+      {
+        error:
+          "This sign-in is not linked to a Member of this Family. A Member signs in to the Family's app once, then tries again; anyone else asks a Parent",
+      },
       403,
     );
   }

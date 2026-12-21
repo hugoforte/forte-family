@@ -1,8 +1,8 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
-import { requireMember, requireParent } from "./lib/access";
-import { areaValidator } from "./lib/accessRules";
+import { levelFor, requireMember, requireParent } from "./lib/access";
+import { AREAS, areaValidator, type Area } from "./lib/accessRules";
 import { decideProposal, proposerLabel } from "./lib/proposals";
 import { proposalStatusValidator } from "./schema";
 
@@ -63,8 +63,14 @@ export const mine = query({
           .take(MAX_MINE),
       ),
     );
+    // Only in Areas the Member may still see, as the MCP server does for the
+    // Member's Agent.
+    const caller = { kind: "member", member } as const;
+    const visible = new Set<Area>();
+    for (const area of AREAS) if ((await levelFor(ctx, caller, area)) !== "off") visible.add(area);
     return byKind
       .flat()
+      .filter((p) => visible.has(p.area))
       .sort((a, b) => b._creationTime - a._creationTime)
       .slice(0, MAX_MINE)
       .map(entry);

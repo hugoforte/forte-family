@@ -82,11 +82,11 @@ test("a Parent cannot add an email address already in the Family", async ({ page
   await expect(form.getByRole("alert")).toContainText("already exists");
 });
 
-// Previews have no Worker, so the check waits, and the notice says so.
-test("a Parent checks the Worker and is told that AI Work waits", async ({ page }) => {
+// Previews have no Worker, so the Family page says so and offers no check.
+test("a Parent is told that no Worker is set up", async ({ page }) => {
   await page.goto("/family");
-  await page.getByRole("button", { name: "Check the Worker" }).click();
-  await expect(page.getByText("Waiting for the Worker to take the check.")).toBeVisible();
-  await expect(page.getByRole("alert").filter({ hasText: /AI Work (is|are) waiting/ })).toBeVisible();
+  await expect(page.getByText("No Worker is set up for this Family yet. docs/guides/worker.md says how.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check the Worker" })).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: /AI Work (is|are) waiting/ })).toHaveCount(0);
   await expectPhoneLayout(page);
 });
