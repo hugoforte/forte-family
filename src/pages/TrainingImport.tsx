@@ -28,7 +28,26 @@ export function readExport(text: string): Person[] {
   if (o?.format !== FORMAT) throw new Error("That file is not a training history export. Choose the file the export command wrote.");
   if (o.version !== VERSION) throw new Error(`That export is version ${String(o.version)}; this page reads version ${VERSION}. Export it again with this ForteFamily's command.`);
   if (!Array.isArray(o.people)) throw new Error("That export lists no people.");
+  o.people.forEach((p, i) => {
+    if (!isPerson(p)) throw new Error(`Person ${i + 1} in that export is not as the export command writes one. Export it again with this ForteFamily's command.`);
+  });
   return o.people as Person[];
+}
+
+// What the page reads of a person; the backend checks the rest as it brings each in.
+function isPerson(raw: unknown): raw is Person {
+  const p = raw as Partial<Record<keyof Person, unknown>> | null;
+  if (typeof p !== "object" || p === null || !Number.isInteger(p.userId) || typeof p.tonalSessions !== "number") return false;
+  if (!Array.isArray(p.workouts) || !p.workouts.every((w) => typeof w === "object" && w !== null && Number.isFinite((w as { at?: unknown }).at))) return false;
+  if (p.program === undefined) return true;
+  const program = p.program as Partial<Record<keyof Carried, unknown>> | null;
+  return (
+    typeof program === "object" &&
+    program !== null &&
+    typeof program.plannedOn === "string" &&
+    Array.isArray(program.weights) &&
+    program.weights.every((w) => typeof w === "object" && w !== null && typeof w.exercise === "string" && typeof w.equipment === "string" && typeof w.weightLb === "number")
+  );
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -93,6 +112,7 @@ function PersonImport({ person, targets }: { person: Person; targets: { _id: Id<
   const [memberId, setMemberId] = useState<string>(targets.length === 1 ? targets[0]._id : "");
   const times = person.workouts.map((w) => w.at);
   const barbell = person.program?.weights.filter((w) => w.equipment === "barbell") ?? [];
+  const elsewhere = person.program?.weights.filter((w) => w.equipment !== "barbell") ?? [];
   // Only barbell weights carry over, so with none there is nothing to carry on from.
   const [carryOn, setCarryOn] = useState(barbell.length > 0);
   const [busy, setBusy] = useState(false);
@@ -145,6 +165,12 @@ function PersonImport({ person, targets }: { person: Person; targets: { _id: Id<
           <li>
             StrongLifts 5×5 on the {person.program.plannedOn}
             {barbell.length > 0 && `: ${barbell.map((w) => `${w.exercise} ${w.weightLb} lb`).join(", ")} on the barbell`}
+          </li>
+        )}
+        {elsewhere.length > 0 && (
+          <li>
+            Not carried over, since StrongLifts here keeps barbell weights only; note them before you delete the file:{" "}
+            {elsewhere.map((w) => `${w.exercise} ${w.weightLb} lb on the ${w.equipment}`).join(", ")}
           </li>
         )}
       </ul>

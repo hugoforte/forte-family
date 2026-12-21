@@ -105,13 +105,26 @@ describe("the history import page", () => {
     expect(state.calls.map(([name]) => name)).toEqual(["imports:workouts"]);
   });
 
-  it("leaves Carry on unticked when the planner kept no barbell weights", async () => {
+  it("leaves Carry on unticked when the planner kept no barbell weights, and shows the weights it leaves out", async () => {
     render(<TrainingImport viewer={viewer("child")} />, { wrapper: MemoryRouter });
     const onTonal = exported(1);
     onTonal.people[0].program.weights = [{ exercise: "squat", equipment: "tonal", weightLb: 120, failures: 0 }];
     chooseFile(JSON.stringify(onTonal));
     await screen.findByText("Person 1 in the old planner");
     expect(screen.getByLabelText("Carry on StrongLifts from these weights")).not.toBeChecked();
+    expect(screen.getByText(/^Not carried over/)).toHaveTextContent(
+      "Not carried over, since StrongLifts here keeps barbell weights only; note them before you delete the file: squat 120 lb on the tonal",
+    );
+  });
+
+  it("refuses a file whose people are not as the export writes them, and keeps the file picker", async () => {
+    const broken = { ...exported(1), people: [null] };
+    expect(() => readExport(JSON.stringify(broken))).toThrow("Person 1 in that export is not as the export command writes one.");
+    expect(() => readExport(JSON.stringify({ ...exported(1), people: [{ userId: 1, tonalSessions: 0, workouts: [{}] }] }))).toThrow("Person 1");
+    render(<TrainingImport viewer={viewer("child")} />, { wrapper: MemoryRouter });
+    chooseFile(JSON.stringify(broken));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Person 1 in that export is not as the export command writes one.");
+    expect(screen.getByLabelText("Export file")).toBeInTheDocument();
   });
 
   it("shows why the backend refused", async () => {
