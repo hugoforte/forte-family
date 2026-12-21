@@ -1,10 +1,11 @@
-// Exercises (glossary): the movements a Workout is made of. The catalog is
+// Exercises (glossary): what a Workout is made of. The catalog is
 // free-exercise-db, bundled (exerciseLibrary/, public domain), as `lib:<id>`;
 // a Family adds its own as `custom:<id>` in the exercises table. Adding one
 // is a kind of change for applyOrPropose, judged as an add.
 import { ConvexError, v, type Infer } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { Caller } from "./access";
 import library from "./exerciseLibrary/exercises.json";
 import { recordChangeIn } from "./activity";
 import { asObject, parseTitle } from "./parse";
@@ -107,6 +108,82 @@ const add: ProposalKind<ExerciseFields> = {
     await recordChangeIn(ctx, "training", "exercise.added", proposer, undefined, args.name);
   },
 };
+
+// Catalog Exercises by normalized name, for the names only one of them has.
+const LIBRARY_BY_NAME = (() => {
+  const byName = new Map<string, Exercise | null>();
+  for (const e of LIBRARY) {
+    const key = normalized(e.name);
+    byName.set(key, byName.has(key) ? null : e);
+  }
+  return byName;
+})();
+
+// An Exercise as an outside service names it, with the service's own id for it.
+export type OutsideExercise = { externalId: string; name: string; type: string; equipment?: string; catalogId?: string };
+
+// Finds or adds the Exercises a batch of Workouts from outside names, reading
+// the Family's own Exercises once, so a batch of any size stays within a
+// mutation's reads. An outside Exercise is, in order: the catalog's that
+// catalogId names; the Family's own added for it before; the Family's own of
+// that name and type; the catalog's one of that name and type; else one
+// added now for the Member. A name the Family already uses for another type
+// gets the service's name after it ("Lunge (Tonal)", then "Lunge (Tonal 2)").
+export class ExerciseFinder {
+  // Names of the Exercises added, for the Activity.
+  readonly added: string[] = [];
+
+  private constructor(
+    private readonly ctx: MutationCtx,
+    private readonly memberId: Id<"members">,
+    private readonly rows: Doc<"exercises">[],
+  ) {}
+
+  static async load(ctx: MutationCtx, memberId: Id<"members">): Promise<ExerciseFinder> {
+    return new ExerciseFinder(ctx, memberId, await ctx.db.query("exercises").take(MAX_CUSTOM_EXERCISES));
+  }
+
+  // The Exercise's id.
+  async find(service: { id: string; name: string }, ref: OutsideExercise): Promise<string> {
+    if (typeof ref?.externalId !== "string" || !ref.externalId) throw new ConvexError(`An Exercise from ${service.name} names its id there`);
+    if (ref.catalogId && LIBRARY_BY_ID.has(ref.catalogId)) return ref.catalogId;
+    const externalId = String(ref.externalId).slice(0, 200);
+    const before = this.rows.find((e) => e.source?.connectorId === service.id && e.source.externalId === externalId);
+    if (before) return `custom:${before._id}`;
+    const fields = parseExerciseFields(ref);
+    const named = (name: string) => this.rows.find((e) => normalized(e.name) === normalized(name));
+    const same = named(fields.name);
+    if (same?.type === fields.type) return `custom:${same._id}`;
+    const catalog = LIBRARY_BY_NAME.get(normalized(fields.name));
+    if (catalog?.type === fields.type) return catalog.id;
+    if (this.rows.length >= MAX_CUSTOM_EXERCISES) throw new ConvexError(`A Family has at most ${MAX_CUSTOM_EXERCISES} Exercises of its own`);
+    let name = fields.name;
+    for (let n = 1; same && named(name); n += 1) {
+      if (n > 9) throw new ConvexError(`The Family already has the Exercise ${name}`);
+      const suffix = ` (${service.name}${n === 1 ? "" : ` ${n}`})`;
+      name = `${fields.name.slice(0, MAX_NAME - suffix.length)}${suffix}`;
+    }
+    const row = { ...fields, name, createdById: this.memberId, source: { connectorId: service.id, externalId } };
+    const id = await this.ctx.db.insert("exercises", row);
+    this.rows.push({ ...row, _id: id, _creationTime: Date.now() });
+    this.added.push(name);
+    return `custom:${id}`;
+  }
+
+  // The name of an Exercise this batch found or added, or of any catalog one.
+  nameOf(id: string): string {
+    const found = LIBRARY_BY_ID.get(id)?.name ?? this.rows.find((e) => `custom:${e._id}` === id)?.name;
+    if (found === undefined) throw new ConvexError(`There is no Exercise ${id.slice(0, 80)}`);
+    return found;
+  }
+
+  // One Activity entry for the Exercises the batch added, if any.
+  async recordAdded(caller: Caller, from: string): Promise<void> {
+    if (this.added.length === 0) return;
+    const shown = this.added.slice(0, 5).join(", ") + (this.added.length > 5 ? ` and ${this.added.length - 5} more` : "");
+    await recordChangeIn(this.ctx, "training", "exercise.added", caller, undefined, `${this.added.length} Exercise${this.added.length === 1 ? "" : "s"} from ${from}: ${shown}`);
+  }
+}
 
 export const EXERCISE_KINDS = {
   "exercise.add": add,

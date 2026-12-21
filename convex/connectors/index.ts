@@ -1,9 +1,10 @@
 // Every Connector this codebase has, by id. A deployment turns on the ones its
 // Family uses with CONNECTORS, a comma-separated list of ids; the rest stay
 // off. Adding a Connector is adding its folder and a line here.
+import { tonal } from "./tonal";
 import type { Connector } from "./types";
 
-export const ALL_CONNECTORS: Record<string, Connector> = {};
+export const ALL_CONNECTORS: Record<string, Connector> = { tonal };
 
 // Polled no more often than this, so one poll ends (an action runs at most
 // 10 minutes) before the next of the same Connection starts.

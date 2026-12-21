@@ -15,13 +15,13 @@ const imported = (externalId: string, over: Partial<ImportedWorkout> = {}): Impo
   externalId,
   at: NOW - 60 * 60 * 1000,
   title: `Session ${externalId}`,
-  exercises: [{ exerciseId: SQUAT, sets: [{ kind: "normal", reps: 5, weightKg: 60, done: true }] }],
+  exercises: [{ exercise: { externalId: "sq", name: "Back Squat", type: "weightReps", catalogId: SQUAT }, sets: [{ kind: "normal", reps: 5, weightKg: 60, done: true }] }],
   ...over,
 });
 
-// A Connector the tests drive: what its next poll gives, or throws, and the
-// secrets it was handed.
-const fake = vi.hoisted(() => ({ next: null as unknown, seen: [] as string[], limits: [] as number[] }));
+// A Connector the tests drive: the secret its next poll rotates to, what it
+// then gives or throws, and the secrets it was handed.
+const fake = vi.hoisted(() => ({ next: null as unknown, rotate: undefined as string | undefined, seen: [] as string[], limits: [] as number[] }));
 const connector: Connector = {
   id: "fake",
   name: "Fake Gym",
@@ -38,9 +38,10 @@ const connector: Connector = {
     if (fields.password !== "right") throw new ConnectorRefusal("Fake Gym did not accept that email and password");
     return { account: fields.email, secret: "token-1", cursor: "c0" };
   },
-  poll: async (secret, _cursor, limit) => {
+  poll: async (secret, _cursor, limit, keep) => {
     fake.seen.push(secret);
     fake.limits.push(limit);
+    if (fake.rotate !== undefined) await keep(fake.rotate);
     if (fake.next instanceof Error) throw fake.next;
     return fake.next as Polled;
   },
@@ -66,6 +67,7 @@ beforeEach(() => {
   vi.stubEnv("CONNECTOR_SEALING_KEY", KEY);
   ALL_CONNECTORS.fake = connector;
   fake.next = { workouts: [] };
+  fake.rotate = undefined;
   fake.seen = [];
   fake.limits = [];
 });
@@ -118,8 +120,10 @@ describe("Connections", () => {
   it("bring each Workout in once, as the Member's, with the rotated secret kept sealed", async () => {
     const { t, asChild, childId } = await setup();
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
-    fake.next = { workouts: [imported("1"), imported("2")], secret: "token-2", cursor: "c2" };
+    fake.rotate = "token-2";
+    fake.next = { workouts: [imported("1"), imported("2")], cursor: "c2" };
     await poll(t);
+    fake.rotate = undefined;
     expect(fake.seen).toEqual(["token-1"]);
     expect(await workouts(t)).toMatchObject([
       { memberId: childId, title: "Session 1", source: { connectorId: "fake", externalId: "1" }, exercises: [{ name: "Barbell Squat" }] },
@@ -141,10 +145,82 @@ describe("Connections", () => {
   it("skip a Workout the Training rules refuse, and say so on the Connection", async () => {
     const { t, asChild } = await setup();
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
-    fake.next = { workouts: [imported("1", { exercises: [{ exerciseId: "lib:Nope", sets: [] }] }), imported("2")] };
+    fake.next = { workouts: [imported("1", { at: NOW + 7 * 24 * 60 * 60 * 1000 }), imported("2")] };
     await poll(t);
     expect((await workouts(t)).map((w) => w.title)).toEqual(["Session 2"]);
-    expect((await asChild.query(api.connections.mine, {}))[0].error).toBe("1 Workout not brought in: Session 1: There is no Exercise lib:Nope");
+    expect((await asChild.query(api.connections.mine, {}))[0].error).toMatch(/^1 Workout not brought in: Session 1: /);
+  });
+
+  it("bring in an Exercise the catalog lacks as the Family's own, once, and reuse one of the same name", async () => {
+    const { t, asChild, asParent } = await setup();
+    await asParent.mutation(api.exercises.add, { name: "Sled push", type: "weightDistance" });
+    await asParent.mutation(api.exercises.add, { name: "Neutral Grip Row", type: "reps" });
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const set = { kind: "normal" as const, reps: 8, weightKg: 30, done: true };
+    const session = (id: string) =>
+      imported(id, {
+        exercises: [
+          { exercise: { externalId: "m-1", name: "Lateral Raise Pulse", type: "weightReps", equipment: "Tonal" }, sets: [set] },
+          { exercise: { externalId: "m-2", name: "sled  PUSH", type: "weightDistance" }, sets: [{ kind: "normal", weightKg: 30, distanceM: 20, done: true }] },
+          { exercise: { externalId: "m-3", name: "Neutral Grip Row", type: "weightReps" }, sets: [set] },
+          { exercise: { externalId: "m-4", name: "Gone", type: "weightReps", catalogId: "lib:Nope" }, sets: [set] },
+        ],
+      });
+    fake.next = { workouts: [session("1"), session("2")] };
+    await poll(t);
+    const own = await t.run(async (ctx) => (await ctx.db.query("exercises").collect()).map((e) => [e.name, e.type, e.source?.externalId ?? null]));
+    expect(own).toEqual([
+      ["Sled push", "weightDistance", null],
+      ["Neutral Grip Row", "reps", null],
+      ["Lateral Raise Pulse", "weightReps", "m-1"],
+      ["Neutral Grip Row (Fake Gym)", "weightReps", "m-3"],
+      ["Gone", "weightReps", "m-4"],
+    ]);
+    const [first, second] = await workouts(t);
+    expect(first.exercises.map((e) => e.name)).toEqual(["Lateral Raise Pulse", "Sled push", "Neutral Grip Row (Fake Gym)", "Gone"]);
+    expect(second.exercises.map((e) => e.exerciseId)).toEqual(first.exercises.map((e) => e.exerciseId));
+  });
+
+  it("take the catalog's Exercise of the same name and type, name clashes apart, and show the added ones in the Activity", async () => {
+    const { t, asChild, asParent, childId } = await setup();
+    await asParent.mutation(api.exercises.add, { name: "Lunge", type: "reps" });
+    await asParent.mutation(api.exercises.add, { name: "Lunge (Fake Gym)", type: "duration" });
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const set = { kind: "normal" as const, reps: 8, weightKg: 30, done: true };
+    fake.next = {
+      workouts: [
+        imported("1", {
+          exercises: [
+            { exercise: { externalId: "m-goblet", name: "Goblet  squat", type: "weightReps" }, sets: [set] },
+            { exercise: { externalId: "m-face", name: "Face Pull", type: "duration" }, sets: [{ kind: "normal", durationS: 30, done: true }] },
+            { exercise: { externalId: "m-lunge", name: "Lunge", type: "weightReps" }, sets: [set] },
+          ],
+        }),
+      ],
+    };
+    await poll(t);
+    const [workout] = await workouts(t);
+    expect(workout.exercises.map((e) => [e.exerciseId.split(":")[0], e.name])).toEqual([
+      ["lib", "Goblet Squat"],
+      ["custom", "Face Pull"],
+      ["custom", "Lunge (Fake Gym 2)"],
+    ]);
+    const added = await t.run(async (ctx) => (await ctx.db.query("exercises").collect()).filter((e) => e.source).map((e) => e.createdById));
+    expect(added).toEqual([childId, childId]);
+    expect(await activity(t)).toContainEqual(["exercise.added", "2 Exercises from Fake Gym: Face Pull, Lunge (Fake Gym 2)"]);
+  });
+
+  it("refuse a Workout with too many Exercises or Sets before adding any of its Exercises", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const set = { kind: "normal" as const, reps: 8, weightKg: 30, done: true };
+    const many = Array.from({ length: 31 }, (_, i) => ({ exercise: { externalId: `m-${i}`, name: `Made up ${i}`, type: "weightReps" as const }, sets: [set] }));
+    const long = [{ exercise: { externalId: "m-long", name: "Made up long", type: "weightReps" as const }, sets: Array.from({ length: 31 }, () => set) }];
+    fake.next = { workouts: [imported("wide", { exercises: many }), imported("long", { exercises: long })] };
+    await poll(t);
+    expect(await workouts(t)).toEqual([]);
+    expect(await t.run(async (ctx) => ctx.db.query("exercises").collect())).toEqual([]);
+    expect((await asChild.query(api.connections.mine, {}))[0].error).toBe("2 Workouts not brought in: Session wide: A Workout has at most 30 Exercises");
   });
 
   it("fail alone: show the failure on the Connection and back off", async () => {
@@ -185,9 +261,12 @@ describe("Connections", () => {
     const { t, asChild } = await setup();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
-    fake.next = { workouts: Array.from({ length: MAX_IMPORT + 1 }, (_, i) => imported(`many-${i}`)), secret: "token-2" };
+    fake.rotate = "token-2";
+    fake.next = new Error("HTTP 503 from api.fake.example");
     await poll(t);
+    expect((await connections(t))[0].error).toBe("The Connector failed; it will try again later");
     vi.setSystemTime(NOW + 61 * 60_000);
+    fake.rotate = undefined;
     fake.next = { workouts: [] };
     await poll(t);
     expect(fake.seen).toEqual(["token-1", "token-2"]);

@@ -8,11 +8,12 @@ import { action, env, internalAction, internalMutation, internalQuery, mutation,
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { ALL_CONNECTORS, enabledConnectors } from "./connectors";
-import { ConnectorRefusal, type Connector, type ImportedWorkout } from "./connectors/types";
+import { ConnectorRefusal, type Connector, type ImportedExercise, type ImportedWorkout } from "./connectors/types";
 import { requireAccess, requireMember } from "./lib/access";
 import { recordChangeIn } from "./lib/activity";
+import { ExerciseFinder } from "./lib/exercises";
 import { checkSealingKey, seal, unseal } from "./lib/sealing";
-import { MAX_WORKOUT_BYTES, parseWorkoutFields, withNames } from "./lib/workouts";
+import { MAX_EXERCISES, MAX_SETS, MAX_WORKOUT_BYTES, parseWorkoutFields } from "./lib/workouts";
 
 // Connections polled each run of the cron, at most, so one run stays small.
 const POLL_BATCH = 20;
@@ -222,11 +223,12 @@ export const pollOne = internalAction({
       } catch {
         throw new ConnectorRefusal(`Connect to ${connector.name} again: disconnect, then connect, since its kept sign-in no longer opens`);
       }
-      const polled = await connector.poll(secret, c.cursor, MAX_IMPORT);
-      // Kept first: the old one may be spent, whatever happens next.
-      if (polled.secret !== undefined) {
-        await ctx.runMutation(internal.connections.keepSecret, { connectionId, sealed: await seal(polled.secret, context, env.CONNECTOR_SEALING_KEY) });
-      }
+      // A rotated secret is kept the moment the Connector has it: the old one
+      // may be spent, whatever happens later in the poll.
+      const keep = async (rotated: string) => {
+        await ctx.runMutation(internal.connections.keepSecret, { connectionId, sealed: await seal(rotated, context, env.CONNECTOR_SEALING_KEY) });
+      };
+      const polled = await connector.poll(secret, c.cursor, MAX_IMPORT, keep);
       // More would be dropped while the cursor moves past them.
       if (polled.workouts.length > MAX_IMPORT) throw new Error(`${connector.name} returned ${polled.workouts.length} Workouts; a poll returns at most ${MAX_IMPORT}`);
       // One Workout too large to pass on is refused alone, not the whole poll.
@@ -257,8 +259,9 @@ export const keepSecret = internalMutation({
 
 // Writes what a poll brought in as the Member's own Workouts, each once, and
 // keeps the Connector's cursor. Each Workout is checked here, alone: one the
-// Training rules refuse is skipped and counted, not written half. When the
-// service has more, the Connection is due again at once.
+// Training rules refuse is skipped and counted, not written half, though an
+// Exercise added for it stays, ready for the next. When the service has
+// more, the Connection is due again at once.
 export const bringIn = internalMutation({
   args: { connectionId: v.id("connections"), workouts: v.array(v.any()), cursor: v.optional(v.string()), more: v.boolean() },
   returns: v.null(),
@@ -271,7 +274,9 @@ export const bringIn = internalMutation({
       return null;
     }
     const name = ALL_CONNECTORS[c.connectorId]?.name ?? c.connectorId;
+    const connector = { id: c.connectorId, name };
     await requireOwnTraining(ctx, member);
+    const finder = await ExerciseFinder.load(ctx, member._id);
     let added = 0;
     const refused: string[] = [];
     for (const w of workouts as (ImportedWorkout & { tooLarge?: boolean })[]) {
@@ -291,9 +296,12 @@ export const bringIn = internalMutation({
         continue;
       }
       try {
-        const { externalId: _, ...raw } = w;
-        const fields = parseWorkoutFields(raw);
-        await ctx.db.insert("workouts", { ...fields, memberId: member._id, exercises: await withNames(ctx, fields.exercises), source, version: 1 });
+        const { externalId: _, exercises: imported, ...rest } = w;
+        const exercises = [];
+        checkSizes(imported);
+        for (const { exercise, ...entry } of imported) exercises.push({ ...entry, exerciseId: await finder.find(connector, exercise) });
+        const fields = parseWorkoutFields({ ...rest, exercises });
+        await ctx.db.insert("workouts", { ...fields, memberId: member._id, exercises: fields.exercises.map((e) => ({ ...e, name: finder.nameOf(e.exerciseId) })), source, version: 1 });
         added += 1;
       } catch (err) {
         if (!(err instanceof ConvexError)) throw err;
@@ -307,12 +315,24 @@ export const bringIn = internalMutation({
       failures: 0,
       error: refused.length ? `${refused.length} Workout${refused.length === 1 ? "" : "s"} not brought in: ${refused[0]}`.slice(0, MAX_ERROR) : undefined,
     });
+    await finder.recordAdded({ kind: "member", member }, name);
     if (added > 0) {
       await recordChangeIn(ctx, "training", "workout.imported", { kind: "member", member }, member._id, `${added} Workout${added === 1 ? "" : "s"} from ${name}`);
     }
     return null;
   },
 });
+
+// A Workout's Exercises are checked for shape and count before any is looked
+// up, so a Workout the rules refuse adds no Exercise.
+export function checkSizes(imported: unknown): asserts imported is ImportedExercise[] {
+  if (!Array.isArray(imported)) throw new ConvexError("A Workout's Exercises are a list");
+  if (imported.length > MAX_EXERCISES) throw new ConvexError(`A Workout has at most ${MAX_EXERCISES} Exercises`);
+  for (const item of imported) {
+    if (!item || typeof item !== "object") throw new ConvexError("Each of a Workout's Exercises is an object");
+    if (Array.isArray(item.sets) && item.sets.length > MAX_SETS) throw new ConvexError(`An Exercise has at most ${MAX_SETS} Sets`);
+  }
+}
 
 export const failed = internalMutation({
   args: { connectionId: v.id("connections"), error: v.string() },

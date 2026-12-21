@@ -4,10 +4,19 @@
 // sign-ins, runs it on a timer and writes what it brings in through the
 // Training rules, checking Access; it never names a service.
 import type { Area } from "../lib/accessRules";
-import type { ExerciseInput } from "../lib/workouts";
+import type { ExerciseType } from "../lib/trainingRules";
+import type { WorkoutSet } from "../lib/workouts";
 
 // A field the Member fills in to sign in to the service.
 export type SignInField = { name: string; label: string; secret: boolean };
+
+// An Exercise as the service names it, with the service's own id for it. The
+// core takes the catalog's when catalogId names one; else the Family's own it
+// made for this one before; else the Family's own of that name and type; else
+// it adds one for the Family.
+export type ImportedExerciseRef = { externalId: string; name: string; type: ExerciseType; equipment?: string; catalogId?: string };
+
+export type ImportedExercise = { exercise: ImportedExerciseRef; equipment?: string; notes?: string; sets: WorkoutSet[] };
 
 // A Workout as the service has it, with the service's own id for it, so a
 // Workout is brought in once however often the Connector is polled.
@@ -17,7 +26,7 @@ export type ImportedWorkout = {
   durationMin?: number;
   title: string;
   notes?: string;
-  exercises: ExerciseInput[];
+  exercises: ImportedExercise[];
   timeZone?: string;
 };
 
@@ -40,8 +49,6 @@ export type Polled = {
   workouts: ImportedWorkout[];
   // True when the service has more after these; the core polls again soon.
   more?: boolean;
-  // A new secret, when the service rotated it; the old one is kept otherwise.
-  secret?: Secret;
   // Where the next poll starts: just after the last Workout returned.
   cursor?: string;
 };
@@ -58,5 +65,7 @@ export type Connector = {
   signIn: { kind: "password"; fields: SignInField[] };
   arrives: { kind: "poll"; everyMinutes: number };
   connect: (fields: Record<string, string>) => Promise<Connected>;
-  poll: (secret: Secret, cursor: string | undefined, limit: number) => Promise<Polled>;
+  // keep stores a secret the service rotated, at once: call it as soon as
+  // the new one is in hand, before anything else that can fail.
+  poll: (secret: Secret, cursor: string | undefined, limit: number, keep: (rotated: Secret) => Promise<void>) => Promise<Polled>;
 };
