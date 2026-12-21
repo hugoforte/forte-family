@@ -10,6 +10,7 @@ import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { recordActivity } from "./activity";
+import { notify, parentIds, syncReminder } from "./notify";
 import type { ProposalKind } from "./proposals";
 import { asObject, optionalId, parseId, parseTitle, parseVersion } from "./parse";
 import { isTimeZone, minutesOfDay, REPEATS, type Repeats } from "./repeat";
@@ -151,7 +152,8 @@ const add: ProposalKind<AddArgs> = {
     await checkAdd(ctx, args);
     const assignee = await childFor(ctx, args.assigneeId);
     const { assigneeId: _, ...fields } = args;
-    await ctx.db.insert("chores", { ...fields, ...dueFields(fields), assigneeId: assignee?._id, status: "open", version: 1 });
+    const choreId = await ctx.db.insert("chores", { ...fields, ...dueFields(fields), assigneeId: assignee?._id, status: "open", version: 1 });
+    await syncReminder(ctx, choreId);
     await recordChange(ctx, "chore.added", proposer, assignee?._id, describeChore(args, assignee?.name));
   },
 };
@@ -177,6 +179,7 @@ const edit: ProposalKind<EditArgs> = {
     const chore = await choreFor(ctx, args.choreId);
     const { choreId: _, version: __, ...fields } = args;
     await ctx.db.patch("chores", chore._id, { ...fields, ...dueFields(fields), version: chore.version + 1 });
+    await syncReminder(ctx, chore._id);
     await recordChange(ctx, "chore.changed", proposer, chore.assigneeId, describeChore(fields, await memberName(ctx, chore.assigneeId)));
   },
 };
@@ -210,6 +213,7 @@ const assign: ProposalKind<AssignArgs> = {
       assigneeId: child?._id,
       ...(keepsDone ? {} : { status: "open" as const, doneAt: undefined, doneById: undefined }),
     });
+    await syncReminder(ctx, chore._id);
     await recordChange(ctx, "chore.changed", proposer, child?._id, child ? `${chore.title}, now for ${child.name}` : `${chore.title}, now for any Child`);
   },
 };
@@ -230,6 +234,7 @@ const remove: ProposalKind<DeleteArgs> = {
   apply: async (ctx, args, proposer) => {
     const chore = await choreFor(ctx, args.choreId, args.version);
     await ctx.db.delete("chores", chore._id);
+    await syncReminder(ctx, chore._id);
     await recordChange(ctx, "chore.deleted", proposer, chore.assigneeId, chore.title);
   },
 };
@@ -258,7 +263,13 @@ const markDone: ProposalKind<DoneArgs> = {
   apply: async (ctx, args, proposer) => {
     const { chore, child } = await checkDone(ctx, args, proposer);
     await ctx.db.patch("chores", chore._id, { status: "done", doneAt: Date.now(), doneById: child._id });
+    await syncReminder(ctx, chore._id);
     await recordChange(ctx, "chore.done", proposer, child._id, chore.title);
+    await notify(ctx, await parentIds(ctx), {
+      title: `${child.name} did ${chore.title}`,
+      body: `Confirm it to give ${chore.points} ${chore.points === 1 ? "Point" : "Points"}.`,
+      url: "/chores",
+    });
   },
 };
 
@@ -296,5 +307,6 @@ export async function releaseChoresOf(ctx: MutationCtx, memberId: Id<"members">)
       assigneeId: current.assigneeId === memberId ? undefined : current.assigneeId,
       ...(current.doneById === memberId ? { status: "open" as const, doneAt: undefined, doneById: undefined } : {}),
     });
+    await syncReminder(ctx, current._id);
   }
 }

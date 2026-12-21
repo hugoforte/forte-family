@@ -128,7 +128,7 @@ export default defineSchema({
   // declines them (lib/proposals.ts).
   proposals: defineTable({
     area: areaValidator,
-    // A key of PROPOSAL_KINDS: the code that applies the change.
+    // A key of proposalKinds() (lib/proposals.ts): the code that applies the change.
     kind: v.string(),
     // The change's arguments as JSON, checked by the kind when it is made and
     // again when it is applied.
@@ -226,6 +226,27 @@ export default defineSchema({
   })
     .index("by_status_decided", ["status", "decidedAt"])
     .index("by_member_status", ["memberId", "status"]),
+
+  // A device a Member turned notifications on for: its Web Push endpoint
+  // and the keys that encrypt a message to it.
+  pushSubscriptions: defineTable({
+    memberId: v.id("members"),
+    endpoint: v.string(),
+    p256dh: v.string(),
+    auth: v.string(),
+  })
+    .index("by_member", ["memberId"])
+    .index("by_endpoint", ["endpoint"]),
+
+  // A Reminder waiting for its time, with the scheduled job that sends it,
+  // so a change to what it reminds of can cancel it. The job's id is kept as
+  // a string: a restored Backup brings the row back without the job.
+  reminders: defineTable({
+    kind: v.literal("choreDue"),
+    choreId: v.id("chores"),
+    at: v.number(),
+    jobId: v.string(),
+  }).index("by_chore", ["choreId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

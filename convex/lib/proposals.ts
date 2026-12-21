@@ -49,8 +49,12 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
 
 // Every kind of change by key. Each Area's slice adds its own kinds here.
 // Each kind has its own argument type, which only its parse knows, hence any.
+// Built when asked, not when this module loads: the Area modules import
+// modules that import this one, so at load time their kinds may not exist yet.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
-export const PROPOSAL_KINDS: ProposalKinds = { ...CHORE_KINDS, ...REWARD_KINDS };
+export function proposalKinds(): ProposalKinds {
+  return { ...CHORE_KINDS, ...REWARD_KINDS };
+}
 
 function kindOf(kinds: ProposalKinds, kind: string) {
   const found = Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;
@@ -76,7 +80,7 @@ export async function applyOrPropose(
   caller: Caller,
   kind: string,
   args: unknown,
-  kinds: ProposalKinds = PROPOSAL_KINDS,
+  kinds: ProposalKinds = proposalKinds(),
 ): Promise<{ status: "applied" } | { status: "proposed"; proposalId: Id<"proposals"> }> {
   const k = kindOf(kinds, kind);
   const parsed = k.parse(args);
@@ -141,7 +145,7 @@ export async function decideProposal(
   ctx: MutationCtx,
   proposalId: Id<"proposals">,
   approve: boolean,
-  kinds: ProposalKinds = PROPOSAL_KINDS,
+  kinds: ProposalKinds = proposalKinds(),
 ): Promise<void> {
   const parent = await requireParent(ctx);
   const proposal = await ctx.db.get("proposals", proposalId);

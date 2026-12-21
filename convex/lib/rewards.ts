@@ -9,6 +9,7 @@ import type { MutationCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { recordActivity } from "./activity";
+import { notify, parentIds } from "./notify";
 import { recordChange } from "./chores";
 import { formatMoney, parseAllowance, type Money } from "./money";
 import { asObject, parseId, parseTitle, parseVersion } from "./parse";
@@ -156,6 +157,7 @@ const buy: ProposalKind<BuyArgs> = {
     });
     await changePoints(ctx, child._id, -reward.points, `Bought ${reward.title}`, { purchaseId });
     await recordChange(ctx, "reward.bought", proposer, child._id, describeReward(reward));
+    await notify(ctx, await parentIds(ctx), { title: `${child.name} bought ${reward.title}`, body: "Give it when you can.", url: "/chores/rewards" });
   },
 };
 

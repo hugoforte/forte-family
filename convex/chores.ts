@@ -7,6 +7,7 @@ import type { Doc } from "./_generated/dataModel";
 import { getCaller, requireAccess, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { choreFor, MAX_OPEN_CHORES, parseFields } from "./lib/chores";
+import { notify, syncReminder } from "./lib/notify";
 import { balanceOf, changePoints } from "./lib/points";
 import { applyOrPropose } from "./lib/proposals";
 import { minutesOfDay, nextDue, repeatsValidator } from "./lib/repeat";
@@ -182,9 +183,10 @@ export const confirm = mutation({
       confirmedById: parent._id,
       confirmedByName: parent.name,
     });
+    await syncReminder(ctx, chore._id);
     if (chore.repeats !== "never" && chore.dueAt !== undefined) {
       const minutes = chore.dueMinutes ?? minutesOfDay(chore.dueAt, chore.timeZone);
-      await ctx.db.insert("chores", {
+      const nextId = await ctx.db.insert("chores", {
         title: chore.title,
         points: chore.points,
         assigneeId: chore.assigneeId,
@@ -195,10 +197,16 @@ export const confirm = mutation({
         status: "open",
         version: 1,
       });
+      await syncReminder(ctx, nextId);
     }
     await recordActivity(ctx, "chore.confirmed", parent._id, child, {
       area: "choresAndRewards",
       summary: `${chore.title}: ${chore.points} ${chore.points === 1 ? "Point" : "Points"}`,
+    });
+    await notify(ctx, [child._id], {
+      title: `You earned ${chore.points} ${chore.points === 1 ? "Point" : "Points"}`,
+      body: `for ${chore.title}, confirmed by ${parent.name}.`,
+      url: "/chores/rewards",
     });
     return null;
   },
@@ -213,6 +221,7 @@ export const sendBack = mutation({
     if (chore.status !== "done") throw new ConvexError(`The Chore ${chore.title} is not waiting for a Parent`);
     const child = chore.doneById ? await ctx.db.get("members", chore.doneById) : null;
     await ctx.db.patch("chores", chore._id, { status: "open", doneAt: undefined, doneById: undefined });
+    await syncReminder(ctx, chore._id);
     await recordActivity(ctx, "chore.sentBack", parent._id, child, { area: "choresAndRewards", summary: chore.title });
     return null;
   },

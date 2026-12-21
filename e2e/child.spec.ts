@@ -27,6 +27,26 @@ test("a Child sees their own Proposals but none waiting for a Parent", async ({ 
   await expectPhoneLayout(page);
 });
 
+test("a Child finds where to turn notifications on for their device", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Notifications on this device" }).click();
+  // Previews have VAPID keys as preview defaults, so push is set up.
+  await expect(page.getByText(/^Notifications are (on|off) for/)).toHaveText("Notifications are off for this device.");
+  // Headless Chromium reports notifications as denied even when granted, so
+  // the page shows where to allow them instead of the button.
+  await expect(page.getByRole("button", { name: "Turn on for this device" }).or(page.getByText(/Allow them in the device's settings/))).toBeVisible();
+  await expectPhoneLayout(page);
+  // The service worker is served as a script, not the app's page. The fetch
+  // runs in the page so it carries the Vercel bypass header (page.request
+  // skips the page's routes).
+  const worker = await page.evaluate(async () => {
+    const response = await fetch("/sw.js");
+    return { type: response.headers.get("content-type") ?? "", text: await response.text() };
+  });
+  expect(worker.type).toContain("javascript");
+  expect(worker.text).toContain("showNotification");
+});
+
 test("a Child has no Activity", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Activity" })).toHaveCount(0);
