@@ -53,19 +53,8 @@ $pidFile = Join-Path $WorkRoot 'worker.pid'
 $parentId = (Get-CimInstance Win32_Process -Filter "ProcessId = $PID").ParentProcessId
 $stopped = { -not (Get-Process -Id $parentId -ErrorAction SilentlyContinue) }
 
-# Held open for the whole run, so a second copy cannot take it; Windows lets go when this
-# process ends, however it ends. A copy whose task was just stopped lets go once it notices,
-# which a slow git fetch can delay, so wait for it for as long as this copy's own task runs.
-$lock = $null
-$waiting = $false
-while (-not $lock) {
-    try { $lock = [IO.File]::Open((Join-Path $WorkRoot 'start.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
-    catch {
-        if (& $stopped) { exit 0 }
-        if (-not $waiting) { Write-Host "Another Start-Worker.ps1 runs the Worker: waiting for it to end"; $waiting = $true }
-        Start-Sleep -Seconds 3
-    }
-}
+$lock = Get-StartLock -Path (Join-Path $WorkRoot 'start.lock') -Stopped $stopped
+if (-not $lock) { exit 0 }
 
 Start-Transcript -Path (Join-Path $WorkRoot 'start.log') | Out-Null
 try {
@@ -124,19 +113,11 @@ try {
         Exit-IfStopped
         $at = (& $git -C $clone rev-parse --short HEAD)
         Write-Host "$(Get-Date -Format o) starting the Worker at $at"
-        $worker = Start-Process -FilePath $node -ArgumentList "--env-file=`"$envFile`"", "`"$(Join-Path $clone 'scripts\worker\worker.mjs')`"", '--stop-with-parent' `
-            -WorkingDirectory $clone -NoNewWindow -PassThru `
-            -RedirectStandardOutput (Join-Path $WorkRoot 'worker.log') -RedirectStandardError (Join-Path $WorkRoot 'worker.err.log')
-        # Without its handle taken now, Windows PowerShell never reports the exit code.
-        $null = $worker.Handle
+        $worker = Start-WorkerNode -FilePath $node -WorkingDirectory $clone -Stopped $stopped `
+            -ArgumentList "--env-file=`"$envFile`"", "`"$(Join-Path $clone 'scripts\worker\worker.mjs')`"", '--stop-with-parent' `
+            -StandardOutput (Join-Path $WorkRoot 'worker.log') -StandardError (Join-Path $WorkRoot 'worker.err.log')
+        if (-not $worker) { Write-Host "$(Get-Date -Format o) the task was stopped as the Worker started: stopped it"; exit 0 }
         Set-Content -Path $pidFile -Value (Get-WorkerRecord -Process $worker)
-        # A stop between the check above and the start: take back the Worker just started.
-        if (& $stopped) {
-            Write-Host "$(Get-Date -Format o) the task was stopped: stopping the Worker"
-            $worker | Stop-Process -Force
-            Remove-Item $pidFile -ErrorAction SilentlyContinue
-            exit 0
-        }
         $restartAt = (Get-Date).AddHours($RestartAfterHours)
         while (-not $worker.WaitForExit(15000)) {
             if (& $stopped) {

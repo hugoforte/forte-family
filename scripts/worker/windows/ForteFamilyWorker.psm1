@@ -57,6 +57,49 @@ function Test-SameWorker {
     try { $Process.StartTime.ToUniversalTime().Ticks -eq [long]$ticks } catch { $false }
 }
 
+function Get-StartLock {
+    <#
+    Opens Path for this copy alone and returns it, held for the whole run so a second copy cannot
+    take it; Windows lets go when the process ends, however it ends. A copy whose task was just
+    stopped lets go once it notices, which a slow git fetch can delay, so this waits for as long
+    as its own task runs, and returns $null once that task is stopped.
+    #>
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][scriptblock]$Stopped)
+    $said = $false
+    for (;;) {
+        try { return [IO.File]::Open($Path, 'OpenOrCreate', 'ReadWrite', 'None') }
+        catch [IO.IOException] {
+            if (& $Stopped) { return $null }
+            if (-not $said) { Write-Host "Another Start-Worker.ps1 runs the Worker: waiting for it to end"; $said = $true }
+            Start-Sleep -Seconds 3
+        }
+    }
+}
+
+function Start-WorkerNode {
+    <#
+    Starts the Worker and returns its process, or $null when the task was stopped while it
+    started: that Worker is stopped again, so a stopped task leaves none running.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [Parameter(Mandatory)][string[]]$ArgumentList,
+        [Parameter(Mandatory)][string]$WorkingDirectory,
+        [Parameter(Mandatory)][string]$StandardOutput,
+        [Parameter(Mandatory)][string]$StandardError,
+        [Parameter(Mandatory)][scriptblock]$Stopped
+    )
+    $worker = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -WorkingDirectory $WorkingDirectory `
+        -NoNewWindow -PassThru -RedirectStandardOutput $StandardOutput -RedirectStandardError $StandardError
+    # Without its handle taken now, Windows PowerShell never reports the exit code.
+    $null = $worker.Handle
+    if (& $Stopped) {
+        Stop-Process -InputObject $worker -Force
+        return $null
+    }
+    $worker
+}
+
 function Wait-WorkerPause {
     <# Waits Seconds, looking every 2 seconds whether the task was stopped; $true if it was. #>
     param([Parameter(Mandatory)][int]$Seconds, [Parameter(Mandatory)][scriptblock]$Stopped)
@@ -107,4 +150,4 @@ function Get-WorkerTaskDrift {
     $drift.ToArray()
 }
 
-Export-ModuleMember -Function Test-WorkerEnvFile, Clear-InheritedWorkerEnv, Get-WorkerRecord, Test-SameWorker, Wait-WorkerPause, Get-WorkerTaskDrift
+Export-ModuleMember -Function Test-WorkerEnvFile, Clear-InheritedWorkerEnv, Get-WorkerRecord, Test-SameWorker, Get-StartLock, Start-WorkerNode, Wait-WorkerPause, Get-WorkerTaskDrift

@@ -85,6 +85,56 @@ Describe 'Test-SameWorker' {
     }
 }
 
+Describe 'Get-StartLock' {
+    BeforeEach {
+        Mock Start-Sleep -ModuleName ForteFamilyWorker {}
+        $script:lockPath = Join-Path $script:dir "start-$([guid]::NewGuid()).lock"
+        $script:holder = [IO.File]::Open($script:lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+    }
+    AfterEach { if ($script:holder) { $script:holder.Dispose() } }
+
+    It 'stops waiting when its own task is stopped' {
+        $script:calls = 0
+        $lock = Get-StartLock -Path $script:lockPath -Stopped { $script:calls++; $script:calls -ge 3 }
+        $lock | Should -BeNullOrEmpty
+        $script:calls | Should -Be 3
+    }
+
+    It 'takes the lock once the other copy lets go, however long that takes' {
+        $script:calls = 0
+        $lock = Get-StartLock -Path $script:lockPath -Stopped {
+            $script:calls++
+            if ($script:calls -eq 40) { $script:holder.Dispose(); $script:holder = $null }
+            $false
+        }
+        try {
+            $lock | Should -Not -BeNullOrEmpty
+            $script:calls | Should -Be 40
+        }
+        finally { if ($lock) { $lock.Dispose() } }
+    }
+}
+
+Describe 'Start-WorkerNode' {
+    BeforeEach {
+        # A real Process, as Stop-Process takes no other; Stop-Process is mocked, so nothing stops.
+        $script:fake = Get-Process -Id $PID
+        Mock Start-Process -ModuleName ForteFamilyWorker { $script:fake }
+        Mock Stop-Process -ModuleName ForteFamilyWorker {}
+        $script:startArgs = @{ FilePath = 'node'; ArgumentList = @('worker.mjs'); WorkingDirectory = $script:dir; StandardOutput = 'out.log'; StandardError = 'err.log' }
+    }
+
+    It 'returns the started Worker while the task runs' {
+        (Start-WorkerNode @script:startArgs -Stopped { $false }).Id | Should -Be $PID
+        Should -Invoke Stop-Process -ModuleName ForteFamilyWorker -Times 0
+    }
+
+    It 'stops the Worker it just started when the task was stopped meanwhile' {
+        Start-WorkerNode @script:startArgs -Stopped { $true } | Should -BeNullOrEmpty
+        Should -Invoke Stop-Process -ModuleName ForteFamilyWorker -Times 1 -ParameterFilter { $InputObject.Id -eq $PID }
+    }
+}
+
 Describe 'Wait-WorkerPause' {
     It 'returns as soon as the task is stopped, and says so' {
         $took = Measure-Command { $result = Wait-WorkerPause -Seconds 60 -Stopped { $true } }
