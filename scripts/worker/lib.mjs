@@ -117,10 +117,41 @@ export async function runPiece(piece, env, fetchFn) {
     if (JSON.stringify(result).length > MAX_RESULT_BYTES) return { error: `The result is larger than ${MAX_RESULT_BYTES} bytes` };
     return { result };
   } catch (err) {
-    // fetch puts a URL it refuses, credentials and all, in its message. The
-    // userinfo runs to the last @ before the path, as a password may hold one.
-    return { error: /** @type {Error} */ (err).message.replace(/\/\/[^/\s]*@/g, "//") };
+    return { error: redact(/** @type {Error} */ (err).message, env) };
   }
+}
+
+/**
+ * The credentials this Worker holds, as they may appear in a message: every
+ * AI_API_KEY value, and the userinfo of every AI_BASE_URL with its parts.
+ * @param {Env} env
+ */
+function secretsIn(env) {
+  /** @type {string[]} */
+  const found = [];
+  for (const [name, value] of Object.entries(env)) {
+    if (!value) continue;
+    if (name.startsWith("AI_API_KEY")) found.push(value);
+    if (name.startsWith("AI_BASE_URL")) {
+      // Up to the last @ before the path, as a password may hold an @.
+      const userinfo = value.match(/^[a-z][a-z0-9+.-]*:\/\/([^/]*)@/i)?.[1];
+      if (userinfo) found.push(userinfo, ...userinfo.split(":"));
+    }
+  }
+  return found.filter((s) => s.length >= 3).sort((a, b) => b.length - a.length);
+}
+
+/**
+ * A message with no credential of this Worker in it, sent on to the
+ * deployment (fetch, for one, puts a URL it refuses, credentials and all, in
+ * its message).
+ * @param {string} message
+ * @param {Env} env
+ */
+function redact(message, env) {
+  let out = message;
+  for (const secret of secretsIn(env)) out = out.split(secret).join("***");
+  return out.replace(/\/\/\*\*\*@/g, "//");
 }
 
 /**

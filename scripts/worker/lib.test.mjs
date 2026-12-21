@@ -114,6 +114,18 @@ describe("runPiece", () => {
     const second = await runPiece({ id: "w1", kind: "checkWorker", input: {}, attempt: 1 }, twoAts, fn);
     expect(JSON.stringify(second)).not.toContain("ret@");
     expect(JSON.stringify(second)).toContain("https://model.example/v1/chat/completions");
+    // Or whitespace: the configured credentials go, whatever they hold.
+    const spaced = { ...env, AI_BASE_URL: "https://us er:se cret@model.example/v1" };
+    const third = await runPiece({ id: "w1", kind: "checkWorker", input: {}, attempt: 1 }, spaced, fn);
+    expect(JSON.stringify(third)).not.toMatch(/se cret|cret@|us er/);
+  });
+
+  test("keeps the API key out of any error", async () => {
+    const fn = async () => {
+      throw new Error("proxy refused Authorization: Bearer k-secret-123");
+    };
+    const outcome = await runPiece({ id: "w1", kind: "checkWorker", input: {}, attempt: 1 }, { ...env, AI_API_KEY: "k-secret-123" }, fn);
+    expect(outcome).toEqual({ error: "proxy refused Authorization: Bearer ***" });
   });
 
   test("says when it does not know a kind", async () => {
