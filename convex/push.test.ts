@@ -7,7 +7,7 @@ import { MAX_DEVICES } from "./lib/notify";
 
 const HOUR = 60 * 60 * 1000;
 // Keys of the lengths RFC 8291 gives: 65 bytes and 16 bytes, base64url.
-const device = (n: number) => ({ endpoint: `https://push.example.org/send/${n}`, p256dh: "B" + "A".repeat(85) + "Q", auth: "a".repeat(21) + "w" });
+const device = (n: number) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, p256dh: "B" + "A".repeat(85) + "Q", auth: "a".repeat(21) + "w" });
 
 function pushOn() {
   vi.stubEnv("VAPID_PUBLIC_KEY", "public-key");
@@ -270,9 +270,32 @@ describe("a Member's devices", () => {
     expect(left.map((d) => d.endpoint)).toEqual(Array.from({ length: MAX_DEVICES }, (_, i) => device(i + 3).endpoint));
   });
 
+  it("take addresses at the browsers' push services only", async () => {
+    const { t, asChild, childId } = await setup();
+    const real = [
+      "https://fcm.googleapis.com/fcm/send/abc",
+      "https://updates.push.services.mozilla.com/wpush/v2/abc",
+      "https://wns2-db5p.notify.windows.com/w/?token=abc",
+      "https://web.push.apple.com/QGx",
+    ];
+    for (const endpoint of real) await asChild.mutation(api.push.subscribe, { ...device(1), endpoint });
+    expect((await t.query(internal.push.subscriptionsFor, { memberIds: [childId] })).map((d) => d.endpoint).sort()).toEqual([...real].sort());
+    for (const endpoint of [
+      "https://push.example.org/send/1",
+      "https://fcm.googleapis.com.evil.example/x",
+      "https://evilpush.apple.com.example/x",
+      "https://notify.windows.com.example/x",
+      "https://user:pass@fcm.googleapis.com/fcm/send/x",
+      "https://fcm.googleapis.com:8443/fcm/send/x",
+      "https://192.168.1.10/x",
+    ]) {
+      await expect(asChild.mutation(api.push.subscribe, { ...device(1), endpoint })).rejects.toMatchObject({ data: "That is not a push address" });
+    }
+  });
+
   it("refuse an address that is not https, and keys that are not keys", async () => {
     const { asChild } = await setup();
-    await expect(asChild.mutation(api.push.subscribe, { ...device(1), endpoint: "http://push.example.org/x" })).rejects.toMatchObject({ data: "That is not a push address" });
+    await expect(asChild.mutation(api.push.subscribe, { ...device(1), endpoint: "http://fcm.googleapis.com/fcm/send/x" })).rejects.toMatchObject({ data: "That is not a push address" });
     await expect(asChild.mutation(api.push.subscribe, { ...device(1), endpoint: "not a url" })).rejects.toMatchObject({ data: "That is not a push address" });
     await expect(asChild.mutation(api.push.subscribe, { ...device(1), auth: "" })).rejects.toMatchObject({ data: "That is not a push key" });
     await expect(asChild.mutation(api.push.subscribe, { ...device(1), p256dh: "a b" })).rejects.toMatchObject({ data: "That is not a push key" });

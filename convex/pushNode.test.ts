@@ -23,7 +23,7 @@ vi.mock("web-push", () => {
   };
 });
 
-const device = (n: number) => ({ endpoint: `https://push.example.org/send/${n}`, p256dh: "B" + "A".repeat(85) + "Q", auth: "a".repeat(21) + "w" });
+const device = (n: number) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, p256dh: "B" + "A".repeat(85) + "Q", auth: "a".repeat(21) + "w" });
 const message = { title: "Chore due", body: "Dishes is due now.", url: "/chores" };
 
 function pushOn() {
@@ -65,7 +65,7 @@ describe("sending a push", () => {
     const error = await t.action(internal.pushNode.send, { memberIds: [childId], message }).catch((err: Error) => err);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain("A push failed for 1 of 1 devices on try 1: HTTP 403");
-    expect((error as Error).message).not.toContain("push.example.org");
+    expect((error as Error).message).not.toContain("fcm.googleapis.com");
     expect((error as Error).message).not.toContain("Chore due");
     expect(await t.query(internal.push.subscriptionsFor, { memberIds: [childId] })).toHaveLength(1);
   });

@@ -15,6 +15,13 @@ const AUTH_BYTES = 16;
 
 const subscription = { endpoint: v.string(), p256dh: v.string(), auth: v.string() };
 
+// The browsers' push services: Chrome and Android (FCM), Firefox (Mozilla
+// autopush), Edge (Windows Push Notification Services) and Safari (Apple).
+// The server sends every message to the address a device gives, so any other
+// host is refused rather than becoming a target for requests from Convex.
+const PUSH_HOSTS = ["fcm.googleapis.com", "android.googleapis.com"];
+const PUSH_HOST_SUFFIXES = [".push.services.mozilla.com", ".notify.windows.com", ".push.apple.com"];
+
 function parseEndpoint(endpoint: string): string {
   let url: URL;
   try {
@@ -22,7 +29,10 @@ function parseEndpoint(endpoint: string): string {
   } catch {
     throw new ConvexError("That is not a push address");
   }
-  if (url.protocol !== "https:" || endpoint.length > MAX_ENDPOINT) throw new ConvexError("That is not a push address");
+  const knownHost = PUSH_HOSTS.includes(url.hostname) || PUSH_HOST_SUFFIXES.some((suffix) => url.hostname.endsWith(suffix));
+  if (url.protocol !== "https:" || url.username || url.password || url.port || !knownHost || endpoint.length > MAX_ENDPOINT) {
+    throw new ConvexError("That is not a push address");
+  }
   return endpoint;
 }
 
