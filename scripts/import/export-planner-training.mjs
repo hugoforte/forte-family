@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { exportPlanner } from "./planner.mjs";
-import { copyScript, currentUser, readPlannerDataDir, runCopy } from "./planner-copy.mjs";
+import { COPY_PREFIX, copyScript, currentUserSid, privateFolder, readPlannerDataDir, runCopy, staleCopies } from "./planner-copy.mjs";
 
 const usage = "Usage: node scripts/import/export-planner-training.mjs --planner <out.json>, or <training.db> <out.json>";
 const args = process.argv.slice(2);
@@ -66,16 +66,17 @@ if (fromPlanner) {
     console.error("--planner copies the planner's database on the Windows machine it runs on; elsewhere, give the database's path");
     process.exit(2);
   }
+  // In the user's own temp folder: local and never synced. A run stopped with
+  // Ctrl+C cannot delete its copy, so a later run does.
+  const now = Date.now();
+  for (const old of staleCopies(readdirSync(tmpdir()), now)) removeCopy(join(tmpdir(), old));
   const source = readPlannerDataDir();
-  // In the user's own temp folder: local, never synced, and private to them.
-  // A run stopped with Ctrl+C cannot delete its copy, so the next run does.
-  const prefix = "forte-family-planner-copy-";
-  for (const old of readdirSync(tmpdir()).filter((name) => name.startsWith(prefix))) removeCopy(join(tmpdir(), old));
-  const copy = join(tmpdir(), `${prefix}${Date.now()}`);
+  const copy = join(tmpdir(), `${COPY_PREFIX}${now}`);
   mkdirSync(copy);
   try {
+    privateFolder(copy, currentUserSid());
     console.log(`Copying the planner's training.db from ${source}; allow the Windows prompt.`);
-    runCopy(copyScript(source, copy, currentUser()), copy);
+    runCopy(copyScript(source, copy), copy);
     exported = exportFrom(join(copy, "training.db"));
   } finally {
     removeCopy(copy);

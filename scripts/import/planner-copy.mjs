@@ -28,7 +28,7 @@ const xmlText = (text) => text.replace(/&quot;/g, '"').replace(/&apos;/g, "'").r
 export function plannerDataDir(taskXml) {
   const args = [...taskXml.matchAll(/<Arguments>([\s\S]*?)<\/Arguments>/g)].map((m) => xmlText(m[1]));
   for (const a of args) {
-    const data = a.match(/--data(?:\s+|=)(?:"([^"]+)"|([^\s"]+))/);
+    const data = a.match(/(?:^|\s)--data(?:\s+|=)(?:"([^"]+)"|([^\s"]+))/);
     if (data) return data[1] ?? data[2];
   }
   throw new Error(`The planner's task "${PLANNER_TASK}" starts it without --data, so its data folder is unknown`);
@@ -53,16 +53,15 @@ const errorText = (stderr) =>
  * each pass into a folder of its own, until two passes in a row are the same
  * bytes, so the database and its log are one moment's. Windows does not
  * update an open file's listed size and time, so only the bytes can say the
- * planner wrote in between. The copies take dest's ACLs, not the source's;
- * the caller is also given Modify on them, so they can read and delete them
- * unelevated.
- * @param {string} source @param {string} dest @param {string} user DOMAIN\name
+ * planner wrote in between. The copies take dest's ACLs, not the source's,
+ * so dest is made the caller's alone (privateFolder) before this runs.
+ * @param {string} source @param {string} dest
  * @param {{ backup?: boolean }} options
  */
-export function copyScript(source, dest, user, { backup = true } = {}) {
+export function copyScript(source, dest, { backup = true } = {}) {
   return [
     "$ErrorActionPreference = 'Stop'",
-    `$source = ${literal(source)}; $dest = ${literal(dest)}; $user = ${literal(user)}`,
+    `$source = ${literal(source)}; $dest = ${literal(dest)}`,
     `$files = @(${COPIED.map((f) => `'${f}'`).join(", ")})`,
     "$last = $null; $lastPass = $null",
     "for ($try = 1; ; $try++) {",
@@ -80,8 +79,6 @@ export function copyScript(source, dest, user, { backup = true } = {}) {
     "  if ($lastPass) { Remove-Item -LiteralPath $lastPass -Recurse -Force }",
     "  $last = $hash; $lastPass = $pass",
     "}",
-    "& icacls $dest /grant \"${user}:(OI)(CI)M\" /T /Q | Out-Null",
-    "if ($LASTEXITCODE -ne 0) { throw \"icacls could not give $user access to $dest (exit code $LASTEXITCODE)\" }",
   ].join("\n");
 }
 
@@ -132,10 +129,44 @@ export function readPlannerDataDir() {
   return plannerDataDir(r.stdout);
 }
 
-/** The signed-in user, as icacls takes it. */
-export function currentUser() {
-  const domain = process.env.USERDOMAIN;
-  const name = process.env.USERNAME;
-  if (!domain || !name) throw new Error("USERDOMAIN and USERNAME are not set, so the copy cannot be given to you");
-  return `${domain}\\${name}`;
+// Windows' own tools, by path: a Git or MSYS folder on PATH has a whoami of
+// its own.
+/** @param {string} exe */
+const system32 = (exe) => join(process.env.SystemRoot ?? "C:\\Windows", "System32", exe);
+
+/** The SID of the account this process runs as, from its own token. */
+export function currentUserSid() {
+  const r = spawnSync(system32("whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" });
+  const sid = r.status === 0 ? r.stdout.match(/"(S-1-[\d-]+)"/)?.[1] : undefined;
+  if (!sid) throw new Error(`Could not tell which Windows account runs this, so the copy cannot be made yours: ${(r.stderr || r.stdout).trim()}`);
+  return sid;
+}
+
+/**
+ * Makes a folder its owner's alone, before anything is copied into it: the
+ * caller, SYSTEM and Administrators (the elevated copy writes as one) get
+ * full control, and nothing is inherited from the folder above it.
+ * @param {string} path @param {string} sid the caller's, from currentUserSid
+ */
+export function privateFolder(path, sid) {
+  const r = spawnSync(system32("icacls.exe"), [path, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/Q"], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`Could not make ${path} yours alone: ${(r.stderr || r.stdout).trim()}`);
+}
+
+// The folders the copies go in, named by the time their run started.
+export const COPY_PREFIX = "forte-family-planner-copy-";
+// Longer than any run takes, prompt included.
+const LEFT_BEHIND_AFTER_MS = 60 * 60 * 1000;
+
+/**
+ * The copy folders among names that a run stopped with Ctrl+C left behind:
+ * started over an hour ago, so no run still going owns them.
+ * @param {string[]} names @param {number} now
+ */
+export function staleCopies(names, now) {
+  return names.filter((name) => {
+    if (!name.startsWith(COPY_PREFIX)) return false;
+    const started = Number(name.slice(COPY_PREFIX.length));
+    return Number.isInteger(started) && now - started > LEFT_BEHIND_AFTER_MS;
+  });
 }

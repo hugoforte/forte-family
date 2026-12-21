@@ -1,10 +1,10 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { copyScript, plannerDataDir, runCopy } from "./planner-copy.mjs";
+import { COPY_PREFIX, copyScript, currentUserSid, plannerDataDir, privateFolder, runCopy, staleCopies } from "./planner-copy.mjs";
 
 // The Arguments line of the planner's task as schtasks /xml prints it.
 const TASK = `<?xml version="1.0" encoding="UTF-16"?>
@@ -14,8 +14,7 @@ const TASK = `<?xml version="1.0" encoding="UTF-16"?>
 
 // The copy as the elevated run makes it, but without backup mode, which needs
 // the Administrators' backup right.
-const me = `${process.env.USERDOMAIN}\\${process.env.USERNAME}`;
-const plainCopy = (/** @type {string} */ source, /** @type {string} */ dest) => copyScript(source, dest, me, { backup: false });
+const plainCopy = (/** @type {string} */ source, /** @type {string} */ dest) => copyScript(source, dest, { backup: false });
 const onWindows = it.runIf(process.platform === "win32");
 
 /** @type {string | undefined} */
@@ -54,13 +53,40 @@ describe("the planner's data copy", () => {
     expect(plannerDataDir("<Arguments>serve --data D:\\data</Arguments>")).toBe("D:\\data");
     expect(plannerDataDir('<Arguments>/c ""node.exe" serve --data D:\\data"</Arguments>')).toBe("D:\\data");
     expect(plannerDataDir("<Arguments>serve --data=D:\\data</Arguments>")).toBe("D:\\data");
+    // Only the option itself, not the same text inside another argument.
+    expect(plannerDataDir('<Arguments>/d /c ""D:\\--data=archive\\node.exe" serve --data "D:\\Planner\\data""</Arguments>')).toBe("D:\\Planner\\data");
     expect(() => plannerDataDir("<Arguments>serve --port 3071</Arguments>")).toThrow('The planner\'s task "Yuvomi Modules" starts it without --data');
   });
 
   it("reads past the folder's permissions only when elevated", () => {
-    expect(copyScript("D:\\data", "C:\\copy", "HOME\\sam")).toContain(" /B ");
-    expect(copyScript("D:\\data", "C:\\copy", "HOME\\sam", { backup: false })).not.toContain(" /B ");
+    expect(copyScript("D:\\data", "C:\\copy")).toContain(" /B ");
+    expect(copyScript("D:\\data", "C:\\copy", { backup: false })).not.toContain(" /B ");
   });
+
+  it("takes as left behind only copies older than any run still going", () => {
+    const now = Date.UTC(2026, 11, 21, 12);
+    const names = [`${COPY_PREFIX}${now - 2 * 60 * 60 * 1000}`, `${COPY_PREFIX}${now - 60 * 1000}`, `${COPY_PREFIX}${now}`, `${COPY_PREFIX}soon`, "other-folder"];
+    expect(staleCopies(names, now)).toEqual([names[0]]);
+  });
+
+  onWindows("makes the copy's folder the caller's alone before anything is copied into it", () => {
+    const root = (dir = mkdtempSync(join(tmpdir(), "planner-copy-")));
+    const copy = join(root, "copy");
+    mkdirSync(copy);
+    const sid = currentUserSid();
+    expect(sid).toMatch(/^S-1-5-21-[\d-]+$/);
+    privateFolder(copy, sid);
+    const acl = spawnSync("icacls", [copy], { encoding: "utf8" }).stdout;
+    const entries = acl.split(/\r?\n/).map((l) => l.replace(copy, "").trim()).filter((l) => l.includes(":("));
+    expect(entries.some((e) => e.includes("(I)"))).toBe(false);
+    expect(entries.length).toBe(3);
+    expect(acl).toContain("NT AUTHORITY\\SYSTEM:(OI)(CI)(F)");
+    expect(acl).toContain("BUILTIN\\Administrators:(OI)(CI)(F)");
+    const { live, db } = liveDatabase(root);
+    db.close();
+    runCopy(plainCopy(live, copy), copy, { elevate: false });
+    expect(rowsIn(copy)).toEqual({ n: 3 });
+  }, 60_000);
 
   onWindows("copies a live database and its log, not its index, so the export reads every row", () => {
     const root = (dir = mkdtempSync(join(tmpdir(), "planner-copy-")));
