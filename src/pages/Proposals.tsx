@@ -43,9 +43,9 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
       {isParent && (
         <div className="space-y-2">
           <h2 className="text-lg font-semibold">Waiting for a Parent</h2>
-          {pending?.length === 0 && <p className="text-sm text-stone-600">Nothing is waiting.</p>}
+          {pending?.entries.length === 0 && <p className="text-sm text-stone-600">Nothing is waiting.</p>}
           <ul aria-label="Waiting for a Parent" className="space-y-3">
-            {pending?.map((p) => (
+            {pending?.entries.map((p) => (
               <li key={p._id} className="space-y-3 rounded-lg bg-white p-4">
                 <ProposalText p={p} />
                 <div className="flex gap-3">
@@ -69,6 +69,9 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
               </li>
             ))}
           </ul>
+          {pending?.more && (
+            <p className="text-sm text-stone-600">More are waiting: decide these, and the next ones show here.</p>
+          )}
         </div>
       )}
       <div className="space-y-2">

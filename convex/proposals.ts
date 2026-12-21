@@ -3,11 +3,11 @@ import { mutation, query } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { requireMember, requireParent } from "./lib/access";
 import { areaValidator } from "./lib/accessRules";
-import { decideProposal } from "./lib/proposals";
+import { decideProposal, proposerLabel } from "./lib/proposals";
 import { proposalStatusValidator } from "./schema";
 
-// A Family's Proposals are few; these cap every read of them.
-const MAX_PENDING = 200;
+// What one read of the lists shows at most.
+export const MAX_PENDING_SHOWN = 200;
 const MAX_MINE = 50;
 
 const proposalEntry = v.object({
@@ -22,29 +22,29 @@ const proposalEntry = v.object({
 });
 
 function entry(p: Doc<"proposals">) {
-  const name = p.proposerName ?? "A removed Member";
   return {
     _id: p._id,
     at: p._creationTime,
     area: p.area,
     summary: p.summary,
-    proposer: p.proposerKind === "familyAgent" ? "The Family Agent" : p.proposerKind === "agent" ? `${name}'s Agent` : name,
+    proposer: proposerLabel(p.proposerKind, p.proposerName),
     status: p.status,
     decidedByName: p.decidedByName,
   };
 }
 
-// Every Proposal waiting for a Parent, oldest first. Parents only.
+// The Proposals waiting for a Parent, oldest first, and whether more wait
+// than are shown. Parents only.
 export const pending = query({
   args: {},
-  returns: v.array(proposalEntry),
+  returns: v.object({ entries: v.array(proposalEntry), more: v.boolean() }),
   handler: async (ctx) => {
     await requireParent(ctx);
     const waiting = await ctx.db
       .query("proposals")
       .withIndex("by_status", (q) => q.eq("status", "pending"))
-      .take(MAX_PENDING);
-    return waiting.map(entry);
+      .take(MAX_PENDING_SHOWN + 1);
+    return { entries: waiting.slice(0, MAX_PENDING_SHOWN).map(entry), more: waiting.length > MAX_PENDING_SHOWN };
   },
 });
 

@@ -34,13 +34,16 @@ export function describeActivity(
       const level = e.level ? ` to ${ACCESS_LEVEL_NAMES[e.level]}` : "";
       return `${e.actorName ?? "Someone"} set ${whose}${area}${level}`;
     }
-    case "proposal.made":
-      return `${proposerName(e.proposer, who)} proposed: ${e.summary ?? "a change"}`;
+    case "proposal.made": {
+      const area = e.area ? ` in ${AREA_NAMES[e.area]}` : "";
+      return `${proposerName(e.proposer, who)} proposed${area}: ${e.summary ?? "a change"}`;
+    }
     case "proposal.approved":
     case "proposal.declined": {
       const verb = e.action === "proposal.approved" ? "approved" : "declined";
       const proposer = e.proposer === "familyAgent" ? "the Family Agent" : proposerName(e.proposer, who);
-      return `${e.actorName ?? "Someone"} ${verb} what ${proposer} proposed: ${e.summary ?? "a change"}`;
+      const area = e.area ? ` in ${AREA_NAMES[e.area]}` : "";
+      return `${e.actorName ?? "Someone"} ${verb} what ${proposer} proposed${area}: ${e.summary ?? "a change"}`;
     }
   }
 }

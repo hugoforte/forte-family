@@ -5,12 +5,24 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { requireAccess, requireParent, type Caller } from "./access";
-import type { Area, Change } from "./accessRules";
+import { levelFor, requireAccess, requireParent, type Caller } from "./access";
+import { ACCESS_LEVEL_NAMES, AREA_NAMES, type Area, type Change } from "./accessRules";
 import { recordActivity } from "./activity";
+
+// So a Parent can read through the queue, and a runaway Agent cannot flood it.
+export const MAX_WAITING_PER_PROPOSER = 50;
 
 // One kind of change: the Area it belongs to, the operation Access judges it
 // as, how to check its arguments, how to say it in words, and how to apply it.
+//
+// - parse returns the arguments as plain JSON values; only what it returns is
+//   kept, and it runs again on approval.
+// - summarize is shown to every Parent and kept in the Activity, so it must
+//   say nothing a Parent may not see (another Parent's Private records).
+// - apply gets the proposer as the caller, so it must not call requireAccess
+//   again (that would propose once more). On approval it runs later than the
+//   Proposal was made: an edit checks that its record has not changed since,
+//   and throws a ConvexError if it has, which leaves the Proposal waiting.
 export type ProposalKind<Args = never> = {
   area: Area;
   operation: Change;
@@ -18,6 +30,13 @@ export type ProposalKind<Args = never> = {
   summarize: (args: Args) => string;
   apply: (ctx: MutationCtx, args: Args, proposer: Caller) => Promise<void>;
 };
+
+// Who made a Proposal, in words: "Sam", "Sam's Agent" or "The Family Agent".
+export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: string | undefined): string {
+  if (kind === "familyAgent") return "The Family Agent";
+  const who = name ?? "A removed Member";
+  return kind === "agent" ? `${who}'s Agent` : who;
+}
 
 // Every kind of change by key. Each Area's slice adds its own kinds here;
 // slice 2 has none, since no Area holds records yet. Each kind has its own
@@ -58,19 +77,45 @@ export async function applyOrPropose(
     await k.apply(ctx, parsed, caller);
     return { status: "applied" };
   }
+  const proposer = proposerFields(caller);
+  const waiting = await ctx.db
+    .query("proposals")
+    .withIndex("by_proposer_status", (q) =>
+      q.eq("proposerKind", proposer.proposerKind).eq("proposerId", proposer.proposerId).eq("status", "pending"),
+    )
+    .take(MAX_WAITING_PER_PROPOSER);
+  if (waiting.length >= MAX_WAITING_PER_PROPOSER) {
+    throw new ConvexError(
+      `${MAX_WAITING_PER_PROPOSER} Proposals of ${proposerLabel(proposer.proposerKind, proposer.proposerName)} already wait for a Parent; wait until a Parent decides them`,
+    );
+  }
   const summary = k.summarize(parsed);
   const proposalId = await ctx.db.insert("proposals", {
     area: k.area,
     kind,
-    args: JSON.stringify(args),
+    args: JSON.stringify(parsed),
     summary,
-    ...proposerFields(caller),
+    ...proposer,
     status: "pending",
   });
   const actorId = caller.kind === "member" ? caller.member._id : undefined;
   const subject = caller.kind === "familyAgent" ? null : caller.member;
   await recordActivity(ctx, "proposal.made", actorId, subject, { proposer: caller.kind, area: k.area, summary });
   return { status: "proposed", proposalId };
+}
+
+export async function markDecided(
+  ctx: MutationCtx,
+  proposalId: Id<"proposals">,
+  approve: boolean,
+  parent: Doc<"members">,
+): Promise<void> {
+  await ctx.db.patch("proposals", proposalId, {
+    status: approve ? "approved" : "declined",
+    decidedById: parent._id,
+    decidedByName: parent.name,
+    decidedAt: Date.now(),
+  });
 }
 
 // A Parent approves (applying the change) or declines a waiting Proposal. A
@@ -91,15 +136,17 @@ export async function decideProposal(
     }
     const proposer = await proposerOf(ctx, proposal);
     if (!proposer) throw new ConvexError("Whoever asked for this has left the Family; decline it instead");
+    // A Parent who lowered someone's Access since does not want their old
+    // Proposals applied by one tap.
+    const level = await levelFor(ctx, proposer, proposal.area);
+    if (level === "off" || level === "see") {
+      const who = proposerLabel(proposal.proposerKind, proposal.proposerName);
+      throw new ConvexError(`${who} now has ${ACCESS_LEVEL_NAMES[level]} in ${AREA_NAMES[proposal.area]}; decline it instead`);
+    }
     const k = kinds[proposal.kind];
     await k.apply(ctx, k.parse(JSON.parse(proposal.args)), proposer);
   }
-  await ctx.db.patch("proposals", proposal._id, {
-    status: approve ? "approved" : "declined",
-    decidedById: parent._id,
-    decidedByName: parent.name,
-    decidedAt: Date.now(),
-  });
+  await markDecided(ctx, proposal._id, approve, parent);
   const subject = proposal.proposerId ? await ctx.db.get("members", proposal.proposerId) : null;
   await recordActivity(ctx, approve ? "proposal.approved" : "proposal.declined", parent._id, subject, {
     proposer: proposal.proposerKind,

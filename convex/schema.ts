@@ -99,7 +99,8 @@ export default defineSchema({
     decidedAt: v.optional(v.number()),
   })
     .index("by_status", ["status"])
-    .index("by_proposer", ["proposerKind", "proposerId", "status"]),
+    .index("by_proposer", ["proposerKind", "proposerId"])
+    .index("by_proposer_status", ["proposerKind", "proposerId", "status"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

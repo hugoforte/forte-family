@@ -5,7 +5,8 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 import { getCaller, type Caller } from "./lib/access";
-import { applyOrPropose, decideProposal, type ProposalKinds } from "./lib/proposals";
+import { applyOrPropose, decideProposal, MAX_WAITING_PER_PROPOSER, type ProposalKinds } from "./lib/proposals";
+import { MAX_PENDING_SHOWN } from "./proposals";
 
 // A made-up kind of change for these tests: renames the Family. Real kinds
 // come with each Area's slice.
@@ -29,6 +30,29 @@ const KINDS: ProposalKinds = { "test.renameFamily": renameFamily, "test.delete":
 
 async function familyName(t: ReturnType<typeof newTest>) {
   return await t.run(async (ctx) => (await ctx.db.query("family").first())!.name);
+}
+
+// Proposals straight into the table, oldest first, for tests of the lists.
+async function insertProposals(
+  t: ReturnType<typeof newTest>,
+  memberId: Doc<"members">["_id"],
+  proposerKind: "member" | "agent",
+  statuses: Doc<"proposals">["status"][],
+) {
+  await t.run(async (ctx) => {
+    for (const [i, status] of statuses.entries()) {
+      await ctx.db.insert("proposals", {
+        area: "notes",
+        kind: "test.renameFamily",
+        args: "{}",
+        summary: `Proposal ${i}`,
+        proposerKind,
+        proposerId: memberId,
+        proposerName: "Sam",
+        status,
+      });
+    }
+  });
 }
 
 async function agentOf(t: ReturnType<typeof newTest>, memberId: Doc<"members">["_id"]): Promise<Caller> {
@@ -83,6 +107,52 @@ describe("applyOrPropose", () => {
     expect(del.status).toBe("proposed");
     const proposal = await t.run(async (ctx) => ctx.db.query("proposals").first());
     expect(proposal).toMatchObject({ proposerKind: "agent", proposerId: childId, proposerName: "Sam" });
+  });
+
+  it("keeps only the arguments the kind parsed", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "notes", level: "suggest" });
+    const agent = await agentOf(t, childId);
+    await t.run(async (ctx) => applyOrPropose(ctx, agent, "test.renameFamily", { name: "x", extra: "kept?" }, KINDS));
+    const proposal = await t.run(async (ctx) => ctx.db.query("proposals").first());
+    expect(proposal?.args).toBe('{"name":"x"}');
+  });
+
+  it("refuses more waiting Proposals than a Parent can read through", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "notes", level: "suggest" });
+    const agent = await agentOf(t, childId);
+    for (let i = 0; i < MAX_WAITING_PER_PROPOSER; i++) {
+      await t.run(async (ctx) => applyOrPropose(ctx, agent, "test.renameFamily", { name: `n${i}` }, KINDS));
+    }
+    await expect(
+      t.run(async (ctx) => applyOrPropose(ctx, agent, "test.renameFamily", { name: "one more" }, KINDS)),
+    ).rejects.toMatchObject({
+      data: `${MAX_WAITING_PER_PROPOSER} Proposals of Sam's Agent already wait for a Parent; wait until a Parent decides them`,
+    });
+  });
+
+  it("lets the Family Agent propose, and a Parent approve it", async () => {
+    const t = newTest();
+    const { asParent } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "familyAgent" }, area: "notes", level: "suggest" });
+    const result = await t.run(async (ctx) =>
+      applyOrPropose(ctx, { kind: "familyAgent" }, "test.renameFamily", { name: "The Agent's idea" }, KINDS),
+    );
+    if (result.status !== "proposed") throw new Error("expected a Proposal");
+    const proposal = await t.run(async (ctx) => ctx.db.get("proposals", result.proposalId));
+    expect(proposal).toMatchObject({ proposerKind: "familyAgent" });
+    expect(proposal?.proposerId).toBeUndefined();
+    const made = await t.run(async (ctx) => ctx.db.query("activity").order("desc").first());
+    expect(made).toMatchObject({ action: "proposal.made", proposer: "familyAgent" });
+    expect(made?.actorId).toBeUndefined();
+    expect(await asParent.query(api.proposals.pending, {})).toMatchObject({
+      entries: [{ proposer: "The Family Agent" }],
+    });
+    await asParent.run(async (ctx) => decideProposal(ctx, result.proposalId, true, KINDS));
+    expect(await familyName(t)).toBe("The Agent's idea");
   });
 
   it("refuses when Access does not allow it, and an unknown kind or bad arguments", async () => {
@@ -156,6 +226,17 @@ describe("decideProposal", () => {
     expect(proposal?.status).toBe("pending");
   });
 
+  it("cannot approve once the proposer may no longer suggest in that Area, but can decline", async () => {
+    const t = newTest();
+    const { asParent, childId, proposalId } = await pendingProposal(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "notes", level: "see" });
+    await expect(asParent.run(async (ctx) => decideProposal(ctx, proposalId, true, KINDS))).rejects.toMatchObject({
+      data: "Sam now has See in Notes; decline it instead",
+    });
+    expect(await familyName(t)).toBe("Test Family");
+    await asParent.run(async (ctx) => decideProposal(ctx, proposalId, false, KINDS));
+  });
+
   it("cannot approve a kind of change this deployment no longer has, but can decline it", async () => {
     const t = newTest();
     const { asParent, proposalId } = await pendingProposal(t);
@@ -171,10 +252,29 @@ describe("proposals.pending and proposals.mine", () => {
     const t = newTest();
     const { asParent, asChild } = await pendingProposal(t);
     const pending = await asParent.query(api.proposals.pending, {});
-    expect(pending).toEqual([
-      expect.objectContaining({ summary: "Rename the Family to Proposed name", proposer: "Sam", area: "notes" }),
-    ]);
+    expect(pending).toEqual({
+      entries: [expect.objectContaining({ summary: "Rename the Family to Proposed name", proposer: "Sam", area: "notes" })],
+      more: false,
+    });
     await expect(asChild.query(api.proposals.pending, {})).rejects.toThrow("Only a Parent");
+  });
+
+  it("says when more Proposals wait than the list shows", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await insertProposals(t, childId, "agent", Array(MAX_PENDING_SHOWN + 1).fill("pending"));
+    const pending = await asParent.query(api.proposals.pending, {});
+    expect(pending.entries).toHaveLength(MAX_PENDING_SHOWN);
+    expect(pending.more).toBe(true);
+  });
+
+  it("shows a Member their newest Proposals, whatever was decided", async () => {
+    const t = newTest();
+    const { asChild, childId } = await familyWithParentAndChild(t);
+    await insertProposals(t, childId, "member", [...Array(40).fill("declined"), ...Array(20).fill("approved")]);
+    const mine = await asChild.query(api.proposals.mine, {});
+    expect(mine).toHaveLength(50);
+    expect(mine.slice(0, 20).every((p) => p.status === "approved")).toBe(true);
   });
 
   it("shows a Member their own Proposals and their Agent's, with how they were decided", async () => {
@@ -194,10 +294,17 @@ describe("proposals.pending and proposals.mine", () => {
 });
 
 describe("members.remove", () => {
-  it("deletes the removed Member's waiting Proposals and their Agent's", async () => {
+  it("declines the removed Member's waiting Proposals and their Agent's, and keeps the decided ones", async () => {
     const t = newTest();
-    const { asParent, childId } = await pendingProposal(t);
+    const { asParent, childId, proposalId } = await pendingProposal(t);
+    await insertProposals(t, childId, "agent", ["pending", "approved"]);
     await asParent.mutation(api.members.remove, { memberId: childId });
-    expect(await t.run(async (ctx) => ctx.db.query("proposals").collect())).toEqual([]);
+    const left = await t.run(async (ctx) => ctx.db.query("proposals").collect());
+    expect(left.map((p) => [p.proposerKind, p.status, p.decidedByName])).toEqual([
+      ["member", "declined", "Pat"],
+      ["agent", "declined", "Pat"],
+      ["agent", "approved", undefined],
+    ]);
+    expect(left[0]._id).toBe(proposalId);
   });
 });

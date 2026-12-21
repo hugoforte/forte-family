@@ -15,6 +15,7 @@ const entry = (id: string, status: string, extra: object = {}) => ({
 
 const state = vi.hoisted(() => ({
   pending: [] as unknown[],
+  more: false,
   mine: [] as unknown[],
   asked: [] as string[],
   decide: vi.fn(async () => null),
@@ -25,7 +26,7 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(query);
     if (args === "skip") return undefined;
     state.asked.push(name);
-    if (name === "proposals:pending") return state.pending;
+    if (name === "proposals:pending") return { entries: state.pending, more: state.more };
     if (name === "proposals:mine") return state.mine;
     throw new Error(`Unexpected query ${name}`);
   },
@@ -56,6 +57,14 @@ describe("Proposals", () => {
     await waitFor(() => expect(decline.disabled).toBe(false));
     fireEvent.click(decline);
     expect(state.decide).toHaveBeenCalledWith({ proposalId: "b", approve: false });
+  });
+
+  it("tells a Parent when more wait than are shown", () => {
+    state.pending = [entry("a", "pending")];
+    state.more = true;
+    render(<Proposals viewer={parent} />);
+    expect(screen.getByText(/More are waiting/)).toBeTruthy();
+    state.more = false;
   });
 
   it("shows a Child only their own and their Agent's, with who decided", () => {
