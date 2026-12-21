@@ -26,7 +26,7 @@ const positive = (value: unknown): number | undefined => (typeof value === "numb
 export const armsOf = (movement: TonalMovement | undefined) => (movement?.onMachineInfo?.trainerArmsPulledAtSameTime === true ? 2 : 1);
 
 export function exerciseRef(movementId: string, movement: TonalMovement | undefined): ImportedExerciseRef {
-  const name = movement?.name?.trim() || `Tonal movement ${movementId.slice(0, 8)}`;
+  const name = movement?.name?.trim() || `Tonal exercise ${movementId.slice(0, 8)}`;
   const catalogId = TONAL_LINKS[name];
   return {
     externalId: movementId,
@@ -54,7 +54,7 @@ export function setFrom(set: TonalSet, arms: number, timed: boolean): WorkoutSet
 
 // What to call a Tonal workout Tonal gives no title: its kind.
 export function fallbackTitle(workoutType: string | null | undefined): string {
-  const titles: Record<string, string> = { Custom: "Custom workout", Linear: "Program workout", DailyLift: "Daily Lift", PT: "Guided workout", FreeLift: "Free Lift" };
+  const titles: Record<string, string> = { Custom: "Custom workout", Linear: "Tonal program workout", DailyLift: "Daily Lift", PT: "Guided workout", FreeLift: "Free Lift" };
   return (workoutType && titles[workoutType]) || "Tonal workout";
 }
 
@@ -70,18 +70,18 @@ function validZone(zone: string | null | undefined): string | undefined {
 
 // A Workout from a Tonal activity, or undefined for one with no Sets (an
 // activity Tonal started and nothing was done in). Tonal interleaves a
-// superset's sets; they are grouped per Exercise within their block.
+// superset's sets; they are grouped per Exercise, in the order each was
+// first done, so a movement repeated in later blocks stays one Exercise.
 export function workoutFrom(activity: TonalActivity, movements: Map<string, TonalMovement>, title?: string): ImportedWorkout | undefined {
   const exercises: ImportedExercise[] = [];
-  const byKey = new Map<string, ImportedExercise>();
+  const byMovement = new Map<string, ImportedExercise>();
   for (const set of activity.workoutSetActivity ?? []) {
     if (!set?.movementId) continue;
-    const key = `${set.blockNumber ?? ""}:${set.movementId}`;
     const movement = movements.get(set.movementId);
-    let entry = byKey.get(key);
+    let entry = byMovement.get(set.movementId);
     if (!entry) {
       entry = { exercise: exerciseRef(set.movementId, movement), equipment: EQUIPMENT, sets: [] };
-      byKey.set(key, entry);
+      byMovement.set(set.movementId, entry);
       exercises.push(entry);
     }
     entry.sets.push(setFrom(set, armsOf(movement), entry.exercise.type === "duration"));

@@ -42,11 +42,12 @@ export type TonalActivity = {
   activeDuration?: number | null;
   timezone?: string | null;
   deletedAt?: string | null;
+  completed?: boolean | null;
   workoutSetActivity?: TonalSet[] | null;
 };
 
-async function call(url: string, init: RequestInit, what: string): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+async function call(url: string, init: RequestInit, what: string, timeoutMs = TIMEOUT_MS): Promise<{ status: number; body: unknown }> {
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   const text = await response.text();
   let body: unknown = text;
   try {
@@ -96,9 +97,14 @@ export async function refresh(refreshToken: string): Promise<Tokens> {
   return tokensFrom(body, "refresh");
 }
 
-async function get(path: string, idToken: string, headers: Record<string, string> = {}): Promise<unknown> {
-  const { status, body } = await call(`${API}${path}`, { headers: { Authorization: `Bearer ${idToken}`, ...headers } }, `GET ${path.split("?")[0]}`);
-  if (status === 401 || status === 403) throw new ConnectorRefusal("Tonal refused the kept sign-in: disconnect, then connect again");
+// A 401 here means the id token just refreshed was refused: a sign-in
+// problem. A 403 is Tonal refusing this data to a signed-in Member, such as
+// a lapsed membership, which signing in again would not help.
+async function get(path: string, idToken: string, headers: Record<string, string> = {}, timeoutMs = TIMEOUT_MS): Promise<unknown> {
+  const what = `GET ${path.split("?")[0]}`;
+  const { status, body } = await call(`${API}${path}`, { headers: { Authorization: `Bearer ${idToken}`, ...headers } }, what, timeoutMs);
+  if (status === 401) throw new ConnectorRefusal("Tonal refused the kept sign-in: disconnect, then connect again");
+  if (status === 403) throw new Error(`Tonal answered ${what} with HTTP 403`);
   return body;
 }
 
@@ -122,7 +128,7 @@ export async function activities(idToken: string, user: string, offset: number):
 }
 
 // The title Tonal gives a workout, when it gives one.
-export async function workoutTitle(idToken: string, workoutId: string): Promise<string | undefined> {
-  const body = (await get(`/workouts/${encodeURIComponent(workoutId)}`, idToken)) as { title?: unknown } | null;
+export async function workoutTitle(idToken: string, workoutId: string, timeoutMs = TIMEOUT_MS): Promise<string | undefined> {
+  const body = (await get(`/workouts/${encodeURIComponent(workoutId)}`, idToken, {}, timeoutMs)) as { title?: unknown } | null;
   return typeof body?.title === "string" && body.title.trim() ? body.title.trim() : undefined;
 }

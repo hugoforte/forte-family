@@ -49,8 +49,6 @@ export type Polled = {
   workouts: ImportedWorkout[];
   // True when the service has more after these; the core polls again soon.
   more?: boolean;
-  // A new secret, when the service rotated it; the old one is kept otherwise.
-  secret?: Secret;
   // Where the next poll starts: just after the last Workout returned.
   cursor?: string;
 };
@@ -67,5 +65,7 @@ export type Connector = {
   signIn: { kind: "password"; fields: SignInField[] };
   arrives: { kind: "poll"; everyMinutes: number };
   connect: (fields: Record<string, string>) => Promise<Connected>;
-  poll: (secret: Secret, cursor: string | undefined, limit: number) => Promise<Polled>;
+  // keep stores a secret the service rotated, at once: call it as soon as
+  // the new one is in hand, before anything else that can fail.
+  poll: (secret: Secret, cursor: string | undefined, limit: number, keep: (rotated: Secret) => Promise<void>) => Promise<Polled>;
 };
