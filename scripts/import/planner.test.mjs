@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { exportPlanner, FORMAT, VERSION } from "./planner.mjs";
@@ -192,5 +192,23 @@ describe("the old planner's export", () => {
       rmSync(dotted, { recursive: true, force: true });
     }
     expect(existsSync(join(import.meta.dirname, "forte-family-training-test.json"))).toBe(false);
+  });
+
+  it("checks its arguments and the file before it copies the planner's database", () => {
+    dir = mkdtempSync(join(tmpdir(), "planner-export-"));
+    const script = join(import.meta.dirname, "export-planner-training.mjs");
+    const run = (/** @type {string[]} */ args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+    for (const args of [[], ["--planner"], ["--planner", "a.json", "b.json"], ["a.db", "b.json", "c.json"]]) {
+      const r = run(args);
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("Usage:");
+    }
+    const outPath = join(dir, "out.json");
+    writeFileSync(outPath, "{}");
+    const r = run(["--planner", outPath]);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("is there already: delete it or name another file");
+    expect(r.stdout).not.toContain("Copying");
+    expect(readdirSync(dir)).toEqual(["out.json"]);
   });
 });
