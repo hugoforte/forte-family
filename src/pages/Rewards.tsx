@@ -68,6 +68,7 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
 
   if (!list || !chores || !members) return null;
   const kids = members.filter((k) => k.role === "child");
+  const currency = familyCurrency([...list.rewards, ...list.waiting, ...list.recent].map((r) => r.allowance));
   const mine = chores.points.find((p) => p.memberId === viewer._id);
   const balance = mine?.points ?? 0;
 
@@ -106,11 +107,11 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
 
       <Group title="Rewards" empty="No Rewards yet." items={list.rewards}>
         {(r) => (
-          <RewardItem r={r} canBuy={!isParent && mine !== undefined} balance={balance} busy={busy} run={run} notify={setMessage} />
+          <RewardItem r={r} canBuy={!isParent && mine !== undefined} balance={balance} busy={busy} run={run} notify={setMessage} currency={currency} />
         )}
       </Group>
 
-      <AddReward isParent={isParent} />
+      <AddReward isParent={isParent} currency={currency} />
 
       <PointsHistory viewer={viewer} kids={kids} />
 
@@ -152,6 +153,7 @@ function RewardItem({
   busy,
   run,
   notify,
+  currency,
 }: {
   r: Reward;
   canBuy: boolean;
@@ -159,6 +161,7 @@ function RewardItem({
   busy: boolean;
   run: (action: () => Promise<unknown>, done?: string) => Promise<void>;
   notify: (message: string) => void;
+  currency: string;
 }) {
   const m = {
     buy: useMutation(api.rewards.buy),
@@ -172,6 +175,7 @@ function RewardItem({
       <RewardForm
         label={`Change ${r.title}`}
         initial={r}
+        defaultCurrency={currency}
         submitText="Save"
         onCancel={() => setEditing(false)}
         onSubmit={async (values) => {
@@ -225,13 +229,29 @@ function RewardItem({
   );
 }
 
-function AddReward({ isParent }: { isParent: boolean }) {
+// The Family's currency, as its Allowances use it: the most used one, and
+// USD before any Allowance names one.
+export function familyCurrency(allowances: (Money | undefined)[]): string {
+  const counts = new Map<string, number>();
+  for (const a of allowances) if (a) counts.set(a.currency, (counts.get(a.currency) ?? 0) + 1);
+  let best = "USD";
+  let most = 0;
+  for (const [code, n] of counts) {
+    if (n > most) {
+      best = code;
+      most = n;
+    }
+  }
+  return best;
+}
+
+function AddReward({ isParent, currency }: { isParent: boolean; currency: string }) {
   const add = useMutation(api.rewards.add);
   return (
     <div className="space-y-2 rounded-lg bg-white p-4">
       <h2 className="text-lg font-semibold">Add a Reward</h2>
       {!isParent && <p className="text-sm text-stone-600">A Parent approves it first.</p>}
-      <RewardForm label="Add a Reward" submitText="Add" onSubmit={(values) => add(values)} resetOnSuccess />
+      <RewardForm label="Add a Reward" submitText="Add" defaultCurrency={currency} onSubmit={(values) => add(values)} resetOnSuccess />
     </div>
   );
 }
@@ -241,6 +261,7 @@ type Values = { title: string; points: number; allowance?: Money };
 function RewardForm({
   label,
   initial,
+  defaultCurrency,
   submitText,
   onSubmit,
   onCancel,
@@ -248,6 +269,7 @@ function RewardForm({
 }: {
   label: string;
   initial?: Reward;
+  defaultCurrency: string;
   submitText: string;
   onSubmit: (values: Values) => Promise<Outcome>;
   onCancel?: () => void;
@@ -256,7 +278,9 @@ function RewardForm({
   const [title, setTitle] = useState(initial?.title ?? "");
   const [points, setPoints] = useState(String(initial?.points ?? 10));
   const [amount, setAmount] = useState(initial?.allowance ? toMajorUnits(initial.allowance) : "");
-  const [currency, setCurrency] = useState(initial?.allowance?.currency ?? "USD");
+  // Follows the Family's currency until the Member types one.
+  const [typedCurrency, setCurrency] = useState<string | null>(null);
+  const currency = typedCurrency ?? initial?.allowance?.currency ?? defaultCurrency;
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, setPending] = useState(false);

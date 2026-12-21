@@ -36,7 +36,7 @@ vi.mock("convex/react", () => ({
   useMutation: () => state.mutation,
 }));
 
-import { Rewards } from "./Rewards";
+import { familyCurrency, Rewards } from "./Rewards";
 
 const parent = { _id: "pat" as Id<"members">, name: "Pat", role: "parent" } as Doc<"members">;
 const sam = { _id: "sam" as Id<"members">, name: "Sam", role: "child" } as Doc<"members">;
@@ -97,6 +97,30 @@ describe("Rewards", () => {
     fireEvent.click(within(waiting).getByRole("button", { name: "Refund" }));
     expect(window.confirm).toHaveBeenCalledWith("Give Sam back 20 Points instead of Movie night?");
     expect(await screen.findByText("20 Points went back to Sam.")).toBeInTheDocument();
+  });
+
+  it("offers the currency the Family's Allowances use, until the Member types another", async () => {
+    const sek = (amount: number) => ({ amount, currency: "SEK" });
+    state.rewards = {
+      rewards: [reward({ allowance: sek(500) }), reward({ _id: "r2", title: "Cash", allowance: { amount: 100, currency: "USD" } })],
+      waiting: [{ _id: "p1", memberId: "sam", memberName: "Sam", title: "Old", points: 5, allowance: sek(100) }],
+      recent: [],
+    };
+    show(parent);
+    const form = screen.getByRole("form", { name: "Add a Reward" });
+    expect(within(form).getByLabelText("Currency")).toHaveValue("SEK");
+    fireEvent.change(within(form).getByLabelText("Reward"), { target: { value: "Weekly money" } });
+    fireEvent.change(within(form).getByLabelText("Allowance (optional)"), { target: { value: "20" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+    expect(await within(form).findByRole("status")).toHaveTextContent("Weekly money was saved.");
+    expect(state.mutation).toHaveBeenCalledWith({ title: "Weekly money", points: 10, allowance: { amount: 2000, currency: "SEK" } });
+    fireEvent.change(within(form).getByLabelText("Currency"), { target: { value: "EUR" } });
+    expect(within(form).getByLabelText("Currency")).toHaveValue("EUR");
+  });
+
+  it("names the most used currency, and USD before any Allowance", () => {
+    expect(familyCurrency([undefined])).toBe("USD");
+    expect(familyCurrency([{ amount: 1, currency: "EUR" }, undefined, { amount: 1, currency: "SEK" }, { amount: 2, currency: "SEK" }])).toBe("SEK");
   });
 
   it("adds a Reward with an Allowance in cents", async () => {
