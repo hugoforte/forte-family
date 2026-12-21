@@ -1,0 +1,188 @@
+import { useState, type ChangeEvent } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { api } from "../../convex/_generated/api";
+import type { Doc, Id } from "../../convex/_generated/dataModel";
+import { IMPORT_BATCH } from "../../convex/lib/trainingRules";
+import { input, primary } from "../design/choresUi";
+import { ShowErrorMessage } from "../design/notices";
+import { TrainingNav } from "../design/trainingUi";
+import { userMessage } from "../lib/errors";
+import { formatWhen } from "../lib/time";
+
+// The file scripts/import/export-planner-training.mjs writes.
+const FORMAT = "forte-family/training-history";
+const VERSION = 1;
+
+type Carried = { id: string; plannedOn: string; warmUps: boolean; lastKey?: string; nextKey?: string; weights: { exercise: string; equipment: string; weightLb: number; failures: number }[] };
+type Person = { userId: number; workouts: { at: number }[]; tonalSessions: number; program?: Carried };
+
+// The people in an export file, or the reason it is not one.
+export function readExport(text: string): Person[] {
+  let file: unknown;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    throw new Error("That file is not JSON. Choose the file the export command wrote.");
+  }
+  const o = file as { format?: unknown; version?: unknown; people?: unknown };
+  if (o?.format !== FORMAT) throw new Error("That file is not a training history export. Choose the file the export command wrote.");
+  if (o.version !== VERSION) throw new Error(`That export is version ${String(o.version)}; this page reads version ${VERSION}. Export it again with this ForteFamily's command.`);
+  if (!Array.isArray(o.people)) throw new Error("That export lists no people.");
+  return o.people as Person[];
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// Brings a Member's history in from the old planner, from the file its
+// export command wrote (docs/guides/training-import.md). Not linked from the
+// app: the guide gives its address for the one time it is needed.
+export function TrainingImport({ viewer }: { viewer: Doc<"members"> }) {
+  return (
+    <section className="space-y-6 pt-4">
+      <h1 className="text-2xl font-semibold">Training</h1>
+      <TrainingNav />
+      <ShowErrorMessage>
+        <ImportContent viewer={viewer} />
+      </ShowErrorMessage>
+    </section>
+  );
+}
+
+function ImportContent({ viewer }: { viewer: Doc<"members"> }) {
+  const members = useQuery(api.members.list, {});
+  const [people, setPeople] = useState<Person[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!members) return null;
+  // A Member brings in their own history; a Parent anyone's.
+  const targets = viewer.role === "parent" ? members : members.filter((m) => m._id === viewer._id);
+
+  const choose = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    setPeople(null);
+    setError(null);
+    if (!file) return;
+    file
+      .text()
+      .then((text) => setPeople(readExport(text)))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2 rounded-lg bg-white p-4">
+        <h2 className="text-lg font-semibold">Bring in your history</h2>
+        <p className="text-sm text-stone-600">
+          Choose the file the old planner&apos;s export command wrote. Each Workout comes in once, however often you bring the file in. Tonal sessions come from the Tonal Connection instead.
+        </p>
+        <label className="block text-sm font-medium">
+          Export file
+          <input type="file" accept="application/json,.json" className={input} onChange={choose} />
+        </label>
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      </div>
+      {people?.length === 0 && <p className="text-sm text-stone-600">That export lists no one.</p>}
+      {people?.map((p) => <PersonImport key={p.userId} person={p} targets={targets} />)}
+    </div>
+  );
+}
+
+function PersonImport({ person, targets }: { person: Person; targets: { _id: Id<"members">; name: string }[] }) {
+  const importWorkouts = useMutation(api.imports.workouts);
+  const importProgram = useMutation(api.imports.program);
+  // Chosen each time: a person brought in as the wrong Member takes deleting by hand.
+  const [memberId, setMemberId] = useState<string>(targets.length === 1 ? targets[0]._id : "");
+  const times = person.workouts.map((w) => w.at);
+  const barbell = person.program?.weights.filter((w) => w.equipment === "barbell") ?? [];
+  // Only barbell weights carry over, so with none there is nothing to carry on from.
+  const [carryOn, setCarryOn] = useState(barbell.length > 0);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  const bringIn = async () => {
+    setBusy(true);
+    setError(null);
+    setRefused([]);
+    let added = 0;
+    let untagged = 0;
+    const notIn: string[] = [];
+    try {
+      for (let i = 0; i < person.workouts.length; i += IMPORT_BATCH) {
+        setProgress(`Bringing in ${Math.min(i + IMPORT_BATCH, person.workouts.length)} of ${person.workouts.length}…`);
+        const result = await importWorkouts({ memberId: memberId as Id<"members">, workouts: person.workouts.slice(i, i + IMPORT_BATCH) });
+        added += result.added;
+        untagged += result.untagged;
+        notIn.push(...result.refused);
+      }
+      let carried = "";
+      if (carryOn && person.program) {
+        const { plannedOn: _, ...program } = person.program;
+        const { leftOut } = await importProgram({ memberId: memberId as Id<"members">, program });
+        carried = ` StrongLifts carries on from its weights.${leftOut.length ? ` Left out, since StrongLifts here keeps barbell weights only: ${leftOut.join("; ")}.` : ""}`;
+      }
+      const kept = untagged ? ` ${untagged} done since the Member's Program started came in untagged, so the Program does not count them twice.` : "";
+      setProgress(`${plural(added, "Workout")} brought in${added < person.workouts.length - notIn.length ? "; the rest were in already" : ""}.${kept}${carried}`);
+    } catch (err: unknown) {
+      setProgress(added ? `${plural(added, "Workout")} brought in before it stopped.` : null);
+      setError(userMessage(err));
+    } finally {
+      setRefused(notIn);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-lg bg-white p-4">
+      <h2 className="text-lg font-semibold">Person {person.userId} in the old planner</h2>
+      <ul className="list-disc pl-5 text-sm text-stone-700">
+        <li>
+          {plural(person.workouts.length, "Workout")}
+          {times.length > 0 && `, ${formatWhen(Math.min(...times))} to ${formatWhen(Math.max(...times))}`}
+        </li>
+        <li>{plural(person.tonalSessions, "Tonal session")}, left for the Tonal Connection</li>
+        {person.program && (
+          <li>
+            StrongLifts 5×5 on the {person.program.plannedOn}
+            {barbell.length > 0 && `: ${barbell.map((w) => `${w.exercise} ${w.weightLb} lb`).join(", ")} on the barbell`}
+          </li>
+        )}
+      </ul>
+      <label className="block text-sm font-medium">
+        Bring in as
+        <select className={input} value={memberId} onChange={(e) => setMemberId(e.target.value)} disabled={busy}>
+          {targets.length > 1 && <option value="">Choose a Member</option>}
+          {targets.map((m) => (
+            <option key={m._id} value={m._id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {person.program && (
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={carryOn} onChange={(e) => setCarryOn(e.target.checked)} disabled={busy} />
+          Carry on StrongLifts from these weights
+        </label>
+      )}
+      <button type="button" className={`${primary} w-full`} disabled={busy || memberId === "" || person.workouts.length + (carryOn ? 1 : 0) === 0} onClick={() => void bringIn()}>
+        Bring in
+      </button>
+      {progress && <p role="status" className="text-sm text-brand-700">{progress}</p>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {refused.length > 0 && (
+        <div className="text-sm text-red-700">
+          <p>{plural(refused.length, "Workout")} not brought in:</p>
+          <ul className="list-disc pl-5">
+            {refused.slice(0, 10).map((r, i) => (
+              <li key={i} className="break-words">
+                {r}
+              </li>
+            ))}
+          </ul>
+          {refused.length > 10 && <p>and {refused.length - 10} more.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
