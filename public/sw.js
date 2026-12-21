@@ -34,6 +34,16 @@ self.addEventListener("push", (event) => {
   );
 });
 
+// The browser renewed or dropped this device's subscription. A dropped one is
+// made again with the same key; the app tells the server the new address the
+// next time it opens (syncDevice in src/lib/push.ts), since the worker has no
+// sign-in of its own.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  const key = event.oldSubscription && event.oldSubscription.options && event.oldSubscription.options.applicationServerKey;
+  if (event.newSubscription || !key) return;
+  event.waitUntil(self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+});
+
 async function openPage(url) {
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   const same = windows.find((w) => w.url === url);

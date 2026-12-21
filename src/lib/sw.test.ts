@@ -9,7 +9,7 @@ function loadWorker(windows: { url: string; focus: () => Promise<unknown>; navig
   const self = {
     location: new URL("https://family.example.org/sw.js"),
     addEventListener: (type: string, handler: Handler) => (handlers[type] = handler),
-    registration: { showNotification: vi.fn(async () => {}) },
+    registration: { showNotification: vi.fn(async () => {}), pushManager: { subscribe: vi.fn(async (options: unknown) => ({ options })) } },
     clients: { matchAll: vi.fn(async () => windows), openWindow: vi.fn(async () => null), claim: vi.fn(async () => {}) },
   };
   new Function("self", readFileSync("public/sw.js", "utf8"))(self);
@@ -24,6 +24,18 @@ function loadWorker(windows: { url: string; focus: () => Promise<unknown>; navig
 const click = (url: unknown) => ({ notification: { close: () => {}, data: { url } } });
 
 describe("the service worker", () => {
+  it("subscribes again with the same key when the browser drops the subscription", async () => {
+    const key = new Uint8Array([1, 2, 3]).buffer;
+    const { self, fire } = loadWorker([]);
+    await fire("pushsubscriptionchange", { oldSubscription: { options: { applicationServerKey: key } }, newSubscription: null });
+    expect(self.registration.pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: key });
+
+    const renewed = loadWorker([]);
+    await renewed.fire("pushsubscriptionchange", { oldSubscription: { options: { applicationServerKey: key } }, newSubscription: {} });
+    await renewed.fire("pushsubscriptionchange", { oldSubscription: null, newSubscription: null });
+    expect(renewed.self.registration.pushManager.subscribe).not.toHaveBeenCalled();
+  });
+
   it("shows a push as a notification that remembers its page", async () => {
     const { self, fire } = loadWorker([]);
     await fire("push", { data: { json: () => ({ title: "Chore due", body: "Dishes is due now.", url: "/chores" }) } });

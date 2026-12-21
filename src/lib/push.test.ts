@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { forgetDeviceOnSignOut, keyBytes, SIGN_OUT_WAIT_MS, subscribeDevice } from "./push";
+import { forgetDeviceOnSignOut, keyBytes, SIGN_OUT_WAIT_MS, subscribeDevice, syncDevice } from "./push";
 
 const KEY = "AQID_-8";
 
@@ -52,6 +52,45 @@ describe("subscribeDevice", () => {
     expect((await subscribeDevice(KEY)).endpoint).toBe("https://push.example.org/new");
     expect(existing.unsubscribe).toHaveBeenCalled();
     expect(pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: keyBytes(KEY) });
+  });
+});
+
+describe("syncDevice", () => {
+  const permission = (value: string) => vi.stubGlobal("Notification", { permission: value, requestPermission: async () => value });
+
+  it("tells the server the device's subscription, as the browser may have renewed it", async () => {
+    const existing = fakeSubscription("https://push.example.org/renewed", keyBytes(KEY));
+    const pushManager = fakeBrowser(existing);
+    permission("granted");
+    const report = vi.fn(async () => null);
+    await syncDevice(KEY, report);
+    expect(report).toHaveBeenCalledWith({ endpoint: "https://push.example.org/renewed", p256dh: "p", auth: "a" });
+    expect(pushManager.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("moves a subscription made for rotated keys to the current ones", async () => {
+    const existing = fakeSubscription("https://push.example.org/old", keyBytes("BAUG"));
+    const pushManager = fakeBrowser(existing);
+    permission("granted");
+    const report = vi.fn(async () => null);
+    await syncDevice(KEY, report);
+    expect(existing.unsubscribe).toHaveBeenCalled();
+    expect(pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: keyBytes(KEY) });
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ endpoint: "https://push.example.org/new" }));
+  });
+
+  it("does nothing where notifications are off or not allowed, and never asks", async () => {
+    const report = vi.fn(async () => null);
+    fakeBrowser(null);
+    permission("granted");
+    await syncDevice(KEY, report);
+    const pushManager = fakeBrowser(fakeSubscription("https://push.example.org/old", keyBytes(KEY)));
+    const ask = vi.fn(async () => "granted");
+    vi.stubGlobal("Notification", { permission: "default", requestPermission: ask });
+    await syncDevice(KEY, report);
+    expect(report).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+    expect(pushManager.subscribe).not.toHaveBeenCalled();
   });
 });
 

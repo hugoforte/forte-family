@@ -67,6 +67,24 @@ export async function subscribeDevice(publicKey: string): Promise<DeviceSubscrip
   return toDevice(subscription);
 }
 
+// When the app opens: tells the server this device's subscription again, as
+// the browser may have renewed it (the worker's pushsubscriptionchange), and
+// moves one made for VAPID keys rotated since to the current ones. Does
+// nothing on a device whose notifications were never turned on or were
+// turned off, and never asks for permission.
+export async function syncDevice(publicKey: string, report: (device: DeviceSubscription) => Promise<unknown>): Promise<void> {
+  if (pushUnsupported() || Notification.permission !== "granted") return;
+  let subscription = await existingSubscription();
+  if (!subscription) return;
+  const key = keyBytes(publicKey);
+  if (!sameBytes(subscription.options.applicationServerKey, key)) {
+    await subscription.unsubscribe();
+    const reg = await navigator.serviceWorker.ready;
+    subscription = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  }
+  await report(toDevice(subscription));
+}
+
 export async function unsubscribeDevice(): Promise<void> {
   await (await existingSubscription())?.unsubscribe();
 }
