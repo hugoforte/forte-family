@@ -7,8 +7,8 @@
 // It opens the database read-only, writes the file, and prints what is in it.
 // The file holds the Workouts it lists: keep it to yourself, and delete it
 // once it is brought in.
-import { writeFileSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { exportPlanner } from "./planner.mjs";
 
@@ -17,9 +17,11 @@ if (!dbPath || !outPath) {
   console.error("Usage: node scripts/import/export-planner-training.mjs <training.db> <out.json>");
   process.exit(2);
 }
-// The file holds a Family's training data, which never goes in this repository.
-const fromRepo = relative(resolve(import.meta.dirname, "../.."), resolve(outPath));
-if (!fromRepo.startsWith("..") && !isAbsolute(fromRepo)) {
+// The file holds a Family's training data, which never goes in this
+// repository: compared as real paths, so a link into it counts as inside.
+const repoRoot = realpathSync(resolve(import.meta.dirname, "../.."));
+const fromRepo = relative(repoRoot, join(realpathSync(dirname(resolve(outPath))), basename(outPath)));
+if (fromRepo !== ".." && !fromRepo.startsWith(`..${sep}`) && !isAbsolute(fromRepo)) {
   console.error(`Write the file outside this repository, such as in your Downloads folder: ${outPath} is inside it`);
   process.exit(2);
 }

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -171,5 +171,26 @@ describe("the old planner's export", () => {
     const inRepo = join(import.meta.dirname, "forte-family-training-test.json");
     expect(() => execFileSync(process.execPath, [script, dbPath, inRepo], { stdio: "ignore" })).toThrow();
     expect(existsSync(inRepo)).toBe(false);
+  });
+
+  it("refuses a path into the repository through a link, or a folder in it whose name starts with two dots", () => {
+    dir = mkdtempSync(join(tmpdir(), "planner-export-"));
+    const dbPath = join(dir, "training.db");
+    const db = new DatabaseSync(dbPath);
+    db.exec(SCHEMA);
+    db.close();
+    const script = join(import.meta.dirname, "export-planner-training.mjs");
+    const link = join(dir, "into-repo");
+    symlinkSync(import.meta.dirname, link, "junction");
+    expect(() => execFileSync(process.execPath, [script, dbPath, join(link, "forte-family-training-test.json")], { stdio: "ignore" })).toThrow();
+    const dotted = join(import.meta.dirname, "..exports-test");
+    mkdirSync(dotted);
+    try {
+      expect(() => execFileSync(process.execPath, [script, dbPath, join(dotted, "forte-family-training-test.json")], { stdio: "ignore" })).toThrow();
+      expect(readdirSync(dotted)).toEqual([]);
+    } finally {
+      rmSync(dotted, { recursive: true, force: true });
+    }
+    expect(existsSync(join(import.meta.dirname, "forte-family-training-test.json"))).toBe(false);
   });
 });
