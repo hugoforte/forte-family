@@ -8,10 +8,12 @@
  * @module
  */
 
+import type * as access from "../access.js";
 import type * as activity from "../activity.js";
 import type * as backups from "../backups.js";
 import type * as family from "../family.js";
 import type * as lib_access from "../lib/access.js";
+import type * as lib_accessRules from "../lib/accessRules.js";
 import type * as lib_activity from "../lib/activity.js";
 import type * as lib_email from "../lib/email.js";
 import type * as members from "../members.js";
@@ -25,10 +27,12 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  access: typeof access;
   activity: typeof activity;
   backups: typeof backups;
   family: typeof family;
   "lib/access": typeof lib_access;
+  "lib/accessRules": typeof lib_accessRules;
   "lib/activity": typeof lib_activity;
   "lib/email": typeof lib_email;
   members: typeof members;

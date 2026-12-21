@@ -1,7 +1,11 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { accessLevelValidator, areaValidator } from "./lib/accessRules";
 
 export const roleValidator = v.union(v.literal("parent"), v.literal("child"));
+
+// Whose Access a row sets: a Member, that Member's Agent, or the Family Agent.
+export const accessSubjectKindValidator = v.union(v.literal("member"), v.literal("agent"), v.literal("familyAgent"));
 
 export const activityActionValidator = v.union(
   v.literal("family.started"),
@@ -10,6 +14,7 @@ export const activityActionValidator = v.union(
   v.literal("member.signInReset"),
   v.literal("member.signedInAgain"),
   v.literal("member.removed"),
+  v.literal("access.changed"),
 );
 
 export default defineSchema({
@@ -51,5 +56,22 @@ export default defineSchema({
     // reads after that Member is removed.
     subjectId: v.optional(v.id("members")),
     subjectName: v.optional(v.string()),
+    // For access.changed: whose Access (the subject Member's own, their
+    // Agent's, or the Family Agent's, which has no subject Member), in which
+    // Area, and to what.
+    accessSubject: v.optional(accessSubjectKindValidator),
+    area: v.optional(areaValidator),
+    level: v.optional(accessLevelValidator),
   }),
+
+  // Access a Parent set, one row per subject and Area. No row means the
+  // default (lib/access.ts). A Parent's own Access is always Act and has no
+  // row.
+  access: defineTable({
+    subjectKind: accessSubjectKindValidator,
+    // The Member, or the Member whose Agent it is. Absent for the Family Agent.
+    memberId: v.optional(v.id("members")),
+    area: areaValidator,
+    level: accessLevelValidator,
+  }).index("by_subject", ["subjectKind", "memberId", "area"]),
 });

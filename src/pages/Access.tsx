@@ -1,0 +1,103 @@
+import { useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
+import {
+  ACCESS_LEVELS,
+  ACCESS_LEVEL_NAMES,
+  AREAS,
+  AREA_NAMES,
+  type AccessLevel,
+  type Area,
+} from "../../convex/lib/accessRules";
+import { userMessage } from "../lib/errors";
+
+const LEVEL_HELP: Record<AccessLevel, string> = {
+  off: "nothing",
+  see: "read only",
+  suggest: "read, and every change waits for a Parent",
+  act: "read and make changes that can be undone",
+};
+
+// A Parent sets what each Child, each Member's Agent and the Family Agent may
+// do in each Area. One subject at a time, so it fits a phone.
+export function Access({ viewer }: { viewer: Doc<"members"> }) {
+  const rows = useQuery(api.access.forFamily, viewer.role === "parent" ? {} : "skip");
+  const set = useMutation(api.access.set);
+  const [selected, setSelected] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<Area | null>(null);
+
+  if (viewer.role !== "parent") {
+    return <p className="pt-4 text-stone-600">Only a Parent sets Access.</p>;
+  }
+  if (!rows) return null;
+  const row = rows[Math.min(selected, rows.length - 1)];
+
+  async function change(area: Area, level: AccessLevel) {
+    setError(null);
+    setSaving(area);
+    try {
+      await set({ subject: row.subject, area, level });
+    } catch (err) {
+      setError(userMessage(err));
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <section className="space-y-6 pt-4">
+      <h1 className="text-2xl font-semibold">Access</h1>
+      <div className="space-y-1 text-sm text-stone-600">
+        {ACCESS_LEVELS.map((level) => (
+          <p key={level}>
+            <span className="font-medium text-stone-800">{ACCESS_LEVEL_NAMES[level]}</span>: {LEVEL_HELP[level]}
+          </p>
+        ))}
+        <p>
+          An Agent never gets more than its Member. Whatever its Access, an Agent&apos;s deleting, assigning a Chore,
+          changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder wait for a Parent.
+        </p>
+      </div>
+      <label className="block">
+        <span className="text-sm font-medium">Whose Access</span>
+        <select
+          value={selected}
+          onChange={(e) => setSelected(Number(e.target.value))}
+          className="mt-1 block min-h-11 w-full rounded-md border border-stone-300 bg-white px-3"
+        >
+          {rows.map((r, i) => (
+            <option key={r.label} value={i}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {!row.editable && <p className="text-sm text-stone-600">A Parent always has Act in every Area.</p>}
+      <ul aria-label={`Access of ${row.label}`} className="divide-y divide-stone-200 rounded-lg bg-white">
+        {AREAS.map((area) => (
+          <li key={area} className="flex items-center justify-between gap-3 px-4 py-2">
+            <label htmlFor={`access-${area}`} className="font-medium">
+              {AREA_NAMES[area]}
+            </label>
+            <select
+              id={`access-${area}`}
+              value={row.levels[area]}
+              disabled={!row.editable || saving !== null}
+              onChange={(e) => void change(area, e.target.value as AccessLevel)}
+              className="min-h-11 rounded-md border border-stone-300 bg-white px-2 disabled:opacity-60"
+            >
+              {ACCESS_LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {ACCESS_LEVEL_NAMES[level]}
+                </option>
+              ))}
+            </select>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
