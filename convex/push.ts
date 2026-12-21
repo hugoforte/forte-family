@@ -1,14 +1,15 @@
 // A Member's devices for push notifications, and the Reminders sent to them.
 // Turning notifications on is per device: the browser makes a subscription,
-// and the Member it belongs to is whoever turned it on last.
+// and the Member it belongs to is whoever turned it on last. When the browser
+// renews it, the app tells the server again (renew), and it stays with them.
 import { ConvexError, v } from "convex/values";
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query, type MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { requireMember } from "./lib/access";
 import { MAX_OPEN_CHORES } from "./lib/chores";
 import { choreRecipients, MAX_DEVICES, MAX_REMINDERS_PER_CHORE, notify, sendTo, syncReminder } from "./lib/notify";
-import { vapid } from "./lib/pushConfig";
+import { isPushEndpoint, vapid } from "./lib/pushConfig";
 
-const MAX_ENDPOINT = 2000;
 // A P-256 public key, uncompressed, and the auth secret (RFC 8291).
 const P256DH_BYTES = 65;
 const AUTH_BYTES = 16;
@@ -16,13 +17,7 @@ const AUTH_BYTES = 16;
 const subscription = { endpoint: v.string(), p256dh: v.string(), auth: v.string() };
 
 function parseEndpoint(endpoint: string): string {
-  let url: URL;
-  try {
-    url = new URL(endpoint);
-  } catch {
-    throw new ConvexError("That is not a push address");
-  }
-  if (url.protocol !== "https:" || endpoint.length > MAX_ENDPOINT) throw new ConvexError("That is not a push address");
+  if (!isPushEndpoint(endpoint)) throw new ConvexError("That is not a push address");
   return endpoint;
 }
 
@@ -59,24 +54,69 @@ export const isOn = query({
   },
 });
 
+type Device = { endpoint: string; p256dh: string; auth: string };
+
+function parseDevice(args: Device): Device {
+  return { endpoint: parseEndpoint(args.endpoint), p256dh: parseKey(args.p256dh, P256DH_BYTES), auth: parseKey(args.auth, AUTH_BYTES) };
+}
+
+async function rowsAt(ctx: MutationCtx, endpoint: string) {
+  return await ctx.db
+    .query("pushSubscriptions")
+    .withIndex("by_endpoint", (q) => q.eq("endpoint", endpoint))
+    .take(MAX_DEVICES);
+}
+
+// Saves the device as the Member's: in place when it is theirs already, so
+// a retry waiting for it still finds it, else as a new row that takes the
+// place of their oldest once they have MAX_DEVICES.
+async function saveDevice(ctx: MutationCtx, memberId: Id<"members">, device: Device): Promise<void> {
+  const rows = await rowsAt(ctx, device.endpoint);
+  const mine = rows.find((r) => r.memberId === memberId);
+  for (const row of rows) if (row !== mine) await ctx.db.delete("pushSubscriptions", row._id);
+  if (mine) {
+    if (mine.p256dh !== device.p256dh || mine.auth !== device.auth) await ctx.db.patch("pushSubscriptions", mine._id, { p256dh: device.p256dh, auth: device.auth });
+    return;
+  }
+  const theirs = await ctx.db
+    .query("pushSubscriptions")
+    .withIndex("by_member", (q) => q.eq("memberId", memberId))
+    .take(MAX_DEVICES);
+  for (const old of theirs.slice(0, Math.max(0, theirs.length - MAX_DEVICES + 1))) await ctx.db.delete("pushSubscriptions", old._id);
+  await ctx.db.insert("pushSubscriptions", { memberId, ...device });
+}
+
+// Turns this device on for the signed-in Member, taking it from whoever had it.
 export const subscribe = mutation({
   args: subscription,
   returns: v.null(),
   handler: async (ctx, args) => {
     const member = await requireMember(ctx);
-    const fields = { memberId: member._id, endpoint: parseEndpoint(args.endpoint), p256dh: parseKey(args.p256dh, P256DH_BYTES), auth: parseKey(args.auth, AUTH_BYTES) };
-    const same = await ctx.db
-      .query("pushSubscriptions")
-      .withIndex("by_endpoint", (q) => q.eq("endpoint", fields.endpoint))
-      .take(MAX_DEVICES);
-    for (const row of same) await ctx.db.delete("pushSubscriptions", row._id);
-    const mine = await ctx.db
-      .query("pushSubscriptions")
-      .withIndex("by_member", (q) => q.eq("memberId", member._id))
-      .take(MAX_DEVICES);
-    for (const old of mine.slice(0, Math.max(0, mine.length - MAX_DEVICES + 1))) await ctx.db.delete("pushSubscriptions", old._id);
-    await ctx.db.insert("pushSubscriptions", fields);
+    await saveDevice(ctx, member._id, parseDevice(args));
     return null;
+  },
+});
+
+// The app, on opening, tells the server this device's subscription again
+// (syncDevice in src/lib/push.ts). It never takes the device from another
+// Member, and adds it only when the device says this Member turned it on
+// (mayAdd): a renewed subscription has a new address. replaces is the
+// address of a subscription the device just dropped for new VAPID keys.
+// Says whether the device is now the signed-in Member's.
+export const renew = mutation({
+  args: { ...subscription, mayAdd: v.boolean(), replaces: v.optional(v.string()) },
+  returns: v.boolean(),
+  handler: async (ctx, { mayAdd, replaces, ...args }) => {
+    const member = await requireMember(ctx);
+    const device = parseDevice(args);
+    const rows = await rowsAt(ctx, device.endpoint);
+    if (rows.some((r) => r.memberId !== member._id)) return false;
+    if (rows.length === 0 && !mayAdd) return false;
+    await saveDevice(ctx, member._id, device);
+    if (replaces !== undefined && replaces !== device.endpoint) {
+      for (const row of await rowsAt(ctx, replaces)) if (row.memberId === member._id) await ctx.db.delete("pushSubscriptions", row._id);
+    }
+    return true;
   },
 });
 

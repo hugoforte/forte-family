@@ -1,20 +1,21 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { primary, secondary } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { BLOCKED, currentSubscription, PushProblem, pushUnsupported, subscribeDevice, unsubscribeDevice } from "../lib/push";
+import { BLOCKED, currentSubscription, forgetDeviceOwner, PushProblem, pushUnsupported, rememberDeviceOwner, subscribeDevice, unsubscribeDevice } from "../lib/push";
 
 // Push notifications are turned on per device: a Chore due, a Chore done, Points
 // earned and a Reward bought.
-export function Notifications() {
+export function Notifications({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <section className="space-y-6 pt-4">
       <h1 className="text-2xl font-semibold">Notifications</h1>
       <p className="text-stone-600">On this device: a Reminder when a Chore is due, and word when a Chore is done, Points are earned or a Reward is bought.</p>
       <ShowErrorMessage>
-        <NotificationsContent />
+        <NotificationsContent memberId={viewer._id} />
       </ShowErrorMessage>
     </section>
   );
@@ -24,7 +25,7 @@ function problemText(err: unknown): string {
   return err instanceof PushProblem ? err.message : userMessage(err);
 }
 
-function NotificationsContent() {
+function NotificationsContent({ memberId }: { memberId: Id<"members"> }) {
   const config = useQuery(api.push.config, {});
   const unsupported = pushUnsupported();
   const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
@@ -90,6 +91,8 @@ function NotificationsContent() {
               className={`${secondary} flex-1`}
               onClick={() =>
                 void run(async () => {
+                  // First, so a turn-off cut short never comes back on when the app opens.
+                  forgetDeviceOwner();
                   await unsubscribe({ endpoint: endpoint! });
                   // The browser drops its subscription only once the server has.
                   await unsubscribeDevice();
@@ -109,6 +112,7 @@ function NotificationsContent() {
               void run(async () => {
                 const device = await subscribeDevice(publicKey);
                 await subscribe(device);
+                rememberDeviceOwner(memberId);
                 setEndpoint(device.endpoint);
               }, "Turned on for this device.")
             }

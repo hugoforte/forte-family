@@ -23,7 +23,7 @@ vi.mock("web-push", () => {
   };
 });
 
-const device = (n: number) => ({ endpoint: `https://push.example.org/send/${n}`, p256dh: "B" + "A".repeat(85) + "Q", auth: "a".repeat(21) + "w" });
+const device = (n: number) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, p256dh: "B" + "A".repeat(85) + "Q", auth: "a".repeat(21) + "w" });
 const message = { title: "Chore due", body: "Dishes is due now.", url: "/chores" };
 
 function pushOn() {
@@ -65,7 +65,7 @@ describe("sending a push", () => {
     const error = await t.action(internal.pushNode.send, { memberIds: [childId], message }).catch((err: Error) => err);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain("A push failed for 1 of 1 devices on try 1: HTTP 403");
-    expect((error as Error).message).not.toContain("push.example.org");
+    expect((error as Error).message).not.toContain("fcm.googleapis.com");
     expect((error as Error).message).not.toContain("Chore due");
     expect(await t.query(internal.push.subscriptionsFor, { memberIds: [childId] })).toHaveLength(1);
   });
@@ -98,6 +98,19 @@ describe("sending a push", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("never sends to, and forgets, a device saved before its address was refused", async () => {
+    pushOn();
+    const t = newTest();
+    const { asChild, childId } = await familyWithParentAndChild(t);
+    await asChild.mutation(api.push.subscribe, device(1));
+    await t.run(async (ctx) => {
+      await ctx.db.insert("pushSubscriptions", { memberId: childId, ...device(2), endpoint: "https://169.254.169.254;.push.apple.com/latest" });
+    });
+    await t.action(internal.pushNode.send, { memberIds: [childId], message });
+    expect(sent.calls.map((c) => c.endpoint)).toEqual([device(1).endpoint]);
+    expect((await t.query(internal.push.subscriptionsFor, { memberIds: [childId] })).map((d) => d.endpoint)).toEqual([device(1).endpoint]);
   });
 
   it("sends nothing while push is off", async () => {
