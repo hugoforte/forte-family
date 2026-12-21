@@ -13,6 +13,9 @@ export const LATEST_PROTOCOL_VERSION = PROTOCOL_VERSIONS[0];
 export type McpTool = {
   name: string;
   description: string;
+  // A JSON Schema for the arguments; none means the tool takes none. The
+  // tool still checks what it is given, since a client may ignore it.
+  inputSchema?: Record<string, unknown>;
   // Returns an object. A ConvexError is a refusal the Agent reads; any other
   // error is a bug and surfaces.
   run: (args: Record<string, unknown>) => Promise<unknown>;
@@ -62,7 +65,7 @@ export async function handleMcpMessage(message: unknown, tools: McpTool[]): Prom
         tools: tools.map((t) => ({
           name: t.name,
           description: t.description,
-          inputSchema: { type: "object", properties: {}, additionalProperties: false },
+          inputSchema: t.inputSchema ?? { type: "object", properties: {}, additionalProperties: false },
         })),
       });
     case "tools/call": {

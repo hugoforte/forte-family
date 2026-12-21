@@ -32,6 +32,7 @@ import type * as lib_pushConfig from "../lib/pushConfig.js";
 import type * as lib_repeat from "../lib/repeat.js";
 import type * as lib_rewards from "../lib/rewards.js";
 import type * as mcp from "../mcp.js";
+import type * as mcpChores from "../mcpChores.js";
 import type * as members from "../members.js";
 import type * as proposals from "../proposals.js";
 import type * as push from "../push.js";
@@ -72,6 +73,7 @@ declare const fullApi: ApiFromModules<{
   "lib/repeat": typeof lib_repeat;
   "lib/rewards": typeof lib_rewards;
   mcp: typeof mcp;
+  mcpChores: typeof mcpChores;
   members: typeof members;
   proposals: typeof proposals;
   push: typeof push;

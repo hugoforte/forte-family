@@ -7,7 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { getCaller, requireAccess, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { applyOrPropose } from "./lib/proposals";
-import { MAX_REWARDS, MAX_WAITING_PURCHASES, parseRewardFields, refundPurchase, rewardFor } from "./lib/rewards";
+import { MAX_REWARDS, MAX_WAITING_PURCHASES, parseRewardFields, refundPurchase, rewardFor, sameReward } from "./lib/rewards";
 import { MAX_MEMBERS } from "./members";
 import { allowanceValidator } from "./schema";
 
@@ -94,13 +94,7 @@ export const edit = mutation({
   handler: async (ctx, args) => {
     const caller = await getCaller(ctx);
     const reward = await rewardFor(ctx, args.rewardId, args.version);
-    const details = parseRewardFields(args);
-    const same =
-      details.title === reward.title &&
-      details.points === reward.points &&
-      details.allowance?.amount === reward.allowance?.amount &&
-      details.allowance?.currency === reward.allowance?.currency;
-    if (same) {
+    if (sameReward(parseRewardFields(args), reward)) {
       await requireAccess(ctx, caller, "choresAndRewards", "read");
       return { status: "unchanged" as const };
     }
