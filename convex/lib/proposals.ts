@@ -8,6 +8,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { ACCESS_LEVEL_NAMES, AREA_NAMES, type Area, type Change } from "./accessRules";
 import { recordActivity } from "./activity";
+import { CHORE_KINDS } from "./chores";
 
 // So a Parent can read through the queue, and a runaway Agent cannot flood it.
 export const MAX_WAITING_PER_PROPOSER = 50;
@@ -15,8 +16,14 @@ export const MAX_WAITING_PER_PROPOSER = 50;
 // One kind of change: the Area it belongs to, the operation Access judges it
 // as, how to check its arguments, how to say it in words, and how to apply it.
 //
+// - operation may depend on the arguments: adding a Chore for a Child is
+//   assigning it, adding one for anyone is an add.
 // - parse returns the arguments as plain JSON values; only what it returns is
 //   kept, and it runs again on approval.
+// - check, when given, runs against the database once Access has let the
+//   caller ask, before the change is applied or proposed, so a change that
+//   could never apply is refused rather than proposed; it gets the caller,
+//   and throws a ConvexError to refuse.
 // - summarize is shown to every Parent and kept in the Activity, so it must
 //   say nothing a Parent may not see (another Parent's Private records).
 // - apply gets the proposer as the caller, so it must not call requireAccess
@@ -25,9 +32,10 @@ export const MAX_WAITING_PER_PROPOSER = 50;
 //   and throws a ConvexError if it has, which leaves the Proposal waiting.
 export type ProposalKind<Args = never> = {
   area: Area;
-  operation: Change;
+  operation: Change | ((args: Args) => Change);
   parse: (args: unknown) => Args;
-  summarize: (args: Args) => string;
+  check?: (ctx: MutationCtx, args: Args, caller: Caller) => Promise<void>;
+  summarize: (args: Args, ctx: MutationCtx) => string | Promise<string>;
   apply: (ctx: MutationCtx, args: Args, proposer: Caller) => Promise<void>;
 };
 
@@ -38,11 +46,10 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
   return kind === "agent" ? `${who}'s Agent` : who;
 }
 
-// Every kind of change by key. Each Area's slice adds its own kinds here;
-// slice 2 has none, since no Area holds records yet. Each kind has its own
-// argument type, which only its parse knows, hence any.
+// Every kind of change by key. Each Area's slice adds its own kinds here.
+// Each kind has its own argument type, which only its parse knows, hence any.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
-export const PROPOSAL_KINDS: ProposalKinds = {};
+export const PROPOSAL_KINDS: ProposalKinds = { ...CHORE_KINDS };
 
 function kindOf(kinds: ProposalKinds, kind: string) {
   const found = Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;
@@ -72,7 +79,9 @@ export async function applyOrPropose(
 ): Promise<{ status: "applied" } | { status: "proposed"; proposalId: Id<"proposals"> }> {
   const k = kindOf(kinds, kind);
   const parsed = k.parse(args);
-  const decision = await requireAccess(ctx, caller, k.area, k.operation);
+  const operation = typeof k.operation === "function" ? k.operation(parsed) : k.operation;
+  const decision = await requireAccess(ctx, caller, k.area, operation);
+  if (k.check) await k.check(ctx, parsed, caller);
   if (decision === "allow") {
     await k.apply(ctx, parsed, caller);
     return { status: "applied" };
@@ -89,7 +98,7 @@ export async function applyOrPropose(
       `${MAX_WAITING_PER_PROPOSER} Proposals of ${proposerLabel(proposer.proposerKind, proposer.proposerName)} already wait for a Parent; wait until a Parent decides them`,
     );
   }
-  const summary = k.summarize(parsed);
+  const summary = await k.summarize(parsed, ctx);
   const proposalId = await ctx.db.insert("proposals", {
     area: k.area,
     kind,

@@ -45,7 +45,26 @@ export function describeActivity(
       const area = e.area ? ` in ${AREA_NAMES[e.area]}` : "";
       return `${e.actorName ?? "Someone"} ${verb} what ${proposer} proposed${area}: ${e.summary ?? "a change"}`;
     }
+    case "chore.added":
+      return `${actor(e)} added the Chore ${e.summary ?? ""}`.trim();
+    case "chore.changed":
+      return `${actor(e)} changed a Chore: ${e.summary ?? ""}`.trim();
+    case "chore.deleted":
+      return `${actor(e)} deleted the Chore ${e.summary ?? ""}`.trim();
+    case "chore.done":
+      return `${actor(e)} marked the Chore ${e.summary ?? ""} done`;
+    case "chore.confirmed":
+      return `${actor(e)} confirmed ${who}'s Chore ${e.summary ?? ""}`.trim();
+    case "chore.sentBack":
+      return `${actor(e)} sent ${who}'s Chore ${e.summary ?? ""} back to be done again`;
   }
+}
+
+// Who made a change: a Member, a Member's Agent or the Family Agent.
+function actor(e: Partial<Pick<Entry, "actorName" | "proposer">>): string {
+  if (e.proposer === "familyAgent") return "The Family Agent";
+  const name = e.actorName ?? "Someone";
+  return e.proposer === "agent" ? `${name}'s Agent` : name;
 }
 
 function proposerName(proposer: Entry["proposer"], who: string): string {

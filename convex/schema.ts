@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { accessLevelValidator, areaValidator, callerKindValidator, proposalStatusValidator } from "./lib/accessRules";
+import { repeatsValidator } from "./lib/repeat";
 
 export const roleValidator = v.union(v.literal("parent"), v.literal("child"));
 
@@ -18,7 +19,15 @@ export const activityActionValidator = v.union(
   v.literal("proposal.made"),
   v.literal("proposal.approved"),
   v.literal("proposal.declined"),
+  v.literal("chore.added"),
+  v.literal("chore.changed"),
+  v.literal("chore.deleted"),
+  v.literal("chore.done"),
+  v.literal("chore.confirmed"),
+  v.literal("chore.sentBack"),
 );
+
+export const choreStatusValidator = v.union(v.literal("open"), v.literal("done"), v.literal("confirmed"));
 
 // Who made a Proposal: a Member (a Child at Suggest), a Member's Agent, or the
 // Family Agent.
@@ -129,6 +138,56 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_proposer", ["proposerKind", "proposerId"])
     .index("by_proposer_status", ["proposerKind", "proposerId", "status"]),
+
+  // Chores (lib/chores.ts). Shared with every Member who has Access to Chores
+  // and Rewards. open: to do; done: the Child says it is done and it waits for
+  // a Parent; confirmed: a Parent confirmed it and its Points were earned.
+  chores: defineTable({
+    title: v.string(),
+    points: v.number(),
+    // A Child. Absent means any Child may do it; the first to mark it done
+    // becomes its assignee.
+    assigneeId: v.optional(v.id("members")),
+    dueAt: v.optional(v.number()),
+    repeats: repeatsValidator,
+    // The IANA time zone the Chore was set in, and the minutes past midnight
+    // it was set to be due at there, so a repeating Chore keeps its
+    // wall-clock time (lib/repeat.ts). dueMinutes is set with dueAt.
+    timeZone: v.string(),
+    dueMinutes: v.optional(v.number()),
+    status: choreStatusValidator,
+    // Goes up by one whenever the Chore's details change (title, Points, due
+    // time, repeat), so an edit or delete waiting as a Proposal is applied
+    // only to the Chore as its proposer saw it. Being done, sent back or
+    // given to another Child does not count.
+    version: v.number(),
+    // The Child who marked it done, who earns its Points: its assignee, or
+    // for a Chore open to any Child, whoever did it first. A Chore open to any
+    // Child stays open to any Child, and so does its next one.
+    doneAt: v.optional(v.number()),
+    doneById: v.optional(v.id("members")),
+    confirmedAt: v.optional(v.number()),
+    confirmedById: v.optional(v.id("members")),
+    confirmedByName: v.optional(v.string()),
+  })
+    .index("by_status", ["status"])
+    .index("by_status_confirmed", ["status", "confirmedAt"])
+    .index("by_assignee", ["assigneeId", "status"])
+    .index("by_doneBy", ["doneById", "status"]),
+
+  // Every change to a Member's Points, oldest first. balanceAfter is the
+  // Member's Points after this row, so a balance is one indexed read.
+  pointEntries: defineTable({
+    memberId: v.id("members"),
+    amount: v.number(),
+    balanceAfter: v.number(),
+    // What it was for, in words, kept as text so it still reads after the
+    // Chore is gone.
+    note: v.string(),
+    choreId: v.optional(v.id("chores")),
+    byId: v.optional(v.id("members")),
+    byName: v.optional(v.string()),
+  }).index("by_member", ["memberId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no
