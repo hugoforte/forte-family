@@ -29,6 +29,25 @@ export function pollMsFrom(value) {
   return seconds * 1000;
 }
 
+/**
+ * Whether the process that started the Worker is gone, so the Worker should
+ * end too rather than run on unseen (a stopped Windows task leaves it behind).
+ * On Unix an orphan gets a new parent id; on Windows the id stays and the
+ * process is gone.
+ * @param {number} startPpid the parent id when the Worker started
+ * @param {number} ppid the parent id now
+ * @param {(pid: number, signal: 0) => unknown} kill process.kill
+ */
+export function parentGone(startPpid, ppid, kill) {
+  if (ppid !== startPpid) return true;
+  try {
+    kill(startPpid, 0);
+    return false;
+  } catch (err) {
+    return /** @type {NodeJS.ErrnoException} */ (err).code === "ESRCH";
+  }
+}
+
 /** checkWorker -> CHECK_WORKER, for per-kind settings. @param {string} kind */
 const envSuffix = (kind) => kind.replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase();
 

@@ -7,7 +7,7 @@
 //   WORKER_TOKEN      the Worker's key; the deployment keeps only its SHA-256
 //   AI_BASE_URL, AI_MODEL, AI_API_KEY (and per-kind overrides, see lib.mjs)
 //   POLL_SECONDS      how often to ask when nothing waits (default 10)
-import { pollMsFrom, workOnce } from "./lib.mjs";
+import { parentGone, pollMsFrom, workOnce } from "./lib.mjs";
 
 const url = process.env.FORTE_FAMILY_URL?.replace(/\/$/, "");
 const token = process.env.WORKER_TOKEN;
@@ -38,6 +38,18 @@ const sleep = (ms) =>
     const timer = setTimeout(done, ms);
     stop.signal.addEventListener("abort", done);
   });
+
+// --stop-with-parent: a wrapper that keeps the Worker running (Start-Worker.ps1)
+// going away is a stop too, so the Worker never outlives it.
+if (process.argv.includes("--stop-with-parent")) {
+  const startPpid = process.ppid;
+  setInterval(() => {
+    if (!stop.signal.aborted && parentGone(startPpid, process.ppid, process.kill)) {
+      console.log("The process that started the Worker is gone: stopping after the current piece");
+      stop.abort();
+    }
+  }, 15_000).unref();
+}
 
 let backoff = pollMs;
 console.log(`Worker asking ${url} for AI Work every ${pollMs / 1000} s`);
