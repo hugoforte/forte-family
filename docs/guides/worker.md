@@ -79,4 +79,4 @@ How it runs:
 - A fork clones its own repository in step 2: the Worker follows the clone's `origin`.
 - `Invoke-Pester scripts/worker/windows` (Pester 5 or later) tests the checks behind `-Check`; CI does not run it.
 
-For a local model with [Ollama](https://ollama.com), use `AI_BASE_URL=http://127.0.0.1:11434/v1` (Ollama listens on 127.0.0.1; `localhost` can resolve to `::1` first). Ollama starts at logon by itself. If its GPU support fails on an older graphics driver, the user environment variable `OLLAMA_LLM_LIBRARY=cpu` makes it use the processor.
+For a local model with [Ollama](https://ollama.com), use `AI_BASE_URL=http://127.0.0.1:11434/v1` (Ollama listens on 127.0.0.1; `localhost` can resolve to `::1` first). Ollama starts at logon by itself; on Windows, `Start-Worker.ps1` also checks its server before each start and every minute, and starts `ollama serve` when it does not answer (its app can stay running without it), with the log in `ollama.log` beside `worker.env`. If its GPU support fails on an older graphics driver, the user environment variable `OLLAMA_LLM_LIBRARY=cpu` makes it use the processor.

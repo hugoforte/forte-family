@@ -22,6 +22,10 @@
     running by a copy that was killed is stopped first, once its process id and start time in
     worker.pid show it is that Worker.
 
+    When an AI_BASE_URL in worker.env is Ollama on this machine (a loopback address at port
+    11434), the server is checked before each start and every minute; when it does not answer
+    for 20 seconds, this script starts ollama serve hidden, its log in ollama.log in WorkRoot.
+
     worker.env alone sets the Worker's variables: the same names set for this process are
     removed before the Worker starts, since Node's --env-file would not override them.
 
@@ -84,6 +88,16 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed with exit code $LASTEXITCODE" }
     }
 
+    # With Ollama on this machine as its model, keep Ollama's server up: its app can stay running
+    # with the server gone, and then every piece fails.
+    $ollamaUrl = Get-OllamaUrl -Settings (Read-WorkerEnvFile -Path $envFile)
+    $ollamaPath = Find-Ollama
+    function Repair-Ollama {
+        if (-not $ollamaUrl) { return }
+        $note = Restore-OllamaServer -Url $ollamaUrl -OllamaPath $ollamaPath -LogPath (Join-Path $WorkRoot 'ollama.log')
+        if ($note) { Write-Warning "$(Get-Date -Format o) $note" }
+    }
+
     function Exit-IfStopped {
         param([int]$Seconds = 0)
         if ((Wait-WorkerPause -Seconds $Seconds -Stopped $stopped)) {
@@ -110,6 +124,7 @@ try {
             Write-Warning "$($_.Exception.Message); running the clone as it is"
         }
 
+        Repair-Ollama
         Exit-IfStopped
         $at = (& $git -C $clone rev-parse --short HEAD)
         Write-Host "$(Get-Date -Format o) starting the Worker at $at"
@@ -119,7 +134,9 @@ try {
         if (-not $worker) { Write-Host "$(Get-Date -Format o) the task was stopped as the Worker started: stopped it"; exit 0 }
         Set-Content -Path $pidFile -Value (Get-WorkerRecord -Process $worker)
         $restartAt = (Get-Date).AddHours($RestartAfterHours)
+        $ollamaCheckAt = (Get-Date).AddMinutes(1)
         while (-not $worker.WaitForExit(15000)) {
+            if ((Get-Date) -ge $ollamaCheckAt) { Repair-Ollama; $ollamaCheckAt = (Get-Date).AddMinutes(1) }
             if (& $stopped) {
                 Write-Host "$(Get-Date -Format o) the task was stopped: stopping the Worker"
                 $worker | Stop-Process -Force
