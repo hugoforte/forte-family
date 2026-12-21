@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { modelFor, pollMsFrom, runPiece, workOnce } from "./lib.mjs";
+import { modelFor, parentGone, pollMsFrom, runPiece, workOnce } from "./lib.mjs";
 
 const env = { AI_BASE_URL: "http://model.local/v1", AI_MODEL: "small-model", AI_API_KEY: "k" };
 
@@ -27,6 +27,28 @@ describe("pollMsFrom", () => {
 
   test.each(["", "0", "-1", "soon"])("refuses POLL_SECONDS=%j", (value) => {
     expect(() => pollMsFrom(value)).toThrow(`POLL_SECONDS must be a number of seconds above 0, not "${value}"`);
+  });
+});
+
+describe("parentGone", () => {
+  const alive = () => true;
+  const gone = () => {
+    throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+  };
+
+  test("says the process that started the Worker is gone, however the system shows it", () => {
+    expect(parentGone(100, 100, alive)).toBe(false);
+    // Unix: an orphan gets a new parent.
+    expect(parentGone(100, 1, alive)).toBe(true);
+    // Windows: the parent id stays, the process does not.
+    expect(parentGone(100, 100, gone)).toBe(true);
+  });
+
+  test("treats a parent it may not signal as alive", () => {
+    const denied = () => {
+      throw Object.assign(new Error("not permitted"), { code: "EPERM" });
+    };
+    expect(parentGone(100, 100, denied)).toBe(false);
   });
 });
 

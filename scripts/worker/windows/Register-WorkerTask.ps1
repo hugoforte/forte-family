@@ -1,60 +1,62 @@
 <#
 .SYNOPSIS
-    Registers the "ForteFamily Worker" scheduled task: Start-Worker.ps1 at logon.
+    Registers the "ForteFamily Worker" scheduled task: Start-Worker.ps1 when you log on.
 
 .DESCRIPTION
-    The task runs Start-Worker.ps1 beside this script as the current user while that user is
-    logged on, from the moment they log on, with no time limit. If the Worker stops with an
-    error, Windows starts it again after a minute, up to 3 times. A second start while one runs
-    is ignored. PowerShell runs with a hidden window. It needs no administrator rights.
+    The task runs Start-Worker.ps1 beside this script as the current user, from logon, while
+    logged on, with no time limit, on battery too. Start-Worker.ps1 keeps the Worker running and
+    starts it again itself when it stops; Task Scheduler only starts it. A second start while it
+    runs is ignored. It runs in a console nobody sees (conhost --headless), which closing a window
+    cannot stop. It needs no administrator rights.
 
-    Register it from a checkout that stays put; Start-Worker.ps1 runs the Worker from its own
-    clone, kept on origin/main.
+    Register it from the clone Start-Worker.ps1 keeps in its WorkRoot
+    (%LOCALAPPDATA%\forte-family-worker\forte-family), so the task runs the script on main.
 
 .PARAMETER Check
-    Report whether the task is registered as this script would register it. Changes nothing,
-    and exits 1 when anything differs.
+    Report whether the task is registered as this script would register it, and whether the
+    Worker could start (worker.env readable, node and git found). Changes nothing, and exits 1
+    when anything differs.
 
 .EXAMPLE
-    .\scripts\worker\windows\Register-WorkerTask.ps1
+    & "$env:LOCALAPPDATA\forte-family-worker\forte-family\scripts\worker\windows\Register-WorkerTask.ps1"
 
 .EXAMPLE
-    .\scripts\worker\windows\Register-WorkerTask.ps1 -Check
+    & "$env:LOCALAPPDATA\forte-family-worker\forte-family\scripts\worker\windows\Register-WorkerTask.ps1" -Check
 #>
 [CmdletBinding()]
 param(
     [string]$TaskName = 'ForteFamily Worker',
+    [string]$WorkRoot = (Join-Path $env:LOCALAPPDATA 'forte-family-worker'),
     [switch]$Check
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'ForteFamilyWorker.psm1') -Force
 $script = Join-Path $PSScriptRoot 'Start-Worker.ps1'
-$arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
+$execute = 'conhost.exe'
+$arguments = "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`" -WorkRoot `"$WorkRoot`""
 $userId = "$env:USERDOMAIN\$env:USERNAME"
 
 if ($Check) {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    $drift = @()
-    if (-not $task) { $drift += 'not registered' }
-    else {
-        if ($task.Actions[0].Arguments -ne $arguments) { $drift += "runs '$($task.Actions[0].Arguments)'" }
-        if (-not ($task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' -and $_.UserId -eq $userId })) {
-            $drift += "does not start when $userId logs on"
-        }
+    $drift = @(Get-WorkerTaskDrift -Task $task -Execute $execute -Arguments $arguments -UserId $userId)
+    $drift += @(Test-WorkerEnvFile -Path (Join-Path $WorkRoot 'worker.env')) | Where-Object { $_ }
+    foreach ($tool in 'node', 'git') {
+        if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { $drift += "$tool is not on the PATH" }
     }
-    if ($drift) { $drift | ForEach-Object { Write-Host "to do: '$TaskName' $_" } }
-    else { Write-Host "ok: '$TaskName' runs $script when $userId logs on" }
+    if ($drift) { $drift | ForEach-Object { Write-Host "to do: $_" } }
+    else { Write-Host "ok: '$TaskName' starts $script when $userId logs on ($("$($task.State)".ToLower()) now)" }
     exit ([int]($drift.Count -gt 0))
 }
 
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments -WorkingDirectory $PSScriptRoot
+$action = New-ScheduledTaskAction -Execute $execute -Argument $arguments -WorkingDirectory $PSScriptRoot
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
-    -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $principal = New-ScheduledTaskPrincipal -UserId $userId -LogonType Interactive -RunLevel Limited
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
-    -Description "Runs the Family's Worker (docs/guides/worker.md), which takes AI Work from the deployment." `
+    -Description "Keeps the Family's Worker running (docs/guides/worker.md): it takes AI Work from the deployment." `
     -Force | Out-Null
-Write-Host "Registered '$TaskName': starts when $userId logs on, running $script"
+Write-Host "Registered '$TaskName': starts $script when $userId logs on"
 Write-Host "Start it now with: Start-ScheduledTask -TaskName '$TaskName'"

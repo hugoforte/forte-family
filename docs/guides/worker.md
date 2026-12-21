@@ -36,7 +36,7 @@ How AI Work runs. The words follow [GLOSSARY.md](../../GLOSSARY.md); the rules c
    |---|---|
    | `FORTE_FAMILY_URL` | The deployment's HTTP actions URL, `https://<deployment>.convex.site` |
    | `WORKER_TOKEN` | The key from step 1 |
-   | `AI_BASE_URL` | An OpenAI-compatible endpoint, such as `http://localhost:11434/v1` for a local model, or a cloud provider's |
+   | `AI_BASE_URL` | An OpenAI-compatible endpoint, such as `http://127.0.0.1:11434/v1` for a local model with Ollama, or a cloud provider's |
    | `AI_MODEL` | The model to use |
    | `AI_API_KEY` | The endpoint's key, if it needs one |
    | `POLL_SECONDS` | How often to ask when nothing waits, in seconds above 0; 10 by default |
@@ -49,12 +49,20 @@ How AI Work runs. The words follow [GLOSSARY.md](../../GLOSSARY.md); the rules c
 
 4. Keep it running with the machine's own service manager (a systemd unit, a launchd agent, a Windows scheduled task, as below), and press **Check the Worker** on the Family page. Ctrl+C or SIGTERM stops it after the piece it is running; a second one stops it at once, and that piece is handed out again later.
 
+To replace the key, repeat steps 1 and 2, put the new key where the Worker reads it, and restart the Worker. Without `WORKER_TOKEN_SHA256` the endpoints answer 404 and no Worker can connect, as on preview deployments.
+
 ### On Windows
 
-[`scripts/worker/windows`](../../scripts/worker/windows) runs the Worker as a scheduled task that starts when you log on, with no administrator rights:
+[`scripts/worker/windows`](../../scripts/worker/windows) keeps the Worker running from when you log on, with no administrator rights:
 
-1. Put the variables from step 3 in `%LOCALAPPDATA%\forte-family-worker\worker.env`, one `NAME=value` per line, readable only by you. It holds the key.
-2. Clone this repository into that folder, kept for the Worker alone, and register the task from it:
+1. Write the variables from step 3 to `%LOCALAPPDATA%\forte-family-worker\worker.env`, one `NAME=value` per line, as UTF-8 without a byte order mark (Node misreads anything else). It holds the key, so it stays outside any checkout. In Windows PowerShell:
+
+   ```powershell
+   $dir = "$env:LOCALAPPDATA\forte-family-worker"; New-Item -ItemType Directory -Force $dir | Out-Null
+   [IO.File]::WriteAllLines("$dir\worker.env", @('FORTE_FAMILY_URL=https://<deployment>.convex.site', 'WORKER_TOKEN=<key>', 'AI_BASE_URL=http://127.0.0.1:11434/v1', 'AI_MODEL=<model>'))
+   ```
+
+2. Clone this repository into that folder, kept for the Worker alone, register the task from that clone, and start it:
 
    ```powershell
    git clone https://github.com/hugoforte/forte-family "$env:LOCALAPPDATA\forte-family-worker\forte-family"
@@ -62,8 +70,13 @@ How AI Work runs. The words follow [GLOSSARY.md](../../GLOSSARY.md); the rules c
    Start-ScheduledTask -TaskName 'ForteFamily Worker'
    ```
 
-`Start-Worker.ps1` resets that clone to `origin/main` at every start, so the Worker runs what production runs, and writes what it prints to `worker.log` and `worker.err.log` beside `worker.env`. If the Worker stops with an error, Windows starts it again after a minute, up to 3 times. `Register-WorkerTask.ps1 -Check` says whether the task is set up. A fork clones its own repository in step 2: the Worker follows the clone's `origin`.
+How it runs:
 
-For a local model with [Ollama](https://ollama.com), use `AI_BASE_URL=http://127.0.0.1:11434/v1`. Ollama starts at logon by itself. If its GPU support fails on an older graphics driver, the user environment variable `OLLAMA_LLM_LIBRARY=cpu` makes it use the processor.
+- `Start-Worker.ps1` brings the clone to `origin/main`, starts the Worker, and starts it again a minute after it stops. Once a day it restarts it to run what is on `main`. When GitHub cannot be reached it runs the clone as it is. Each run executes what is on `main` with your rights, so the Worker is only as safe as the repository.
+- It writes what it does to `start.log`, and the Worker's output to `worker.log` and `worker.err.log`, all beside `worker.env`. A problem with `worker.env`, Node or Git stops it, with the reason in `start.log`.
+- `Register-WorkerTask.ps1 -Check` says whether the task is registered as it should be and whether the Worker could start.
+- To restart the Worker, for a new key say, run `Stop-ScheduledTask -TaskName 'ForteFamily Worker'`, then `Start-ScheduledTask -TaskName 'ForteFamily Worker'`. The new start stops the Worker the old one left behind.
+- A fork clones its own repository in step 2: the Worker follows the clone's `origin`.
+- `Invoke-Pester scripts/worker/windows` (Pester 5 or later) tests the checks behind `-Check`; CI does not run it.
 
-To replace the key, repeat steps 1 and 2 and restart the Worker. Without `WORKER_TOKEN_SHA256` the endpoints answer 404 and no Worker can connect, as on preview deployments.
+For a local model with [Ollama](https://ollama.com), use `AI_BASE_URL=http://127.0.0.1:11434/v1` (Ollama listens on 127.0.0.1; `localhost` can resolve to `::1` first). Ollama starts at logon by itself. If its GPU support fails on an older graphics driver, the user environment variable `OLLAMA_LLM_LIBRARY=cpu` makes it use the processor.
