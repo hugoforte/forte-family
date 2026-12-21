@@ -62,19 +62,19 @@ To replace the key, repeat steps 1 and 2, put the new key where the Worker reads
    [IO.File]::WriteAllLines("$dir\worker.env", @('FORTE_FAMILY_URL=https://<deployment>.convex.site', 'WORKER_TOKEN=<key>', 'AI_BASE_URL=http://127.0.0.1:11434/v1', 'AI_MODEL=<model>'))
    ```
 
-2. Clone this repository into that folder, kept for the Worker alone, register the task from that clone, and start it:
+2. Clone this repository into that folder, kept for the Worker alone, register the task from that clone, and start it. Windows runs no scripts by default, so the registration gets `-ExecutionPolicy Bypass` for that one run; the machine's policy stays as it is:
 
    ```powershell
    git clone https://github.com/hugoforte/forte-family "$env:LOCALAPPDATA\forte-family-worker\forte-family"
-   & "$env:LOCALAPPDATA\forte-family-worker\forte-family\scripts\worker\windows\Register-WorkerTask.ps1"
+   powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\forte-family-worker\forte-family\scripts\worker\windows\Register-WorkerTask.ps1"
    Start-ScheduledTask -TaskName 'ForteFamily Worker'
    ```
 
 How it runs:
 
 - `Start-Worker.ps1` brings the clone to `origin/main`, starts the Worker, and starts it again a minute after it stops. Once a day it restarts it to run what is on `main`. When GitHub cannot be reached it runs the clone as it is. Each run executes what is on `main` with your rights, so the Worker is only as safe as the repository.
-- It writes what it does to `start.log`, and the Worker's output to `worker.log` and `worker.err.log`, all beside `worker.env`. A problem with `worker.env`, Node or Git stops it, with the reason in `start.log`.
-- `Register-WorkerTask.ps1 -Check` says whether the task is registered as it should be and whether the Worker could start.
+- It writes what it does to `start.log`, and the Worker's output to `worker.log` and `worker.err.log`, all beside `worker.env`. A problem with `worker.env`, Node or Git stops it, with the reason in `start.log`. `worker.env` alone sets the Worker's variables: the same names set in your environment are ignored.
+- `Register-WorkerTask.ps1 -Check` (run the same way, with `-Check` after the path) says whether the task is registered as it should be and whether the Worker could start.
 - To restart the Worker, for a new key say, run `Stop-ScheduledTask -TaskName 'ForteFamily Worker'`, then `Start-ScheduledTask -TaskName 'ForteFamily Worker'`. The new start stops the Worker the old one left behind.
 - A fork clones its own repository in step 2: the Worker follows the clone's `origin`.
 - `Invoke-Pester scripts/worker/windows` (Pester 5 or later) tests the checks behind `-Check`; CI does not run it.

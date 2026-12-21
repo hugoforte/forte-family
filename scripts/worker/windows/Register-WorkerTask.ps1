@@ -18,10 +18,12 @@
     when anything differs.
 
 .EXAMPLE
-    & "$env:LOCALAPPDATA\forte-family-worker\forte-family\scripts\worker\windows\Register-WorkerTask.ps1"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\forte-family-worker\forte-family\scripts\worker\windows\Register-WorkerTask.ps1"
+
+    Windows runs no scripts by default: -ExecutionPolicy Bypass allows this one run only.
 
 .EXAMPLE
-    & "$env:LOCALAPPDATA\forte-family-worker\forte-family\scripts\worker\windows\Register-WorkerTask.ps1" -Check
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\forte-family-worker\forte-family\scripts\worker\windows\Register-WorkerTask.ps1" -Check
 #>
 [CmdletBinding()]
 param(

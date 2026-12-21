@@ -21,9 +21,51 @@ function Test-WorkerEnvFile {
     $names = [Text.Encoding]::UTF8.GetString($bytes) -split "`r?`n" |
         Where-Object { $_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\S' } |
         ForEach-Object { $Matches[1] }
-    $missing = @('FORTE_FAMILY_URL', 'WORKER_TOKEN', 'AI_BASE_URL', 'AI_MODEL') | Where-Object { $names -notcontains $_ }
+    $missing = @(
+        @('FORTE_FAMILY_URL', 'WORKER_TOKEN') | Where-Object { $names -notcontains $_ }
+        # A kind of AI Work may have its own model instead of the default (modelFor in lib.mjs).
+        @('AI_BASE_URL', 'AI_MODEL') | Where-Object { $name = $_; -not ($names | Where-Object { $_ -eq $name -or $_ -like "$($name)_*" }) }
+    )
     if ($missing) { return "$Path sets no $($missing -join ', ')" }
     $null
+}
+
+function Clear-InheritedWorkerEnv {
+    <#
+    Removes the Worker's settings from this process, so the Worker started from it reads them
+    from worker.env alone: Node's --env-file never overrides a variable already set.
+    #>
+    Get-ChildItem Env: |
+        Where-Object { $_.Name -match '^(FORTE_FAMILY_URL|WORKER_TOKEN|POLL_SECONDS|AI_.*)$' } |
+        ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" }
+}
+
+function Get-WorkerRecord {
+    <# What worker.pid keeps of a Worker: its process id and start time (UTC ticks). #>
+    param([Parameter(Mandatory)]$Process)
+    "$($Process.Id) $($Process.StartTime.ToUniversalTime().Ticks)"
+}
+
+function Test-SameWorker {
+    <#
+    Whether Process is the Worker that Record (from Get-WorkerRecord) describes. Windows reuses
+    process ids, so the start time must match too; anything it cannot tell is not the Worker.
+    #>
+    param([string]$Record, $Process)
+    $id, $ticks = "$Record".Trim() -split '\s+'
+    if (-not $Process -or -not $ticks -or $Process.ProcessName -ne 'node' -or "$($Process.Id)" -ne $id) { return $false }
+    try { $Process.StartTime.ToUniversalTime().Ticks -eq [long]$ticks } catch { $false }
+}
+
+function Wait-WorkerPause {
+    <# Waits Seconds, looking every 2 seconds whether the task was stopped; $true if it was. #>
+    param([Parameter(Mandatory)][int]$Seconds, [Parameter(Mandatory)][scriptblock]$Stopped)
+    $until = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $until) {
+        if (& $Stopped) { return $true }
+        Start-Sleep -Milliseconds ([Math]::Max(0, [Math]::Min(2000, ($until - (Get-Date)).TotalMilliseconds)))
+    }
+    [bool](& $Stopped)
 }
 
 function Get-WorkerTaskDrift {
@@ -39,8 +81,13 @@ function Get-WorkerTaskDrift {
     )
     if (-not $Task) { return @('the task is not registered') }
     $drift = New-Object System.Collections.Generic.List[string]
-    # Task Scheduler stores the user with or without the machine name, as it was registered.
-    $sameUser = { param($a) ($a -split '\\')[-1] -eq ($UserId -split '\\')[-1] }
+    # Task Scheduler stores the user with or without the machine name, as it was registered;
+    # two names that both carry one must carry the same.
+    $sameUser = {
+        param($a)
+        if ("$a".Contains('\') -and $UserId.Contains('\')) { return $a -eq $UserId }
+        ("$a" -split '\\')[-1] -eq ($UserId -split '\\')[-1]
+    }
     if ("$($Task.State)" -eq 'Disabled') { $drift.Add('the task is disabled') }
     $actions = @($Task.Actions)
     if ($actions.Count -ne 1 -or $actions[0].Execute -ne $Execute -or $actions[0].Arguments -ne $Arguments) {
@@ -56,7 +103,8 @@ function Get-WorkerTaskDrift {
     if (-not (& $sameUser $Task.Principal.UserId) -or "$($Task.Principal.LogonType)" -ne 'Interactive') {
         $drift.Add("it runs as $($Task.Principal.UserId) ($($Task.Principal.LogonType)), not $UserId while logged on")
     }
+    if ("$($Task.Principal.RunLevel)" -ne 'Limited') { $drift.Add("it runs with $($Task.Principal.RunLevel) rights, not Limited") }
     $drift.ToArray()
 }
 
-Export-ModuleMember -Function Test-WorkerEnvFile, Get-WorkerTaskDrift
+Export-ModuleMember -Function Test-WorkerEnvFile, Clear-InheritedWorkerEnv, Get-WorkerRecord, Test-SameWorker, Wait-WorkerPause, Get-WorkerTaskDrift

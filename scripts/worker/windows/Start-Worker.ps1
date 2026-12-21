@@ -17,9 +17,13 @@
 
     What this script does goes to start.log in WorkRoot; what the Worker prints goes to
     worker.log and worker.err.log, each replaced when the Worker starts. One copy runs at a time:
-    a second waits half a minute for the first to end, then exits. When the task is stopped,
-    this copy stops the Worker within 15 seconds and ends. A Worker left running by a copy that
-    was killed is stopped first.
+    a second waits a minute for the first to end, then exits. When the task is stopped, this
+    copy stops the Worker within 15 seconds and ends, and starts nothing after. A Worker left
+    running by a copy that was killed is stopped first, once its process id and start time in
+    worker.pid show it is that Worker.
+
+    worker.env alone sets the Worker's variables: the same names set for this process are
+    removed before the Worker starts, since Node's --env-file would not override them.
 
     The clone is reset hard and cleaned at every round, so never work in it. Every round runs
     whatever is on main with your rights, so the Worker is only as safe as the repository.
@@ -46,9 +50,9 @@ $pidFile = Join-Path $WorkRoot 'worker.pid'
 
 # Held open for the whole run, so a second copy cannot take it; Windows lets go when this
 # process ends, however it ends. A copy whose task was just stopped takes up to 15 seconds to
-# notice and let go, so wait a little longer than that.
+# notice and let go (longer while git waits on the network), so wait well past that.
 $lock = $null
-foreach ($try in 1..10) {
+foreach ($try in 1..20) {
     try { $lock = [IO.File]::Open((Join-Path $WorkRoot 'start.lock'), 'OpenOrCreate', 'ReadWrite', 'None'); break }
     catch { Start-Sleep -Seconds 3 }
 }
@@ -56,6 +60,7 @@ if (-not $lock) { Write-Host "Another Start-Worker.ps1 runs the Worker already";
 # Stop-ScheduledTask ends only the task's own process (conhost), not this one: when it is gone,
 # this copy stops the Worker and ends too.
 $parentId = (Get-CimInstance Win32_Process -Filter "ProcessId = $PID").ParentProcessId
+$stopped = { -not (Get-Process -Id $parentId -ErrorAction SilentlyContinue) }
 
 Start-Transcript -Path (Join-Path $WorkRoot 'start.log') | Out-Null
 try {
@@ -65,6 +70,7 @@ try {
 
     $problem = Test-WorkerEnvFile -Path $envFile
     if ($problem) { throw $problem }
+    Clear-InheritedWorkerEnv
     $node = (Get-Command node -ErrorAction SilentlyContinue).Source
     if (-not $node) { throw "Node is not on the PATH this task gets (no PowerShell profile runs): add Node's folder to your user PATH" }
     $git = (Get-Command git -ErrorAction SilentlyContinue).Source
@@ -72,14 +78,24 @@ try {
 
     # A Worker whose Start-Worker.ps1 was killed (Stop-ScheduledTask) is still running.
     if (Test-Path $pidFile) {
-        $old = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction SilentlyContinue
-        if ($old -and $old.ProcessName -eq 'node') { Write-Host "Stopping the Worker left running (process $($old.Id))"; $old | Stop-Process -Force }
+        $record = Get-Content -Raw $pidFile
+        $oldId = 0
+        $old = if ([int]::TryParse(("$record".Trim() -split '\s+')[0], [ref]$oldId)) { Get-Process -Id $oldId -ErrorAction SilentlyContinue }
+        if (Test-SameWorker -Record $record -Process $old) { Write-Host "Stopping the Worker left running (process $($old.Id))"; $old | Stop-Process -Force }
         Remove-Item $pidFile
     }
 
     function Invoke-Git {
         & $git @args
         if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed with exit code $LASTEXITCODE" }
+    }
+
+    function Exit-IfStopped {
+        param([int]$Seconds = 0)
+        if ((Wait-WorkerPause -Seconds $Seconds -Stopped $stopped)) {
+            Write-Host "$(Get-Date -Format o) the task was stopped"
+            exit 0
+        }
     }
 
     for (;;) {
@@ -94,12 +110,13 @@ try {
         catch {
             if (-not (Test-Path (Join-Path $clone '.git'))) {
                 Write-Warning "$($_.Exception.Message); trying again in a minute"
-                Start-Sleep -Seconds 60
+                Exit-IfStopped -Seconds 60
                 continue
             }
             Write-Warning "$($_.Exception.Message); running the clone as it is"
         }
 
+        Exit-IfStopped
         $at = (& $git -C $clone rev-parse --short HEAD)
         Write-Host "$(Get-Date -Format o) starting the Worker at $at"
         $worker = Start-Process -FilePath $node -ArgumentList "--env-file=`"$envFile`"", "`"$(Join-Path $clone 'scripts\worker\worker.mjs')`"", '--stop-with-parent' `
@@ -107,10 +124,10 @@ try {
             -RedirectStandardOutput (Join-Path $WorkRoot 'worker.log') -RedirectStandardError (Join-Path $WorkRoot 'worker.err.log')
         # Without its handle taken now, Windows PowerShell never reports the exit code.
         $null = $worker.Handle
-        Set-Content -Path $pidFile -Value $worker.Id
+        Set-Content -Path $pidFile -Value (Get-WorkerRecord -Process $worker)
         $restartAt = (Get-Date).AddHours($RestartAfterHours)
         while (-not $worker.WaitForExit(15000)) {
-            if (-not (Get-Process -Id $parentId -ErrorAction SilentlyContinue)) {
+            if (& $stopped) {
                 Write-Host "$(Get-Date -Format o) the task was stopped: stopping the Worker"
                 $worker | Stop-Process -Force
                 Remove-Item $pidFile -ErrorAction SilentlyContinue
@@ -125,7 +142,8 @@ try {
         }
         if ((Get-Date) -lt $restartAt) {
             Write-Warning "$(Get-Date -Format o) the Worker stopped with exit code $($worker.ExitCode) (see worker.err.log); starting it again in a minute"
-            Start-Sleep -Seconds 60
+            Remove-Item $pidFile -ErrorAction SilentlyContinue
+            Exit-IfStopped -Seconds 60
         }
         Remove-Item $pidFile -ErrorAction SilentlyContinue
     }
