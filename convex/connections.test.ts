@@ -285,9 +285,12 @@ describe("Connections", () => {
     const { t, asChild } = await setup();
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
     const huge = imported("big", { notes: "x".repeat(70 * 1024) });
-    fake.next = { workouts: [huge, { ...imported("nulls"), durationMin: null, notes: null, timeZone: null }, { ...imported("x"), externalId: 7 }, imported("ok")] as unknown as ImportedWorkout[] };
+    const tagged = { ...imported("ok"), program: { id: "stronglifts", workoutKey: "A" } };
+    fake.next = { workouts: [huge, { ...imported("nulls"), durationMin: null, notes: null, timeZone: null }, { ...imported("x"), externalId: 7 }, tagged] as unknown as ImportedWorkout[] };
     await poll(t);
     expect((await workouts(t)).map((w) => w.title)).toEqual(["Session nulls", "Session ok"]);
+    // A Connector's Workout never moves a Program.
+    expect((await workouts(t))[1].program).toBeUndefined();
     expect((await asChild.query(api.connections.mine, {}))[0].error).toBe("2 Workouts not brought in: Session big: it is more than 64 KB");
   });
 

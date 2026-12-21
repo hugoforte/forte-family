@@ -8,12 +8,13 @@ import { action, env, internalAction, internalMutation, internalQuery, mutation,
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { ALL_CONNECTORS, enabledConnectors } from "./connectors";
-import { ConnectorRefusal, type Connector, type ImportedExercise, type ImportedWorkout } from "./connectors/types";
+import { ConnectorRefusal, type Connector } from "./connectors/types";
 import { requireAccess, requireMember } from "./lib/access";
 import { recordChangeIn } from "./lib/activity";
-import { ExerciseFinder } from "./lib/exercises";
+import { ExerciseFinder, type OutsideExercise } from "./lib/exercises";
+import { bringInWorkouts } from "./lib/outsideWorkouts";
 import { checkSealingKey, seal, unseal } from "./lib/sealing";
-import { MAX_EXERCISES, MAX_SETS, MAX_WORKOUT_BYTES, parseWorkoutFields } from "./lib/workouts";
+import { MAX_WORKOUT_BYTES } from "./lib/workouts";
 
 // Connections polled each run of the cron, at most, so one run stays small.
 const POLL_BATCH = 20;
@@ -257,11 +258,10 @@ export const keepSecret = internalMutation({
   },
 });
 
-// Writes what a poll brought in as the Member's own Workouts, each once, and
-// keeps the Connector's cursor. Each Workout is checked here, alone: one the
-// Training rules refuse is skipped and counted, not written half, though an
-// Exercise added for it stays, ready for the next. When the service has
-// more, the Connection is due again at once.
+// Writes what a poll brought in as the Member's own Workouts, each once
+// (lib/outsideWorkouts.ts), and keeps the Connector's cursor. A Workout the
+// Training rules refuse is skipped and counted on the Connection. When the
+// service has more, the Connection is due again at once.
 export const bringIn = internalMutation({
   args: { connectionId: v.id("connections"), workouts: v.array(v.any()), cursor: v.optional(v.string()), more: v.boolean() },
   returns: v.null(),
@@ -277,37 +277,8 @@ export const bringIn = internalMutation({
     const connector = { id: c.connectorId, name };
     await requireOwnTraining(ctx, member);
     const finder = await ExerciseFinder.load(ctx, member._id);
-    let added = 0;
-    const refused: string[] = [];
-    for (const w of workouts as (ImportedWorkout & { tooLarge?: boolean })[]) {
-      const title = typeof w?.title === "string" ? w.title.slice(0, 60) : "A Workout";
-      if (typeof w?.externalId !== "string" || w.externalId.length === 0) {
-        refused.push(`${title}: it has no id at ${name}`);
-        continue;
-      }
-      const source = { connectorId: c.connectorId, externalId: w.externalId.slice(0, 200) };
-      const seen = await ctx.db
-        .query("workouts")
-        .withIndex("by_source", (q) => q.eq("memberId", member._id).eq("source.connectorId", source.connectorId).eq("source.externalId", source.externalId))
-        .first();
-      if (seen) continue;
-      if (w.tooLarge) {
-        refused.push(`${title}: it is more than ${MAX_WORKOUT_BYTES / 1024} KB`);
-        continue;
-      }
-      try {
-        const { externalId: _, exercises: imported, ...rest } = w;
-        const exercises = [];
-        checkSizes(imported);
-        for (const { exercise, ...entry } of imported) exercises.push({ ...entry, exerciseId: await finder.find(connector, exercise) });
-        const fields = parseWorkoutFields({ ...rest, exercises });
-        await ctx.db.insert("workouts", { ...fields, memberId: member._id, exercises: fields.exercises.map((e) => ({ ...e, name: finder.nameOf(e.exerciseId) })), source, version: 1 });
-        added += 1;
-      } catch (err) {
-        if (!(err instanceof ConvexError)) throw err;
-        refused.push(`${title}: ${String(err.data)}`);
-      }
-    }
+    const batch = { member, sourceId: c.connectorId, from: name, exerciseOf: (ref: unknown) => ({ service: connector, ref: ref as OutsideExercise }), allowProgram: false };
+    const { added, refused } = await bringInWorkouts(ctx, finder, batch, workouts);
     await ctx.db.patch("connections", c._id, {
       ...(cursor === undefined ? {} : { cursor }),
       lastPolledAt: Date.now(),
@@ -322,17 +293,6 @@ export const bringIn = internalMutation({
     return null;
   },
 });
-
-// A Workout's Exercises are checked for shape and count before any is looked
-// up, so a Workout the rules refuse adds no Exercise.
-export function checkSizes(imported: unknown): asserts imported is ImportedExercise[] {
-  if (!Array.isArray(imported)) throw new ConvexError("A Workout's Exercises are a list");
-  if (imported.length > MAX_EXERCISES) throw new ConvexError(`A Workout has at most ${MAX_EXERCISES} Exercises`);
-  for (const item of imported) {
-    if (!item || typeof item !== "object") throw new ConvexError("Each of a Workout's Exercises is an object");
-    if (Array.isArray(item.sets) && item.sets.length > MAX_SETS) throw new ConvexError(`An Exercise has at most ${MAX_SETS} Sets`);
-  }
-}
 
 export const failed = internalMutation({
   args: { connectionId: v.id("connections"), error: v.string() },

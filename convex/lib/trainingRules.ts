@@ -35,6 +35,8 @@ export const MAX_EXERCISES = 30;
 export const MAX_SETS = 30;
 // Workouts per page of the history, in the app and for Agents.
 export const WORKOUTS_PAGE = 30;
+// Workouts the history import takes per call; the page sends a long history in turns.
+export const IMPORT_BATCH = 50;
 
 export const WEIGHT_UNITS = ["kg", "lb"] as const;
 export type WeightUnit = (typeof WEIGHT_UNITS)[number];
