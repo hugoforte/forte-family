@@ -21,8 +21,9 @@ export type Program = {
   deloadFraction: number;
   failuresToDeload: number;
   restSeconds: number;
-  // Per unit: what a weight rounds to, the least it goes to, and the barbell.
-  units: Record<WeightUnit, { round: number; min: number; barbell: Barbell; warmUpJump: number; warmUpGap: number }>;
+  // Per unit: what a weight rounds to, and the barbell, whose empty bar is
+  // the least any weight goes to.
+  units: Record<WeightUnit, { round: number; barbell: Barbell; warmUpJump: number; warmUpGap: number }>;
 };
 
 export const STRONGLIFTS: Program = {
@@ -42,8 +43,8 @@ export const STRONGLIFTS: Program = {
   units: {
     // Each lift starts at the empty bar; the deadlift with a plate a side so
     // the bar sits at the right height.
-    lb: { round: 5, min: 5, barbell: { bar: 45, plates: [45, 35, 25, 10, 5, 2.5], start: { deadlift: 95 } }, warmUpJump: 45, warmUpGap: 10 },
-    kg: { round: 2.5, min: 2.5, barbell: { bar: 20, plates: [20, 15, 10, 5, 2.5, 1.25], start: { deadlift: 40 } }, warmUpJump: 20, warmUpGap: 5 },
+    lb: { round: 5, barbell: { bar: 45, plates: [45, 35, 25, 10, 5, 2.5], start: { deadlift: 95 } }, warmUpJump: 45, warmUpGap: 10 },
+    kg: { round: 2.5, barbell: { bar: 20, plates: [20, 15, 10, 5, 2.5, 1.25], start: { deadlift: 40 } }, warmUpJump: 20, warmUpGap: 5 },
   },
 };
 
@@ -84,13 +85,18 @@ export type LiftState = { weight: number; failures: number };
 export type Outcome = "success" | "failure" | "absent";
 export type PerformedSet = { reps?: number; weightKg?: number; warmup: boolean };
 
-// How a session went for one lift: every work set at the lift's reps, and
-// as many as it prescribes; fewer is a failure. No work set is absent.
-export function judgeLift(lift: Lift, sets: PerformedSet[]): Outcome {
+// How a session went for one lift at the working weight, in the unit: as
+// many work sets as it prescribes, each at its reps and at least that
+// weight (less half a rounding step, for the unit's conversion); anything
+// short of that is a failure. A Set with no weight counts as at the working
+// weight. No work set is absent.
+export function judgeLift(program: Program, lift: Lift, unit: WeightUnit, working: number, sets: PerformedSet[]): Outcome {
   const work = sets.filter((s) => !s.warmup);
   if (work.length === 0) return "absent";
   if (work.length < lift.sets) return "failure";
-  return work.every((s) => (s.reps ?? 0) >= lift.reps) ? "success" : "failure";
+  const least = working - program.units[unit].round / 2;
+  const heavyEnough = (s: PerformedSet) => s.weightKg === undefined || (unit === "kg" ? s.weightKg : s.weightKg / KG_PER_LB) >= least;
+  return work.every((s) => (s.reps ?? 0) >= lift.reps && heavyEnough(s)) ? "success" : "failure";
 }
 
 // The weight a lift was done at, in the unit: the median of its work sets,
@@ -105,18 +111,18 @@ export function liftedWeight(sets: PerformedSet[], unit: WeightUnit): number | u
   return weights.length % 2 ? weights[middle] : (weights[middle - 1] + weights[middle]) / 2;
 }
 
-// The lift after a session, moved on from the weight lifted, else the one
-// kept: a success adds the increment and clears the misses; a failure holds
-// and counts one, and the count reaching the limit takes the deload off.
+// The lift after a session, never below the empty bar: a success adds the
+// increment to the working weight, or to the weight lifted when that was
+// heavier, and clears the misses; a failure holds the working weight and
+// counts one, and the count reaching the limit takes the deload off.
 export function advance(program: Program, lift: Lift, unit: WeightUnit, state: LiftState, outcome: Outcome, lifted?: number): LiftState {
   if (outcome === "absent") return state;
-  const { round, min } = program.units[unit];
-  const at = (w: number) => Math.max(min, roundTo(w, round));
-  const from = lifted ?? state.weight;
-  if (outcome === "success") return { weight: at(from + lift.increment[unit]), failures: 0 };
+  const { round, barbell } = program.units[unit];
+  const at = (w: number) => Math.max(barbell.bar, roundTo(w, round));
+  if (outcome === "success") return { weight: at(Math.max(state.weight, lifted ?? 0) + lift.increment[unit]), failures: 0 };
   const failures = state.failures + 1;
-  if (failures < program.failuresToDeload) return { weight: at(from), failures };
-  return { weight: at(from * (1 - program.deloadFraction)), failures: 0 };
+  if (failures < program.failuresToDeload) return { weight: at(state.weight), failures };
+  return { weight: at(state.weight * (1 - program.deloadFraction)), failures: 0 };
 }
 
 // A lift's warm-up sets before work sets at `work`, lightest first: the
@@ -165,15 +171,19 @@ export type Session = { at: number; workoutKey: string; exercises: { exerciseId:
 export type LiftStates = Record<string, LiftState>;
 export const stateKey = (liftKey: string, equipment: string) => `${liftKey}:${equipment}`;
 
-// The equipment a session's Sets of a lift were done on: what the Exercise
-// says, when the Program knows it, else the barbell.
-export function equipmentOf(equipment: string | undefined, known: readonly string[]): string {
+// The equipment a session's Sets of a lift were done on: the barbell when
+// the Exercise names none, what it names when the Program knows it, and
+// undefined for equipment the Program does not track, such as a Smith
+// machine, whose weights say nothing of the barbell's.
+export function equipmentOf(equipment: string | undefined, known: readonly string[]): string | undefined {
   const name = equipment?.trim().toLowerCase();
-  return name && known.includes(name) ? name : "barbell";
+  if (!name) return "barbell";
+  return known.includes(name) ? name : undefined;
 }
 
 // The lifts after every session since the baseline, oldest first, each lift
-// judged on the equipment it was done on, and the last workout done.
+// judged on the equipment it was done on, and the last workout done. A
+// session with none of its lifts done is not one of the Program's.
 export function replay(
   program: Program,
   unit: WeightUnit,
@@ -192,14 +202,17 @@ export function replay(
       const lift = liftByKey(program, key);
       const entries = session.exercises.filter((e) => e.exerciseId === lift.exerciseId);
       const equipment = equipmentOf(entries.find((e) => e.equipment)?.equipment, known);
+      if (equipment === undefined) continue;
       const k = stateKey(key, equipment);
       const state = states[k] ?? { weight: startWeight(program, lift, unit), failures: 0 };
       const sets = entries.flatMap((e) => e.sets.filter((s) => s.done));
-      const outcome = judgeLift(lift, sets);
+      const outcome = judgeLift(program, lift, unit, state.weight, sets);
+      if (outcome === "absent") continue;
       const next = advance(program, lift, unit, state, outcome, liftedWeight(sets, unit));
       states[k] = next;
       lifts.push({ key, equipment, outcome, from: state.weight, to: next.weight });
     }
+    if (lifts.length === 0) continue;
     lastKey = session.workoutKey;
     outcomes.push({ at: session.at, workoutKey: session.workoutKey, lifts });
   }

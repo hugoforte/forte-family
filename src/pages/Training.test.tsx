@@ -351,6 +351,28 @@ describe("Training", () => {
     expect(state.calls[1]).toEqual(["programs:stop", { memberId: "sam", version: 3 }]);
   });
 
+  it("leaves the next workout alone when it moved on while the change form was open", async () => {
+    state.program = enrollment;
+    const { rerender } = render(<Training viewer={sam} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    state.program = { ...enrollment, next: { ...enrollment.next, workoutKey: "A", title: "StrongLift A" } };
+    rerender(<Training viewer={sam} />);
+    const group = screen.getByRole("group", { name: "Change StrongLifts 5×5" });
+    fireEvent.change(within(group).getByLabelText("Squat"), { target: { value: "55" } });
+    fireEvent.click(within(group).getByRole("button", { name: "Save" }));
+    await screen.findByText("StrongLifts 5×5 was changed.");
+    expect(state.calls[0]).toEqual(["programs:change", { memberId: "sam", version: 3, weights: [{ lift: "squat", weight: 55 }] }]);
+  });
+
+  it("closes an open change form when another Member's Program is shown", () => {
+    state.program = enrollment;
+    render(<Training viewer={sam} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(screen.getByRole("group", { name: "Change StrongLifts 5×5" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Whose Workouts"), { target: { value: "pat" } });
+    expect(screen.queryByRole("group", { name: "Change StrongLifts 5×5" })).not.toBeInTheDocument();
+  });
+
   it("keeps a Program workout one when it is changed", async () => {
     state.workouts.set("sam", [workout({ program: { id: "stronglifts", workoutKey: "A" } })]);
     render(<Training viewer={sam} />);

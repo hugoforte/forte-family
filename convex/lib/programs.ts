@@ -1,13 +1,17 @@
 // A Member following a Program (glossary), as an Enrollment. Where each of
 // the Program's Exercises stands is replayed (lib/programRules.ts) from the
-// Enrollment's baseline over the Program's Workouts logged since, so editing
-// or deleting a Workout moves the Program with it. A change to the
-// Enrollment carries the replayed state forward as the new baseline.
+// Enrollment's baseline over the Program's Workouts logged and done since,
+// so editing or deleting one of those moves the Program with it. A Workout
+// done well before the baseline, logged or approved late, does not count; one
+// done within BACKDATE_GRACE before it does, such as the session the Member
+// started the Program at and logged after. A change
+// to the weights or the next workout carries the replayed state forward as
+// the new baseline.
 // Starting, changing and stopping are kinds of change for applyOrPropose,
 // each one's own part (doOwn) for the Member themselves.
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import type { Change } from "./accessRules";
 import { recordChangeIn } from "./activity";
@@ -30,10 +34,11 @@ import {
 import type { ProposalKind } from "./proposals";
 import { KG_PER_LB, WEIGHT_UNITS, type WeightUnit } from "./trainingRules";
 
-// Program Workouts replayed at most; any change to the Enrollment starts
-// the count again.
+// Program Workouts replayed at most; a change to the weights or the next
+// workout starts the count again.
 export const MAX_REPLAY = 1000;
 const MAX_WEIGHT_KG = 1000;
+export const BACKDATE_GRACE = 6 * 60 * 60 * 1000;
 
 async function memberNamed(ctx: QueryCtx | MutationCtx, raw: string): Promise<Doc<"members">> {
   const id = ctx.db.normalizeId("members", raw);
@@ -47,6 +52,12 @@ export async function enrollmentOf(ctx: QueryCtx | MutationCtx, memberId: string
   return id ? await ctx.db.query("enrollments").withIndex("by_member", (q) => q.eq("memberId", id)).unique() : null;
 }
 
+// A Member leaving the Family stops their Program.
+export async function dropEnrollmentOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const enrollment = await enrollmentOf(ctx, memberId);
+  if (enrollment) await ctx.db.delete("enrollments", enrollment._id);
+}
+
 // The Member's Enrollment, as the caller saw it when they gave its version.
 async function enrollmentFor(ctx: QueryCtx | MutationCtx, memberId: string, version: number): Promise<Doc<"enrollments">> {
   const enrollment = await enrollmentOf(ctx, memberId);
@@ -57,7 +68,7 @@ async function enrollmentFor(ctx: QueryCtx | MutationCtx, memberId: string, vers
 
 export type ProgramState = { program: Program; states: LiftStates; lastKey?: string; outcomes: ReturnType<typeof replay>["outcomes"] };
 
-// Where each Exercise stands now, replayed over the Program's Workouts logged since the baseline.
+// Where each Exercise stands now, replayed over the Program's Workouts logged and done since the baseline.
 export async function programState(ctx: QueryCtx | MutationCtx, enrollment: Doc<"enrollments">): Promise<ProgramState> {
   const program = PROGRAMS[enrollment.programId];
   const workouts = await ctx.db
@@ -65,9 +76,9 @@ export async function programState(ctx: QueryCtx | MutationCtx, enrollment: Doc<
     .withIndex("by_member_program", (q) => q.eq("memberId", enrollment.memberId).eq("program.id", enrollment.programId).gt("_creationTime", enrollment.since))
     .take(MAX_REPLAY + 1);
   if (workouts.length > MAX_REPLAY) {
-    throw new ConvexError(`More than ${MAX_REPLAY} ${program.name} Workouts since its weights were last set; set one again to carry them forward`);
+    throw new ConvexError(`More than ${MAX_REPLAY} ${program.name} Workouts since its weights were last set; stop it and start it again from the weights it shows`);
   }
-  const sessions = workouts.map((w) => ({
+  const sessions = workouts.filter((w) => w.at >= enrollment.since - BACKDATE_GRACE).map((w) => ({
     at: w.at,
     workoutKey: w.program!.workoutKey,
     exercises: w.exercises.map((e) => ({
@@ -109,9 +120,10 @@ function parseWeights(raw: unknown): Weights {
 }
 
 // The weights as the Program loads them, in the unit: each Exercise one of
-// the Program's, rounded to its step, from its least to 1000 kg.
+// the Program's, rounded to its step, from the empty bar to 1000 kg.
 function programWeights(program: Program, unit: WeightUnit, weights: Weights): Weights {
-  const { round, min } = program.units[unit];
+  const { round, barbell } = program.units[unit];
+  const min = barbell.bar;
   const max = unit === "kg" ? MAX_WEIGHT_KG : MAX_WEIGHT_KG / KG_PER_LB;
   return weights.map((w) => {
     const lift = program.lifts.find((l) => l.key === w.lift);
@@ -199,15 +211,25 @@ const change: ProposalKind<ChangeArgs> = {
     checkChange(PROGRAMS[enrollment.programId], enrollment.unit, args);
   },
   summarize: async (args, ctx) => {
-    const enrollment = await enrollmentOf(ctx, args.memberId);
-    const name = enrollment ? PROGRAMS[enrollment.programId].name : "the Program";
-    return `Change ${name} for ${(await memberNamed(ctx, args.memberId)).name}: ${describeChange(enrollment, args)}`;
+    const enrollment = await enrollmentFor(ctx, args.memberId, args.version);
+    const program = PROGRAMS[enrollment.programId];
+    const weights = checkChange(program, enrollment.unit, args);
+    return `Change ${program.name} for ${(await memberNamed(ctx, args.memberId)).name}: ${describeChange(enrollment, { ...args, weights })}`;
   },
   apply: async (ctx, args, proposer) => {
     const enrollment = await enrollmentFor(ctx, args.memberId, args.version);
-    const state = await programState(ctx, enrollment);
-    const { program } = state;
+    const program = PROGRAMS[enrollment.programId];
     const weights = checkChange(program, enrollment.unit, args);
+    const member = await ctx.db.get("members", enrollment.memberId);
+    const record = () =>
+      recordChangeIn(ctx, "training", "program.changed", proposer, enrollment.memberId, `${program.name} (${member?.name ?? "a removed Member"}): ${describeChange(enrollment, { ...args, weights })}`);
+    // Warm-ups alone leave the baseline, so the Workouts since keep counting.
+    if (weights.length === 0 && args.nextKey === undefined) {
+      await ctx.db.patch("enrollments", enrollment._id, { warmUps: args.warmUps ?? enrollment.warmUps, version: enrollment.version + 1 });
+      await record();
+      return;
+    }
+    const state = await programState(ctx, enrollment);
     const states: LiftStates = { ...state.states };
     for (const w of weights) states[stateKey(w.lift, enrollment.equipment)] = { weight: w.weight, failures: 0 };
     const keys = Object.keys(program.workouts);
@@ -223,8 +245,7 @@ const change: ProposalKind<ChangeArgs> = {
       warmUps: args.warmUps ?? enrollment.warmUps,
       version: enrollment.version + 1,
     });
-    const member = await ctx.db.get("members", enrollment.memberId);
-    await recordChangeIn(ctx, "training", "program.changed", proposer, enrollment.memberId, `${program.name} (${member?.name ?? "a removed Member"}): ${describeChange(enrollment, { ...args, weights })}`);
+    await record();
   },
 };
 
@@ -238,13 +259,10 @@ function checkChange(program: Program, unit: WeightUnit, args: ChangeArgs): Weig
   return weights;
 }
 
-function describeChange(enrollment: Doc<"enrollments"> | null, args: ChangeArgs): string {
-  const program = enrollment ? PROGRAMS[enrollment.programId] : undefined;
-  const parts = args.weights.map((w) => {
-    const name = program?.lifts.find((l) => l.key === w.lift)?.name ?? w.lift;
-    return `${name} at ${w.weight} ${enrollment?.unit ?? ""}`.trim();
-  });
-  if (args.nextKey !== undefined) parts.push(`next is ${program ? programTitle(program, args.nextKey) : args.nextKey}`);
+function describeChange(enrollment: Doc<"enrollments">, args: ChangeArgs): string {
+  const program = PROGRAMS[enrollment.programId];
+  const parts = args.weights.map((w) => `${program.lifts.find((l) => l.key === w.lift)?.name ?? w.lift} at ${w.weight} ${enrollment.unit}`);
+  if (args.nextKey !== undefined) parts.push(`next is ${programTitle(program, args.nextKey)}`);
   if (args.warmUps !== undefined) parts.push(args.warmUps ? "warm-ups on" : "warm-ups off");
   return parts.join(", ");
 }

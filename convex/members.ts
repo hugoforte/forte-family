@@ -11,6 +11,7 @@ import { markDecided, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
 import { dropAiWorkOf } from "./aiWork";
 import { releaseChoresOf } from "./lib/chores";
 import { forgetDevicesOf } from "./lib/notify";
+import { dropEnrollmentOf } from "./lib/programs";
 import { closePurchasesOf } from "./lib/rewards";
 import schema, { roleValidator } from "./schema";
 
@@ -123,6 +124,7 @@ export const remove = mutation({
     }
     await dropAiWorkOf(ctx, member);
     await releaseChoresOf(ctx, member._id);
+    await dropEnrollmentOf(ctx, member._id);
     await closePurchasesOf(ctx, member, parent);
     await forgetDevicesOf(ctx, member._id);
     await ctx.db.delete("members", memberId);

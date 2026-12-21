@@ -298,7 +298,7 @@ export function trainingTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
     {
       name: "get_program",
       description:
-        "The Program a Member follows, such as StrongLifts 5×5, and its next workout: each Exercise's Sets, reps and weight in kilograms, with warm-ups. Log it with log_workout, its program included.",
+        "The Program a Member follows, such as StrongLifts 5×5, and its next workout: each Exercise's Sets, reps and weight in kilograms, with warm-ups. Log it with log_workout, its program included, each warm-up Set with kind warmup so it does not count as a missed work Set.",
       inputSchema: { type: "object", properties: { member: str("Whose, from list_members. Leave it out for your own Member's.") }, additionalProperties: false },
       run: (args) => ctx.runQuery(internal.mcpTraining.getProgram, call(args)),
     },

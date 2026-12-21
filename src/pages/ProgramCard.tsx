@@ -207,7 +207,8 @@ function ChangeProgram({ memberId, enrollment, notify, onDone }: { memberId: Id<
   const [version] = useState(enrollment.version);
   const [weights, setWeights] = useState<Record<string, string>>({});
   const [warmUps, setWarmUps] = useState(enrollment.warmUps);
-  const [nextKey, setNextKey] = useState(enrollment.next.workoutKey);
+  const [shownNext] = useState(enrollment.next.workoutKey);
+  const [nextKey, setNextKey] = useState(shownNext);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -238,7 +239,7 @@ function ChangeProgram({ memberId, enrollment, notify, onDone }: { memberId: Id<
         version,
         ...(given.length > 0 ? { weights: given } : {}),
         ...(warmUps !== enrollment.warmUps ? { warmUps } : {}),
-        ...(nextKey !== enrollment.next.workoutKey ? { nextKey } : {}),
+        ...(nextKey !== shownNext ? { nextKey } : {}),
       });
     }, `${program.name} was changed.`);
   const keys = Object.keys(program.workouts);

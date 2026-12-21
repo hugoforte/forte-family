@@ -44,15 +44,15 @@ export const ALWAYS_PROPOSALS = [
 // What a caller wants to do in an Area: read it, or make a change. Changes
 // outside the fixed list are adds, edits and doOwn, which can be undone.
 // doOwn is a Member's own part in a record: marking their own Chore done,
-// spending their own Points on a Reward, or logging, changing or deleting
-// their own Workout.
+// spending their own Points on a Reward, logging, changing or deleting
+// their own Workout, or starting, changing or stopping their own Program.
 export type Change = "add" | "edit" | "doOwn" | (typeof ALWAYS_PROPOSALS)[number];
 export type Operation = "read" | Change;
 
 // Areas where a Child, and their Agent, may make only these changes even at
 // Act; every other change waits as a Proposal for a Parent. In Chores and
 // Rewards that keeps a Child from setting their own Points; in Training, from
-// changing anyone's Workouts but their own.
+// changing anyone's Workouts or Program but their own.
 export const CHILD_MAY_ONLY: Partial<Record<Area, readonly Change[]>> = {
   choresAndRewards: ["doOwn"],
   training: ["doOwn"],

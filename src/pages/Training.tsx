@@ -94,6 +94,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
 
       {!logging && (
         <ProgramCard
+          key={memberId ?? viewer._id}
           memberId={memberId ?? viewer._id}
           own={(memberId ?? viewer._id) === viewer._id}
           unit={unit}

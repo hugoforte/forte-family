@@ -14,14 +14,22 @@ describe("StrongLifts 5×5", () => {
     expect(nextWorkoutKey(STRONGLIFTS, "B")).toBe("A");
   });
 
-  it("judges a lift by its work sets alone", () => {
+  it("judges a lift by its work sets alone, at the working weight", () => {
     const five = Array.from({ length: 5 }, () => work(5, 60));
-    expect(judgeLift(squat, five)).toBe("success");
-    expect(judgeLift(squat, [{ reps: 5, weightKg: 20, warmup: true }, ...five])).toBe("success");
-    expect(judgeLift(squat, five.slice(1))).toBe("failure");
-    expect(judgeLift(squat, [...five.slice(1), work(4, 60)])).toBe("failure");
-    expect(judgeLift(squat, [{ reps: 5, weightKg: 20, warmup: true }])).toBe("absent");
-    expect(judgeLift(deadlift, [work(5, 100)])).toBe("success");
+    const judge = (sets: Parameters<typeof judgeLift>[4], working = 60) => judgeLift(STRONGLIFTS, squat, "kg", working, sets);
+    expect(judge(five)).toBe("success");
+    expect(judge([{ reps: 5, weightKg: 20, warmup: true }, ...five])).toBe("success");
+    expect(judge(five.slice(1))).toBe("failure");
+    expect(judge([...five.slice(1), work(4, 60)])).toBe("failure");
+    expect(judge([{ reps: 5, weightKg: 20, warmup: true }])).toBe("absent");
+    expect(judgeLift(STRONGLIFTS, deadlift, "kg", 100, [work(5, 100)])).toBe("success");
+    // Every work set at the working weight: two lighter ones miss it.
+    expect(judge([...five.slice(2), work(5, 50), work(5, 50)])).toBe("failure");
+    expect(judge(five, 100)).toBe("failure");
+    expect(judge(Array.from({ length: 5 }, () => work(5, 70)))).toBe("success");
+    expect(judge(Array.from({ length: 5 }, () => ({ reps: 5, warmup: false })))).toBe("success");
+    // A weight in pounds, stored in kilograms to the gram, still counts as the pounds.
+    expect(judgeLift(STRONGLIFTS, squat, "lb", 100, Array.from({ length: 5 }, () => work(5, Math.round(lb(100) * 1000) / 1000)))).toBe("success");
   });
 
   it("takes the median work weight, in the unit", () => {
@@ -37,9 +45,13 @@ describe("StrongLifts 5×5", () => {
     expect(advance(STRONGLIFTS, squat, "lb", { weight: 135, failures: 0 }, "failure")).toEqual({ weight: 135, failures: 1 });
     expect(advance(STRONGLIFTS, squat, "lb", { weight: 135, failures: 2 }, "failure")).toEqual({ weight: 120, failures: 0 });
     expect(advance(STRONGLIFTS, squat, "lb", { weight: 135, failures: 2 }, "absent")).toEqual({ weight: 135, failures: 2 });
-    // From the weight lifted, when the Sets say it.
+    // From the weight lifted when that was heavier; a miss holds the working weight whatever was lifted.
     expect(advance(STRONGLIFTS, squat, "lb", { weight: 135, failures: 0 }, "success", 141)).toEqual({ weight: 145, failures: 0 });
-    expect(advance(STRONGLIFTS, squat, "kg", { weight: 2.5, failures: 2 }, "failure")).toEqual({ weight: 2.5, failures: 0 });
+    expect(advance(STRONGLIFTS, squat, "lb", { weight: 135, failures: 0 }, "success", 100)).toEqual({ weight: 140, failures: 0 });
+    expect(advance(STRONGLIFTS, squat, "lb", { weight: 135, failures: 0 }, "failure", 100)).toEqual({ weight: 135, failures: 1 });
+    // Never below the empty bar.
+    expect(advance(STRONGLIFTS, squat, "kg", { weight: 20, failures: 2 }, "failure")).toEqual({ weight: 20, failures: 0 });
+    expect(advance(STRONGLIFTS, squat, "lb", { weight: 45, failures: 2 }, "failure")).toEqual({ weight: 45, failures: 0 });
   });
 
   it("warms up from the empty bar in even jumps, tapering, and drops warm-ups close to the work weight", () => {
@@ -89,10 +101,22 @@ describe("StrongLifts 5×5", () => {
     expect(states["squat:tonal"]).toEqual({ weight: 105, failures: 0 });
     expect(states["squat:barbell"]).toEqual({ weight: 140, failures: 1 });
     expect(states["deadlift:barbell"]).toEqual({ weight: 195, failures: 0 });
-    // The bench and the row were not done: absent, kept at their start.
-    expect(states["bench:barbell"]).toEqual({ weight: 45, failures: 0 });
-    expect(outcomes[0].lifts.find((l) => l.key === "bench")).toMatchObject({ outcome: "absent", from: 45, to: 45 });
+    // The bench and the row were not done: absent, kept at their start, and not in the outcome.
+    expect(states["bench:barbell"]).toBeUndefined();
+    expect(outcomes[0].lifts.map((l) => l.key)).toEqual(["squat"]);
     expect(outcomes.map((o) => o.workoutKey)).toEqual(["A", "B"]);
+  });
+
+  it("leaves out a lift done on equipment the Program does not track, and a session with no lift of it done", () => {
+    const five = Array.from({ length: 5 }, () => work(5, lb(200)));
+    const sessions: Session[] = [
+      { at: 1, workoutKey: "A", exercises: [{ exerciseId: squat.exerciseId, equipment: "Smith machine", sets: five }] },
+      { at: 2, workoutKey: "B", exercises: [{ exerciseId: "own:squat", sets: five }] },
+    ];
+    const { states, lastKey, outcomes } = replay(STRONGLIFTS, "lb", { "squat:barbell": { weight: 140, failures: 0 } }, sessions, ["barbell"]);
+    expect(states).toEqual({ "squat:barbell": { weight: 140, failures: 0 } });
+    expect(lastKey).toBeUndefined();
+    expect(outcomes).toEqual([]);
   });
 
   it("plans the next workout at the working weights, with warm-ups and plates for a barbell", () => {
