@@ -61,10 +61,10 @@ afterEach(() => {
 
 describe("the old planner's import", () => {
   it("brings a Member's Workouts in once, tagged as they were, its Exercises found as Tonal and the planner named them", async () => {
-    const { t, asChild, childId } = await setup();
+    const { t, asParent, childId } = await setup();
     const sent = [strongLift("10", NOW - 3 * DAY), byHand("12", NOW - 2 * DAY)];
-    expect(await asChild.mutation(api.imports.workouts, { memberId: childId, workouts: sent })).toEqual({ added: 2, untagged: 0, refused: [] });
-    expect(await asChild.mutation(api.imports.workouts, { memberId: childId, workouts: sent })).toEqual({ added: 0, untagged: 0, refused: [] });
+    expect(await asParent.mutation(api.imports.workouts, { memberId: childId, workouts: sent })).toEqual({ added: 2, untagged: 0, refused: [] });
+    expect(await asParent.mutation(api.imports.workouts, { memberId: childId, workouts: sent })).toEqual({ added: 0, untagged: 0, refused: [] });
     const workouts = await t.run(async (ctx) => ctx.db.query("workouts").collect());
     expect(workouts).toHaveLength(2);
     expect(workouts[0]).toMatchObject({ memberId: childId, title: "StrongLift A", program: { id: "stronglifts", workoutKey: "A" }, source: { connectorId: "yuvomi", externalId: "10" } });
@@ -83,13 +83,26 @@ describe("the old planner's import", () => {
   });
 
   it("names the Workouts it refuses, and brings the rest in", async () => {
-    const { t, asChild, childId } = await setup();
+    const { t, asParent, childId } = await setup();
     const odd = { ...byHand("13", NOW - DAY), exercises: [{ exercise: { id: "strava:1", name: "Run", type: "distanceDuration" }, sets: [] }] };
-    const result = await asChild.mutation(api.imports.workouts, { memberId: childId, workouts: [byHand("future", NOW + 7 * DAY), odd, byHand("12", NOW - DAY)] });
+    const result = await asParent.mutation(api.imports.workouts, { memberId: childId, workouts: [byHand("future", NOW + 7 * DAY), odd, byHand("12", NOW - DAY)] });
     expect(result.added).toBe(1);
     expect(result.refused).toHaveLength(2);
     expect(result.refused[1]).toBe("Workout: The old planner's Exercise strava:1 is not lib:, tonal: or custom:");
     expect(await t.run(async (ctx) => (await ctx.db.query("workouts").collect()).map((w) => w.source?.externalId))).toEqual(["12"]);
+  });
+
+  it("adds no Exercise for a Child's own import: a Workout that needs one waits until a Parent adds it", async () => {
+    const { t, asChild, asParent, childId } = await setup();
+    const result = await asChild.mutation(api.imports.workouts, { memberId: childId, workouts: [strongLift("10", NOW - 3 * DAY), byHand("12", NOW - 2 * DAY)] });
+    expect(result.added).toBe(1);
+    expect(result.refused).toEqual([
+      "Workout: The Family has no Exercise Single Arm Curl, and adding one waits for a Parent: ask a Parent to add it, then bring the file in again",
+    ]);
+    expect(await t.run(async (ctx) => (await ctx.db.query("exercises").collect()).length)).toBe(0);
+    await asParent.mutation(api.exercises.add, { name: "Single Arm Curl", type: "weightReps" });
+    await asParent.mutation(api.exercises.add, { name: "Farmer walk", type: "weightDistance" });
+    expect((await asChild.mutation(api.imports.workouts, { memberId: childId, workouts: [byHand("12", NOW - 2 * DAY)] })).added).toBe(1);
   });
 
   it("lets a Member bring in their own and a Parent anyone's, and no one else", async () => {

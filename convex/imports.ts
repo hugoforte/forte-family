@@ -57,7 +57,10 @@ export const workouts = mutation({
   handler: async (ctx, args) => {
     const { caller, member } = await importer(ctx, args.memberId);
     if (args.workouts.length > IMPORT_BATCH) throw new ConvexError(`Send at most ${IMPORT_BATCH} Workouts at a time`);
-    const finder = await ExerciseFinder.load(ctx, member._id);
+    // The file names any Exercises its maker likes, so it adds them only for
+    // a caller who may add Exercises for the Family (not a Child).
+    const mayAdd = (await requireAccess(ctx, caller, "training", "add")) === "allow";
+    const finder = await ExerciseFinder.load(ctx, member._id, { mayAdd });
     // A Program the Member already follows reads every tagged Workout logged
     // since its baseline, and would count those done from then a second time:
     // the planner's sessions come in untagged while one is followed.

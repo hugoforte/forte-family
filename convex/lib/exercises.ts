@@ -138,10 +138,13 @@ export class ExerciseFinder {
     private readonly ctx: MutationCtx,
     private readonly memberId: Id<"members">,
     private readonly rows: Doc<"exercises">[],
+    private readonly mayAdd: boolean,
   ) {}
 
-  static async load(ctx: MutationCtx, memberId: Id<"members">): Promise<ExerciseFinder> {
-    return new ExerciseFinder(ctx, memberId, await ctx.db.query("exercises").take(MAX_CUSTOM_EXERCISES));
+  // mayAdd false finds Exercises but adds none: a Workout that needs a new
+  // one is refused instead.
+  static async load(ctx: MutationCtx, memberId: Id<"members">, { mayAdd = true } = {}): Promise<ExerciseFinder> {
+    return new ExerciseFinder(ctx, memberId, await ctx.db.query("exercises").take(MAX_CUSTOM_EXERCISES), mayAdd);
   }
 
   // The Exercise's id.
@@ -157,6 +160,7 @@ export class ExerciseFinder {
     if (same?.type === fields.type) return `custom:${same._id}`;
     const catalog = LIBRARY_BY_NAME.get(normalized(fields.name));
     if (catalog?.type === fields.type) return catalog.id;
+    if (!this.mayAdd) throw new ConvexError(`The Family has no Exercise ${fields.name}, and adding one waits for a Parent: ask a Parent to add it, then bring the file in again`);
     if (this.rows.length >= MAX_CUSTOM_EXERCISES) throw new ConvexError(`A Family has at most ${MAX_CUSTOM_EXERCISES} Exercises of its own`);
     const taken = (name: string) => named(name) !== undefined || LIBRARY_BY_NAME.has(normalized(name));
     let name = fields.name;

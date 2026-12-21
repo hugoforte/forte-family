@@ -13,7 +13,7 @@ Each Workout comes in once, however often the file is brought in, so bringing it
 
 ## Who can
 
-A Member brings in their own history, with Act in Training. A Parent brings in anyone's. Agents cannot.
+A Member brings in their own history, with Act in Training. A Parent brings in anyone's. Agents cannot. Only a Parent's import adds Exercises the Family lacks: a Child's refuses a Workout that needs one, named on the page, until a Parent adds it and the file is brought in again.
 
 ## Export the history
 
