@@ -13,7 +13,7 @@ Each Workout comes in once, however often the file is brought in, so bringing it
 
 ## Who can
 
-A Member brings in their own history, with Act in Training. A Parent brings in anyone's. Agents cannot. Only a Parent's import adds Exercises the Family lacks: a Child's refuses a Workout that needs one, named on the page, until a Parent adds it and the file is brought in again.
+A Member brings in their own history, with Act in Training. A Parent brings in anyone's. Agents cannot through the app. An admin of the deployment (a Convex login that may deploy it) may bring in anyone's from the command line, below. Only a Parent's import adds Exercises the Family lacks: a Child's refuses a Workout that needs one, named on the page, until a Parent adds it and the file is brought in again.
 
 ## Export the history
 
@@ -42,8 +42,26 @@ The file holds the history it exports: keep it on that machine, and delete it on
 3. For each person to bring in, choose the Member they are (a Parent chooses each time; bringing a person in as the wrong Member takes deleting their Workouts by hand), leave **Carry on StrongLifts from these weights** ticked to carry the Program over, and choose **Bring in**. The page sends the Workouts 50 at a time and says how many came in.
 4. Delete the file.
 
+## Or bring it in from the command line
+
+For an admin of the deployment, such as an agent on the machine that runs the nightly Backup with its Convex login, from a checkout of this repository after `npm ci`. First see who is in the file, without reading the deployment:
+
+```powershell
+node scripts/import/bring-in-planner-training.mjs <path to the file> --people
+```
+
+That prints, for each person (by their old user id), how many Workouts, from which day to which, and where their StrongLifts stands. Then give each person the name of the Member they are, check, and bring them in:
+
+```powershell
+node scripts/import/bring-in-planner-training.mjs <path to the file> --deployment <name> --person <old user id>=<Member name> --dry-run
+node scripts/import/bring-in-planner-training.mjs <path to the file> --deployment <name> --person <old user id>=<Member name>
+```
+
+Give `--person` once for each person in the file. A name matches a Member's whatever its case and spacing, and must match exactly one. Before anything is written it refuses a person given no Member, a name that is not exactly one Member's, two people given one Member, a Member who has Workouts from the old planner already (it ran before), and carrying StrongLifts on for a Member who follows a Program. It brings the Workouts in as the Member's own, adding any Exercise the Family lacks, and carries StrongLifts on wherever the planner has barbell weights, as the page does with the box ticked. The Activity says these came "from the old planner, from the command line". Afterwards it checks each Member's count of Workouts from the old planner against the file, less any the Training rules refused, and prints both. It runs once: a second run is refused, by the command and by the deployment. Delete the file afterwards.
+
 ## Code
 
 - [`scripts/import/planner.mjs`](../../scripts/import/planner.mjs) reads the old planner's database into the file; [`export-planner-training.mjs`](../../scripts/import/export-planner-training.mjs) runs it, and [`planner-copy.mjs`](../../scripts/import/planner-copy.mjs) makes the copy `--planner` reads.
 - [`convex/imports.ts`](../../convex/imports.ts) takes the Workouts and the Program, through [`convex/lib/outsideWorkouts.ts`](../../convex/lib/outsideWorkouts.ts), which Connections use too.
 - [`src/pages/TrainingImport.tsx`](../../src/pages/TrainingImport.tsx) is the page.
+- [`scripts/import/bring-in-planner-training.mjs`](../../scripts/import/bring-in-planner-training.mjs) is the command line, with its checks in [`planner-import.mjs`](../../scripts/import/planner-import.mjs); it calls `convex/imports.ts`'s internal `cli*` functions, which no app session or Agent reaches.
