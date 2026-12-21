@@ -64,7 +64,7 @@ export async function rewardFor(ctx: MutationCtx, raw: string, version?: number)
 type EditArgs = RewardFields & { rewardId: string; version: number };
 type DeleteArgs = { rewardId: string; version: number };
 // The cost the Child saw, so a Reward made dearer since is not bought blind.
-type BuyArgs = { rewardId: string; points: number };
+type BuyArgs = { rewardId: string; version: number };
 
 async function checkAdd(ctx: MutationCtx) {
   if ((await ctx.db.query("rewards").take(MAX_REWARDS)).length >= MAX_REWARDS) {
@@ -128,10 +128,8 @@ async function checkBuy(ctx: MutationCtx, args: BuyArgs, caller: Caller): Promis
   if (caller.kind === "familyAgent" || caller.member.role !== "child") {
     throw new ConvexError("Only a Child buys Rewards, with their own Points");
   }
-  const reward = await rewardFor(ctx, args.rewardId);
-  if (reward.points !== args.points) {
-    throw new ConvexError(`The Reward ${reward.title} now costs ${pointsText(reward.points)}; look at it again`);
-  }
+  // As the Child saw it: a changed cost, title or Allowance is a different buy.
+  const reward = await rewardFor(ctx, args.rewardId, args.version);
   if ((await balanceOf(ctx, caller.member._id)) < reward.points) throw new ConvexError("Not enough Points");
   const waiting = await ctx.db
     .query("purchases")
@@ -148,8 +146,7 @@ const buy: ProposalKind<BuyArgs> = {
   operation: "doOwn",
   parse: (raw) => {
     const o = asObject(raw);
-    if (!Number.isInteger(o.points)) throw new ConvexError("points must be a whole number");
-    return { rewardId: parseId(o.rewardId, "rewardId"), points: o.points as number };
+    return { rewardId: parseId(o.rewardId, "rewardId"), version: parseVersion(o.version) };
   },
   check: async (ctx, args, caller) => {
     await checkBuy(ctx, args, caller);

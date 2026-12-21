@@ -89,7 +89,7 @@ describe("buying a Reward", () => {
     const { t, asParent, asChild, childId } = await setup(50);
     await asParent.mutation(api.rewards.add, movie);
     const reward = await onlyReward(t);
-    expect(await asChild.mutation(api.rewards.buy, { rewardId: reward._id, points: 40 })).toEqual({ status: "applied" });
+    expect(await asChild.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 })).toEqual({ status: "applied" });
     expect(await pointsOf(t, asChild, childId)).toBe(10);
     const { waiting } = await asParent.query(api.rewards.list, {});
     expect(waiting).toEqual([expect.objectContaining({ title: "Movie night", points: 40, memberName: "Sam", status: "waiting" })]);
@@ -106,7 +106,7 @@ describe("buying a Reward", () => {
     const { t, asParent, asChild, childId } = await setup(50);
     await asParent.mutation(api.rewards.add, movie);
     const reward = await onlyReward(t);
-    await asChild.mutation(api.rewards.buy, { rewardId: reward._id, points: 40 });
+    await asChild.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 });
     const [purchase] = (await asParent.query(api.rewards.list, {})).waiting;
     await asParent.mutation(api.rewards.refund, { purchaseId: purchase._id });
     expect(await pointsOf(t, asChild, childId)).toBe(50);
@@ -115,25 +115,36 @@ describe("buying a Reward", () => {
     });
   });
 
-  it("refuses a Child without enough Points, and a cost that changed since", async () => {
+  it("refuses a Child without enough Points, and a Reward that changed since", async () => {
     const { t, asParent, asChild } = await setup(30);
     await asParent.mutation(api.rewards.add, movie);
     const reward = await onlyReward(t);
-    await expect(asChild.mutation(api.rewards.buy, { rewardId: reward._id, points: 40 })).rejects.toMatchObject({ data: "Not enough Points" });
+    await expect(asChild.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 })).rejects.toMatchObject({ data: "Not enough Points" });
     await asParent.mutation(api.rewards.edit, { ...movie, points: 20, rewardId: reward._id, version: 1 });
-    await expect(asChild.mutation(api.rewards.buy, { rewardId: reward._id, points: 40 })).rejects.toMatchObject({
-      data: "The Reward Movie night now costs 20 Points; look at it again",
+    await expect(asChild.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 })).rejects.toMatchObject({
+      data: "The Reward Movie night changed since; look at it again",
     });
+  });
+
+  it("refuses buying an Allowance whose money changed but not its cost", async () => {
+    const { t, asParent, asChild } = await setup(200);
+    await asParent.mutation(api.rewards.add, { title: "Allowance", points: 100, allowance: { amount: 500, currency: "USD" } });
+    const reward = await onlyReward(t);
+    await asParent.mutation(api.rewards.edit, { title: "Allowance", points: 100, allowance: { amount: 100, currency: "USD" }, rewardId: reward._id, version: 1 });
+    await expect(asChild.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 })).rejects.toMatchObject({
+      data: "The Reward Allowance changed since; look at it again",
+    });
+    expect(await t.run(async (ctx) => ctx.db.query("purchases").collect())).toEqual([]);
   });
 
   it("lets only a Child buy, and only a Parent give or refund", async () => {
     const { t, asParent, asChild } = await setup(50);
     await asParent.mutation(api.rewards.add, movie);
     const reward = await onlyReward(t);
-    await expect(asParent.mutation(api.rewards.buy, { rewardId: reward._id, points: 40 })).rejects.toMatchObject({
+    await expect(asParent.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 })).rejects.toMatchObject({
       data: "Only a Child buys Rewards, with their own Points",
     });
-    await asChild.mutation(api.rewards.buy, { rewardId: reward._id, points: 40 });
+    await asChild.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 });
     const [purchase] = (await asParent.query(api.rewards.list, {})).waiting;
     await expect(asChild.mutation(api.rewards.give, { purchaseId: purchase._id })).rejects.toThrow("Only a Parent");
     await expect(asChild.mutation(api.rewards.refund, { purchaseId: purchase._id })).rejects.toThrow("Only a Parent");
@@ -143,7 +154,7 @@ describe("buying a Reward", () => {
     const { t, asParent, asChild } = await setup(50);
     await asParent.mutation(api.rewards.add, movie);
     const reward = await onlyReward(t);
-    await asChild.mutation(api.rewards.buy, { rewardId: reward._id, points: 40 });
+    await asChild.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 });
     await asParent.mutation(api.rewards.remove, { rewardId: reward._id, version: 1 });
     const [purchase] = (await asParent.query(api.rewards.list, {})).waiting;
     await asParent.mutation(api.rewards.give, { purchaseId: purchase._id });
@@ -154,7 +165,7 @@ describe("buying a Reward", () => {
     const { t, asParent, asChild, childId } = await setup(50);
     await asParent.mutation(api.rewards.add, movie);
     const reward = await onlyReward(t);
-    await asChild.mutation(api.rewards.buy, { rewardId: reward._id, points: 40 });
+    await asChild.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 });
     await asParent.mutation(api.members.remove, { memberId: childId });
     const { waiting, recent } = await asParent.query(api.rewards.list, {});
     expect(waiting).toEqual([]);
@@ -187,7 +198,7 @@ describe("buying a Reward", () => {
     await t.run(async (ctx) => {
       for (let i = 0; i < 20; i++) await ctx.db.insert("purchases", { memberId: childId, rewardId: reward._id, title: "Old", points: 1, status: "waiting" });
     });
-    await expect(asChild.mutation(api.rewards.buy, { rewardId: reward._id, points: 40 })).rejects.toMatchObject({
+    await expect(asChild.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 })).rejects.toMatchObject({
       data: "20 Purchases already wait for a Parent; wait until a Parent gives them",
     });
   });
@@ -215,7 +226,7 @@ describe("Proposals about Rewards", () => {
     await asParent.mutation(api.rewards.add, movie);
     const reward = await onlyReward(t);
     const agent = await agentOf(t, childId);
-    expect(await t.run(async (ctx) => applyOrPropose(ctx, agent, "reward.buy", { rewardId: reward._id, points: 40 }))).toEqual({ status: "applied" });
+    expect(await t.run(async (ctx) => applyOrPropose(ctx, agent, "reward.buy", { rewardId: reward._id, version: 1 }))).toEqual({ status: "applied" });
   });
 
   it("lets no Parent's Agent or Family Agent buy", async () => {
@@ -225,7 +236,7 @@ describe("Proposals about Rewards", () => {
     await asParent.mutation(api.rewards.add, movie);
     const reward = await onlyReward(t);
     for (const agent of [await agentOf(t, parentId), { kind: "familyAgent" } as const]) {
-      await expect(t.run(async (ctx) => applyOrPropose(ctx, agent, "reward.buy", { rewardId: reward._id, points: 40 }))).rejects.toMatchObject({
+      await expect(t.run(async (ctx) => applyOrPropose(ctx, agent, "reward.buy", { rewardId: reward._id, version: 1 }))).rejects.toMatchObject({
         data: "Only a Child buys Rewards, with their own Points",
       });
     }
@@ -242,21 +253,21 @@ describe("Proposals about Rewards", () => {
     expect((await onlyReward(t)).points).toBe(40);
   });
 
-  it("refuses to approve a Purchase whose Reward is gone or costs more now", async () => {
+  it("refuses to approve a Purchase whose Reward is gone or changed since", async () => {
     const { t, asParent, asChild, childId } = await setup(50);
     await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "choresAndRewards", level: "suggest" });
     await asParent.mutation(api.rewards.add, movie);
     await asParent.mutation(api.rewards.add, { title: "Game", points: 10 });
     const rewards = await t.run(async (ctx) => ctx.db.query("rewards").collect());
     const [film, game] = [rewards.find((r) => r.title === "Movie night")!, rewards.find((r) => r.title === "Game")!];
-    await asChild.mutation(api.rewards.buy, { rewardId: film._id, points: 40 });
-    await asChild.mutation(api.rewards.buy, { rewardId: game._id, points: 10 });
+    await asChild.mutation(api.rewards.buy, { rewardId: film._id, version: 1 });
+    await asChild.mutation(api.rewards.buy, { rewardId: game._id, version: 1 });
     await asParent.mutation(api.rewards.remove, { rewardId: film._id, version: 1 });
     await asParent.mutation(api.rewards.edit, { title: "Game", points: 15, rewardId: game._id, version: 1 });
     const pending = (await asParent.query(api.proposals.pending, {})).entries;
     const decide = (text: string) => asParent.mutation(api.proposals.decide, { proposalId: pending.find((p) => p.summary.includes(text))!._id, approve: true });
     await expect(decide("Movie night")).rejects.toMatchObject({ data: "That Reward is gone" });
-    await expect(decide("Game")).rejects.toMatchObject({ data: "The Reward Game now costs 15 Points; look at it again" });
+    await expect(decide("Game")).rejects.toMatchObject({ data: "The Reward Game changed since; look at it again" });
     expect(await pointsOf(t, asParent, childId)).toBe(50);
   });
 
@@ -265,7 +276,7 @@ describe("Proposals about Rewards", () => {
     await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "choresAndRewards", level: "suggest" });
     await asParent.mutation(api.rewards.add, movie);
     const reward = await onlyReward(t);
-    expect((await asChild.mutation(api.rewards.buy, { rewardId: reward._id, points: 40 })).status).toBe("proposed");
+    expect((await asChild.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 })).status).toBe("proposed");
     await t.run(async (ctx) => changePoints(ctx, childId, -20, "Spent elsewhere"));
     const [proposal] = (await asParent.query(api.proposals.pending, {})).entries;
     await expect(asParent.mutation(api.proposals.decide, { proposalId: proposal._id, approve: true })).rejects.toMatchObject({

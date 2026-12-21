@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   points: [] as { memberId: string; name: string; points: number }[],
   history: [] as unknown[],
   historyArgs: [] as unknown[],
+  members: null as unknown[] | null,
   mutation: vi.fn(async (_args: unknown): Promise<unknown> => ({ status: "applied" })),
 }));
 
@@ -24,7 +25,7 @@ vi.mock("convex/react", () => ({
       return state.history;
     }
     if (name === "members:list") {
-      return [
+      return state.members ?? [
         { _id: "pat", name: "Pat", role: "parent" },
         { _id: "sam", name: "Sam", role: "child" },
         { _id: "robin", name: "Robin", role: "child" },
@@ -58,10 +59,11 @@ afterEach(() => {
   state.points = [];
   state.history = [];
   state.historyArgs = [];
+  state.members = null;
 });
 
 describe("Rewards", () => {
-  it("lets a Child buy what their Points cover, at the cost they saw", async () => {
+  it("lets a Child buy what their Points cover, as they saw it", async () => {
     state.rewards = {
       rewards: [reward({}), reward({ _id: "r2", title: "Weekly money", points: 50, allowance: { amount: 500, currency: "USD" } })],
       waiting: [],
@@ -76,7 +78,7 @@ describe("Rewards", () => {
     expect(within(row("Weekly money")).getByText("20 Points to go.")).toBeInTheDocument();
     expect(within(row("Weekly money")).getByRole("button", { name: "Buy" })).toBeDisabled();
     fireEvent.click(within(row("Movie night")).getByRole("button", { name: "Buy" }));
-    expect(state.mutation).toHaveBeenCalledWith({ rewardId: "r1", points: 20 });
+    expect(state.mutation).toHaveBeenCalledWith({ rewardId: "r1", version: 1 });
     expect(await screen.findByRole("status")).toHaveTextContent("You bought Movie night. A Parent gives it to you.");
   });
 
@@ -166,6 +168,20 @@ describe("Rewards", () => {
     expect(state.historyArgs.at(-1)).toEqual({ memberId: "sam" });
     fireEvent.change(screen.getByLabelText("Child"), { target: { value: "robin" } });
     expect(state.historyArgs.at(-1)).toEqual({ memberId: "robin" });
+  });
+
+  it("shows a Parent the history of a first Child added while the page is open", () => {
+    state.rewards = { rewards: [], waiting: [], recent: [] };
+    state.members = [{ _id: "pat", name: "Pat", role: "parent" }];
+    const { rerender } = show(parent);
+    expect(screen.queryByLabelText("Child")).not.toBeInTheDocument();
+    state.members = [...state.members, { _id: "sam", name: "Sam", role: "child" }];
+    rerender(
+      <MemoryRouter initialEntries={["/chores/rewards"]}>
+        <Rewards viewer={parent} />
+      </MemoryRouter>,
+    );
+    expect(state.historyArgs.at(-1)).toEqual({ memberId: "sam" });
   });
 
   it("keeps the Chores tab's sub-nav on Rewards", () => {

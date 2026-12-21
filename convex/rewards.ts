@@ -110,7 +110,7 @@ export const remove = mutation({
 
 // A Child buys a Reward at the cost they saw.
 export const buy = mutation({
-  args: { rewardId: v.id("rewards"), points: v.number() },
+  args: { rewardId: v.id("rewards"), version: v.number() },
   returns: outcome,
   handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "reward.buy", args),
 });

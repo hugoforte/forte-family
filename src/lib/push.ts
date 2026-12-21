@@ -71,11 +71,25 @@ export async function unsubscribeDevice(): Promise<void> {
   await (await existingSubscription())?.unsubscribe();
 }
 
+// How long signing out waits for the server. Offline, a Convex mutation
+// neither resolves nor rejects until the connection is back.
+export const SIGN_OUT_WAIT_MS = 3000;
+
 // Before a Member signs out: this device stops getting their notifications,
 // so the next Member to sign in on it sees none of them. `forget` tells the
-// server and says whether the device was the Member's.
+// server and says whether the device was the Member's. Rejects if the server
+// does not answer in time, so signing out never waits on it for long.
 export async function forgetDeviceOnSignOut(forget: (args: { endpoint: string }) => Promise<boolean>): Promise<void> {
   if (pushUnsupported()) return;
   const existing = await existingSubscription();
-  if (existing && (await forget({ endpoint: existing.endpoint }))) await existing.unsubscribe();
+  if (!existing) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`The server did not answer within ${SIGN_OUT_WAIT_MS} ms`)), SIGN_OUT_WAIT_MS);
+  });
+  try {
+    if (await Promise.race([forget({ endpoint: existing.endpoint }), timeout])) await existing.unsubscribe();
+  } finally {
+    clearTimeout(timer);
+  }
 }

@@ -71,7 +71,7 @@ export async function syncReminder(ctx: MutationCtx, choreId: Id<"chores">): Pro
     await ctx.db.delete("reminders", reminder._id);
   }
   if (at !== undefined && !kept) {
-    const jobId = await ctx.scheduler.runAt(at, internal.push.remind, { choreId });
+    const jobId = await ctx.scheduler.runAt(at, internal.push.remind, { choreId, at });
     await ctx.db.insert("reminders", { kind: "choreDue", choreId, at, jobId });
   }
 }

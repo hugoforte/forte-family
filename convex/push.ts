@@ -155,19 +155,22 @@ export const resyncReminders = internalMutation({
 });
 
 // A Chore's Reminder, at its due time. A Chore changed since was given a
-// new Reminder or none (syncReminder), so this one checks it is still due.
+// new Reminder or none (syncReminder), so this one checks it is still due,
+// and that a Reminder row is still set for its time: a restore into the same
+// deployment keeps jobs scheduled after the Backup, whose rows it took away.
 export const remind = internalMutation({
-  args: { choreId: v.id("chores") },
+  args: { choreId: v.id("chores"), at: v.number() },
   returns: v.null(),
-  handler: async (ctx, { choreId }) => {
+  handler: async (ctx, { choreId, at }) => {
     const now = Date.now();
     const chore = await ctx.db.get("chores", choreId);
     const reminders = await ctx.db
       .query("reminders")
       .withIndex("by_chore", (q) => q.eq("choreId", choreId))
       .take(MAX_REMINDERS_PER_CHORE);
+    const set = reminders.some((r) => r.at === at);
     for (const r of reminders) if (r.at <= now) await ctx.db.delete("reminders", r._id);
-    if (!chore || chore.status !== "open" || chore.dueAt === undefined || chore.dueAt > now) return null;
+    if (!set || !chore || chore.status !== "open" || chore.dueAt === undefined || chore.dueAt > now) return null;
     await notify(ctx, await choreRecipients(ctx, chore), { title: "Chore due", body: `${chore.title} is due now.`, url: "/chores" });
     return null;
   },

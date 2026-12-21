@@ -29,7 +29,8 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         <button
           type="button"
           onClick={() => {
-            // Sign out even when the device cannot be forgotten, say offline.
+            // Sign out even when the device cannot be forgotten, say offline:
+            // forgetDeviceOnSignOut then gives up after a few seconds.
             void forgetDeviceOnSignOut(forgetDevice)
               .catch((err: unknown) => console.error("Could not turn this device's notifications off before signing out", err))
               .finally(() => signOut());

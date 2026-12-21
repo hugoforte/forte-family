@@ -200,7 +200,7 @@ function RewardItem({
             className={`${primary} flex-1`}
             onClick={() => {
               if (window.confirm(`Buy ${r.title} for ${pointsText(r.points)}?`)) {
-                void run(() => m.buy({ rewardId: r._id, points: r.points }), `You bought ${r.title}. A Parent gives it to you.`);
+                void run(() => m.buy({ rewardId: r._id, version: r.version }), `You bought ${r.title}. A Parent gives it to you.`);
               }
             }}
           >
@@ -331,8 +331,11 @@ function RewardForm({
 // A Child sees their own Points history; a Parent picks a Child's.
 function PointsHistory({ viewer, kids }: { viewer: Doc<"members">; kids: Kid[] }) {
   const isChild = viewer.role === "child";
-  const [picked, setPicked] = useState<string>(kids[0]?._id ?? "");
-  const memberId = (isChild ? viewer._id : picked) as Id<"members">;
+  const [picked, setPicked] = useState<string>("");
+  // The Child picked while still a Child here, else the first: the list can
+  // change while the page is open.
+  const shown = kids.some((k) => k._id === picked) ? picked : (kids[0]?._id ?? "");
+  const memberId = (isChild ? viewer._id : shown) as Id<"members">;
   const history = useQuery(api.chores.pointsHistory, memberId ? { memberId } : "skip");
   if (!isChild && kids.length === 0) return null;
 
@@ -342,7 +345,7 @@ function PointsHistory({ viewer, kids }: { viewer: Doc<"members">; kids: Kid[] }
       {!isChild && (
         <label className="block">
           <span className="text-sm font-medium">Child</span>
-          <select value={picked} onChange={(e) => setPicked(e.target.value)} className={`${input} bg-white`}>
+          <select value={shown} onChange={(e) => setPicked(e.target.value)} className={`${input} bg-white`}>
             {kids.map((k) => (
               <option key={k._id} value={k._id}>
                 {k.name}

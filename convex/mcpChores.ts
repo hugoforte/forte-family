@@ -164,12 +164,12 @@ export const markChoreDone = internalMutation({
 
 export const listRewards = internalQuery({
   args: signIn,
-  returns: v.object({ rewards: v.array(v.object({ rewardId: v.string(), title: v.string(), points: v.number(), allowance: v.optional(v.string()) })) }),
+  returns: v.object({ rewards: v.array(v.object({ rewardId: v.string(), version: v.number(), title: v.string(), points: v.number(), allowance: v.optional(v.string()) })) }),
   handler: async (ctx, { workosUserId }) => {
     await agentWithRead(ctx, workosUserId);
     const rewards = (await ctx.db.query("rewards").take(MAX_REWARDS)).sort((a, b) => a.points - b.points || a.title.localeCompare(b.title));
     return {
-      rewards: rewards.map((r) => ({ rewardId: r._id, title: r.title, points: r.points, allowance: r.allowance ? formatMoney(r.allowance) : undefined })),
+      rewards: rewards.map((r) => ({ rewardId: r._id, version: r.version, title: r.title, points: r.points, allowance: r.allowance ? formatMoney(r.allowance) : undefined })),
     };
   },
 });
@@ -208,7 +208,7 @@ export const buyReward = internalMutation({
   handler: async (ctx, { workosUserId, arguments: json }) => {
     const a = parseArguments(json);
     const agent = await agentWithRead(ctx, workosUserId);
-    return toAgent(await applyOrPropose(ctx, agent, "reward.buy", { rewardId: a.rewardId, points: a.points }));
+    return toAgent(await applyOrPropose(ctx, agent, "reward.buy", { rewardId: a.rewardId, version: a.version }));
   },
 });
 
@@ -317,9 +317,9 @@ export function choresAndRewardsTools(ctx: ActionCtx, workosUserId: string): Mcp
         type: "object",
         properties: {
           rewardId: str("The Reward's id, from list_rewards."),
-          points: int("Its cost as list_rewards shows it, so a changed price is caught.", MAX_COST),
+          version: { type: "integer", description: "Its version, from list_rewards, so a Reward changed since is not bought." },
         },
-        required: ["rewardId", "points"],
+        required: ["rewardId", "version"],
         additionalProperties: false,
       },
       run: (args) => ctx.runMutation(internal.mcpChores.buyReward, call(args)),

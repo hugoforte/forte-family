@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
+import { MAX_ATTEMPTS, RETRY_AFTER_MS } from "./pushNode";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
 const sent = vi.hoisted(() => ({ calls: [] as { endpoint: string; payload: string; options: unknown }[], status: new Map<string, number>() }));
@@ -63,9 +64,40 @@ describe("sending a push", () => {
     sent.status.set(device(3).endpoint, 403);
     const error = await t.action(internal.pushNode.send, { memberIds: [childId], message }).catch((err: Error) => err);
     expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toContain('Push "Chore due" failed for 1 of 1 devices: HTTP 403');
+    expect((error as Error).message).toContain("A push failed for 1 of 1 devices on try 1: HTTP 403");
     expect((error as Error).message).not.toContain("push.example.org");
+    expect((error as Error).message).not.toContain("Chore due");
     expect(await t.query(internal.push.subscriptionsFor, { memberIds: [childId] })).toHaveLength(1);
+  });
+
+  it("tries again later, only for the devices a busy or down push service missed", async () => {
+    pushOn();
+    vi.useFakeTimers();
+    try {
+      const t = newTest();
+      const { asChild, childId } = await familyWithParentAndChild(t);
+      for (const n of [1, 2, 3]) await asChild.mutation(api.push.subscribe, device(n));
+      sent.status.set(device(1).endpoint, 503);
+      sent.status.set(device(2).endpoint, 429);
+      await t.action(internal.pushNode.send, { memberIds: [childId], message });
+      expect(sent.calls).toHaveLength(3);
+      sent.calls = [];
+      sent.status.delete(device(2).endpoint);
+      // The retries run as scheduled; the last one gives up on device 1 and fails.
+      await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+      await t.finishInProgressScheduledFunctions();
+      expect(sent.calls.map((c) => c.endpoint).sort()).toEqual([device(1).endpoint, device(2).endpoint]);
+      sent.calls = [];
+      for (let i = 2; i < MAX_ATTEMPTS; i++) {
+        await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS * 2 ** (i - 1));
+        await t.finishInProgressScheduledFunctions();
+      }
+      expect(sent.calls.map((c) => c.endpoint)).toEqual(Array(MAX_ATTEMPTS - 2).fill(device(1).endpoint));
+      const jobs = await t.run(async (ctx) => ctx.db.system.query("_scheduled_functions").collect());
+      expect(jobs.map((j) => j.state.kind)).toEqual([...Array(MAX_ATTEMPTS - 2).fill("success"), "failed"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sends nothing while push is off", async () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { forgetDeviceOnSignOut, keyBytes, subscribeDevice } from "./push";
+import { forgetDeviceOnSignOut, keyBytes, SIGN_OUT_WAIT_MS, subscribeDevice } from "./push";
 
 const KEY = "AQID_-8";
 
@@ -65,5 +65,20 @@ describe("forgetDeviceOnSignOut", () => {
     await forgetDeviceOnSignOut(forget);
     expect(forget).toHaveBeenCalledWith({ endpoint: "https://push.example.org/old" });
     expect(existing.unsubscribe).toHaveBeenCalled();
+  });
+
+  it("gives up waiting on a server that does not answer, as when offline", async () => {
+    vi.useFakeTimers();
+    try {
+      const existing = fakeSubscription("https://push.example.org/old", keyBytes(KEY));
+      fakeBrowser(existing);
+      const done = forgetDeviceOnSignOut(() => new Promise<boolean>(() => {}));
+      const failed = expect(done).rejects.toThrow(`within ${SIGN_OUT_WAIT_MS} ms`);
+      await vi.advanceTimersByTimeAsync(SIGN_OUT_WAIT_MS);
+      await failed;
+      expect(existing.unsubscribe).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

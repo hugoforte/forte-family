@@ -98,7 +98,7 @@ describe("a Chore's Reminder", () => {
     expect(await pushes(t)).toEqual([]);
 
     vi.setSystemTime(dueAt);
-    for (const chore of await onlyChore(t)) await t.mutation(internal.push.remind, { choreId: chore._id });
+    for (const chore of await onlyChore(t)) await t.mutation(internal.push.remind, { choreId: chore._id, at: dueAt });
     expect(await pushes(t)).toEqual([
       { memberIds: [childId], message: { title: "Chore due", body: "Dishes is due now.", url: "/chores" } },
       { memberIds: [childId, robinId], message: { title: "Chore due", body: "Trash is due now.", url: "/chores" } },
@@ -121,7 +121,7 @@ describe("a Chore's Reminder", () => {
     await asParent.mutation(api.chores.edit, { title: "Moved", points: 3, dueAt: dueAt + HOUR, repeats: "never", timeZone: "UTC", choreId: byTitle("Moved")._id, version: 1, assigneeId: childId });
     vi.setSystemTime(dueAt);
     const before = (await pushes(t)).length;
-    for (const chore of chores) await t.mutation(internal.push.remind, { choreId: chore._id });
+    for (const chore of chores) await t.mutation(internal.push.remind, { choreId: chore._id, at: dueAt });
     expect(await pushes(t)).toHaveLength(before);
     expect((await reminders(t)).map((r) => r.at)).toEqual([dueAt + HOUR]);
   });
@@ -146,7 +146,7 @@ describe("a Chore's Reminder", () => {
     const [chore] = await onlyChore(t);
     expect((await reminders(t)).map((r) => r.at)).toEqual([dueAt]);
     vi.setSystemTime(dueAt);
-    await t.mutation(internal.push.remind, { choreId: chore._id });
+    await t.mutation(internal.push.remind, { choreId: chore._id, at: dueAt });
     expect((await pushes(t)).at(-1)).toEqual({ memberIds: [robinId], message: { title: "Chore due", body: "Dishes is due now.", url: "/chores" } });
   });
 
@@ -166,6 +166,30 @@ describe("a Chore's Reminder", () => {
     expect(rows).toHaveLength(2);
     const pending = await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => j.state.kind === "pending"));
     expect(pending.map((j) => j._id as string).sort()).toEqual(rows.map((r) => r.jobId).sort());
+  });
+
+  it("reminds once after a restore into the same deployment, which keeps jobs set after the Backup", async () => {
+    pushOn();
+    const { t, asParent, childId } = await setup();
+    const dueAt = Date.now() + HOUR;
+    await asParent.mutation(api.chores.add, { title: "Dishes", points: 3, dueAt, repeats: "never", timeZone: "UTC", assigneeId: childId });
+    const [chore] = await onlyChore(t);
+    const backup = await reminders(t);
+    // After the Backup the Chore moved an hour later, with a new job.
+    await asParent.mutation(api.chores.edit, { title: "Dishes", points: 3, dueAt: dueAt + HOUR, repeats: "never", timeZone: "UTC", choreId: chore._id, version: 1, assigneeId: childId });
+    // The restore brings back the Chore and its Reminder row, but the later job stays scheduled.
+    await t.run(async (ctx) => {
+      await ctx.db.patch("chores", chore._id, { dueAt, version: 1 });
+      for (const r of await ctx.db.query("reminders").collect()) await ctx.db.delete("reminders", r._id);
+      for (const { _id: _, _creationTime: __, ...r } of backup) await ctx.db.insert("reminders", r);
+    });
+    await t.mutation(internal.push.resyncReminders, {});
+    const before = (await pushes(t)).length;
+    vi.setSystemTime(dueAt);
+    await t.mutation(internal.push.remind, { choreId: chore._id, at: dueAt });
+    vi.setSystemTime(dueAt + HOUR);
+    await t.mutation(internal.push.remind, { choreId: chore._id, at: dueAt + HOUR });
+    expect((await pushes(t)).slice(before).map((p) => p.message.title)).toEqual(["Chore due"]);
   });
 });
 
@@ -189,7 +213,7 @@ describe("notifications", () => {
     await t.run(async (ctx) => changePoints(ctx, childId, 10, "Start"));
     await asParent.mutation(api.rewards.add, { title: "Movie night", points: 10 });
     const [reward] = await t.run(async (ctx) => ctx.db.query("rewards").collect());
-    await asChild.mutation(api.rewards.buy, { rewardId: reward._id, points: 10 });
+    await asChild.mutation(api.rewards.buy, { rewardId: reward._id, version: 1 });
     expect(await pushes(t)).toEqual([
       { memberIds: [parentId], message: { title: "Sam bought Movie night", body: "Give it when you can.", url: "/chores/rewards" } },
     ]);

@@ -24,7 +24,7 @@ How an AI client outside ForteFamily (a chat app or a coding agent that speaks M
 | `mark_chore_done` | Marks one of the Child's own Chores done, for a Child's Agent only; a Parent then confirms it in the app |
 | `list_rewards` | The Rewards, cheapest first, with any Allowance |
 | `add_reward`, `change_reward` | Ask for a new Reward or a change to one; both always wait as Proposals, and a change that changes nothing makes none |
-| `buy_reward` | Buys a Reward with the Child's own Points, for a Child's Agent only; a Parent then gives it |
+| `buy_reward` | Buys a Reward with the Child's own Points, for a Child's Agent only, at the version `list_rewards` gave, so a Reward changed since is not bought; a Parent then gives it |
 | `points` | Every Child's Points, and with `child`, that Child's newest Points history |
 
 Every tool that takes arguments describes them in its input schema. Each later slice adds the tools of its Area, behind the same Access checks.

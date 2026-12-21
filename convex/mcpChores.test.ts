@@ -94,7 +94,7 @@ describe("the Chores tools", () => {
       see.t.mutation(internal.mcpChores.markChoreDone, as(CHILD, { choreId: seen._id })),
       see.t.mutation(internal.mcpChores.addChore, as(PARENT, { title: "Trash", points: 1 })),
       see.t.mutation(internal.mcpChores.changeReward, as(PARENT, { rewardId: tv.rewardId, points: 6 })),
-      see.t.mutation(internal.mcpChores.buyReward, as(CHILD, { rewardId: tv.rewardId, points: 5 })),
+      see.t.mutation(internal.mcpChores.buyReward, as(CHILD, { rewardId: tv.rewardId, version: 1 })),
     ]) {
       await expect(refused).rejects.toMatchObject({ data: expect.stringContaining("Chores and Rewards") });
     }
@@ -130,7 +130,7 @@ describe("the Rewards tools", () => {
     const { t, asParent } = await setup();
     await asParent.mutation(api.rewards.add, { title: "Weekly money", points: 50, allowance: { amount: 500, currency: "USD" } });
     const { rewards } = await t.query(internal.mcpChores.listRewards, { workosUserId: PARENT });
-    expect(rewards).toEqual([{ rewardId: expect.any(String), title: "Weekly money", points: 50, allowance: "$5.00" }]);
+    expect(rewards).toEqual([{ rewardId: expect.any(String), version: 1, title: "Weekly money", points: 50, allowance: "$5.00" }]);
 
     expect(await t.mutation(internal.mcpChores.addReward, as(PARENT, { title: "Movie night", points: 40, allowance: { amount: "2,50", currency: "sek" } }))).toMatchObject({
       status: "proposed",
@@ -158,15 +158,16 @@ describe("the Rewards tools", () => {
     const { t, asParent, childId } = await setup();
     await asParent.mutation(api.rewards.add, { title: "TV", points: 5 });
     const [tv] = (await t.query(internal.mcpChores.listRewards, { workosUserId: CHILD })).rewards;
-    await expect(t.mutation(internal.mcpChores.buyReward, as(CHILD, { rewardId: tv.rewardId, points: 5 }))).rejects.toMatchObject({ data: "Not enough Points" });
+    expect(tv.version).toBe(1);
+    await expect(t.mutation(internal.mcpChores.buyReward, as(CHILD, { rewardId: tv.rewardId, version: 1 }))).rejects.toMatchObject({ data: "Not enough Points" });
     await t.run(async (ctx) => {
       await changePoints(ctx, childId, 8, "Dishes");
     });
-    await expect(t.mutation(internal.mcpChores.buyReward, as(CHILD, { rewardId: tv.rewardId, points: 4 }))).rejects.toMatchObject({ data: expect.stringContaining("now costs 5 Points") });
-    await expect(t.mutation(internal.mcpChores.buyReward, as(PARENT, { rewardId: tv.rewardId, points: 5 }))).rejects.toMatchObject({
+    await expect(t.mutation(internal.mcpChores.buyReward, as(CHILD, { rewardId: tv.rewardId, version: 2 }))).rejects.toMatchObject({ data: expect.stringContaining("changed since") });
+    await expect(t.mutation(internal.mcpChores.buyReward, as(PARENT, { rewardId: tv.rewardId, version: 1 }))).rejects.toMatchObject({
       data: "Only a Child buys Rewards, with their own Points",
     });
-    expect(await t.mutation(internal.mcpChores.buyReward, as(CHILD, { rewardId: tv.rewardId, points: 5 }))).toEqual({ status: "done" });
+    expect(await t.mutation(internal.mcpChores.buyReward, as(CHILD, { rewardId: tv.rewardId, version: 1 }))).toEqual({ status: "done" });
     expect(await t.query(internal.mcpChores.points, as(CHILD))).toEqual({ points: [{ child: "Sam", points: 3 }] });
   });
 
