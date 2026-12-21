@@ -12,14 +12,18 @@ import {
   type Operation,
 } from "./accessRules";
 
+async function memberBySignIn(ctx: QueryCtx | MutationCtx, workosUserId: string): Promise<Doc<"members"> | null> {
+  return await ctx.db
+    .query("members")
+    .withIndex("by_workos_user", (q) => q.eq("workosUserId", workosUserId))
+    .unique();
+}
+
 // The Member this sign-in is linked to, or null when it is linked to none.
 export async function getCurrentMember(ctx: QueryCtx | MutationCtx): Promise<Doc<"members"> | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
-  return await ctx.db
-    .query("members")
-    .withIndex("by_workos_user", (q) => q.eq("workosUserId", identity.subject))
-    .unique();
+  return await memberBySignIn(ctx, identity.subject);
 }
 
 export async function requireMember(ctx: QueryCtx | MutationCtx): Promise<Doc<"members">> {
@@ -42,12 +46,22 @@ export type Caller =
   | { kind: "agent"; member: Doc<"members"> }
   | { kind: "familyAgent" };
 
-// The caller of a public function: the signed-in Member. Only session tokens
-// of the AuthKit application reach the backend so far (auth.config.ts); the
-// MCP stage adds outside AI clients' tokens, resolves them to the Member's
-// Agent here, and keeps them out of requireMember.
+// The caller of a public function: always the signed-in Member, since
+// auth.config.ts accepts only the app's session tokens. An outside AI
+// client's token is checked by the MCP endpoint alone, which passes its
+// Member to internal functions (agentFor).
 export async function getCaller(ctx: QueryCtx | MutationCtx): Promise<Caller> {
   return { kind: "member", member: await requireMember(ctx) };
+}
+
+// The Agent of the Member a verified MCP token was issued to, or null when
+// that sign-in is no Member of this Family.
+export async function agentFor(
+  ctx: QueryCtx | MutationCtx,
+  workosUserId: string,
+): Promise<{ kind: "agent"; member: Doc<"members"> } | null> {
+  const member = await memberBySignIn(ctx, workosUserId);
+  return member ? { kind: "agent", member } : null;
 }
 
 // Until a Parent sets them: a Child acts in every Area, and no Agent does
