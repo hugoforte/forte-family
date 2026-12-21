@@ -116,8 +116,12 @@ describe("the planner's data copy", () => {
     expect(existsSync(join(copy, "training.db"))).toBe(false);
   }, 60_000);
 
-  // The elevated branch, with a verb that asks nothing: RunAs takes the same
-  // path once the prompt is allowed.
+  it("never raises the Windows prompt from a test", () => {
+    expect(() => runCopy(plainCopy("C:\\none", "C:\\none"), "C:\\none")).toThrow("A test would have raised the Windows prompt");
+  });
+
+  // The elevated branch with the elevation mocked: a verb that asks nothing.
+  // RunAs takes the same path once the prompt is allowed.
   onWindows("runs the copy in a second PowerShell and reports that PowerShell's own failure as it is", () => {
     const root = (dir = mkdtempSync(join(tmpdir(), "planner-copy-")));
     const { live, db } = liveDatabase(root);

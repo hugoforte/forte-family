@@ -97,6 +97,9 @@ const encoded = (script) => Buffer.from(script, "utf16le").toString("base64");
  * @param {{ elevate?: boolean, verb?: string }} options
  */
 export function runCopy(script, dest, { elevate = true, verb = "RunAs" } = {}) {
+  // No test may raise the UAC prompt on the machine it runs on; vitest sets
+  // VITEST, and the processes a test starts inherit it.
+  if (elevate && verb === "RunAs" && process.env.VITEST) throw new Error("A test would have raised the Windows prompt: pass elevate: false or another verb");
   const errors = join(dest, "copy-error.txt");
   const guarded = `try {\n${script}\n} catch { Set-Content -LiteralPath ${literal(errors)} -Value $_.Exception.Message -Encoding UTF8; exit 1 }`;
   const command = elevate
