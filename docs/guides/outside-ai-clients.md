@@ -19,11 +19,12 @@ How an AI client outside ForteFamily (a chat app or a coding agent that speaks M
 | `who_am_i` | Whose Agent the client is, and its Access in every Area |
 | `list_members` | The Members' names and whether each is a Parent or a Child (once the Agent has Access to some Area) |
 | `my_proposals` | The Agent's newest Proposals and how they were decided, in the Areas it may still see |
-| `list_chores` | The Chores to do and those waiting for a Parent: who each is for, its Points, when it is due (See or more in Chores and Rewards) |
-| `add_chore` | Adds a Chore (title, points, and optionally for, due, repeats, timeZone). Giving it to a Child waits as a Proposal, and so does any Chore from a Child's Agent |
-| `mark_chore_done` | Marks a Chore done, for a Child's Agent only; a Parent then confirms it in the app |
+| `list_chores` | The Chores to do and those waiting for a Parent: who each is for, its Points, when it is due and in which time zone (See or more in Chores and Rewards) |
+| `add_chore` | Adds a Chore (title, points, and optionally for, due, repeats, timeZone). It waits as a Proposal at Suggest, when it is for a Child, and always from a Child's Agent |
+| `mark_chore_done` | Marks one of the Child's own Chores done, for a Child's Agent only; a Parent then confirms it in the app |
 | `list_rewards` | The Rewards, cheapest first, with any Allowance |
-| `add_reward`, `change_reward` | Suggest a new Reward or a change to one; both always wait as Proposals |
+| `add_reward`, `change_reward` | Ask for a new Reward or a change to one; both always wait as Proposals, and a change that changes nothing makes none |
+| `buy_reward` | Buys a Reward with the Child's own Points, for a Child's Agent only; a Parent then gives it |
 | `points` | Every Child's Points, and with `child`, that Child's newest Points history |
 
 Every tool that takes arguments describes them in its input schema. Each later slice adds the tools of its Area, behind the same Access checks.

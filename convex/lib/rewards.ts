@@ -34,6 +34,16 @@ export function parseRewardFields(o: Record<string, unknown>): RewardFields {
   return { title, points: points as number, ...(allowance ? { allowance } : {}) };
 }
 
+// A save that changes nothing makes no Proposal and no Activity.
+export function sameReward(fields: RewardFields, reward: RewardFields): boolean {
+  return (
+    fields.title === reward.title &&
+    fields.points === reward.points &&
+    fields.allowance?.amount === reward.allowance?.amount &&
+    fields.allowance?.currency === reward.allowance?.currency
+  );
+}
+
 const pointsText = (n: number) => `${n} ${n === 1 ? "Point" : "Points"}`;
 
 // "Movie night (40 Points)", "Allowance (100 Points, $5.00)".

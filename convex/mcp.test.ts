@@ -181,7 +181,7 @@ describe("the MCP endpoint", () => {
     const res = await rpc(t, await tokenFor("user_child"), { jsonrpc: "2.0", id: 1, method: "tools/list" });
     const { tools } = ((await res.json()) as { result: { tools: { name: string; inputSchema: { required?: string[] } }[] } }).result;
     expect(tools.map((tool) => tool.name)).toEqual(
-      expect.arrayContaining(["list_chores", "add_chore", "mark_chore_done", "list_rewards", "add_reward", "change_reward", "points"]),
+      expect.arrayContaining(["list_chores", "add_chore", "mark_chore_done", "list_rewards", "add_reward", "change_reward", "buy_reward", "points"]),
     );
     expect(tools.find((tool) => tool.name === "add_chore")!.inputSchema.required).toEqual(["title", "points"]);
     expect(tools.find((tool) => tool.name === "who_am_i")!.inputSchema).toEqual({ type: "object", properties: {}, additionalProperties: false });
@@ -196,6 +196,16 @@ describe("the MCP endpoint", () => {
       params: { name: "mark_chore_done", arguments: { choreId: chore._id } },
     });
     expect(((await call.json()) as { result: { structuredContent: unknown } }).result.structuredContent).toEqual({ status: "done" });
+
+    // A key Convex reserves is refused like any other bad argument, not a crash.
+    const hostile = await rpc(t, await tokenFor("user_child"), {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "mark_chore_done", arguments: { choreId: { $evil: 1 } } },
+    });
+    expect(hostile.status).toBe(200);
+    expect(((await hostile.json()) as { result: { isError?: boolean } }).result.isError).toBe(true);
   });
 
   it("lists the Members without their email addresses", async () => {
