@@ -70,6 +70,14 @@ _Avoid_: Permission, right, scope
 A change an Agent or Child asked for that waits until a Parent approves or declines it. Either Parent may decide it.
 _Avoid_: Suggestion, request, pending change
 
+**AI Work**:
+One piece of work for a model, such as reading a Lab Report or writing a Transcript. The deployment queues it for the Worker, acting for one Member's Agent or for the Family Agent, with only what that Agent may see.
+_Avoid_: Job, task, prompt
+
+**Worker**:
+The program on a machine the Family controls that runs AI Work: it takes each piece from the deployment, runs it on the model chosen for its kind and writes the result back. It only dials out, and its key can do nothing else.
+_Avoid_: Runner, daemon, bot
+
 ## Calendar
 
 **Event**:

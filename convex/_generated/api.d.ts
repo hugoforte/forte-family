@@ -10,6 +10,7 @@
 
 import type * as access from "../access.js";
 import type * as activity from "../activity.js";
+import type * as aiWork from "../aiWork.js";
 import type * as backups from "../backups.js";
 import type * as family from "../family.js";
 import type * as http from "../http.js";
@@ -17,6 +18,7 @@ import type * as lib_access from "../lib/access.js";
 import type * as lib_accessRules from "../lib/accessRules.js";
 import type * as lib_activity from "../lib/activity.js";
 import type * as lib_agentToken from "../lib/agentToken.js";
+import type * as lib_aiWorkRules from "../lib/aiWorkRules.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_mcp from "../lib/mcp.js";
 import type * as lib_proposals from "../lib/proposals.js";
@@ -25,6 +27,7 @@ import type * as members from "../members.js";
 import type * as proposals from "../proposals.js";
 import type * as seed from "../seed.js";
 import type * as seedData from "../seedData.js";
+import type * as worker from "../worker.js";
 
 import type {
   ApiFromModules,
@@ -35,6 +38,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   access: typeof access;
   activity: typeof activity;
+  aiWork: typeof aiWork;
   backups: typeof backups;
   family: typeof family;
   http: typeof http;
@@ -42,6 +46,7 @@ declare const fullApi: ApiFromModules<{
   "lib/accessRules": typeof lib_accessRules;
   "lib/activity": typeof lib_activity;
   "lib/agentToken": typeof lib_agentToken;
+  "lib/aiWorkRules": typeof lib_aiWorkRules;
   "lib/email": typeof lib_email;
   "lib/mcp": typeof lib_mcp;
   "lib/proposals": typeof lib_proposals;
@@ -50,6 +55,7 @@ declare const fullApi: ApiFromModules<{
   proposals: typeof proposals;
   seed: typeof seed;
   seedData: typeof seedData;
+  worker: typeof worker;
 }>;
 
 /**
