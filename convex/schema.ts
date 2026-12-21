@@ -41,6 +41,9 @@ export const activityActionValidator = v.union(
   v.literal("program.started"),
   v.literal("program.changed"),
   v.literal("program.stopped"),
+  v.literal("connection.added"),
+  v.literal("connection.removed"),
+  v.literal("workout.imported"),
 );
 
 export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
@@ -284,12 +287,15 @@ export default defineSchema({
     // The time zone it was logged from, for the day the Activity says.
     timeZone: v.optional(v.string()),
     program: v.optional(workoutProgramValidator),
+    // Where a Workout brought in by a Connection came from, so it comes in once.
+    source: v.optional(v.object({ connectorId: v.string(), externalId: v.string() })),
     // Goes up by one on every change, as a Chore's does.
     version: v.number(),
   })
     .index("by_at", ["at"])
     .index("by_member_at", ["memberId", "at"])
-    .index("by_member_program", ["memberId", "program.id"]),
+    .index("by_member_program", ["memberId", "program.id"])
+    .index("by_source", ["source.connectorId", "source.externalId"]),
 
   // A Member following a Program (lib/programs.ts): at most one each. Where
   // each of its Exercises stands is not stored but replayed from the
@@ -307,6 +313,27 @@ export default defineSchema({
     since: v.number(),
     version: v.number(),
   }).index("by_member", ["memberId"]),
+
+  // A Member's sign-in to an outside service through a Connector
+  // (connections.ts), at most one a Connector. Only the Member sees it.
+  connections: defineTable({
+    memberId: v.id("members"),
+    connectorId: v.string(),
+    // Who the Member is at the service, such as their email address.
+    account: v.string(),
+    // The Connector's secret (lib/sealing.ts), bound to this Member and Connector.
+    sealed: v.string(),
+    // Where the Connector's next poll starts.
+    cursor: v.optional(v.string()),
+    lastPolledAt: v.optional(v.number()),
+    // The last poll's failure, or Workouts it could not bring in.
+    error: v.optional(v.string()),
+    // Failed polls in a row, for the back-off.
+    failures: v.number(),
+    nextPollAt: v.number(),
+  })
+    .index("by_member", ["memberId"])
+    .index("by_next_poll", ["nextPollAt"]),
 
   // The Family's own Exercises (lib/exercises.ts), beside the bundled
   // catalog. Shared with every Member who has Access to Training.

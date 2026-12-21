@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, internal } from "./_generated/api";
+import { ALL_CONNECTORS, enabledConnectors } from "./connectors";
+import { ConnectorRefusal, type Connector, type ImportedWorkout, type Polled } from "./connectors/types";
+import { familyWithParentAndChild, newTest } from "./test.setup";
+
+const NOW = new Date("2026-12-20T12:00:00Z").getTime();
+const KEY = btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, i) => i)));
+const SQUAT = "lib:Barbell_Squat";
+// The scheduler moves the fake clock on by a millisecond or so.
+const near = (at: number) => expect.closeTo(at, -2);
+
+const imported = (externalId: string, over: Partial<ImportedWorkout> = {}): ImportedWorkout => ({
+  externalId,
+  at: NOW - 60 * 60 * 1000,
+  title: `Session ${externalId}`,
+  exercises: [{ exerciseId: SQUAT, sets: [{ kind: "normal", reps: 5, weightKg: 60, done: true }] }],
+  ...over,
+});
+
+// A Connector the tests drive: what its next poll gives, or throws, and the
+// secrets it was handed.
+const fake = vi.hoisted(() => ({ next: null as unknown, seen: [] as string[] }));
+const connector: Connector = {
+  id: "fake",
+  name: "Fake Gym",
+  area: "training",
+  signIn: {
+    kind: "password",
+    fields: [
+      { name: "email", label: "Email", secret: false },
+      { name: "password", label: "Password", secret: true },
+    ],
+  },
+  arrives: { kind: "poll", everyMinutes: 30 },
+  connect: async (fields) => {
+    if (fields.password !== "right") throw new ConnectorRefusal("Fake Gym did not accept that email and password");
+    return { account: fields.email, secret: "token-1", cursor: "c0" };
+  },
+  poll: async (secret) => {
+    fake.seen.push(secret);
+    if (fake.next instanceof Error) throw fake.next;
+    return fake.next as Polled;
+  },
+};
+
+async function setup() {
+  const t = newTest();
+  return { t, ...(await familyWithParentAndChild(t)) };
+}
+type T = Awaited<ReturnType<typeof setup>>["t"];
+const connections = (t: T) => t.run(async (ctx) => ctx.db.query("connections").collect());
+const workouts = (t: T) => t.run(async (ctx) => ctx.db.query("workouts").collect());
+const activity = (t: T) => t.run(async (ctx) => (await ctx.db.query("activity").collect()).map((a) => [a.action, a.summary]));
+
+async function poll(t: T) {
+  await t.mutation(internal.connections.pollDue, {});
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+  vi.stubEnv("CONNECTORS", "fake");
+  vi.stubEnv("CONNECTOR_SEALING_KEY", KEY);
+  ALL_CONNECTORS.fake = connector;
+  fake.next = { workouts: [] };
+  fake.seen = [];
+});
+
+afterEach(() => {
+  delete ALL_CONNECTORS.fake;
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+describe("Connections", () => {
+  it("sign a Member in once, keep only a sealed secret, and show the Connection to them alone", async () => {
+    const { t, asChild, asParent } = await setup();
+    expect(await asChild.query(api.connections.available, {})).toEqual([{ id: "fake", name: "Fake Gym", fields: connector.signIn.fields }]);
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    expect(await asChild.query(api.connections.mine, {})).toEqual([{ _id: expect.any(String), connectorId: "fake", name: "Fake Gym", account: "sam@gym.example" }]);
+    expect(await asParent.query(api.connections.mine, {})).toEqual([]);
+    const [row] = await connections(t);
+    expect(row.sealed).toMatch(/^v1:/);
+    expect(JSON.stringify(row)).not.toContain("token-1");
+    expect(JSON.stringify(row)).not.toContain("right");
+    expect(await activity(t)).toEqual([["connection.added", "Fake Gym (sam@gym.example)"]]);
+    await expect(asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } })).rejects.toMatchObject({
+      data: "You are already connected to Fake Gym; disconnect first",
+    });
+  });
+
+  it("say what the service refused, and keep nothing", async () => {
+    const { t, asChild } = await setup();
+    await expect(asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "wrong" } })).rejects.toMatchObject({
+      data: "Fake Gym did not accept that email and password",
+    });
+    await expect(asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: " " } })).rejects.toMatchObject({ data: "Password is needed" });
+    expect(await connections(t)).toEqual([]);
+  });
+
+  it("refuse a Connector the deployment has not turned on, and a Member without Act in Training", async () => {
+    const { t, asParent, asChild, childId } = await setup();
+    vi.stubEnv("CONNECTORS", "");
+    expect(await asChild.query(api.connections.available, {})).toEqual([]);
+    await expect(asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "a", password: "right" } })).rejects.toMatchObject({ data: "Fake Gym is not turned on for this Family" });
+    vi.stubEnv("CONNECTORS", "fake");
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "training", level: "suggest" });
+    await expect(asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "a", password: "right" } })).rejects.toMatchObject({
+      data: "A Connection logs Workouts as yours, so it needs Act in Training",
+    });
+    expect(await connections(t)).toEqual([]);
+  });
+
+  it("bring each Workout in once, as the Member's, with the rotated secret kept sealed", async () => {
+    const { t, asChild, childId } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = { workouts: [imported("1"), imported("2")], secret: "token-2", cursor: "c2" };
+    await poll(t);
+    expect(fake.seen).toEqual(["token-1"]);
+    expect(await workouts(t)).toMatchObject([
+      { memberId: childId, title: "Session 1", source: { connectorId: "fake", externalId: "1" }, exercises: [{ name: "Barbell Squat" }] },
+      { memberId: childId, title: "Session 2" },
+    ]);
+    expect((await connections(t))[0]).toMatchObject({ cursor: "c2", lastPolledAt: near(NOW), failures: 0, nextPollAt: near(NOW + 30 * 60_000) });
+    expect((await activity(t)).at(-1)).toEqual(["workout.imported", "2 Workouts from Fake Gym"]);
+
+    // Not due yet: nothing runs. Then due, with one Workout seen before.
+    await poll(t);
+    expect(fake.seen).toHaveLength(1);
+    vi.setSystemTime(NOW + 31 * 60_000);
+    fake.next = { workouts: [imported("2"), imported("3")] };
+    await poll(t);
+    expect(fake.seen).toEqual(["token-1", "token-2"]);
+    expect((await workouts(t)).map((w) => w.title)).toEqual(["Session 1", "Session 2", "Session 3"]);
+  });
+
+  it("skip a Workout the Training rules refuse, and say so on the Connection", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = { workouts: [imported("1", { exercises: [{ exerciseId: "lib:Nope", sets: [] }] }), imported("2")] };
+    await poll(t);
+    expect((await workouts(t)).map((w) => w.title)).toEqual(["Session 2"]);
+    expect((await asChild.query(api.connections.mine, {}))[0].error).toBe("1 Workout not brought in: Session 1: There is no Exercise lib:Nope");
+  });
+
+  it("fail alone: show the failure on the Connection and back off", async () => {
+    const { t, asChild } = await setup();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = new Error("HTTP 500 from api.fake.example: secret-ish body");
+    await poll(t);
+    expect((await connections(t))[0]).toMatchObject({ error: "The Connector failed; it will try again later", failures: 1, nextPollAt: near(NOW + 60 * 60_000) });
+    expect(console.error).toHaveBeenCalled();
+    vi.setSystemTime(NOW + 61 * 60_000);
+    fake.next = new ConnectorRefusal("Sign in to Fake Gym again: its password changed");
+    await poll(t);
+    expect((await connections(t))[0]).toMatchObject({ error: "Sign in to Fake Gym again: its password changed", failures: 2, nextPollAt: near(NOW + 61 * 60_000 + 120 * 60_000) });
+    vi.setSystemTime(NOW + 182 * 60_000);
+    fake.next = { workouts: [] };
+    await poll(t);
+    const [healed] = await connections(t);
+    expect(healed.failures).toBe(0);
+    expect(healed.error).toBeUndefined();
+  });
+
+  it("disconnect only the Member's own, leaving the Workouts brought in", async () => {
+    const { t, asChild, asParent } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = { workouts: [imported("1")] };
+    await poll(t);
+    const [mine] = await asChild.query(api.connections.mine, {});
+    await expect(asParent.mutation(api.connections.disconnect, { connectionId: mine._id })).rejects.toMatchObject({ data: "That Connection is gone" });
+    await asChild.mutation(api.connections.disconnect, { connectionId: mine._id });
+    expect(await connections(t)).toEqual([]);
+    expect(await workouts(t)).toHaveLength(1);
+    expect((await activity(t)).at(-1)).toEqual(["connection.removed", "Fake Gym (sam@gym.example)"]);
+  });
+});
+
+describe("CONNECTORS", () => {
+  it("turns on the Connectors it names, and refuses an id that names none", () => {
+    expect(enabledConnectors(" fake , ", { fake: connector })).toEqual([connector]);
+    expect(enabledConnectors(undefined, { fake: connector })).toEqual([]);
+    expect(() => enabledConnectors("fake,tonl", { fake: connector })).toThrow("CONNECTORS names tonl, which is no Connector; the Connectors are fake");
+  });
+});
