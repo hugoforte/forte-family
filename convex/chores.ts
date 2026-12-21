@@ -3,15 +3,15 @@
 // Parent's confirming and sending back are made here directly.
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { getCaller, requireAccess, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { choreFor, MAX_OPEN_CHORES, parseFields } from "./lib/chores";
 import { notify, syncReminder } from "./lib/notify";
 import { balanceOf, changePoints } from "./lib/points";
-import { applyOrPropose } from "./lib/proposals";
+import { applyOrPropose, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
 import { minutesOfDay, nextDue, repeatsValidator } from "./lib/repeat";
-import { allMembers } from "./members";
+import { allMembers, MAX_MEMBERS } from "./members";
 import { choreStatusValidator } from "./schema";
 
 const RECENTLY_CONFIRMED = 20;
@@ -127,6 +127,7 @@ export const edit = mutation({
   returns: v.object({ edit: v.optional(outcome), assign: v.optional(outcome) }),
   handler: async (ctx, { assigneeId, ...args }) => {
     const caller = await getCaller(ctx);
+    await requireAccess(ctx, caller, "choresAndRewards", "read");
     const chore = await choreFor(ctx, args.choreId, args.version);
     const details = parseFields(args);
     const same =
@@ -164,6 +165,28 @@ async function parentChore(ctx: MutationCtx, choreId: Doc<"chores">["_id"]) {
 // A Parent confirms a Chore was done: the Child who did it earns its Points,
 // and a repeating Chore's next one is added. A Parent may confirm an assigned
 // Chore its Child forgot to mark done.
+const SERIES_KINDS = ["chore.edit", "chore.assign", "chore.delete"];
+// Every waiting Proposal in the Family, at most: each proposer has at most
+// MAX_WAITING_PER_PROPOSER, and a Family has at most MAX_MEMBERS Members and
+// as many Agents, plus the Family Agent.
+const MAX_PENDING = (2 * MAX_MEMBERS + 1) * MAX_WAITING_PER_PROPOSER;
+
+// A Proposal to change, reassign or delete a repeating Chore means the
+// series, so once one Chore is confirmed it applies to the next one instead.
+async function moveProposals(ctx: MutationCtx, fromId: Id<"chores">, toId: Id<"chores">) {
+  const pending = await ctx.db
+    .query("proposals")
+    .withIndex("by_status", (q) => q.eq("status", "pending"))
+    .take(MAX_PENDING);
+  for (const p of pending) {
+    if (!SERIES_KINDS.includes(p.kind)) continue;
+    const args = JSON.parse(p.args) as { choreId?: string; version?: number };
+    if (args.choreId !== fromId) continue;
+    const moved = { ...args, choreId: toId, ...(args.version === undefined ? {} : { version: 1 }) };
+    await ctx.db.patch("proposals", p._id, { args: JSON.stringify(moved) });
+  }
+}
+
 export const confirm = mutation({
   args: { choreId: v.id("chores") },
   returns: v.null(),
@@ -198,6 +221,7 @@ export const confirm = mutation({
         version: 1,
       });
       await syncReminder(ctx, nextId);
+      await moveProposals(ctx, chore._id, nextId);
     }
     await recordActivity(ctx, "chore.confirmed", parent._id, child, {
       area: "choresAndRewards",

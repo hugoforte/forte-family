@@ -37,7 +37,9 @@ export function parseFields(o: Record<string, unknown>): ChoreFields {
     if (typeof o.dueAt !== "number" || !Number.isFinite(o.dueAt) || o.dueAt < 946684800000 || o.dueAt > 7258118400000) {
       throw new ConvexError("That is not a due time");
     }
-    dueAt = Math.round(o.dueAt);
+    // To the minute, as the app shows and edits it, so saving a Chore
+    // unchanged in the app is not a change.
+    dueAt = Math.floor(o.dueAt / 60_000) * 60_000;
   }
   const repeats = o.repeats ?? "never";
   if (typeof repeats !== "string" || !(REPEATS as readonly string[]).includes(repeats)) {
@@ -218,8 +220,9 @@ const assign: ProposalKind<AssignArgs> = {
   },
 };
 
+// A confirmed Chore is the record of Points earned, so it stays.
 async function checkDelete(ctx: MutationCtx, args: DeleteArgs) {
-  await choreFor(ctx, args.choreId, args.version);
+  requireNotConfirmed(await choreFor(ctx, args.choreId, args.version));
 }
 
 const remove: ProposalKind<DeleteArgs> = {
@@ -232,7 +235,8 @@ const remove: ProposalKind<DeleteArgs> = {
   check: checkDelete,
   summarize: async (args, ctx) => `Delete the Chore ${(await choreFor(ctx, args.choreId)).title}`,
   apply: async (ctx, args, proposer) => {
-    const chore = await choreFor(ctx, args.choreId, args.version);
+    await checkDelete(ctx, args);
+    const chore = await choreFor(ctx, args.choreId);
     await ctx.db.delete("chores", chore._id);
     await syncReminder(ctx, chore._id);
     await recordChange(ctx, "chore.deleted", proposer, chore.assigneeId, chore.title);

@@ -41,6 +41,8 @@ vi.mock("convex/react", () => ({
   useMutation: () => state.mutation,
 }));
 
+vi.mock("../lib/time", async (original) => ({ ...(await original<typeof import("../lib/time")>()), deviceTimeZone: () => "America/New_York" }));
+
 import { Chores } from "./Chores";
 
 const show = (viewer: Doc<"members">) =>
@@ -118,6 +120,30 @@ describe("Chores", () => {
     expect(await screen.findByText("Sent to a Parent as a Proposal.")).toBeInTheDocument();
     expect(screen.queryByRole("form", { name: "Change Feed the cat" })).not.toBeInTheDocument();
     expect(state.mutation).toHaveBeenCalledWith(expect.objectContaining({ title: "Feed the cats", choreId: "c1", version: 1, assigneeId: "sam" }));
+  });
+
+  it("gives a Chore this device's time zone with its first due time, and keeps the zone of one that had one", async () => {
+    state.list = {
+      chores: [chore({ _id: "nodue", title: "Trash" }), chore({ _id: "due", title: "Dishes", dueAt: Date.parse("2026-12-24T18:00:00Z"), timeZone: "Europe/Stockholm" })],
+      confirmed: [],
+      points: [],
+    };
+    show(parent);
+    const toDo = screen.getByRole("list", { name: "To do" });
+    const edit = async (title: string, change: (form: HTMLElement) => void) => {
+      fireEvent.click(within(within(toDo).getByText(title).closest("li")!).getByRole("button", { name: "Edit" }));
+      const form = screen.getByRole("form", { name: `Change ${title}` });
+      change(form);
+      fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+      await vi.waitFor(() => expect(state.mutation).toHaveBeenCalledTimes(1));
+      const sent = state.mutation.mock.calls[0][0];
+      state.mutation.mockClear();
+      return sent;
+    };
+    const trash = await edit("Trash", (form) => fireEvent.change(within(form).getByLabelText("Due (optional)"), { target: { value: "2026-12-24T18:00" } }));
+    expect(trash).toMatchObject({ choreId: "nodue", timeZone: "America/New_York" });
+    const dishes = await edit("Dishes", (form) => fireEvent.change(within(form).getByLabelText("Points"), { target: { value: "6" } }));
+    expect(dishes).toMatchObject({ choreId: "due", timeZone: "Europe/Stockholm" });
   });
 
   it("says why when the Area is Off for this Member", () => {

@@ -264,13 +264,17 @@ function ChoreForm({
     setDone(null);
     setPending(true);
     try {
+      const dueAt = fromLocalInput(due);
+      // A Chore keeps the time zone its due time was set in. One getting its
+      // first due time takes this device's, not the zone it was added with.
+      const keepsZone = initial !== undefined && (initial.dueAt !== undefined || dueAt === undefined);
       const result = await onSubmit({
         title,
         points: Number(points),
         assigneeId: (assigneeId || undefined) as Id<"members"> | undefined,
-        dueAt: fromLocalInput(due),
+        dueAt,
         repeats,
-        timeZone: initial?.timeZone ?? deviceTimeZone(),
+        timeZone: keepsZone ? initial.timeZone : deviceTimeZone(),
       });
       setDone(result.status === "proposed" ? "Sent to a Parent as a Proposal." : `${title.trim()} was saved.`);
       if (resetOnSuccess) {

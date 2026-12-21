@@ -213,6 +213,56 @@ describe("Proposals about a Chore that moved on", () => {
     expect(await onlyChore(t)).toMatchObject({ points: 8, assigneeId: robinId });
   });
 
+  it("applies a Child's change to a repeating Chore to its next one once one is confirmed", async () => {
+    const { t, asParent, asChild, childId } = await childAt("act");
+    await asParent.mutation(api.chores.add, { ...feedCat, assigneeId: childId, dueAt: Date.now() + 3600_000, repeats: "daily" });
+    const first = await onlyChore(t);
+    await asChild.mutation(api.chores.edit, { ...feedCat, points: 8, dueAt: first.dueAt, repeats: "daily", choreId: first._id, version: 1, assigneeId: childId });
+    await asParent.mutation(api.chores.confirm, { choreId: first._id });
+    const [edit] = (await asParent.query(api.proposals.pending, {})).entries;
+    await asParent.mutation(api.proposals.decide, { proposalId: edit._id, approve: true });
+    const chores = await t.run(async (ctx) => ctx.db.query("chores").collect());
+    expect(chores.map((c) => [c.status, c.points])).toEqual([
+      ["confirmed", 5],
+      ["open", 8],
+    ]);
+  });
+
+  it("never deletes a confirmed Chore, the record of Points earned", async () => {
+    const { t, asParent, asChild, childId } = await childAt("act");
+    await asParent.mutation(api.chores.add, { ...feedCat, assigneeId: childId });
+    const chore = await onlyChore(t);
+    expect((await asChild.mutation(api.chores.remove, { choreId: chore._id, version: 1 })).status).toBe("proposed");
+    await asParent.mutation(api.chores.confirm, { choreId: chore._id });
+    const [remove] = (await asParent.query(api.proposals.pending, {})).entries;
+    await expect(asParent.mutation(api.proposals.decide, { proposalId: remove._id, approve: true })).rejects.toMatchObject({
+      data: "The Chore Feed the cat is already confirmed",
+    });
+    expect(await onlyChore(t)).toMatchObject({ status: "confirmed" });
+  });
+
+  it("checks Access before saying anything about a Chore", async () => {
+    const { t, asParent, asChild, childId } = await setup();
+    await asParent.mutation(api.chores.add, { ...feedCat, assigneeId: childId });
+    const chore = await onlyChore(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "choresAndRewards", level: "off" });
+    for (const version of [1, 2]) {
+      await expect(asChild.mutation(api.chores.edit, { ...feedCat, choreId: chore._id, version, assigneeId: childId })).rejects.toMatchObject({
+        data: "No Access to Chores and Rewards",
+      });
+    }
+  });
+
+  it("keeps a due time to the minute, so saving it unchanged is no edit", async () => {
+    const { t, asParent, asChild, childId } = await childAt("act");
+    const dueAt = Date.parse("2026-12-24T23:00:30Z");
+    await asParent.mutation(api.chores.add, { ...feedCat, assigneeId: childId, dueAt });
+    const chore = await onlyChore(t);
+    expect(chore.dueAt).toBe(Date.parse("2026-12-24T23:00:00Z"));
+    const result = await asChild.mutation(api.chores.edit, { ...feedCat, dueAt: chore.dueAt, choreId: chore._id, version: 1, assigneeId: childId });
+    expect(result).toEqual({});
+  });
+
   it("makes no edit when only the assignee changed", async () => {
     const { t, asParent, asChild, childId } = await childAt("act");
     await asParent.mutation(api.chores.add, feedCat);
