@@ -4,13 +4,14 @@
 import { ConvexError, v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requireMember } from "./lib/access";
-import { choreRecipients, MAX_REMINDERS_PER_CHORE, notify, sendTo } from "./lib/notify";
+import { MAX_OPEN_CHORES } from "./lib/chores";
+import { choreRecipients, MAX_DEVICES, MAX_REMINDERS_PER_CHORE, notify, sendTo, syncReminder } from "./lib/notify";
 import { vapid } from "./lib/pushConfig";
 
-// A Member's phone, tablet and a computer or two; the oldest goes first.
-export const MAX_DEVICES = 10;
 const MAX_ENDPOINT = 2000;
-const MAX_KEY = 200;
+// A P-256 public key, uncompressed, and the auth secret (RFC 8291).
+const P256DH_BYTES = 65;
+const AUTH_BYTES = 16;
 
 const subscription = { endpoint: v.string(), p256dh: v.string(), auth: v.string() };
 
@@ -25,8 +26,12 @@ function parseEndpoint(endpoint: string): string {
   return endpoint;
 }
 
-function parseKey(key: string): string {
-  if (key.length === 0 || key.length > MAX_KEY || !/^[A-Za-z0-9_-]+=*$/.test(key)) throw new ConvexError("That is not a push key");
+// A base64url key of the length web-push needs, so a bad one is refused here
+// rather than failing every message later.
+function parseKey(key: string, bytes: number): string {
+  if (key.length > 200 || !/^[A-Za-z0-9_-]+=*$/.test(key)) throw new ConvexError("That is not a push key");
+  const unpadded = key.replace(/=+$/, "");
+  if (Math.floor((unpadded.length * 3) / 4) !== bytes || unpadded.length % 4 === 1) throw new ConvexError("That is not a push key");
   return key;
 }
 
@@ -59,7 +64,7 @@ export const subscribe = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const member = await requireMember(ctx);
-    const fields = { memberId: member._id, endpoint: parseEndpoint(args.endpoint), p256dh: parseKey(args.p256dh), auth: parseKey(args.auth) };
+    const fields = { memberId: member._id, endpoint: parseEndpoint(args.endpoint), p256dh: parseKey(args.p256dh, P256DH_BYTES), auth: parseKey(args.auth, AUTH_BYTES) };
     const same = await ctx.db
       .query("pushSubscriptions")
       .withIndex("by_endpoint", (q) => q.eq("endpoint", fields.endpoint))
@@ -75,17 +80,23 @@ export const subscribe = mutation({
   },
 });
 
+// Turns this device off for the signed-in Member; says whether it was theirs.
 export const unsubscribe = mutation({
   args: { endpoint: v.string() },
-  returns: v.null(),
+  returns: v.boolean(),
   handler: async (ctx, { endpoint }) => {
     const member = await requireMember(ctx);
     const rows = await ctx.db
       .query("pushSubscriptions")
       .withIndex("by_endpoint", (q) => q.eq("endpoint", endpoint))
       .take(MAX_DEVICES);
-    for (const row of rows) if (row.memberId === member._id) await ctx.db.delete("pushSubscriptions", row._id);
-    return null;
+    let theirs = false;
+    for (const row of rows) {
+      if (row.memberId !== member._id) continue;
+      await ctx.db.delete("pushSubscriptions", row._id);
+      theirs = true;
+    }
+    return theirs;
   },
 });
 
@@ -125,6 +136,21 @@ export const forget = internalMutation({
   handler: async (ctx, { ids }) => {
     for (const id of ids) if (await ctx.db.get("pushSubscriptions", id)) await ctx.db.delete("pushSubscriptions", id);
     return null;
+  },
+});
+
+// Sets every open Chore's Reminder again: after a restore, whose Backup has
+// the Reminders but not their scheduled jobs.
+export const resyncReminders = internalMutation({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const open = await ctx.db
+      .query("chores")
+      .withIndex("by_status", (q) => q.eq("status", "open"))
+      .take(MAX_OPEN_CHORES);
+    for (const chore of open) await syncReminder(ctx, chore._id);
+    return open.length;
   },
 });
 

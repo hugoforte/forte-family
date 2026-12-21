@@ -11,8 +11,8 @@ import { v } from "convex/values";
 // WORKER_TOKEN_SHA256 is the SHA-256 (hex) of the Worker's key (worker.ts);
 // unset, no Worker can connect.
 // VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT (a mailto: or https
-// URL) sign push notifications (lib/notify.ts); unless all three are set,
-// push is off.
+// URL) sign push notifications: lib/pushConfig.ts reads them and pushNode.ts
+// signs with them. Unless all three are set, push is off.
 const app = defineApp({
   env: {
     WORKOS_CLIENT_ID: v.string(),

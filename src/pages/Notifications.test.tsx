@@ -95,6 +95,14 @@ describe("Notifications", () => {
     expect(state.calls).toEqual([]);
   });
 
+  it("offers no Turn on once the Member blocked notifications, and says where to allow them", async () => {
+    vi.stubGlobal("Notification", { permission: "denied" });
+    render(<Notifications />);
+    expect(await screen.findByText(/for this device\.$/)).toHaveTextContent("Notifications are off for this device.");
+    expect(screen.getByText(/Allow them in the device's settings/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on for this device" })).not.toBeInTheDocument();
+  });
+
   it("says when this browser cannot, or the Family has not set push up", async () => {
     state.unsupported = "This browser cannot show notifications.";
     render(<Notifications />);

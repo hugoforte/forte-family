@@ -3,10 +3,11 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 import { changePoints } from "./lib/points";
-import { MAX_DEVICES } from "./push";
+import { MAX_DEVICES } from "./lib/notify";
 
 const HOUR = 60 * 60 * 1000;
-const device = (n: number) => ({ endpoint: `https://push.example.org/send/${n}`, p256dh: "BKey_" + n, auth: "auth-" + n });
+// Keys of the lengths RFC 8291 gives: 65 bytes and 16 bytes, base64url.
+const device = (n: number) => ({ endpoint: `https://push.example.org/send/${n}`, p256dh: "B" + "A".repeat(85) + "Q", auth: "a".repeat(21) + "w" });
 
 function pushOn() {
   vi.stubEnv("VAPID_PUBLIC_KEY", "public-key");
@@ -109,13 +110,62 @@ describe("a Chore's Reminder", () => {
     pushOn();
     const { t, asParent, asChild, childId } = await setup();
     const dueAt = Date.now() + HOUR;
-    await asParent.mutation(api.chores.add, { title: "Dishes", points: 3, dueAt, repeats: "never", timeZone: "UTC", assigneeId: childId });
-    const [chore] = await onlyChore(t);
-    await asChild.mutation(api.chores.markDone, { choreId: chore._id });
+    const add = (title: string) => asParent.mutation(api.chores.add, { title, points: 3, dueAt, repeats: "never", timeZone: "UTC", assigneeId: childId });
+    await add("Done");
+    await add("Deleted");
+    await add("Moved");
+    const chores = await onlyChore(t);
+    const byTitle = (title: string) => chores.find((c) => c.title === title)!;
+    await asChild.mutation(api.chores.markDone, { choreId: byTitle("Done")._id });
+    await asParent.mutation(api.chores.remove, { choreId: byTitle("Deleted")._id, version: 1 });
+    await asParent.mutation(api.chores.edit, { title: "Moved", points: 3, dueAt: dueAt + HOUR, repeats: "never", timeZone: "UTC", choreId: byTitle("Moved")._id, version: 1, assigneeId: childId });
     vi.setSystemTime(dueAt);
     const before = (await pushes(t)).length;
-    await t.mutation(internal.push.remind, { choreId: chore._id });
+    for (const chore of chores) await t.mutation(internal.push.remind, { choreId: chore._id });
     expect(await pushes(t)).toHaveLength(before);
+    expect((await reminders(t)).map((r) => r.at)).toEqual([dueAt + HOUR]);
+  });
+
+  it("is set for a Chore a Parent approves from a Child's Proposal", async () => {
+    const { t, asParent, asChild } = await setup();
+    const dueAt = Date.now() + HOUR;
+    expect((await asChild.mutation(api.chores.add, { title: "Bake", points: 2, dueAt, repeats: "never", timeZone: "UTC" })).status).toBe("proposed");
+    expect(await reminders(t)).toEqual([]);
+    const [proposal] = (await asParent.query(api.proposals.pending, {})).entries;
+    await asParent.mutation(api.proposals.decide, { proposalId: proposal._id, approve: true });
+    expect((await reminders(t)).map((r) => r.at)).toEqual([dueAt]);
+  });
+
+  it("goes to every Child once the Chore's Child leaves", async () => {
+    pushOn();
+    const { t, asParent, childId } = await setup();
+    const robinId = await t.run(async (ctx) => ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child" }));
+    const dueAt = Date.now() + HOUR;
+    await asParent.mutation(api.chores.add, { title: "Dishes", points: 3, dueAt, repeats: "never", timeZone: "UTC", assigneeId: childId });
+    await asParent.mutation(api.members.remove, { memberId: childId });
+    const [chore] = await onlyChore(t);
+    expect((await reminders(t)).map((r) => r.at)).toEqual([dueAt]);
+    vi.setSystemTime(dueAt);
+    await t.mutation(internal.push.remind, { choreId: chore._id });
+    expect((await pushes(t)).at(-1)).toEqual({ memberIds: [robinId], message: { title: "Chore due", body: "Dishes is due now.", url: "/chores" } });
+  });
+
+  it("is set again after a restore brought back the row without its job", async () => {
+    const { t, asParent, childId } = await setup();
+    const dueAt = Date.now() + HOUR;
+    await asParent.mutation(api.chores.add, { title: "Dishes", points: 3, dueAt, repeats: "never", timeZone: "UTC", assigneeId: childId });
+    await asParent.mutation(api.chores.add, { title: "Trash", points: 1, dueAt, repeats: "never", timeZone: "UTC" });
+    // What a restore leaves: the rows, and no scheduled jobs.
+    await t.run(async (ctx) => {
+      for (const job of await ctx.db.system.query("_scheduled_functions").collect()) await ctx.scheduler.cancel(job._id);
+    });
+    const [dishes] = (await onlyChore(t)).filter((c) => c.title === "Dishes");
+    await asParent.mutation(api.chores.edit, { title: "Dishes!", points: 3, dueAt, repeats: "never", timeZone: "UTC", choreId: dishes._id, version: 1, assigneeId: childId });
+    expect(await t.mutation(internal.push.resyncReminders, {})).toBe(2);
+    const rows = await reminders(t);
+    expect(rows).toHaveLength(2);
+    const pending = await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => j.state.kind === "pending"));
+    expect(pending.map((j) => j._id as string).sort()).toEqual(rows.map((r) => r.jobId).sort());
   });
 });
 
@@ -202,6 +252,8 @@ describe("a Member's devices", () => {
     await expect(asChild.mutation(api.push.subscribe, { ...device(1), endpoint: "not a url" })).rejects.toMatchObject({ data: "That is not a push address" });
     await expect(asChild.mutation(api.push.subscribe, { ...device(1), auth: "" })).rejects.toMatchObject({ data: "That is not a push key" });
     await expect(asChild.mutation(api.push.subscribe, { ...device(1), p256dh: "a b" })).rejects.toMatchObject({ data: "That is not a push key" });
+    await expect(asChild.mutation(api.push.subscribe, { ...device(1), p256dh: "AAAA" })).rejects.toMatchObject({ data: "That is not a push key" });
+    await expect(asChild.mutation(api.push.subscribe, { ...device(1), auth: device(1).p256dh })).rejects.toMatchObject({ data: "That is not a push key" });
   });
 
   it("send a test to the Member's own devices only", async () => {
@@ -218,6 +270,20 @@ describe("a Member's devices", () => {
     await t.mutation(internal.push.forget, { ids: [d._id] });
     await t.mutation(internal.push.forget, { ids: [d._id] });
     expect(await t.query(internal.push.subscriptionsFor, { memberIds: [childId] })).toEqual([]);
+  });
+
+  it("go with a Member who is removed", async () => {
+    const { t, asParent, asChild, childId } = await setup();
+    await asChild.mutation(api.push.subscribe, device(1));
+    await asParent.mutation(api.members.remove, { memberId: childId });
+    expect(await t.run(async (ctx) => ctx.db.query("pushSubscriptions").collect())).toEqual([]);
+  });
+
+  it("say on turning off whether the device was the Member's", async () => {
+    const { asParent, asChild } = await setup();
+    await asChild.mutation(api.push.subscribe, device(1));
+    expect(await asParent.mutation(api.push.unsubscribe, { endpoint: device(1).endpoint })).toBe(false);
+    expect(await asChild.mutation(api.push.unsubscribe, { endpoint: device(1).endpoint })).toBe(true);
   });
 
   it("need a signed-in Member", async () => {

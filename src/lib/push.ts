@@ -27,36 +27,55 @@ export function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+function sameBytes(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
+  if (!a || a.byteLength !== b.length) return false;
+  const view = new Uint8Array(a);
+  return view.every((byte, i) => byte === b[i]);
+}
+
 function toDevice(subscription: PushSubscription): DeviceSubscription {
   const json = subscription.toJSON();
   if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) throw new Error("The browser gave a push subscription without its keys");
   return { endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth };
 }
 
-async function registration(): Promise<ServiceWorkerRegistration> {
-  await navigator.serviceWorker.register("/sw.js");
-  return await navigator.serviceWorker.ready;
+async function existingSubscription(): Promise<PushSubscription | null> {
+  return (await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription()) ?? null;
 }
 
 // This device's subscription, without asking for anything.
 export async function currentSubscription(): Promise<DeviceSubscription | null> {
-  const existing = await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription();
+  const existing = await existingSubscription();
   return existing ? toDevice(existing) : null;
 }
 
-// Asks the Member's permission, then subscribes this device. Throws a
-// message for the page when the Member says no.
+// Asks the Member's permission, then subscribes this device. A subscription
+// made for other VAPID keys (rotated since) is replaced, since the push
+// service refuses every message to it.
 export async function subscribeDevice(publicKey: string): Promise<DeviceSubscription> {
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new PushProblem(BLOCKED);
-  const reg = await registration();
-  const subscription =
-    (await reg.pushManager.getSubscription()) ??
-    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) }));
+  await navigator.serviceWorker.register("/sw.js");
+  const reg = await navigator.serviceWorker.ready;
+  const key = keyBytes(publicKey);
+  let subscription = await reg.pushManager.getSubscription();
+  if (subscription && !sameBytes(subscription.options.applicationServerKey, key)) {
+    await subscription.unsubscribe();
+    subscription = null;
+  }
+  subscription ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   return toDevice(subscription);
 }
 
 export async function unsubscribeDevice(): Promise<void> {
-  const existing = await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription();
-  await existing?.unsubscribe();
+  await (await existingSubscription())?.unsubscribe();
+}
+
+// Before a Member signs out: this device stops getting their notifications,
+// so the next Member to sign in on it sees none of them. `forget` tells the
+// server and says whether the device was the Member's.
+export async function forgetDeviceOnSignOut(forget: (args: { endpoint: string }) => Promise<boolean>): Promise<void> {
+  if (pushUnsupported()) return;
+  const existing = await existingSubscription();
+  if (existing && (await forget({ endpoint: existing.endpoint }))) await existing.unsubscribe();
 }

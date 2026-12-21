@@ -67,13 +67,15 @@ function NotificationsContent() {
   if (config.publicKey === null) return <p className="rounded-lg bg-white p-4">Notifications are not set up for this Family yet.</p>;
   const publicKey = config.publicKey;
   const on = Boolean(endpoint && isOn);
+  // Once the Member said no, only the device's settings can turn it back on.
+  const blocked = !on && Notification.permission === "denied";
 
   return (
     <div className="space-y-4 rounded-lg bg-white p-4">
       <p className="text-lg">
         Notifications are <strong>{on ? "on" : "off"}</strong> for this device.
       </p>
-      {!on && Notification.permission === "denied" && <p className="text-sm text-stone-600">{BLOCKED}</p>}
+      {blocked && <p className="text-sm text-stone-600">{BLOCKED}</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {message && !error && <p role="status" className="text-sm text-brand-700">{message}</p>}
       <div className="flex flex-wrap gap-3">
@@ -89,6 +91,7 @@ function NotificationsContent() {
               onClick={() =>
                 void run(async () => {
                   await unsubscribe({ endpoint: endpoint! });
+                  // The browser drops its subscription only once the server has.
                   await unsubscribeDevice();
                   setEndpoint(null);
                 }, "Turned off for this device.")
@@ -97,7 +100,7 @@ function NotificationsContent() {
               Turn off
             </button>
           </>
-        ) : (
+        ) : blocked ? null : (
           <button
             type="button"
             disabled={busy}

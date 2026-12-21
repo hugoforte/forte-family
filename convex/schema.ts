@@ -239,12 +239,13 @@ export default defineSchema({
     .index("by_endpoint", ["endpoint"]),
 
   // A Reminder waiting for its time, with the scheduled job that sends it,
-  // so a change to what it reminds of can cancel it.
+  // so a change to what it reminds of can cancel it. The job's id is kept as
+  // a string: a restored Backup brings the row back without the job.
   reminders: defineTable({
     kind: v.literal("choreDue"),
     choreId: v.id("chores"),
     at: v.number(),
-    jobId: v.id("_scheduled_functions"),
+    jobId: v.string(),
   }).index("by_chore", ["choreId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the

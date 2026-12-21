@@ -8,7 +8,9 @@ import { MAX_MEMBERS } from "../members";
 import { levelFor } from "./access";
 import { vapid, type PushMessage } from "./pushConfig";
 
-// Reminders waiting for one Chore: one, unless a change raced its cancel.
+// A Member's phone, tablet and a computer or two; the oldest goes first.
+export const MAX_DEVICES = 10;
+// A bound on the read: syncReminder leaves at most one per Chore.
 export const MAX_REMINDERS_PER_CHORE = 10;
 
 // Sends to every device of these Members, whatever their Access.
@@ -40,6 +42,14 @@ export async function choreRecipients(ctx: MutationCtx, chore: Doc<"chores">): P
   return (await ctx.db.query("members").take(MAX_MEMBERS)).filter((m) => m.role === "child").map((m) => m._id);
 }
 
+// A Reminder's job while it is still waiting to run. After a restore the row
+// is back but its job is not, so the row alone proves nothing.
+async function waitingJob(ctx: MutationCtx, reminder: Doc<"reminders">): Promise<Id<"_scheduled_functions"> | null> {
+  const id = ctx.db.system.normalizeId("_scheduled_functions", reminder.jobId);
+  const job = id ? await ctx.db.system.get(id) : null;
+  return job && job.state.kind === "pending" ? job._id : null;
+}
+
 // Keeps a Chore's Reminder at its due time while it is open and due later,
 // and cancels it otherwise. Call after any change to a Chore's due time or
 // status, its deletion included.
@@ -52,15 +62,25 @@ export async function syncReminder(ctx: MutationCtx, choreId: Id<"chores">): Pro
     .take(MAX_REMINDERS_PER_CHORE);
   let kept = false;
   for (const reminder of existing) {
-    if (!kept && reminder.at === at) {
+    const job = await waitingJob(ctx, reminder);
+    if (!kept && job && reminder.at === at) {
       kept = true;
       continue;
     }
-    await ctx.scheduler.cancel(reminder.jobId);
+    if (job) await ctx.scheduler.cancel(job);
     await ctx.db.delete("reminders", reminder._id);
   }
   if (at !== undefined && !kept) {
     const jobId = await ctx.scheduler.runAt(at, internal.push.remind, { choreId });
     await ctx.db.insert("reminders", { kind: "choreDue", choreId, at, jobId });
   }
+}
+
+// A removed Member's devices go with them.
+export async function forgetDevicesOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const rows = await ctx.db
+    .query("pushSubscriptions")
+    .withIndex("by_member", (q) => q.eq("memberId", memberId))
+    .take(MAX_DEVICES);
+  for (const row of rows) await ctx.db.delete("pushSubscriptions", row._id);
 }
