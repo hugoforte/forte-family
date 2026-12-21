@@ -99,28 +99,44 @@ describe("Rewards", () => {
     expect(await screen.findByText("20 Points went back to Sam.")).toBeInTheDocument();
   });
 
-  it("offers the currency the Family's Allowances use, until the Member types another", async () => {
+  it("offers the currency the Family's Allowances use, and keeps it while the form is open", async () => {
     const sek = (amount: number) => ({ amount, currency: "SEK" });
     state.rewards = {
-      rewards: [reward({ allowance: sek(500) }), reward({ _id: "r2", title: "Cash", allowance: { amount: 100, currency: "USD" } })],
-      waiting: [{ _id: "p1", memberId: "sam", memberName: "Sam", title: "Old", points: 5, allowance: sek(100) }],
+      rewards: [reward({ allowance: sek(500) }), reward({ _id: "r2", title: "Cash", allowance: sek(100) })],
+      waiting: [],
       recent: [],
     };
-    show(parent);
+    const page = show(parent);
     const form = screen.getByRole("form", { name: "Add a Reward" });
     expect(within(form).getByLabelText("Currency")).toHaveValue("SEK");
     fireEvent.change(within(form).getByLabelText("Reward"), { target: { value: "Weekly money" } });
     fireEvent.change(within(form).getByLabelText("Allowance (optional)"), { target: { value: "20" } });
+    // Another Parent's Rewards change the Family's currency meanwhile.
+    state.rewards = { rewards: ["r3", "r4", "r5"].map((id) => reward({ _id: id, allowance: { amount: 1, currency: "EUR" } })), waiting: [], recent: [] };
+    page.rerender(
+      <MemoryRouter initialEntries={["/chores/rewards"]}>
+        <Rewards viewer={parent} />
+      </MemoryRouter>,
+    );
+    expect(within(form).getByLabelText("Currency")).toHaveValue("SEK");
     fireEvent.click(within(form).getByRole("button", { name: "Add" }));
     expect(await within(form).findByRole("status")).toHaveTextContent("Weekly money was saved.");
     expect(state.mutation).toHaveBeenCalledWith({ title: "Weekly money", points: 10, allowance: { amount: 2000, currency: "SEK" } });
+    expect(within(form).getByLabelText("Currency")).toHaveValue("SEK");
     fireEvent.change(within(form).getByLabelText("Currency"), { target: { value: "EUR" } });
     expect(within(form).getByLabelText("Currency")).toHaveValue("EUR");
   });
 
-  it("names the most used currency, and USD before any Allowance", () => {
-    expect(familyCurrency([undefined])).toBe("USD");
-    expect(familyCurrency([{ amount: 1, currency: "EUR" }, undefined, { amount: 1, currency: "SEK" }, { amount: 2, currency: "SEK" }])).toBe("SEK");
+  it("names the currency most Rewards use, else most Purchases, and USD before any Allowance", () => {
+    const money = (currency: string) => ({ amount: 1, currency });
+    expect(familyCurrency([undefined], [undefined])).toBe("USD");
+    expect(familyCurrency([money("EUR"), undefined, money("SEK"), money("SEK")], [])).toBe("SEK");
+    // Rewards only, however many old Purchases used another.
+    expect(familyCurrency([money("SEK")], [money("USD"), money("USD")])).toBe("SEK");
+    expect(familyCurrency([undefined], [money("NOK"), money("USD"), money("NOK")])).toBe("NOK");
+    // A tie goes to the first alphabetically, whatever the order.
+    expect(familyCurrency([money("USD"), money("SEK")], [])).toBe("SEK");
+    expect(familyCurrency([money("SEK"), money("USD")], [])).toBe("SEK");
   });
 
   it("adds a Reward with an Allowance in cents", async () => {

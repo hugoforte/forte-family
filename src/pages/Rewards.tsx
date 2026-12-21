@@ -68,7 +68,10 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
 
   if (!list || !chores || !members) return null;
   const kids = members.filter((k) => k.role === "child");
-  const currency = familyCurrency([...list.rewards, ...list.waiting, ...list.recent].map((r) => r.allowance));
+  const currency = familyCurrency(
+    list.rewards.map((r) => r.allowance),
+    [...list.waiting, ...list.recent].map((p) => p.allowance),
+  );
   const mine = chores.points.find((p) => p.memberId === viewer._id);
   const balance = mine?.points ?? 0;
 
@@ -229,18 +232,20 @@ function RewardItem({
   );
 }
 
-// The Family's currency, as its Allowances use it: the most used one, and
-// USD before any Allowance names one.
-export function familyCurrency(allowances: (Money | undefined)[]): string {
+// The Family's currency, as its Allowances use it: the one most of its
+// Rewards use (the first alphabetically on a tie), else the one most of its
+// recent Purchases used, and USD before any Allowance names one.
+export function familyCurrency(rewards: (Money | undefined)[], purchases: (Money | undefined)[]): string {
+  return mostUsedCurrency(rewards) ?? mostUsedCurrency(purchases) ?? "USD";
+}
+
+function mostUsedCurrency(allowances: (Money | undefined)[]): string | null {
   const counts = new Map<string, number>();
   for (const a of allowances) if (a) counts.set(a.currency, (counts.get(a.currency) ?? 0) + 1);
-  let best = "USD";
-  let most = 0;
+  let best: string | null = null;
   for (const [code, n] of counts) {
-    if (n > most) {
-      best = code;
-      most = n;
-    }
+    const most = best === null ? 0 : counts.get(best)!;
+    if (n > most || (n === most && code < best!)) best = code;
   }
   return best;
 }
@@ -278,9 +283,9 @@ function RewardForm({
   const [title, setTitle] = useState(initial?.title ?? "");
   const [points, setPoints] = useState(String(initial?.points ?? 10));
   const [amount, setAmount] = useState(initial?.allowance ? toMajorUnits(initial.allowance) : "");
-  // Follows the Family's currency until the Member types one.
-  const [typedCurrency, setCurrency] = useState<string | null>(null);
-  const currency = typedCurrency ?? initial?.allowance?.currency ?? defaultCurrency;
+  // Set when the form opens, so a Reward someone else saves meanwhile never
+  // changes it under the Member; kept after an Add, for the next one.
+  const [currency, setCurrency] = useState(initial?.allowance?.currency ?? defaultCurrency);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
