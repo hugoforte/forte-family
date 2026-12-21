@@ -17,13 +17,21 @@ A Member brings in their own history, with Act in Training. A Parent brings in a
 
 ## Export the history
 
-On the machine that holds the old planner's data, from a checkout of this repository at `main`, with Node 22.13 or later:
+On the Windows machine that runs the old planner, in a plain (not Administrator) PowerShell, from a checkout of this repository at `main`, with Node 22.13 or later:
+
+```powershell
+node scripts/import/export-planner-training.mjs --planner "$env:USERPROFILE\Downloads\forte-family-training-history.json"
+```
+
+The planner's data folder is readable only by the planner's service account, so `--planner` copies its `training.db` first, and Windows asks once to allow that. The folder is the `--data` the planner's scheduled task (`Yuvomi Modules`) starts it with. One elevated PowerShell copies `training.db` and its write-ahead log with robocopy's backup mode, which reads past the folder's permissions without changing them. It copies again until two copies in a row are the same bytes, so the two files are from one moment while the planner keeps running; if the planner keeps writing through 5 copies, the command stops and says to try again in a minute. The copy goes in a folder in your temp folder that is made yours alone (you, SYSTEM and Administrators, nothing inherited) before anything is copied into it. It is checked for damage before it is read, and deleted once the export has read it. A run stopped with Ctrl+C cannot delete its copy, so a later run deletes it once it is over an hour old; if a copy cannot be deleted, the command names it. Declining the prompt copies nothing.
+
+Elsewhere, or with a copy of the database you made yourself, give its path instead:
 
 ```powershell
 node scripts/import/export-planner-training.mjs <path to training.db> <path to the file to write>
 ```
 
-Write the file outside the repository, such as `$env:USERPROFILE\Downloads\forte-family-training-history.json`: the command refuses a path inside it. It opens `training.db` read-only and reads it in one go, so the old planner can keep running, and refuses to write over a file already there. It prints, for each person in the database (by their old user id), how many Workouts it exported, how many Tonal sessions it left for the Tonal Connection (and page sessions left out as the same as one), and what their StrongLifts is planned on.
+Either way, write the file outside the repository: the command refuses a path inside it, and refuses to write over a file already there. It opens `training.db` read-only, refuses a damaged one, and reads it in one go. It prints, for each person in the database (by their old user id), how many Workouts it exported, how many Tonal sessions it left for the Tonal Connection (and page sessions left out as the same as one), and what their StrongLifts is planned on.
 
 The file holds the history it exports: keep it on that machine, and delete it once it is brought in.
 
@@ -36,6 +44,6 @@ The file holds the history it exports: keep it on that machine, and delete it on
 
 ## Code
 
-- [`scripts/import/planner.mjs`](../../scripts/import/planner.mjs) reads the old planner's database into the file; [`export-planner-training.mjs`](../../scripts/import/export-planner-training.mjs) runs it.
+- [`scripts/import/planner.mjs`](../../scripts/import/planner.mjs) reads the old planner's database into the file; [`export-planner-training.mjs`](../../scripts/import/export-planner-training.mjs) runs it, and [`planner-copy.mjs`](../../scripts/import/planner-copy.mjs) makes the copy `--planner` reads.
 - [`convex/imports.ts`](../../convex/imports.ts) takes the Workouts and the Program, through [`convex/lib/outsideWorkouts.ts`](../../convex/lib/outsideWorkouts.ts), which Connections use too.
 - [`src/pages/TrainingImport.tsx`](../../src/pages/TrainingImport.tsx) is the page.
