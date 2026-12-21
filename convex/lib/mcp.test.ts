@@ -74,8 +74,29 @@ describe("handleMcpMessage", () => {
     expect(await handleMcpMessage({ hello: 1 }, tools)).toMatchObject({ status: 400, body: { error: { code: -32600 } } });
   });
 
+  it("refuses a request whose method is not a string, or whose params are not an object", async () => {
+    expect(await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: 5 }, tools)).toMatchObject({
+      status: 400,
+      body: { id: null, error: { code: -32600 } },
+    });
+    expect((await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "ping", params: [1] }, tools)).body).toMatchObject({
+      id: 1,
+      error: { code: -32602, message: "params must be an object" },
+    });
+  });
+
+  it("treats a tool that returns anything but an object as a bug", async () => {
+    const list: McpTool = { name: "list", description: "A bare list", run: async () => [1, 2] };
+    await expect(handleMcpMessage(call("tools/call", { name: "list" }), [list])).rejects.toThrow(
+      "Tool list returned something other than an object",
+    );
+  });
+
   it("accepts notifications and responses without answering", async () => {
     expect(await handleMcpMessage({ jsonrpc: "2.0", method: "notifications/initialized" }, tools)).toEqual({ status: 202 });
     expect(await handleMcpMessage({ jsonrpc: "2.0", id: 5, result: {} }, tools)).toEqual({ status: 202 });
+    expect(await handleMcpMessage({ jsonrpc: "2.0", id: 5, error: { code: 1, message: "x" } }, tools)).toEqual({
+      status: 202,
+    });
   });
 });

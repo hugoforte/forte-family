@@ -11,8 +11,8 @@ export const LATEST_PROTOCOL_VERSION = PROTOCOL_VERSIONS[0];
 export type McpTool = {
   name: string;
   description: string;
-  // A ConvexError is a refusal the Agent reads; any other error is a bug and
-  // surfaces.
+  // Returns an object. A ConvexError is a refusal the Agent reads; any other
+  // error is a bug and surfaces.
   run: (args: Record<string, unknown>) => Promise<unknown>;
 };
 
@@ -33,10 +33,14 @@ export async function handleMcpMessage(message: unknown, tools: McpTool[]): Prom
   if (Array.isArray(message)) return fail(null, -32600, "Batches are not supported", 400);
   if (!isObject(message) || message.jsonrpc !== "2.0") return fail(null, -32600, "Not a JSON-RPC 2.0 message", 400);
   const { id, method } = message;
-  // A notification, or a client's answer to a request this server never sends.
-  if (id === undefined || typeof method !== "string") return { status: 202 };
+  // A client's answer to a request this server never sends.
+  if (method === undefined && ("result" in message || "error" in message)) return { status: 202 };
+  if (typeof method !== "string") return fail(null, -32600, "method must be a string", 400);
+  // A notification.
+  if (id === undefined) return { status: 202 };
   if (typeof id !== "string" && typeof id !== "number") return fail(null, -32600, "The id must be a string or a number", 400);
-  const params = isObject(message.params) ? message.params : {};
+  if (message.params !== undefined && !isObject(message.params)) return fail(id, -32602, "params must be an object");
+  const params = message.params ?? {};
 
   switch (method) {
     case "initialize": {
@@ -62,14 +66,17 @@ export async function handleMcpMessage(message: unknown, tools: McpTool[]): Prom
     case "tools/call": {
       const tool = tools.find((t) => t.name === params.name);
       if (!tool) return fail(id, -32602, `No tool ${String(params.name)}`);
+      let result: unknown;
       try {
-        const result = await tool.run(isObject(params.arguments) ? params.arguments : {});
-        return ok(id, { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result });
+        result = await tool.run(isObject(params.arguments) ? params.arguments : {});
       } catch (err) {
         if (!(err instanceof ConvexError)) throw err;
         const text = typeof err.data === "string" ? err.data : JSON.stringify(err.data);
         return ok(id, { isError: true, content: [{ type: "text", text }] });
       }
+      // MCP requires structured content to be an object.
+      if (!isObject(result)) throw new Error(`Tool ${tool.name} returned something other than an object`);
+      return ok(id, { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result });
     }
     default:
       return fail(id, -32601, `No method ${method}`);

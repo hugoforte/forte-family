@@ -1,25 +1,36 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
-import { verifyAgentToken } from "./agentToken";
+import { AgentTokenError, AuthkitUnavailableError, authkitKeys, forgetAuthkitKeys, verifyAgentToken } from "./agentToken";
 
-const issuer = "https://example-family.authkit.app";
+const domain = "example-family.authkit.app";
+const issuer = `https://${domain}`;
 const audience = "https://example-family.convex.site/mcp";
+const jwksUrl = `https://${domain}/oauth2/jwks`;
 
-async function keys() {
+async function keys(kid = "k1") {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
-  const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256" };
-  return { privateKey, jwks: createLocalJWKSet({ keys: [jwk] }) };
+  const jwk = { ...(await exportJWK(publicKey)), kid, alg: "RS256" };
+  return { privateKey, jwk, jwks: createLocalJWKSet({ keys: [jwk] }) };
 }
 
-async function sign(privateKey: CryptoKey, claims: JWTPayload, opts: { exp?: string; iss?: string; aud?: string } = {}) {
+async function sign(
+  privateKey: CryptoKey,
+  claims: JWTPayload,
+  opts: { exp?: string; iss?: string; aud?: string; kid?: string } = {},
+) {
   return await new SignJWT(claims)
-    .setProtectedHeader({ alg: "RS256", kid: "k1" })
+    .setProtectedHeader({ alg: "RS256", kid: opts.kid ?? "k1" })
     .setIssuer(opts.iss ?? issuer)
     .setAudience(opts.aud ?? audience)
     .setIssuedAt()
     .setExpirationTime(opts.exp ?? "5m")
     .sign(privateKey);
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  forgetAuthkitKeys();
+});
 
 describe("verifyAgentToken", () => {
   it("gives the WorkOS user a valid MCP token was issued to", async () => {
@@ -39,8 +50,18 @@ describe("verifyAgentToken", () => {
       "not-a-token",
     ];
     for (const token of bad) {
-      await expect(verifyAgentToken(token, { issuer, audience, keys: jwks })).rejects.toThrow();
+      await expect(verifyAgentToken(token, { issuer, audience, keys: jwks })).rejects.toBeInstanceOf(AgentTokenError);
     }
+  });
+
+  it("refuses a token that never expires", async () => {
+    const { privateKey, jwks } = await keys();
+    const forever = await new SignJWT({ sub: "user_parent" })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer(issuer)
+      .setAudience(audience)
+      .sign(privateKey);
+    await expect(verifyAgentToken(forever, { issuer, audience, keys: jwks })).rejects.toBeInstanceOf(AgentTokenError);
   });
 
   it("refuses a token issued to an AI agent rather than a person, and one with no subject", async () => {
@@ -48,8 +69,64 @@ describe("verifyAgentToken", () => {
     await expect(
       verifyAgentToken(await sign(privateKey, { sub: "user_parent", sub_profile: "ai_agent" }), { issuer, audience, keys: jwks }),
     ).rejects.toThrow("not issued to a person");
-    await expect(verifyAgentToken(await sign(privateKey, {}), { issuer, audience, keys: jwks })).rejects.toThrow(
-      "no subject",
+    await expect(verifyAgentToken(await sign(privateKey, {}), { issuer, audience, keys: jwks })).rejects.toBeInstanceOf(
+      AgentTokenError,
+    );
+  });
+
+  it("lets a failure to read AuthKit's keys surface, rather than calling the token invalid", async () => {
+    const { privateKey } = await keys();
+    const token = await sign(privateKey, { sub: "user_parent" });
+    const unreachable = async () => {
+      throw new AuthkitUnavailableError("AuthKit's keys answered 503");
+    };
+    await expect(verifyAgentToken(token, { issuer, audience, keys: unreachable })).rejects.toBeInstanceOf(
+      AuthkitUnavailableError,
+    );
+  });
+});
+
+describe("authkitKeys", () => {
+  it("reads AuthKit's keys once, and again when a token names a key it has not seen", async () => {
+    const old = await keys("k1");
+    const rotated = await keys("k2");
+    let served = [old.jwk];
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      fetched.push(String(url));
+      return Response.json({ keys: served });
+    });
+    const verify = async (privateKey: CryptoKey, kid: string) =>
+      verifyAgentToken(await sign(privateKey, { sub: "u" }, { kid }), { issuer, audience, keys: authkitKeys(domain) });
+
+    await verify(old.privateKey, "k1");
+    await verify(old.privateKey, "k1");
+    expect(fetched).toEqual([jwksUrl]);
+
+    // AuthKit rotated its key: the kept set lacks the token's key. Within the
+    // cooldown nothing is read again; after it, once.
+    served = [old.jwk, rotated.jwk];
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      await expect(verify(rotated.privateKey, "k2")).rejects.toBeInstanceOf(AgentTokenError);
+      expect(fetched).toEqual([jwksUrl]);
+      vi.setSystemTime(Date.now() + 31_000);
+      await verify(rotated.privateKey, "k2");
+      expect(fetched).toEqual([jwksUrl, jwksUrl]);
+      // A key AuthKit does not list stays refused, without reading again.
+      await expect(verify((await keys("k3")).privateKey, "k3")).rejects.toBeInstanceOf(AgentTokenError);
+      expect(fetched).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says when AuthKit's keys cannot be read", async () => {
+    vi.stubGlobal("fetch", async () => new Response("down", { status: 503 }));
+    const { privateKey } = await keys();
+    const token = await sign(privateKey, { sub: "u" });
+    await expect(verifyAgentToken(token, { issuer, audience, keys: authkitKeys(domain) })).rejects.toThrow(
+      new AuthkitUnavailableError(`Reading ${jwksUrl} answered 503`),
     );
   });
 });
