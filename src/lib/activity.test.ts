@@ -87,4 +87,11 @@ describe("describeActivity", () => {
       "Pat refunded Sam's Purchase of Movie night: 40 Points",
     );
   });
+  it("says who did what to a Workout and an Exercise", () => {
+    const summary = "Leg day (Sam, Dec 20, 1 Exercise, 2 Sets)";
+    expect(describeActivity({ action: "workout.added", actorName: "Sam", summary })).toBe(`Sam logged the Workout ${summary}`);
+    expect(describeActivity({ action: "workout.changed", actorName: "Pat", summary })).toBe(`Pat changed the Workout ${summary}`);
+    expect(describeActivity({ action: "workout.deleted", actorName: "Sam", proposer: "agent", summary })).toBe(`Sam's Agent deleted the Workout ${summary}`);
+    expect(describeActivity({ action: "exercise.added", proposer: "familyAgent", summary: "Sled push" })).toBe("The Family Agent added the Exercise Sled push");
+  });
 });

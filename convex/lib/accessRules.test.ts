@@ -62,6 +62,13 @@ describe("decide for a Child", () => {
     expect(decide("agent", "act", "assignChore", child)).toBe("propose");
   });
 
+  it("lets a Child at Act only do their own part in Training too", () => {
+    const training = { area: "training", child: true } as const;
+    expect(decide("member", "act", "doOwn", training)).toBe("allow");
+    for (const change of ["add", "edit", "delete"] as Change[]) expect(decide("member", "act", change, training)).toBe("propose");
+    expect(decide("member", "act", "add", { area: "training", child: false })).toBe("allow");
+  });
+
   it("still refuses at See and proposes everything at Suggest", () => {
     expect(decide("member", "see", "doOwn", child)).toBe("refuse");
     expect(decide("member", "suggest", "doOwn", child)).toBe("propose");

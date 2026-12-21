@@ -75,6 +75,30 @@ describe("Workouts", () => {
     ]);
   });
 
+  it("apply when a Parent approves the Proposal, as asked and checked again", async () => {
+    const { t, asParent, asChild, parentId, childId } = await setup();
+    const approve = async (text: string) => {
+      const { entries } = await asParent.query(api.proposals.pending, {});
+      await asParent.mutation(api.proposals.decide, { proposalId: entries.find((e) => e.summary.includes(text))!._id, approve: true });
+    };
+    await asChild.mutation(api.workouts.add, workout(parentId, { title: "For Pat" }));
+    await approve("For Pat");
+    const [w] = await rows(t);
+    expect(w).toMatchObject({ memberId: parentId, title: "For Pat", version: 1, exercises: [{ name: "Barbell Squat" }] });
+    await asChild.mutation(api.workouts.edit, { ...workout(parentId), title: "Pat's legs", workoutId: w._id, version: 1 });
+    await approve("Pat's legs");
+    expect((await rows(t))[0]).toMatchObject({ title: "Pat's legs", version: 2 });
+    // Changed since it was proposed: the approval fails and the Proposal waits.
+    await asChild.mutation(api.workouts.remove, { memberId: parentId, workoutId: w._id, version: 2 });
+    await asParent.mutation(api.workouts.edit, { ...workout(parentId), title: "Mine", workoutId: w._id, version: 2 });
+    await expect(approve("Delete the Workout")).rejects.toMatchObject({ data: "The Workout Mine changed since; look at it again" });
+    await asChild.mutation(api.exercises.add, { name: "Box jump", type: "reps" });
+    await approve("Box jump");
+    const own = await t.run(async (ctx) => ctx.db.query("exercises").collect());
+    expect(own).toMatchObject([{ name: "Box jump", type: "reps", createdById: childId }]);
+    expect((await activity(t)).map(([action]) => action)).toEqual(expect.arrayContaining(["workout.added", "workout.changed", "exercise.added"]));
+  });
+
   it("let a Parent log and change a Child's", async () => {
     const { t, asParent, childId } = await setup();
     expect(await asParent.mutation(api.workouts.add, workout(childId))).toEqual({ status: "applied" });
