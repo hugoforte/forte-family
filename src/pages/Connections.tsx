@@ -104,7 +104,7 @@ function Connect({ connector, onConnected }: { connector: Available; onConnected
   return (
     <form onSubmit={submit} aria-label={`Connect ${connector.name}`} className="space-y-3 rounded-lg bg-white p-4">
       <h2 className="text-lg font-semibold">Connect {connector.name}</h2>
-      <p className="text-sm text-stone-600">Your sign-in goes to {connector.name} once; what it gives back is kept sealed, and only you see this Connection.</p>
+      <p className="text-sm text-stone-600">Your sign-in goes to {connector.name} once; what it gives back is kept sealed, and only you see or use it. Parents see in the Activity that you connected.</p>
       {connector.fields.map((f) => (
         <label key={f.name} className="block">
           <span className="text-sm font-medium">{f.label}</span>

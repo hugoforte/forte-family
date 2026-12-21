@@ -181,6 +181,69 @@ describe("Connections", () => {
     expect((await connections(t))[0]).toMatchObject({ cursor: "c1", error: "The Connector failed; it will try again later" });
   });
 
+  it("keep a rotated secret even when the poll then fails", async () => {
+    const { t, asChild } = await setup();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = { workouts: Array.from({ length: MAX_IMPORT + 1 }, (_, i) => imported(`many-${i}`)), secret: "token-2" };
+    await poll(t);
+    vi.setSystemTime(NOW + 61 * 60_000);
+    fake.next = { workouts: [] };
+    await poll(t);
+    expect(fake.seen).toEqual(["token-1", "token-2"]);
+  });
+
+  it("bring in each Member's Workouts apart, though the service numbers them alike", async () => {
+    const { t, asChild, asParent } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    await asParent.action(api.connections.connect, { connectorId: "fake", fields: { email: "pat@gym.example", password: "right" } });
+    fake.next = { workouts: [imported("1")] };
+    await poll(t);
+    expect(new Set((await workouts(t)).map((w) => w.memberId)).size).toBe(2);
+  });
+
+  it("refuse a Workout alone when it is malformed or too large", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const huge = imported("big", { notes: "x".repeat(70 * 1024) });
+    fake.next = { workouts: [huge, { ...imported("nulls"), durationMin: null, notes: null, timeZone: null }, { ...imported("x"), externalId: 7 }, imported("ok")] as unknown as ImportedWorkout[] };
+    await poll(t);
+    expect((await workouts(t)).map((w) => w.title)).toEqual(["Session nulls", "Session ok"]);
+    expect((await asChild.query(api.connections.mine, {}))[0].error).toBe("2 Workouts not brought in: Session big: it is more than 64 KB");
+  });
+
+  it("ask the Member to connect again when the sealing key changed, without calling the service", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    vi.stubEnv("CONNECTOR_SEALING_KEY", btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, i) => 255 - i))));
+    await poll(t);
+    expect(fake.seen).toEqual([]);
+    expect((await connections(t))[0].error).toBe("Connect to Fake Gym again: disconnect, then connect, since its kept sign-in no longer opens");
+  });
+
+  it("refuse to connect before signing in when the sealing key is missing", async () => {
+    const { t, asChild } = await setup();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const signIn = vi.spyOn(connector, "connect");
+    vi.stubEnv("CONNECTOR_SEALING_KEY", "");
+    await expect(asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "a", password: "right" } })).rejects.toMatchObject({
+      data: "Connectors are not set up on this deployment yet: CONNECTOR_SEALING_KEY is missing or wrong (docs/guides/connectors.md)",
+    });
+    expect(signIn).not.toHaveBeenCalled();
+    expect(await connections(t)).toEqual([]);
+  });
+
+  it("stop calling the service for a Member without Act in Training, and drop a removed Member's Connections", async () => {
+    const { t, asChild, asParent, childId } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "training", level: "off" });
+    await poll(t);
+    expect(fake.seen).toEqual([]);
+    expect((await connections(t))[0].error).toBe("A Connection logs Workouts as yours, so it needs Act in Training");
+    await asParent.mutation(api.members.remove, { memberId: childId });
+    expect(await connections(t)).toEqual([]);
+  });
+
   it("disconnect only the Member's own, leaving the Workouts brought in", async () => {
     const { t, asChild, asParent } = await setup();
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
@@ -196,9 +259,15 @@ describe("Connections", () => {
 });
 
 describe("CONNECTORS", () => {
-  it("turns on the Connectors it names, and refuses an id that names none", () => {
+  it("turns on the Connectors it names, and leaves off, logged, an id that names none and one that polls too often", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const eager: Connector = { ...connector, id: "eager", arrives: { kind: "poll", everyMinutes: 1 } };
     expect(enabledConnectors(" fake , ", { fake: connector })).toEqual([connector]);
     expect(enabledConnectors(undefined, { fake: connector })).toEqual([]);
-    expect(() => enabledConnectors("fake,tonl", { fake: connector })).toThrow("CONNECTORS names tonl, which is no Connector; the Connectors are fake");
+    expect(enabledConnectors("tonl,fake,eager", { fake: connector, eager })).toEqual([connector]);
+    expect(log.mock.calls.map((c) => c[0])).toEqual([
+      "CONNECTORS names tonl, which is no Connector; the Connectors are fake, eager",
+      "Connector eager polls every 1 minutes; it must wait at least 15, so it is off",
+    ]);
   });
 });

@@ -29,6 +29,12 @@ async function keyFrom(setting: string | undefined): Promise<CryptoKey> {
   return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
+// Whether the key is set and well made, before anyone signs in to a service
+// whose sign-in could then not be kept.
+export async function checkSealingKey(setting: string | undefined): Promise<void> {
+  await keyFrom(setting);
+}
+
 export async function seal(plain: string, context: string, setting: string | undefined): Promise<string> {
   const key = await keyFrom(setting);
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));

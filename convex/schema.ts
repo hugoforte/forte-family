@@ -295,7 +295,7 @@ export default defineSchema({
     .index("by_at", ["at"])
     .index("by_member_at", ["memberId", "at"])
     .index("by_member_program", ["memberId", "program.id"])
-    .index("by_source", ["source.connectorId", "source.externalId"]),
+    .index("by_source", ["memberId", "source.connectorId", "source.externalId"]),
 
   // A Member following a Program (lib/programs.ts): at most one each. Where
   // each of its Exercises stands is not stored but replayed from the
@@ -315,7 +315,7 @@ export default defineSchema({
   }).index("by_member", ["memberId"]),
 
   // A Member's sign-in to an outside service through a Connector
-  // (connections.ts), at most one a Connector. Only the Member sees it.
+  // (connections.ts), at most one a Connector. Only the Member sees or uses it; Parents see in the Activity that it was added.
   connections: defineTable({
     memberId: v.id("members"),
     connectorId: v.string(),

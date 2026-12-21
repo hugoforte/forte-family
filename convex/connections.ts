@@ -11,8 +11,8 @@ import { ALL_CONNECTORS, enabledConnectors } from "./connectors";
 import { ConnectorRefusal, type Connector, type ImportedWorkout } from "./connectors/types";
 import { requireAccess, requireMember } from "./lib/access";
 import { recordChangeIn } from "./lib/activity";
-import { seal, unseal } from "./lib/sealing";
-import { parseWorkoutFields, withNames } from "./lib/workouts";
+import { checkSealingKey, seal, unseal } from "./lib/sealing";
+import { MAX_WORKOUT_BYTES, parseWorkoutFields, withNames } from "./lib/workouts";
 
 // Connections polled each run of the cron, at most, so one run stays small.
 const POLL_BATCH = 20;
@@ -33,9 +33,20 @@ const sealContext = (memberId: Id<"members">, connectorId: string) => `connectio
 
 // A Connection writes the Member's Workouts as their own, so it needs what
 // logging one's own Workout needs, without a Proposal.
+const NEEDS_ACT = "A Connection logs Workouts as yours, so it needs Act in Training";
+
 async function requireOwnTraining(ctx: QueryCtx | MutationCtx, member: Doc<"members">) {
   const decision = await requireAccess(ctx, { kind: "member", member }, "training", "doOwn");
-  if (decision !== "allow") throw new ConvexError("A Connection logs Workouts as yours, so it needs Act in Training");
+  if (decision !== "allow") throw new ConvexError(NEEDS_ACT);
+}
+
+// A Member leaving the Family takes their Connections, and their sign-ins, with them.
+export async function dropConnectionsOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const rows = await ctx.db
+    .query("connections")
+    .withIndex("by_member", (q) => q.eq("memberId", memberId))
+    .take(50);
+  for (const row of rows) await ctx.db.delete("connections", row._id);
 }
 
 export const available = query({
@@ -84,6 +95,12 @@ export const checkConnect = internalQuery({
     const member = await requireMember(ctx);
     connectorFor(connectorId);
     await requireOwnTraining(ctx, member);
+    try {
+      await checkSealingKey(env.CONNECTOR_SEALING_KEY);
+    } catch (err) {
+      console.error("Connect refused before signing in", err);
+      throw new ConvexError("Connectors are not set up on this deployment yet: CONNECTOR_SEALING_KEY is missing or wrong (docs/guides/connectors.md)");
+    }
     const existing = await ctx.db
       .query("connections")
       .withIndex("by_member", (q) => q.eq("memberId", member._id))
@@ -174,10 +191,15 @@ export const pollDue = internalMutation({
 
 export const load = internalQuery({
   args: { connectionId: v.id("connections") },
-  returns: v.union(v.null(), v.object({ memberId: v.id("members"), connectorId: v.string(), sealed: v.string(), cursor: v.optional(v.string()) })),
+  returns: v.union(v.null(), v.object({ memberId: v.id("members"), connectorId: v.string(), sealed: v.string(), cursor: v.optional(v.string()), refusal: v.optional(v.string()) })),
   handler: async (ctx, { connectionId }) => {
     const c = await ctx.db.get("connections", connectionId);
-    return c ? { memberId: c.memberId, connectorId: c.connectorId, sealed: c.sealed, cursor: c.cursor } : null;
+    if (!c) return null;
+    // A Member who left, or lost Act in Training, is not polled for: the
+    // service is not called with their sign-in.
+    const member = await ctx.db.get("members", c.memberId);
+    const allowed = member !== null && (await requireAccess(ctx, { kind: "member", member }, "training", "doOwn").catch(() => "refuse")) === "allow";
+    return { memberId: c.memberId, connectorId: c.connectorId, sealed: c.sealed, cursor: c.cursor, ...(allowed ? {} : { refusal: NEEDS_ACT }) };
   },
 });
 
@@ -187,14 +209,29 @@ export const pollOne = internalAction({
   handler: async (ctx, { connectionId }) => {
     const c = await ctx.runQuery(internal.connections.load, { connectionId });
     if (!c) return null;
+    if (c.refusal) {
+      await ctx.runMutation(internal.connections.failed, { connectionId, error: c.refusal });
+      return null;
+    }
     const context = sealContext(c.memberId, c.connectorId);
     try {
       const connector = connectorFor(c.connectorId);
-      const polled = await connector.poll(await unseal(c.sealed, context, env.CONNECTOR_SEALING_KEY), c.cursor, MAX_IMPORT);
+      let secret;
+      try {
+        secret = await unseal(c.sealed, context, env.CONNECTOR_SEALING_KEY);
+      } catch {
+        throw new ConnectorRefusal(`Connect to ${connector.name} again: disconnect, then connect, since its kept sign-in no longer opens`);
+      }
+      const polled = await connector.poll(secret, c.cursor, MAX_IMPORT);
+      // Kept first: the old one may be spent, whatever happens next.
+      if (polled.secret !== undefined) {
+        await ctx.runMutation(internal.connections.keepSecret, { connectionId, sealed: await seal(polled.secret, context, env.CONNECTOR_SEALING_KEY) });
+      }
       // More would be dropped while the cursor moves past them.
       if (polled.workouts.length > MAX_IMPORT) throw new Error(`${connector.name} returned ${polled.workouts.length} Workouts; a poll returns at most ${MAX_IMPORT}`);
-      const sealed = polled.secret === undefined ? undefined : await seal(polled.secret, context, env.CONNECTOR_SEALING_KEY);
-      await ctx.runMutation(internal.connections.bringIn, { connectionId, workouts: polled.workouts, sealed, cursor: polled.cursor, more: polled.more === true });
+      // One Workout too large to pass on is refused alone, not the whole poll.
+      const workouts = polled.workouts.map((w) => (bytes(w) > MAX_WORKOUT_BYTES ? { externalId: w.externalId, title: w.title, tooLarge: true } : w));
+      await ctx.runMutation(internal.connections.bringIn, { connectionId, workouts, cursor: polled.cursor, more: polled.more === true });
     } catch (err) {
       // Shown on the Connection. A refusal is in the Member's words; anything
       // else is a fault, logged in full for whoever runs the deployment.
@@ -206,24 +243,26 @@ export const pollOne = internalAction({
   },
 });
 
-const importedValidator = v.object({
-  externalId: v.string(),
-  at: v.number(),
-  durationMin: v.optional(v.number()),
-  title: v.string(),
-  notes: v.optional(v.string()),
-  exercises: v.array(v.any()),
-  timeZone: v.optional(v.string()),
+const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+export const keepSecret = internalMutation({
+  args: { connectionId: v.id("connections"), sealed: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { connectionId, sealed }) => {
+    const c = await ctx.db.get("connections", connectionId);
+    if (c) await ctx.db.patch("connections", c._id, { sealed });
+    return null;
+  },
 });
 
 // Writes what a poll brought in as the Member's own Workouts, each once, and
-// keeps the Connector's new secret and cursor. A Workout the Training rules
-// refuse is skipped and counted, not written half. When the service has
-// more, the Connection is due again at once.
+// keeps the Connector's cursor. Each Workout is checked here, alone: one the
+// Training rules refuse is skipped and counted, not written half. When the
+// service has more, the Connection is due again at once.
 export const bringIn = internalMutation({
-  args: { connectionId: v.id("connections"), workouts: v.array(importedValidator), sealed: v.optional(v.string()), cursor: v.optional(v.string()), more: v.boolean() },
+  args: { connectionId: v.id("connections"), workouts: v.array(v.any()), cursor: v.optional(v.string()), more: v.boolean() },
   returns: v.null(),
-  handler: async (ctx, { connectionId, workouts, sealed, cursor, more }) => {
+  handler: async (ctx, { connectionId, workouts, cursor, more }) => {
     const c = await ctx.db.get("connections", connectionId);
     if (!c) return null;
     const member = await ctx.db.get("members", c.memberId);
@@ -235,13 +274,22 @@ export const bringIn = internalMutation({
     await requireOwnTraining(ctx, member);
     let added = 0;
     const refused: string[] = [];
-    for (const w of workouts as ImportedWorkout[]) {
+    for (const w of workouts as (ImportedWorkout & { tooLarge?: boolean })[]) {
+      const title = typeof w?.title === "string" ? w.title.slice(0, 60) : "A Workout";
+      if (typeof w?.externalId !== "string" || w.externalId.length === 0) {
+        refused.push(`${title}: it has no id at ${name}`);
+        continue;
+      }
       const source = { connectorId: c.connectorId, externalId: w.externalId.slice(0, 200) };
       const seen = await ctx.db
         .query("workouts")
-        .withIndex("by_source", (q) => q.eq("source.connectorId", source.connectorId).eq("source.externalId", source.externalId))
+        .withIndex("by_source", (q) => q.eq("memberId", member._id).eq("source.connectorId", source.connectorId).eq("source.externalId", source.externalId))
         .first();
       if (seen) continue;
+      if (w.tooLarge) {
+        refused.push(`${title}: it is more than ${MAX_WORKOUT_BYTES / 1024} KB`);
+        continue;
+      }
       try {
         const { externalId: _, ...raw } = w;
         const fields = parseWorkoutFields(raw);
@@ -249,11 +297,10 @@ export const bringIn = internalMutation({
         added += 1;
       } catch (err) {
         if (!(err instanceof ConvexError)) throw err;
-        refused.push(`${w.title.slice(0, 60)}: ${String(err.data)}`);
+        refused.push(`${title}: ${String(err.data)}`);
       }
     }
     await ctx.db.patch("connections", c._id, {
-      ...(sealed === undefined ? {} : { sealed }),
       ...(cursor === undefined ? {} : { cursor }),
       lastPolledAt: Date.now(),
       ...(more ? { nextPollAt: Date.now() } : {}),
@@ -273,6 +320,10 @@ export const failed = internalMutation({
   handler: async (ctx, { connectionId, error }) => {
     const c = await ctx.db.get("connections", connectionId);
     if (!c) return null;
+    if (!(await ctx.db.get("members", c.memberId))) {
+      await ctx.db.delete("connections", c._id);
+      return null;
+    }
     const connector = enabledConnectors(env.CONNECTORS).find((x) => x.id === c.connectorId);
     const every = (connector?.arrives.everyMinutes ?? 60) * 60_000;
     const failures = c.failures + 1;
