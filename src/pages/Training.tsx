@@ -19,7 +19,7 @@ import {
 import { input, primary, secondary } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { formatWhen, fromLocalInput, toLocalInput } from "../lib/time";
+import { deviceTimeZone, formatWhen, fromLocalInput, toLocalInput } from "../lib/time";
 import { setsText, toKg, weightInput } from "../lib/training";
 
 type Workout = FunctionReturnType<typeof api.workouts.list>["page"][number];
@@ -375,6 +375,7 @@ function WorkoutForm({
         ...(durationMin === undefined ? {} : { durationMin }),
         ...(notes.trim() ? { notes } : {}),
         exercises: picked.map((e) => fromDraft(e, byId.get(e.exerciseId)!.type, unit)),
+        timeZone: deviceTimeZone(),
       };
     } catch (err) {
       setError(userMessage(err));

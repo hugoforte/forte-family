@@ -115,7 +115,7 @@ export const findExercises = internalQuery({
 });
 
 function workoutArgs(a: Record<string, unknown>, at: number) {
-  return { at, durationMin: a.durationMin, title: a.title, notes: a.notes, exercises: a.exercises };
+  return { at, durationMin: a.durationMin, title: a.title, notes: a.notes, exercises: a.exercises, timeZone: a.timeZone };
 }
 
 export const logWorkout = internalMutation({
@@ -144,6 +144,7 @@ export const changeWorkout = internalMutation({
       title: a.title ?? workout.title,
       notes: a.notes === undefined ? workout.notes : a.notes,
       exercises: a.exercises ?? workout.exercises.map(({ name: _, ...e }) => e),
+      timeZone: a.timeZone,
     };
     if (sameWorkout(parseWorkoutFields(fields), workout)) return { status: "unchanged" as const };
     return toAgent(await applyOrPropose(ctx, agent, "workout.edit", { ...fields, memberId: workout.memberId, workoutId: workout._id, version: workout.version }));
@@ -208,6 +209,7 @@ const workoutProperties = {
   title: str("A name for it, such as Push day."),
   notes: str("Anything to remember about it."),
   exercises: exercisesSchema,
+  timeZone: str("Where it was done, as an IANA time zone such as Europe/Stockholm, so the Family sees the right day."),
 };
 
 export function trainingTools(ctx: ActionCtx, workosUserId: string): McpTool[] {

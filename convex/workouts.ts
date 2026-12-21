@@ -24,6 +24,7 @@ const fields = {
   title: v.string(),
   notes: v.optional(v.string()),
   exercises: v.array(workoutExerciseInput),
+  timeZone: v.optional(v.string()),
 };
 
 export const workoutEntry = v.object({

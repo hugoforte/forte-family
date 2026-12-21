@@ -13,6 +13,7 @@ import { recordChangeIn } from "./activity";
 import { exerciseFor } from "./exercises";
 import { asObject, parseId, parseTitle, parseVersion } from "./parse";
 import type { ProposalKind } from "./proposals";
+import { isTimeZone } from "./repeat";
 import { MAX_EXERCISES, MAX_SETS, SET_KINDS, type SetKind } from "./trainingRules";
 
 export { MAX_EXERCISES, MAX_SETS, SET_KINDS };
@@ -27,6 +28,9 @@ const MAX_DISTANCE_M = 1_000_000;
 // Between 2000 and a day from now, so a mistyped date is caught.
 const EARLIEST = 946684800000;
 const DAY = 24 * 60 * 60 * 1000;
+// A Workout as JSON, at most: a Proposal keeps its arguments, and a Parent's
+// queue reads up to 50 a proposer, so it must stay far below a query's reads.
+export const MAX_WORKOUT_BYTES = 64 * 1024;
 
 export const setValidator = v.object({
   kind: v.union(...SET_KINDS.map((k) => v.literal(k))),
@@ -57,7 +61,8 @@ export const workoutExerciseInput = v.object({
 });
 
 export type ExerciseInput = { exerciseId: string; equipment?: string; notes?: string; sets: WorkoutSet[] };
-export type WorkoutFields = { at: number; durationMin?: number; title: string; notes?: string; exercises: ExerciseInput[] };
+// timeZone is the device's, so the Activity and Proposals say the day it was where it was done.
+export type WorkoutFields = { at: number; durationMin?: number; title: string; notes?: string; exercises: ExerciseInput[]; timeZone?: string };
 
 function optionalNumber(raw: unknown, what: string, min: number, max: number, whole: boolean): number | undefined {
   if (raw === undefined || raw === null) return undefined;
@@ -114,13 +119,19 @@ export function parseWorkoutFields(o: Record<string, unknown>, now = Date.now())
   const notes = optionalText(o.notes, "A Workout's notes", MAX_NOTES);
   if (!Array.isArray(o.exercises)) throw new ConvexError("A Workout's exercises is a list");
   if (o.exercises.length > MAX_EXERCISES) throw new ConvexError(`A Workout has at most ${MAX_EXERCISES} Exercises`);
-  return {
+  if (o.timeZone !== undefined && o.timeZone !== null && (typeof o.timeZone !== "string" || !isTimeZone(o.timeZone))) throw new ConvexError("That is not a time zone");
+  const fields: WorkoutFields = {
     at,
     ...(durationMin === undefined ? {} : { durationMin }),
     title,
     ...(notes ? { notes } : {}),
     exercises: o.exercises.map(parseExercise),
+    ...(typeof o.timeZone === "string" ? { timeZone: o.timeZone } : {}),
   };
+  if (new TextEncoder().encode(JSON.stringify(fields)).length > MAX_WORKOUT_BYTES) {
+    throw new ConvexError(`A Workout is at most ${MAX_WORKOUT_BYTES / 1024} KB; split it in two or shorten its notes`);
+  }
+  return fields;
 }
 
 // The Exercises with their names from the catalog; refuses an id that names none.
@@ -144,7 +155,8 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-// A save that changes nothing makes no Proposal and no Activity.
+// A save that changes nothing makes no Proposal and no Activity. Where it was
+// saved from is no change.
 export function sameWorkout(fields: WorkoutFields, workout: Doc<"workouts">): boolean {
   const strip = (exercises: { exerciseId: string; equipment?: string; notes?: string; sets: WorkoutSet[] }[]) =>
     exercises.map(({ exerciseId, equipment, notes, sets }) => ({ exerciseId, equipment, notes, sets }));
@@ -159,10 +171,10 @@ export function sameWorkout(fields: WorkoutFields, workout: Doc<"workouts">): bo
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-// "Push day (Sam, Dec 20, 3 Exercises, 15 Sets)".
-export function describeWorkout(fields: Pick<WorkoutFields, "title" | "at" | "exercises">, memberName: string | undefined): string {
+// "Push day (Sam, Dec 20, 3 Exercises, 15 Sets)", the day where it was done.
+export function describeWorkout(fields: Pick<WorkoutFields, "title" | "at" | "exercises" | "timeZone">, memberName: string | undefined): string {
   const sets = fields.exercises.reduce((n, e) => n + e.sets.length, 0);
-  const day = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(fields.at));
+  const day = new Intl.DateTimeFormat("en-US", { timeZone: fields.timeZone ?? "UTC", month: "short", day: "numeric" }).format(new Date(fields.at));
   return `${fields.title} (${[memberName ?? "a removed Member", day, plural(fields.exercises.length, "Exercise"), plural(sets, "Set")].join(", ")})`;
 }
 
@@ -232,10 +244,11 @@ const edit: ProposalKind<EditArgs> = {
       title: fields.title,
       notes: fields.notes,
       exercises: await withNames(ctx, fields.exercises),
+      timeZone: fields.timeZone ?? workout.timeZone,
       version: workout.version + 1,
     });
     const member = await ctx.db.get("members", workout.memberId);
-    await recordChangeIn(ctx, "training", "workout.changed", proposer, workout.memberId, describeWorkout(fields, member?.name));
+    await recordChangeIn(ctx, "training", "workout.changed", proposer, workout.memberId, describeWorkout({ ...fields, timeZone: fields.timeZone ?? workout.timeZone }, member?.name));
   },
 };
 

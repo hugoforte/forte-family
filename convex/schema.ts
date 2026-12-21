@@ -271,6 +271,8 @@ export default defineSchema({
     title: v.string(),
     notes: v.optional(v.string()),
     exercises: v.array(workoutExerciseValidator),
+    // The time zone it was logged from, for the day the Activity says.
+    timeZone: v.optional(v.string()),
     // Goes up by one on every change, as a Chore's does.
     version: v.number(),
   })

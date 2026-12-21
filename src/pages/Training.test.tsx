@@ -140,6 +140,7 @@ describe("Training", () => {
           at: AT,
           title: "Leg day",
           durationMin: 45,
+          timeZone: expect.any(String),
           exercises: [
             { exerciseId: squat.id, equipment: "barbell", sets: [set, set] },
             { exerciseId: plank.id, sets: [{ kind: "normal", done: true, durationS: 60 }] },

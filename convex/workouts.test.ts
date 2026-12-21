@@ -104,6 +104,20 @@ describe("Workouts", () => {
     await refused({ exercises: [{ exerciseId: SQUAT, sets: [{ ...set(5, 60), weightKg: -1 }] }] }, "A Set's weight in kg is from 0 to 1000");
     await refused({ exercises: Array.from({ length: 31 }, () => ({ exerciseId: SQUAT, sets: [] })) }, "A Workout has at most 30 Exercises");
     await refused({ exercises: [{ exerciseId: SQUAT, sets: Array.from({ length: 31 }, () => set(1, 1)) }] }, "An Exercise has at most 30 Sets");
+    await refused({ timeZone: "Mars/Olympus" }, "That is not a time zone");
+    // Three bytes a character: 31 notes of 1000 make about 93 KB.
+    const long = "€".repeat(1000);
+    await refused(
+      { notes: long, exercises: Array.from({ length: 30 }, () => ({ exerciseId: SQUAT, notes: long, sets: [set(5, 60)] })) },
+      "A Workout is at most 64 KB; split it in two or shorten its notes",
+    );
+  });
+
+  it("say the day where they were done", async () => {
+    const { t, asChild, childId } = await setup();
+    await asChild.mutation(api.workouts.add, workout(childId, { at: new Date("2026-12-19T23:30:00Z").getTime(), timeZone: "Europe/Stockholm" }));
+    await asChild.mutation(api.workouts.add, workout(childId, { at: new Date("2026-12-19T23:30:00Z").getTime() }));
+    expect((await activity(t)).map(([, summary]) => summary)).toEqual(['Leg day (Sam, Dec 20, 1 Exercise, 2 Sets)', 'Leg day (Sam, Dec 19, 1 Exercise, 2 Sets)']);
   });
 
   it("are read a page at a time, newest first, for one Member or everyone", async () => {
