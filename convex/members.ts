@@ -7,6 +7,7 @@ import { getCurrentMember, requireMember, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { normalizeEmail, requireName, requireValidEmail } from "./lib/email";
 import { AREAS } from "./lib/accessRules";
+import { markDecided, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
 import schema, { roleValidator } from "./schema";
 
 // A Family's Member list is small; this caps every read of it.
@@ -106,6 +107,15 @@ export const remove = mutation({
         .withIndex("by_subject", (q) => q.eq("subjectKind", subjectKind).eq("memberId", memberId))
         .take(AREAS.length);
       for (const row of rows) await ctx.db.delete("access", row._id);
+      // A waiting Proposal of someone who left can no longer be applied: the
+      // Parent who removes them declines it.
+      const waiting = await ctx.db
+        .query("proposals")
+        .withIndex("by_proposer_status", (q) =>
+          q.eq("proposerKind", subjectKind).eq("proposerId", memberId).eq("status", "pending"),
+        )
+        .take(MAX_WAITING_PER_PROPOSER);
+      for (const proposal of waiting) await markDecided(ctx, proposal._id, false, parent);
     }
     await ctx.db.delete("members", memberId);
     await recordActivity(ctx, "member.removed", parent._id, member);

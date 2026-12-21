@@ -15,7 +15,16 @@ export const activityActionValidator = v.union(
   v.literal("member.signedInAgain"),
   v.literal("member.removed"),
   v.literal("access.changed"),
+  v.literal("proposal.made"),
+  v.literal("proposal.approved"),
+  v.literal("proposal.declined"),
 );
+
+// Who made a Proposal: a Member (a Child at Suggest), a Member's Agent, or the
+// Family Agent.
+export const proposerKindValidator = callerKindValidator;
+
+export const proposalStatusValidator = v.union(v.literal("pending"), v.literal("approved"), v.literal("declined"));
 
 export default defineSchema({
   // One deployment serves one Family (ADR-0002), so this table holds at most
@@ -62,7 +71,36 @@ export default defineSchema({
     accessSubject: v.optional(accessSubjectKindValidator),
     area: v.optional(areaValidator),
     level: v.optional(accessLevelValidator),
+    // For proposal.*: whose Proposal (the subject Member's own, their
+    // Agent's, or the Family Agent's) and what it asked for.
+    proposer: v.optional(proposerKindValidator),
+    summary: v.optional(v.string()),
   }),
+
+  // Changes an Agent or a Child asked for that wait until a Parent approves or
+  // declines them (lib/proposals.ts).
+  proposals: defineTable({
+    area: areaValidator,
+    // A key of PROPOSAL_KINDS: the code that applies the change.
+    kind: v.string(),
+    // The change's arguments as JSON, checked by the kind when it is made and
+    // again when it is applied.
+    args: v.string(),
+    // What the change does, in words, written when it was proposed.
+    summary: v.string(),
+    proposerKind: proposerKindValidator,
+    // The Member, or the Member whose Agent asked. Absent for the Family Agent.
+    proposerId: v.optional(v.id("members")),
+    // Kept as a name too, so the Proposal still reads if that Member goes.
+    proposerName: v.optional(v.string()),
+    status: proposalStatusValidator,
+    decidedById: v.optional(v.id("members")),
+    decidedByName: v.optional(v.string()),
+    decidedAt: v.optional(v.number()),
+  })
+    .index("by_status", ["status"])
+    .index("by_proposer", ["proposerKind", "proposerId"])
+    .index("by_proposer_status", ["proposerKind", "proposerId", "status"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

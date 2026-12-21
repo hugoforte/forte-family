@@ -19,6 +19,14 @@ test("a Child cannot set Access", async ({ page }) => {
   await expect(page.getByText("Only a Parent sets Access.")).toBeVisible();
 });
 
+test("a Child sees their own Proposals but none waiting for a Parent", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Proposals" }).click();
+  await expect(page.getByRole("heading", { name: "Yours and your Agent's" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Waiting for a Parent" })).toHaveCount(0);
+  await expectPhoneLayout(page);
+});
+
 test("a Child has no Activity", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Activity" })).toHaveCount(0);

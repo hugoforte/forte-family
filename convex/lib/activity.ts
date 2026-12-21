@@ -8,7 +8,7 @@ export async function recordActivity(
   action: Infer<typeof activityActionValidator>,
   actorId: Id<"members"> | undefined,
   subject?: Doc<"members"> | null,
-  detail: Partial<Pick<Doc<"activity">, "accessSubject" | "area" | "level">> = {},
+  detail: Partial<Pick<Doc<"activity">, "accessSubject" | "area" | "level" | "proposer" | "summary">> = {},
 ): Promise<void> {
   const actor = actorId ? await ctx.db.get("members", actorId) : null;
   await ctx.db.insert("activity", {

@@ -63,6 +63,16 @@ test("a Parent sets an Agent's Access and sees it in Activity", async ({ page })
   await page.getByRole("list", { name: "Access of Robin Example's Agent" }).getByLabel("Health").selectOption("off");
 });
 
+// No kind of change can be proposed until an Area's slice registers one, so
+// these check the page, not a Proposal.
+test("a Parent sees the Proposals waiting for a Parent", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Proposals" }).click();
+  await expect(page.getByRole("heading", { name: "Waiting for a Parent" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Yours and your Agent's" })).toBeVisible();
+  await expectPhoneLayout(page);
+});
+
 test("a Parent cannot add an email address already in the Family", async ({ page }) => {
   await page.goto("/family");
   const form = page.getByRole("form", { name: "Add a Member" });
