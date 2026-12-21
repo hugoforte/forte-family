@@ -11,6 +11,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { recordActivity } from "./activity";
 import type { ProposalKind } from "./proposals";
+import { asObject, optionalId, parseId, parseTitle, parseVersion } from "./parse";
 import { isTimeZone, minutesOfDay, REPEATS, type Repeats } from "./repeat";
 import type { activityActionValidator } from "../schema";
 
@@ -23,26 +24,8 @@ const MAX_TITLE = 100;
 
 export type ChoreFields = { title: string; points: number; dueAt?: number; repeats: Repeats; timeZone: string };
 
-function asObject(args: unknown): Record<string, unknown> {
-  if (typeof args !== "object" || args === null || Array.isArray(args)) throw new ConvexError("Expected an object");
-  return args as Record<string, unknown>;
-}
-
-function parseId(raw: unknown, what: string): string {
-  if (typeof raw !== "string" || raw.length === 0 || raw.length > 64) throw new ConvexError(`${what} must be an id`);
-  return raw;
-}
-
-function parseVersion(raw: unknown): number {
-  if (!Number.isInteger(raw) || (raw as number) < 1) throw new ConvexError("version must be a whole number");
-  return raw as number;
-}
-
 export function parseFields(o: Record<string, unknown>): ChoreFields {
-  if (typeof o.title !== "string") throw new ConvexError("A Chore needs a title");
-  const title = o.title.trim();
-  if (title.length === 0) throw new ConvexError("A Chore needs a title");
-  if (title.length > MAX_TITLE) throw new ConvexError(`A Chore's title is at most ${MAX_TITLE} characters`);
+  const title = parseTitle(o.title, "A Chore", MAX_TITLE);
   const points = o.points;
   if (!Number.isInteger(points) || (points as number) < 1 || (points as number) > MAX_POINTS) {
     throw new ConvexError(`A Chore earns from 1 to ${MAX_POINTS} Points`);
@@ -62,10 +45,6 @@ export function parseFields(o: Record<string, unknown>): ChoreFields {
   if (repeats !== "never" && dueAt === undefined) throw new ConvexError("A repeating Chore needs a due time");
   if (typeof o.timeZone !== "string" || !isTimeZone(o.timeZone)) throw new ConvexError("That is not a time zone");
   return { title, points: points as number, ...(dueAt === undefined ? {} : { dueAt }), repeats: repeats as Repeats, timeZone: o.timeZone };
-}
-
-function optionalId(raw: unknown, what: string): string | undefined {
-  return raw === undefined || raw === null ? undefined : parseId(raw, what);
 }
 
 // The Child a Chore can be given to.
@@ -113,7 +92,9 @@ export function describeChore(fields: ChoreFields, assigneeName: string | undefi
   return `${fields.title} (${parts.join(", ")})`;
 }
 
-async function record(
+// Records a change in Chores and Rewards in the Activity, by whoever made it:
+// a Member, a Member's Agent or the Family Agent.
+export async function recordChange(
   ctx: MutationCtx,
   action: Infer<typeof activityActionValidator>,
   caller: Caller,
@@ -171,7 +152,7 @@ const add: ProposalKind<AddArgs> = {
     const assignee = await childFor(ctx, args.assigneeId);
     const { assigneeId: _, ...fields } = args;
     await ctx.db.insert("chores", { ...fields, ...dueFields(fields), assigneeId: assignee?._id, status: "open", version: 1 });
-    await record(ctx, "chore.added", proposer, assignee?._id, describeChore(args, assignee?.name));
+    await recordChange(ctx, "chore.added", proposer, assignee?._id, describeChore(args, assignee?.name));
   },
 };
 
@@ -196,7 +177,7 @@ const edit: ProposalKind<EditArgs> = {
     const chore = await choreFor(ctx, args.choreId);
     const { choreId: _, version: __, ...fields } = args;
     await ctx.db.patch("chores", chore._id, { ...fields, ...dueFields(fields), version: chore.version + 1 });
-    await record(ctx, "chore.changed", proposer, chore.assigneeId, describeChore(fields, await memberName(ctx, chore.assigneeId)));
+    await recordChange(ctx, "chore.changed", proposer, chore.assigneeId, describeChore(fields, await memberName(ctx, chore.assigneeId)));
   },
 };
 
@@ -229,7 +210,7 @@ const assign: ProposalKind<AssignArgs> = {
       assigneeId: child?._id,
       ...(keepsDone ? {} : { status: "open" as const, doneAt: undefined, doneById: undefined }),
     });
-    await record(ctx, "chore.changed", proposer, child?._id, child ? `${chore.title}, now for ${child.name}` : `${chore.title}, now for any Child`);
+    await recordChange(ctx, "chore.changed", proposer, child?._id, child ? `${chore.title}, now for ${child.name}` : `${chore.title}, now for any Child`);
   },
 };
 
@@ -249,7 +230,7 @@ const remove: ProposalKind<DeleteArgs> = {
   apply: async (ctx, args, proposer) => {
     const chore = await choreFor(ctx, args.choreId, args.version);
     await ctx.db.delete("chores", chore._id);
-    await record(ctx, "chore.deleted", proposer, chore.assigneeId, chore.title);
+    await recordChange(ctx, "chore.deleted", proposer, chore.assigneeId, chore.title);
   },
 };
 
@@ -277,7 +258,7 @@ const markDone: ProposalKind<DoneArgs> = {
   apply: async (ctx, args, proposer) => {
     const { chore, child } = await checkDone(ctx, args, proposer);
     await ctx.db.patch("chores", chore._id, { status: "done", doneAt: Date.now(), doneById: child._id });
-    await record(ctx, "chore.done", proposer, child._id, chore.title);
+    await recordChange(ctx, "chore.done", proposer, child._id, chore.title);
   },
 };
 

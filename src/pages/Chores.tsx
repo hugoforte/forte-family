@@ -1,9 +1,10 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { REPEATS, REPEATS_NAMES, type Repeats } from "../../convex/lib/repeat";
+import { ChoresNav, Group, input, pointsText, primary, secondary, YourPoints } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { deviceTimeZone, formatWhen, fromLocalInput, toLocalInput } from "../lib/time";
@@ -12,17 +13,13 @@ type List = FunctionReturnType<typeof api.chores.list>;
 type Chore = List["chores"][number];
 type Outcome = { status: "applied" } | { status: "proposed" };
 
-const pointsText = (n: number) => `${n} ${n === 1 ? "Point" : "Points"}`;
-const button = "min-h-11 rounded-lg px-4 font-medium disabled:opacity-60";
-const primary = `${button} bg-brand-700 text-white`;
-const secondary = `${button} border border-stone-300`;
-
 // Every Member with Access sees the Family's Chores and every Child's Points.
 // A Child marks their own Chores done; a Parent confirms them.
 export function Chores({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <section className="space-y-6 pt-4">
       <h1 className="text-2xl font-semibold">Chores</h1>
+      <ChoresNav />
       <ShowErrorMessage>
         <ChoresContent viewer={viewer} />
       </ShowErrorMessage>
@@ -66,11 +63,7 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
 
   return (
     <div className="space-y-6">
-      {mine && (
-        <p className="rounded-lg bg-brand-50 p-4 text-lg">
-          You have <strong>{pointsText(mine.points)}</strong>.
-        </p>
-      )}
+      {mine && <YourPoints points={mine.points} />}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {message && !error && <p role="status" className="text-sm text-brand-700">{message}</p>}
 
@@ -133,22 +126,6 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 type Kid = { _id: Id<"members">; name: string };
-
-function Group<T extends { _id: string }>({ title, empty, items, children }: { title: string; empty: string; items: T[]; children: (item: T) => ReactNode }) {
-  return (
-    <div className="space-y-2">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      {items.length === 0 && <p className="text-sm text-stone-600">{empty}</p>}
-      <ul aria-label={title} className="space-y-3">
-        {items.map((item) => (
-          <li key={item._id} className="space-y-3 rounded-lg bg-white p-4">
-            {children(item)}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 function ChoreText({ c, who }: { c: Chore; who?: string }) {
   const details = [
@@ -310,7 +287,6 @@ function ChoreForm({
     }
   }
 
-  const input = "mt-1 block min-h-11 w-full rounded-md border border-stone-300 px-3";
   return (
     <form onSubmit={submit} aria-label={label} className="space-y-3">
       <label className="block">

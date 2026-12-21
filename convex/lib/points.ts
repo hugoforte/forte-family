@@ -20,7 +20,7 @@ export async function changePoints(
   memberId: Id<"members">,
   amount: number,
   note: string,
-  refs: { choreId?: Id<"chores">; by?: Doc<"members"> } = {},
+  refs: { choreId?: Id<"chores">; purchaseId?: Id<"purchases">; by?: Doc<"members"> } = {},
 ): Promise<number> {
   if (!Number.isInteger(amount) || amount === 0) throw new Error(`Points change by a whole number, not ${amount}`);
   const balanceAfter = (await balanceOf(ctx, memberId)) + amount;
@@ -31,6 +31,7 @@ export async function changePoints(
     balanceAfter,
     note,
     choreId: refs.choreId,
+    purchaseId: refs.purchaseId,
     byId: refs.by?._id,
     byName: refs.by?.name,
   });

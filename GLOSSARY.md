@@ -118,6 +118,10 @@ _Avoid_: Prize, perk
 A Reward paid in money.
 _Avoid_: Pocket money, salary
 
+**Purchase**:
+A Child's buying of one Reward with Points. The Points are spent at once; the Purchase waits until a Parent gives the Reward, or refunds the Points.
+_Avoid_: Redemption, order, claim
+
 ## Health
 
 **Observation**:

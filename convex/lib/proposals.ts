@@ -9,6 +9,7 @@ import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { ACCESS_LEVEL_NAMES, AREA_NAMES, type Area, type Change } from "./accessRules";
 import { recordActivity } from "./activity";
 import { CHORE_KINDS } from "./chores";
+import { REWARD_KINDS } from "./rewards";
 
 // So a Parent can read through the queue, and a runaway Agent cannot flood it.
 export const MAX_WAITING_PER_PROPOSER = 50;
@@ -49,7 +50,7 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
 // Every kind of change by key. Each Area's slice adds its own kinds here.
 // Each kind has its own argument type, which only its parse knows, hence any.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
-export const PROPOSAL_KINDS: ProposalKinds = { ...CHORE_KINDS };
+export const PROPOSAL_KINDS: ProposalKinds = { ...CHORE_KINDS, ...REWARD_KINDS };
 
 function kindOf(kinds: ProposalKinds, kind: string) {
   const found = Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;

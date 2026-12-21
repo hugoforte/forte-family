@@ -73,4 +73,18 @@ describe("describeActivity", () => {
       "Pat sent Sam's Chore Dishes back to be done again",
     );
   });
+
+  it("says who did what to a Reward and a Purchase", () => {
+    const by = { actorName: "Pat", proposer: "member" as const };
+    expect(describeActivity({ action: "reward.added", ...by, summary: "Movie night (40 Points)" })).toBe("Pat added the Reward Movie night (40 Points)");
+    expect(describeActivity({ action: "reward.changed", ...by, summary: "Movie night (50 Points)" })).toBe("Pat changed a Reward: Movie night (50 Points)");
+    expect(describeActivity({ action: "reward.deleted", ...by, summary: "Movie night" })).toBe("Pat deleted the Reward Movie night");
+    expect(describeActivity({ action: "reward.bought", actorName: "Sam", proposer: "agent", subjectName: "Sam", summary: "Movie night (40 Points)" })).toBe(
+      "Sam's Agent bought the Reward Movie night (40 Points)",
+    );
+    expect(describeActivity({ action: "purchase.given", actorName: "Pat", subjectName: "Sam", summary: "Movie night" })).toBe("Pat gave Sam Movie night");
+    expect(describeActivity({ action: "purchase.refunded", actorName: "Pat", subjectName: "Sam", summary: "Movie night: 40 Points" })).toBe(
+      "Pat refunded Sam's Purchase of Movie night: 40 Points",
+    );
+  });
 });
