@@ -83,6 +83,12 @@ export function describeActivity(
       return `${actor(e)} changed ${e.summary ?? "a Program"}`;
     case "program.stopped":
       return `${actor(e)} stopped ${e.summary ?? "a Program"}`;
+    case "connection.added":
+      return `${actor(e)} connected ${e.summary ?? "an outside service"}`;
+    case "connection.removed":
+      return `${actor(e)} disconnected ${e.summary ?? "an outside service"}`;
+    case "workout.imported":
+      return `${e.summary ?? "Workouts"} came in for ${who}`;
   }
 }
 

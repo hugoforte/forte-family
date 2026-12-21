@@ -13,6 +13,9 @@ import { v } from "convex/values";
 // VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT (a mailto: or https
 // URL) sign push notifications: lib/pushConfig.ts reads them and pushNode.ts
 // signs with them. Unless all three are set, push is off.
+// CONNECTORS lists the ids of the Connectors this Family uses (connectors/),
+// comma-separated; unset, none. CONNECTOR_SEALING_KEY (32 random bytes,
+// base64) seals their sign-ins (lib/sealing.ts); docs/guides/connectors.md.
 const app = defineApp({
   env: {
     WORKOS_CLIENT_ID: v.string(),
@@ -23,6 +26,8 @@ const app = defineApp({
     VAPID_PUBLIC_KEY: v.optional(v.string()),
     VAPID_PRIVATE_KEY: v.optional(v.string()),
     VAPID_SUBJECT: v.optional(v.string()),
+    CONNECTORS: v.optional(v.string()),
+    CONNECTOR_SEALING_KEY: v.optional(v.string()),
   },
 });
 

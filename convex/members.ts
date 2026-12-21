@@ -9,6 +9,7 @@ import { normalizeEmail, requireName, requireValidEmail } from "./lib/email";
 import { AREAS } from "./lib/accessRules";
 import { markDecided, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
 import { dropAiWorkOf } from "./aiWork";
+import { dropConnectionsOf } from "./connections";
 import { releaseChoresOf } from "./lib/chores";
 import { forgetDevicesOf } from "./lib/notify";
 import { dropEnrollmentOf } from "./lib/programs";
@@ -125,6 +126,7 @@ export const remove = mutation({
     await dropAiWorkOf(ctx, member);
     await releaseChoresOf(ctx, member._id);
     await dropEnrollmentOf(ctx, member._id);
+    await dropConnectionsOf(ctx, member._id);
     await closePurchasesOf(ctx, member, parent);
     await forgetDevicesOf(ctx, member._id);
     await ctx.db.delete("members", memberId);

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { ConvexError } from "convex/values";
@@ -116,7 +117,7 @@ afterEach(() => {
 describe("Training", () => {
   it("shows the Member's Workouts in their unit, and pages back through older ones", () => {
     state.workouts.set("sam", [workout(), workout({ _id: "w0", title: "Upper body", at: AT - 86400000 })]);
-    const { rerender } = render(<Training viewer={{ ...sam, weightUnit: "lb" }} />);
+    const { rerender } = render(<Training viewer={{ ...sam, weightUnit: "lb" }} />, { wrapper: MemoryRouter });
     const list = screen.getByRole("list", { name: "Workouts" });
     expect(within(list).getByText("Leg day")).toBeInTheDocument();
     expect(within(list).getByText(/Sam · .* · 45 min/)).toBeInTheDocument();
@@ -128,7 +129,7 @@ describe("Training", () => {
   });
 
   it("shows everyone's Workouts on request, and changes the Member's unit", () => {
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     expect(screen.getByText("No Workouts yet.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Whose Workouts"), { target: { value: "" } });
     expect(state.listArgs.at(-1)).toEqual({ memberId: undefined });
@@ -138,13 +139,13 @@ describe("Training", () => {
 
   it("says when the unit cannot be changed", async () => {
     state.failure = new ConvexError("Not now");
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.change(screen.getByLabelText("Weights in"), { target: { value: "lb" } });
     expect(await screen.findByRole("status")).toHaveTextContent("Not now");
   });
 
   it("logs a Workout with Exercises picked from the catalog, weights typed in the Member's unit", async () => {
-    render(<Training viewer={{ ...sam, weightUnit: "lb" }} />);
+    render(<Training viewer={{ ...sam, weightUnit: "lb" }} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
     const form = screen.getByRole("form", { name: "Log a Workout" });
     fireEvent.change(within(form).getByLabelText("Workout"), { target: { value: "Leg day" } });
@@ -183,7 +184,7 @@ describe("Training", () => {
   });
 
   it("refuses an Exercise not picked from the list, without saving", () => {
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
     const form = screen.getByRole("form", { name: "Log a Workout" });
     fireEvent.change(within(form).getByLabelText("Workout"), { target: { value: "Leg day" } });
@@ -197,7 +198,7 @@ describe("Training", () => {
   it("changes a Workout as it was, and says when it waits for a Parent", async () => {
     state.workouts.set("sam", [workout()]);
     state.result = { status: "proposed", proposalId: "p1" };
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const form = screen.getByRole("form", { name: "Change Leg day" });
     expect(within(form).getAllByLabelText("kg").map((i) => (i as HTMLInputElement).value)).toEqual(["60", "60", "60"]);
@@ -212,7 +213,7 @@ describe("Training", () => {
 
   it("deletes a Workout once the Member confirms", async () => {
     state.workouts.set("sam", [workout()]);
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(window.confirm).toHaveBeenCalledWith("Delete the Workout Leg day?");
     expect(await screen.findByRole("status")).toHaveTextContent("Leg day was deleted.");
@@ -220,7 +221,7 @@ describe("Training", () => {
   });
 
   it("adds an Exercise the catalog lacks", async () => {
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
     fireEvent.click(screen.getByRole("button", { name: "Not in the list? Add an Exercise" }));
     const group = screen.getByRole("group", { name: "Add an Exercise" });
@@ -234,7 +235,7 @@ describe("Training", () => {
   it("keeps what the edit form does not show, and a weight left as it was, exactly", async () => {
     const sets = [{ kind: "normal", reps: 5, weightKg: 61.25, rpe: 8, distanceM: 20, done: true }];
     state.workouts.set("sam", [workout({ exercises: [{ exerciseId: squat.id, name: squat.name, sets }] })]);
-    render(<Training viewer={{ ...sam, weightUnit: "lb" }} />);
+    render(<Training viewer={{ ...sam, weightUnit: "lb" }} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const form = screen.getByRole("form", { name: "Change Leg day" });
     fireEvent.change(within(form).getByLabelText("Workout"), { target: { value: "Legs" } });
@@ -245,7 +246,7 @@ describe("Training", () => {
 
   it("saves with the version and the unit the form opened with", async () => {
     state.workouts.set("sam", [workout()]);
-    const { rerender } = render(<Training viewer={sam} />);
+    const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     // Someone else changes it, and the Member switches to pounds, while the form is open.
     state.workouts.set("sam", [workout({ version: 2 })]);
@@ -259,7 +260,7 @@ describe("Training", () => {
 
   it("puts the new Exercise's equipment in place of the last one's, but keeps what the Member typed", () => {
     state.extra = [{ id: "lib:Dumbbell_Squat", name: "Dumbbell Squat", type: "weightReps", equipment: "dumbbell", muscles: [] }];
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
     const form = screen.getByRole("form", { name: "Log a Workout" });
     fireEvent.click(within(form).getByRole("button", { name: "Add an Exercise" }));
@@ -272,7 +273,7 @@ describe("Training", () => {
   });
 
   it("adds the Exercise on Enter in its own fields, without logging the Workout, and then picks it by name", async () => {
-    const { rerender } = render(<Training viewer={sam} />);
+    const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
     const form = screen.getByRole("form", { name: "Log a Workout" });
     fireEvent.change(within(form).getByLabelText("Workout"), { target: { value: "Sleds" } });
@@ -292,7 +293,7 @@ describe("Training", () => {
   });
 
   it("starts a Program, weights given only where they differ from the empty bar", async () => {
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Start StrongLifts 5×5" }));
     const group = screen.getByRole("group", { name: "Start StrongLifts 5×5" });
     fireEvent.change(within(group).getByLabelText("Weights in"), { target: { value: "lb" } });
@@ -304,7 +305,7 @@ describe("Training", () => {
 
   it("shows the next workout, and logs it as that Program workout with its warm-ups and work Sets", async () => {
     state.program = enrollment;
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     const card = screen.getByRole("region", { name: "Program" });
     expect(within(card).getByText("Next: StrongLift B")).toBeInTheDocument();
     expect(within(within(card).getByRole("list", { name: "Exercises of StrongLift B" })).getByRole("listitem")).toHaveTextContent("Squat: 5 × 5 at 60 kg (20 kg a side), missed 1 time in a row");
@@ -335,7 +336,7 @@ describe("Training", () => {
 
   it("changes a Program's weights, warm-ups and next workout, and stops it once confirmed", async () => {
     state.program = enrollment;
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     const group = screen.getByRole("group", { name: "Change StrongLifts 5×5" });
     fireEvent.change(within(group).getByLabelText("Squat"), { target: { value: "55" } });
@@ -353,7 +354,7 @@ describe("Training", () => {
 
   it("leaves the next workout alone when it moved on while the change form was open", async () => {
     state.program = enrollment;
-    const { rerender } = render(<Training viewer={sam} />);
+    const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     state.program = { ...enrollment, next: { ...enrollment.next, workoutKey: "A", title: "StrongLift A" } };
     rerender(<Training viewer={sam} />);
@@ -366,7 +367,7 @@ describe("Training", () => {
 
   it("closes an open change form when another Member's Program is shown", () => {
     state.program = enrollment;
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(screen.getByRole("group", { name: "Change StrongLifts 5×5" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Whose Workouts"), { target: { value: "pat" } });
@@ -375,7 +376,7 @@ describe("Training", () => {
 
   it("keeps a Program workout one when it is changed", async () => {
     state.workouts.set("sam", [workout({ program: { id: "stronglifts", workoutKey: "A" } })]);
-    render(<Training viewer={sam} />);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.click(within(screen.getByRole("form", { name: "Change Leg day" })).getByRole("button", { name: "Save" }));
     await screen.findByText("Leg day was saved.");

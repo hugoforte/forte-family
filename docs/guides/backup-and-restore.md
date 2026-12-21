@@ -96,6 +96,7 @@ Restoring takes two steps on purpose: the restore script fetches, checks and dec
    ```
 
    A Backup also holds each device's push address and keys (`pushSubscriptions`), so restored devices keep their notifications.
+6. Connections' sign-ins are sealed with `CONNECTOR_SEALING_KEY`, which a Backup does not hold. Restored onto a deployment with the same key, they work; with another, each Connection asks its Member to connect again ([connectors.md](connectors.md)).
 
 ### By hand
 
@@ -118,7 +119,7 @@ It passes only when both comparisons find nothing. It fails on a Backup with no 
 
 Its decrypted files live in one temporary folder that is deleted at the end, also after Ctrl+C, which first puts the target's own data back (press it twice to quit at once, and skip that). If putting the data back fails, it keeps the target's own data (never the Backup's) in a file and prints the command to import it.
 
-While the drill runs, the target deployment holds the Family's real data. Dev and previews sign in through the staging WorkOS environment, where no real Member has an account, and slice 1 has no Connectors, so nothing in the deployment reaches the Family's outside accounts.
+While the drill runs, the target deployment holds the Family's real data. Dev and previews sign in through the staging WorkOS environment, where no real Member has an account, and Connections' sign-ins open only with production's `CONNECTOR_SEALING_KEY`, which dev and previews never hold, so nothing in the deployment reaches the Family's outside accounts.
 
 ## Run it locally
 

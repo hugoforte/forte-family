@@ -18,6 +18,7 @@ import {
 } from "../../convex/lib/trainingRules";
 import { input, primary, secondary } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
+import { TrainingNav } from "../design/trainingUi";
 import { userMessage } from "../lib/errors";
 import { deviceTimeZone, formatWhen, fromLocalInput, toLocalInput } from "../lib/time";
 import { setsText, toKg, weightInput } from "../lib/training";
@@ -40,6 +41,7 @@ export function Training({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <section className="space-y-6 pt-4">
       <h1 className="text-2xl font-semibold">Training</h1>
+      <TrainingNav />
       <ShowErrorMessage>
         <TrainingContent viewer={viewer} />
       </ShowErrorMessage>
