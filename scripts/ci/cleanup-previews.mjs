@@ -1,19 +1,51 @@
 #!/usr/bin/env node
-// Deletes Vercel preview deployments: one branch's (BRANCH set), or, with
-// --sweep, those of every branch with no open pull request
-// (preview-cleanup.mjs decides which). --dry-run lists them and deletes
-// nothing. Run by cleanup-preview.yml.
-// Needs VERCEL_TOKEN, VERCEL_PROJECT_ID, VERCEL_TEAM_ID; --sweep also needs
-// GITHUB_TOKEN (pull-requests: read) and GITHUB_REPOSITORY.
-import { previewsOfBranch, previewsToSweep } from "./preview-cleanup.mjs";
+// Deletes Vercel preview deployments, in one of three modes
+// (preview-cleanup.mjs decides which go):
+//   BRANCH set: that branch's.
+//   --merged (with COMMIT_SHA, and BEFORE_SHA when known): those of the
+//     branches whose pull requests a push to main merged, built before the
+//     merge.
+//   --sweep: those of every branch with no open pull request, past a grace.
+// --dry-run lists them and deletes nothing. Run by cleanup-preview.yml.
+// Needs VERCEL_TOKEN, VERCEL_PROJECT_ID, VERCEL_TEAM_ID; --merged and --sweep
+// also need GITHUB_TOKEN (contents and pull-requests: read) and
+// GITHUB_REPOSITORY.
+import {
+  mergedBranches,
+  previewsBeforeMerge,
+  previewsOfBranch,
+  previewsToSweep,
+  prsMergedByPush,
+} from "./preview-cleanup.mjs";
 
 const { VERCEL_TOKEN: token, VERCEL_PROJECT_ID: projectId, VERCEL_TEAM_ID: teamId, BRANCH: branch } = process.env;
 const sweep = process.argv.includes("--sweep");
+const merged = process.argv.includes("--merged");
 const dryRun = process.argv.includes("--dry-run");
 if (!token || !projectId || !teamId) throw new Error("Missing VERCEL_TOKEN, VERCEL_PROJECT_ID or VERCEL_TEAM_ID");
-if (!sweep && !branch) throw new Error("Give BRANCH, or --sweep");
+if (!sweep && !merged && !branch) throw new Error("Give BRANCH, --merged or --sweep");
 
 const vercelHeaders = { Authorization: `Bearer ${token}` };
+
+/**
+ * A request, tried up to 3 times while the server answers 5xx or the network
+ * fails. Every request here (GET, and DELETE, whose 404 counts as done) is
+ * safe to repeat.
+ * @param {string} url
+ * @param {RequestInit} init
+ */
+async function requestWithRetry(url, init) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const res = await fetch(url, init);
+      if (res.status < 500 || attempt === 3) return res;
+      await res.body?.cancel();
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, attempt * 5000));
+  }
+}
 
 /** Every deployment of the project, newest first; one branch's when given. */
 async function listDeployments(onlyBranch) {
@@ -23,7 +55,7 @@ async function listDeployments(onlyBranch) {
     const query = new URLSearchParams({ projectId, teamId, limit: "100" });
     if (onlyBranch) query.set("branch", onlyBranch);
     if (until) query.set("until", String(until));
-    const res = await fetch(`https://api.vercel.com/v7/deployments?${query}`, { headers: vercelHeaders });
+    const res = await requestWithRetry(`https://api.vercel.com/v7/deployments?${query}`, { headers: vercelHeaders });
     if (!res.ok) {
       const of = onlyBranch ? ` of "${onlyBranch}"` : "";
       throw new Error(`Listing deployments${of} failed (${res.status}): ${await res.text()}`);
@@ -35,27 +67,91 @@ async function listDeployments(onlyBranch) {
   return all;
 }
 
-async function openPrBranches() {
+function github() {
   const { GITHUB_TOKEN: gh, GITHUB_REPOSITORY: repo } = process.env;
-  if (!gh || !repo) throw new Error("Missing GITHUB_TOKEN or GITHUB_REPOSITORY for --sweep");
-  const branches = new Set();
-  for (let page = 1; ; page += 1) {
-    const res = await fetch(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=100&page=${page}`, {
+  if (!gh || !repo) throw new Error("Missing GITHUB_TOKEN or GITHUB_REPOSITORY");
+  /**
+   * The parsed JSON of a GET under the repository; null for a 404 when
+   * notFoundIsNull.
+   * @param {string} path
+   */
+  const get = async (path, { notFoundIsNull = false } = {}) => {
+    const res = await requestWithRetry(`https://api.github.com/repos/${repo}${path}`, {
       headers: { Authorization: `Bearer ${gh}`, Accept: "application/vnd.github+json" },
     });
-    if (!res.ok) throw new Error(`Listing open pull requests of ${repo} failed (${res.status}): ${await res.text()}`);
-    const prs = await res.json();
+    if (res.status === 404 && notFoundIsNull) return null;
+    if (!res.ok) throw new Error(`GitHub GET ${repo}${path} failed (${res.status}): ${await res.text()}`);
+    return res.json();
+  };
+  return { repo, get };
+}
+
+async function openPrBranches() {
+  const { get } = github();
+  const branches = new Set();
+  for (let page = 1; ; page += 1) {
+    const prs = await get(`/pulls?state=open&per_page=100&page=${page}`);
     for (const pr of prs) branches.add(pr.head.ref);
     if (prs.length < 100) return branches;
   }
 }
 
-const doomed = sweep
-  ? previewsToSweep(await listDeployments(), await openPrBranches(), Date.now())
-  : previewsOfBranch(await listDeployments(branch), branch);
+/**
+ * The commits a push to main carried, each with its parents: the head alone
+ * when before is unknown or GitHub cannot compare (a warning says so).
+ */
+async function pushedCommits(sha, before) {
+  /** @type {{ sha: string, parents: { sha: string }[] }[]} */
+  const commits = [];
+  if (before && !/^0+$/.test(before)) {
+    for (let page = 1; ; page += 1) {
+      const comparison = await github().get(`/compare/${before}...${sha}?per_page=100&page=${page}`, {
+        notFoundIsNull: true,
+      });
+      if (!comparison) {
+        console.log(`::warning title=Cleanup looked at the head commit only::GitHub cannot compare ${before}...${sha}; merges before the head wait for the nightly sweep.`);
+        break;
+      }
+      commits.push(...comparison.commits);
+      if (comparison.commits.length < 100) break;
+    }
+  }
+  if (!commits.some((c) => c.sha === sha)) commits.push({ sha, parents: [] });
+  return commits;
+}
+
+async function previewsOfMergedBranches() {
+  const { COMMIT_SHA: sha, BEFORE_SHA: before } = process.env;
+  if (!sha) throw new Error("Missing COMMIT_SHA for --merged");
+  const { repo, get } = github();
+  const commits = await pushedCommits(sha, before);
+  // GitHub links a pull request to its merge commit; ask for the head and
+  // every merge commit the push carried.
+  const prsOfCommits = [];
+  for (const c of commits.filter((c) => c.sha === sha || c.parents.length > 1)) {
+    prsOfCommits.push(...(await get(`/commits/${c.sha}/pulls?per_page=100`)));
+  }
+  const prs = prsMergedByPush(
+    prsOfCommits,
+    await get(`/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100`),
+    new Set(commits.map((c) => c.sha)),
+  );
+  const branches = mergedBranches(prs, repo, await openPrBranches());
+  if (branches.length === 0) console.log(`The push to ${sha} merged no pull request of ${repo}.`);
+  const previews = [];
+  for (const { branch: b, mergedAt } of branches) {
+    previews.push(...previewsBeforeMerge(await listDeployments(b), b, mergedAt));
+  }
+  return previews;
+}
+
+let doomed;
+if (sweep) doomed = previewsToSweep(await listDeployments(), await openPrBranches(), Date.now());
+else if (merged) doomed = await previewsOfMergedBranches();
+else doomed = previewsOfBranch(await listDeployments(branch), branch);
 
 if (doomed.length === 0) {
-  console.log(sweep ? "No previews to sweep." : `No preview deployments for "${branch}".`);
+  console.log(branch ? `No preview deployments for "${branch}".` : "No previews to delete.");
 }
 for (const d of doomed) {
   const what = `${d.uid} (${d.url}) of ${d.meta?.githubCommitRef}`;
@@ -63,7 +159,7 @@ for (const d of doomed) {
     console.log(`Would delete ${what}.`);
     continue;
   }
-  const res = await fetch(`https://api.vercel.com/v13/deployments/${d.uid}?teamId=${teamId}`, {
+  const res = await requestWithRetry(`https://api.vercel.com/v13/deployments/${d.uid}?teamId=${teamId}`, {
     method: "DELETE",
     headers: vercelHeaders,
   });
