@@ -186,6 +186,10 @@ _Avoid_: Round
 Workouts laid out over weeks, such as StrongLifts 5×5.
 _Avoid_: Routine, training plan
 
+**Enrollment**:
+A Member following a Program, with the weights each of its Exercises starts from.
+_Avoid_: Subscription, plan
+
 ## Food
 
 **Meal Plan**:

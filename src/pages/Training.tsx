@@ -21,9 +21,12 @@ import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { deviceTimeZone, formatWhen, fromLocalInput, toLocalInput } from "../lib/time";
 import { setsText, toKg, weightInput } from "../lib/training";
+import { ProgramCard } from "./ProgramCard";
 
 type Workout = FunctionReturnType<typeof api.workouts.list>["page"][number];
 type StoredSet = Workout["exercises"][number]["sets"][number];
+// A new Workout started from a Program's next workout.
+export type Prefill = Pick<Workout, "memberId" | "title" | "exercises"> & { program: NonNullable<Workout["program"]> };
 type Exercise = FunctionReturnType<typeof api.exercises.catalog>["exercises"][number];
 type Member = FunctionReturnType<typeof api.members.list>[number];
 type Outcome = { status: "applied" } | { status: "proposed" } | { status: "unchanged" };
@@ -49,7 +52,8 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
   const catalog = useQuery(api.exercises.catalog, {});
   const setUnit = useMutation(api.workouts.setWeightUnit);
   const [whose, setWhose] = useState<string>(viewer._id);
-  const [logging, setLogging] = useState(false);
+  // Open with what to start from: nothing, or a Program's next workout.
+  const [logging, setLogging] = useState<false | { prefill?: Prefill }>(false);
   const [message, setMessage] = useState<string | null>(null);
   const unit: WeightUnit = viewer.weightUnit ?? "kg";
 
@@ -67,6 +71,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
             members={members}
             catalog={catalog.exercises}
             unit={unit}
+            prefill={logging.prefill}
             onCancel={() => setLogging(false)}
             onSaved={(text) => {
               setLogging(false);
@@ -80,11 +85,24 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
           className={`${primary} w-full`}
           onClick={() => {
             setMessage(null);
-            setLogging(true);
+            setLogging({});
           }}
         >
           Log a Workout
         </button>
+      )}
+
+      {!logging && (
+        <ProgramCard
+          memberId={memberId ?? viewer._id}
+          own={(memberId ?? viewer._id) === viewer._id}
+          unit={unit}
+          notify={setMessage}
+          onLog={(prefill) => {
+            setMessage(null);
+            setLogging({ prefill });
+          }}
+        />
       )}
 
       <div className="flex flex-wrap items-end gap-3">
@@ -323,6 +341,7 @@ function WorkoutForm({
   catalog,
   unit: unitNow,
   initial,
+  prefill,
   onSaved,
   onCancel,
 }: {
@@ -331,6 +350,7 @@ function WorkoutForm({
   catalog: Exercise[];
   unit: WeightUnit;
   initial?: Workout;
+  prefill?: Prefill;
   onSaved: (message: string) => void;
   onCancel: () => void;
 }) {
@@ -340,12 +360,13 @@ function WorkoutForm({
   // and a change made since by someone else must not be overwritten.
   const [unit] = useState(unitNow);
   const [version] = useState(initial?.version);
-  const [memberId, setMemberId] = useState<string>(initial?.memberId ?? viewer._id);
-  const [title, setTitle] = useState(initial?.title ?? "");
+  const start = initial ?? prefill;
+  const [memberId, setMemberId] = useState<string>(start?.memberId ?? viewer._id);
+  const [title, setTitle] = useState(start?.title ?? "");
   const [when, setWhen] = useState(toLocalInput(initial?.at ?? Date.now()));
   const [duration, setDuration] = useState(initial?.durationMin === undefined ? "" : String(initial.durationMin));
   const [notes, setNotes] = useState(initial?.notes ?? "");
-  const [exercises, setExercises] = useState<ExerciseDraft[]>(() => initial?.exercises.map((e) => toDraft(e, unit)) ?? []);
+  const [exercises, setExercises] = useState<ExerciseDraft[]>(() => start?.exercises.map((e) => toDraft(e, unit)) ?? []);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const byId = new Map(catalog.map((e) => [e.id, e]));
@@ -376,6 +397,8 @@ function WorkoutForm({
         ...(notes.trim() ? { notes } : {}),
         exercises: picked.map((e) => fromDraft(e, byId.get(e.exerciseId)!.type, unit)),
         timeZone: deviceTimeZone(),
+        // A Program's workout stays one when it is changed.
+        ...(start?.program ? { program: start.program } : {}),
       };
     } catch (err) {
       setError(userMessage(err));

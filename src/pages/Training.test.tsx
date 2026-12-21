@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   result: { status: "applied" } as unknown,
   failure: null as Error | null,
   extra: [] as unknown[],
+  program: null as unknown,
 }));
 
 vi.mock("convex/react", () => ({
@@ -38,6 +39,7 @@ vi.mock("convex/react", () => ({
       { _id: "pat", name: "Pat", role: "parent" },
       { _id: "sam", name: "Sam", role: "child" },
     ];
+    if (name === "programs:get") return state.program;
     if (name === "exercises:catalog") return { exercises: [...state.extra, squat, plank] };
     throw new Error(`Unexpected query ${name}`);
   },
@@ -65,6 +67,35 @@ import { Training } from "./Training";
 
 const sam = { _id: "sam" as Id<"members">, name: "Sam", role: "child" } as Doc<"members">;
 
+// Sam's StrongLifts in kg, next B, with one Exercise to keep it short.
+const enrollment = {
+  programId: "stronglifts",
+  name: "StrongLifts 5×5",
+  unit: "kg",
+  equipment: "barbell",
+  warmUps: true,
+  restSeconds: 180,
+  version: 3,
+  next: {
+    workoutKey: "B",
+    title: "StrongLift B",
+    lifts: [
+      {
+        key: "squat",
+        name: "Squat",
+        exerciseId: "lib:Barbell_Squat",
+        sets: 5,
+        reps: 5,
+        weight: 60,
+        failures: 1,
+        warmUps: [{ weight: 20, reps: 5 }, { weight: 20, reps: 5 }, { weight: 40, reps: 2 }],
+        plates: "20 kg a side",
+      },
+    ],
+  },
+  recent: [{ at: AT, workoutKey: "A", lifts: [{ key: "squat", equipment: "barbell", outcome: "failure", from: 60, to: 60 }] }],
+};
+
 beforeEach(() => {
   vi.spyOn(window, "confirm").mockReturnValue(true);
 });
@@ -76,6 +107,7 @@ afterEach(() => {
   state.loaded = 1;
   state.failure = null;
   state.extra = [];
+  state.program = null;
   state.listArgs = [];
   state.calls = [];
   state.result = { status: "applied" };
@@ -257,5 +289,74 @@ describe("Training", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Log" }));
     expect(await screen.findByText("Sleds was saved.")).toBeInTheDocument();
     expect(state.calls[1]).toEqual(["workouts:add", expect.objectContaining({ exercises: [{ exerciseId: "custom:sled", sets: [{ kind: "normal", done: true }] }] })]);
+  });
+
+  it("starts a Program, weights given only where they differ from the empty bar", async () => {
+    render(<Training viewer={sam} />);
+    fireEvent.click(screen.getByRole("button", { name: "Start StrongLifts 5×5" }));
+    const group = screen.getByRole("group", { name: "Start StrongLifts 5×5" });
+    fireEvent.change(within(group).getByLabelText("Weights in"), { target: { value: "lb" } });
+    fireEvent.change(within(group).getByLabelText("Squat"), { target: { value: "135" } });
+    fireEvent.click(within(group).getByRole("button", { name: "Start" }));
+    expect(await screen.findByText("StrongLifts 5×5 started.")).toBeInTheDocument();
+    expect(state.calls).toEqual([["programs:start", { memberId: "sam", programId: "stronglifts", unit: "lb", weights: [{ lift: "squat", weight: 135 }] }]]);
+  });
+
+  it("shows the next workout, and logs it as that Program workout with its warm-ups and work Sets", async () => {
+    state.program = enrollment;
+    render(<Training viewer={sam} />);
+    const card = screen.getByRole("region", { name: "Program" });
+    expect(within(card).getByText("Next: StrongLift B")).toBeInTheDocument();
+    expect(within(within(card).getByRole("list", { name: "Exercises of StrongLift B" })).getByRole("listitem")).toHaveTextContent("Squat: 5 × 5 at 60 kg (20 kg a side), missed 1 time in a row");
+    expect(within(card).getByText("Warm-up: 20 × 5, 20 × 5, 40 × 2")).toBeInTheDocument();
+    expect(within(card).getByText("Last: StrongLift A, Squat missed")).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Log StrongLift B" }));
+    const form = screen.getByRole("form", { name: "Log a Workout" });
+    expect(within(form).getByLabelText("Workout")).toHaveValue("StrongLift B");
+    fireEvent.click(within(form).getByRole("button", { name: "Log" }));
+    expect(await screen.findByText("StrongLift B was saved.")).toBeInTheDocument();
+    const work = { kind: "normal", reps: 5, weightKg: 60, done: true };
+    expect(state.calls[0]).toEqual([
+      "workouts:add",
+      expect.objectContaining({
+        memberId: "sam",
+        title: "StrongLift B",
+        program: { id: "stronglifts", workoutKey: "B" },
+        exercises: [
+          {
+            exerciseId: "lib:Barbell_Squat",
+            equipment: "barbell",
+            sets: [{ kind: "warmup", reps: 5, weightKg: 20, done: true }, { kind: "warmup", reps: 5, weightKg: 20, done: true }, { kind: "warmup", reps: 2, weightKg: 40, done: true }, work, work, work, work, work],
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("changes a Program's weights, warm-ups and next workout, and stops it once confirmed", async () => {
+    state.program = enrollment;
+    render(<Training viewer={sam} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    const group = screen.getByRole("group", { name: "Change StrongLifts 5×5" });
+    fireEvent.change(within(group).getByLabelText("Squat"), { target: { value: "55" } });
+    fireEvent.change(within(group).getByLabelText("Next workout"), { target: { value: "A" } });
+    fireEvent.click(within(group).getByLabelText("Plan warm-up Sets"));
+    fireEvent.click(within(group).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("StrongLifts 5×5 was changed.")).toBeInTheDocument();
+    expect(state.calls[0]).toEqual(["programs:change", { memberId: "sam", version: 3, weights: [{ lift: "squat", weight: 55 }], warmUps: false, nextKey: "A" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop StrongLifts 5×5" }));
+    expect(window.confirm).toHaveBeenCalledWith("Stop StrongLifts 5×5? The Workouts stay.");
+    expect(await screen.findByText("StrongLifts 5×5 was stopped.")).toBeInTheDocument();
+    expect(state.calls[1]).toEqual(["programs:stop", { memberId: "sam", version: 3 }]);
+  });
+
+  it("keeps a Program workout one when it is changed", async () => {
+    state.workouts.set("sam", [workout({ program: { id: "stronglifts", workoutKey: "A" } })]);
+    render(<Training viewer={sam} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(screen.getByRole("form", { name: "Change Leg day" })).getByRole("button", { name: "Save" }));
+    await screen.findByText("Leg day was saved.");
+    expect(state.calls[0][1]).toMatchObject({ program: { id: "stronglifts", workoutKey: "A" } });
   });
 });

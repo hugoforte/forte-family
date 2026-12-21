@@ -12,7 +12,10 @@ import { customExercises, EXERCISE_TYPES, LIBRARY } from "./lib/exercises";
 import type { McpTool } from "./lib/mcp";
 import { parseArguments, parseIsoTime } from "./lib/mcpArgs";
 import { parseVersion } from "./lib/parse";
+import { PROGRAM_IDS } from "./lib/programRules";
+import { enrollmentOf, nextWorkout, programState } from "./lib/programs";
 import { applyOrPropose } from "./lib/proposals";
+import { KG_PER_LB } from "./lib/trainingRules";
 import { MAX_EXERCISES, MAX_SETS, parseWorkoutFields, sameWorkout, SET_KINDS, workoutFor } from "./lib/workouts";
 import { allMembers } from "./members";
 import { PAGE, workoutsNewestFirst } from "./workouts";
@@ -74,6 +77,7 @@ export const listWorkouts = internalQuery({
         title: v.string(),
         notes: v.optional(v.string()),
         exercises: v.array(v.object({ exerciseId: v.string(), name: v.string(), equipment: v.optional(v.string()), notes: v.optional(v.string()), sets: v.array(agentSet) })),
+        program: v.optional(v.object({ id: v.string(), workoutKey: v.string() })),
       }),
     ),
     cursor: v.optional(v.string()),
@@ -95,8 +99,63 @@ export const listWorkouts = internalQuery({
         title: w.title,
         notes: w.notes,
         exercises: w.exercises,
+        program: w.program,
       })),
       ...(result.isDone ? {} : { cursor: result.continueCursor }),
+    };
+  },
+});
+
+// A Member's Program and its next workout, weights in kilograms as in Workouts.
+export const getProgram = internalQuery({
+  args: toolArgs,
+  returns: v.union(
+    v.object({ following: v.literal(false) }),
+    v.object({
+      following: v.literal(true),
+      program: v.string(),
+      next: v.object({
+        title: v.string(),
+        program: v.object({ id: v.string(), workoutKey: v.string() }),
+        exercises: v.array(
+          v.object({
+            exerciseId: v.string(),
+            name: v.string(),
+            sets: v.number(),
+            reps: v.number(),
+            weightKg: v.number(),
+            missedInARow: v.number(),
+            warmUps: v.array(v.object({ reps: v.number(), weightKg: v.number() })),
+          }),
+        ),
+      }),
+    }),
+  ),
+  handler: async (ctx, { workosUserId, arguments: json }) => {
+    const a = parseArguments(json);
+    const agent = await agentWithRead(ctx, workosUserId);
+    const member = await memberNamed(ctx, a.member, agent.member);
+    const enrollment = await enrollmentOf(ctx, member._id);
+    if (!enrollment) return { following: false as const };
+    const state = await programState(ctx, enrollment);
+    const next = nextWorkout(enrollment, state);
+    const kg = (weight: number) => Math.round((enrollment.unit === "kg" ? weight : weight * KG_PER_LB) * 1000) / 1000;
+    return {
+      following: true as const,
+      program: state.program.name,
+      next: {
+        title: next.title,
+        program: { id: enrollment.programId, workoutKey: next.workoutKey },
+        exercises: next.lifts.map((l) => ({
+          exerciseId: l.exerciseId,
+          name: l.name,
+          sets: l.sets,
+          reps: l.reps,
+          weightKg: kg(l.weight),
+          missedInARow: l.failures,
+          warmUps: l.warmUps.map((w) => ({ reps: w.reps, weightKg: kg(w.weight) })),
+        })),
+      },
     };
   },
 });
@@ -115,7 +174,7 @@ export const findExercises = internalQuery({
 });
 
 function workoutArgs(a: Record<string, unknown>, at: number) {
-  return { at, durationMin: a.durationMin, title: a.title, notes: a.notes, exercises: a.exercises, timeZone: a.timeZone };
+  return { at, durationMin: a.durationMin, title: a.title, notes: a.notes, exercises: a.exercises, timeZone: a.timeZone, program: a.program };
 }
 
 export const logWorkout = internalMutation({
@@ -145,6 +204,7 @@ export const changeWorkout = internalMutation({
       notes: a.notes === undefined ? workout.notes : a.notes,
       exercises: a.exercises ?? workout.exercises.map(({ name: _, ...e }) => e),
       timeZone: a.timeZone,
+      program: a.program === undefined ? workout.program : a.program,
     };
     if (sameWorkout(parseWorkoutFields(fields), workout)) return { status: "unchanged" as const };
     return toAgent(await applyOrPropose(ctx, agent, "workout.edit", { ...fields, memberId: workout.memberId, workoutId: workout._id, version: workout.version }));
@@ -210,6 +270,13 @@ const workoutProperties = {
   notes: str("Anything to remember about it."),
   exercises: exercisesSchema,
   timeZone: str("Where it was done, as an IANA time zone such as Europe/Stockholm, so the Family sees the right day."),
+  program: {
+    type: "object",
+    description: "The Program workout this was, from get_program, so the Program moves on from it.",
+    properties: { id: { type: "string", enum: [...PROGRAM_IDS] }, workoutKey: str("Which of the Program's workouts, such as A.") },
+    required: ["id", "workoutKey"],
+    additionalProperties: false,
+  },
 };
 
 export function trainingTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
@@ -227,6 +294,13 @@ export function trainingTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
         additionalProperties: false,
       },
       run: (args) => ctx.runQuery(internal.mcpTraining.listWorkouts, call(args)),
+    },
+    {
+      name: "get_program",
+      description:
+        "The Program a Member follows, such as StrongLifts 5×5, and its next workout: each Exercise's Sets, reps and weight in kilograms, with warm-ups. Log it with log_workout, its program included.",
+      inputSchema: { type: "object", properties: { member: str("Whose, from list_members. Leave it out for your own Member's.") }, additionalProperties: false },
+      run: (args) => ctx.runQuery(internal.mcpTraining.getProgram, call(args)),
     },
     {
       name: "find_exercises",
