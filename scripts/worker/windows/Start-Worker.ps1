@@ -17,7 +17,7 @@
 
     What this script does goes to start.log in WorkRoot; what the Worker prints goes to
     worker.log and worker.err.log, each replaced when the Worker starts. One copy runs at a time:
-    a second waits a minute for the first to end, then exits. When the task is stopped, this
+    a second waits for the first to end, for as long as its own task runs. When the task is stopped, this
     copy stops the Worker within 15 seconds and ends, and starts nothing after. A Worker left
     running by a copy that was killed is stopped first, once its process id and start time in
     worker.pid show it is that Worker.
@@ -48,19 +48,24 @@ $envFile = Join-Path $WorkRoot 'worker.env'
 $clone = Join-Path $WorkRoot 'forte-family'
 $pidFile = Join-Path $WorkRoot 'worker.pid'
 
-# Held open for the whole run, so a second copy cannot take it; Windows lets go when this
-# process ends, however it ends. A copy whose task was just stopped takes up to 15 seconds to
-# notice and let go (longer while git waits on the network), so wait well past that.
-$lock = $null
-foreach ($try in 1..20) {
-    try { $lock = [IO.File]::Open((Join-Path $WorkRoot 'start.lock'), 'OpenOrCreate', 'ReadWrite', 'None'); break }
-    catch { Start-Sleep -Seconds 3 }
-}
-if (-not $lock) { Write-Host "Another Start-Worker.ps1 runs the Worker already"; exit 0 }
 # Stop-ScheduledTask ends only the task's own process (conhost), not this one: when it is gone,
 # this copy stops the Worker and ends too.
 $parentId = (Get-CimInstance Win32_Process -Filter "ProcessId = $PID").ParentProcessId
 $stopped = { -not (Get-Process -Id $parentId -ErrorAction SilentlyContinue) }
+
+# Held open for the whole run, so a second copy cannot take it; Windows lets go when this
+# process ends, however it ends. A copy whose task was just stopped lets go once it notices,
+# which a slow git fetch can delay, so wait for it for as long as this copy's own task runs.
+$lock = $null
+$waiting = $false
+while (-not $lock) {
+    try { $lock = [IO.File]::Open((Join-Path $WorkRoot 'start.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch {
+        if (& $stopped) { exit 0 }
+        if (-not $waiting) { Write-Host "Another Start-Worker.ps1 runs the Worker: waiting for it to end"; $waiting = $true }
+        Start-Sleep -Seconds 3
+    }
+}
 
 Start-Transcript -Path (Join-Path $WorkRoot 'start.log') | Out-Null
 try {
@@ -125,6 +130,13 @@ try {
         # Without its handle taken now, Windows PowerShell never reports the exit code.
         $null = $worker.Handle
         Set-Content -Path $pidFile -Value (Get-WorkerRecord -Process $worker)
+        # A stop between the check above and the start: take back the Worker just started.
+        if (& $stopped) {
+            Write-Host "$(Get-Date -Format o) the task was stopped: stopping the Worker"
+            $worker | Stop-Process -Force
+            Remove-Item $pidFile -ErrorAction SilentlyContinue
+            exit 0
+        }
         $restartAt = (Get-Date).AddHours($RestartAfterHours)
         while (-not $worker.WaitForExit(15000)) {
             if (& $stopped) {
