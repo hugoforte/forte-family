@@ -1,7 +1,9 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { accessLevelValidator, areaValidator, callerKindValidator, proposalStatusValidator } from "./lib/accessRules";
+import { exerciseTypeValidator } from "./lib/trainingRules";
 import { repeatsValidator } from "./lib/repeat";
+import { workoutExerciseValidator } from "./lib/workouts";
 
 export const roleValidator = v.union(v.literal("parent"), v.literal("child"));
 
@@ -31,7 +33,13 @@ export const activityActionValidator = v.union(
   v.literal("reward.bought"),
   v.literal("purchase.given"),
   v.literal("purchase.refunded"),
+  v.literal("workout.added"),
+  v.literal("workout.changed"),
+  v.literal("workout.deleted"),
+  v.literal("exercise.added"),
 );
+
+export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
 
 // A Reward paid in money is an Allowance: the amount in the currency's
 // smallest unit (cents), and the ISO 4217 code.
@@ -95,6 +103,9 @@ export default defineSchema({
     // sign-in.
     workosUserId: v.optional(v.string()),
     firstSignedInAt: v.optional(v.number()),
+    // The unit the Member sees and types weights in; kilograms when absent.
+    // Weights are stored in kilograms whatever it is.
+    weightUnit: v.optional(weightUnitValidator),
   })
     .index("by_email", ["email"])
     .index("by_workos_user", ["workosUserId"]),
@@ -247,6 +258,35 @@ export default defineSchema({
     at: v.number(),
     jobId: v.string(),
   }).index("by_chore", ["choreId"]),
+
+  // Workouts (lib/workouts.ts), each with its Exercises and their Sets, so a
+  // Workout reads, changes and backs up as one record. Shared with every
+  // Member who has Access to Training. A removed Member's Workouts stay, as
+  // their Chores' history does.
+  workouts: defineTable({
+    memberId: v.id("members"),
+    // When it started, to the minute.
+    at: v.number(),
+    durationMin: v.optional(v.number()),
+    title: v.string(),
+    notes: v.optional(v.string()),
+    exercises: v.array(workoutExerciseValidator),
+    // The time zone it was logged from, for the day the Activity says.
+    timeZone: v.optional(v.string()),
+    // Goes up by one on every change, as a Chore's does.
+    version: v.number(),
+  })
+    .index("by_at", ["at"])
+    .index("by_member_at", ["memberId", "at"]),
+
+  // The Family's own Exercises (lib/exercises.ts), beside the bundled
+  // catalog. Shared with every Member who has Access to Training.
+  exercises: defineTable({
+    name: v.string(),
+    type: exerciseTypeValidator,
+    equipment: v.optional(v.string()),
+    createdById: v.optional(v.id("members")),
+  }),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

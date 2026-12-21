@@ -13,6 +13,7 @@ import type { Doc } from "./_generated/dataModel";
 import { agentFor, requireAccess } from "./lib/access";
 import { MAX_OPEN_CHORES, MAX_POINTS } from "./lib/chores";
 import type { McpTool } from "./lib/mcp";
+import { parseArguments, parseIsoTime } from "./lib/mcpArgs";
 import { formatMoney, toMinorUnits } from "./lib/money";
 import { applyOrPropose } from "./lib/proposals";
 import { REPEATS, type Repeats } from "./lib/repeat";
@@ -22,12 +23,6 @@ import { allMembers } from "./members";
 const HISTORY = 20;
 const signIn = { workosUserId: v.string() };
 const toolArgs = { ...signIn, arguments: v.string() };
-
-function parseArguments(json: string): Record<string, unknown> {
-  const parsed: unknown = JSON.parse(json);
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`Tool arguments must be a JSON object, not ${json.slice(0, 100)}`);
-  return parsed as Record<string, unknown>;
-}
 
 async function agentWithRead(ctx: QueryCtx | MutationCtx, workosUserId: string) {
   const agent = await agentFor(ctx, workosUserId);
@@ -48,22 +43,10 @@ async function childNamed(ctx: QueryCtx | MutationCtx, name: unknown, field: str
   return matches[0];
 }
 
-const DUE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const DUE_FORMAT = "due is an ISO 8601 time with its offset, such as 2026-12-24T18:00:00-05:00";
 
-// An ISO 8601 time with its offset. Date.parse rolls an impossible date such
-// as February 30 into the next month, so the parts must survive a round trip.
 function parseDue(due: unknown): number | undefined {
-  if (due === undefined || due === null || due === "") return undefined;
-  const parts = typeof due === "string" ? DUE.exec(due) : null;
-  if (!parts) throw new ConvexError(DUE_FORMAT);
-  const [year, month, day, hour, minute, second] = parts.slice(1, 7).map((part) => Number(part ?? 0));
-  const wall = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
-  const sameWall =
-    wall.getUTCFullYear() === year && wall.getUTCMonth() === month - 1 && wall.getUTCDate() === day && wall.getUTCHours() === hour && wall.getUTCMinutes() === minute && wall.getUTCSeconds() === second;
-  const at = Date.parse(due as string);
-  if (!sameWall || Number.isNaN(at)) throw new ConvexError(`${due} is not a real time`);
-  return at;
+  return due === undefined || due === null || due === "" ? undefined : parseIsoTime(due, DUE_FORMAT);
 }
 
 function parseRepeats(repeats: unknown): Repeats {

@@ -13,6 +13,7 @@ import type * as activity from "../activity.js";
 import type * as aiWork from "../aiWork.js";
 import type * as backups from "../backups.js";
 import type * as chores from "../chores.js";
+import type * as exercises from "../exercises.js";
 import type * as family from "../family.js";
 import type * as http from "../http.js";
 import type * as lib_access from "../lib/access.js";
@@ -22,6 +23,7 @@ import type * as lib_agentToken from "../lib/agentToken.js";
 import type * as lib_aiWorkRules from "../lib/aiWorkRules.js";
 import type * as lib_chores from "../lib/chores.js";
 import type * as lib_email from "../lib/email.js";
+import type * as lib_exercises from "../lib/exercises.js";
 import type * as lib_mcp from "../lib/mcp.js";
 import type * as lib_money from "../lib/money.js";
 import type * as lib_notify from "../lib/notify.js";
@@ -31,8 +33,10 @@ import type * as lib_proposals from "../lib/proposals.js";
 import type * as lib_pushConfig from "../lib/pushConfig.js";
 import type * as lib_repeat from "../lib/repeat.js";
 import type * as lib_rewards from "../lib/rewards.js";
+import type * as lib_workouts from "../lib/workouts.js";
 import type * as mcp from "../mcp.js";
 import type * as mcpChores from "../mcpChores.js";
+import type * as mcpTraining from "../mcpTraining.js";
 import type * as members from "../members.js";
 import type * as proposals from "../proposals.js";
 import type * as push from "../push.js";
@@ -41,6 +45,7 @@ import type * as rewards from "../rewards.js";
 import type * as seed from "../seed.js";
 import type * as seedData from "../seedData.js";
 import type * as worker from "../worker.js";
+import type * as workouts from "../workouts.js";
 
 import type {
   ApiFromModules,
@@ -54,6 +59,7 @@ declare const fullApi: ApiFromModules<{
   aiWork: typeof aiWork;
   backups: typeof backups;
   chores: typeof chores;
+  exercises: typeof exercises;
   family: typeof family;
   http: typeof http;
   "lib/access": typeof lib_access;
@@ -63,6 +69,7 @@ declare const fullApi: ApiFromModules<{
   "lib/aiWorkRules": typeof lib_aiWorkRules;
   "lib/chores": typeof lib_chores;
   "lib/email": typeof lib_email;
+  "lib/exercises": typeof lib_exercises;
   "lib/mcp": typeof lib_mcp;
   "lib/money": typeof lib_money;
   "lib/notify": typeof lib_notify;
@@ -72,8 +79,10 @@ declare const fullApi: ApiFromModules<{
   "lib/pushConfig": typeof lib_pushConfig;
   "lib/repeat": typeof lib_repeat;
   "lib/rewards": typeof lib_rewards;
+  "lib/workouts": typeof lib_workouts;
   mcp: typeof mcp;
   mcpChores: typeof mcpChores;
+  mcpTraining: typeof mcpTraining;
   members: typeof members;
   proposals: typeof proposals;
   push: typeof push;
@@ -82,6 +91,7 @@ declare const fullApi: ApiFromModules<{
   seed: typeof seed;
   seedData: typeof seedData;
   worker: typeof worker;
+  workouts: typeof workouts;
 }>;
 
 /**

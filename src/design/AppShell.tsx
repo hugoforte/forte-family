@@ -18,6 +18,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   const tabs = [
     { to: "/", label: "Home" },
     { to: "/chores", label: "Chores" },
+    { to: "/training", label: "Training" },
     { to: "/family", label: "Family" },
     { to: "/proposals", label: "Proposals" },
     ...(viewer.role === "parent" ? [{ to: "/activity", label: "Activity" }] : []),
