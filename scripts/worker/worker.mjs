@@ -39,15 +39,17 @@ const sleep = (ms) =>
     stop.signal.addEventListener("abort", done);
   });
 
-// Whatever started the Worker (a shell, a service manager's wrapper) going
-// away is a stop too.
-const startPpid = process.ppid;
-setInterval(() => {
-  if (!stop.signal.aborted && parentGone(startPpid, process.ppid, process.kill)) {
-    console.log("The process that started the Worker is gone: stopping after the current piece");
-    stop.abort();
-  }
-}, 15_000).unref();
+// --stop-with-parent: a wrapper that keeps the Worker running (Start-Worker.ps1)
+// going away is a stop too, so the Worker never outlives it.
+if (process.argv.includes("--stop-with-parent")) {
+  const startPpid = process.ppid;
+  setInterval(() => {
+    if (!stop.signal.aborted && parentGone(startPpid, process.ppid, process.kill)) {
+      console.log("The process that started the Worker is gone: stopping after the current piece");
+      stop.abort();
+    }
+  }, 15_000).unref();
+}
 
 let backoff = pollMs;
 console.log(`Worker asking ${url} for AI Work every ${pollMs / 1000} s`);

@@ -102,7 +102,7 @@ try {
 
         $at = (& $git -C $clone rev-parse --short HEAD)
         Write-Host "$(Get-Date -Format o) starting the Worker at $at"
-        $worker = Start-Process -FilePath $node -ArgumentList "--env-file=`"$envFile`"", "`"$(Join-Path $clone 'scripts\worker\worker.mjs')`"" `
+        $worker = Start-Process -FilePath $node -ArgumentList "--env-file=`"$envFile`"", "`"$(Join-Path $clone 'scripts\worker\worker.mjs')`"", '--stop-with-parent' `
             -WorkingDirectory $clone -NoNewWindow -PassThru `
             -RedirectStandardOutput (Join-Path $WorkRoot 'worker.log') -RedirectStandardError (Join-Path $WorkRoot 'worker.err.log')
         # Without its handle taken now, Windows PowerShell never reports the exit code.
