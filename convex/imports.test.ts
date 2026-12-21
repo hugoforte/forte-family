@@ -157,5 +157,9 @@ describe("the old planner's import", () => {
     expect((await asChild.query(api.programs.get, { memberId: childId }))!.next.exercises.find((e) => e.key === "squat")?.weight).toBe(45);
     await asChild.mutation(api.programs.stop, { memberId: childId, version: (await asChild.query(api.programs.get, { memberId: childId }))!.version });
     await expect(asChild.mutation(api.imports.program, { memberId: childId, program: { ...carried, nextKey: "C" } })).rejects.toMatchObject({ data: "StrongLifts 5×5 has no workout C" });
+    const { nextKey: _, ...withoutNext } = carried;
+    await expect(asChild.mutation(api.imports.program, { memberId: childId, program: { ...withoutNext, lastKey: "toString" } })).rejects.toMatchObject({
+      data: "StrongLifts 5×5 has no workout toString; its workouts are A, B",
+    });
   });
 });

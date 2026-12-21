@@ -205,7 +205,7 @@ export async function startCarriedOver(ctx: MutationCtx, caller: Caller, member:
   const program = PROGRAMS.stronglifts;
   const enrollment = await enrollmentOf(ctx, member._id);
   if (enrollment) throw new ConvexError(`${member.name} already follows ${PROGRAMS[enrollment.programId].name}; stop it first`);
-  if (carried.lastKey !== undefined && !(carried.lastKey in program.workouts)) {
+  if (carried.lastKey !== undefined && !Object.hasOwn(program.workouts, carried.lastKey)) {
     throw new ConvexError(`${program.name} has no workout ${carried.lastKey}; its workouts are ${Object.keys(program.workouts).join(", ")}`);
   }
   const weights = programWeights(program, "lb", carried.weights.map(({ exercise, weight }) => ({ exercise, weight })));
