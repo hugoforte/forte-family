@@ -26,6 +26,12 @@ How an AI client outside ForteFamily (a chat app or a coding agent that speaks M
 | `add_reward`, `change_reward` | Ask for a new Reward or a change to one; both always wait as Proposals, and a change that changes nothing makes none |
 | `buy_reward` | Buys a Reward with the Child's own Points, for a Child's Agent only, at the version `list_rewards` gave, so a Reward changed since is not bought; a Parent then gives it |
 | `points` | Every Child's Points, and with `child`, that Child's newest Points history |
+| `list_workouts` | The newest Workouts of one Member or the whole Family, 30 at a time, with their Exercises and Sets; weights in kilograms, times in seconds, distances in meters (See or more in Training) |
+| `find_exercises` | Exercises whose name holds every word of a query, the Family's own first, with the id `log_workout` needs and what a Set of each records |
+| `log_workout` | Logs a Workout for the Agent's own Member, or for another Member. One for someone else waits as a Proposal from a Child's Agent, and every change waits at Suggest |
+| `change_workout` | Changes the fields given of a Workout, at the version `list_workouts` gave; `exercises` replaces them all, and a change that changes nothing makes none |
+| `delete_workout` | Asks to delete a Workout; it always waits as a Proposal |
+| `add_exercise` | Adds an Exercise the catalogue lacks, for the whole Family; from a Child's Agent it waits as a Proposal |
 
 Every tool that takes arguments describes them in its input schema. Each later slice adds the tools of its Area, behind the same Access checks.
 

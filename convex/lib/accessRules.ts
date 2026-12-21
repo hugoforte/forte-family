@@ -50,9 +50,11 @@ export type Operation = "read" | Change;
 
 // Areas where a Child, and their Agent, may make only these changes even at
 // Act; every other change waits as a Proposal for a Parent. In Chores and
-// Rewards that keeps a Child from setting their own Points.
+// Rewards that keeps a Child from setting their own Points; in Training, from
+// changing anyone's Workouts but their own.
 export const CHILD_MAY_ONLY: Partial<Record<Area, readonly Change[]>> = {
   choresAndRewards: ["doOwn"],
+  training: ["doOwn"],
 };
 
 // What decide needs to know beyond the caller's kind: the Area, and whether

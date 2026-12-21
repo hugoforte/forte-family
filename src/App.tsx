@@ -11,6 +11,7 @@ import { Home } from "./pages/Home";
 import { Family } from "./pages/Family";
 import { Chores } from "./pages/Chores";
 import { Rewards } from "./pages/Rewards";
+import { Training } from "./pages/Training";
 import { Notifications } from "./pages/Notifications";
 import { Activity } from "./pages/Activity";
 import { Access } from "./pages/Access";
@@ -67,6 +68,7 @@ function MemberGate() {
         <Route path="/" element={<Home viewer={viewer} />} />
         <Route path="/chores" element={<Chores viewer={viewer} />} />
         <Route path="/chores/rewards" element={<Rewards viewer={viewer} />} />
+        <Route path="/training" element={<Training viewer={viewer} />} />
         <Route path="/notifications" element={<Notifications viewer={viewer} />} />
         <Route path="/family" element={<Family viewer={viewer} />} />
         <Route path="/activity" element={<Activity viewer={viewer} />} />

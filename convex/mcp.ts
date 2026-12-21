@@ -10,6 +10,7 @@ import { AgentTokenError, AuthkitUnavailableError, authkitKeys, verifyAgentToken
 import { handleMcpMessage, type McpTool } from "./lib/mcp";
 import { allMembers } from "./members";
 import { choresAndRewardsTools } from "./mcpChores";
+import { trainingTools } from "./mcpTraining";
 import { roleValidator } from "./schema";
 
 const MAX_MESSAGE_BYTES = 64 * 1024;
@@ -203,6 +204,7 @@ export const endpoint = httpAction(async (ctx, request) => {
       run: () => ctx.runQuery(internal.mcp.myProposals, { workosUserId }),
     },
     ...choresAndRewardsTools(ctx, workosUserId),
+    ...trainingTools(ctx, workosUserId),
   ];
   const reply = await handleMcpMessage(message, tools);
   return reply.body === undefined

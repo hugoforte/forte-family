@@ -9,7 +9,7 @@ import { ConvexError, type Infer } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
-import { recordActivity } from "./activity";
+import { recordChangeIn } from "./activity";
 import { notify, parentIds, syncReminder } from "./notify";
 import type { ProposalKind } from "./proposals";
 import { asObject, optionalId, parseId, parseTitle, parseVersion } from "./parse";
@@ -95,8 +95,7 @@ export function describeChore(fields: ChoreFields, assigneeName: string | undefi
   return `${fields.title} (${parts.join(", ")})`;
 }
 
-// Records a change in Chores and Rewards in the Activity, by whoever made it:
-// a Member, a Member's Agent or the Family Agent.
+// Records a change in Chores and Rewards in the Activity.
 export async function recordChange(
   ctx: MutationCtx,
   action: Infer<typeof activityActionValidator>,
@@ -104,9 +103,7 @@ export async function recordChange(
   subjectId: Id<"members"> | undefined,
   summary: string,
 ) {
-  const subject = subjectId ? await ctx.db.get("members", subjectId) : null;
-  const actorId = caller.kind === "familyAgent" ? undefined : caller.member._id;
-  await recordActivity(ctx, action, actorId, subject, { proposer: caller.kind, area: "choresAndRewards", summary });
+  await recordChangeIn(ctx, "choresAndRewards", action, caller, subjectId, summary);
 }
 
 // --- The kinds of change. -----------------------------------------------------

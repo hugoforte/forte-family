@@ -47,6 +47,30 @@ test("a Child finds where to turn notifications on for their device", async ({ p
   expect(worker.text).toContain("showNotification");
 });
 
+test("a Child logs a Workout, sees it in their history and deletes it", async ({ page }) => {
+  const title = `Leg day ${Date.now()}`;
+  await page.goto("/");
+  await page.getByRole("link", { name: "Training" }).click();
+  await page.getByRole("button", { name: "Log a Workout" }).click();
+  const form = page.getByRole("form", { name: "Log a Workout" });
+  await form.getByLabel("Workout").fill(title);
+  await form.getByRole("button", { name: "Add an Exercise" }).click();
+  await form.getByLabel("Exercise").fill("Barbell Squat");
+  const sets = form.getByRole("list", { name: "Sets of Barbell Squat" });
+  await sets.getByLabel("Reps").fill("5");
+  await sets.getByLabel("kg").fill("40");
+  await form.getByRole("button", { name: "Add a Set" }).click();
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Log" }).click();
+  await expect(page.getByRole("status")).toHaveText(`${title} was saved.`);
+  const item = page.getByRole("listitem").filter({ hasText: title });
+  await expect(item.getByText("2 × 5 at 40 kg")).toBeVisible();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await item.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("status")).toHaveText(`${title} was deleted.`);
+  await expect(page.getByRole("listitem").filter({ hasText: title })).toHaveCount(0);
+});
+
 test("a Child has no Activity", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Activity" })).toHaveCount(0);

@@ -1,0 +1,158 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { libraryType, LIBRARY } from "./lib/exercises";
+import { familyWithParentAndChild, newTest } from "./test.setup";
+import { PAGE } from "./workouts";
+
+const NOW = new Date("2026-12-20T12:00:00Z").getTime();
+const HOUR = 60 * 60 * 1000;
+const SQUAT = "lib:Barbell_Squat";
+const BENCH = "lib:Barbell_Bench_Press_-_Medium_Grip";
+
+const set = (reps: number, weightKg: number) => ({ kind: "normal" as const, reps, weightKg, done: true });
+const workout = (memberId: Id<"members">, over: Record<string, unknown> = {}) => ({
+  memberId,
+  at: NOW - HOUR,
+  title: "Leg day",
+  exercises: [{ exerciseId: SQUAT, equipment: "barbell", sets: [set(5, 60), set(5, 60)] }],
+  ...over,
+});
+
+async function setup() {
+  const t = newTest();
+  return { t, ...(await familyWithParentAndChild(t)) };
+}
+
+type T = Awaited<ReturnType<typeof setup>>["t"];
+
+const rows = (t: T) => t.run(async (ctx) => ctx.db.query("workouts").collect());
+const activity = (t: T) => t.run(async (ctx) => (await ctx.db.query("activity").collect()).map((a) => [a.action, a.summary]));
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("Workouts", () => {
+  it("are logged, read, changed and deleted by their Member, with the Exercises' names from the catalogue", async () => {
+    const { t, asChild, childId } = await setup();
+    expect(await asChild.mutation(api.workouts.add, workout(childId))).toEqual({ status: "applied" });
+    const [w] = (await asChild.query(api.workouts.list, {})).workouts;
+    expect(w).toMatchObject({ memberName: "Sam", title: "Leg day", version: 1, exercises: [{ exerciseId: SQUAT, name: "Barbell Squat", equipment: "barbell", sets: [set(5, 60), set(5, 60)] }] });
+
+    const changed = { ...workout(childId), title: "Legs", exercises: [...workout(childId).exercises, { exerciseId: BENCH, sets: [set(8, 40)] }] };
+    expect(await asChild.mutation(api.workouts.edit, { ...changed, workoutId: w._id, version: 1 })).toEqual({ status: "applied" });
+    expect(await asChild.mutation(api.workouts.edit, { ...changed, workoutId: w._id, version: 2 })).toEqual({ status: "unchanged" });
+    await expect(asChild.mutation(api.workouts.edit, { ...changed, title: "Old", workoutId: w._id, version: 1 })).rejects.toMatchObject({ data: "The Workout Legs changed since; look at it again" });
+    expect((await rows(t))[0]).toMatchObject({ title: "Legs", version: 2 });
+
+    expect(await asChild.mutation(api.workouts.remove, { memberId: childId, workoutId: w._id, version: 2 })).toEqual({ status: "applied" });
+    expect(await rows(t)).toEqual([]);
+    expect(await activity(t)).toEqual([
+      ["workout.added", "Leg day (Sam, Dec 20, 1 Exercise, 2 Sets)"],
+      ["workout.changed", "Legs (Sam, Dec 20, 2 Exercises, 3 Sets)"],
+      ["workout.deleted", "Legs (Sam, Dec 20, 2 Exercises, 3 Sets)"],
+    ]);
+  });
+
+  it("wait as a Proposal when a Child logs, changes or deletes someone else's", async () => {
+    const { t, asParent, asChild, parentId } = await setup();
+    expect((await asChild.mutation(api.workouts.add, workout(parentId))).status).toBe("proposed");
+    expect(await rows(t)).toEqual([]);
+    await asParent.mutation(api.workouts.add, workout(parentId));
+    const [w] = await rows(t);
+    expect((await asChild.mutation(api.workouts.edit, { ...workout(parentId), title: "Mine now", workoutId: w._id, version: 1 })).status).toBe("proposed");
+    expect((await asChild.mutation(api.workouts.remove, { memberId: parentId, workoutId: w._id, version: 1 })).status).toBe("proposed");
+    expect((await asParent.query(api.proposals.pending, {})).entries.map((e) => e.summary)).toEqual([
+      "Log the Workout Leg day (Pat, Dec 20, 1 Exercise, 2 Sets)",
+      "Change the Workout Mine now (Pat, Dec 20, 1 Exercise, 2 Sets)",
+      "Delete the Workout Leg day (Pat, Dec 20, 1 Exercise, 2 Sets)",
+    ]);
+  });
+
+  it("let a Parent log and change a Child's", async () => {
+    const { t, asParent, childId } = await setup();
+    expect(await asParent.mutation(api.workouts.add, workout(childId))).toEqual({ status: "applied" });
+    const [w] = await rows(t);
+    expect(await asParent.mutation(api.workouts.edit, { ...workout(childId), title: "Legs", workoutId: w._id, version: 1 })).toEqual({ status: "applied" });
+  });
+
+  it("refuse to move a Workout to another Member", async () => {
+    const { t, asParent, childId, parentId } = await setup();
+    await asParent.mutation(api.workouts.add, workout(childId));
+    const [w] = await rows(t);
+    await expect(asParent.mutation(api.workouts.edit, { ...workout(parentId), workoutId: w._id, version: 1 })).rejects.toMatchObject({ data: "The Workout Leg day is someone else's" });
+    await expect(asParent.mutation(api.workouts.remove, { memberId: parentId, workoutId: w._id, version: 1 })).rejects.toMatchObject({ data: "The Workout Leg day is someone else's" });
+  });
+
+  it("refuse Exercises that are not in the catalogue, and fields out of range", async () => {
+    const { asChild, childId } = await setup();
+    const refused = async (over: Record<string, unknown>, message: string) => {
+      await expect(asChild.mutation(api.workouts.add, workout(childId, over))).rejects.toMatchObject({ data: message });
+    };
+    await refused({ exercises: [{ exerciseId: "lib:Nope", sets: [] }] }, "There is no Exercise lib:Nope");
+    await refused({ exercises: [{ exerciseId: "custom:nope", sets: [] }] }, "There is no Exercise custom:nope");
+    await refused({ title: " " }, "A Workout needs a title");
+    await refused({ at: NOW + 2 * 24 * HOUR }, "That is not when the Workout was");
+    await refused({ durationMin: 0 }, "A Workout's length in minutes is a whole number from 1 to 1440");
+    await refused({ exercises: [{ exerciseId: SQUAT, sets: [{ ...set(5, 60), reps: 2.5 }] }] }, "A Set's reps is a whole number from 0 to 1000");
+    await refused({ exercises: [{ exerciseId: SQUAT, sets: [{ ...set(5, 60), weightKg: -1 }] }] }, "A Set's weight in kg is from 0 to 1000");
+    await refused({ exercises: Array.from({ length: 31 }, () => ({ exerciseId: SQUAT, sets: [] })) }, "A Workout has at most 30 Exercises");
+    await refused({ exercises: [{ exerciseId: SQUAT, sets: Array.from({ length: 31 }, () => set(1, 1)) }] }, "An Exercise has at most 30 Sets");
+  });
+
+  it("are read a page at a time, newest first, for one Member or everyone", async () => {
+    const { asParent, childId, parentId } = await setup();
+    for (let i = 0; i < PAGE + 2; i++) await asParent.mutation(api.workouts.add, workout(childId, { at: NOW - (i + 1) * HOUR, title: `W${i}` }));
+    await asParent.mutation(api.workouts.add, workout(parentId, { at: NOW - 30 * 60_000, title: "Pat's" }));
+    const first = await asParent.query(api.workouts.list, { memberId: childId });
+    expect(first.workouts.map((w) => w.title)).toEqual(Array.from({ length: PAGE }, (_, i) => `W${i}`));
+    expect(first.more).toBe(true);
+    const next = await asParent.query(api.workouts.list, { memberId: childId, before: first.workouts.at(-1)!.at });
+    expect(next).toMatchObject({ workouts: [{ title: `W${PAGE}` }, { title: `W${PAGE + 1}` }], more: false });
+    expect((await asParent.query(api.workouts.list, {})).workouts[0].title).toBe("Pat's");
+  });
+
+  it("are hidden from a Member whose Access to Training is Off", async () => {
+    const { asParent, asChild, childId } = await setup();
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "training", level: "off" });
+    await expect(asChild.query(api.workouts.list, {})).rejects.toThrow();
+    await expect(asChild.mutation(api.workouts.add, workout(childId))).rejects.toThrow();
+  });
+
+  it("keep a Member's own weight unit", async () => {
+    const { t, asChild, childId } = await setup();
+    await asChild.mutation(api.workouts.setWeightUnit, { unit: "lb" });
+    expect((await t.run(async (ctx) => ctx.db.get("members", childId)))?.weightUnit).toBe("lb");
+  });
+});
+
+describe("Exercises", () => {
+  it("are the bundled catalogue and the Family's own, which a Parent adds and a Child proposes", async () => {
+    const { t, asParent, asChild, childId } = await setup();
+    const catalog = (await asChild.query(api.exercises.catalog, {})).exercises;
+    expect(catalog).toHaveLength(LIBRARY.length);
+    expect(catalog.find((e) => e.id === SQUAT)).toMatchObject({ name: "Barbell Squat", type: "weightReps", equipment: "barbell" });
+    expect((await asChild.mutation(api.exercises.add, { name: "Box jump", type: "reps" })).status).toBe("proposed");
+    expect(await asParent.mutation(api.exercises.add, { name: "Sled push", type: "weightDistance", equipment: "sled" })).toEqual({ status: "applied" });
+    await expect(asParent.mutation(api.exercises.add, { name: "sled  PUSH", type: "weightDistance", equipment: "sled" })).rejects.toMatchObject({ data: "The Family already has the Exercise sled  PUSH" });
+    const [own] = (await asChild.query(api.exercises.catalog, {})).exercises;
+    expect(own).toMatchObject({ name: "Sled push", type: "weightDistance", equipment: "sled" });
+    await asChild.mutation(api.workouts.add, workout(childId, { exercises: [{ exerciseId: own.id, sets: [{ kind: "normal", weightKg: 80, distanceM: 20, done: true }] }] }));
+    expect((await rows(t))[0].exercises[0].name).toBe("Sled push");
+  });
+
+  it("know what a Set of each records", () => {
+    const entry = (id: string, name: string, category: string, equipment: string | null) => libraryType({ id, name, category, equipment });
+    expect(entry("Running_Treadmill", "Running, Treadmill", "cardio", "machine")).toBe("distanceDuration");
+    expect(entry("Rope_Jumping", "Rope Jumping", "cardio", null)).toBe("duration");
+    expect(entry("Plank", "Plank", "strength", "body only")).toBe("duration");
+    expect(entry("Farmers_Walk", "Farmer's Walk", "strongman", "other")).toBe("weightDistance");
+    expect(entry("Pushups", "Pushups", "strength", "body only")).toBe("reps");
+    expect(entry("Barbell_Squat", "Barbell Squat", "strength", "barbell")).toBe("weightReps");
+  });
+});

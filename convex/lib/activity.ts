@@ -2,6 +2,23 @@ import type { Infer } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { activityActionValidator } from "../schema";
+import type { Caller } from "./access";
+import type { Area } from "./accessRules";
+
+// Records a change in an Area by whoever made it: a Member, a Member's Agent
+// or the Family Agent. subjectId is the Member the change is about.
+export async function recordChangeIn(
+  ctx: MutationCtx,
+  area: Area,
+  action: Infer<typeof activityActionValidator>,
+  caller: Caller,
+  subjectId: Id<"members"> | undefined,
+  summary: string,
+): Promise<void> {
+  const subject = subjectId ? await ctx.db.get("members", subjectId) : null;
+  const actorId = caller.kind === "familyAgent" ? undefined : caller.member._id;
+  await recordActivity(ctx, action, actorId, subject, { proposer: caller.kind, area, summary });
+}
 
 export async function recordActivity(
   ctx: MutationCtx,

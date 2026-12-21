@@ -1,0 +1,306 @@
+// The MCP tools for Training (ADR-0005), as mcpChores.ts does them for Chores
+// and Rewards: each acts as the Agent of the Member a verified token names,
+// reading needs the Agent's Access to Training, and every change goes through
+// applyOrPropose. Weights are in kilograms, times in seconds, distances in
+// meters, whatever unit the Member sees in the app.
+import { ConvexError, v } from "convex/values";
+import { internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
+import { agentFor, requireAccess } from "./lib/access";
+import { customExercises, EXERCISE_TYPES, LIBRARY } from "./lib/exercises";
+import type { McpTool } from "./lib/mcp";
+import { applyOrPropose } from "./lib/proposals";
+import { MAX_EXERCISES, MAX_SETS, parseWorkoutFields, sameWorkout, SET_KINDS, workoutFor } from "./lib/workouts";
+import { allMembers } from "./members";
+import { PAGE } from "./workouts";
+
+const signIn = { workosUserId: v.string() };
+const toolArgs = { ...signIn, arguments: v.string() };
+const MAX_FOUND = 25;
+
+function parseArguments(json: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(json);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`Tool arguments must be a JSON object, not ${json.slice(0, 100)}`);
+  return parsed as Record<string, unknown>;
+}
+
+async function agentWithRead(ctx: QueryCtx | MutationCtx, workosUserId: string) {
+  const agent = await agentFor(ctx, workosUserId);
+  if (!agent) throw new ConvexError("This sign-in is no longer a Member of this Family");
+  await requireAccess(ctx, agent, "training", "read");
+  return agent;
+}
+
+// A Member by name, as the Agent knows them from list_members; the Agent's
+// own Member when none is given.
+async function memberNamed(ctx: QueryCtx | MutationCtx, name: unknown, own: Doc<"members">): Promise<Doc<"members">> {
+  if (name === undefined || name === null || name === "") return own;
+  if (typeof name !== "string") throw new ConvexError("member is a Member's name");
+  const matches = (await allMembers(ctx)).filter((m) => m.name.trim().toLowerCase() === name.trim().toLowerCase());
+  if (matches.length === 0) throw new ConvexError(`No Member is called ${name}`);
+  if (matches.length > 1) throw new ConvexError(`More than one Member is called ${name}`);
+  return matches[0];
+}
+
+const AT_FORMAT = "at is an ISO 8601 time with its offset, such as 2026-12-20T07:30:00+01:00";
+
+function parseAt(raw: unknown): number {
+  const at = typeof raw === "string" && /(Z|[+-]\d{2}:\d{2})$/.test(raw) ? Date.parse(raw) : Number.NaN;
+  if (Number.isNaN(at)) throw new ConvexError(AT_FORMAT);
+  return at;
+}
+
+type AgentOutcome = { status: "done" } | { status: "proposed"; note: string } | { status: "unchanged" };
+
+function toAgent(outcome: { status: "applied" } | { status: "proposed" }): AgentOutcome {
+  return outcome.status === "applied" ? { status: "done" } : { status: "proposed", note: "This waits for a Parent as a Proposal; my_proposals shows what they decide." };
+}
+
+const agentOutcome = v.union(v.object({ status: v.literal("done") }), v.object({ status: v.literal("proposed"), note: v.string() }), v.object({ status: v.literal("unchanged") }));
+
+const agentSet = v.object({
+  kind: v.string(),
+  reps: v.optional(v.number()),
+  weightKg: v.optional(v.number()),
+  durationS: v.optional(v.number()),
+  distanceM: v.optional(v.number()),
+  rpe: v.optional(v.number()),
+  done: v.boolean(),
+});
+
+export const listWorkouts = internalQuery({
+  args: toolArgs,
+  returns: v.object({
+    workouts: v.array(
+      v.object({
+        workoutId: v.string(),
+        version: v.number(),
+        member: v.string(),
+        at: v.string(),
+        durationMin: v.optional(v.number()),
+        title: v.string(),
+        notes: v.optional(v.string()),
+        exercises: v.array(v.object({ exerciseId: v.string(), name: v.string(), equipment: v.optional(v.string()), notes: v.optional(v.string()), sets: v.array(agentSet) })),
+      }),
+    ),
+    more: v.boolean(),
+  }),
+  handler: async (ctx, { workosUserId, arguments: json }) => {
+    const a = parseArguments(json);
+    const agent = await agentWithRead(ctx, workosUserId);
+    const member = a.member === undefined ? undefined : await memberNamed(ctx, a.member, agent.member);
+    const end = a.before === undefined ? Number.MAX_SAFE_INTEGER : parseAt(a.before);
+    const page = member
+      ? await ctx.db
+          .query("workouts")
+          .withIndex("by_member_at", (q) => q.eq("memberId", member._id).lt("at", end))
+          .order("desc")
+          .take(PAGE + 1)
+      : await ctx.db
+          .query("workouts")
+          .withIndex("by_at", (q) => q.lt("at", end))
+          .order("desc")
+          .take(PAGE + 1);
+    const names = new Map((await allMembers(ctx)).map((m) => [m._id as string, m.name]));
+    return {
+      workouts: page.slice(0, PAGE).map((w) => ({
+        workoutId: w._id,
+        version: w.version,
+        member: names.get(w.memberId) ?? "a removed Member",
+        at: new Date(w.at).toISOString(),
+        durationMin: w.durationMin,
+        title: w.title,
+        notes: w.notes,
+        exercises: w.exercises,
+      })),
+      more: page.length > PAGE,
+    };
+  },
+});
+
+export const findExercises = internalQuery({
+  args: toolArgs,
+  returns: v.object({ exercises: v.array(v.object({ exerciseId: v.string(), name: v.string(), type: v.string(), equipment: v.optional(v.string()) })) }),
+  handler: async (ctx, { workosUserId, arguments: json }) => {
+    const a = parseArguments(json);
+    await agentWithRead(ctx, workosUserId);
+    if (typeof a.query !== "string" || a.query.trim() === "") throw new ConvexError("query is part of an Exercise's name, such as squat");
+    const words = a.query.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = [...(await customExercises(ctx)), ...LIBRARY].filter((e) => words.every((w) => e.name.toLowerCase().includes(w))).slice(0, MAX_FOUND);
+    return { exercises: found.map((e) => ({ exerciseId: e.id, name: e.name, type: e.type, equipment: e.equipment })) };
+  },
+});
+
+function workoutArgs(a: Record<string, unknown>, at: number) {
+  return { at, durationMin: a.durationMin, title: a.title, notes: a.notes, exercises: a.exercises };
+}
+
+export const logWorkout = internalMutation({
+  args: toolArgs,
+  returns: agentOutcome,
+  handler: async (ctx, { workosUserId, arguments: json }) => {
+    const a = parseArguments(json);
+    const agent = await agentWithRead(ctx, workosUserId);
+    const member = await memberNamed(ctx, a.member, agent.member);
+    return toAgent(await applyOrPropose(ctx, agent, "workout.add", { ...workoutArgs(a, parseAt(a.at)), memberId: member._id }));
+  },
+});
+
+// Changes only the fields given; exercises, when given, replaces them all.
+export const changeWorkout = internalMutation({
+  args: toolArgs,
+  returns: agentOutcome,
+  handler: async (ctx, { workosUserId, arguments: json }) => {
+    const a = parseArguments(json);
+    const agent = await agentWithRead(ctx, workosUserId);
+    if (typeof a.workoutId !== "string") throw new ConvexError("workoutId is a Workout's id from list_workouts");
+    const workout = await workoutFor(ctx, a.workoutId, typeof a.version === "number" ? a.version : undefined);
+    const fields = {
+      at: a.at === undefined ? workout.at : parseAt(a.at),
+      durationMin: a.durationMin === undefined ? workout.durationMin : a.durationMin,
+      title: a.title ?? workout.title,
+      notes: a.notes === undefined ? workout.notes : a.notes,
+      exercises: a.exercises ?? workout.exercises.map(({ name: _, ...e }) => e),
+    };
+    if (sameWorkout(parseWorkoutFields(fields), workout)) return { status: "unchanged" as const };
+    return toAgent(await applyOrPropose(ctx, agent, "workout.edit", { ...fields, memberId: workout.memberId, workoutId: workout._id, version: workout.version }));
+  },
+});
+
+export const deleteWorkout = internalMutation({
+  args: toolArgs,
+  returns: agentOutcome,
+  handler: async (ctx, { workosUserId, arguments: json }) => {
+    const a = parseArguments(json);
+    const agent = await agentWithRead(ctx, workosUserId);
+    if (typeof a.workoutId !== "string") throw new ConvexError("workoutId is a Workout's id from list_workouts");
+    const workout = await workoutFor(ctx, a.workoutId);
+    return toAgent(await applyOrPropose(ctx, agent, "workout.delete", { memberId: workout.memberId, workoutId: workout._id, version: a.version }));
+  },
+});
+
+export const addExercise = internalMutation({
+  args: toolArgs,
+  returns: agentOutcome,
+  handler: async (ctx, { workosUserId, arguments: json }) => {
+    const a = parseArguments(json);
+    const agent = await agentWithRead(ctx, workosUserId);
+    return toAgent(await applyOrPropose(ctx, agent, "exercise.add", { name: a.name, type: a.type, equipment: a.equipment }));
+  },
+});
+
+const str = (description: string) => ({ type: "string", description });
+const num = (description: string) => ({ type: "number", description, minimum: 0 });
+const setSchema = {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: [...SET_KINDS], description: "normal unless it was a warm-up, a drop set or taken to failure." },
+    reps: { type: "integer", minimum: 0 },
+    weightKg: num("The weight in kilograms."),
+    durationS: { type: "integer", minimum: 0, description: "How long, in seconds." },
+    distanceM: num("How far, in meters."),
+    rpe: { type: "number", minimum: 1, maximum: 10, description: "How hard it felt, 1 to 10." },
+    done: { type: "boolean", description: "False for a Set planned but not done. True when left out." },
+  },
+  additionalProperties: false,
+};
+const exercisesSchema = {
+  type: "array",
+  maxItems: MAX_EXERCISES,
+  items: {
+    type: "object",
+    properties: {
+      exerciseId: str("The Exercise's id, from find_exercises."),
+      equipment: str("What it was done on, such as barbell."),
+      notes: str("Anything to remember about it."),
+      sets: { type: "array", maxItems: MAX_SETS, items: setSchema },
+    },
+    required: ["exerciseId", "sets"],
+    additionalProperties: false,
+  },
+};
+const workoutProperties = {
+  at: str("When it started: ISO 8601 with its offset, such as 2026-12-20T07:30:00+01:00."),
+  durationMin: { type: "integer", minimum: 1, maximum: 1440, description: "How long it took, in minutes." },
+  title: str("A name for it, such as Push day."),
+  notes: str("Anything to remember about it."),
+  exercises: exercisesSchema,
+};
+
+export function trainingTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
+  const call = (args: Record<string, unknown>) => ({ workosUserId, arguments: JSON.stringify(args) });
+  return [
+    {
+      name: "list_workouts",
+      description: `The newest Workouts, ${PAGE} at a time, of one Member or the whole Family, with their Exercises and Sets. Weights are in kilograms.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          member: str("A Member's name, from list_members. Leave it out for the whole Family."),
+          before: str("For the next page: the at of the last Workout you got."),
+        },
+        additionalProperties: false,
+      },
+      run: (args) => ctx.runQuery(internal.mcpTraining.listWorkouts, call(args)),
+    },
+    {
+      name: "find_exercises",
+      description: "Exercises whose name holds every word of the query, the Family's own first, with the id log_workout needs and what a Set of each records.",
+      inputSchema: { type: "object", properties: { query: str("Words of the name, such as bench press.") }, required: ["query"], additionalProperties: false },
+      run: (args) => ctx.runQuery(internal.mcpTraining.findExercises, call(args)),
+    },
+    {
+      name: "log_workout",
+      description: "Log a Workout for the Member you are the Agent of, or for another Member. Logging someone else's waits as a Proposal for a Child's Agent and at Suggest.",
+      inputSchema: {
+        type: "object",
+        properties: { member: str("Whose Workout, from list_members. Leave it out for your own Member's."), ...workoutProperties },
+        required: ["at", "title", "exercises"],
+        additionalProperties: false,
+      },
+      run: (args) => ctx.runMutation(internal.mcpTraining.logWorkout, call(args)),
+    },
+    {
+      name: "change_workout",
+      description: "Change a Workout: only the fields you give change, and exercises replaces all of them.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          workoutId: str("The Workout's id, from list_workouts."),
+          version: { type: "integer", description: "Its version, from list_workouts, so a Workout changed since is not overwritten." },
+          ...workoutProperties,
+        },
+        required: ["workoutId", "version"],
+        additionalProperties: false,
+      },
+      run: (args) => ctx.runMutation(internal.mcpTraining.changeWorkout, call(args)),
+    },
+    {
+      name: "delete_workout",
+      description: "Ask to delete a Workout. It waits for a Parent as a Proposal, whatever your Access.",
+      inputSchema: {
+        type: "object",
+        properties: { workoutId: str("The Workout's id, from list_workouts."), version: { type: "integer", description: "Its version, from list_workouts." } },
+        required: ["workoutId", "version"],
+        additionalProperties: false,
+      },
+      run: (args) => ctx.runMutation(internal.mcpTraining.deleteWorkout, call(args)),
+    },
+    {
+      name: "add_exercise",
+      description: "Add an Exercise the catalogue lacks, for the whole Family.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          name: str("Its name, such as Sled push."),
+          type: { type: "string", enum: [...EXERCISE_TYPES], description: "What a Set of it records." },
+          equipment: str("What it is done on, such as sled."),
+        },
+        required: ["name", "type"],
+        additionalProperties: false,
+      },
+      run: (args) => ctx.runMutation(internal.mcpTraining.addExercise, call(args)),
+    },
+  ];
+}
