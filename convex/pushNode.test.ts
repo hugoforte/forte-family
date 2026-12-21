@@ -100,6 +100,19 @@ describe("sending a push", () => {
     }
   });
 
+  it("never sends to, and forgets, a device saved before its address was refused", async () => {
+    pushOn();
+    const t = newTest();
+    const { asChild, childId } = await familyWithParentAndChild(t);
+    await asChild.mutation(api.push.subscribe, device(1));
+    await t.run(async (ctx) => {
+      await ctx.db.insert("pushSubscriptions", { memberId: childId, ...device(2), endpoint: "https://169.254.169.254;.push.apple.com/latest" });
+    });
+    await t.action(internal.pushNode.send, { memberIds: [childId], message });
+    expect(sent.calls.map((c) => c.endpoint)).toEqual([device(1).endpoint]);
+    expect((await t.query(internal.push.subscriptionsFor, { memberIds: [childId] })).map((d) => d.endpoint)).toEqual([device(1).endpoint]);
+  });
+
   it("sends nothing while push is off", async () => {
     const t = newTest();
     const { asChild, childId } = await familyWithParentAndChild(t);

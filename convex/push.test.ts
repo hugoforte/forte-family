@@ -263,6 +263,16 @@ describe("a Member's devices", () => {
     expect(await t.run(async (ctx) => ctx.db.query("pushSubscriptions").collect())).toEqual([]);
   });
 
+  it("keep their row when turned on again, so a retry waiting for it still finds it", async () => {
+    const { t, asChild, childId } = await setup();
+    await asChild.mutation(api.push.subscribe, device(1));
+    const [before] = await t.query(internal.push.subscriptionsFor, { memberIds: [childId] });
+    await asChild.mutation(api.push.subscribe, device(1));
+    await asChild.mutation(api.push.subscribe, { ...device(1), auth: "b".repeat(21) + "w" });
+    const after = await t.query(internal.push.subscriptionsFor, { memberIds: [childId] });
+    expect(after).toEqual([{ ...before, auth: "b".repeat(21) + "w" }]);
+  });
+
   it("keep a Member's newest ten", async () => {
     const { t, asChild, childId } = await setup();
     for (let n = 1; n <= MAX_DEVICES + 2; n++) await asChild.mutation(api.push.subscribe, device(n));
@@ -288,6 +298,13 @@ describe("a Member's devices", () => {
       "https://user:pass@fcm.googleapis.com/fcm/send/x",
       "https://fcm.googleapis.com:8443/fcm/send/x",
       "https://192.168.1.10/x",
+      // Read by web-push's url.parse as another host than the WHATWG URL reads.
+      "https://169.254.169.254;.push.apple.com/latest",
+      "https://evil.com;.push.apple.com/x",
+      "https://localhost;.push.apple.com/x",
+      "https://evil.com\\.push.apple.com/x",
+      "https://evil.com%2f.push.apple.com/x",
+      `https://fcm.googleapis.com/fcm/send/${"x".repeat(2000)}`,
     ]) {
       await expect(asChild.mutation(api.push.subscribe, { ...device(1), endpoint })).rejects.toMatchObject({ data: "That is not a push address" });
     }
@@ -337,5 +354,49 @@ describe("a Member's devices", () => {
     const { t } = await setup();
     await expect(t.query(api.push.config, {})).rejects.toThrow();
     await expect(t.mutation(api.push.subscribe, device(1))).rejects.toThrow();
+    await expect(t.mutation(api.push.renew, { ...device(1), mayAdd: true })).rejects.toThrow();
+  });
+});
+
+describe("renewing a device when the app opens", () => {
+  const all = (t: T) => t.run(async (ctx) => ctx.db.query("pushSubscriptions").collect());
+
+  it("never takes a device another Member turned on last", async () => {
+    const { t, asParent, asChild, childId } = await setup();
+    await asChild.mutation(api.push.subscribe, device(1));
+    expect(await asParent.mutation(api.push.renew, { ...device(1), mayAdd: true })).toBe(false);
+    expect((await all(t)).map((r) => r.memberId)).toEqual([childId]);
+  });
+
+  it("adds a device only when the device says the Member turned it on", async () => {
+    const { t, asChild, childId } = await setup();
+    expect(await asChild.mutation(api.push.renew, { ...device(1), mayAdd: false })).toBe(false);
+    expect(await all(t)).toEqual([]);
+    expect(await asChild.mutation(api.push.renew, { ...device(1), mayAdd: true })).toBe(true);
+    expect((await all(t)).map((r) => [r.memberId, r.endpoint])).toEqual([[childId, device(1).endpoint]]);
+  });
+
+  it("keeps the Member's row as it is, and says the device is theirs", async () => {
+    const { t, asChild } = await setup();
+    await asChild.mutation(api.push.subscribe, device(1));
+    const before = await all(t);
+    expect(await asChild.mutation(api.push.renew, { ...device(1), mayAdd: false })).toBe(true);
+    expect(await all(t)).toEqual(before);
+  });
+
+  it("drops the Member's subscription the device replaced for new VAPID keys, and no one else's", async () => {
+    const { t, asParent, asChild, childId, parentId } = await setup();
+    await asChild.mutation(api.push.subscribe, device(1));
+    await asParent.mutation(api.push.subscribe, device(3));
+    expect(await asChild.mutation(api.push.renew, { ...device(2), mayAdd: true, replaces: device(1).endpoint })).toBe(true);
+    expect(await asChild.mutation(api.push.renew, { ...device(4), mayAdd: true, replaces: device(3).endpoint })).toBe(true);
+    const rows = (await all(t)).map((r) => [r.memberId, r.endpoint]);
+    expect(rows).toHaveLength(3);
+    expect(rows).toEqual(expect.arrayContaining([[childId, device(2).endpoint], [parentId, device(3).endpoint], [childId, device(4).endpoint]]));
+  });
+
+  it("refuses an address that is not at a push service", async () => {
+    const { asChild } = await setup();
+    await expect(asChild.mutation(api.push.renew, { ...device(1), endpoint: "https://evil.com;.push.apple.com/x", mayAdd: true })).rejects.toMatchObject({ data: "That is not a push address" });
   });
 });

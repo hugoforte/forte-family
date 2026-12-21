@@ -67,22 +67,64 @@ export async function subscribeDevice(publicKey: string): Promise<DeviceSubscrip
   return toDevice(subscription);
 }
 
+// Which Member turned notifications on on this device, kept on the device:
+// set when they turn it on, cleared before it is turned off or they sign out,
+// so a half-done turn-off or sign-out never comes back on by itself.
+const OWNER_KEY = "forteFamily.pushOwner";
+
+export function rememberDeviceOwner(memberId: string): void {
+  try {
+    localStorage.setItem(OWNER_KEY, memberId);
+  } catch (err) {
+    console.error("Could not remember who turned notifications on here", err);
+  }
+}
+
+export function forgetDeviceOwner(): void {
+  try {
+    localStorage.removeItem(OWNER_KEY);
+  } catch (err) {
+    console.error("Could not forget who turned notifications on here", err);
+  }
+}
+
+function deviceOwner(): string | null {
+  try {
+    return localStorage.getItem(OWNER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export type Renew = (args: DeviceSubscription & { mayAdd: boolean; replaces?: string }) => Promise<boolean>;
+
 // When the app opens: tells the server this device's subscription again, as
 // the browser may have renewed it (the worker's pushsubscriptionchange), and
-// moves one made for VAPID keys rotated since to the current ones. Does
-// nothing on a device whose notifications were never turned on or were
-// turned off, and never asks for permission.
-export async function syncDevice(publicKey: string, report: (device: DeviceSubscription) => Promise<unknown>): Promise<void> {
+// moves one made for VAPID keys rotated since to the current ones. Only for
+// the Member this device says turned it on; one turned on before the device
+// kept that is adopted if the server already has it as theirs. Never asks
+// for permission.
+export async function syncDevice(memberId: string, publicKey: string, renew: Renew): Promise<void> {
   if (pushUnsupported() || Notification.permission !== "granted") return;
   let subscription = await existingSubscription();
   if (!subscription) return;
+  const owner = deviceOwner();
+  if (owner !== null && owner !== memberId) return;
+  const ours = owner === memberId;
+  let replaces: string | undefined;
   const key = keyBytes(publicKey);
   if (!sameBytes(subscription.options.applicationServerKey, key)) {
+    // Dropping a subscription the server may not know as ours would turn the
+    // device off for good, so only for one this device says is ours.
+    if (!ours) return;
+    replaces = subscription.endpoint;
     await subscription.unsubscribe();
     const reg = await navigator.serviceWorker.ready;
     subscription = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   }
-  await report(toDevice(subscription));
+  const isOurs = await renew({ ...toDevice(subscription), mayAdd: ours, ...(replaces ? { replaces } : {}) });
+  if (isOurs) rememberDeviceOwner(memberId);
+  else if (ours) forgetDeviceOwner();
 }
 
 export async function unsubscribeDevice(): Promise<void> {
@@ -99,6 +141,7 @@ export const SIGN_OUT_WAIT_MS = 3000;
 // does not answer in time, so signing out never waits on it for long.
 export async function forgetDeviceOnSignOut(forget: (args: { endpoint: string }) => Promise<boolean>): Promise<void> {
   if (pushUnsupported()) return;
+  forgetDeviceOwner();
   const existing = await existingSubscription();
   if (!existing) return;
   let timer: ReturnType<typeof setTimeout> | undefined;

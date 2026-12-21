@@ -47,7 +47,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
           <WorkerWarning />
         </>
       )}
-      <DeviceSync />
+      <DeviceSync memberId={viewer._id} />
       <main className="flex-1 px-4 pb-24">{children}</main>
       <nav
         aria-label="Main"

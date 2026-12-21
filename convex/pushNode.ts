@@ -5,7 +5,7 @@ import webpush from "web-push";
 import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { pushMessageValidator, vapid } from "./lib/pushConfig";
+import { isPushEndpoint, pushMessageValidator, vapid } from "./lib/pushConfig";
 
 // A message older than this is no longer worth showing.
 const TTL_SECONDS = 12 * 60 * 60;
@@ -34,6 +34,12 @@ export const send = internalAction({
     const failures: string[] = [];
     await Promise.all(
       devices.map(async (d) => {
+        // Checked again here: a row saved before the check existed may hold
+        // any address, and it is never sent to.
+        if (!isPushEndpoint(d.endpoint)) {
+          gone.push(d._id);
+          return;
+        }
         try {
           await webpush.sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, JSON.stringify(message), {
             vapidDetails: { subject: keys.subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
