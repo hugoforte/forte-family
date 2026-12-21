@@ -135,6 +135,119 @@ Describe 'Start-WorkerNode' {
     }
 }
 
+Describe 'Read-WorkerEnvFile' {
+    It "reads NAME=value lines as Node does, skipping comments and blank lines" {
+        $path = Join-Path $script:dir 'read.env'
+        [IO.File]::WriteAllText($path, "# a comment`n`nAI_BASE_URL=http://127.0.0.1:11434/v1`r`nWORKER_TOKEN=`"abc=def`"`n  AI_MODEL = small-model  `n")
+        $settings = Read-WorkerEnvFile -Path $path
+        $settings.AI_BASE_URL | Should -Be 'http://127.0.0.1:11434/v1'
+        $settings.WORKER_TOKEN | Should -Be 'abc=def'
+        $settings.AI_MODEL | Should -Be 'small-model'
+        $settings.Count | Should -Be 3
+    }
+
+    It "drops an export prefix and a trailing comment, as Node does" {
+        $path = Join-Path $script:dir 'read-comments.env'
+        [IO.File]::WriteAllText($path, "AI_BASE_URL=`"http://127.0.0.1:11434/v1`" # ollama`nexport AI_MODEL_CHECK_WORKER=small-model # the small one`nPOLL_SECONDS='5'`n")
+        $settings = Read-WorkerEnvFile -Path $path
+        $settings.AI_BASE_URL | Should -Be 'http://127.0.0.1:11434/v1'
+        $settings.AI_MODEL_CHECK_WORKER | Should -Be 'small-model'
+        $settings.POLL_SECONDS | Should -Be '5'
+    }
+}
+
+Describe 'Get-OllamaUrl' {
+    It "finds Ollama's address on this machine in the default or a per-kind AI_BASE_URL" {
+        Get-OllamaUrl -Settings @{ AI_BASE_URL = 'http://127.0.0.1:11434/v1' } | Should -Be 'http://127.0.0.1:11434'
+        Get-OllamaUrl -Settings @{ AI_BASE_URL = 'https://api.example.com/v1'; AI_BASE_URL_CHECK_WORKER = 'http://localhost:11434/v1' } | Should -Be 'http://localhost:11434'
+    }
+
+    It 'finds none for a model elsewhere, or another server on this machine' {
+        Get-OllamaUrl -Settings @{ AI_BASE_URL = 'https://api.example.com/v1' } | Should -BeNullOrEmpty
+        Get-OllamaUrl -Settings @{ AI_BASE_URL = 'http://127.0.0.1:1234/v1' } | Should -BeNullOrEmpty
+        Get-OllamaUrl -Settings @{ AI_BASE_URL = 'not a url' } | Should -BeNullOrEmpty
+        Get-OllamaUrl -Settings @{} | Should -BeNullOrEmpty
+    }
+
+    It "finds none for an address Ollama's server does not use by default" {
+        Get-OllamaUrl -Settings @{ AI_BASE_URL = 'https://localhost:11434/v1' } | Should -BeNullOrEmpty
+        Get-OllamaUrl -Settings @{ AI_BASE_URL = 'http://127.0.0.2:11434/v1' } | Should -BeNullOrEmpty
+        Get-OllamaUrl -Settings @{ AI_BASE_URL = 'http://[::1]:11434/v1' } | Should -Be 'http://[::1]:11434'
+    }
+}
+
+Describe 'Restore-OllamaServer' {
+    BeforeEach {
+        $script:savedLibrary = [Environment]::GetEnvironmentVariable('OLLAMA_LLM_LIBRARY', 'Process')
+        Mock Start-Process -ModuleName ForteFamilyWorker {}
+        Mock Invoke-WebRequest -ModuleName ForteFamilyWorker { if (-not $script:serving) { throw 'Unable to connect to the remote server' } }
+        Mock Get-Process -ModuleName ForteFamilyWorker -ParameterFilter { $Name -eq 'ollama app' } { if ($script:appRuns) { [pscustomobject]@{ Name = 'ollama app' } } }
+        Mock Get-UserOllamaSettings -ModuleName ForteFamilyWorker { @{ OLLAMA_LLM_LIBRARY = 'cpu' } }
+        $script:logDir = Join-Path $script:dir "logs-$([guid]::NewGuid())"
+        New-Item -ItemType Directory $script:logDir | Out-Null
+        $script:state = @{}
+        $script:t0 = [datetime]'2026-12-21T08:00:00'
+        $script:startArgs = @{ Url = 'http://127.0.0.1:11434'; OllamaPath = 'C:\made-up\ollama.exe'; AppPath = 'C:\made-up\ollama app.exe'; LogDir = $script:logDir; State = $script:state }
+        $script:serving = $false; $script:appRuns = $true
+    }
+    AfterEach { [Environment]::SetEnvironmentVariable('OLLAMA_LLM_LIBRARY', $script:savedLibrary, 'Process') }
+
+    It 'does nothing while the server answers' {
+        $script:serving = $true
+        Restore-OllamaServer @script:startArgs -Now $script:t0 | Should -BeNullOrEmpty
+        Should -Invoke Start-Process -ModuleName ForteFamilyWorker -Times 0
+    }
+
+    It 'gives the server 20 seconds to come back by itself, as at logon, and starts nothing when it does' {
+        Restore-OllamaServer @script:startArgs -Now $script:t0 | Should -BeNullOrEmpty
+        Restore-OllamaServer @script:startArgs -Now $script:t0.AddSeconds(15) | Should -BeNullOrEmpty
+        $script:serving = $true
+        Restore-OllamaServer @script:startArgs -Now $script:t0.AddSeconds(30) | Should -BeNullOrEmpty
+        $script:serving = $false
+        Restore-OllamaServer @script:startArgs -Now $script:t0.AddSeconds(45) | Should -BeNullOrEmpty
+        Should -Invoke Start-Process -ModuleName ForteFamilyWorker -Times 0
+    }
+
+    It "starts Ollama's app when it does not run, with the user's Ollama settings as they are now" {
+        $script:appRuns = $false
+        Restore-OllamaServer @script:startArgs -Now $script:t0 | Should -BeNullOrEmpty
+        Restore-OllamaServer @script:startArgs -Now $script:t0.AddSeconds(20) | Should -Be "Ollama's server at http://127.0.0.1:11434 was down: started Ollama's app"
+        Should -Invoke Start-Process -ModuleName ForteFamilyWorker -Times 1 -ParameterFilter { $FilePath -eq 'C:\made-up\ollama app.exe' }
+        $env:OLLAMA_LLM_LIBRARY | Should -Be 'cpu'
+    }
+
+    It 'starts ollama serve, logging to a file of its own, when the app runs without its server' {
+        Restore-OllamaServer @script:startArgs -Now $script:t0 | Should -BeNullOrEmpty
+        Restore-OllamaServer @script:startArgs -Now $script:t0.AddSeconds(20) | Should -BeLike "*was down: started ollama serve (log in *ollama-20261221-080020.log)"
+        Should -Invoke Start-Process -ModuleName ForteFamilyWorker -Times 1 -ParameterFilter {
+            $FilePath -eq 'C:\made-up\ollama.exe' -and $ArgumentList -contains 'serve' -and $RedirectStandardError -like '*ollama-20261221-080020.log'
+        }
+    }
+
+    It 'tries again only after a minute, and keeps the last 5 serve logs' {
+        1..6 | ForEach-Object { New-Item -ItemType File (Join-Path $script:logDir "ollama-2026120$_-000000.log") | Out-Null }
+        Restore-OllamaServer @script:startArgs -Now $script:t0 | Out-Null
+        Restore-OllamaServer @script:startArgs -Now $script:t0.AddSeconds(20) | Should -Not -BeNullOrEmpty
+        Restore-OllamaServer @script:startArgs -Now $script:t0.AddSeconds(50) | Should -BeNullOrEmpty
+        Restore-OllamaServer @script:startArgs -Now $script:t0.AddSeconds(80) | Should -Not -BeNullOrEmpty
+        Should -Invoke Start-Process -ModuleName ForteFamilyWorker -Times 2
+        @(Get-ChildItem $script:logDir -Filter 'ollama-*.log').Count | Should -Be 5
+    }
+
+    It 'says why when the start fails, instead of throwing' {
+        Mock Start-Process -ModuleName ForteFamilyWorker { throw 'The system cannot find the file specified' }
+        Restore-OllamaServer @script:startArgs -Now $script:t0 | Out-Null
+        Restore-OllamaServer @script:startArgs -Now $script:t0.AddSeconds(20) | Should -Be "Ollama's server at http://127.0.0.1:11434 was down and could not be started: The system cannot find the file specified"
+    }
+
+    It 'says when Ollama is not installed, and starts nothing' {
+        $script:startArgs.OllamaPath = ''
+        Restore-OllamaServer @script:startArgs -Now $script:t0 | Out-Null
+        Restore-OllamaServer @script:startArgs -Now $script:t0.AddSeconds(20) | Should -BeLike '*ollama.exe is not installed*'
+        Should -Invoke Start-Process -ModuleName ForteFamilyWorker -Times 0
+    }
+}
+
 Describe 'Wait-WorkerPause' {
     It 'returns as soon as the task is stopped, and says so' {
         $took = Measure-Command { $result = Wait-WorkerPause -Seconds 60 -Stopped { $true } }

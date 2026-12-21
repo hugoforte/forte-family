@@ -18,9 +18,16 @@
     What this script does goes to start.log in WorkRoot; what the Worker prints goes to
     worker.log and worker.err.log, each replaced when the Worker starts. One copy runs at a time:
     a second waits for the first to end, for as long as its own task runs. When the task is stopped, this
-    copy stops the Worker within 15 seconds and ends, and starts nothing after. A Worker left
+    copy stops the Worker within 20 seconds and ends, and starts nothing after. A Worker left
     running by a copy that was killed is stopped first, once its process id and start time in
     worker.pid show it is that Worker.
+
+    When an AI_BASE_URL in worker.env is Ollama's server on this machine (http on 127.0.0.1,
+    localhost or [::1], port 11434), the server is checked every minute, and every 15 seconds
+    while it does not answer. Once it has not answered for 20 seconds, this script starts Ollama's
+    app if it does not run, else ollama serve hidden (its log in ollama-<time>.log in WorkRoot,
+    the last 5 kept), at most once a minute. What it starts outlives the task: to quit Ollama for
+    good, stop the task first.
 
     worker.env alone sets the Worker's variables: the same names set for this process are
     removed before the Worker starts, since Node's --env-file would not override them.
@@ -84,6 +91,24 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed with exit code $LASTEXITCODE" }
     }
 
+    # With Ollama on this machine as its model, keep Ollama's server up: its app can stay running
+    # with the server gone, and then every piece fails.
+    $ollamaUrl = Get-OllamaUrl -Settings (Read-WorkerEnvFile -Path $envFile)
+    $ollamaState = @{}
+    $ollamaCheckAt = Get-Date
+    if ($ollamaUrl) { Write-Host "Keeping Ollama's server at $ollamaUrl running" }
+    # Looks every minute while the server answers, at every call while it does not.
+    function Repair-Ollama {
+        if (-not $ollamaUrl -or (-not $ollamaState.DownSince -and (Get-Date) -lt $script:ollamaCheckAt)) { return }
+        $script:ollamaCheckAt = (Get-Date).AddMinutes(1)
+        # Found again each time: an update can move or replace it.
+        $ollamaPath = Find-Ollama
+        $appPath = if ($ollamaPath) { Join-Path (Split-Path $ollamaPath) 'ollama app.exe' }
+        if ($appPath -and -not (Test-Path -LiteralPath $appPath)) { $appPath = $null }
+        $note = Restore-OllamaServer -Url $ollamaUrl -OllamaPath $ollamaPath -AppPath $appPath -LogDir $WorkRoot -State $ollamaState
+        if ($note) { Write-Warning "$(Get-Date -Format o) $note" }
+    }
+
     function Exit-IfStopped {
         param([int]$Seconds = 0)
         if ((Wait-WorkerPause -Seconds $Seconds -Stopped $stopped)) {
@@ -110,6 +135,7 @@ try {
             Write-Warning "$($_.Exception.Message); running the clone as it is"
         }
 
+        Repair-Ollama
         Exit-IfStopped
         $at = (& $git -C $clone rev-parse --short HEAD)
         Write-Host "$(Get-Date -Format o) starting the Worker at $at"
@@ -120,6 +146,7 @@ try {
         Set-Content -Path $pidFile -Value (Get-WorkerRecord -Process $worker)
         $restartAt = (Get-Date).AddHours($RestartAfterHours)
         while (-not $worker.WaitForExit(15000)) {
+            Repair-Ollama
             if (& $stopped) {
                 Write-Host "$(Get-Date -Format o) the task was stopped: stopping the Worker"
                 $worker | Stop-Process -Force
