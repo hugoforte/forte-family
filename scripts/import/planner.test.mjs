@@ -194,6 +194,24 @@ describe("the old planner's export", () => {
     expect(existsSync(join(import.meta.dirname, "forte-family-training-test.json"))).toBe(false);
   });
 
+  it("refuses a damaged database rather than export what it can read of it", () => {
+    dir = mkdtempSync(join(tmpdir(), "planner-export-"));
+    const dbPath = join(dir, "training.db");
+    const db = new DatabaseSync(dbPath);
+    db.exec(SCHEMA);
+    db.close();
+    // A page of a table's index overwritten, as a copy torn by a write would be.
+    const bytes = readFileSync(dbPath);
+    const pageSize = bytes.readUInt16BE(16);
+    bytes.fill(0x5a, pageSize * 3, pageSize * 3 + 64);
+    writeFileSync(dbPath, bytes);
+    const outPath = join(dir, "out.json");
+    const r = spawnSync(process.execPath, [join(import.meta.dirname, "export-planner-training.mjs"), dbPath, outPath], { encoding: "utf8" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("is damaged, so nothing was exported");
+    expect(existsSync(outPath)).toBe(false);
+  });
+
   it("checks its arguments and the file before it copies the planner's database", () => {
     dir = mkdtempSync(join(tmpdir(), "planner-export-"));
     const script = join(import.meta.dirname, "export-planner-training.mjs");

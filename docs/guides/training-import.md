@@ -23,7 +23,7 @@ On the Windows machine that runs the old planner, in a plain (not Administrator)
 node scripts/import/export-planner-training.mjs --planner "$env:USERPROFILE\Downloads\forte-family-training-history.json"
 ```
 
-The planner's data folder is readable only by the planner's service account, so `--planner` copies its `training.db` first, and Windows asks once to allow that. The folder is the `--data` the planner's scheduled task (`Yuvomi Modules`) starts it with. One elevated PowerShell copies `training.db` and its write-ahead log with robocopy's backup mode, which reads past the folder's permissions without changing them, again until a pass finds nothing changed, so the two are from one moment while the planner keeps running. The copy goes in a folder beside the file, is given to you, and is deleted once the export has read it, whether or not the export succeeds. Declining the prompt copies nothing.
+The planner's data folder is readable only by the planner's service account, so `--planner` copies its `training.db` first, and Windows asks once to allow that. The folder is the `--data` the planner's scheduled task (`Yuvomi Modules`) starts it with. One elevated PowerShell copies `training.db` and its write-ahead log with robocopy's backup mode, which reads past the folder's permissions without changing them. It copies again until two copies in a row are the same bytes, so the two files are from one moment while the planner keeps running; if the planner keeps writing through 5 copies, the command stops and says to try again in a minute. The copy goes in a folder in your temp folder, is given to you, is checked for damage before it is read, and is deleted once the export has read it. A run stopped with Ctrl+C cannot delete its copy, so the next run deletes it; if a copy cannot be deleted, the command names it. Declining the prompt copies nothing.
 
 Elsewhere, or with a copy of the database you made yourself, give its path instead:
 
@@ -31,7 +31,7 @@ Elsewhere, or with a copy of the database you made yourself, give its path inste
 node scripts/import/export-planner-training.mjs <path to training.db> <path to the file to write>
 ```
 
-Either way, write the file outside the repository: the command refuses a path inside it, and refuses to write over a file already there. It opens `training.db` read-only and reads it in one go. It prints, for each person in the database (by their old user id), how many Workouts it exported, how many Tonal sessions it left for the Tonal Connection (and page sessions left out as the same as one), and what their StrongLifts is planned on.
+Either way, write the file outside the repository: the command refuses a path inside it, and refuses to write over a file already there. It opens `training.db` read-only, refuses a damaged one, and reads it in one go. It prints, for each person in the database (by their old user id), how many Workouts it exported, how many Tonal sessions it left for the Tonal Connection (and page sessions left out as the same as one), and what their StrongLifts is planned on.
 
 The file holds the history it exports: keep it on that machine, and delete it once it is brought in.
 

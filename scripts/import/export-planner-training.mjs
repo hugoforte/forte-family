@@ -5,12 +5,13 @@
 //   node scripts/import/export-planner-training.mjs --planner <out.json>
 //   node scripts/import/export-planner-training.mjs <training.db> <out.json>
 //
-// --planner copies the running planner's database first (planner-copy.mjs:
-// Windows asks once to allow it), exports from the copy, and deletes the
-// copy. Either way the database is read, never changed, and the command
+// --planner copies the running planner's database into the temp folder first
+// (planner-copy.mjs: Windows asks once to allow it), exports from the copy,
+// and deletes the copy. Either way the database is read, never changed, and the command
 // prints what the file holds. The file holds the Workouts it lists: keep it
 // to yourself, and delete it once it is brought in.
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { exportPlanner } from "./planner.mjs";
@@ -41,9 +42,21 @@ if (existsSync(outPath)) {
 function exportFrom(path) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
+    const check = /** @type {{ quick_check: string }} */ (db.prepare("PRAGMA quick_check").get());
+    if (check.quick_check !== "ok") throw new Error(`${path} is damaged, so nothing was exported: ${check.quick_check}`);
     return exportPlanner(db);
   } finally {
     db.close();
+  }
+}
+
+/** @param {string} path */
+function removeCopy(path) {
+  try {
+    rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch (e) {
+    console.error(`Delete ${path} yourself: it holds a copy of the planner's database (${/** @type {Error} */ (e).message})`);
+    process.exitCode = 1;
   }
 }
 
@@ -54,15 +67,18 @@ if (fromPlanner) {
     process.exit(2);
   }
   const source = readPlannerDataDir();
-  // Beside the file, so it is on the same disk and as private as the file.
-  const copy = join(dirname(resolve(outPath)), `forte-family-planner-copy-${Date.now()}`);
+  // In the user's own temp folder: local, never synced, and private to them.
+  // A run stopped with Ctrl+C cannot delete its copy, so the next run does.
+  const prefix = "forte-family-planner-copy-";
+  for (const old of readdirSync(tmpdir()).filter((name) => name.startsWith(prefix))) removeCopy(join(tmpdir(), old));
+  const copy = join(tmpdir(), `${prefix}${Date.now()}`);
   mkdirSync(copy);
   try {
     console.log(`Copying the planner's training.db from ${source}; allow the Windows prompt.`);
     runCopy(copyScript(source, copy, currentUser()), copy);
     exported = exportFrom(join(copy, "training.db"));
   } finally {
-    rmSync(copy, { recursive: true, force: true });
+    removeCopy(copy);
   }
 } else {
   exported = exportFrom(/** @type {string} */ (dbPath));
