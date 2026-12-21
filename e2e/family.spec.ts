@@ -4,7 +4,9 @@ import { expectPhoneLayout } from "./phone-layout";
 
 // The test Parent and the test Child at once, each in a browser of their own,
 // for what one does and the other sees. Previews keep their data between
-// runs, so each run names its own Chores.
+// runs, so each run names its own Chores. The tests change the same Child's
+// Points and check exact amounts, so they run one after the other.
+test.describe.configure({ mode: "serial" });
 
 async function signedIn(browser: Browser, baseURL: string | undefined, who: "parent" | "child"): Promise<Page> {
   const context = await browser.newContext({ storageState: `.auth/${who}.json` });

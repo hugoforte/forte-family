@@ -155,8 +155,8 @@ export default defineSchema({
   chores: defineTable({
     title: v.string(),
     points: v.number(),
-    // A Child. Absent means any Child may do it; the first to mark it done
-    // becomes its assignee.
+    // A Child. Absent means any Child may do it; the one who marks it done is
+    // kept in doneById, and the Chore stays open to any Child.
     assigneeId: v.optional(v.id("members")),
     dueAt: v.optional(v.number()),
     repeats: repeatsValidator,

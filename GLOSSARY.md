@@ -85,7 +85,7 @@ Something on the Family's Google Calendar, seen by whoever Google shares that ca
 _Avoid_: Appointment, booking
 
 **Reminder**:
-A message to one Member at a set time, such as a Dose to take or a Chore that is due.
+A message at a set time to the Member it concerns, such as a Dose to take or a Chore that is due; a Chore open to any Child reminds every Child.
 _Avoid_: Ping, nudge
 
 ## Tasks and rewards

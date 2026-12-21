@@ -63,8 +63,7 @@ test("a Parent sets an Agent's Access and sees it in Activity", async ({ page })
   await page.getByRole("list", { name: "Access of Robin Example's Agent" }).getByLabel("Health").selectOption("off");
 });
 
-// No kind of change can be proposed until an Area's slice registers one, so
-// these check the page, not a Proposal.
+// These check the page; family.spec.ts makes and decides a real Proposal.
 test("a Parent sees the Proposals waiting for a Parent", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Proposals" }).click();
