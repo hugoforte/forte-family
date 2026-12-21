@@ -4,14 +4,47 @@
 // (lib.test.mjs). worker.mjs runs it in a loop.
 
 /**
- * @typedef {{ id: string, kind: string, input: unknown }} Piece
+ * @typedef {{ id: string, kind: string, input: unknown, attempt: number }} Piece
  * @typedef {{ result: unknown } | { error: string }} Outcome
  * @typedef {Record<string, string | undefined>} Env
  * @typedef {(url: string, init: RequestInit) => Promise<Response>} Fetch
  */
 
+// A model may think for a while; the deployment answers at once.
+const MODEL_TIMEOUT_MS = 5 * 60 * 1000;
+const DEPLOYMENT_TIMEOUT_MS = 30 * 1000;
+// The deployment refuses a result above 64 KiB.
+const MAX_RESULT_BYTES = 60 * 1024;
+
+/**
+ * How long to wait between asks when nothing waits, from POLL_SECONDS.
+ * @param {string | undefined} value
+ */
+export function pollMsFrom(value) {
+  if (value === undefined) return 10_000;
+  const seconds = Number(value);
+  if (value.trim() === "" || !Number.isFinite(seconds) || seconds <= 0) {
+    throw new Error(`POLL_SECONDS must be a number of seconds above 0, not "${value}"`);
+  }
+  return seconds * 1000;
+}
+
 /** checkWorker -> CHECK_WORKER, for per-kind settings. @param {string} kind */
 const envSuffix = (kind) => kind.replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase();
+
+/**
+ * An address without what may be secret in it (user, password, query), for
+ * messages.
+ * @param {string} url
+ */
+function shown(url) {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.origin}${parsed.pathname}`.replace(/\/$/, "");
+  } catch {
+    return "the model's address (AI_BASE_URL is not a URL)";
+  }
+}
 
 /**
  * The OpenAI-compatible endpoint and model for a kind of AI Work: AI_BASE_URL,
@@ -34,7 +67,8 @@ export function modelFor(kind, env) {
 }
 
 /**
- * One chat completion.
+ * One chat completion. An empty reply is an error: the model was cut off or
+ * gave nothing.
  * @param {ReturnType<typeof modelFor>} target
  * @param {string} prompt
  * @param {Fetch} fetchFn
@@ -43,11 +77,14 @@ async function complete(target, prompt, fetchFn) {
   const res = await fetchFn(`${target.baseUrl}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(target.apiKey ? { Authorization: `Bearer ${target.apiKey}` } : {}) },
-    body: JSON.stringify({ model: target.model, messages: [{ role: "user", content: prompt }], max_tokens: 16 }),
+    body: JSON.stringify({ model: target.model, messages: [{ role: "user", content: prompt }] }),
+    signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`The model at ${target.baseUrl} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  if (!res.ok) throw new Error(`The model at ${shown(target.baseUrl)} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const body = /** @type {{ model?: string, choices?: { message?: { content?: string } }[] }} */ (await res.json());
-  return { model: body.model ?? target.model, text: (body.choices?.[0]?.message?.content ?? "").trim() };
+  const text = (body.choices?.[0]?.message?.content ?? "").trim();
+  if (!text) throw new Error(`The model at ${shown(target.baseUrl)} gave an empty reply`);
+  return { model: body.model ?? target.model, text };
 }
 
 /** @type {Record<string, (piece: Piece, env: Env, fetchFn: Fetch) => Promise<unknown>>} */
@@ -72,7 +109,9 @@ export async function runPiece(piece, env, fetchFn) {
   const run = Object.hasOwn(KINDS, piece.kind) ? KINDS[piece.kind] : undefined;
   if (!run) return { error: `This Worker cannot run ${piece.kind} AI Work yet: update it` };
   try {
-    return { result: await run(piece, env, fetchFn) };
+    const result = await run(piece, env, fetchFn);
+    if (JSON.stringify(result).length > MAX_RESULT_BYTES) return { error: `The result is larger than ${MAX_RESULT_BYTES} bytes` };
+    return { result };
   } catch (err) {
     return { error: /** @type {Error} */ (err).message };
   }
@@ -87,20 +126,34 @@ export async function runPiece(piece, env, fetchFn) {
  */
 export async function workOnce(config, fetchFn) {
   /** @param {string} path @param {unknown} [body] */
-  const call = async (path, body) => {
-    const res = await fetchFn(`${config.url}${path}`, {
+  const call = (path, body) =>
+    fetchFn(`${config.url}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.token}` },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(DEPLOYMENT_TIMEOUT_MS),
     });
-    if (!res.ok && res.status !== 409) throw new Error(`${path} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    return res;
+  /** @param {string} path @param {Response} res */
+  const fail = async (path, res) => {
+    throw new Error(`${path} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
   };
+
   const taken = await call("/worker/take");
   if (taken.status === 204) return false;
+  if (!taken.ok) await fail("/worker/take", taken);
   const piece = /** @type {Piece} */ (await taken.json());
   const outcome = await runPiece(piece, config.env, fetchFn);
-  // 409: the piece was handed out again while this one ran; drop the outcome.
-  await call("/worker/result", { id: piece.id, ...outcome });
+  const sent = await call("/worker/result", { id: piece.id, attempt: piece.attempt, ...outcome });
+  // 409: the piece was handed out again while this try ran; drop the outcome.
+  if (sent.ok || sent.status === 409) return true;
+  if ((sent.status === 400 || sent.status === 413) && "result" in outcome) {
+    // The deployment would not keep the result: tell the Parents why rather
+    // than let the piece run again until its tries run out.
+    const reason = `The deployment refused the result (${sent.status}): ${(await sent.text()).slice(0, 300)}`;
+    const resent = await call("/worker/result", { id: piece.id, attempt: piece.attempt, error: reason });
+    if (resent.ok || resent.status === 409) return true;
+    await fail("/worker/result", resent);
+  }
+  await fail("/worker/result", sent);
   return true;
 }

@@ -31,7 +31,7 @@ Each later slice adds the tools of its Area, behind the same Access checks.
 2. Note the environment's AuthKit domain (such as `example-family.authkit.app`, shown under _Domains_) and set it on the deployment:
 
    ```sh
-   npx convex env set WORKOS_AUTHKIT_DOMAIN example-family.authkit.app --prod
+   npx convex env set WORKOS_AUTHKIT_DOMAIN example-family.authkit.app --deployment <production deployment name>
    ```
 
 3. Check: `https://<deployment>.convex.site/.well-known/oauth-protected-resource/mcp` names the MCP URL and the AuthKit domain.

@@ -13,6 +13,7 @@ vi.mock("convex/react", () => ({
   },
 }));
 
+import { MAX_AI_WORK_COUNTED } from "../../convex/lib/aiWorkRules";
 import { WorkerWarning } from "./WorkerWarning";
 
 const NOW = Date.parse("2026-12-20T12:00:00Z");
@@ -40,6 +41,12 @@ describe("WorkerWarning", () => {
     state.status = { waiting: 1, workerSeenAt: NOW - 60 * 60 * 1000, lastCheck: null };
     render(<WorkerWarning />);
     expect(screen.getByRole("alert")).toHaveTextContent("1 piece of AI Work is waiting: the Worker was last seen");
+  });
+
+  it("says when it stopped counting", () => {
+    state.status = { waiting: MAX_AI_WORK_COUNTED, workerSeenAt: null, lastCheck: null };
+    render(<WorkerWarning />);
+    expect(screen.getByRole("alert")).toHaveTextContent(`${MAX_AI_WORK_COUNTED} or more pieces of AI Work are waiting`);
   });
 
   it("shows nothing when nothing waits, and keeps the page when the status cannot load", () => {
