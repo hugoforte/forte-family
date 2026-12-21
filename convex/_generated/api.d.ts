@@ -10,6 +10,7 @@
 
 import type * as access from "../access.js";
 import type * as activity from "../activity.js";
+import type * as aiWork from "../aiWork.js";
 import type * as backups from "../backups.js";
 import type * as family from "../family.js";
 import type * as http from "../http.js";
@@ -25,6 +26,7 @@ import type * as members from "../members.js";
 import type * as proposals from "../proposals.js";
 import type * as seed from "../seed.js";
 import type * as seedData from "../seedData.js";
+import type * as worker from "../worker.js";
 
 import type {
   ApiFromModules,
@@ -35,6 +37,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   access: typeof access;
   activity: typeof activity;
+  aiWork: typeof aiWork;
   backups: typeof backups;
   family: typeof family;
   http: typeof http;
@@ -50,6 +53,7 @@ declare const fullApi: ApiFromModules<{
   proposals: typeof proposals;
   seed: typeof seed;
   seedData: typeof seedData;
+  worker: typeof worker;
 }>;
 
 /**

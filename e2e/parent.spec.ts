@@ -79,5 +79,14 @@ test("a Parent cannot add an email address already in the Family", async ({ page
   await form.getByLabel("Name").fill("Robin again");
   await form.getByLabel("Email address").fill("robin@example.org");
   await form.getByRole("button", { name: "Add" }).click();
-  await expect(page.getByRole("alert")).toContainText("already exists");
+  await expect(form.getByRole("alert")).toContainText("already exists");
+});
+
+// Previews have no Worker, so the check waits, and the notice says so.
+test("a Parent checks the Worker and is told that AI Work waits", async ({ page }) => {
+  await page.goto("/family");
+  await page.getByRole("button", { name: "Check the Worker" }).click();
+  await expect(page.getByText("Waiting for the Worker to take the check.")).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: /AI Work (is|are) waiting/ })).toBeVisible();
+  await expectPhoneLayout(page);
 });

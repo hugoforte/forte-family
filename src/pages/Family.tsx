@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { userMessage } from "../lib/errors";
+import { WorkerCheck } from "./WorkerCheck";
 
 export function Family({ viewer }: { viewer: Doc<"members"> }) {
   const members = useQuery(api.members.list, {});
@@ -80,6 +81,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
         </Link>
       )}
       {isParent && <AddMember />}
+      {isParent && <WorkerCheck />}
     </section>
   );
 }

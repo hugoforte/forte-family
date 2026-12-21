@@ -26,6 +26,10 @@ export const proposerKindValidator = callerKindValidator;
 
 export { proposalStatusValidator };
 
+// The kinds of AI Work. Each later slice adds its own; checkWorker is a
+// Parent's check that the Worker runs and reaches its model.
+export const aiWorkKindValidator = v.union(v.literal("checkWorker"));
+
 export default defineSchema({
   // One deployment serves one Family (ADR-0002), so this table holds at most
   // one document. It exists once family:start has run.
@@ -34,7 +38,30 @@ export default defineSchema({
     // When the newest Backup was uploaded and checked whole (backups:record),
     // so Parents are warned when the nightly Backups stop.
     lastBackupAt: v.optional(v.number()),
+    // When the Worker last asked for AI Work (aiWork:take), so Parents are
+    // told when AI Work waits for a Worker that is gone.
+    workerSeenAt: v.optional(v.number()),
   }),
+
+  // AI Work queued for the Worker (ADR-0006), oldest first.
+  aiWork: defineTable({
+    kind: aiWorkKindValidator,
+    // Whose Agent it acts as: a Member's Agent (memberId) or the Family Agent.
+    actsFor: v.union(v.literal("agent"), v.literal("familyAgent")),
+    memberId: v.optional(v.id("members")),
+    // JSON, holding only what that Agent may see.
+    input: v.string(),
+    status: v.union(v.literal("waiting"), v.literal("running"), v.literal("done"), v.literal("failed")),
+    attempts: v.number(),
+    takenAt: v.optional(v.number()),
+    finishedAt: v.optional(v.number()),
+    // JSON from the Worker.
+    result: v.optional(v.string()),
+    error: v.optional(v.string()),
+    requestedById: v.optional(v.id("members")),
+  })
+    .index("by_status", ["status"])
+    .index("by_kind", ["kind"]),
 
   // A Parent adds a Member by email address; the person's first sign-in links
   // to that row. Nothing here is copied from the sign-in provider.
