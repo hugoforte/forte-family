@@ -3,7 +3,8 @@ import { v } from "convex/values";
 import { accessLevelValidator, areaValidator, callerKindValidator, proposalStatusValidator } from "./lib/accessRules";
 import { exerciseTypeValidator } from "./lib/trainingRules";
 import { repeatsValidator } from "./lib/repeat";
-import { workoutExerciseValidator } from "./lib/workouts";
+import { PROGRAM_IDS } from "./lib/programRules";
+import { workoutExerciseValidator, workoutProgramValidator } from "./lib/workouts";
 
 export const roleValidator = v.union(v.literal("parent"), v.literal("child"));
 
@@ -37,9 +38,18 @@ export const activityActionValidator = v.union(
   v.literal("workout.changed"),
   v.literal("workout.deleted"),
   v.literal("exercise.added"),
+  v.literal("program.started"),
+  v.literal("program.changed"),
+  v.literal("program.stopped"),
 );
 
 export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
+
+export const programIdValidator = v.union(...PROGRAM_IDS.map((id) => v.literal(id)));
+
+// One Exercise of a Program on one piece of equipment: its working weight,
+// in the Enrollment's unit, and its misses in a row.
+export const programStateValidator = v.object({ lift: v.string(), equipment: v.string(), weight: v.number(), failures: v.number() });
 
 // A Reward paid in money is an Allowance: the amount in the currency's
 // smallest unit (cents), and the ISO 4217 code.
@@ -273,11 +283,30 @@ export default defineSchema({
     exercises: v.array(workoutExerciseValidator),
     // The time zone it was logged from, for the day the Activity says.
     timeZone: v.optional(v.string()),
+    program: v.optional(workoutProgramValidator),
     // Goes up by one on every change, as a Chore's does.
     version: v.number(),
   })
     .index("by_at", ["at"])
-    .index("by_member_at", ["memberId", "at"]),
+    .index("by_member_at", ["memberId", "at"])
+    .index("by_member_program", ["memberId", "program.id"]),
+
+  // A Member following a Program (lib/programs.ts): at most one each. Where
+  // each of its Exercises stands is not stored but replayed from the
+  // baseline over the Program's Workouts logged since.
+  enrollments: defineTable({
+    memberId: v.id("members"),
+    programId: programIdValidator,
+    // Fixed when the Member starts, so the increments and plates stay whole.
+    unit: weightUnitValidator,
+    equipment: v.string(),
+    warmUps: v.boolean(),
+    baseline: v.array(programStateValidator),
+    // The last workout before since, so the next one is known before any is logged.
+    lastKey: v.optional(v.string()),
+    since: v.number(),
+    version: v.number(),
+  }).index("by_member", ["memberId"]),
 
   // The Family's own Exercises (lib/exercises.ts), beside the bundled
   // catalog. Shared with every Member who has Access to Training.

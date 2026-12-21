@@ -7,7 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { getCaller, requireAccess, requireMember } from "./lib/access";
 import { applyOrPropose } from "./lib/proposals";
 import { WORKOUTS_PAGE } from "./lib/trainingRules";
-import { parseWorkoutFields, sameWorkout, workoutExerciseInput, workoutExerciseValidator, workoutFor } from "./lib/workouts";
+import { parseWorkoutFields, sameWorkout, workoutExerciseInput, workoutExerciseValidator, workoutFor, workoutProgramValidator } from "./lib/workouts";
 import { MAX_MEMBERS } from "./members";
 import { weightUnitValidator } from "./schema";
 
@@ -25,6 +25,7 @@ const fields = {
   notes: v.optional(v.string()),
   exercises: v.array(workoutExerciseInput),
   timeZone: v.optional(v.string()),
+  program: v.optional(workoutProgramValidator),
 };
 
 export const workoutEntry = v.object({
@@ -36,6 +37,7 @@ export const workoutEntry = v.object({
   title: v.string(),
   notes: v.optional(v.string()),
   exercises: v.array(workoutExerciseValidator),
+  program: v.optional(workoutProgramValidator),
   version: v.number(),
 });
 
@@ -63,6 +65,7 @@ export const list = query({
       title: w.title,
       notes: w.notes,
       exercises: w.exercises,
+      program: w.program,
       version: w.version,
     });
     return { ...result, page: result.page.map(entry) };

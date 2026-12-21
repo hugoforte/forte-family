@@ -12,6 +12,7 @@ import type { Change } from "./accessRules";
 import { recordChangeIn } from "./activity";
 import { exerciseFor } from "./exercises";
 import { asObject, parseId, parseTitle, parseVersion } from "./parse";
+import { PROGRAM_IDS, PROGRAMS, type ProgramId } from "./programRules";
 import type { ProposalKind } from "./proposals";
 import { isTimeZone } from "./repeat";
 import { MAX_EXERCISES, MAX_SETS, SET_KINDS, type SetKind } from "./trainingRules";
@@ -60,9 +61,14 @@ export const workoutExerciseInput = v.object({
   sets: v.array(setValidator),
 });
 
+// The Program workout a Workout was, such as StrongLifts 5×5's A;
+// lib/programs.ts replays these to say what comes next.
+export const workoutProgramValidator = v.object({ id: v.union(...PROGRAM_IDS.map((id) => v.literal(id))), workoutKey: v.string() });
+export type WorkoutProgram = { id: ProgramId; workoutKey: string };
+
 export type ExerciseInput = { exerciseId: string; equipment?: string; notes?: string; sets: WorkoutSet[] };
 // timeZone is the device's, so the Activity and Proposals say the day it was where it was done.
-export type WorkoutFields = { at: number; durationMin?: number; title: string; notes?: string; exercises: ExerciseInput[]; timeZone?: string };
+export type WorkoutFields = { at: number; durationMin?: number; title: string; notes?: string; exercises: ExerciseInput[]; timeZone?: string; program?: WorkoutProgram };
 
 function optionalNumber(raw: unknown, what: string, min: number, max: number, whole: boolean): number | undefined {
   if (raw === undefined || raw === null) return undefined;
@@ -110,6 +116,16 @@ function parseExercise(raw: unknown): ExerciseInput {
   return { exerciseId, ...(equipment ? { equipment } : {}), ...(notes ? { notes } : {}), sets: o.sets.map(parseSet) };
 }
 
+function parseProgram(raw: unknown): WorkoutProgram | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const o = asObject(raw);
+  if (typeof o.id !== "string" || !(PROGRAM_IDS as readonly string[]).includes(o.id)) throw new ConvexError(`A Workout's Program is one of ${PROGRAM_IDS.join(", ")}`);
+  const program = PROGRAMS[o.id as ProgramId];
+  const keys = Object.keys(program.workouts);
+  if (typeof o.workoutKey !== "string" || !keys.includes(o.workoutKey)) throw new ConvexError(`A ${program.name} workout is one of ${keys.join(", ")}`);
+  return { id: program.id, workoutKey: o.workoutKey };
+}
+
 export function parseWorkoutFields(o: Record<string, unknown>, now = Date.now()): WorkoutFields {
   const title = parseTitle(o.title, "A Workout", MAX_TITLE);
   if (typeof o.at !== "number" || !Number.isFinite(o.at) || o.at < EARLIEST || o.at > now + DAY) throw new ConvexError("That is not when the Workout was");
@@ -120,6 +136,7 @@ export function parseWorkoutFields(o: Record<string, unknown>, now = Date.now())
   if (!Array.isArray(o.exercises)) throw new ConvexError("A Workout's exercises is a list");
   if (o.exercises.length > MAX_EXERCISES) throw new ConvexError(`A Workout has at most ${MAX_EXERCISES} Exercises`);
   if (o.timeZone !== undefined && o.timeZone !== null && (typeof o.timeZone !== "string" || !isTimeZone(o.timeZone))) throw new ConvexError("That is not a time zone");
+  const program = parseProgram(o.program);
   const fields: WorkoutFields = {
     at,
     ...(durationMin === undefined ? {} : { durationMin }),
@@ -127,6 +144,7 @@ export function parseWorkoutFields(o: Record<string, unknown>, now = Date.now())
     ...(notes ? { notes } : {}),
     exercises: o.exercises.map(parseExercise),
     ...(typeof o.timeZone === "string" ? { timeZone: o.timeZone } : {}),
+    ...(program ? { program } : {}),
   };
   if (new TextEncoder().encode(JSON.stringify(fields)).length > MAX_WORKOUT_BYTES) {
     throw new ConvexError(`A Workout is at most ${MAX_WORKOUT_BYTES / 1024} KB; split it in two or shorten its notes`);
@@ -165,6 +183,7 @@ export function sameWorkout(fields: WorkoutFields, workout: Doc<"workouts">): bo
     fields.durationMin === workout.durationMin &&
     fields.title === workout.title &&
     fields.notes === workout.notes &&
+    canonical(fields.program ?? null) === canonical(workout.program ?? null) &&
     canonical(strip(fields.exercises)) === canonical(strip(workout.exercises))
   );
 }
@@ -245,6 +264,7 @@ const edit: ProposalKind<EditArgs> = {
       notes: fields.notes,
       exercises: await withNames(ctx, fields.exercises),
       timeZone: fields.timeZone ?? workout.timeZone,
+      program: fields.program,
       version: workout.version + 1,
     });
     const member = await ctx.db.get("members", workout.memberId);

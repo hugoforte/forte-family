@@ -49,6 +49,9 @@ export const STRONGLIFTS: Program = {
 
 export const PROGRAMS: Record<ProgramId, Program> = { stronglifts: STRONGLIFTS };
 
+// What a Program's Exercises are done on; each keeps its own working weights.
+export const PROGRAM_EQUIPMENT = ["barbell"] as const;
+
 export function programTitle(program: Program, workoutKey: string): string {
   return `${program.id === "stronglifts" ? "StrongLift" : program.name} ${workoutKey}`;
 }
