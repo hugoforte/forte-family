@@ -6,10 +6,10 @@ import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { getCaller, requireAccess, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
-import { choreFor, MAX_OPEN_CHORES } from "./lib/chores";
+import { choreFor, MAX_OPEN_CHORES, parseFields } from "./lib/chores";
 import { balanceOf, changePoints } from "./lib/points";
 import { applyOrPropose } from "./lib/proposals";
-import { nextDue, repeatsValidator } from "./lib/repeat";
+import { minutesOfDay, nextDue, repeatsValidator } from "./lib/repeat";
 import { allMembers } from "./members";
 import { choreStatusValidator } from "./schema";
 
@@ -118,17 +118,28 @@ export const add = mutation({
   handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "chore.add", args),
 });
 
-// Changes a Chore's fields, and its assignee when that changed: two changes,
-// so a Child's or an Agent's edit and reassignment are two Proposals.
+// Changes a Chore's details and its assignee, each only when it changed: two
+// changes, so a Child's or an Agent's edit and reassignment are two
+// Proposals, which a Parent may approve in either order.
 export const edit = mutation({
   args: { ...fields, choreId: v.id("chores"), version: v.number(), assigneeId: v.optional(v.id("members")) },
-  returns: v.object({ edit: outcome, assign: v.optional(outcome) }),
+  returns: v.object({ edit: v.optional(outcome), assign: v.optional(outcome) }),
   handler: async (ctx, { assigneeId, ...args }) => {
     const caller = await getCaller(ctx);
     const chore = await choreFor(ctx, args.choreId, args.version);
-    const edit = await applyOrPropose(ctx, caller, "chore.edit", args);
-    if (assigneeId === chore.assigneeId) return { edit };
-    return { edit, assign: await applyOrPropose(ctx, caller, "chore.assign", { choreId: args.choreId, assigneeId }) };
+    const details = parseFields(args);
+    const same =
+      details.title === chore.title &&
+      details.points === chore.points &&
+      details.dueAt === chore.dueAt &&
+      details.repeats === chore.repeats &&
+      details.timeZone === chore.timeZone;
+    return {
+      ...(same ? {} : { edit: await applyOrPropose(ctx, caller, "chore.edit", args) }),
+      ...(assigneeId === chore.assigneeId
+        ? {}
+        : { assign: await applyOrPropose(ctx, caller, "chore.assign", { choreId: args.choreId, assigneeId }) }),
+    };
   },
 });
 
@@ -170,14 +181,15 @@ export const confirm = mutation({
       confirmedAt: now,
       confirmedById: parent._id,
       confirmedByName: parent.name,
-      version: chore.version + 1,
     });
     if (chore.repeats !== "never" && chore.dueAt !== undefined) {
+      const minutes = chore.dueMinutes ?? minutesOfDay(chore.dueAt, chore.timeZone);
       await ctx.db.insert("chores", {
         title: chore.title,
         points: chore.points,
         assigneeId: chore.assigneeId,
-        dueAt: nextDue(chore.dueAt, chore.repeats, chore.timeZone, now),
+        dueAt: nextDue(chore.dueAt, chore.repeats, chore.timeZone, minutes, now),
+        dueMinutes: minutes,
         repeats: chore.repeats,
         timeZone: chore.timeZone,
         status: "open",
@@ -200,7 +212,7 @@ export const sendBack = mutation({
     const { parent, chore } = await parentChore(ctx, choreId);
     if (chore.status !== "done") throw new ConvexError(`The Chore ${chore.title} is not waiting for a Parent`);
     const child = chore.doneById ? await ctx.db.get("members", chore.doneById) : null;
-    await ctx.db.patch("chores", chore._id, { status: "open", doneAt: undefined, doneById: undefined, version: chore.version + 1 });
+    await ctx.db.patch("chores", chore._id, { status: "open", doneAt: undefined, doneById: undefined });
     await recordActivity(ctx, "chore.sentBack", parent._id, child, { area: "choresAndRewards", summary: chore.title });
     return null;
   },

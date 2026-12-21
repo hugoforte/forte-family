@@ -1,19 +1,22 @@
 // Chores (glossary): Tasks that earn Points when a Parent confirms them. Every
 // change but a Parent's confirming or sending back is a kind of change for
-// applyOrPropose, so Access and Proposals judge it the same way in the app and
-// over MCP. A Child marks their own Chore done (doOwn); adding, editing,
-// assigning and deleting wait as a Proposal for a Child (CHILD_MAY_ONLY) and,
-// for assigning and deleting, for every Agent (ALWAYS_PROPOSALS).
+// applyOrPropose, so Access and Proposals judge it the same way for a Member
+// and for an Agent. A Child marks their own Chore done (doOwn); adding,
+// editing, assigning and deleting wait as a Proposal for a Child
+// (CHILD_MAY_ONLY) and, for assigning and deleting, for every Agent
+// (ALWAYS_PROPOSALS).
 import { ConvexError, type Infer } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { recordActivity } from "./activity";
 import type { ProposalKind } from "./proposals";
-import { isTimeZone, REPEATS, type Repeats } from "./repeat";
+import { isTimeZone, minutesOfDay, REPEATS, type Repeats } from "./repeat";
 import type { activityActionValidator } from "../schema";
 
-// So every read of the open Chores stays small.
+// The most Chores open or waiting for a Parent at once, so every read of
+// them stays small. Only adding counts against it: confirming makes at most
+// one new Chore for the one it takes off, and nothing else adds one.
 export const MAX_OPEN_CHORES = 200;
 export const MAX_POINTS = 1000;
 const MAX_TITLE = 100;
@@ -132,13 +135,25 @@ type AssignArgs = { choreId: string; assigneeId?: string };
 type DeleteArgs = { choreId: string; version: number };
 type DoneArgs = { choreId: string };
 
+// What a Chore keeps of its due time: when, and the time of day it repeats at.
+export function dueFields(fields: ChoreFields): Pick<Doc<"chores">, "dueAt" | "dueMinutes"> {
+  return fields.dueAt === undefined
+    ? { dueAt: undefined, dueMinutes: undefined }
+    : { dueAt: fields.dueAt, dueMinutes: minutesOfDay(fields.dueAt, fields.timeZone) };
+}
+
 async function checkAdd(ctx: MutationCtx, args: AddArgs) {
   await childFor(ctx, args.assigneeId);
-  const open = await ctx.db
-    .query("chores")
-    .withIndex("by_status", (q) => q.eq("status", "open"))
-    .take(MAX_OPEN_CHORES);
-  if (open.length >= MAX_OPEN_CHORES) throw new ConvexError(`A Family has at most ${MAX_OPEN_CHORES} open Chores`);
+  let count = 0;
+  for (const status of ["open", "done"] as const) {
+    count += (
+      await ctx.db
+        .query("chores")
+        .withIndex("by_status", (q) => q.eq("status", status))
+        .take(MAX_OPEN_CHORES)
+    ).length;
+  }
+  if (count >= MAX_OPEN_CHORES) throw new ConvexError(`A Family has at most ${MAX_OPEN_CHORES} Chores to do at once`);
 }
 
 const add: ProposalKind<AddArgs> = {
@@ -155,7 +170,7 @@ const add: ProposalKind<AddArgs> = {
     await checkAdd(ctx, args);
     const assignee = await childFor(ctx, args.assigneeId);
     const { assigneeId: _, ...fields } = args;
-    await ctx.db.insert("chores", { ...fields, assigneeId: assignee?._id, status: "open", version: 1 });
+    await ctx.db.insert("chores", { ...fields, ...dueFields(fields), assigneeId: assignee?._id, status: "open", version: 1 });
     await record(ctx, "chore.added", proposer, assignee?._id, describeChore(args, assignee?.name));
   },
 };
@@ -180,7 +195,7 @@ const edit: ProposalKind<EditArgs> = {
     await checkEdit(ctx, args);
     const chore = await choreFor(ctx, args.choreId);
     const { choreId: _, version: __, ...fields } = args;
-    await ctx.db.patch("chores", chore._id, { ...fields, dueAt: fields.dueAt, version: chore.version + 1 });
+    await ctx.db.patch("chores", chore._id, { ...fields, ...dueFields(fields), version: chore.version + 1 });
     await record(ctx, "chore.changed", proposer, chore.assigneeId, describeChore(fields, await memberName(ctx, chore.assigneeId)));
   },
 };
@@ -212,7 +227,6 @@ const assign: ProposalKind<AssignArgs> = {
     const keepsDone = chore.status === "done" && (child === undefined || chore.doneById === child._id);
     await ctx.db.patch("chores", chore._id, {
       assigneeId: child?._id,
-      version: chore.version + 1,
       ...(keepsDone ? {} : { status: "open" as const, doneAt: undefined, doneById: undefined }),
     });
     await record(ctx, "chore.changed", proposer, child?._id, child ? `${chore.title}, now for ${child.name}` : `${chore.title}, now for any Child`);
@@ -262,7 +276,7 @@ const markDone: ProposalKind<DoneArgs> = {
   summarize: async (args, ctx) => `Mark the Chore ${(await choreFor(ctx, args.choreId)).title} done`,
   apply: async (ctx, args, proposer) => {
     const { chore, child } = await checkDone(ctx, args, proposer);
-    await ctx.db.patch("chores", chore._id, { status: "done", doneAt: Date.now(), doneById: child._id, version: chore.version + 1 });
+    await ctx.db.patch("chores", chore._id, { status: "done", doneAt: Date.now(), doneById: child._id });
     await record(ctx, "chore.done", proposer, child._id, chore.title);
   },
 };
@@ -277,8 +291,7 @@ export const CHORE_KINDS = {
 
 // A Member leaves: their Chores are open to any Child again, and one they
 // marked done goes back to be done. Their Points rows stay, as the record of
-// what was earned.
-// Confirmed Chores keep them: those are history, and show the name as removed.
+// what was earned, and confirmed Chores keep their name as history.
 export async function releaseChoresOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
   const found: Doc<"chores">[] = [];
   for (const status of ["open", "done"] as const) {
@@ -301,7 +314,6 @@ export async function releaseChoresOf(ctx: MutationCtx, memberId: Id<"members">)
     await ctx.db.patch("chores", current._id, {
       assigneeId: current.assigneeId === memberId ? undefined : current.assigneeId,
       ...(current.doneById === memberId ? { status: "open" as const, doneAt: undefined, doneById: undefined } : {}),
-      version: current.version + 1,
     });
   }
 }

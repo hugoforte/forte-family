@@ -150,15 +150,20 @@ export default defineSchema({
     assigneeId: v.optional(v.id("members")),
     dueAt: v.optional(v.number()),
     repeats: repeatsValidator,
-    // The IANA time zone the Chore was set in, so a repeating Chore keeps its
-    // wall-clock time (lib/repeat.ts).
+    // The IANA time zone the Chore was set in, and the minutes past midnight
+    // it was set to be due at there, so a repeating Chore keeps its
+    // wall-clock time (lib/repeat.ts). dueMinutes is set with dueAt.
     timeZone: v.string(),
+    dueMinutes: v.optional(v.number()),
     status: choreStatusValidator,
-    // Goes up by one on every change, so an edit or delete waiting as a
-    // Proposal is applied only to the Chore as its proposer saw it.
+    // Goes up by one whenever the Chore's details change (title, Points, due
+    // time, repeat), so an edit or delete waiting as a Proposal is applied
+    // only to the Chore as its proposer saw it. Being done, sent back or
+    // given to another Child does not count.
     version: v.number(),
     // The Child who marked it done, who earns its Points: its assignee, or
-    // for a Chore open to any Child, whoever did it first.
+    // for a Chore open to any Child, whoever did it first. A Chore open to any
+    // Child stays open to any Child, and so does its next one.
     doneAt: v.optional(v.number()),
     doneById: v.optional(v.id("members")),
     confirmedAt: v.optional(v.number()),
