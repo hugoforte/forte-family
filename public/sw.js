@@ -41,7 +41,11 @@ self.addEventListener("push", (event) => {
 self.addEventListener("pushsubscriptionchange", (event) => {
   const key = event.oldSubscription && event.oldSubscription.options && event.oldSubscription.options.applicationServerKey;
   if (event.newSubscription || !key) return;
-  event.waitUntil(self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+  event.waitUntil(
+    self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch((err) => {
+      console.error("Could not subscribe this device again", err);
+    }),
+  );
 });
 
 async function openPage(url) {

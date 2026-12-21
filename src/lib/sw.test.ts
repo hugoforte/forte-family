@@ -29,11 +29,33 @@ describe("the service worker", () => {
     const { self, fire } = loadWorker([]);
     await fire("pushsubscriptionchange", { oldSubscription: { options: { applicationServerKey: key } }, newSubscription: null });
     expect(self.registration.pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: key });
+  });
 
-    const renewed = loadWorker([]);
-    await renewed.fire("pushsubscriptionchange", { oldSubscription: { options: { applicationServerKey: key } }, newSubscription: {} });
-    await renewed.fire("pushsubscriptionchange", { oldSubscription: null, newSubscription: null });
-    expect(renewed.self.registration.pushManager.subscribe).not.toHaveBeenCalled();
+  it("leaves a subscription the browser renewed itself", async () => {
+    const { self, fire } = loadWorker([]);
+    await fire("pushsubscriptionchange", { oldSubscription: { options: { applicationServerKey: new Uint8Array([1]).buffer } }, newSubscription: {} });
+    expect(self.registration.pushManager.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("does nothing without the old subscription's key", async () => {
+    const { self, fire } = loadWorker([]);
+    await fire("pushsubscriptionchange", { oldSubscription: null, newSubscription: null });
+    await fire("pushsubscriptionchange", { oldSubscription: { options: null }, newSubscription: null });
+    await fire("pushsubscriptionchange", { oldSubscription: { options: { applicationServerKey: null } }, newSubscription: null });
+    expect(self.registration.pushManager.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("logs a failed subscribe rather than leaving it unhandled", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { self, fire } = loadWorker([]);
+      const failure = new Error("permission revoked");
+      self.registration.pushManager.subscribe.mockRejectedValueOnce(failure);
+      await fire("pushsubscriptionchange", { oldSubscription: { options: { applicationServerKey: new Uint8Array([1]).buffer } }, newSubscription: null });
+      expect(logged).toHaveBeenCalledWith("Could not subscribe this device again", failure);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it("shows a push as a notification that remembers its page", async () => {
