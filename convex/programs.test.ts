@@ -132,19 +132,20 @@ describe("Programs", () => {
     });
     const before = (await asChild.query(api.programs.get, { memberId: childId }))!;
     expect(before.next.title).toBe("StrongLift B");
+    const v = before.version;
 
-    expect(await asChild.mutation(api.programs.change, { memberId: childId, version: 1, weights: [{ exercise: "deadlift", weight: 61 }], warmUps: true, nextKey: "A" })).toEqual({ status: "applied" });
+    expect(await asChild.mutation(api.programs.change, { memberId: childId, version: v, weights: [{ exercise: "deadlift", weight: 61 }], warmUps: true, nextKey: "A" })).toEqual({ status: "applied" });
     tick();
     const after = (await asChild.query(api.programs.get, { memberId: childId }))!;
-    expect(after).toMatchObject({ version: 2, warmUps: true, next: { title: "StrongLift A" } });
+    expect(after).toMatchObject({ version: v + 1, warmUps: true, next: { title: "StrongLift A" } });
     // The squat's step carried forward; the deadlift rounds to the Program's 2.5 kg.
     expect(weightsOf(after.next.exercises)).toEqual({ squat: 22.5, bench: 20, row: 20 });
-    await asChild.mutation(api.programs.change, { memberId: childId, version: 2, nextKey: "B" });
+    await asChild.mutation(api.programs.change, { memberId: childId, version: v + 1, nextKey: "B" });
     expect(weightsOf((await asChild.query(api.programs.get, { memberId: childId }))!.next.exercises)).toEqual({ squat: 22.5, press: 20, deadlift: 60 });
 
-    await expect(asChild.mutation(api.programs.change, { memberId: childId, version: 1, nextKey: "A" })).rejects.toMatchObject({ data: "The StrongLifts 5×5 changed since; look at it again" });
-    await expect(asChild.mutation(api.programs.change, { memberId: childId, version: 3 })).rejects.toMatchObject({ data: "Say what to change" });
-    await expect(asChild.mutation(api.programs.change, { memberId: childId, version: 3, weights: [{ exercise: "curl", weight: 10 }] })).rejects.toMatchObject({
+    await expect(asChild.mutation(api.programs.change, { memberId: childId, version: v, nextKey: "A" })).rejects.toMatchObject({ data: "The StrongLifts 5×5 changed since; look at it again" });
+    await expect(asChild.mutation(api.programs.change, { memberId: childId, version: v + 2 })).rejects.toMatchObject({ data: "Say what to change" });
+    await expect(asChild.mutation(api.programs.change, { memberId: childId, version: v + 2, weights: [{ exercise: "curl", weight: 10 }] })).rejects.toMatchObject({
       data: "StrongLifts 5×5 has no curl; its Exercises are squat, bench, row, press, deadlift",
     });
     expect((await activity(t)).filter(([a]) => a === "program.changed")).toEqual([
@@ -168,7 +169,8 @@ describe("Programs", () => {
     });
     tick();
     await asChild.mutation(api.workouts.add, session(childId, "A", { squat: 45, bench: 45, row: 45 }, tick()));
-    expect(await asChild.mutation(api.programs.stop, { memberId: childId, version: 1 })).toEqual({ status: "applied" });
+    const { version } = (await asChild.query(api.programs.get, { memberId: childId }))!;
+    expect(await asChild.mutation(api.programs.stop, { memberId: childId, version })).toEqual({ status: "applied" });
     expect(await asChild.query(api.programs.get, { memberId: childId })).toBeNull();
     expect(await t.run(async (ctx) => (await ctx.db.query("workouts").collect()).length)).toBe(1);
     expect((await activity(t)).at(-1)).toEqual(["program.stopped", "StrongLifts 5×5 (Sam)"]);
@@ -179,8 +181,9 @@ describe("Programs", () => {
     expect((await asChild.mutation(api.programs.start, { memberId: parentId, programId: "stronglifts", unit: "lb" })).status).toBe("proposed");
     await asParent.mutation(api.programs.start, { memberId: parentId, programId: "stronglifts", unit: "lb" });
     // Shown as the Program will load it.
-    expect((await asChild.mutation(api.programs.change, { memberId: parentId, version: 1, weights: [{ exercise: "squat", weight: 101 }] })).status).toBe("proposed");
-    expect((await asChild.mutation(api.programs.stop, { memberId: parentId, version: 1 })).status).toBe("proposed");
+    const { version } = (await asChild.query(api.programs.get, { memberId: parentId }))!;
+    expect((await asChild.mutation(api.programs.change, { memberId: parentId, version, weights: [{ exercise: "squat", weight: 101 }] })).status).toBe("proposed");
+    expect((await asChild.mutation(api.programs.stop, { memberId: parentId, version })).status).toBe("proposed");
     expect((await asParent.query(api.proposals.pending, {})).entries.map((e) => e.summary)).toEqual([
       "Start StrongLifts 5×5 for Pat",
       "Change StrongLifts 5×5 for Pat: Squat at 100 lb",
@@ -188,12 +191,27 @@ describe("Programs", () => {
     ]);
   });
 
+  it("never apply a request made for a Program since stopped to the one started after it", async () => {
+    const { asParent, asChild, parentId } = await setup();
+    await asParent.mutation(api.programs.start, { memberId: parentId, programId: "stronglifts", unit: "lb" });
+    const first = (await asParent.query(api.programs.get, { memberId: parentId }))!.version;
+    expect((await asChild.mutation(api.programs.stop, { memberId: parentId, version: first })).status).toBe("proposed");
+    await asParent.mutation(api.programs.stop, { memberId: parentId, version: first });
+    tick();
+    await asParent.mutation(api.programs.start, { memberId: parentId, programId: "stronglifts", unit: "lb", weights: [{ exercise: "squat", weight: 135 }] });
+    await expect(asParent.mutation(api.programs.change, { memberId: parentId, version: first, nextKey: "B" })).rejects.toMatchObject({ data: "The StrongLifts 5×5 changed since; look at it again" });
+    const [stop] = (await asParent.query(api.proposals.pending, {})).entries;
+    await expect(asParent.mutation(api.proposals.decide, { proposalId: stop._id, approve: true })).rejects.toMatchObject({ data: "The StrongLifts 5×5 changed since; look at it again" });
+    expect(await asParent.query(api.programs.get, { memberId: parentId })).not.toBeNull();
+  });
+
   it("leave out a Workout done days before the weights were set, though logged after", async () => {
     const { asChild, childId } = await setup();
     await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
     const saturday = NOW - 2 * 24 * 60 * MINUTE;
     tick();
-    await asChild.mutation(api.programs.change, { memberId: childId, version: 1, weights: [{ exercise: "squat", weight: 220 }] });
+    const { version } = (await asChild.query(api.programs.get, { memberId: childId }))!;
+    await asChild.mutation(api.programs.change, { memberId: childId, version, weights: [{ exercise: "squat", weight: 220 }] });
     tick();
     // Saturday's session, logged after the change.
     await asChild.mutation(api.workouts.add, session(childId, "A", { squat: 180, bench: 45, row: 45 }, saturday));
@@ -207,14 +225,15 @@ describe("Programs", () => {
     await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
     tick();
     await asChild.mutation(api.workouts.add, session(childId, "A", { squat: 45, bench: 45, row: 45 }, tick(), 4));
-    await asChild.mutation(api.programs.change, { memberId: childId, version: 1, warmUps: false });
+    const started = (await asChild.query(api.programs.get, { memberId: childId }))!.version;
+    await asChild.mutation(api.programs.change, { memberId: childId, version: started, warmUps: false });
     tick();
     const page = await asChild.query(api.workouts.list, { memberId: childId, paginationOpts: { numItems: 30, cursor: null } });
     const { _id, memberName: _, version, ...fields } = page.page[0];
     // The miss was in fact done in full.
     await asChild.mutation(api.workouts.edit, { ...fields, exercises: session(childId, "A", { squat: 45, bench: 45, row: 45 }, fields.at).exercises, workoutId: _id, version });
     const program = (await asChild.query(api.programs.get, { memberId: childId }))!;
-    expect(program).toMatchObject({ warmUps: false, version: 2, next: { title: "StrongLift B" } });
+    expect(program).toMatchObject({ warmUps: false, version: started + 1, next: { title: "StrongLift B" } });
     expect(program.next.exercises[0]).toMatchObject({ key: "squat", weight: 50, failures: 0 });
     expect(program.recent).toHaveLength(1);
   });

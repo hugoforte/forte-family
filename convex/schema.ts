@@ -313,6 +313,9 @@ export default defineSchema({
     // The last workout before since, so the next one is known before any is logged.
     lastKey: v.optional(v.string()),
     since: v.number(),
+    // Starts at the time the Enrollment started (firstVersion in
+    // lib/programs.ts) and goes up by one on every change, so a request or
+    // Proposal made for an Enrollment since stopped never matches the next.
     version: v.number(),
   }).index("by_member", ["memberId"]),
 

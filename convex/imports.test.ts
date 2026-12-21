@@ -155,7 +155,7 @@ describe("the old planner's import", () => {
     await expect(asChild.mutation(api.imports.program, { memberId: childId, program: withSquat(230, 3) })).rejects.toMatchObject({ data: "Misses in a row are a whole number from 0 to 2" });
     expect(await asChild.mutation(api.imports.program, { memberId: childId, program: withSquat(40, 0) })).toEqual({ leftOut: ["squat at 40 lb, raised to the 45 lb bar"] });
     expect((await asChild.query(api.programs.get, { memberId: childId }))!.next.exercises.find((e) => e.key === "squat")?.weight).toBe(45);
-    await asChild.mutation(api.programs.stop, { memberId: childId, version: 1 });
+    await asChild.mutation(api.programs.stop, { memberId: childId, version: (await asChild.query(api.programs.get, { memberId: childId }))!.version });
     await expect(asChild.mutation(api.imports.program, { memberId: childId, program: { ...carried, nextKey: "C" } })).rejects.toMatchObject({ data: "StrongLifts 5×5 has no workout C" });
   });
 });

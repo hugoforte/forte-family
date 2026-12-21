@@ -58,6 +58,11 @@ export async function dropEnrollmentOf(ctx: MutationCtx, memberId: Id<"members">
   if (enrollment) await ctx.db.delete("enrollments", enrollment._id);
 }
 
+// A new Enrollment's version: the time it started. A stopped Enrollment's
+// versions sit below it, unless changed more times than milliseconds passed
+// before the next one started.
+const firstVersion = () => Date.now();
+
 // The Member's Enrollment, as the caller saw it when they gave its version.
 async function enrollmentFor(ctx: QueryCtx | MutationCtx, memberId: string, version: number): Promise<Doc<"enrollments">> {
   const enrollment = await enrollmentOf(ctx, memberId);
@@ -184,7 +189,7 @@ const start: ProposalKind<StartArgs> = {
       warmUps: args.warmUps,
       baseline,
       since: Date.now(),
-      version: 1,
+      version: firstVersion(),
     });
     await recordChangeIn(ctx, "training", "program.started", proposer, member._id, `${program.name} (${member.name})`);
   },
@@ -220,7 +225,7 @@ export async function startCarriedOver(ctx: MutationCtx, caller: Caller, member:
     baseline,
     ...(carried.lastKey !== undefined ? { lastKey: carried.lastKey } : {}),
     since: Date.now(),
-    version: 1,
+    version: firstVersion(),
   });
   await recordChangeIn(ctx, "training", "program.started", caller, member._id, `${program.name} (${member.name}), carried over from the old planner`);
 }
