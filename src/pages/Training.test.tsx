@@ -244,6 +244,21 @@ describe("Training", () => {
     expect(state.calls[0][1]).toMatchObject({ title: "Legs", exercises: [{ sets }] });
   });
 
+  it("keeps the saved Sets through a name typed and changed back, and the exact time when When is left alone", async () => {
+    const sets = [{ kind: "normal", reps: 5, weightKg: 61.25, rpe: 8, distanceM: 20, done: true }];
+    const at = AT + 30_123;
+    state.workouts.set("sam", [workout({ at, exercises: [{ exerciseId: squat.id, name: squat.name, sets }] })]);
+    render(<Training viewer={{ ...sam, weightUnit: "lb" }} />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("form", { name: "Change Leg day" });
+    const name = within(form).getByLabelText("Exercise");
+    fireEvent.change(name, { target: { value: `${squat.name}x` } });
+    fireEvent.change(name, { target: { value: squat.name } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await screen.findByRole("status");
+    expect(state.calls[0][1]).toMatchObject({ at, exercises: [{ sets }] });
+  });
+
   it("saves with the version and the unit the form opened with", async () => {
     state.workouts.set("sam", [workout()]);
     const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });

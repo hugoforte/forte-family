@@ -267,7 +267,10 @@ function WorkoutItem({
 // Set as it was saved, so what the form does not show (such as an Agent's
 // RPE) and a weight left as it was keep their exact values.
 type SetDraft = { kind: SetKind; reps: string; weight: string; durationS: string; distanceM: string; done: boolean; stored?: StoredSet };
-type ExerciseDraft = { key: number; exerciseId: string; name: string; equipment: string; notes: string; sets: SetDraft[] };
+// storedFor: the Exercise the Sets were saved for. Their saved values count
+// only while it is still the one picked, so a name typed and changed back
+// keeps them.
+type ExerciseDraft = { key: number; exerciseId: string; name: string; equipment: string; notes: string; sets: SetDraft[]; storedFor?: string };
 
 const emptySet = (): SetDraft => ({ kind: "normal", reps: "", weight: "", durationS: "", distanceM: "", done: true });
 
@@ -277,6 +280,7 @@ function toDraft(e: Workout["exercises"][number], unit: WeightUnit): ExerciseDra
   return {
     key: nextKey++,
     exerciseId: e.exerciseId,
+    storedFor: e.exerciseId,
     name: e.name,
     equipment: e.equipment ?? "",
     notes: e.notes ?? "",
@@ -313,7 +317,7 @@ function fromDraft(e: ExerciseDraft, type: ExerciseType, unit: WeightUnit) {
       const weight = fields.includes("weightKg") ? typedNumber(s.weight, "Weight") : undefined;
       const durationS = fields.includes("durationS") ? typedNumber(s.durationS, "Time") : undefined;
       const distanceM = fields.includes("distanceM") ? typedNumber(s.distanceM, "Distance") : undefined;
-      const stored = s.stored;
+      const stored = e.storedFor === e.exerciseId ? s.stored : undefined;
       // What the form does not show stays as it was saved.
       const hidden = stored
         ? {
@@ -385,7 +389,9 @@ function WorkoutForm({
     setError(null);
     let args;
     try {
-      const at = fromLocalInput(when);
+      // Left as it was, When keeps its exact time: an hour the clocks went
+      // back shows twice, and reading it again could take the other one.
+      const at = initial && when === toLocalInput(initial.at) ? initial.at : fromLocalInput(when);
       if (at === undefined) throw new ConvexError("Say when the Workout was");
       // A name typed before its Exercise was added to the list is picked now.
       const picked = exercises.map((e) => (byId.has(e.exerciseId) ? e : { ...e, exerciseId: byName.get(e.name.trim().toLowerCase())?.id ?? "" }));
@@ -475,7 +481,6 @@ function WorkoutForm({
                       name,
                       exerciseId: found?.id ?? "",
                       equipment: typed ? d.equipment : (found?.equipment ?? ""),
-                      sets: d.sets.map(({ stored: _, ...s }) => s),
                     };
                   });
                 }}
