@@ -1,0 +1,207 @@
+// The Chores and Rewards Area's Chores and Points, for Members in the app.
+// Changes go through applyOrPropose with the kinds in lib/chores.ts; only a
+// Parent's confirming and sending back are made here directly.
+import { ConvexError, v } from "convex/values";
+import { mutation, query, type MutationCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { getCaller, requireAccess, requireParent } from "./lib/access";
+import { recordActivity } from "./lib/activity";
+import { choreFor, MAX_OPEN_CHORES } from "./lib/chores";
+import { balanceOf, changePoints } from "./lib/points";
+import { applyOrPropose } from "./lib/proposals";
+import { nextDue, repeatsValidator } from "./lib/repeat";
+import { allMembers } from "./members";
+import { choreStatusValidator } from "./schema";
+
+const RECENTLY_CONFIRMED = 20;
+const HISTORY = 50;
+
+const outcome = v.union(
+  v.object({ status: v.literal("applied") }),
+  v.object({ status: v.literal("proposed"), proposalId: v.id("proposals") }),
+);
+
+const choreEntry = v.object({
+  _id: v.id("chores"),
+  title: v.string(),
+  points: v.number(),
+  assigneeId: v.optional(v.id("members")),
+  assigneeName: v.optional(v.string()),
+  dueAt: v.optional(v.number()),
+  repeats: repeatsValidator,
+  timeZone: v.string(),
+  status: choreStatusValidator,
+  version: v.number(),
+  doneAt: v.optional(v.number()),
+  doneByName: v.optional(v.string()),
+  confirmedAt: v.optional(v.number()),
+  confirmedByName: v.optional(v.string()),
+});
+
+const fields = {
+  title: v.string(),
+  points: v.number(),
+  dueAt: v.optional(v.number()),
+  repeats: repeatsValidator,
+  timeZone: v.string(),
+};
+
+// The Chores to do and those waiting for a Parent (soonest due first, those
+// with no due time last), the newest confirmed, and every Child's Points.
+export const list = query({
+  args: {},
+  returns: v.object({
+    chores: v.array(choreEntry),
+    confirmed: v.array(choreEntry),
+    points: v.array(v.object({ memberId: v.id("members"), name: v.string(), points: v.number() })),
+  }),
+  handler: async (ctx) => {
+    await requireAccess(ctx, await getCaller(ctx), "choresAndRewards", "read");
+    const members = await allMembers(ctx);
+    const names = new Map(members.map((m) => [m._id as string, m.name]));
+    const entry = (c: Doc<"chores">) => ({
+      _id: c._id,
+      title: c.title,
+      points: c.points,
+      assigneeId: c.assigneeId,
+      assigneeName: c.assigneeId ? names.get(c.assigneeId) : undefined,
+      dueAt: c.dueAt,
+      repeats: c.repeats,
+      timeZone: c.timeZone,
+      status: c.status,
+      version: c.version,
+      doneAt: c.doneAt,
+      doneByName: c.doneById ? names.get(c.doneById) : undefined,
+      confirmedAt: c.confirmedAt,
+      confirmedByName: c.confirmedByName,
+    });
+    const byStatus = async (status: "open" | "done") =>
+      await ctx.db
+        .query("chores")
+        .withIndex("by_status", (q) => q.eq("status", status))
+        .take(MAX_OPEN_CHORES);
+    const current = [...(await byStatus("done")), ...(await byStatus("open"))].sort(
+      (a, b) => (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity) || a._creationTime - b._creationTime,
+    );
+    const confirmed = await ctx.db
+      .query("chores")
+      .withIndex("by_status_confirmed", (q) => q.eq("status", "confirmed"))
+      .order("desc")
+      .take(RECENTLY_CONFIRMED);
+    const children = members.filter((m) => m.role === "child");
+    return {
+      chores: current.map(entry),
+      confirmed: confirmed.map(entry),
+      points: await Promise.all(children.map(async (m) => ({ memberId: m._id, name: m.name, points: await balanceOf(ctx, m._id) }))),
+    };
+  },
+});
+
+// One Child's newest Points changes.
+export const pointsHistory = query({
+  args: { memberId: v.id("members") },
+  returns: v.array(v.object({ _id: v.id("pointEntries"), at: v.number(), amount: v.number(), balanceAfter: v.number(), note: v.string(), byName: v.optional(v.string()) })),
+  handler: async (ctx, { memberId }) => {
+    await requireAccess(ctx, await getCaller(ctx), "choresAndRewards", "read");
+    const rows = await ctx.db
+      .query("pointEntries")
+      .withIndex("by_member", (q) => q.eq("memberId", memberId))
+      .order("desc")
+      .take(HISTORY);
+    return rows.map((r) => ({ _id: r._id, at: r._creationTime, amount: r.amount, balanceAfter: r.balanceAfter, note: r.note, byName: r.byName }));
+  },
+});
+
+export const add = mutation({
+  args: { ...fields, assigneeId: v.optional(v.id("members")) },
+  returns: outcome,
+  handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "chore.add", args),
+});
+
+// Changes a Chore's fields, and its assignee when that changed: two changes,
+// so a Child's or an Agent's edit and reassignment are two Proposals.
+export const edit = mutation({
+  args: { ...fields, choreId: v.id("chores"), version: v.number(), assigneeId: v.optional(v.id("members")) },
+  returns: v.object({ edit: outcome, assign: v.optional(outcome) }),
+  handler: async (ctx, { assigneeId, ...args }) => {
+    const caller = await getCaller(ctx);
+    const chore = await choreFor(ctx, args.choreId, args.version);
+    const edit = await applyOrPropose(ctx, caller, "chore.edit", args);
+    if (assigneeId === chore.assigneeId) return { edit };
+    return { edit, assign: await applyOrPropose(ctx, caller, "chore.assign", { choreId: args.choreId, assigneeId }) };
+  },
+});
+
+export const remove = mutation({
+  args: { choreId: v.id("chores"), version: v.number() },
+  returns: outcome,
+  handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "chore.delete", args),
+});
+
+export const markDone = mutation({
+  args: { choreId: v.id("chores") },
+  returns: outcome,
+  handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "chore.markDone", args),
+});
+
+async function parentChore(ctx: MutationCtx, choreId: Doc<"chores">["_id"]) {
+  const parent = await requireParent(ctx);
+  return { parent, chore: await choreFor(ctx, choreId) };
+}
+
+// A Parent confirms a Chore was done: the Child who did it earns its Points,
+// and a repeating Chore's next one is added. A Parent may confirm an assigned
+// Chore its Child forgot to mark done.
+export const confirm = mutation({
+  args: { choreId: v.id("chores") },
+  returns: v.null(),
+  handler: async (ctx, { choreId }) => {
+    const { parent, chore } = await parentChore(ctx, choreId);
+    if (chore.status === "confirmed") throw new ConvexError(`The Chore ${chore.title} is already confirmed`);
+    const childId = chore.doneById ?? chore.assigneeId;
+    const child = childId ? await ctx.db.get("members", childId) : null;
+    if (!child) throw new ConvexError(`No Child has done the Chore ${chore.title} yet; give it to one first`);
+    const now = Date.now();
+    await changePoints(ctx, child._id, chore.points, chore.title, { choreId: chore._id, by: parent });
+    await ctx.db.patch("chores", chore._id, {
+      status: "confirmed",
+      doneById: child._id,
+      doneAt: chore.doneAt ?? now,
+      confirmedAt: now,
+      confirmedById: parent._id,
+      confirmedByName: parent.name,
+      version: chore.version + 1,
+    });
+    if (chore.repeats !== "never" && chore.dueAt !== undefined) {
+      await ctx.db.insert("chores", {
+        title: chore.title,
+        points: chore.points,
+        assigneeId: chore.assigneeId,
+        dueAt: nextDue(chore.dueAt, chore.repeats, chore.timeZone, now),
+        repeats: chore.repeats,
+        timeZone: chore.timeZone,
+        status: "open",
+        version: 1,
+      });
+    }
+    await recordActivity(ctx, "chore.confirmed", parent._id, child, {
+      area: "choresAndRewards",
+      summary: `${chore.title}: ${chore.points} ${chore.points === 1 ? "Point" : "Points"}`,
+    });
+    return null;
+  },
+});
+
+// A Parent sends a Chore marked done back to be done again.
+export const sendBack = mutation({
+  args: { choreId: v.id("chores") },
+  returns: v.null(),
+  handler: async (ctx, { choreId }) => {
+    const { parent, chore } = await parentChore(ctx, choreId);
+    if (chore.status !== "done") throw new ConvexError(`The Chore ${chore.title} is not waiting for a Parent`);
+    const child = chore.doneById ? await ctx.db.get("members", chore.doneById) : null;
+    await ctx.db.patch("chores", chore._id, { status: "open", doneAt: undefined, doneById: undefined, version: chore.version + 1 });
+    await recordActivity(ctx, "chore.sentBack", parent._id, child, { area: "choresAndRewards", summary: chore.title });
+    return null;
+  },
+});

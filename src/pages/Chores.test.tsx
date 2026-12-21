@@ -1,0 +1,108 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Doc, Id } from "../../convex/_generated/dataModel";
+
+const chore = (over: object) => ({
+  _id: "c1",
+  title: "Feed the cat",
+  points: 5,
+  repeats: "never",
+  timeZone: "UTC",
+  status: "open",
+  version: 1,
+  ...over,
+});
+
+const state = vi.hoisted(() => ({
+  list: null as unknown,
+  listError: null as Error | null,
+  mutation: vi.fn(async (_args: unknown): Promise<unknown> => ({ status: "applied" })),
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(query);
+    if (name === "chores:list") {
+      if (state.listError) throw state.listError;
+      return state.list;
+    }
+    if (name === "members:list") {
+      return [
+        { _id: "pat", name: "Pat", role: "parent" },
+        { _id: "sam", name: "Sam", role: "child" },
+        { _id: "robin", name: "Robin", role: "child" },
+      ];
+    }
+    throw new Error(`Unexpected query ${name}`);
+  },
+  useMutation: () => state.mutation,
+}));
+
+import { Chores } from "./Chores";
+
+const parent = { _id: "pat" as Id<"members">, name: "Pat", role: "parent" } as Doc<"members">;
+const sam = { _id: "sam" as Id<"members">, name: "Sam", role: "child" } as Doc<"members">;
+
+afterEach(() => {
+  cleanup();
+  state.mutation.mockClear();
+  state.listError = null;
+  vi.spyOn(console, "error").mockRestore();
+});
+
+describe("Chores", () => {
+  it("lets a Child mark done their own Chores and those open to any Child, but not another's", () => {
+    state.list = {
+      chores: [
+        chore({ _id: "mine", title: "Dishes", assigneeId: "sam", assigneeName: "Sam" }),
+        chore({ _id: "anyone", title: "Trash" }),
+        chore({ _id: "robins", title: "Laundry", assigneeId: "robin", assigneeName: "Robin" }),
+      ],
+      confirmed: [],
+      points: [{ memberId: "sam", name: "Sam", points: 12 }],
+    };
+    render(<Chores viewer={sam} />);
+    expect(screen.getByText(/You have/)).toHaveTextContent("You have 12 Points.");
+    const toDo = screen.getByRole("list", { name: "To do" });
+    const row = (title: string) => within(toDo).getByText(title).closest("li")!;
+    expect(within(row("Dishes")).getByRole("button", { name: "Done" })).toBeInTheDocument();
+    expect(within(row("Trash")).getByRole("button", { name: "Done" })).toBeInTheDocument();
+    expect(within(row("Laundry")).queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+  });
+
+  it("lets a Parent confirm a Chore waiting for a Parent", async () => {
+    state.list = {
+      chores: [chore({ status: "done", assigneeId: "sam", assigneeName: "Sam", doneByName: "Sam" })],
+      confirmed: [],
+      points: [],
+    };
+    render(<Chores viewer={parent} />);
+    const waiting = screen.getByRole("list", { name: "Waiting for a Parent" });
+    fireEvent.click(within(waiting).getByRole("button", { name: "Confirm" }));
+    expect(state.mutation).toHaveBeenCalledWith({ choreId: "c1" });
+    expect(await screen.findByRole("status")).toHaveTextContent("Sam earned 5 Points.");
+  });
+
+  it("tells a Child their new Chore went to a Parent as a Proposal", async () => {
+    state.list = { chores: [], confirmed: [], points: [] };
+    state.mutation.mockResolvedValueOnce({ status: "proposed", proposalId: "p1" });
+    render(<Chores viewer={sam} />);
+    expect(screen.getByText("A Parent approves it first.")).toBeInTheDocument();
+    const form = screen.getByRole("form", { name: "Add a Chore" });
+    fireEvent.change(within(form).getByLabelText("Chore"), { target: { value: "Walk the dog" } });
+    fireEvent.change(within(form).getByLabelText("Points"), { target: { value: "3" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+    expect(await within(form).findByRole("status")).toHaveTextContent("Sent to a Parent as a Proposal.");
+    expect(state.mutation).toHaveBeenCalledWith(expect.objectContaining({ title: "Walk the dog", points: 3, repeats: "never" }));
+  });
+
+  it("says why when the Area is Off for this Member", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    state.listError = new ConvexError("No Access to Chores and Rewards");
+    render(<Chores viewer={sam} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("No Access to Chores and Rewards");
+  });
+});

@@ -14,6 +14,8 @@ if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 // guest: signed out, plus a sign-in that matches no Member. The merge gate.
 // parent, child: signed in once by their setup project, then reusing the
 //   saved session. They change preview data, so they never run on production.
+// family: the Parent and the Child at once, for what one does and the other
+//   sees. Previews only, like parent and child.
 // production-smoke: read-only and sign-in free, for production.
 //
 // e2e/test.ts adds the Vercel bypass header for deployments behind Vercel's
@@ -49,6 +51,13 @@ export default defineConfig({
       testMatch: /\/child\.spec\.ts$/,
       use: { ...phone, storageState: ".auth/child.json" },
       dependencies: ["setup-child"],
+    },
+    // Opens a browser for each, with the sessions both setups saved.
+    {
+      name: "family",
+      testMatch: /\/family\.spec\.ts$/,
+      use: phone,
+      dependencies: ["setup-parent", "setup-child"],
     },
     { name: "production-smoke", testMatch: /\/production-smoke\.spec\.ts$/, use: phone },
   ],

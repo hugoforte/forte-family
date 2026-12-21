@@ -42,9 +42,22 @@ export const ALWAYS_PROPOSALS = [
 ] as const;
 
 // What a caller wants to do in an Area: read it, or make a change. Changes
-// outside the fixed list are adds and edits, which can be undone.
-export type Change = "add" | "edit" | (typeof ALWAYS_PROPOSALS)[number];
+// outside the fixed list are adds, edits and doOwn, which can be undone.
+// doOwn is a Member's own part in a record: marking their own Chore done, or
+// spending their own Points on a Reward.
+export type Change = "add" | "edit" | "doOwn" | (typeof ALWAYS_PROPOSALS)[number];
 export type Operation = "read" | Change;
+
+// Areas where a Child, and their Agent, may make only these changes even at
+// Act; every other change waits as a Proposal for a Parent. In Chores and
+// Rewards that keeps a Child from setting their own Points.
+export const CHILD_MAY_ONLY: Partial<Record<Area, readonly Change[]>> = {
+  choresAndRewards: ["doOwn"],
+};
+
+// What decide needs to know beyond the caller's kind: the Area, and whether
+// the caller is a Child or a Child's Agent.
+export type DecideContext = { area: Area; child: boolean };
 
 export type Decision = "refuse" | "allow" | "propose";
 
@@ -56,11 +69,13 @@ export const PROPOSAL_STATUS_NAMES: Record<(typeof PROPOSAL_STATUSES)[number], s
   declined: "Declined",
 };
 
-export function decide(caller: CallerKind, level: AccessLevel, operation: Operation): Decision {
+export function decide(caller: CallerKind, level: AccessLevel, operation: Operation, context?: DecideContext): Decision {
   if (level === "off") return "refuse";
   if (operation === "read") return "allow";
   if (level === "see") return "refuse";
   if (level === "suggest") return "propose";
+  const childOnly = context?.child ? CHILD_MAY_ONLY[context.area] : undefined;
+  if (childOnly && !childOnly.includes(operation)) return "propose";
   const isAgent = caller !== "member";
   return isAgent && (ALWAYS_PROPOSALS as readonly string[]).includes(operation) ? "propose" : "allow";
 }

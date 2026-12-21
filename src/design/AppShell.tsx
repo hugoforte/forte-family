@@ -14,6 +14,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   const { signOut } = useAuth();
   const tabs = [
     { to: "/", label: "Home" },
+    { to: "/chores", label: "Chores" },
     { to: "/family", label: "Family" },
     { to: "/proposals", label: "Proposals" },
     ...(viewer.role === "parent" ? [{ to: "/activity", label: "Activity" }] : []),

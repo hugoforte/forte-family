@@ -44,6 +44,35 @@ describe("decide", () => {
   });
 });
 
+describe("decide for a Child", () => {
+  const child = { area: "choresAndRewards", child: true } as const;
+
+  it("lets a Child at Act only do their own part in Chores and Rewards, and makes the rest Proposals", () => {
+    expect(decide("member", "act", "doOwn", child)).toBe("allow");
+    for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
+      expect(decide("member", "act", change, child)).toBe("propose");
+    }
+  });
+
+  it("holds for a Child's Agent too, on top of the fixed list", () => {
+    expect(decide("agent", "act", "doOwn", child)).toBe("allow");
+    expect(decide("agent", "act", "add", child)).toBe("propose");
+    expect(decide("agent", "act", "assignChore", child)).toBe("propose");
+  });
+
+  it("still refuses at See and proposes everything at Suggest", () => {
+    expect(decide("member", "see", "doOwn", child)).toBe("refuse");
+    expect(decide("member", "suggest", "doOwn", child)).toBe("propose");
+    expect(decide("member", "act", "read", child)).toBe("allow");
+  });
+
+  it("changes nothing in other Areas, or for a Parent", () => {
+    expect(decide("member", "act", "add", { area: "notes", child: true })).toBe("allow");
+    expect(decide("member", "act", "add", { area: "choresAndRewards", child: false })).toBe("allow");
+    expect(decide("agent", "act", "add", { area: "choresAndRewards", child: false })).toBe("allow");
+  });
+});
+
 describe("effectiveLevel", () => {
   it("never lets an Agent do more than its Member may", () => {
     expect(effectiveLevel("act", "see")).toBe("see");
