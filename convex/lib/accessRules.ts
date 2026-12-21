@@ -69,12 +69,12 @@ export const PROPOSAL_STATUS_NAMES: Record<(typeof PROPOSAL_STATUSES)[number], s
   declined: "Declined",
 };
 
-export function decide(caller: CallerKind, level: AccessLevel, operation: Operation, context?: DecideContext): Decision {
+export function decide(caller: CallerKind, level: AccessLevel, operation: Operation, context: DecideContext): Decision {
   if (level === "off") return "refuse";
   if (operation === "read") return "allow";
   if (level === "see") return "refuse";
   if (level === "suggest") return "propose";
-  const childOnly = context?.child ? CHILD_MAY_ONLY[context.area] : undefined;
+  const childOnly = context.child ? CHILD_MAY_ONLY[context.area] : undefined;
   if (childOnly && !childOnly.includes(operation)) return "propose";
   const isAgent = caller !== "member";
   return isAgent && (ALWAYS_PROPOSALS as readonly string[]).includes(operation) ? "propose" : "allow";

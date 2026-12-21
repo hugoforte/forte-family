@@ -2,38 +2,40 @@ import { describe, expect, it } from "vitest";
 import { ALWAYS_PROPOSALS, decide, effectiveLevel, type Change } from "./accessRules";
 
 const anyChange: Change = "add";
+// An Area with no Child rule, as a Parent or a Parent's Agent.
+const plain = { area: "notes", child: false } as const;
 
 describe("decide", () => {
   it("refuses everything at Off", () => {
-    expect(decide("member", "off", "read")).toBe("refuse");
-    expect(decide("agent", "off", anyChange)).toBe("refuse");
+    expect(decide("member", "off", "read", plain)).toBe("refuse");
+    expect(decide("agent", "off", anyChange, plain)).toBe("refuse");
   });
 
   it("allows reading and refuses changes at See", () => {
-    expect(decide("member", "see", "read")).toBe("allow");
-    expect(decide("member", "see", anyChange)).toBe("refuse");
-    expect(decide("agent", "see", "delete")).toBe("refuse");
+    expect(decide("member", "see", "read", plain)).toBe("allow");
+    expect(decide("member", "see", anyChange, plain)).toBe("refuse");
+    expect(decide("agent", "see", "delete", plain)).toBe("refuse");
   });
 
   it("turns every change into a Proposal at Suggest", () => {
-    expect(decide("member", "suggest", "read")).toBe("allow");
-    expect(decide("member", "suggest", "add")).toBe("propose");
-    expect(decide("agent", "suggest", "edit")).toBe("propose");
+    expect(decide("member", "suggest", "read", plain)).toBe("allow");
+    expect(decide("member", "suggest", "add", plain)).toBe("propose");
+    expect(decide("agent", "suggest", "edit", plain)).toBe("propose");
   });
 
   it("lets a Member at Act make any change, the fixed list included", () => {
-    for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
-      expect(decide("member", "act", change)).toBe("allow");
+    for (const change of ["add", "edit", "doOwn", ...ALWAYS_PROPOSALS] as Change[]) {
+      expect(decide("member", "act", change, plain)).toBe("allow");
     }
   });
 
   it("lets an Agent at Act make changes that can be undone, and makes the fixed list Proposals", () => {
-    expect(decide("agent", "act", "add")).toBe("allow");
-    expect(decide("agent", "act", "edit")).toBe("allow");
-    expect(decide("familyAgent", "act", "add")).toBe("allow");
+    expect(decide("agent", "act", "add", plain)).toBe("allow");
+    expect(decide("agent", "act", "edit", plain)).toBe("allow");
+    expect(decide("familyAgent", "act", "add", plain)).toBe("allow");
     for (const change of ALWAYS_PROPOSALS) {
-      expect(decide("agent", "act", change)).toBe("propose");
-      expect(decide("familyAgent", "act", change)).toBe("propose");
+      expect(decide("agent", "act", change, plain)).toBe("propose");
+      expect(decide("familyAgent", "act", change, plain)).toBe("propose");
     }
   });
 

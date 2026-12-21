@@ -93,7 +93,7 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
       </Group>
 
       <Group title="To do" empty="No Chores to do." items={toDo}>
-        {(c) => <OpenChore c={c} viewer={viewer} busy={busy} kids={kids} run={run} />}
+        {(c) => <OpenChore c={c} viewer={viewer} busy={busy} kids={kids} run={run} notify={setMessage} />}
       </Group>
 
       <AddChore kids={kids} isParent={isParent} />
@@ -171,12 +171,14 @@ function OpenChore({
   busy,
   kids,
   run,
+  notify,
 }: {
   c: Chore;
   viewer: Doc<"members">;
   busy: boolean;
   kids: Kid[];
   run: (action: () => Promise<unknown>, done?: string) => Promise<void>;
+  notify: (message: string) => void;
 }) {
   const m = {
     edit: useMutation(api.chores.edit),
@@ -198,8 +200,11 @@ function OpenChore({
         onCancel={() => setEditing(false)}
         onSubmit={async (values) => {
           const result = await m.edit({ ...values, choreId: c._id, version: c.version });
+          const proposed = result.edit?.status === "proposed" || result.assign?.status === "proposed";
+          // The form closes, so the page says what came of it.
+          notify(proposed ? "Sent to a Parent as a Proposal." : `${values.title.trim()} was saved.`);
           setEditing(false);
-          return result.edit.status === "proposed" || result.assign?.status === "proposed" ? { status: "proposed" } : { status: "applied" };
+          return proposed ? { status: "proposed" } : { status: "applied" };
         }}
       />
     );

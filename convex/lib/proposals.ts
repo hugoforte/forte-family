@@ -20,9 +20,10 @@ export const MAX_WAITING_PER_PROPOSER = 50;
 //   assigning it, adding one for anyone is an add.
 // - parse returns the arguments as plain JSON values; only what it returns is
 //   kept, and it runs again on approval.
-// - check, when given, runs against the database before anything is decided,
-//   so a change that could never apply is refused rather than proposed; it
-//   gets the caller, and throws a ConvexError to refuse.
+// - check, when given, runs against the database once Access has let the
+//   caller ask, before the change is applied or proposed, so a change that
+//   could never apply is refused rather than proposed; it gets the caller,
+//   and throws a ConvexError to refuse.
 // - summarize is shown to every Parent and kept in the Activity, so it must
 //   say nothing a Parent may not see (another Parent's Private records).
 // - apply gets the proposer as the caller, so it must not call requireAccess

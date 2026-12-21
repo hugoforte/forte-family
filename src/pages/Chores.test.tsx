@@ -99,6 +99,19 @@ describe("Chores", () => {
     expect(state.mutation).toHaveBeenCalledWith(expect.objectContaining({ title: "Walk the dog", points: 3, repeats: "never" }));
   });
 
+  it("says a Child's edit went to a Parent once the form closes", async () => {
+    state.list = { chores: [chore({ assigneeId: "sam", assigneeName: "Sam" })], confirmed: [], points: [] };
+    state.mutation.mockResolvedValueOnce({ edit: { status: "proposed", proposalId: "p1" } });
+    render(<Chores viewer={sam} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("form", { name: "Change Feed the cat" });
+    fireEvent.change(within(form).getByLabelText("Chore"), { target: { value: "Feed the cats" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Sent to a Parent as a Proposal.")).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Change Feed the cat" })).not.toBeInTheDocument();
+    expect(state.mutation).toHaveBeenCalledWith(expect.objectContaining({ title: "Feed the cats", choreId: "c1", version: 1, assigneeId: "sam" }));
+  });
+
   it("says why when the Area is Off for this Member", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     state.listError = new ConvexError("No Access to Chores and Rewards");

@@ -181,6 +181,119 @@ describe("a Child's changes", () => {
   });
 });
 
+describe("Proposals about a Chore that moved on", () => {
+  async function childAt(level: "act" | "suggest") {
+    const s = await setup();
+    await s.asParent.mutation(api.access.set, { subject: { kind: "member", memberId: s.childId }, area: "choresAndRewards", level });
+    return s;
+  }
+
+  it("applies a Child's edit after the Child marked the Chore done", async () => {
+    const { t, asParent, asChild, childId } = await childAt("act");
+    await asParent.mutation(api.chores.add, { ...feedCat, assigneeId: childId });
+    const chore = await onlyChore(t);
+    const result = await asChild.mutation(api.chores.edit, { ...feedCat, title: "Feed the cats", choreId: chore._id, version: 1, assigneeId: childId });
+    expect(result).toEqual({ edit: { status: "proposed", proposalId: expect.any(String) } });
+    await asChild.mutation(api.chores.markDone, { choreId: chore._id });
+    const [proposal] = (await asParent.query(api.proposals.pending, {})).entries;
+    await asParent.mutation(api.proposals.decide, { proposalId: proposal._id, approve: true });
+    expect(await onlyChore(t)).toMatchObject({ title: "Feed the cats", status: "done" });
+  });
+
+  it("applies an edit and a reassignment in either order", async () => {
+    const { t, asParent, asChild, childId } = await childAt("act");
+    const robinId = await t.run(async (ctx) => ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child" }));
+    await asParent.mutation(api.chores.add, { ...feedCat, assigneeId: childId });
+    const chore = await onlyChore(t);
+    await asChild.mutation(api.chores.edit, { ...feedCat, points: 8, choreId: chore._id, version: 1, assigneeId: robinId });
+    const [edit, assign] = (await asParent.query(api.proposals.pending, {})).entries;
+    expect([edit.summary, assign.summary]).toEqual(["Change the Chore Feed the cat to Feed the cat (8 Points, for Sam)", "Give the Chore Feed the cat to Robin"]);
+    await asParent.mutation(api.proposals.decide, { proposalId: assign._id, approve: true });
+    await asParent.mutation(api.proposals.decide, { proposalId: edit._id, approve: true });
+    expect(await onlyChore(t)).toMatchObject({ points: 8, assigneeId: robinId });
+  });
+
+  it("makes no edit when only the assignee changed", async () => {
+    const { t, asParent, asChild, childId } = await childAt("act");
+    await asParent.mutation(api.chores.add, feedCat);
+    const chore = await onlyChore(t);
+    const result = await asChild.mutation(api.chores.edit, { ...feedCat, choreId: chore._id, version: 1, assigneeId: childId });
+    expect(Object.keys(result)).toEqual(["assign"]);
+    expect((await asParent.query(api.proposals.pending, {})).entries.map((p) => p.summary)).toEqual(["Give the Chore Feed the cat to Sam"]);
+  });
+
+  it("makes a Child's Done a Proposal at Suggest, done once approved", async () => {
+    const { t, asParent, asChild, childId } = await childAt("suggest");
+    await asParent.mutation(api.chores.add, { ...feedCat, assigneeId: childId });
+    const chore = await onlyChore(t);
+    expect((await asChild.mutation(api.chores.markDone, { choreId: chore._id })).status).toBe("proposed");
+    expect((await onlyChore(t)).status).toBe("open");
+    const [proposal] = (await asParent.query(api.proposals.pending, {})).entries;
+    expect(proposal.summary).toBe("Mark the Chore Feed the cat done");
+    await asParent.mutation(api.proposals.decide, { proposalId: proposal._id, approve: true });
+    expect(await onlyChore(t)).toMatchObject({ status: "done", doneById: childId });
+  });
+});
+
+describe("giving a Chore to a Child", () => {
+  it("keeps a Chore done by the Child it is given to, and reopens one done by another", async () => {
+    const { t, asParent, asChild, childId } = await setup();
+    const robinId = await t.run(async (ctx) => ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child" }));
+    await asParent.mutation(api.chores.add, feedCat);
+    const chore = await onlyChore(t);
+    await asChild.mutation(api.chores.markDone, { choreId: chore._id });
+    await asParent.mutation(api.chores.edit, { ...feedCat, choreId: chore._id, version: 1, assigneeId: childId });
+    expect(await onlyChore(t)).toMatchObject({ status: "done", assigneeId: childId, doneById: childId });
+    await asParent.mutation(api.chores.edit, { ...feedCat, choreId: chore._id, version: 1, assigneeId: robinId });
+    const after = await onlyChore(t);
+    expect([after.status, after.assigneeId, after.doneById]).toEqual(["open", robinId, undefined]);
+  });
+
+  it("keeps the next one of a repeating Chore open to any Child", async () => {
+    const { t, asParent, asChild } = await setup();
+    await asParent.mutation(api.chores.add, { ...feedCat, dueAt: Date.now() + 3600_000, repeats: "weekly" });
+    const chore = await onlyChore(t);
+    await asChild.mutation(api.chores.markDone, { choreId: chore._id });
+    await asParent.mutation(api.chores.confirm, { choreId: chore._id });
+    const [next] = (await asParent.query(api.chores.list, {})).chores;
+    expect(next.assigneeId).toBeUndefined();
+  });
+});
+
+describe("what is refused", () => {
+  it("refuses sending back a Chore that is not done", async () => {
+    const { t, asParent } = await setup();
+    await asParent.mutation(api.chores.add, feedCat);
+    const chore = await onlyChore(t);
+    await expect(asParent.mutation(api.chores.sendBack, { choreId: chore._id })).rejects.toMatchObject({
+      data: "The Chore Feed the cat is not waiting for a Parent",
+    });
+  });
+
+  it("refuses marking done for a Parent's Agent and for the Family Agent", async () => {
+    const { t, asParent, parentId } = await setup();
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: parentId }, area: "choresAndRewards", level: "act" });
+    await asParent.mutation(api.access.set, { subject: { kind: "familyAgent" }, area: "choresAndRewards", level: "act" });
+    await asParent.mutation(api.chores.add, feedCat);
+    const chore = await onlyChore(t);
+    for (const agent of [await agentOf(t, parentId), { kind: "familyAgent" } as const]) {
+      await expect(t.run(async (ctx) => applyOrPropose(ctx, agent, "chore.markDone", { choreId: chore._id }))).rejects.toMatchObject({
+        data: "Only the Child who does a Chore marks it done; a Parent confirms it",
+      });
+    }
+  });
+
+  it("refuses a new Chore once 200 are open or waiting", async () => {
+    const { t, asParent } = await setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 200; i++) {
+        await ctx.db.insert("chores", { ...feedCat, status: i % 2 ? "open" : "done", version: 1 });
+      }
+    });
+    await expect(asParent.mutation(api.chores.add, feedCat)).rejects.toMatchObject({ data: "A Family has at most 200 Chores to do at once" });
+  });
+});
+
 describe("an Agent's changes", () => {
   it("adds a Chore for anyone at Act, but assigning and deleting wait as Proposals", async () => {
     const { t, asParent, parentId, childId } = await setup();
@@ -215,6 +328,16 @@ describe("a Member leaving", () => {
     await asParent.mutation(api.members.remove, { memberId: childId });
     const left = await onlyChore(t);
     expect([left.status, left.assigneeId, left.doneById]).toEqual(["open", undefined, undefined]);
+  });
+
+  it("opens again a Chore open to any Child that they marked done", async () => {
+    const { t, asParent, asChild, childId } = await setup();
+    await asParent.mutation(api.chores.add, feedCat);
+    const chore = await onlyChore(t);
+    await asChild.mutation(api.chores.markDone, { choreId: chore._id });
+    await asParent.mutation(api.members.remove, { memberId: childId });
+    const left = await onlyChore(t);
+    expect([left.status, left.doneById]).toEqual(["open", undefined]);
   });
 });
 
