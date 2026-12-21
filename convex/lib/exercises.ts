@@ -21,18 +21,24 @@ export type Exercise = { id: string; name: string; type: ExerciseType; equipment
 
 type LibraryEntry = { id: string; name: string; category: string; equipment: string | null; primaryMuscles?: string[] };
 
-const normalized = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// Letters and digits of any script, so Bänk and Bönk stay apart.
+const normalized = (name: string) =>
+  name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 
 // From the entry's category, equipment and name: cardio is distance and time,
-// a stretch or a plank is held for a time, a carry is a weight over a
-// distance, an exercise with no equipment is counted in reps, and the rest is
-// weight and reps.
+// a stretch, a plank, a side bridge or an isometric is held for a time, a
+// carry, a drag or a push is a weight over a distance, an exercise with no
+// equipment is counted in reps, and the rest is weight and reps.
 export function libraryType(entry: Pick<LibraryEntry, "id" | "name" | "category" | "equipment">): ExerciseType {
   const name = normalized(entry.name);
   if (entry.category === "cardio") return entry.id === "Rope_Jumping" ? "duration" : "distanceDuration";
-  if (entry.category === "stretching" || /\bplank\b/.test(name)) return "duration";
-  if (entry.category === "strongman" && /\b(carry|walk)\b/.test(name)) return "weightDistance";
-  if (entry.equipment === "body only") return "reps";
+  if (entry.category === "stretching" || /\b(plank|isometric|side bridge)\b/.test(name)) return "duration";
+  if (entry.category === "strongman" && /\b(carry|walk|drags?|push)\b/.test(name)) return "weightDistance";
+  if (entry.equipment === "body only" || entry.equipment === null) return "reps";
   return "weightReps";
 }
 
@@ -85,7 +91,8 @@ async function checkAdd(ctx: MutationCtx, args: ExerciseFields) {
   const custom = await ctx.db.query("exercises").take(MAX_CUSTOM_EXERCISES);
   if (custom.length >= MAX_CUSTOM_EXERCISES) throw new ConvexError(`A Family has at most ${MAX_CUSTOM_EXERCISES} Exercises of its own`);
   const key = normalized(args.name);
-  if (custom.some((e) => normalized(e.name) === key && e.equipment === args.equipment)) throw new ConvexError(`The Family already has the Exercise ${args.name}`);
+  // One name, one Exercise: the app picks an Exercise by its name.
+  if (custom.some((e) => normalized(e.name) === key)) throw new ConvexError(`The Family already has the Exercise ${args.name}`);
 }
 
 const add: ProposalKind<ExerciseFields> = {

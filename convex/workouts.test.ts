@@ -163,6 +163,16 @@ describe("Exercises", () => {
     expect((await rows(t))[0].exercises[0].name).toBe("Sled push");
   });
 
+  it("are one of a name, in any script, whatever their equipment", async () => {
+    const { asParent } = await setup();
+    await asParent.mutation(api.exercises.add, { name: "Приседания", type: "weightReps" });
+    expect((await asParent.mutation(api.exercises.add, { name: "Отжимания", type: "reps" })).status).toBe("applied");
+    await asParent.mutation(api.exercises.add, { name: "Bänk", type: "weightReps" });
+    expect((await asParent.mutation(api.exercises.add, { name: "Bönk", type: "weightReps" })).status).toBe("applied");
+    await asParent.mutation(api.exercises.add, { name: "Row", type: "weightReps", equipment: "machine" });
+    await expect(asParent.mutation(api.exercises.add, { name: "row", type: "weightReps", equipment: "dumbbell" })).rejects.toMatchObject({ data: "The Family already has the Exercise row" });
+  });
+
   it("know what a Set of each records", () => {
     const entry = (id: string, name: string, category: string, equipment: string | null) => libraryType({ id, name, category, equipment });
     expect(entry("Running_Treadmill", "Running, Treadmill", "cardio", "machine")).toBe("distanceDuration");
@@ -171,5 +181,11 @@ describe("Exercises", () => {
     expect(entry("Farmers_Walk", "Farmer's Walk", "strongman", "other")).toBe("weightDistance");
     expect(entry("Pushups", "Pushups", "strength", "body only")).toBe("reps");
     expect(entry("Barbell_Squat", "Barbell Squat", "strength", "barbell")).toBe("weightReps");
+    expect(entry("Sled_Push", "Sled Push", "strongman", "other")).toBe("weightDistance");
+    expect(entry("Bear_Crawl_Sled_Drags", "Bear Crawl Sled Drags", "strongman", "other")).toBe("weightDistance");
+    expect(entry("Decline_Push-Up", "Decline Push-Up", "strength", null)).toBe("reps");
+    expect(entry("Side_Bridge", "Side Bridge", "strength", "body only")).toBe("duration");
+    expect(entry("Isometric_Wipers", "Isometric Wipers", "strength", "body only")).toBe("duration");
+    expect(entry("Single_Leg_Glute_Bridge", "Single Leg Glute Bridge", "strength", "body only")).toBe("reps");
   });
 });
