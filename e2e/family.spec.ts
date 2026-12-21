@@ -49,6 +49,53 @@ test("a Child marks a Chore done, a Parent confirms it, and the Child earns its 
   await expect(parent.getByRole("list", { name: "Activity" }).getByText(`Pat Example confirmed Sam Example's Chore ${title}: 3 Points`)).toBeVisible();
 });
 
+test("a Child buys a Reward with Points they earned, and a Parent gives it", async ({ browser, baseURL }) => {
+  const parent = await signedIn(browser, baseURL, "parent");
+  const child = await signedIn(browser, baseURL, "child");
+  for (const page of [parent, child]) page.on("dialog", (dialog) => void dialog.accept());
+  const stamp = Date.now();
+  const chore = `Tidy the shoes ${stamp}`;
+  const prize = `Ice cream ${stamp}`;
+
+  // One Point earned, so the Child can afford the Reward on any run.
+  await parent.goto("/chores");
+  const choreForm = parent.getByRole("form", { name: "Add a Chore" });
+  await choreForm.getByLabel("Chore").fill(chore);
+  await choreForm.getByLabel("Points").fill("1");
+  await choreForm.getByLabel("For").selectOption({ label: "Sam Example" });
+  await choreForm.getByRole("button", { name: "Add" }).click();
+  await expect(choreForm.getByRole("status")).toHaveText(`${chore} was saved.`);
+  const toDo = parent.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: chore });
+  await toDo.getByRole("button", { name: "Confirm" }).click();
+  await expect(parent.getByRole("status").filter({ hasText: "earned" })).toHaveText("Sam Example earned 1 Point.");
+
+  await parent.getByRole("navigation", { name: "Chores and Rewards" }).getByRole("link", { name: "Rewards" }).click();
+  const rewardForm = parent.getByRole("form", { name: "Add a Reward" });
+  await rewardForm.getByLabel("Reward").fill(prize);
+  await rewardForm.getByLabel("Costs Points").fill("1");
+  await rewardForm.getByRole("button", { name: "Add" }).click();
+  await expect(rewardForm.getByRole("status")).toHaveText(`${prize} was saved.`);
+  await expectPhoneLayout(parent);
+
+  await child.goto("/chores/rewards");
+  const before = await pointsOf(child);
+  const row = child.getByRole("list", { name: "Rewards" }).getByRole("listitem").filter({ hasText: prize });
+  await row.getByRole("button", { name: "Buy" }).click();
+  await expect(child.getByRole("status")).toHaveText(`You bought ${prize}. A Parent gives it to you.`);
+  await expect.poll(() => pointsOf(child)).toBe(before - 1);
+  await expect(child.getByRole("list", { name: "Points history" }).getByText(`Bought ${prize}`)).toBeVisible();
+  await expectPhoneLayout(child);
+
+  const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: prize });
+  await waiting.getByRole("button", { name: "Give" }).click();
+  await expect(parent.getByRole("status")).toHaveText(`${prize} was given.`);
+  await expect(child.getByRole("list", { name: "Given lately" }).getByText(prize)).toBeVisible();
+
+  // Previews keep their data, and a Family holds at most 100 Rewards.
+  await parent.getByRole("list", { name: "Rewards" }).getByRole("listitem").filter({ hasText: prize }).getByRole("button", { name: "Delete" }).click();
+  await expect(parent.getByRole("list", { name: "Rewards" }).getByText(prize)).toHaveCount(0);
+});
+
 test("a Child's new Chore waits as a Proposal for a Parent", async ({ browser, baseURL }) => {
   const parent = await signedIn(browser, baseURL, "parent");
   const child = await signedIn(browser, baseURL, "child");

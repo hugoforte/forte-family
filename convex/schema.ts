@@ -25,7 +25,17 @@ export const activityActionValidator = v.union(
   v.literal("chore.done"),
   v.literal("chore.confirmed"),
   v.literal("chore.sentBack"),
+  v.literal("reward.added"),
+  v.literal("reward.changed"),
+  v.literal("reward.deleted"),
+  v.literal("reward.bought"),
+  v.literal("purchase.given"),
+  v.literal("purchase.refunded"),
 );
+
+// A Reward paid in money is an Allowance: the amount in the currency's
+// smallest unit (cents), and the ISO 4217 code.
+export const allowanceValidator = v.object({ amount: v.number(), currency: v.string() });
 
 export const choreStatusValidator = v.union(v.literal("open"), v.literal("done"), v.literal("confirmed"));
 
@@ -187,7 +197,35 @@ export default defineSchema({
     choreId: v.optional(v.id("chores")),
     byId: v.optional(v.id("members")),
     byName: v.optional(v.string()),
+    purchaseId: v.optional(v.id("purchases")),
   }).index("by_member", ["memberId"]),
+
+  // Rewards a Child can buy with Points (lib/rewards.ts). Shared with every
+  // Member who has Access to Chores and Rewards.
+  rewards: defineTable({
+    title: v.string(),
+    // What it costs, in Points.
+    points: v.number(),
+    allowance: v.optional(allowanceValidator),
+    // Goes up by one on every change, as a Chore's does.
+    version: v.number(),
+  }),
+
+  // A Child's Purchases of Rewards. The Reward's title, cost and Allowance
+  // are copied, so a Purchase still reads after the Reward changes or goes.
+  purchases: defineTable({
+    memberId: v.id("members"),
+    rewardId: v.id("rewards"),
+    title: v.string(),
+    points: v.number(),
+    allowance: v.optional(allowanceValidator),
+    status: v.union(v.literal("waiting"), v.literal("given"), v.literal("refunded")),
+    decidedAt: v.optional(v.number()),
+    decidedById: v.optional(v.id("members")),
+    decidedByName: v.optional(v.string()),
+  })
+    .index("by_status", ["status"])
+    .index("by_member_status", ["memberId", "status"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

@@ -57,6 +57,18 @@ export function describeActivity(
       return `${actor(e)} confirmed ${who}'s Chore ${e.summary ?? ""}`.trim();
     case "chore.sentBack":
       return `${actor(e)} sent ${who}'s Chore ${e.summary ?? ""} back to be done again`;
+    case "reward.added":
+      return `${actor(e)} added the Reward ${e.summary ?? ""}`.trim();
+    case "reward.changed":
+      return `${actor(e)} changed a Reward: ${e.summary ?? ""}`.trim();
+    case "reward.deleted":
+      return `${actor(e)} deleted the Reward ${e.summary ?? ""}`.trim();
+    case "reward.bought":
+      return `${actor(e)} bought the Reward ${e.summary ?? ""}`.trim();
+    case "purchase.given":
+      return `${actor(e)} gave ${who} ${e.summary ?? "a Reward"}`;
+    case "purchase.refunded":
+      return `${actor(e)} refunded ${who}'s Purchase of ${e.summary ?? "a Reward"}`;
   }
 }
 

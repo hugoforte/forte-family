@@ -44,7 +44,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
             <li key={tab.to} className="flex-1">
               <NavLink
                 to={tab.to}
-                end
+                end={tab.to === "/"}
                 className={({ isActive }) =>
                   `flex min-h-14 items-center justify-center text-sm font-medium ${
                     isActive ? "text-brand-700" : "text-stone-500"

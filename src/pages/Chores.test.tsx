@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
+import { MemoryRouter } from "react-router-dom";
 import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
@@ -42,6 +43,13 @@ vi.mock("convex/react", () => ({
 
 import { Chores } from "./Chores";
 
+const show = (viewer: Doc<"members">) =>
+  render(
+    <MemoryRouter initialEntries={["/chores"]}>
+      <Chores viewer={viewer} />
+    </MemoryRouter>,
+  );
+
 const parent = { _id: "pat" as Id<"members">, name: "Pat", role: "parent" } as Doc<"members">;
 const sam = { _id: "sam" as Id<"members">, name: "Sam", role: "child" } as Doc<"members">;
 
@@ -63,7 +71,7 @@ describe("Chores", () => {
       confirmed: [],
       points: [{ memberId: "sam", name: "Sam", points: 12 }],
     };
-    render(<Chores viewer={sam} />);
+    show(sam);
     expect(screen.getByText(/You have/)).toHaveTextContent("You have 12 Points.");
     const toDo = screen.getByRole("list", { name: "To do" });
     const row = (title: string) => within(toDo).getByText(title).closest("li")!;
@@ -79,7 +87,7 @@ describe("Chores", () => {
       confirmed: [],
       points: [],
     };
-    render(<Chores viewer={parent} />);
+    show(parent);
     const waiting = screen.getByRole("list", { name: "Waiting for a Parent" });
     fireEvent.click(within(waiting).getByRole("button", { name: "Confirm" }));
     expect(state.mutation).toHaveBeenCalledWith({ choreId: "c1" });
@@ -89,7 +97,7 @@ describe("Chores", () => {
   it("tells a Child their new Chore went to a Parent as a Proposal", async () => {
     state.list = { chores: [], confirmed: [], points: [] };
     state.mutation.mockResolvedValueOnce({ status: "proposed", proposalId: "p1" });
-    render(<Chores viewer={sam} />);
+    show(sam);
     expect(screen.getByText("A Parent approves it first.")).toBeInTheDocument();
     const form = screen.getByRole("form", { name: "Add a Chore" });
     fireEvent.change(within(form).getByLabelText("Chore"), { target: { value: "Walk the dog" } });
@@ -102,7 +110,7 @@ describe("Chores", () => {
   it("says a Child's edit went to a Parent once the form closes", async () => {
     state.list = { chores: [chore({ assigneeId: "sam", assigneeName: "Sam" })], confirmed: [], points: [] };
     state.mutation.mockResolvedValueOnce({ edit: { status: "proposed", proposalId: "p1" } });
-    render(<Chores viewer={sam} />);
+    show(sam);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const form = screen.getByRole("form", { name: "Change Feed the cat" });
     fireEvent.change(within(form).getByLabelText("Chore"), { target: { value: "Feed the cats" } });
@@ -115,7 +123,7 @@ describe("Chores", () => {
   it("says why when the Area is Off for this Member", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     state.listError = new ConvexError("No Access to Chores and Rewards");
-    render(<Chores viewer={sam} />);
+    show(sam);
     expect(screen.getByRole("alert")).toHaveTextContent("No Access to Chores and Rewards");
   });
 });

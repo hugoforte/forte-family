@@ -1,0 +1,150 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Doc, Id } from "../../convex/_generated/dataModel";
+
+const reward = (over: object) => ({ _id: "r1", title: "Movie night", points: 20, version: 1, ...over });
+
+const state = vi.hoisted(() => ({
+  rewards: null as unknown,
+  points: [] as { memberId: string; name: string; points: number }[],
+  history: [] as unknown[],
+  historyArgs: [] as unknown[],
+  mutation: vi.fn(async (_args: unknown): Promise<unknown> => ({ status: "applied" })),
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    const name = getFunctionName(query);
+    if (name === "rewards:list") return state.rewards;
+    if (name === "chores:list") return { chores: [], confirmed: [], points: state.points };
+    if (name === "chores:pointsHistory") {
+      state.historyArgs.push(args);
+      return state.history;
+    }
+    if (name === "members:list") {
+      return [
+        { _id: "pat", name: "Pat", role: "parent" },
+        { _id: "sam", name: "Sam", role: "child" },
+        { _id: "robin", name: "Robin", role: "child" },
+      ];
+    }
+    throw new Error(`Unexpected query ${name}`);
+  },
+  useMutation: () => state.mutation,
+}));
+
+import { Rewards } from "./Rewards";
+
+const parent = { _id: "pat" as Id<"members">, name: "Pat", role: "parent" } as Doc<"members">;
+const sam = { _id: "sam" as Id<"members">, name: "Sam", role: "child" } as Doc<"members">;
+
+const show = (viewer: Doc<"members">) =>
+  render(
+    <MemoryRouter initialEntries={["/chores/rewards"]}>
+      <Rewards viewer={viewer} />
+    </MemoryRouter>,
+  );
+
+beforeEach(() => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  state.mutation.mockClear();
+  state.points = [];
+  state.history = [];
+  state.historyArgs = [];
+});
+
+describe("Rewards", () => {
+  it("lets a Child buy what their Points cover, at the cost they saw", async () => {
+    state.rewards = {
+      rewards: [reward({}), reward({ _id: "r2", title: "Pocket money", points: 50, allowance: { amount: 500, currency: "USD" } })],
+      waiting: [],
+      recent: [],
+    };
+    state.points = [{ memberId: "sam", name: "Sam", points: 30 }];
+    show(sam);
+    expect(screen.getByText(/You have/)).toHaveTextContent("You have 30 Points.");
+    const list = screen.getByRole("list", { name: "Rewards" });
+    const row = (title: string) => within(list).getByText(title).closest("li")!;
+    expect(within(row("Pocket money")).getByText("50 Points · $5.00 Allowance")).toBeInTheDocument();
+    expect(within(row("Pocket money")).getByText("20 Points to go.")).toBeInTheDocument();
+    expect(within(row("Pocket money")).getByRole("button", { name: "Buy" })).toBeDisabled();
+    fireEvent.click(within(row("Movie night")).getByRole("button", { name: "Buy" }));
+    expect(state.mutation).toHaveBeenCalledWith({ rewardId: "r1", points: 20 });
+    expect(await screen.findByRole("status")).toHaveTextContent("You bought Movie night. A Parent gives it to you.");
+  });
+
+  it("shows a Parent no Buy button, and lets them give or refund a waiting Purchase", async () => {
+    state.rewards = {
+      rewards: [reward({})],
+      waiting: [{ _id: "p1", at: 0, memberId: "sam", memberName: "Sam", title: "Movie night", points: 20, status: "waiting" }],
+      recent: [],
+    };
+    show(parent);
+    expect(screen.queryByRole("button", { name: "Buy" })).not.toBeInTheDocument();
+    const waiting = screen.getByRole("list", { name: "Waiting for a Parent" });
+    fireEvent.click(within(waiting).getByRole("button", { name: "Give" }));
+    expect(state.mutation).toHaveBeenCalledWith({ purchaseId: "p1" });
+    expect(await screen.findByRole("status")).toHaveTextContent("Movie night was given.");
+    fireEvent.click(within(waiting).getByRole("button", { name: "Refund" }));
+    expect(window.confirm).toHaveBeenCalledWith("Give Sam back 20 Points instead of Movie night?");
+    expect(await screen.findByText("20 Points went back to Sam.")).toBeInTheDocument();
+  });
+
+  it("adds a Reward with an Allowance in cents", async () => {
+    state.rewards = { rewards: [], waiting: [], recent: [] };
+    show(parent);
+    const form = screen.getByRole("form", { name: "Add a Reward" });
+    fireEvent.change(within(form).getByLabelText("Reward"), { target: { value: "Pocket money" } });
+    fireEvent.change(within(form).getByLabelText("Costs Points"), { target: { value: "50" } });
+    fireEvent.change(within(form).getByLabelText("Allowance (optional)"), { target: { value: "2.50" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+    expect(await within(form).findByRole("status")).toHaveTextContent("Pocket money was saved.");
+    expect(state.mutation).toHaveBeenCalledWith({ title: "Pocket money", points: 50, allowance: { amount: 250, currency: "USD" } });
+  });
+
+  it("refuses an Allowance that is not a number or not a currency, without saving", () => {
+    state.rewards = { rewards: [], waiting: [], recent: [] };
+    show(parent);
+    const form = screen.getByRole("form", { name: "Add a Reward" });
+    fireEvent.change(within(form).getByLabelText("Reward"), { target: { value: "Pocket money" } });
+    fireEvent.change(within(form).getByLabelText("Allowance (optional)"), { target: { value: "five" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+    expect(within(form).getByRole("alert")).toHaveTextContent("Type the Allowance as a number");
+    fireEvent.change(within(form).getByLabelText("Allowance (optional)"), { target: { value: "5" } });
+    fireEvent.change(within(form).getByLabelText("Currency"), { target: { value: "ZZ" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+    expect(within(form).getByRole("alert")).toHaveTextContent("That is not a currency");
+    expect(state.mutation).not.toHaveBeenCalled();
+  });
+
+  it("shows a Child their own Points history and a Parent the Child they pick", () => {
+    state.rewards = { rewards: [], waiting: [], recent: [] };
+    state.history = [{ _id: "e1", at: 0, amount: -20, balanceAfter: 10, note: "Bought Movie night" }];
+    show(sam);
+    expect(state.historyArgs.at(-1)).toEqual({ memberId: "sam" });
+    const history = screen.getByRole("list", { name: "Points history" });
+    expect(within(history).getByText("Bought Movie night")).toBeInTheDocument();
+    expect(within(history).getByText("-20")).toBeInTheDocument();
+    cleanup();
+
+    show(parent);
+    expect(state.historyArgs.at(-1)).toEqual({ memberId: "sam" });
+    fireEvent.change(screen.getByLabelText("Child"), { target: { value: "robin" } });
+    expect(state.historyArgs.at(-1)).toEqual({ memberId: "robin" });
+  });
+
+  it("keeps the Chores tab's sub-nav on Rewards", () => {
+    state.rewards = { rewards: [], waiting: [], recent: [] };
+    show(sam);
+    const nav = screen.getByRole("navigation", { name: "Chores and Rewards" });
+    expect(within(nav).getByRole("link", { name: "Rewards" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Chores" })).not.toHaveAttribute("aria-current");
+  });
+});
