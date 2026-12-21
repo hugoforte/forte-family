@@ -36,10 +36,15 @@ test("a Child finds where to turn notifications on for their device", async ({ p
   // the page shows where to allow them instead of the button.
   await expect(page.getByRole("button", { name: "Turn on for this device" }).or(page.getByText(/Allow them in the device's settings/))).toBeVisible();
   await expectPhoneLayout(page);
-  // The service worker is served as a script, not the app's page.
-  const worker = await page.request.get("/sw.js");
-  expect(worker.headers()["content-type"]).toContain("javascript");
-  expect(await worker.text()).toContain("showNotification");
+  // The service worker is served as a script, not the app's page. The fetch
+  // runs in the page so it carries the Vercel bypass header (page.request
+  // skips the page's routes).
+  const worker = await page.evaluate(async () => {
+    const response = await fetch("/sw.js");
+    return { type: response.headers.get("content-type") ?? "", text: await response.text() };
+  });
+  expect(worker.type).toContain("javascript");
+  expect(worker.text).toContain("showNotification");
 });
 
 test("a Child has no Activity", async ({ page }) => {
