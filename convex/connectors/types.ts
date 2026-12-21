@@ -36,10 +36,13 @@ export type Connected = {
 };
 
 export type Polled = {
+  // At most the limit poll was given, oldest first.
   workouts: ImportedWorkout[];
+  // True when the service has more after these; the core polls again soon.
+  more?: boolean;
   // A new secret, when the service rotated it; the old one is kept otherwise.
   secret?: Secret;
-  // Where the next poll starts, such as the newest Workout's time.
+  // Where the next poll starts: just after the last Workout returned.
   cursor?: string;
 };
 
@@ -55,5 +58,5 @@ export type Connector = {
   signIn: { kind: "password"; fields: SignInField[] };
   arrives: { kind: "poll"; everyMinutes: number };
   connect: (fields: Record<string, string>) => Promise<Connected>;
-  poll: (secret: Secret, cursor: string | undefined) => Promise<Polled>;
+  poll: (secret: Secret, cursor: string | undefined, limit: number) => Promise<Polled>;
 };

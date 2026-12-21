@@ -190,9 +190,11 @@ export const pollOne = internalAction({
     const context = sealContext(c.memberId, c.connectorId);
     try {
       const connector = connectorFor(c.connectorId);
-      const polled = await connector.poll(await unseal(c.sealed, context, env.CONNECTOR_SEALING_KEY), c.cursor);
+      const polled = await connector.poll(await unseal(c.sealed, context, env.CONNECTOR_SEALING_KEY), c.cursor, MAX_IMPORT);
+      // More would be dropped while the cursor moves past them.
+      if (polled.workouts.length > MAX_IMPORT) throw new Error(`${connector.name} returned ${polled.workouts.length} Workouts; a poll returns at most ${MAX_IMPORT}`);
       const sealed = polled.secret === undefined ? undefined : await seal(polled.secret, context, env.CONNECTOR_SEALING_KEY);
-      await ctx.runMutation(internal.connections.bringIn, { connectionId, workouts: polled.workouts.slice(0, MAX_IMPORT), sealed, cursor: polled.cursor });
+      await ctx.runMutation(internal.connections.bringIn, { connectionId, workouts: polled.workouts, sealed, cursor: polled.cursor, more: polled.more === true });
     } catch (err) {
       // Shown on the Connection. A refusal is in the Member's words; anything
       // else is a fault, logged in full for whoever runs the deployment.
@@ -216,11 +218,12 @@ const importedValidator = v.object({
 
 // Writes what a poll brought in as the Member's own Workouts, each once, and
 // keeps the Connector's new secret and cursor. A Workout the Training rules
-// refuse is skipped and counted, not written half.
+// refuse is skipped and counted, not written half. When the service has
+// more, the Connection is due again at once.
 export const bringIn = internalMutation({
-  args: { connectionId: v.id("connections"), workouts: v.array(importedValidator), sealed: v.optional(v.string()), cursor: v.optional(v.string()) },
+  args: { connectionId: v.id("connections"), workouts: v.array(importedValidator), sealed: v.optional(v.string()), cursor: v.optional(v.string()), more: v.boolean() },
   returns: v.null(),
-  handler: async (ctx, { connectionId, workouts, sealed, cursor }) => {
+  handler: async (ctx, { connectionId, workouts, sealed, cursor, more }) => {
     const c = await ctx.db.get("connections", connectionId);
     if (!c) return null;
     const member = await ctx.db.get("members", c.memberId);
@@ -253,6 +256,7 @@ export const bringIn = internalMutation({
       ...(sealed === undefined ? {} : { sealed }),
       ...(cursor === undefined ? {} : { cursor }),
       lastPolledAt: Date.now(),
+      ...(more ? { nextPollAt: Date.now() } : {}),
       failures: 0,
       error: refused.length ? `${refused.length} Workout${refused.length === 1 ? "" : "s"} not brought in: ${refused[0]}`.slice(0, MAX_ERROR) : undefined,
     });

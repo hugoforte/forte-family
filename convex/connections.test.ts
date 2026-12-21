@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
+import { MAX_IMPORT } from "./connections";
 import { ALL_CONNECTORS, enabledConnectors } from "./connectors";
 import { ConnectorRefusal, type Connector, type ImportedWorkout, type Polled } from "./connectors/types";
 import { familyWithParentAndChild, newTest } from "./test.setup";
@@ -20,7 +21,7 @@ const imported = (externalId: string, over: Partial<ImportedWorkout> = {}): Impo
 
 // A Connector the tests drive: what its next poll gives, or throws, and the
 // secrets it was handed.
-const fake = vi.hoisted(() => ({ next: null as unknown, seen: [] as string[] }));
+const fake = vi.hoisted(() => ({ next: null as unknown, seen: [] as string[], limits: [] as number[] }));
 const connector: Connector = {
   id: "fake",
   name: "Fake Gym",
@@ -37,8 +38,9 @@ const connector: Connector = {
     if (fields.password !== "right") throw new ConnectorRefusal("Fake Gym did not accept that email and password");
     return { account: fields.email, secret: "token-1", cursor: "c0" };
   },
-  poll: async (secret) => {
+  poll: async (secret, _cursor, limit) => {
     fake.seen.push(secret);
+    fake.limits.push(limit);
     if (fake.next instanceof Error) throw fake.next;
     return fake.next as Polled;
   },
@@ -65,6 +67,7 @@ beforeEach(() => {
   ALL_CONNECTORS.fake = connector;
   fake.next = { workouts: [] };
   fake.seen = [];
+  fake.limits = [];
 });
 
 afterEach(() => {
@@ -162,6 +165,20 @@ describe("Connections", () => {
     const [healed] = await connections(t);
     expect(healed.failures).toBe(0);
     expect(healed.error).toBeUndefined();
+  });
+
+  it("take at most a poll's limit, and poll again soon when the service has more", async () => {
+    const { t, asChild } = await setup();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = { workouts: [imported("1")], cursor: "c1", more: true };
+    await poll(t);
+    expect(fake.limits).toEqual([MAX_IMPORT]);
+    expect((await connections(t))[0]).toMatchObject({ cursor: "c1", nextPollAt: near(NOW) });
+    fake.next = { workouts: Array.from({ length: MAX_IMPORT + 1 }, (_, i) => imported(`many-${i}`)), cursor: "c2" };
+    await poll(t);
+    expect(await workouts(t)).toHaveLength(1);
+    expect((await connections(t))[0]).toMatchObject({ cursor: "c1", error: "The Connector failed; it will try again later" });
   });
 
   it("disconnect only the Member's own, leaving the Workouts brought in", async () => {
