@@ -28,13 +28,13 @@ test("a Child sees their own Proposals but none waiting for a Parent", async ({ 
 });
 
 test("a Child finds where to turn notifications on for their device", async ({ page }) => {
-  // Headless Chromium denies notifications unless the test grants them.
-  await page.context().grantPermissions(["notifications"]);
   await page.goto("/");
   await page.getByRole("link", { name: "Notifications on this device" }).click();
   // Previews have VAPID keys as preview defaults, so push is set up.
   await expect(page.getByText(/^Notifications are (on|off) for/)).toHaveText("Notifications are off for this device.");
-  await expect(page.getByRole("button", { name: "Turn on for this device" })).toBeEnabled();
+  // Headless Chromium reports notifications as denied even when granted, so
+  // the page shows where to allow them instead of the button.
+  await expect(page.getByRole("button", { name: "Turn on for this device" }).or(page.getByText(/Allow them in the device's settings/))).toBeVisible();
   await expectPhoneLayout(page);
   // The service worker is served as a script, not the app's page.
   const worker = await page.request.get("/sw.js");

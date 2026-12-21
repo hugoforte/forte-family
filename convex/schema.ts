@@ -128,7 +128,7 @@ export default defineSchema({
   // declines them (lib/proposals.ts).
   proposals: defineTable({
     area: areaValidator,
-    // A key of PROPOSAL_KINDS: the code that applies the change.
+    // A key of proposalKinds() (lib/proposals.ts): the code that applies the change.
     kind: v.string(),
     // The change's arguments as JSON, checked by the kind when it is made and
     // again when it is applied.
