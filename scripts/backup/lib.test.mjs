@@ -11,6 +11,7 @@ import {
   newestCompleteBackup,
   parseRecipients,
   readZip,
+  refuseConnectorsOn,
   refuseDemoDeployment,
   refuseUnlessDemoDeployment,
   releasesToDelete,
@@ -247,6 +248,12 @@ describe("refuseDemoDeployment / refuseUnlessDemoDeployment", () => {
     expect(() => refuseUnlessDemoDeployment("happy-otter-123", "")).toThrow("may be production");
     expect(() => refuseUnlessDemoDeployment("happy-otter-123", "false")).toThrow("may be production");
     expect(() => refuseUnlessDemoDeployment("prod", "true")).toThrow("never targets production");
+  });
+
+  test("the drill targets only a deployment that polls no Connections", () => {
+    expect(() => refuseConnectorsOn("dev", "")).not.toThrow();
+    expect(() => refuseConnectorsOn("dev", "\n")).not.toThrow();
+    expect(() => refuseConnectorsOn("dev", "tonal")).toThrow("Unset it on dev first");
   });
 });
 

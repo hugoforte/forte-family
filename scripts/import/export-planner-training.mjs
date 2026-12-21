@@ -30,6 +30,7 @@ db.close();
 writeFileSync(outPath, JSON.stringify(exported), { flag: "wx" });
 for (const p of exported.people) {
   const program = p.program ? `; StrongLifts on ${p.program.plannedOn}` : "";
-  console.log(`Person ${p.userId}: ${p.workouts.length} Workouts, ${p.tonalSessions} Tonal sessions left for the Tonal Connector${program}`);
+  const same = p.alsoOnTonal ? ` (and ${p.alsoOnTonal} page sessions that are the same as one of them)` : "";
+  console.log(`Person ${p.userId}: ${p.workouts.length} Workouts, ${p.tonalSessions} Tonal sessions left for the Tonal Connector${same}${program}`);
 }
 console.log(`Written to ${outPath}. Bring it in at /training/import, then delete it.`);

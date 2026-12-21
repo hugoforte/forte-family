@@ -13,7 +13,7 @@ import { recordChangeIn } from "./lib/activity";
 import { ExerciseFinder, type OutsideExercise } from "./lib/exercises";
 import { bringInWorkouts, type OutsideService } from "./lib/outsideWorkouts";
 import { nextWorkoutKey, PROGRAM_EQUIPMENT, PROGRAMS } from "./lib/programRules";
-import { BACKDATE_GRACE, enrollmentOf, startCarriedOver } from "./lib/programs";
+import { enrollmentOf, startCarriedOver } from "./lib/programs";
 import { IMPORT_BATCH } from "./lib/trainingRules";
 
 export { IMPORT_BATCH };
@@ -58,12 +58,11 @@ export const workouts = mutation({
     const { caller, member } = await importer(ctx, args.memberId);
     if (args.workouts.length > IMPORT_BATCH) throw new ConvexError(`Send at most ${IMPORT_BATCH} Workouts at a time`);
     const finder = await ExerciseFinder.load(ctx, member._id);
-    // A Program the Member already follows replays its tagged Workouts done
-    // from its baseline on: the planner's sessions from then come in untagged,
-    // so they do not move it a second time.
-    const enrollment = await enrollmentOf(ctx, member._id);
-    const programTagsBefore = enrollment ? enrollment.since - BACKDATE_GRACE : Infinity;
-    const result = await bringInWorkouts(ctx, finder, { member, sourceId: PLANNER.id, from: FROM, exerciseOf, programTagsBefore }, args.workouts);
+    // A Program the Member already follows reads every tagged Workout logged
+    // since its baseline, and would count those done from then a second time:
+    // the planner's sessions come in untagged while one is followed.
+    const programTags = (await enrollmentOf(ctx, member._id)) ? "drop" : "keep";
+    const result = await bringInWorkouts(ctx, finder, { member, sourceId: PLANNER.id, from: FROM, exerciseOf, programTags }, args.workouts);
     await finder.recordAdded(caller, FROM);
     if (result.added > 0) {
       await recordChangeIn(ctx, "training", "workout.imported", caller, member._id, `${result.added} Workout${result.added === 1 ? "" : "s"} from ${FROM}`);

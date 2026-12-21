@@ -101,7 +101,7 @@ describe("the history import page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Bring in" }));
     expect(await screen.findByText("1 Workout not brought in:")).toBeInTheDocument();
     expect(screen.getByText("Workout: A Workout is not in the future")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("1 done since the Member's Program started came in untagged, so the Program does not count them twice.");
+    expect(screen.getByRole("status")).toHaveTextContent("1 StrongLifts session came in untagged, since the Member follows a Program here already.");
     expect(state.calls.map(([name]) => name)).toEqual(["imports:workouts"]);
   });
 

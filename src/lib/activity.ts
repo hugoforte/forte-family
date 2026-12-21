@@ -77,6 +77,8 @@ export function describeActivity(
       return `${actor(e)} deleted the Workout ${e.summary ?? ""}`.trim();
     case "exercise.added":
       return `${actor(e)} added the Exercise ${e.summary ?? ""}`.trim();
+    case "exercise.broughtIn":
+      return `${actor(e)} brought in ${e.summary ?? "Exercises"}`;
     case "program.started":
       return `${actor(e)} started ${e.summary ?? "a Program"}`;
     case "program.changed":
@@ -88,7 +90,10 @@ export function describeActivity(
     case "connection.removed":
       return `${actor(e)} disconnected ${e.summary ?? "an outside service"}`;
     case "workout.imported":
-      return `${e.summary ?? "Workouts"} came in for ${who}`;
+      // A Connection's poll is logged as its own Member's; an import names whoever ran it.
+      return e.actorName && e.actorName !== e.subjectName
+        ? `${actor(e)} brought in ${e.summary ?? "Workouts"} for ${who}`
+        : `${e.summary ?? "Workouts"} came in for ${who}`;
   }
 }
 

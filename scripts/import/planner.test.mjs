@@ -111,7 +111,20 @@ describe("the old planner's export", () => {
         { exercise: "squat", equipment: "tonal", weightLb: 120, failures: 0 },
       ],
     });
-    expect(second).toEqual({ userId: 2, tonalSessions: 0, workouts: [expect.objectContaining({ externalId: "20", title: "Walk" })] });
+    expect(second).toEqual({ userId: 2, tonalSessions: 0, alsoOnTonal: 0, workouts: [expect.objectContaining({ externalId: "20", title: "Walk" })] });
+  });
+
+  it("leaves out a page session done on the Tonal that the Tonal holds too, and keeps one it does not", () => {
+    const db = planner();
+    db.exec(`
+      INSERT INTO details VALUES (16, 1, 'manual', NULL, 'StrongLift B', '2026-11-03T06:30:00.000Z', 'stronglifts', 'B', '2026-11-03T08:00:00.000Z');
+      INSERT INTO details VALUES (17, 1, 'manual', NULL, 'StrongLift A', '2026-11-03T12:00:00.000Z', 'stronglifts', 'A', '2026-11-03T13:00:00.000Z');
+      INSERT INTO detail_exercises VALUES (16, 0, 'lib:Barbell_Squat', NULL, NULL, 'tonal');
+      INSERT INTO detail_exercises VALUES (17, 0, 'lib:Barbell_Squat', NULL, NULL, 'tonal');
+    `);
+    const [first] = exportPlanner(db).people;
+    expect(first.alsoOnTonal).toBe(1);
+    expect(first.workouts.map((w) => w.externalId)).toEqual(["10", "17", "12"]);
   });
 
   it("doubles the one-arm pounds of sessions logged on the Tonal before the planner kept the dial's", () => {

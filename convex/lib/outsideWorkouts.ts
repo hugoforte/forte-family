@@ -17,10 +17,10 @@ export type BringIn = {
   from: string;
   // The service that names an Exercise, and the Exercise as it names it.
   exerciseOf: (raw: unknown) => { service: OutsideService; ref: OutsideExercise };
-  // A Workout done before this keeps the Program workout it says it was; a
-  // later one comes in untagged, counted in `untagged`. -Infinity for a
-  // Connector, whose Workouts never move a Program.
-  programTagsBefore: number;
+  // What becomes of the Program workout a Workout says it was: "keep" it;
+  // "drop" it, counted in `untagged`; or "ignore" it, for a Connector, whose
+  // Workouts never move a Program.
+  programTags: "keep" | "drop" | "ignore";
 };
 
 // A Workout's Exercises are checked for shape and count before any is looked
@@ -72,11 +72,11 @@ export async function bringInWorkouts(
         exercises.push({ ...entry, exerciseId: await finder.find(service, ref) });
       }
       const fields = parseWorkoutFields({ ...rest, exercises });
-      const tagged = program !== undefined && fields.at < batch.programTagsBefore ? parseWorkoutFields({ ...rest, program, exercises }).program : undefined;
+      const tagged = program !== undefined && batch.programTags === "keep" ? parseWorkoutFields({ ...rest, program, exercises }).program : undefined;
       const named = fields.exercises.map((e) => ({ ...e, name: finder.nameOf(e.exerciseId) }));
       await ctx.db.insert("workouts", { ...fields, ...(tagged ? { program: tagged } : {}), memberId: batch.member._id, exercises: named, source, version: 1 });
       added += 1;
-      if (program !== undefined && !tagged && batch.programTagsBefore !== -Infinity) untagged += 1;
+      if (program !== undefined && batch.programTags === "drop") untagged += 1;
     } catch (err) {
       if (!(err instanceof ConvexError)) throw err;
       refused.push(`${title}: ${String(err.data)}`);

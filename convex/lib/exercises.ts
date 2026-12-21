@@ -127,8 +127,9 @@ export type OutsideExercise = { externalId: string; name: string; type: string; 
 // mutation's reads. An outside Exercise is, in order: the catalog's that
 // catalogId names; the Family's own added for it before; the Family's own of
 // that name and type; the catalog's one of that name and type; else one
-// added now for the Member. A name the Family already uses for another type
-// gets the service's name after it ("Lunge (Tonal)", then "Lunge (Tonal 2)").
+// added now for the Member. A name the Family or the catalog already uses for
+// another type gets the service's name after it ("Lunge (Tonal)", then
+// "Lunge (Tonal 2)").
 export class ExerciseFinder {
   // Names of the Exercises added, for the Activity.
   readonly added: string[] = [];
@@ -157,8 +158,9 @@ export class ExerciseFinder {
     const catalog = LIBRARY_BY_NAME.get(normalized(fields.name));
     if (catalog?.type === fields.type) return catalog.id;
     if (this.rows.length >= MAX_CUSTOM_EXERCISES) throw new ConvexError(`A Family has at most ${MAX_CUSTOM_EXERCISES} Exercises of its own`);
+    const taken = (name: string) => named(name) !== undefined || LIBRARY_BY_NAME.has(normalized(name));
     let name = fields.name;
-    for (let n = 1; same && named(name); n += 1) {
+    for (let n = 1; taken(name); n += 1) {
       if (n > 9) throw new ConvexError(`The Family already has the Exercise ${name}`);
       const suffix = ` (${service.name}${n === 1 ? "" : ` ${n}`})`;
       name = `${fields.name.slice(0, MAX_NAME - suffix.length)}${suffix}`;
@@ -181,7 +183,7 @@ export class ExerciseFinder {
   async recordAdded(caller: Caller, from: string): Promise<void> {
     if (this.added.length === 0) return;
     const shown = this.added.slice(0, 5).join(", ") + (this.added.length > 5 ? ` and ${this.added.length - 5} more` : "");
-    await recordChangeIn(this.ctx, "training", "exercise.added", caller, undefined, `${this.added.length} Exercise${this.added.length === 1 ? "" : "s"} from ${from}: ${shown}`);
+    await recordChangeIn(this.ctx, "training", "exercise.broughtIn", caller, undefined, `${this.added.length} Exercise${this.added.length === 1 ? "" : "s"} from ${from}: ${shown}`);
   }
 }
 

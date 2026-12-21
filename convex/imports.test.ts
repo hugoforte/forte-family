@@ -77,7 +77,7 @@ describe("the old planner's import", () => {
     ]);
     const activity = await t.run(async (ctx) => (await ctx.db.query("activity").collect()).map((a) => [a.action, a.summary]));
     expect(activity).toEqual([
-      ["exercise.added", "2 Exercises from the old planner: Single Arm Curl, Farmer walk"],
+      ["exercise.broughtIn", "2 Exercises from the old planner: Single Arm Curl, Farmer walk"],
       ["workout.imported", "2 Workouts from the old planner"],
     ]);
   });
@@ -124,12 +124,13 @@ describe("the old planner's import", () => {
     await expect(asParent.mutation(api.imports.program, { memberId: childId, program: carried })).rejects.toMatchObject({ data: "Sam already follows StrongLifts 5×5; stop it first" });
   });
 
-  it("brings sessions done since a Program the Member follows started in untagged, so it does not count them twice", async () => {
-    const { asChild, childId } = await setup();
+  it("brings sessions in untagged while the Member follows a Program, so it neither counts nor rereads them", async () => {
+    const { t, asChild, childId } = await setup();
     await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb", weights: [{ exercise: "squat", weight: 100 }] });
     vi.setSystemTime(NOW + 14 * DAY);
     const result = await asChild.mutation(api.imports.workouts, { memberId: childId, workouts: [strongLift("old", NOW - 3 * DAY), strongLift("since", NOW + 2 * DAY)] });
-    expect(result).toEqual({ added: 2, untagged: 1, refused: [] });
+    expect(result).toEqual({ added: 2, untagged: 2, refused: [] });
+    expect(await t.run(async (ctx) => (await ctx.db.query("workouts").collect()).map((w) => "program" in w))).toEqual([false, false]);
     const program = (await asChild.query(api.programs.get, { memberId: childId }))!;
     expect(program.next.workoutKey).toBe("A");
     expect(program.next.exercises.find((e) => e.key === "squat")?.weight).toBe(100);

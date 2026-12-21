@@ -96,7 +96,7 @@ Restoring takes two steps on purpose: the restore script fetches, checks and dec
    ```
 
    A Backup also holds each device's push address and keys (`pushSubscriptions`), so restored devices keep their notifications.
-6. Connections' sign-ins are sealed with `CONNECTOR_SEALING_KEY`, which a Backup does not hold. Restored onto a deployment with the same key, they work; with another, each Connection asks its Member to connect again ([connectors.md](connectors.md)).
+6. Connections' sign-ins are sealed with `CONNECTOR_SEALING_KEY`, which a Backup does not hold. Restored onto a deployment with another key, each Connection asks its Member to connect again ([connectors.md](connectors.md)). With the same key, a Connection works only if its service has not rotated the sign-in since the Backup. Tonal may rotate it on any poll, so expect each Tonal Connection to ask its Member to disconnect and connect again after any restore.
 
 ### By hand
 
@@ -115,7 +115,7 @@ node scripts/backup/drill.mjs --repo <you>/forte-family-backups --identity $HOME
 3. It imports the Backup with `--replace-all`, exports the deployment again and compares every table's documents, field by field, and every stored file's SHA-256 with the Backup.
 4. It imports the saved data back and checks that the target holds what it held before.
 
-It passes only when both comparisons find nothing. It fails on a Backup with no documents, and on an export holding anything it does not recognize, so a change in Convex's export format cannot pass unseen. It refuses a deployment whose `ALLOW_DEMO_SEED` is not `true`, which production never has, and it uses your Convex login, never a deploy key.
+It passes only when both comparisons find nothing. It fails on a Backup with no documents, and on an export holding anything it does not recognize, so a change in Convex's export format cannot pass unseen. It refuses a deployment whose `ALLOW_DEMO_SEED` is not `true`, which production never has, and one with `CONNECTORS` set, whose polls would change the restored Connections during the compare. It uses your Convex login, never a deploy key.
 
 Its decrypted files live in one temporary folder that is deleted at the end, also after Ctrl+C, which first puts the target's own data back (press it twice to quit at once, and skip that). If putting the data back fails, it keeps the target's own data (never the Backup's) in a file and prints the command to import it.
 

@@ -38,6 +38,7 @@ export const activityActionValidator = v.union(
   v.literal("workout.changed"),
   v.literal("workout.deleted"),
   v.literal("exercise.added"),
+  v.literal("exercise.broughtIn"),
   v.literal("program.started"),
   v.literal("program.changed"),
   v.literal("program.stopped"),
@@ -334,7 +335,7 @@ export default defineSchema({
     nextPollAt: v.number(),
   })
     .index("by_member", ["memberId"])
-    .index("by_next_poll", ["nextPollAt"]),
+    .index("by_connector_next_poll", ["connectorId", "nextPollAt"]),
 
   // The Family's own Exercises (lib/exercises.ts), beside the bundled
   // catalog. Shared with every Member who has Access to Training.

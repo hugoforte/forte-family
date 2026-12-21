@@ -121,7 +121,7 @@ function PersonImport({ person, targets }: { person: Person; targets: { _id: Id<
         const { leftOut } = await importProgram({ memberId: memberId as Id<"members">, program });
         carried = ` StrongLifts carries on from its weights.${leftOut.length ? ` Left out, since StrongLifts here keeps barbell weights only: ${leftOut.join("; ")}.` : ""}`;
       }
-      const kept = untagged ? ` ${untagged} done since the Member's Program started came in untagged, so the Program does not count them twice.` : "";
+      const kept = untagged ? ` ${plural(untagged, "StrongLifts session")} came in untagged, since the Member follows a Program here already.` : "";
       setProgress(`${plural(added, "Workout")} brought in${added < person.workouts.length - notIn.length ? "; the rest were in already" : ""}.${kept}${carried}`);
     } catch (err: unknown) {
       setProgress(added ? `${plural(added, "Workout")} brought in before it stopped.` : null);

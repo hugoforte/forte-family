@@ -6,7 +6,8 @@
 // Workouts logged on its page (StrongLifts sessions, on a barbell or the
 // Tonal), with each Exercise and Set, in kilograms as the bar or the dial showed;
 // how many Tonal sessions it holds, which the Tonal Connector brings in
-// itself; and where their StrongLifts 5×5 stands, when they follow it.
+// itself, and how many page sessions were left out as the same as one of
+// them; and where their StrongLifts 5×5 stands, when they follow it.
 
 export const FORMAT = "forte-family/training-history";
 export const VERSION = 1;
@@ -68,8 +69,14 @@ function dialSince(db) {
   return at;
 }
 
+// A session logged on the page and done on the Tonal is also among the Tonal's
+// own sessions, which the Tonal Connector brings in: one that began within
+// this long of a Tonal session of the same person is left out.
+const SAME_SESSION_MS = 3 * 60 * 60 * 1000;
+
 /** @param {Db} db @param {number} userId @param {number | undefined} onDialSince */
 function workoutsOf(db, userId, onDialSince) {
+  const onTonal = all(db, "SELECT started_at FROM details WHERE user_id = ? AND source = 'tonal'", userId).map((r) => Date.parse(r.started_at));
   const details = all(db, "SELECT activity_id, title, started_at, recorded_at, program, program_key FROM details WHERE user_id = ? AND source <> 'tonal' ORDER BY started_at, activity_id", userId);
   const exercisesOf = (/** @type {number} */ activityId) =>
     all(
@@ -80,25 +87,33 @@ function workoutsOf(db, userId, onDialSince) {
     );
   const setsOf = (/** @type {number} */ activityId, /** @type {number} */ position) =>
     all(db, "SELECT * FROM detail_sets WHERE activity_id = ? AND exercise_position = ? ORDER BY position", activityId, position);
-  return details.map((d) => {
+  const workouts = [];
+  let alsoOnTonal = 0;
+  for (const d of details) {
     const at = Date.parse(d.started_at);
     if (!Number.isFinite(at)) throw new Error(`Activity ${d.activity_id} started at ${d.started_at}, which is not a time`);
+    const exercises = exercisesOf(d.activity_id);
+    if (exercises.length > 0 && exercises.every((e) => e.done_on === "tonal") && onTonal.some((t) => Math.abs(t - at) <= SAME_SESSION_MS)) {
+      alsoOnTonal += 1;
+      continue;
+    }
     const programKey = d.program && d.program_key ? { program: { id: d.program, workoutKey: d.program_key } } : {};
     const perArm = onDialSince === undefined || Date.parse(d.recorded_at) < onDialSince;
     const setOf = (/** @type {string | null} */ doneOn) => (/** @type {Row} */ row) => setFrom(perArm && doneOn === "tonal" && present(row.weight_lb) ? { ...row, weight_lb: row.weight_lb * 2 } : row);
-    return {
+    workouts.push({
       externalId: String(d.activity_id),
       at,
       title: d.title || (d.program_key ? `StrongLift ${d.program_key}` : "Workout"),
       ...programKey,
-      exercises: exercisesOf(d.activity_id).map((e) => ({
+      exercises: exercises.map((e) => ({
         exercise: exerciseFrom(e),
         ...(e.done_on ? { equipment: e.done_on } : {}),
         ...(e.notes ? { notes: e.notes } : {}),
         sets: setsOf(d.activity_id, e.position).map(setOf(e.done_on)),
       })),
-    };
-  });
+    });
+  }
+  return { workouts, alsoOnTonal };
 }
 
 /** @param {Db} db @param {string} sql @param {(string | number)[]} args @returns {Row | undefined} */
@@ -152,7 +167,7 @@ export function exportPlanner(db, exportedAt = new Date()) {
       exportedAt: exportedAt.toISOString(),
       people: users.map((userId) => {
         const program = programOf(db, userId);
-        return { userId, workouts: workoutsOf(db, userId, onDialSince), tonalSessions: tonal(userId), ...(program ? { program } : {}) };
+        return { userId, ...workoutsOf(db, userId, onDialSince), tonalSessions: tonal(userId), ...(program ? { program } : {}) };
       }),
     };
   } finally {

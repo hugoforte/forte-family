@@ -170,22 +170,22 @@ export const disconnect = mutation({
 
 // The cron's run: each Connection due is polled in its own action, and its
 // next poll set now, so a slow or failing one never holds up the rest or
-// runs twice at once.
+// runs twice at once. A Connection of a Connector turned off is left as it
+// is, so a deployment without CONNECTORS (a restore drill's) writes nothing.
 export const pollDue = internalMutation({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
     const now = Date.now();
-    const due = await ctx.db
-      .query("connections")
-      .withIndex("by_next_poll", (q) => q.lte("nextPollAt", now))
-      .take(POLL_BATCH);
-    for (const c of due) {
-      const connector = enabledConnectors(env.CONNECTORS).find((x) => x.id === c.connectorId);
-      // A Connector turned off is not polled, but its Connection stays.
-      const every = (connector?.arrives.everyMinutes ?? 60) * 60_000;
-      await ctx.db.patch("connections", c._id, { nextPollAt: now + every });
-      if (connector) await ctx.scheduler.runAfter(0, internal.connections.pollOne, { connectionId: c._id });
+    for (const connector of enabledConnectors(env.CONNECTORS)) {
+      const due = await ctx.db
+        .query("connections")
+        .withIndex("by_connector_next_poll", (q) => q.eq("connectorId", connector.id).lte("nextPollAt", now))
+        .take(POLL_BATCH);
+      for (const c of due) {
+        await ctx.db.patch("connections", c._id, { nextPollAt: now + connector.arrives.everyMinutes * 60_000 });
+        await ctx.scheduler.runAfter(0, internal.connections.pollOne, { connectionId: c._id });
+      }
     }
     return null;
   },
@@ -277,7 +277,7 @@ export const bringIn = internalMutation({
     const connector = { id: c.connectorId, name };
     await requireOwnTraining(ctx, member);
     const finder = await ExerciseFinder.load(ctx, member._id);
-    const batch = { member, sourceId: c.connectorId, from: name, exerciseOf: (ref: unknown) => ({ service: connector, ref: ref as OutsideExercise }), programTagsBefore: -Infinity };
+    const batch = { member, sourceId: c.connectorId, from: name, exerciseOf: (ref: unknown) => ({ service: connector, ref: ref as OutsideExercise }), programTags: "ignore" as const };
     const { added, refused } = await bringInWorkouts(ctx, finder, batch, workouts);
     await ctx.db.patch("connections", c._id, {
       ...(cursor === undefined ? {} : { cursor }),

@@ -142,6 +142,20 @@ describe("Connections", () => {
     expect((await workouts(t)).map((w) => w.title)).toEqual(["Session 1", "Session 2", "Session 3"]);
   });
 
+  it("leave a Connection of a Connector turned off as it is, and poll it once the Connector is on again", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const before = await connections(t);
+    vi.stubEnv("CONNECTORS", "");
+    vi.setSystemTime(NOW + 31 * 60_000);
+    await poll(t);
+    expect(fake.seen).toEqual([]);
+    expect(await connections(t)).toEqual(before);
+    vi.stubEnv("CONNECTORS", "fake");
+    await poll(t);
+    expect(fake.seen).toEqual(["token-1"]);
+  });
+
   it("skip a Workout the Training rules refuse, and say so on the Connection", async () => {
     const { t, asChild } = await setup();
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
@@ -202,12 +216,12 @@ describe("Connections", () => {
     const [workout] = await workouts(t);
     expect(workout.exercises.map((e) => [e.exerciseId.split(":")[0], e.name])).toEqual([
       ["lib", "Goblet Squat"],
-      ["custom", "Face Pull"],
+      ["custom", "Face Pull (Fake Gym)"],
       ["custom", "Lunge (Fake Gym 2)"],
     ]);
     const added = await t.run(async (ctx) => (await ctx.db.query("exercises").collect()).filter((e) => e.source).map((e) => e.createdById));
     expect(added).toEqual([childId, childId]);
-    expect(await activity(t)).toContainEqual(["exercise.added", "2 Exercises from Fake Gym: Face Pull, Lunge (Fake Gym 2)"]);
+    expect(await activity(t)).toContainEqual(["exercise.broughtIn", "2 Exercises from Fake Gym: Face Pull (Fake Gym), Lunge (Fake Gym 2)"]);
   });
 
   it("refuse a Workout with too many Exercises or Sets before adding any of its Exercises", async () => {

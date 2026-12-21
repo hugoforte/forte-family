@@ -171,12 +171,16 @@ _Avoid_: Appointment, consultation
 ## Training
 
 **Workout**:
-One bout of training by one Member, recorded in ForteFamily or brought in through a Connector.
+One bout of training by one Member, recorded in ForteFamily, brought in through a Connector, or brought in once from the planner ForteFamily replaces.
 _Avoid_: Activity, routine
 
 **Exercise**:
 One movement in a Workout, such as a squat.
 _Avoid_: Movement, lift
+
+**Catalog**:
+The Exercises bundled with ForteFamily, which every Family has; a Family adds Exercises of its own beside them.
+_Avoid_: Exercise library
 
 **Set**:
 One run of an Exercise: what it records, such as repetitions and weight, a time or a distance, and how hard it felt.
