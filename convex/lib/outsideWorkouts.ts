@@ -17,8 +17,10 @@ export type BringIn = {
   from: string;
   // The service that names an Exercise, and the Exercise as it names it.
   exerciseOf: (raw: unknown) => { service: OutsideService; ref: OutsideExercise };
-  // Whether a Workout may say which Program workout it was. A Connector's never does.
-  allowProgram: boolean;
+  // A Workout done before this keeps the Program workout it says it was; a
+  // later one comes in untagged, counted in `untagged`. -Infinity for a
+  // Connector, whose Workouts never move a Program.
+  programTagsBefore: number;
 };
 
 // A Workout's Exercises are checked for shape and count before any is looked
@@ -35,8 +37,14 @@ function checkSizes(exercises: unknown): asserts exercises is { exercise: unknow
 // Writes the Workouts not brought in before. Each is checked alone: one the
 // Training rules refuse is skipped and named in `refused`, not written half,
 // though an Exercise added for it stays, ready for the next.
-export async function bringInWorkouts(ctx: MutationCtx, finder: ExerciseFinder, batch: BringIn, workouts: unknown[]): Promise<{ added: number; refused: string[] }> {
+export async function bringInWorkouts(
+  ctx: MutationCtx,
+  finder: ExerciseFinder,
+  batch: BringIn,
+  workouts: unknown[],
+): Promise<{ added: number; untagged: number; refused: string[] }> {
   let added = 0;
+  let untagged = 0;
   const refused: string[] = [];
   for (const raw of workouts) {
     const w = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -63,14 +71,16 @@ export async function bringInWorkouts(ctx: MutationCtx, finder: ExerciseFinder, 
         const { service, ref } = batch.exerciseOf(exercise);
         exercises.push({ ...entry, exerciseId: await finder.find(service, ref) });
       }
-      const fields = parseWorkoutFields({ ...rest, ...(batch.allowProgram && program !== undefined ? { program } : {}), exercises });
+      const fields = parseWorkoutFields({ ...rest, exercises });
+      const tagged = program !== undefined && fields.at < batch.programTagsBefore ? parseWorkoutFields({ ...rest, program, exercises }).program : undefined;
       const named = fields.exercises.map((e) => ({ ...e, name: finder.nameOf(e.exerciseId) }));
-      await ctx.db.insert("workouts", { ...fields, memberId: batch.member._id, exercises: named, source, version: 1 });
+      await ctx.db.insert("workouts", { ...fields, ...(tagged ? { program: tagged } : {}), memberId: batch.member._id, exercises: named, source, version: 1 });
       added += 1;
+      if (program !== undefined && !tagged && batch.programTagsBefore !== -Infinity) untagged += 1;
     } catch (err) {
       if (!(err instanceof ConvexError)) throw err;
       refused.push(`${title}: ${String(err.data)}`);
     }
   }
-  return { added, refused };
+  return { added, untagged, refused };
 }

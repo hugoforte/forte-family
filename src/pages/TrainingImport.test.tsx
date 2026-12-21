@@ -68,13 +68,16 @@ describe("the history import page", () => {
   });
 
   it("shows what a file holds, and brings it in batch by batch as the chosen Member, then carries StrongLifts on", async () => {
-    state.answers = { "imports:workouts": { added: 25, refused: [] }, "imports:program": { leftOut: ["squat on the tonal at 120 lb"] } };
+    state.answers = { "imports:workouts": { added: 25, untagged: 0, refused: [] }, "imports:program": { leftOut: ["squat on the tonal at 120 lb"] } };
     render(<TrainingImport viewer={viewer("parent")} />, { wrapper: MemoryRouter });
     chooseFile(JSON.stringify(exported(60)));
     expect(await screen.findByText("Person 1 in the old planner")).toBeInTheDocument();
     expect(screen.getByText(/^60 Workouts, /)).toBeInTheDocument();
     expect(screen.getByText("312 Tonal sessions, left for the Tonal Connection")).toBeInTheDocument();
     expect(screen.getByText("StrongLifts 5×5 on the tonal: squat 230 lb on the barbell")).toBeInTheDocument();
+    // A Parent chooses whom each person is, every time.
+    expect(screen.getByLabelText("Bring in as")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Bring in" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Bring in as"), { target: { value: "m-sam" } });
     fireEvent.click(screen.getByRole("button", { name: "Bring in" }));
     expect(await screen.findByText(/StrongLifts carries on from its weights/)).toHaveTextContent(
@@ -89,7 +92,7 @@ describe("the history import page", () => {
   });
 
   it("lets a Child bring in only their own, leaves StrongLifts alone when asked, and names what was refused", async () => {
-    state.answers = { "imports:workouts": { added: 1, refused: ["Workout: A Workout is not in the future"] } };
+    state.answers = { "imports:workouts": { added: 1, untagged: 1, refused: ["Workout: A Workout is not in the future"] } };
     render(<TrainingImport viewer={viewer("child")} />, { wrapper: MemoryRouter });
     chooseFile(JSON.stringify(exported(2)));
     await screen.findByText("Person 1 in the old planner");
@@ -98,7 +101,17 @@ describe("the history import page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Bring in" }));
     expect(await screen.findByText("1 Workout not brought in:")).toBeInTheDocument();
     expect(screen.getByText("Workout: A Workout is not in the future")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("1 done since the Member's Program started came in untagged, so the Program does not count them twice.");
     expect(state.calls.map(([name]) => name)).toEqual(["imports:workouts"]);
+  });
+
+  it("leaves Carry on unticked when the planner kept no barbell weights", async () => {
+    render(<TrainingImport viewer={viewer("child")} />, { wrapper: MemoryRouter });
+    const onTonal = exported(1);
+    onTonal.people[0].program.weights = [{ exercise: "squat", equipment: "tonal", weightLb: 120, failures: 0 }];
+    chooseFile(JSON.stringify(onTonal));
+    await screen.findByText("Person 1 in the old planner");
+    expect(screen.getByLabelText("Carry on StrongLifts from these weights")).not.toBeChecked();
   });
 
   it("shows why the backend refused", async () => {

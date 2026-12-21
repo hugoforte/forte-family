@@ -277,7 +277,7 @@ export const bringIn = internalMutation({
     const connector = { id: c.connectorId, name };
     await requireOwnTraining(ctx, member);
     const finder = await ExerciseFinder.load(ctx, member._id);
-    const batch = { member, sourceId: c.connectorId, from: name, exerciseOf: (ref: unknown) => ({ service: connector, ref: ref as OutsideExercise }), allowProgram: false };
+    const batch = { member, sourceId: c.connectorId, from: name, exerciseOf: (ref: unknown) => ({ service: connector, ref: ref as OutsideExercise }), programTagsBefore: -Infinity };
     const { added, refused } = await bringInWorkouts(ctx, finder, batch, workouts);
     await ctx.db.patch("connections", c._id, {
       ...(cursor === undefined ? {} : { cursor }),

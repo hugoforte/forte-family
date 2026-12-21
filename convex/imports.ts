@@ -13,7 +13,7 @@ import { recordChangeIn } from "./lib/activity";
 import { ExerciseFinder, type OutsideExercise } from "./lib/exercises";
 import { bringInWorkouts, type OutsideService } from "./lib/outsideWorkouts";
 import { nextWorkoutKey, PROGRAM_EQUIPMENT, PROGRAMS } from "./lib/programRules";
-import { startCarriedOver } from "./lib/programs";
+import { BACKDATE_GRACE, enrollmentOf, startCarriedOver } from "./lib/programs";
 import { IMPORT_BATCH } from "./lib/trainingRules";
 
 export { IMPORT_BATCH };
@@ -53,12 +53,17 @@ function exerciseOf(raw: unknown): { service: OutsideService; ref: OutsideExerci
 
 export const workouts = mutation({
   args: { memberId: v.id("members"), workouts: v.array(v.any()) },
-  returns: v.object({ added: v.number(), refused: v.array(v.string()) }),
+  returns: v.object({ added: v.number(), untagged: v.number(), refused: v.array(v.string()) }),
   handler: async (ctx, args) => {
     const { caller, member } = await importer(ctx, args.memberId);
     if (args.workouts.length > IMPORT_BATCH) throw new ConvexError(`Send at most ${IMPORT_BATCH} Workouts at a time`);
     const finder = await ExerciseFinder.load(ctx, member._id);
-    const result = await bringInWorkouts(ctx, finder, { member, sourceId: PLANNER.id, from: FROM, exerciseOf, allowProgram: true }, args.workouts);
+    // A Program the Member already follows replays its tagged Workouts done
+    // from its baseline on: the planner's sessions from then come in untagged,
+    // so they do not move it a second time.
+    const enrollment = await enrollmentOf(ctx, member._id);
+    const programTagsBefore = enrollment ? enrollment.since - BACKDATE_GRACE : Infinity;
+    const result = await bringInWorkouts(ctx, finder, { member, sourceId: PLANNER.id, from: FROM, exerciseOf, programTagsBefore }, args.workouts);
     await finder.recordAdded(caller, FROM);
     if (result.added > 0) {
       await recordChangeIn(ctx, "training", "workout.imported", caller, member._id, `${result.added} Workout${result.added === 1 ? "" : "s"} from ${FROM}`);
@@ -70,8 +75,8 @@ export const workouts = mutation({
 const carriedWeight = v.object({ exercise: v.string(), equipment: v.string(), weightLb: v.number(), failures: v.number() });
 
 // Starts StrongLifts where the planner left it. The barbell's weights carry
-// over; ForteFamily's StrongLifts keeps no Tonal weights yet, so those are
-// named in leftOut.
+// over, none below the empty bar; ForteFamily's StrongLifts keeps no Tonal
+// weights yet. What did not carry over as it was is named in leftOut.
 export const program = mutation({
   args: {
     memberId: v.id("members"),
@@ -93,10 +98,13 @@ export const program = mutation({
     const tracked = new Set<string>(PROGRAM_EQUIPMENT);
     const carried = given.weights.filter((w) => tracked.has(w.equipment));
     const leftOut = given.weights.filter((w) => !tracked.has(w.equipment)).map((w) => `${w.exercise} on the ${w.equipment} at ${w.weightLb} lb`);
+    // The planner let a deload go below the empty bar; StrongLifts here starts there.
+    const bar = program.units.lb.barbell.bar;
+    for (const w of carried) if (w.weightLb < bar) leftOut.push(`${w.exercise} at ${w.weightLb} lb, raised to the ${bar} lb bar`);
     await startCarriedOver(ctx, caller, member, {
       warmUps: given.warmUps,
       ...(lastKey !== undefined ? { lastKey } : {}),
-      weights: carried.map((w) => ({ exercise: w.exercise, weight: w.weightLb, failures: w.failures })),
+      weights: carried.map((w) => ({ exercise: w.exercise, weight: Math.max(w.weightLb, bar), failures: w.failures })),
     });
     return { leftOut };
   },

@@ -8,12 +8,19 @@
 // The file holds the Workouts it lists: keep it to yourself, and delete it
 // once it is brought in.
 import { writeFileSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { exportPlanner } from "./planner.mjs";
 
 const [dbPath, outPath] = process.argv.slice(2);
 if (!dbPath || !outPath) {
   console.error("Usage: node scripts/import/export-planner-training.mjs <training.db> <out.json>");
+  process.exit(2);
+}
+// The file holds a Family's training data, which never goes in this repository.
+const fromRepo = relative(resolve(import.meta.dirname, "../.."), resolve(outPath));
+if (!fromRepo.startsWith("..") && !isAbsolute(fromRepo)) {
+  console.error(`Write the file outside this repository, such as in your Downloads folder: ${outPath} is inside it`);
   process.exit(2);
 }
 

@@ -4,9 +4,9 @@ How a Member brings their training history in from the planner ForteFamily repla
 
 ## What comes in
 
-- Each Workout the old planner kept that was logged there, with a barbell or by hand: its Exercises in order, the equipment each was done on, its notes, and every Set with its kind, reps, weight, time, distance and RPE. Weights become kilograms; each Member still sees their own unit. A StrongLifts session stays tagged as the workout it was (A or B).
+- Each Workout logged on the old planner's page (its StrongLifts sessions, on a barbell or on the Tonal): its Exercises in order, the equipment each was done on, its notes, and every Set with its kind, reps, weight, time, distance and RPE. Weights become kilograms as the bar or the Tonal's dial showed them (the planner's early Tonal sessions kept one arm's pounds; the export doubles them); each Member still sees their own unit. A StrongLifts session stays tagged as the workout it was (A or B), except one done since a Program the Member already follows here started, which comes in untagged so the Program does not count it twice. How long each Workout took does not come in: the planner kept that elsewhere.
 - Not the old planner's Tonal sessions: the Tonal Connection brings those in from Tonal itself ([connectors.md](connectors.md)). The export counts them, so you can check they all arrive.
-- Where StrongLifts 5×5 stood, when the person followed it: each Exercise's working weight on the barbell and its misses in a row, whether warm-ups were on, and which workout comes next. ForteFamily's StrongLifts keeps barbell weights only, so the old planner's Tonal weights are named on the page and left out.
+- Where StrongLifts 5×5 stood, when the person followed it: each Exercise's working weight on the barbell and its misses in a row, whether warm-ups were on, and which workout comes next. ForteFamily's StrongLifts keeps barbell weights only, so the old planner's Tonal weights are named on the page and left out; a person who followed it on the Tonal only starts here from the empty bar, so the page leaves **Carry on** unticked for them. A weight the planner had deloaded below the empty bar starts at the bar, and the page says so.
 - Each Exercise is found as a Connector's are: the catalog's for a catalog Exercise; the one the Tonal Connection uses for a Tonal exercise; else the Family's own of the same name and type; else a new one of the Family's own. Parents see the Exercises added, and each batch of Workouts, in the Activity.
 
 Each Workout comes in once, however often the file is brought in, so bringing it in again after a failure is safe. A Workout the Training rules refuse, such as one with more than 30 Exercises, is named on the page and skipped. A Member who already follows a Program keeps it: stop it first to carry StrongLifts over.
@@ -23,7 +23,7 @@ On the machine that holds the old planner's data, from a checkout of this reposi
 node scripts/import/export-planner-training.mjs <path to training.db> <path to the file to write>
 ```
 
-It opens `training.db` read-only, so the old planner can keep running, and refuses to write over a file already there. It prints, for each person in the database (by their old user id), how many Workouts it exported, how many Tonal sessions it left for the Tonal Connection, and what their StrongLifts is planned on.
+Write the file outside the repository, such as `$env:USERPROFILE\Downloads\forte-family-training-history.json`: the command refuses a path inside it. It opens `training.db` read-only and reads it in one go, so the old planner can keep running, and refuses to write over a file already there. It prints, for each person in the database (by their old user id), how many Workouts it exported, how many Tonal sessions it left for the Tonal Connection, and what their StrongLifts is planned on.
 
 The file holds the history it exports: keep it on that machine, and delete it once it is brought in.
 
@@ -31,7 +31,7 @@ The file holds the history it exports: keep it on that machine, and delete it on
 
 1. Open `/training/import` in ForteFamily (the page is not linked from the app, since it is needed once), signed in as the Member, or as a Parent.
 2. Choose the file. The page lists each person in it, with their Workouts, Tonal sessions and StrongLifts weights.
-3. For each person to bring in, choose the Member they are, leave **Carry on StrongLifts from these weights** ticked to carry the Program over, and choose **Bring in**. The page sends the Workouts 50 at a time and says how many came in.
+3. For each person to bring in, choose the Member they are (a Parent chooses each time; bringing a person in as the wrong Member takes deleting their Workouts by hand), leave **Carry on StrongLifts from these weights** ticked to carry the Program over, and choose **Bring in**. The page sends the Workouts 50 at a time and says how many came in.
 4. Delete the file.
 
 ## Code

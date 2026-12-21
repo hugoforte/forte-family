@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -56,8 +56,9 @@ function planner() {
   return db;
 }
 
-const kg = (pounds) => Math.round(pounds * 0.45359237 * 1000) / 1000;
+const kg = (/** @type {number} */ pounds) => Math.round(pounds * 0.45359237 * 1000) / 1000;
 
+/** @type {string | undefined} */
 let dir;
 afterEach(() => {
   if (dir) rmSync(dir, { recursive: true, force: true });
@@ -113,6 +114,28 @@ describe("the old planner's export", () => {
     expect(second).toEqual({ userId: 2, tonalSessions: 0, workouts: [expect.objectContaining({ externalId: "20", title: "Walk" })] });
   });
 
+  it("doubles the one-arm pounds of sessions logged on the Tonal before the planner kept the dial's", () => {
+    const db = planner();
+    db.exec(`
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO settings VALUES ('tonal_weights_on_dial_at', '2026-11-12T00:00:00.000Z');
+      INSERT INTO details VALUES (14, 1, 'manual', NULL, 'StrongLift B', '2026-11-08T07:00:00.000Z', 'stronglifts', 'B', '2026-11-08T08:00:00.000Z');
+      INSERT INTO details VALUES (15, 1, 'manual', NULL, 'StrongLift A', '2026-11-13T07:00:00.000Z', 'stronglifts', 'A', '2026-11-13T08:00:00.000Z');
+      INSERT INTO detail_exercises VALUES (14, 0, 'lib:Barbell_Squat', NULL, NULL, 'tonal');
+      INSERT INTO detail_exercises VALUES (14, 1, 'lib:Barbell_Squat', NULL, NULL, 'barbell');
+      INSERT INTO detail_exercises VALUES (15, 0, 'lib:Barbell_Squat', NULL, NULL, 'tonal');
+      INSERT INTO detail_sets (activity_id, exercise_position, position, type, done, reps, weight_lb) VALUES (14, 0, 0, 'normal', 1, 5, 43.5);
+      INSERT INTO detail_sets (activity_id, exercise_position, position, type, done, reps, weight_lb) VALUES (14, 1, 0, 'normal', 1, 5, 135);
+      INSERT INTO detail_sets (activity_id, exercise_position, position, type, done, reps, weight_lb) VALUES (15, 0, 0, 'normal', 1, 5, 90);
+    `);
+    const weights = (/** @type {string} */ id) => exportPlanner(db).people[0].workouts.find((w) => w.externalId === id)?.exercises.map((e) => [e.equipment, e.sets[0].weightKg]);
+    expect(weights("14")).toEqual([
+      ["tonal", kg(87)],
+      ["barbell", kg(135)],
+    ]);
+    expect(weights("15")).toEqual([["tonal", kg(90)]]);
+  });
+
   it("names what it cannot read rather than guess", () => {
     const db = planner();
     db.exec("UPDATE detail_sets SET type = 'cluster' WHERE activity_id = 12");
@@ -131,5 +154,9 @@ describe("the old planner's export", () => {
     expect(printed).toContain("Bring it in at /training/import, then delete it.");
     expect(JSON.parse(readFileSync(outPath, "utf8"))).toMatchObject({ format: FORMAT, people: [] });
     expect(() => execFileSync(process.execPath, [script, dbPath, outPath], { stdio: "ignore" })).toThrow();
+    // Never inside the repository, where a commit could take it.
+    const inRepo = join(import.meta.dirname, "forte-family-training-test.json");
+    expect(() => execFileSync(process.execPath, [script, dbPath, inRepo], { stdio: "ignore" })).toThrow();
+    expect(existsSync(inRepo)).toBe(false);
   });
 });

@@ -287,7 +287,8 @@ export default defineSchema({
     // The time zone it was logged from, for the day the Activity says.
     timeZone: v.optional(v.string()),
     program: v.optional(workoutProgramValidator),
-    // Where a Workout brought in by a Connection came from, so it comes in once.
+    // Where a Workout brought in from outside came from (a Connector's id, or
+    // "yuvomi" for the old planner's history) and its id there, so it comes in once.
     source: v.optional(v.object({ connectorId: v.string(), externalId: v.string() })),
     // Goes up by one on every change, as a Chore's does.
     version: v.number(),

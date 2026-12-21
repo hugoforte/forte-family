@@ -63,8 +63,8 @@ describe("the old planner's import", () => {
   it("brings a Member's Workouts in once, tagged as they were, its Exercises found as Tonal and the planner named them", async () => {
     const { t, asChild, childId } = await setup();
     const sent = [strongLift("10", NOW - 3 * DAY), byHand("12", NOW - 2 * DAY)];
-    expect(await asChild.mutation(api.imports.workouts, { memberId: childId, workouts: sent })).toEqual({ added: 2, refused: [] });
-    expect(await asChild.mutation(api.imports.workouts, { memberId: childId, workouts: sent })).toEqual({ added: 0, refused: [] });
+    expect(await asChild.mutation(api.imports.workouts, { memberId: childId, workouts: sent })).toEqual({ added: 2, untagged: 0, refused: [] });
+    expect(await asChild.mutation(api.imports.workouts, { memberId: childId, workouts: sent })).toEqual({ added: 0, untagged: 0, refused: [] });
     const workouts = await t.run(async (ctx) => ctx.db.query("workouts").collect());
     expect(workouts).toHaveLength(2);
     expect(workouts[0]).toMatchObject({ memberId: childId, title: "StrongLift A", program: { id: "stronglifts", workoutKey: "A" }, source: { connectorId: "yuvomi", externalId: "10" } });
@@ -124,11 +124,24 @@ describe("the old planner's import", () => {
     await expect(asParent.mutation(api.imports.program, { memberId: childId, program: carried })).rejects.toMatchObject({ data: "Sam already follows StrongLifts 5×5; stop it first" });
   });
 
-  it("refuses misses or weights StrongLifts cannot hold", async () => {
+  it("brings sessions done since a Program the Member follows started in untagged, so it does not count them twice", async () => {
+    const { asChild, childId } = await setup();
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb", weights: [{ exercise: "squat", weight: 100 }] });
+    vi.setSystemTime(NOW + 14 * DAY);
+    const result = await asChild.mutation(api.imports.workouts, { memberId: childId, workouts: [strongLift("old", NOW - 3 * DAY), strongLift("since", NOW + 2 * DAY)] });
+    expect(result).toEqual({ added: 2, untagged: 1, refused: [] });
+    const program = (await asChild.query(api.programs.get, { memberId: childId }))!;
+    expect(program.next.workoutKey).toBe("A");
+    expect(program.next.exercises.find((e) => e.key === "squat")?.weight).toBe(100);
+  });
+
+  it("refuses misses StrongLifts cannot hold, and raises a weight below the bar to it", async () => {
     const { asChild, childId } = await setup();
     const withSquat = (weightLb: number, failures: number) => ({ ...carried, weights: [{ exercise: "squat", equipment: "barbell", weightLb, failures }] });
     await expect(asChild.mutation(api.imports.program, { memberId: childId, program: withSquat(230, 3) })).rejects.toMatchObject({ data: "Misses in a row are a whole number from 0 to 2" });
-    await expect(asChild.mutation(api.imports.program, { memberId: childId, program: withSquat(20, 0) })).rejects.toMatchObject({ data: expect.stringMatching(/^The weight for Squat is from 45 to /) });
+    expect(await asChild.mutation(api.imports.program, { memberId: childId, program: withSquat(40, 0) })).toEqual({ leftOut: ["squat at 40 lb, raised to the 45 lb bar"] });
+    expect((await asChild.query(api.programs.get, { memberId: childId }))!.next.exercises.find((e) => e.key === "squat")?.weight).toBe(45);
+    await asChild.mutation(api.programs.stop, { memberId: childId, version: 1 });
     await expect(asChild.mutation(api.imports.program, { memberId: childId, program: { ...carried, nextKey: "C" } })).rejects.toMatchObject({ data: "StrongLifts 5×5 has no workout C" });
   });
 });

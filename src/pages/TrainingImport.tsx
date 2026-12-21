@@ -81,34 +81,38 @@ function ImportContent({ viewer }: { viewer: Doc<"members"> }) {
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       </div>
       {people?.length === 0 && <p className="text-sm text-stone-600">That export lists no one.</p>}
-      {people?.map((p) => <PersonImport key={p.userId} person={p} targets={targets} viewer={viewer} />)}
+      {people?.map((p) => <PersonImport key={p.userId} person={p} targets={targets} />)}
     </div>
   );
 }
 
-function PersonImport({ person, targets, viewer }: { person: Person; targets: { _id: Id<"members">; name: string }[]; viewer: Doc<"members"> }) {
+function PersonImport({ person, targets }: { person: Person; targets: { _id: Id<"members">; name: string }[] }) {
   const importWorkouts = useMutation(api.imports.workouts);
   const importProgram = useMutation(api.imports.program);
-  const [memberId, setMemberId] = useState<string>(viewer._id);
-  const [carryOn, setCarryOn] = useState(person.program !== undefined);
+  // Chosen each time: a person brought in as the wrong Member takes deleting by hand.
+  const [memberId, setMemberId] = useState<string>(targets.length === 1 ? targets[0]._id : "");
+  const times = person.workouts.map((w) => w.at);
+  const barbell = person.program?.weights.filter((w) => w.equipment === "barbell") ?? [];
+  // Only barbell weights carry over, so with none there is nothing to carry on from.
+  const [carryOn, setCarryOn] = useState(barbell.length > 0);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [refused, setRefused] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const times = person.workouts.map((w) => w.at);
-  const barbell = person.program?.weights.filter((w) => w.equipment === "barbell") ?? [];
 
   const bringIn = async () => {
     setBusy(true);
     setError(null);
     setRefused([]);
     let added = 0;
+    let untagged = 0;
     const notIn: string[] = [];
     try {
       for (let i = 0; i < person.workouts.length; i += IMPORT_BATCH) {
         setProgress(`Bringing in ${Math.min(i + IMPORT_BATCH, person.workouts.length)} of ${person.workouts.length}…`);
         const result = await importWorkouts({ memberId: memberId as Id<"members">, workouts: person.workouts.slice(i, i + IMPORT_BATCH) });
         added += result.added;
+        untagged += result.untagged;
         notIn.push(...result.refused);
       }
       let carried = "";
@@ -117,7 +121,8 @@ function PersonImport({ person, targets, viewer }: { person: Person; targets: { 
         const { leftOut } = await importProgram({ memberId: memberId as Id<"members">, program });
         carried = ` StrongLifts carries on from its weights.${leftOut.length ? ` Left out, since StrongLifts here keeps barbell weights only: ${leftOut.join("; ")}.` : ""}`;
       }
-      setProgress(`${plural(added, "Workout")} brought in${added < person.workouts.length - notIn.length ? "; the rest were in already" : ""}.${carried}`);
+      const kept = untagged ? ` ${untagged} done since the Member's Program started came in untagged, so the Program does not count them twice.` : "";
+      setProgress(`${plural(added, "Workout")} brought in${added < person.workouts.length - notIn.length ? "; the rest were in already" : ""}.${kept}${carried}`);
     } catch (err: unknown) {
       setProgress(added ? `${plural(added, "Workout")} brought in before it stopped.` : null);
       setError(userMessage(err));
@@ -146,6 +151,7 @@ function PersonImport({ person, targets, viewer }: { person: Person; targets: { 
       <label className="block text-sm font-medium">
         Bring in as
         <select className={input} value={memberId} onChange={(e) => setMemberId(e.target.value)} disabled={busy}>
+          {targets.length > 1 && <option value="">Choose a Member</option>}
           {targets.map((m) => (
             <option key={m._id} value={m._id}>
               {m.name}
@@ -159,7 +165,7 @@ function PersonImport({ person, targets, viewer }: { person: Person; targets: { 
           Carry on StrongLifts from these weights
         </label>
       )}
-      <button type="button" className={`${primary} w-full`} disabled={busy || person.workouts.length + (carryOn ? 1 : 0) === 0} onClick={() => void bringIn()}>
+      <button type="button" className={`${primary} w-full`} disabled={busy || memberId === "" || person.workouts.length + (carryOn ? 1 : 0) === 0} onClick={() => void bringIn()}>
         Bring in
       </button>
       {progress && <p role="status" className="text-sm text-brand-700">{progress}</p>}
