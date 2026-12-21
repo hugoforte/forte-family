@@ -26,8 +26,8 @@ import {
   replay,
   roundTo,
   stateKey,
-  type LiftStates,
-  type PlannedLift,
+  type ExerciseStates,
+  type PlannedExercise,
   type Program,
   type ProgramId,
 } from "./programRules";
@@ -66,7 +66,7 @@ async function enrollmentFor(ctx: QueryCtx | MutationCtx, memberId: string, vers
   return enrollment;
 }
 
-export type ProgramState = { program: Program; states: LiftStates; lastKey?: string; outcomes: ReturnType<typeof replay>["outcomes"] };
+export type ProgramState = { program: Program; states: ExerciseStates; lastKey?: string; outcomes: ReturnType<typeof replay>["outcomes"] };
 
 // Where each Exercise stands now, replayed over the Program's Workouts logged and done since the baseline.
 export async function programState(ctx: QueryCtx | MutationCtx, enrollment: Doc<"enrollments">): Promise<ProgramState> {
@@ -87,35 +87,35 @@ export async function programState(ctx: QueryCtx | MutationCtx, enrollment: Doc<
       sets: e.sets.map((s) => ({ reps: s.reps, weightKg: s.weightKg, warmup: s.kind === "warmup", done: s.done })),
     })),
   }));
-  const baseline = Object.fromEntries(enrollment.baseline.map((b) => [stateKey(b.lift, b.equipment), { weight: b.weight, failures: b.failures }]));
+  const baseline = Object.fromEntries(enrollment.baseline.map((b) => [stateKey(b.exercise, b.equipment), { weight: b.weight, failures: b.failures }]));
   const replayed = replay(program, enrollment.unit, baseline, sessions, PROGRAM_EQUIPMENT);
   return { program, states: replayed.states, lastKey: replayed.lastKey ?? enrollment.lastKey, outcomes: replayed.outcomes };
 }
 
-export type NextWorkout = { workoutKey: string; title: string; lifts: PlannedLift[] };
+export type NextWorkout = { workoutKey: string; title: string; exercises: PlannedExercise[] };
 
 export function nextWorkout(enrollment: Doc<"enrollments">, state: ProgramState): NextWorkout {
   const workoutKey = nextWorkoutKey(state.program, state.lastKey);
   return {
     workoutKey,
     title: programTitle(state.program, workoutKey),
-    lifts: plan(state.program, enrollment.unit, workoutKey, enrollment.equipment, state.states, enrollment.warmUps),
+    exercises: plan(state.program, enrollment.unit, workoutKey, enrollment.equipment, state.states, enrollment.warmUps),
   };
 }
 
-type Weights = { lift: string; weight: number }[];
+type Weights = { exercise: string; weight: number }[];
 
-// Weights as a list of { lift, weight }, at most one per Exercise.
+// Weights as a list of { exercise, weight }, at most one per Exercise.
 function parseWeights(raw: unknown): Weights {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw) || raw.length > 20) throw new ConvexError("weights is a list of at most 20");
   const weights = raw.map((w) => {
     const o = asObject(w);
-    if (typeof o.lift !== "string" || o.lift.length === 0 || o.lift.length > 32) throw new ConvexError("Each weight names an Exercise of the Program by its key");
-    if (typeof o.weight !== "number" || !Number.isFinite(o.weight) || o.weight <= 0) throw new ConvexError(`The weight for ${o.lift} is a number above 0`);
-    return { lift: o.lift, weight: o.weight };
+    if (typeof o.exercise !== "string" || o.exercise.length === 0 || o.exercise.length > 32) throw new ConvexError("Each weight names an Exercise of the Program by its key");
+    if (typeof o.weight !== "number" || !Number.isFinite(o.weight) || o.weight <= 0) throw new ConvexError(`The weight for ${o.exercise} is a number above 0`);
+    return { exercise: o.exercise, weight: o.weight };
   });
-  if (new Set(weights.map((w) => w.lift)).size < weights.length) throw new ConvexError("Give each Exercise at most one weight");
+  if (new Set(weights.map((w) => w.exercise)).size < weights.length) throw new ConvexError("Give each Exercise at most one weight");
   return weights;
 }
 
@@ -126,11 +126,11 @@ function programWeights(program: Program, unit: WeightUnit, weights: Weights): W
   const min = barbell.bar;
   const max = unit === "kg" ? MAX_WEIGHT_KG : MAX_WEIGHT_KG / KG_PER_LB;
   return weights.map((w) => {
-    const lift = program.lifts.find((l) => l.key === w.lift);
-    if (!lift) throw new ConvexError(`${program.name} has no ${w.lift}; its Exercises are ${program.lifts.map((l) => l.key).join(", ")}`);
+    const exercise = program.exercises.find((l) => l.key === w.exercise);
+    if (!exercise) throw new ConvexError(`${program.name} has no ${w.exercise}; its Exercises are ${program.exercises.map((l) => l.key).join(", ")}`);
     const weight = roundTo(w.weight, round);
-    if (weight < min || weight > max) throw new ConvexError(`The weight for ${lift.name} is from ${min} to ${Math.floor(max)} ${unit}`);
-    return { lift: w.lift, weight };
+    if (weight < min || weight > max) throw new ConvexError(`The weight for ${exercise.name} is from ${min} to ${Math.floor(max)} ${unit}`);
+    return { exercise: w.exercise, weight };
   });
 }
 
@@ -171,10 +171,10 @@ const start: ProposalKind<StartArgs> = {
     await checkStart(ctx, args);
     const member = await memberNamed(ctx, args.memberId);
     const program = PROGRAMS[args.programId];
-    const given = new Map(args.weights.map((w) => [w.lift, w.weight]));
+    const given = new Map(args.weights.map((w) => [w.exercise, w.weight]));
     // Only what was given; every other Exercise starts where the Program says.
     const baseline = PROGRAM_EQUIPMENT.flatMap((equipment) =>
-      program.lifts.filter((l) => given.has(l.key)).map((l) => ({ lift: l.key, equipment, weight: given.get(l.key)!, failures: 0 })),
+      program.exercises.filter((l) => given.has(l.key)).map((l) => ({ exercise: l.key, equipment, weight: given.get(l.key)!, failures: 0 })),
     );
     await ctx.db.insert("enrollments", {
       memberId: member._id,
@@ -230,15 +230,15 @@ const change: ProposalKind<ChangeArgs> = {
       return;
     }
     const state = await programState(ctx, enrollment);
-    const states: LiftStates = { ...state.states };
-    for (const w of weights) states[stateKey(w.lift, enrollment.equipment)] = { weight: w.weight, failures: 0 };
+    const states: ExerciseStates = { ...state.states };
+    for (const w of weights) states[stateKey(w.exercise, enrollment.equipment)] = { weight: w.weight, failures: 0 };
     const keys = Object.keys(program.workouts);
     // The workout before the one asked for, so that one comes next.
     const lastKey = args.nextKey === undefined ? state.lastKey : keys[(keys.indexOf(args.nextKey) + keys.length - 1) % keys.length];
     await ctx.db.patch("enrollments", enrollment._id, {
       baseline: Object.entries(states).map(([key, s]) => {
-        const [lift, equipment] = key.split(":");
-        return { lift, equipment, weight: s.weight, failures: s.failures };
+        const [exercise, equipment] = key.split(":");
+        return { exercise, equipment, weight: s.weight, failures: s.failures };
       }),
       lastKey,
       since: Date.now(),
@@ -261,7 +261,7 @@ function checkChange(program: Program, unit: WeightUnit, args: ChangeArgs): Weig
 
 function describeChange(enrollment: Doc<"enrollments">, args: ChangeArgs): string {
   const program = PROGRAMS[enrollment.programId];
-  const parts = args.weights.map((w) => `${program.lifts.find((l) => l.key === w.lift)?.name ?? w.lift} at ${w.weight} ${enrollment.unit}`);
+  const parts = args.weights.map((w) => `${program.exercises.find((l) => l.key === w.exercise)?.name ?? w.exercise} at ${w.weight} ${enrollment.unit}`);
   if (args.nextKey !== undefined) parts.push(`next is ${programTitle(program, args.nextKey)}`);
   if (args.warmUps !== undefined) parts.push(args.warmUps ? "warm-ups on" : "warm-ups off");
   return parts.join(", ");

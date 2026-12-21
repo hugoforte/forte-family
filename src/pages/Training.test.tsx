@@ -79,7 +79,7 @@ const enrollment = {
   next: {
     workoutKey: "B",
     title: "StrongLift B",
-    lifts: [
+    exercises: [
       {
         key: "squat",
         name: "Squat",
@@ -93,7 +93,7 @@ const enrollment = {
       },
     ],
   },
-  recent: [{ at: AT, workoutKey: "A", lifts: [{ key: "squat", equipment: "barbell", outcome: "failure", from: 60, to: 60 }] }],
+  recent: [{ at: AT, workoutKey: "A", exercises: [{ key: "squat", equipment: "barbell", outcome: "failure", from: 60, to: 60 }] }],
 };
 
 beforeEach(() => {
@@ -299,7 +299,7 @@ describe("Training", () => {
     fireEvent.change(within(group).getByLabelText("Squat"), { target: { value: "135" } });
     fireEvent.click(within(group).getByRole("button", { name: "Start" }));
     expect(await screen.findByText("StrongLifts 5×5 started.")).toBeInTheDocument();
-    expect(state.calls).toEqual([["programs:start", { memberId: "sam", programId: "stronglifts", unit: "lb", weights: [{ lift: "squat", weight: 135 }] }]]);
+    expect(state.calls).toEqual([["programs:start", { memberId: "sam", programId: "stronglifts", unit: "lb", weights: [{ exercise: "squat", weight: 135 }] }]]);
   });
 
   it("shows the next workout, and logs it as that Program workout with its warm-ups and work Sets", async () => {
@@ -343,7 +343,7 @@ describe("Training", () => {
     fireEvent.click(within(group).getByLabelText("Plan warm-up Sets"));
     fireEvent.click(within(group).getByRole("button", { name: "Save" }));
     expect(await screen.findByText("StrongLifts 5×5 was changed.")).toBeInTheDocument();
-    expect(state.calls[0]).toEqual(["programs:change", { memberId: "sam", version: 3, weights: [{ lift: "squat", weight: 55 }], warmUps: false, nextKey: "A" }]);
+    expect(state.calls[0]).toEqual(["programs:change", { memberId: "sam", version: 3, weights: [{ exercise: "squat", weight: 55 }], warmUps: false, nextKey: "A" }]);
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     fireEvent.click(screen.getByRole("button", { name: "Stop StrongLifts 5×5" }));
     expect(window.confirm).toHaveBeenCalledWith("Stop StrongLifts 5×5? The Workouts stay.");
@@ -361,7 +361,7 @@ describe("Training", () => {
     fireEvent.change(within(group).getByLabelText("Squat"), { target: { value: "55" } });
     fireEvent.click(within(group).getByRole("button", { name: "Save" }));
     await screen.findByText("StrongLifts 5×5 was changed.");
-    expect(state.calls[0]).toEqual(["programs:change", { memberId: "sam", version: 3, weights: [{ lift: "squat", weight: 55 }] }]);
+    expect(state.calls[0]).toEqual(["programs:change", { memberId: "sam", version: 3, weights: [{ exercise: "squat", weight: 55 }] }]);
   });
 
   it("closes an open change form when another Member's Program is shown", () => {

@@ -146,7 +146,7 @@ export const getProgram = internalQuery({
       next: {
         title: next.title,
         program: { id: enrollment.programId, workoutKey: next.workoutKey },
-        exercises: next.lifts.map((l) => ({
+        exercises: next.exercises.map((l) => ({
           exerciseId: l.exerciseId,
           name: l.name,
           sets: l.sets,

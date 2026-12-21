@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { liftByKey, PROGRAMS, programTitle, STRONGLIFTS } from "../../convex/lib/programRules";
+import { exerciseByKey, PROGRAMS, programTitle, STRONGLIFTS } from "../../convex/lib/programRules";
 import type { WeightUnit } from "../../convex/lib/trainingRules";
 import { input, primary, secondary } from "../design/choresUi";
 import { userMessage } from "../lib/errors";
@@ -70,10 +70,10 @@ function StartProgram({ memberId, own, unit, notify }: { memberId: Id<"members">
     try {
       const given = Object.entries(weights)
         .filter(([, text]) => text.trim() !== "")
-        .map(([lift, text]) => {
+        .map(([exercise, text]) => {
           const weight = Number(text.trim().replace(",", "."));
-          if (!Number.isFinite(weight)) throw new ConvexError(`The weight for ${liftByKey(program, lift).name} is not a number`);
-          return { lift, weight };
+          if (!Number.isFinite(weight)) throw new ConvexError(`The weight for ${exerciseByKey(program, exercise).name} is not a number`);
+          return { exercise, weight };
         });
       const result = await start({ memberId, programId: program.id, unit: chosenUnit, weights: given });
       notify(result.status === "proposed" ? PROPOSED : `${program.name} started.`);
@@ -96,7 +96,7 @@ function StartProgram({ memberId, own, unit, notify }: { memberId: Id<"members">
         </select>
       </label>
       <div className="grid grid-cols-2 gap-3">
-        {program.lifts.map((l) => (
+        {program.exercises.map((l) => (
           <label key={l.key} className="block">
             <span className="text-sm font-medium">{l.name}</span>
             <input
@@ -133,7 +133,7 @@ export function prefillFor(memberId: Id<"members">, enrollment: Enrollment): Pre
     memberId,
     title: next.title,
     program: { id: programId, workoutKey: next.workoutKey },
-    exercises: next.lifts.map((l) => ({
+    exercises: next.exercises.map((l) => ({
       exerciseId: l.exerciseId,
       name: l.name,
       equipment: enrollment.equipment,
@@ -164,7 +164,7 @@ function NextWorkout({
       <h2 className="text-lg font-semibold">{name}</h2>
       <p className="font-medium">Next: {next.title}</p>
       <ul aria-label={`Exercises of ${next.title}`} className="space-y-2 text-sm">
-        {next.lifts.map((l) => (
+        {next.exercises.map((l) => (
           <li key={l.key} className="break-words">
             <span className="font-medium">{l.name}</span>: {reps(l.reps, l.sets)} at {l.weight} {unit}
             {l.plates ? ` (${l.plates})` : ""}
@@ -176,9 +176,9 @@ function NextWorkout({
       {last && (
         <p className="text-sm text-stone-600">
           Last: {programTitle(PROGRAMS[enrollment.programId], last.workoutKey)},{" "}
-          {last.lifts
+          {last.exercises
             .filter((l) => l.outcome !== "absent")
-            .map((l) => `${liftByKey(PROGRAMS[enrollment.programId], l.key).name} ${l.outcome === "success" ? "done" : "missed"}`)
+            .map((l) => `${exerciseByKey(PROGRAMS[enrollment.programId], l.key).name} ${l.outcome === "success" ? "done" : "missed"}`)
             .join(", ")}
         </p>
       )}
@@ -229,10 +229,10 @@ function ChangeProgram({ memberId, enrollment, notify, onDone }: { memberId: Id<
     run(async () => {
       const given = Object.entries(weights)
         .filter(([, text]) => text.trim() !== "")
-        .map(([lift, text]) => {
+        .map(([exercise, text]) => {
           const weight = Number(text.trim().replace(",", "."));
-          if (!Number.isFinite(weight)) throw new ConvexError(`The weight for ${liftByKey(program, lift).name} is not a number`);
-          return { lift, weight };
+          if (!Number.isFinite(weight)) throw new ConvexError(`The weight for ${exerciseByKey(program, exercise).name} is not a number`);
+          return { exercise, weight };
         });
       return await change({
         memberId,
@@ -247,7 +247,7 @@ function ChangeProgram({ memberId, enrollment, notify, onDone }: { memberId: Id<
     <div role="group" aria-label={`Change ${program.name}`} className="space-y-3 rounded-lg bg-stone-50 p-3">
       <p className="text-sm text-stone-600">Give a new working weight only for what should change, in {enrollment.unit}.</p>
       <div className="grid grid-cols-2 gap-3">
-        {program.lifts.map((l) => (
+        {program.exercises.map((l) => (
           <label key={l.key} className="block">
             <span className="text-sm font-medium">{l.name}</span>
             <input inputMode="decimal" maxLength={6} value={weights[l.key] ?? ""} onChange={(e) => setWeights((w) => ({ ...w, [l.key]: e.target.value }))} readOnly={pending} className={input} />

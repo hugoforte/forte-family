@@ -16,9 +16,9 @@ const outcome = v.union(
   v.object({ status: v.literal("proposed"), proposalId: v.id("proposals") }),
 );
 
-const weightsValidator = v.array(v.object({ lift: v.string(), weight: v.number() }));
+const weightsValidator = v.array(v.object({ exercise: v.string(), weight: v.number() }));
 
-const plannedLift = v.object({
+const plannedExercise = v.object({
   key: v.string(),
   name: v.string(),
   exerciseId: v.string(),
@@ -38,12 +38,12 @@ export const programEntry = v.object({
   warmUps: v.boolean(),
   restSeconds: v.number(),
   version: v.number(),
-  next: v.object({ workoutKey: v.string(), title: v.string(), lifts: v.array(plannedLift) }),
+  next: v.object({ workoutKey: v.string(), title: v.string(), exercises: v.array(plannedExercise) }),
   recent: v.array(
     v.object({
       at: v.number(),
       workoutKey: v.string(),
-      lifts: v.array(v.object({ key: v.string(), equipment: v.string(), outcome: v.union(v.literal("success"), v.literal("failure"), v.literal("absent")), from: v.number(), to: v.number() })),
+      exercises: v.array(v.object({ key: v.string(), equipment: v.string(), outcome: v.union(v.literal("success"), v.literal("failure"), v.literal("absent")), from: v.number(), to: v.number() })),
     }),
   ),
 });

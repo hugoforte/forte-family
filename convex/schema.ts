@@ -49,7 +49,7 @@ export const programIdValidator = v.union(...PROGRAM_IDS.map((id) => v.literal(i
 
 // One Exercise of a Program on one piece of equipment: its working weight,
 // in the Enrollment's unit, and its misses in a row.
-export const programStateValidator = v.object({ lift: v.string(), equipment: v.string(), weight: v.number(), failures: v.number() });
+export const programStateValidator = v.object({ exercise: v.string(), equipment: v.string(), weight: v.number(), failures: v.number() });
 
 // A Reward paid in money is an Allowance: the amount in the currency's
 // smallest unit (cents), and the ISO 4217 code.

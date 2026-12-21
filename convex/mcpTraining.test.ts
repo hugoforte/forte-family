@@ -118,7 +118,7 @@ describe("the Training tools", () => {
   it("say a Member's next Program workout in kilograms, and log it as that workout", async () => {
     const { t, asChild, childId } = await setup();
     expect(await t.query(internal.mcpTraining.getProgram, as(CHILD))).toEqual({ following: false });
-    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb", weights: [{ lift: "squat", weight: 135 }] });
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb", weights: [{ exercise: "squat", weight: 135 }] });
     const got = await t.query(internal.mcpTraining.getProgram, as(PARENT, { member: "Sam" }));
     expect(got).toMatchObject({ following: true, program: "StrongLifts 5×5", next: { title: "StrongLift A", program: { id: "stronglifts", workoutKey: "A" } } });
     if (!got.following) throw new Error("Sam follows StrongLifts");
