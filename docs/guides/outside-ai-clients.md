@@ -44,4 +44,4 @@ Sign in to the Family's app once as the Member the client should act for, if tha
 
 - A Parent sets the Member's Agent to Off in every Area: every client of that Member then learns nothing but whose Agent it is. This stops all of that Member's clients, not one.
 - To stop one client, the Member removes it in the client itself, and its access ends when its token expires, within minutes. Revoking the consent in WorkOS also ends its refresh token.
-- Removing the Member, or resetting their sign-in, stops all their clients at once.
+- Removing the Member stops all their clients at once. Resetting their sign-in does not: their next sign-in to the app links the same sign-in again, and a client whose token has not expired works again. Set their Agent to Off instead.

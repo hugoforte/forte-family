@@ -45,7 +45,7 @@ How AI Work runs. The words follow [GLOSSARY.md](../../GLOSSARY.md); the rules c
    node scripts/worker/worker.mjs
    ```
 
-   To run one kind on another model, append the kind to a variable's name: `AI_MODEL_CHECK_WORKER`, `AI_BASE_URL_CHECK_WORKER`, `AI_API_KEY_CHECK_WORKER`.
+   To run one kind on another model, append the kind to a variable's name: `AI_MODEL_CHECK_WORKER`, `AI_BASE_URL_CHECK_WORKER`, `AI_API_KEY_CHECK_WORKER`. A kind with its own `AI_BASE_URL_…` gets only its own `AI_API_KEY_…`, never the default key.
 
 4. Keep it running with the machine's own service manager (a systemd unit, a launchd agent, a Windows scheduled task), and press **Check the Worker** on the Family page. Ctrl+C or SIGTERM stops it after the piece it is running; a second one stops it at once, and that piece is handed out again later.
 

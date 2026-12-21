@@ -35,6 +35,9 @@ describe("handleMcpMessage", () => {
     });
     const unknown = await handleMcpMessage(call("initialize", { protocolVersion: "1999-01-01" }), tools);
     expect(unknown.body).toMatchObject({ result: { protocolVersion: LATEST_PROTOCOL_VERSION } });
+    // 2025-03-26 requires taking batches, which this server refuses.
+    const batching = await handleMcpMessage(call("initialize", { protocolVersion: "2025-03-26" }), tools);
+    expect(batching.body).toMatchObject({ result: { protocolVersion: LATEST_PROTOCOL_VERSION } });
   });
 
   it("answers ping and lists the tools", async () => {

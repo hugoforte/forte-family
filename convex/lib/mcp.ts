@@ -5,7 +5,9 @@
 import { ConvexError } from "convex/values";
 
 // Newest first.
-const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
+// Not 2025-03-26: it requires taking JSON-RPC batches, which this server
+// refuses; later versions dropped them.
+const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18"];
 export const LATEST_PROTOCOL_VERSION = PROTOCOL_VERSIONS[0];
 
 export type McpTool = {

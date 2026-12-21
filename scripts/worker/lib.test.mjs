@@ -35,7 +35,23 @@ describe("modelFor", () => {
     expect(modelFor("checkWorker", env)).toEqual({ baseUrl: "http://model.local/v1", model: "small-model", apiKey: "k" });
     expect(
       modelFor("checkWorker", { ...env, AI_MODEL_CHECK_WORKER: "tiny", AI_BASE_URL_CHECK_WORKER: "http://other/v1" }),
-    ).toEqual({ baseUrl: "http://other/v1", model: "tiny", apiKey: "k" });
+    ).toEqual({ baseUrl: "http://other/v1", model: "tiny", apiKey: undefined });
+    expect(modelFor("checkWorker", { ...env, AI_MODEL_CHECK_WORKER: "tiny" })).toEqual({
+      baseUrl: "http://model.local/v1",
+      model: "tiny",
+      apiKey: "k",
+    });
+  });
+
+  test("never sends the default key to a kind's own endpoint", () => {
+    expect(modelFor("checkWorker", { ...env, AI_BASE_URL_CHECK_WORKER: "http://local/v1" })).toEqual({
+      baseUrl: "http://local/v1",
+      model: "small-model",
+      apiKey: undefined,
+    });
+    expect(
+      modelFor("checkWorker", { ...env, AI_BASE_URL_CHECK_WORKER: "http://local/v1", AI_API_KEY_CHECK_WORKER: "k2" }).apiKey,
+    ).toBe("k2");
   });
 
   test("says what is missing", () => {
@@ -81,6 +97,18 @@ describe("runPiece", () => {
     const secretEnv = { ...env, AI_BASE_URL: "https://user:secret@model.example/v1?key=secret2" };
     const outcome = await runPiece({ id: "w1", kind: "checkWorker", input: {}, attempt: 1 }, secretEnv, fn);
     expect(outcome).toEqual({ error: "The model at https://model.example/v1 answered 503: down" });
+  });
+
+  test("keeps credentials out of errors that fetch itself throws", async () => {
+    const fn = async (/** @type {string} */ url) => {
+      throw new TypeError(`Request cannot be constructed from a URL that includes credentials: ${url}`);
+    };
+    const secretEnv = { ...env, AI_BASE_URL: "https://user:secret@model.example/v1" };
+    const outcome = await runPiece({ id: "w1", kind: "checkWorker", input: {}, attempt: 1 }, secretEnv, fn);
+    expect(JSON.stringify(outcome)).not.toContain("secret");
+    expect(outcome).toEqual({
+      error: "Request cannot be constructed from a URL that includes credentials: https://model.example/v1/chat/completions",
+    });
   });
 
   test("says when it does not know a kind", async () => {

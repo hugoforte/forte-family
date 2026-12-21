@@ -51,13 +51,16 @@ export async function verifyAgentToken(
 
 // AuthKit's signing keys, read from its JWKS URL and kept for an hour. A token
 // whose key id the kept set lacks makes one more read, at most every 30
-// seconds, so a new key (AuthKit gives each its own id) works at once and
-// forged tokens cannot make this deployment hammer AuthKit.
+// seconds counting failed reads, so a new key (AuthKit gives each its own id)
+// works at once, and neither forged tokens nor an AuthKit outage make this
+// deployment hammer AuthKit.
 const KEEP_MS = 60 * 60 * 1000;
 const COOLDOWN_MS = 30 * 1000;
 const kept = new Map<string, { set: JWTVerifyGetKey; readAt: number }>();
+const triedAt = new Map<string, number>();
 
 async function readKeys(domain: string) {
+  triedAt.set(domain, Date.now());
   const url = `https://${domain}/oauth2/jwks`;
   let res: Response;
   try {
@@ -74,11 +77,19 @@ async function readKeys(domain: string) {
 export function authkitKeys(domain: string): JWTVerifyGetKey {
   return async (header, token) => {
     let entry = kept.get(domain);
-    if (!entry || Date.now() - entry.readAt > KEEP_MS) entry = await readKeys(domain);
+    if (!entry || Date.now() - entry.readAt > KEEP_MS) {
+      const recentTry = Date.now() - (triedAt.get(domain) ?? 0) < COOLDOWN_MS;
+      // A read that failed moments ago: keep the old keys if there are any.
+      if (!recentTry) entry = await readKeys(domain);
+      else if (!entry) {
+        throw new AuthkitUnavailableError(`https://${domain}/oauth2/jwks could not be read just now; trying again shortly`);
+      }
+    }
     try {
       return await entry.set(header, token);
     } catch (err) {
-      if (!(err instanceof errors.JWKSNoMatchingKey) || Date.now() - entry.readAt < COOLDOWN_MS) throw err;
+      const lastTry = triedAt.get(domain) ?? entry.readAt;
+      if (!(err instanceof errors.JWKSNoMatchingKey) || Date.now() - lastTry < COOLDOWN_MS) throw err;
       return await (await readKeys(domain)).set(header, token);
     }
   };
@@ -87,4 +98,5 @@ export function authkitKeys(domain: string): JWTVerifyGetKey {
 // For tests.
 export function forgetAuthkitKeys() {
   kept.clear();
+  triedAt.clear();
 }

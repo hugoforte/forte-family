@@ -121,6 +121,49 @@ describe("authkitKeys", () => {
     }
   });
 
+  it("asks AuthKit at most every 30 seconds while it is down", async () => {
+    const good = await keys("k1");
+    let up = true;
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      fetched.push(String(url));
+      return up ? Response.json({ keys: [good.jwk] }) : new Response("down", { status: 503 });
+    });
+    const verify = async (kid: string) =>
+      verifyAgentToken(await sign((await keys(kid)).privateKey, { sub: "u" }, { kid }), {
+        issuer,
+        audience,
+        keys: authkitKeys(domain),
+      });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      await verifyAgentToken(await sign(good.privateKey, { sub: "u" }), { issuer, audience, keys: authkitKeys(domain) });
+      up = false;
+      vi.setSystemTime(Date.now() + 31_000);
+      await expect(verify("x1")).rejects.toBeInstanceOf(AuthkitUnavailableError);
+      // Each token naming an unknown key would otherwise ask AuthKit again.
+      await expect(verify("x2")).rejects.toBeInstanceOf(AgentTokenError);
+      await expect(verify("x3")).rejects.toBeInstanceOf(AgentTokenError);
+      expect(fetched).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not ask again within 30 seconds when the first read failed", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => {
+      calls++;
+      return new Response("down", { status: 503 });
+    });
+    const { privateKey } = await keys();
+    const token = await sign(privateKey, { sub: "u" });
+    const verify = () => verifyAgentToken(token, { issuer, audience, keys: authkitKeys(domain) });
+    await expect(verify()).rejects.toBeInstanceOf(AuthkitUnavailableError);
+    await expect(verify()).rejects.toThrow(new AuthkitUnavailableError(`${jwksUrl} could not be read just now; trying again shortly`));
+    expect(calls).toBe(1);
+  });
+
   it("says when AuthKit's keys cannot be read", async () => {
     vi.stubGlobal("fetch", async () => new Response("down", { status: 503 }));
     const { privateKey } = await keys();

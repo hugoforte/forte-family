@@ -28,6 +28,8 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 /** Waits, but no longer than until a stop is asked. @param {number} ms */
 const sleep = (ms) =>
   new Promise((resolve) => {
+    // A stop asked while a piece ran has already fired its event.
+    if (stop.signal.aborted) return resolve(undefined);
     const done = () => {
       clearTimeout(timer);
       stop.signal.removeEventListener("abort", done);

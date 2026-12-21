@@ -50,20 +50,24 @@ function shown(url) {
  * The OpenAI-compatible endpoint and model for a kind of AI Work: AI_BASE_URL,
  * AI_MODEL and AI_API_KEY, each overridden for one kind by the same name with
  * the kind appended (AI_MODEL_CHECK_WORKER). A local model may need no key.
+ * A kind with its own endpoint uses only its own key: the default key belongs
+ * to the default endpoint and never goes anywhere else.
  * @param {string} kind
  * @param {Env} env
  */
 export function modelFor(kind, env) {
-  const pick = (/** @type {string} */ name) => env[`${name}_${envSuffix(kind)}`] || env[name];
+  const own = (/** @type {string} */ name) => env[`${name}_${envSuffix(kind)}`];
+  const pick = (/** @type {string} */ name) => own(name) || env[name];
   const baseUrl = pick("AI_BASE_URL");
   const model = pick("AI_MODEL");
+  const apiKey = own("AI_BASE_URL") ? own("AI_API_KEY") || undefined : pick("AI_API_KEY");
   for (const [name, value] of [
     ["AI_BASE_URL", baseUrl],
     ["AI_MODEL", model],
   ]) {
     if (!value) throw new Error(`Set ${name} (or ${name}_${envSuffix(kind)}) for ${kind} AI Work`);
   }
-  return { baseUrl: /** @type {string} */ (baseUrl).replace(/\/$/, ""), model: /** @type {string} */ (model), apiKey: pick("AI_API_KEY") };
+  return { baseUrl: /** @type {string} */ (baseUrl).replace(/\/$/, ""), model: /** @type {string} */ (model), apiKey };
 }
 
 /**
@@ -113,7 +117,8 @@ export async function runPiece(piece, env, fetchFn) {
     if (JSON.stringify(result).length > MAX_RESULT_BYTES) return { error: `The result is larger than ${MAX_RESULT_BYTES} bytes` };
     return { result };
   } catch (err) {
-    return { error: /** @type {Error} */ (err).message };
+    // fetch puts a URL it refuses, credentials and all, in its message.
+    return { error: /** @type {Error} */ (err).message.replace(/\/\/[^/\s@]+@/g, "//") };
   }
 }
 
