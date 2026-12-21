@@ -10,6 +10,9 @@ import { v } from "convex/values";
 // outside AI clients sign in to the MCP endpoint (mcp.ts); unset, it is off.
 // WORKER_TOKEN_SHA256 is the SHA-256 (hex) of the Worker's key (worker.ts);
 // unset, no Worker can connect.
+// VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT (a mailto: or https
+// URL) sign push notifications (lib/notify.ts); unless all three are set,
+// push is off.
 const app = defineApp({
   env: {
     WORKOS_CLIENT_ID: v.string(),
@@ -17,6 +20,9 @@ const app = defineApp({
     ALLOW_DEMO_SEED: v.optional(v.string()),
     WORKOS_AUTHKIT_DOMAIN: v.optional(v.string()),
     WORKER_TOKEN_SHA256: v.optional(v.string()),
+    VAPID_PUBLIC_KEY: v.optional(v.string()),
+    VAPID_PRIVATE_KEY: v.optional(v.string()),
+    VAPID_SUBJECT: v.optional(v.string()),
   },
 });
 

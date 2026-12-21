@@ -1,0 +1,110 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  publicKey: "public-key" as string | null,
+  onFor: new Set<string>(),
+  unsupported: null as string | null,
+  current: null as { endpoint: string; p256dh: string; auth: string } | null,
+  calls: [] as [string, unknown][],
+  subscribeDevice: vi.fn(),
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    const name = getFunctionName(query);
+    if (name === "push:config") return { publicKey: state.publicKey };
+    if (name === "push:isOn") return args === "skip" ? undefined : state.onFor.has((args as { endpoint: string }).endpoint);
+    throw new Error(`Unexpected query ${name}`);
+  },
+  useMutation: (mutation: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
+    const name = getFunctionName(mutation);
+    state.calls.push([name, args]);
+    if (name === "push:subscribe") state.onFor.add((args as { endpoint: string }).endpoint);
+    if (name === "push:unsubscribe") state.onFor.delete((args as { endpoint: string }).endpoint);
+    return null;
+  },
+}));
+
+vi.mock("../lib/push", async (original) => ({
+  ...(await original<typeof import("../lib/push")>()),
+  pushUnsupported: () => state.unsupported,
+  currentSubscription: async () => state.current,
+  subscribeDevice: state.subscribeDevice,
+  unsubscribeDevice: async () => {
+    state.current = null;
+  },
+}));
+
+import { PushProblem } from "../lib/push";
+import { Notifications } from "./Notifications";
+
+const phone = { endpoint: "https://push.example.org/1", p256dh: "key", auth: "auth" };
+
+beforeEach(() => {
+  vi.stubGlobal("Notification", { permission: "default" });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  state.publicKey = "public-key";
+  state.onFor.clear();
+  state.unsupported = null;
+  state.current = null;
+  state.calls = [];
+  state.subscribeDevice.mockReset();
+});
+
+describe("Notifications", () => {
+  it("turns notifications on for this device, sends a test and turns them off", async () => {
+    state.subscribeDevice.mockImplementation(async () => {
+      state.current = phone;
+      return phone;
+    });
+    render(<Notifications />);
+    expect(await screen.findByText(/Notifications are/)).toHaveTextContent("Notifications are off for this device.");
+    fireEvent.click(screen.getByRole("button", { name: "Turn on for this device" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Turned on for this device.");
+    expect(state.subscribeDevice).toHaveBeenCalledWith("public-key");
+    expect(state.calls).toEqual([["push:subscribe", phone]]);
+    expect(screen.getByText(/Notifications are/)).toHaveTextContent("Notifications are on for this device.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send a test" }));
+    expect(await screen.findByText("Sent. It arrives in a moment.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(await screen.findByText("Turned off for this device.")).toBeInTheDocument();
+    expect(state.calls.slice(1)).toEqual([
+      ["push:sendTest", {}],
+      ["push:unsubscribe", { endpoint: phone.endpoint }],
+    ]);
+  });
+
+  it("shows off for a device another Member turned on", async () => {
+    state.current = phone;
+    render(<Notifications />);
+    expect(await screen.findByText(/Notifications are/)).toHaveTextContent("off for this device");
+  });
+
+  it("says what to do when the Member blocks notifications", async () => {
+    state.subscribeDevice.mockRejectedValue(new PushProblem("Notifications are blocked for ForteFamily on this device."));
+    render(<Notifications />);
+    fireEvent.click(await screen.findByRole("button", { name: "Turn on for this device" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Notifications are blocked for ForteFamily on this device.");
+    expect(state.calls).toEqual([]);
+  });
+
+  it("says when this browser cannot, or the Family has not set push up", async () => {
+    state.unsupported = "This browser cannot show notifications.";
+    render(<Notifications />);
+    expect(screen.getByText("This browser cannot show notifications.")).toBeInTheDocument();
+    cleanup();
+
+    state.unsupported = null;
+    state.publicKey = null;
+    render(<Notifications />);
+    expect(await screen.findByText("Notifications are not set up for this Family yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+});
