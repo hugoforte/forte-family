@@ -119,6 +119,22 @@ describe("StrongLifts 5×5", () => {
     expect(outcomes).toEqual([]);
   });
 
+  it("judges each equipment's Sets apart when one Exercise was done on more than one", () => {
+    const sets = (count: number) => Array.from({ length: count }, () => work(5, 60));
+    const session: Session = {
+      at: 1,
+      workoutKey: "A",
+      exercises: [
+        { exerciseId: squat.exerciseId, equipment: "barbell", sets: sets(3) },
+        { exerciseId: squat.exerciseId, equipment: "Smith machine", sets: sets(2) },
+        { exerciseId: squat.exerciseId, sets: sets(1) },
+      ],
+    };
+    const { states } = replay(STRONGLIFTS, "kg", { "squat:barbell": { weight: 60, failures: 0 } }, [session], ["barbell"]);
+    // Four barbell Sets of five, the Smith machine's left out: a miss.
+    expect(states["squat:barbell"]).toEqual({ weight: 60, failures: 1 });
+  });
+
   it("plans the next workout at the working weights, with warm-ups and plates for a barbell", () => {
     const exercises = plan(STRONGLIFTS, "lb", "A", "barbell", { "squat:barbell": { weight: 135, failures: 1 } }, true);
     expect(exercises.map((l) => [l.key, l.weight, l.failures, l.plates])).toEqual([

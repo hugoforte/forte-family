@@ -200,17 +200,22 @@ export function replay(
     const exercises = [];
     for (const key of exerciseKeys) {
       const exercise = exerciseByKey(program, key);
-      const entries = session.exercises.filter((e) => e.exerciseId === exercise.exerciseId);
-      const equipment = equipmentOf(entries.find((e) => e.equipment)?.equipment, known);
-      if (equipment === undefined) continue;
-      const k = stateKey(key, equipment);
-      const state = states[k] ?? { weight: startWeight(program, exercise, unit), failures: 0 };
-      const sets = entries.flatMap((e) => e.sets.filter((s) => s.done));
-      const outcome = judgeExercise(program, exercise, unit, state.weight, sets);
-      if (outcome === "absent") continue;
-      const next = advance(program, exercise, unit, state, outcome, workWeight(sets, unit));
-      states[k] = next;
-      exercises.push({ key, equipment, outcome, from: state.weight, to: next.weight });
+      // Each tracked equipment's Sets are judged apart; others are left out.
+      const byEquipment = new Map<string, Session["exercises"][number]["sets"]>();
+      for (const e of session.exercises) {
+        if (e.exerciseId !== exercise.exerciseId) continue;
+        const equipment = equipmentOf(e.equipment, known);
+        if (equipment !== undefined) byEquipment.set(equipment, [...(byEquipment.get(equipment) ?? []), ...e.sets.filter((s) => s.done)]);
+      }
+      for (const [equipment, sets] of byEquipment) {
+        const k = stateKey(key, equipment);
+        const state = states[k] ?? { weight: startWeight(program, exercise, unit), failures: 0 };
+        const outcome = judgeExercise(program, exercise, unit, state.weight, sets);
+        if (outcome === "absent") continue;
+        const next = advance(program, exercise, unit, state, outcome, workWeight(sets, unit));
+        states[k] = next;
+        exercises.push({ key, equipment, outcome, from: state.weight, to: next.weight });
+      }
     }
     if (exercises.length === 0) continue;
     lastKey = session.workoutKey;
