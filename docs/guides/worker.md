@@ -47,6 +47,23 @@ How AI Work runs. The words follow [GLOSSARY.md](../../GLOSSARY.md); the rules c
 
    To run one kind on another model, append the kind to a variable's name: `AI_MODEL_CHECK_WORKER`, `AI_BASE_URL_CHECK_WORKER`, `AI_API_KEY_CHECK_WORKER`. A kind with its own `AI_BASE_URL_…` gets only its own `AI_API_KEY_…`, never the default key.
 
-4. Keep it running with the machine's own service manager (a systemd unit, a launchd agent, a Windows scheduled task), and press **Check the Worker** on the Family page. Ctrl+C or SIGTERM stops it after the piece it is running; a second one stops it at once, and that piece is handed out again later.
+4. Keep it running with the machine's own service manager (a systemd unit, a launchd agent, a Windows scheduled task, as below), and press **Check the Worker** on the Family page. Ctrl+C or SIGTERM stops it after the piece it is running; a second one stops it at once, and that piece is handed out again later.
+
+### On Windows
+
+[`scripts/worker/windows`](../../scripts/worker/windows) runs the Worker as a scheduled task that starts when you log on, with no administrator rights:
+
+1. Put the variables from step 3 in `%LOCALAPPDATA%\forte-family-worker\worker.env`, one `NAME=value` per line, readable only by you. It holds the key.
+2. Clone this repository into that folder, kept for the Worker alone, and register the task from it:
+
+   ```powershell
+   git clone https://github.com/hugoforte/forte-family "$env:LOCALAPPDATA\forte-family-worker\forte-family"
+   & "$env:LOCALAPPDATA\forte-family-worker\forte-family\scripts\worker\windows\Register-WorkerTask.ps1"
+   Start-ScheduledTask -TaskName 'ForteFamily Worker'
+   ```
+
+`Start-Worker.ps1` resets that clone to `origin/main` at every start, so the Worker runs what production runs, and writes what it prints to `worker.log` and `worker.err.log` beside `worker.env`. If the Worker stops with an error, Windows starts it again after a minute, up to 3 times. `Register-WorkerTask.ps1 -Check` says whether the task is set up. A fork clones its own repository in step 2: the Worker follows the clone's `origin`.
+
+For a local model with [Ollama](https://ollama.com), use `AI_BASE_URL=http://127.0.0.1:11434/v1`. Ollama starts at logon by itself. If its GPU support fails on an older graphics driver, the user environment variable `OLLAMA_LLM_LIBRARY=cpu` makes it use the processor.
 
 To replace the key, repeat steps 1 and 2 and restart the Worker. Without `WORKER_TOKEN_SHA256` the endpoints answer 404 and no Worker can connect, as on preview deployments.
