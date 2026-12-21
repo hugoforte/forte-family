@@ -49,13 +49,32 @@ test("a Child marks a Chore done, a Parent confirms it, and the Child earns its 
   await expect(parent.getByRole("list", { name: "Activity" }).getByText(`Pat Example confirmed Sam Example's Chore ${title}: 3 Points`)).toBeVisible();
 });
 
+// Previews keep their data, and a Family holds at most 100 Rewards and 20 of
+// a Child's waiting Purchases, so a test undoes what it left behind even when
+// it fails; afterEach reports a failed clean-up apart from the test's own.
+let cleanUps: (() => Promise<void>)[] = [];
+test.afterEach(async () => {
+  const pending = cleanUps;
+  cleanUps = [];
+  for (const cleanUp of pending) await cleanUp();
+});
+
 test("a Child buys a Reward with Points they earned, and a Parent gives it", async ({ browser, baseURL }) => {
   const parent = await signedIn(browser, baseURL, "parent");
   const child = await signedIn(browser, baseURL, "child");
   for (const page of [parent, child]) page.on("dialog", (dialog) => void dialog.accept());
   const stamp = Date.now();
   const chore = `Tidy the shoes ${stamp}`;
-  const prize = `Ice cream ${stamp}`;
+  const reward = `Ice cream ${stamp}`;
+  cleanUps.push(async () => {
+    await parent.goto("/chores/rewards");
+    const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: reward });
+    if (await waiting.count()) await waiting.getByRole("button", { name: "Refund" }).click();
+    await expect(waiting).toHaveCount(0);
+    const left = parent.getByRole("list", { name: "Rewards" }).getByRole("listitem").filter({ hasText: reward });
+    if (await left.count()) await left.getByRole("button", { name: "Delete" }).click();
+    await expect(left).toHaveCount(0);
+  });
 
   // One Point earned, so the Child can afford the Reward on any run.
   await parent.goto("/chores");
@@ -69,31 +88,31 @@ test("a Child buys a Reward with Points they earned, and a Parent gives it", asy
   await toDo.getByRole("button", { name: "Confirm" }).click();
   await expect(parent.getByRole("status").filter({ hasText: "earned" })).toHaveText("Sam Example earned 1 Point.");
 
+  // An Allowance typed with a comma, as a Swedish phone's keypad has it.
   await parent.getByRole("navigation", { name: "Chores and Rewards" }).getByRole("link", { name: "Rewards" }).click();
   const rewardForm = parent.getByRole("form", { name: "Add a Reward" });
-  await rewardForm.getByLabel("Reward").fill(prize);
+  await rewardForm.getByLabel("Reward").fill(reward);
   await rewardForm.getByLabel("Costs Points").fill("1");
+  await rewardForm.getByLabel("Allowance (optional)").fill("0,50");
+  await rewardForm.getByLabel("Currency").fill("SEK");
   await rewardForm.getByRole("button", { name: "Add" }).click();
-  await expect(rewardForm.getByRole("status")).toHaveText(`${prize} was saved.`);
+  await expect(rewardForm.getByRole("status")).toHaveText(`${reward} was saved.`);
   await expectPhoneLayout(parent);
 
   await child.goto("/chores/rewards");
   const before = await pointsOf(child);
-  const row = child.getByRole("list", { name: "Rewards" }).getByRole("listitem").filter({ hasText: prize });
+  const row = child.getByRole("list", { name: "Rewards" }).getByRole("listitem").filter({ hasText: reward });
+  await expect(row).toContainText("1 Point · SEK 0.50 Allowance");
   await row.getByRole("button", { name: "Buy" }).click();
-  await expect(child.getByRole("status")).toHaveText(`You bought ${prize}. A Parent gives it to you.`);
+  await expect(child.getByRole("status").filter({ hasText: "bought" })).toHaveText(`You bought ${reward}. A Parent gives it to you.`);
   await expect.poll(() => pointsOf(child)).toBe(before - 1);
-  await expect(child.getByRole("list", { name: "Points history" }).getByText(`Bought ${prize}`)).toBeVisible();
+  await expect(child.getByRole("list", { name: "Points history" }).getByText(`Bought ${reward}`)).toBeVisible();
   await expectPhoneLayout(child);
 
-  const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: prize });
+  const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: reward });
   await waiting.getByRole("button", { name: "Give" }).click();
-  await expect(parent.getByRole("status")).toHaveText(`${prize} was given.`);
-  await expect(child.getByRole("list", { name: "Given lately" }).getByText(prize)).toBeVisible();
-
-  // Previews keep their data, and a Family holds at most 100 Rewards.
-  await parent.getByRole("list", { name: "Rewards" }).getByRole("listitem").filter({ hasText: prize }).getByRole("button", { name: "Delete" }).click();
-  await expect(parent.getByRole("list", { name: "Rewards" }).getByText(prize)).toHaveCount(0);
+  await expect(parent.getByRole("status").filter({ hasText: "was given" })).toHaveText(`${reward} was given.`);
+  await expect(child.getByRole("list", { name: "Given or refunded lately" }).getByText(reward)).toBeVisible();
 });
 
 test("a Child's new Chore waits as a Proposal for a Parent", async ({ browser, baseURL }) => {

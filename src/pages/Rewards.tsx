@@ -116,8 +116,8 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
 
       {list.recent.length > 0 && (
         <div className="space-y-2">
-          <h2 className="text-lg font-semibold">Given lately</h2>
-          <ul aria-label="Given lately" className="divide-y divide-stone-200 rounded-lg bg-white">
+          <h2 className="text-lg font-semibold">Given or refunded lately</h2>
+          <ul aria-label="Given or refunded lately" className="divide-y divide-stone-200 rounded-lg bg-white">
             {list.recent.map((p) => (
               <li key={p._id} className="px-4 py-3">
                 <p className="break-words font-medium">{p.title}</p>
@@ -177,9 +177,9 @@ function RewardItem({
         onSubmit={async (values) => {
           const result = await m.edit({ ...values, rewardId: r._id, version: r.version });
           // The form closes, so the page says what came of it.
-          notify(result.status === "proposed" ? PROPOSED : `${values.title.trim()} was saved.`);
+          notify(result.status === "proposed" ? PROPOSED : result.status === "unchanged" ? "Nothing changed." : `${values.title.trim()} was saved.`);
           setEditing(false);
-          return result;
+          return result.status === "proposed" ? result : { status: "applied" };
         }}
       />
     );
@@ -269,18 +269,12 @@ function RewardForm({
     const code = currency.trim().toUpperCase();
     let allowance: Money | undefined;
     if (amount.trim() !== "") {
-      let minor: number;
       try {
-        minor = toMinorUnits(amount, code);
-      } catch {
-        setError("That is not a currency");
+        allowance = { amount: toMinorUnits(amount, code), currency: code };
+      } catch (err) {
+        setError(userMessage(err));
         return;
       }
-      if (Number.isNaN(minor)) {
-        setError("Type the Allowance as a number, like 5 or 2.50");
-        return;
-      }
-      allowance = { amount: minor, currency: code };
     }
     setPending(true);
     try {
@@ -311,11 +305,11 @@ function RewardForm({
       <div className="flex gap-3">
         <label className="block min-w-0 flex-1">
           <span className="text-sm font-medium">Allowance (optional)</span>
-          <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} readOnly={pending} placeholder="None" className={input} />
+          <input inputMode="decimal" maxLength={12} value={amount} onChange={(e) => setAmount(e.target.value)} readOnly={pending} placeholder="None" className={input} />
         </label>
         <label className="block w-24">
           <span className="text-sm font-medium">Currency</span>
-          <input required maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} readOnly={pending} className={`${input} uppercase`} />
+          <input required={amount.trim() !== ""} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} readOnly={pending} className={`${input} uppercase`} />
         </label>
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}

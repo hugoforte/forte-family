@@ -6,9 +6,8 @@ import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { getCaller, requireAccess, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
-import { changePoints } from "./lib/points";
 import { applyOrPropose } from "./lib/proposals";
-import { MAX_REWARDS, MAX_WAITING_PURCHASES } from "./lib/rewards";
+import { MAX_REWARDS, MAX_WAITING_PURCHASES, parseRewardFields, refundPurchase, rewardFor } from "./lib/rewards";
 import { MAX_MEMBERS } from "./members";
 import { allowanceValidator } from "./schema";
 
@@ -59,13 +58,13 @@ export const list = query({
     const rewards = (await ctx.db.query("rewards").take(MAX_REWARDS)).sort((a, b) => a.points - b.points || a.title.localeCompare(b.title));
     const waiting = await ctx.db
       .query("purchases")
-      .withIndex("by_status", (q) => q.eq("status", "waiting"))
+      .withIndex("by_status_decided", (q) => q.eq("status", "waiting"))
       .take(MAX_WAITING_PURCHASES * MAX_MEMBERS);
     const decided = await Promise.all(
       (["given", "refunded"] as const).map((status) =>
         ctx.db
           .query("purchases")
-          .withIndex("by_status", (q) => q.eq("status", status))
+          .withIndex("by_status_decided", (q) => q.eq("status", status))
           .order("desc")
           .take(RECENT_PURCHASES),
       ),
@@ -88,10 +87,25 @@ export const add = mutation({
   handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "reward.add", args),
 });
 
+// A save that changes nothing makes no Proposal and no Activity.
 export const edit = mutation({
   args: { ...fields, rewardId: v.id("rewards"), version: v.number() },
-  returns: outcome,
-  handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "reward.edit", args),
+  returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
+  handler: async (ctx, args) => {
+    const caller = await getCaller(ctx);
+    const reward = await rewardFor(ctx, args.rewardId, args.version);
+    const details = parseRewardFields(args);
+    const same =
+      details.title === reward.title &&
+      details.points === reward.points &&
+      details.allowance?.amount === reward.allowance?.amount &&
+      details.allowance?.currency === reward.allowance?.currency;
+    if (same) {
+      await requireAccess(ctx, caller, "choresAndRewards", "read");
+      return { status: "unchanged" as const };
+    }
+    return await applyOrPropose(ctx, caller, "reward.edit", args);
+  },
 });
 
 export const remove = mutation({
@@ -133,12 +147,7 @@ export const refund = mutation({
   returns: v.null(),
   handler: async (ctx, { purchaseId }) => {
     const { parent, purchase, child } = await waitingPurchase(ctx, purchaseId);
-    await ctx.db.patch("purchases", purchase._id, { status: "refunded", decidedAt: Date.now(), decidedById: parent._id, decidedByName: parent.name });
-    if (child) await changePoints(ctx, child._id, purchase.points, `Refund for ${purchase.title}`, { purchaseId: purchase._id, by: parent });
-    await recordActivity(ctx, "purchase.refunded", parent._id, child, {
-      area: "choresAndRewards",
-      summary: `${purchase.title}: ${purchase.points} ${purchase.points === 1 ? "Point" : "Points"}`,
-    });
+    await refundPurchase(ctx, purchase, child, parent);
     return null;
   },
 });

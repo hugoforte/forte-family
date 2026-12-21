@@ -63,7 +63,7 @@ afterEach(() => {
 describe("Rewards", () => {
   it("lets a Child buy what their Points cover, at the cost they saw", async () => {
     state.rewards = {
-      rewards: [reward({}), reward({ _id: "r2", title: "Pocket money", points: 50, allowance: { amount: 500, currency: "USD" } })],
+      rewards: [reward({}), reward({ _id: "r2", title: "Weekly money", points: 50, allowance: { amount: 500, currency: "USD" } })],
       waiting: [],
       recent: [],
     };
@@ -72,9 +72,9 @@ describe("Rewards", () => {
     expect(screen.getByText(/You have/)).toHaveTextContent("You have 30 Points.");
     const list = screen.getByRole("list", { name: "Rewards" });
     const row = (title: string) => within(list).getByText(title).closest("li")!;
-    expect(within(row("Pocket money")).getByText("50 Points · $5.00 Allowance")).toBeInTheDocument();
-    expect(within(row("Pocket money")).getByText("20 Points to go.")).toBeInTheDocument();
-    expect(within(row("Pocket money")).getByRole("button", { name: "Buy" })).toBeDisabled();
+    expect(within(row("Weekly money")).getByText("50 Points · $5.00 Allowance")).toBeInTheDocument();
+    expect(within(row("Weekly money")).getByText("20 Points to go.")).toBeInTheDocument();
+    expect(within(row("Weekly money")).getByRole("button", { name: "Buy" })).toBeDisabled();
     fireEvent.click(within(row("Movie night")).getByRole("button", { name: "Buy" }));
     expect(state.mutation).toHaveBeenCalledWith({ rewardId: "r1", points: 20 });
     expect(await screen.findByRole("status")).toHaveTextContent("You bought Movie night. A Parent gives it to you.");
@@ -101,27 +101,55 @@ describe("Rewards", () => {
     state.rewards = { rewards: [], waiting: [], recent: [] };
     show(parent);
     const form = screen.getByRole("form", { name: "Add a Reward" });
-    fireEvent.change(within(form).getByLabelText("Reward"), { target: { value: "Pocket money" } });
+    fireEvent.change(within(form).getByLabelText("Reward"), { target: { value: "Weekly money" } });
     fireEvent.change(within(form).getByLabelText("Costs Points"), { target: { value: "50" } });
     fireEvent.change(within(form).getByLabelText("Allowance (optional)"), { target: { value: "2.50" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add" }));
-    expect(await within(form).findByRole("status")).toHaveTextContent("Pocket money was saved.");
-    expect(state.mutation).toHaveBeenCalledWith({ title: "Pocket money", points: 50, allowance: { amount: 250, currency: "USD" } });
+    expect(await within(form).findByRole("status")).toHaveTextContent("Weekly money was saved.");
+    expect(state.mutation).toHaveBeenCalledWith({ title: "Weekly money", points: 50, allowance: { amount: 250, currency: "USD" } });
   });
 
   it("refuses an Allowance that is not a number or not a currency, without saving", () => {
     state.rewards = { rewards: [], waiting: [], recent: [] };
     show(parent);
     const form = screen.getByRole("form", { name: "Add a Reward" });
-    fireEvent.change(within(form).getByLabelText("Reward"), { target: { value: "Pocket money" } });
+    fireEvent.change(within(form).getByLabelText("Reward"), { target: { value: "Weekly money" } });
     fireEvent.change(within(form).getByLabelText("Allowance (optional)"), { target: { value: "five" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add" }));
     expect(within(form).getByRole("alert")).toHaveTextContent("Type the Allowance as a number");
     fireEvent.change(within(form).getByLabelText("Allowance (optional)"), { target: { value: "5" } });
-    fireEvent.change(within(form).getByLabelText("Currency"), { target: { value: "ZZ" } });
+    fireEvent.change(within(form).getByLabelText("Currency"), { target: { value: "ZZZ" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add" }));
     expect(within(form).getByRole("alert")).toHaveTextContent("That is not a currency");
+    fireEvent.change(within(form).getByLabelText("Allowance (optional)"), { target: { value: "2.999" } });
+    fireEvent.change(within(form).getByLabelText("Currency"), { target: { value: "usd" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+    expect(within(form).getByRole("alert")).toHaveTextContent("An Allowance in USD has at most 2 decimals");
     expect(state.mutation).not.toHaveBeenCalled();
+  });
+
+  it("reads an Allowance typed with a comma, and needs no currency without one", async () => {
+    state.rewards = { rewards: [], waiting: [], recent: [] };
+    show(parent);
+    const form = screen.getByRole("form", { name: "Add a Reward" });
+    expect(within(form).getByLabelText("Currency")).not.toBeRequired();
+    fireEvent.change(within(form).getByLabelText("Reward"), { target: { value: "Weekly money" } });
+    fireEvent.change(within(form).getByLabelText("Allowance (optional)"), { target: { value: "20,50" } });
+    fireEvent.change(within(form).getByLabelText("Currency"), { target: { value: "SEK" } });
+    expect(within(form).getByLabelText("Currency")).toBeRequired();
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+    expect(await within(form).findByRole("status")).toHaveTextContent("Weekly money was saved.");
+    expect(state.mutation).toHaveBeenCalledWith({ title: "Weekly money", points: 10, allowance: { amount: 2050, currency: "SEK" } });
+  });
+
+  it("says so when a save changed nothing", async () => {
+    state.rewards = { rewards: [reward({})], waiting: [], recent: [] };
+    state.mutation.mockResolvedValueOnce({ status: "unchanged" });
+    show(parent);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(screen.getByRole("form", { name: "Change Movie night" })).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
+    expect(state.mutation).toHaveBeenCalledWith({ title: "Movie night", points: 20, allowance: undefined, rewardId: "r1", version: 1 });
   });
 
   it("shows a Child their own Points history and a Parent the Child they pick", () => {

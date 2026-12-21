@@ -224,7 +224,7 @@ export default defineSchema({
     decidedById: v.optional(v.id("members")),
     decidedByName: v.optional(v.string()),
   })
-    .index("by_status", ["status"])
+    .index("by_status_decided", ["status", "decidedAt"])
     .index("by_member_status", ["memberId", "status"]),
 
   // Access a Parent set, one row per subject and Area. No row means the

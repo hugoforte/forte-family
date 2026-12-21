@@ -8,6 +8,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import type { Caller } from "./access";
+import { recordActivity } from "./activity";
 import { recordChange } from "./chores";
 import { formatMoney, parseAllowance, type Money } from "./money";
 import { asObject, parseId, parseTitle, parseVersion } from "./parse";
@@ -158,16 +159,24 @@ const buy: ProposalKind<BuyArgs> = {
   },
 };
 
-// A Member leaves: their waiting Purchases are closed as refunded, since
-// there is no one left to give them to.
+// A Member leaves: the Parent removing them refunds their waiting
+// Purchases, since there is no one left to give them to.
 export async function closePurchasesOf(ctx: MutationCtx, member: Doc<"members">, parent: Doc<"members">): Promise<void> {
   const waiting = await ctx.db
     .query("purchases")
     .withIndex("by_member_status", (q) => q.eq("memberId", member._id).eq("status", "waiting"))
     .take(MAX_WAITING_PURCHASES);
-  for (const p of waiting) {
-    await ctx.db.patch("purchases", p._id, { status: "refunded", decidedAt: Date.now(), decidedById: parent._id, decidedByName: parent.name });
-  }
+  for (const p of waiting) await refundPurchase(ctx, p, member, parent);
+}
+
+// The Points go back to the Child, in their history and the Activity.
+export async function refundPurchase(ctx: MutationCtx, purchase: Doc<"purchases">, child: Doc<"members"> | null, parent: Doc<"members">): Promise<void> {
+  await ctx.db.patch("purchases", purchase._id, { status: "refunded", decidedAt: Date.now(), decidedById: parent._id, decidedByName: parent.name });
+  if (child) await changePoints(ctx, child._id, purchase.points, `Refund for ${purchase.title}`, { purchaseId: purchase._id, by: parent });
+  await recordActivity(ctx, "purchase.refunded", parent._id, child, {
+    area: "choresAndRewards",
+    summary: `${purchase.title}: ${pointsText(purchase.points)}`,
+  });
 }
 
 export const REWARD_KINDS = {
