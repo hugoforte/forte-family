@@ -27,7 +27,9 @@ export const ACCESS_LEVEL_NAMES: Record<AccessLevel, string> = { off: "Off", see
 // Who an Access applies to: a Member themselves, the Member's Agent (in the
 // app, an outside AI client signed in as them, or the worker acting for
 // them), or the Family Agent.
-export type CallerKind = "member" | "agent" | "familyAgent";
+export const CALLER_KINDS = ["member", "agent", "familyAgent"] as const;
+export const callerKindValidator = v.union(...CALLER_KINDS.map((k) => v.literal(k)));
+export type CallerKind = Infer<typeof callerKindValidator>;
 
 // The changes an Agent's Access never lets it make directly: whatever its
 // Access, they wait as a Proposal for a Parent.

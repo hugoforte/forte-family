@@ -1,4 +1,4 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { levelFor, requireMember, requireParent, storedLevel, type Caller } from "./lib/access";
@@ -22,19 +22,22 @@ const subjectValidator = v.union(
   v.object({ kind: v.literal("familyAgent") }),
 );
 
+const accessRowValidator = v.object({
+  subject: subjectValidator,
+  label: v.string(),
+  editable: v.boolean(),
+  levels: levelsValidator,
+  // For a Member's Agent: what it acts as, which is never more than its
+  // Member has.
+  actsAs: v.optional(levelsValidator),
+});
+
 // Every Member, every Member's Agent and the Family Agent, with their Access
 // in each Area. A Parent's own Access is always Act and cannot be changed.
 export const forFamily = query({
   args: {},
-  returns: v.array(
-    v.object({
-      subject: subjectValidator,
-      label: v.string(),
-      editable: v.boolean(),
-      levels: levelsValidator,
-    }),
-  ),
-  handler: async (ctx) => {
+  returns: v.array(accessRowValidator),
+  handler: async (ctx): Promise<Infer<typeof accessRowValidator>[]> => {
     await requireParent(ctx);
     const members = await allMembers(ctx);
     const memberRows = members.map(async (member) => ({
@@ -50,6 +53,7 @@ export const forFamily = query({
       label: `${member.name}'s Agent`,
       editable: true,
       levels: await levels((area) => storedLevel(ctx, "agent", member._id, area)),
+      actsAs: await levels((area) => levelFor(ctx, { kind: "agent", member }, area)),
     }));
     const familyAgentRow = {
       subject: { kind: "familyAgent" as const },
@@ -94,12 +98,12 @@ export const set = mutation({
       }
       memberId = member._id;
     }
+    if ((await storedLevel(ctx, subject.kind, memberId, area)) === level) return null;
     const existing = await ctx.db
       .query("access")
       .withIndex("by_subject", (q) => q.eq("subjectKind", subject.kind).eq("memberId", memberId).eq("area", area))
       .unique();
     if (existing) {
-      if (existing.level === level) return null;
       await ctx.db.patch("access", existing._id, { level });
     } else {
       await ctx.db.insert("access", { subjectKind: subject.kind, memberId, area, level });

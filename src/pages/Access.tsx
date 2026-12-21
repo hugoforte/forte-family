@@ -15,24 +15,32 @@ import { userMessage } from "../lib/errors";
 const LEVEL_HELP: Record<AccessLevel, string> = {
   off: "nothing",
   see: "read only",
-  suggest: "read, and every change waits for a Parent",
+  suggest: "read, and every change waits as a Proposal",
   act: "read and make changes that can be undone",
 };
+
+type Subject = { kind: "member" | "agent"; memberId: string } | { kind: "familyAgent" };
+
+// A row's identity, stable while the list is re-sorted or a name repeats.
+function subjectKey(subject: Subject): string {
+  return subject.kind === "familyAgent" ? "familyAgent" : `${subject.kind}:${subject.memberId}`;
+}
 
 // A Parent sets what each Child, each Member's Agent and the Family Agent may
 // do in each Area. One subject at a time, so it fits a phone.
 export function Access({ viewer }: { viewer: Doc<"members"> }) {
   const rows = useQuery(api.access.forFamily, viewer.role === "parent" ? {} : "skip");
   const set = useMutation(api.access.set);
-  const [selected, setSelected] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<Area | null>(null);
 
   if (viewer.role !== "parent") {
     return <p className="pt-4 text-stone-600">Only a Parent sets Access.</p>;
   }
-  if (!rows) return null;
-  const row = rows[Math.min(selected, rows.length - 1)];
+  if (!rows || rows.length === 0) return null;
+  // When the chosen subject is gone (a Member removed), the first is shown.
+  const row = rows.find((r) => subjectKey(r.subject) === selected) ?? rows[0];
 
   async function change(area: Area, level: AccessLevel) {
     setError(null);
@@ -57,18 +65,19 @@ export function Access({ viewer }: { viewer: Doc<"members"> }) {
         ))}
         <p>
           An Agent never gets more than its Member. Whatever its Access, an Agent&apos;s deleting, assigning a Chore,
-          changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder wait for a Parent.
+          changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder wait as a
+          Proposal.
         </p>
       </div>
       <label className="block">
         <span className="text-sm font-medium">Whose Access</span>
         <select
-          value={selected}
-          onChange={(e) => setSelected(Number(e.target.value))}
+          value={subjectKey(row.subject)}
+          onChange={(e) => setSelected(e.target.value)}
           className="mt-1 block min-h-11 w-full rounded-md border border-stone-300 bg-white px-3"
         >
-          {rows.map((r, i) => (
-            <option key={r.label} value={i}>
+          {rows.map((r) => (
+            <option key={subjectKey(r.subject)} value={subjectKey(r.subject)}>
               {r.label}
             </option>
           ))}
@@ -79,9 +88,14 @@ export function Access({ viewer }: { viewer: Doc<"members"> }) {
       <ul aria-label={`Access of ${row.label}`} className="divide-y divide-stone-200 rounded-lg bg-white">
         {AREAS.map((area) => (
           <li key={area} className="flex items-center justify-between gap-3 px-4 py-2">
-            <label htmlFor={`access-${area}`} className="font-medium">
-              {AREA_NAMES[area]}
-            </label>
+            <div className="min-w-0">
+              <label htmlFor={`access-${area}`} className="font-medium">
+                {AREA_NAMES[area]}
+              </label>
+              {row.actsAs && row.actsAs[area] !== row.levels[area] && (
+                <p className="text-sm text-stone-500">acts as {ACCESS_LEVEL_NAMES[row.actsAs[area]]}</p>
+              )}
+            </div>
             <select
               id={`access-${area}`}
               value={row.levels[area]}

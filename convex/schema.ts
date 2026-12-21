@@ -1,11 +1,11 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { accessLevelValidator, areaValidator } from "./lib/accessRules";
+import { accessLevelValidator, areaValidator, callerKindValidator } from "./lib/accessRules";
 
 export const roleValidator = v.union(v.literal("parent"), v.literal("child"));
 
 // Whose Access a row sets: a Member, that Member's Agent, or the Family Agent.
-export const accessSubjectKindValidator = v.union(v.literal("member"), v.literal("agent"), v.literal("familyAgent"));
+export const accessSubjectKindValidator = callerKindValidator;
 
 export const activityActionValidator = v.union(
   v.literal("family.started"),

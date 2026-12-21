@@ -57,6 +57,37 @@ describe("access.set", () => {
     expect(stored).toHaveLength(2);
   });
 
+  it("records nothing when the level does not change, a default included", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "health", level: "off" });
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "health", level: "act" });
+    await asParent.mutation(api.access.set, { subject: { kind: "familyAgent" }, area: "health", level: "off" });
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level: "see" });
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level: "see" });
+    expect(await t.run(async (ctx) => ctx.db.query("activity").collect())).toHaveLength(1);
+    expect(await t.run(async (ctx) => ctx.db.query("access").collect())).toHaveLength(1);
+  });
+
+  it("sets a Parent's Agent, which acts at what it is set to", async () => {
+    const t = newTest();
+    const { asParent, parentId } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: parentId }, area: "health", level: "act" });
+    const row = (await asParent.query(api.access.forFamily, {})).find((r) => r.label === "Pat's Agent");
+    expect(row?.levels.health).toBe("act");
+    expect(row?.actsAs?.health).toBe("act");
+  });
+
+  it("shows what an Agent acts as when its Member has less", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "health", level: "act" });
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "health", level: "see" });
+    const row = (await asParent.query(api.access.forFamily, {})).find((r) => r.label === "Sam's Agent");
+    expect(row?.levels.health).toBe("act");
+    expect(row?.actsAs?.health).toBe("see");
+  });
+
   it("refuses to limit a Parent, whose Access is always Act", async () => {
     const t = newTest();
     const { asParent, parentId } = await familyWithParentAndChild(t);

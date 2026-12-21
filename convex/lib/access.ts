@@ -7,6 +7,7 @@ import {
   effectiveLevel,
   type AccessLevel,
   type Area,
+  type CallerKind,
   type Decision,
   type Operation,
 } from "./accessRules";
@@ -41,7 +42,10 @@ export type Caller =
   | { kind: "agent"; member: Doc<"members"> }
   | { kind: "familyAgent" };
 
-// The caller of a public function: the signed-in Member.
+// The caller of a public function: the signed-in Member. Only session tokens
+// of the AuthKit application reach the backend so far (auth.config.ts); the
+// MCP stage adds outside AI clients' tokens, resolves them to the Member's
+// Agent here, and keeps them out of requireMember.
 export async function getCaller(ctx: QueryCtx | MutationCtx): Promise<Caller> {
   return { kind: "member", member: await requireMember(ctx) };
 }
@@ -49,13 +53,13 @@ export async function getCaller(ctx: QueryCtx | MutationCtx): Promise<Caller> {
 // Until a Parent sets them: a Child acts in every Area, and no Agent does
 // anything.
 const DEFAULT_LEVEL = { member: "act", agent: "off", familyAgent: "off" } as const satisfies Record<
-  Caller["kind"],
+  CallerKind,
   AccessLevel
 >;
 
 export async function storedLevel(
   ctx: QueryCtx | MutationCtx,
-  subjectKind: Caller["kind"],
+  subjectKind: CallerKind,
   memberId: Id<"members"> | undefined,
   area: Area,
 ): Promise<AccessLevel> {
