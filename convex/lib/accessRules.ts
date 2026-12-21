@@ -43,8 +43,9 @@ export const ALWAYS_PROPOSALS = [
 
 // What a caller wants to do in an Area: read it, or make a change. Changes
 // outside the fixed list are adds, edits and doOwn, which can be undone.
-// doOwn is a Member's own part in a record: marking their own Chore done, or
-// spending their own Points on a Reward.
+// doOwn is a Member's own part in a record: marking their own Chore done,
+// spending their own Points on a Reward, or logging, changing or deleting
+// their own Workout.
 export type Change = "add" | "edit" | "doOwn" | (typeof ALWAYS_PROPOSALS)[number];
 export type Operation = "read" | Change;
 

@@ -1,4 +1,4 @@
-// Exercises (glossary): the movements a Workout is made of. The catalogue is
+// Exercises (glossary): the movements a Workout is made of. The catalog is
 // free-exercise-db, bundled (exerciseLibrary/, public domain), as `lib:<id>`;
 // a Family adds its own as `custom:<id>` in the exercises table. Adding one
 // is a kind of change for applyOrPropose, judged as an add.

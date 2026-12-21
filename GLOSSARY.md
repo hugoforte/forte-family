@@ -179,7 +179,7 @@ One movement in a Workout, such as a squat.
 _Avoid_: Movement, lift
 
 **Set**:
-One run of an Exercise: its repetitions and weight.
+One run of an Exercise: what it records, such as repetitions and weight, a time or a distance, and how hard it felt.
 _Avoid_: Round
 
 **Program**:

@@ -271,7 +271,7 @@ export function trainingTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
     },
     {
       name: "add_exercise",
-      description: "Add an Exercise the catalogue lacks, for the whole Family.",
+      description: "Add an Exercise the catalog lacks, for the whole Family.",
       inputSchema: {
         type: "object",
         properties: {

@@ -278,7 +278,7 @@ export default defineSchema({
     .index("by_member_at", ["memberId", "at"]),
 
   // The Family's own Exercises (lib/exercises.ts), beside the bundled
-  // catalogue. Shared with every Member who has Access to Training.
+  // catalog. Shared with every Member who has Access to Training.
   exercises: defineTable({
     name: v.string(),
     type: exerciseTypeValidator,

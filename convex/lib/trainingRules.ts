@@ -1,5 +1,5 @@
 // What Training's records may hold, free of the database and of the bundled
-// catalogue, so the app shares them without loading either.
+// catalog, so the app shares them without loading either.
 import { v } from "convex/values";
 
 // What a Set of an Exercise records.

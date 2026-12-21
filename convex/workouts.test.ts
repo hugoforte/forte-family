@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 describe("Workouts", () => {
-  it("are logged, read, changed and deleted by their Member, with the Exercises' names from the catalogue", async () => {
+  it("are logged, read, changed and deleted by their Member, with the Exercises' names from the catalog", async () => {
     const { t, asChild, childId } = await setup();
     expect(await asChild.mutation(api.workouts.add, workout(childId))).toEqual({ status: "applied" });
     const [w] = (await asChild.query(api.workouts.list, FIRST)).page;
@@ -90,7 +90,7 @@ describe("Workouts", () => {
     await expect(asParent.mutation(api.workouts.remove, { memberId: parentId, workoutId: w._id, version: 1 })).rejects.toMatchObject({ data: "The Workout Leg day is someone else's" });
   });
 
-  it("refuse Exercises that are not in the catalogue, and fields out of range", async () => {
+  it("refuse Exercises that are not in the catalog, and fields out of range", async () => {
     const { asChild, childId } = await setup();
     const refused = async (over: Record<string, unknown>, message: string) => {
       await expect(asChild.mutation(api.workouts.add, workout(childId, over))).rejects.toMatchObject({ data: message });
@@ -149,7 +149,7 @@ describe("Workouts", () => {
 });
 
 describe("Exercises", () => {
-  it("are the bundled catalogue and the Family's own, which a Parent adds and a Child proposes", async () => {
+  it("are the bundled catalog and the Family's own, which a Parent adds and a Child proposes", async () => {
     const { t, asParent, asChild, childId } = await setup();
     const catalog = (await asChild.query(api.exercises.catalog, {})).exercises;
     expect(catalog).toHaveLength(LIBRARY.length);

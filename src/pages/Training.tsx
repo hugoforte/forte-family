@@ -350,7 +350,7 @@ function WorkoutForm({
   const [pending, setPending] = useState(false);
   const byId = new Map(catalog.map((e) => [e.id, e]));
   const byName = new Map<string, Exercise>();
-  // The Family's own come first in the catalogue, so they win a shared name.
+  // The Family's own come first in the catalog, so they win a shared name.
   for (const e of catalog) if (!byName.has(e.name.toLowerCase())) byName.set(e.name.toLowerCase(), e);
 
   const change = (key: number, update: (e: ExerciseDraft) => ExerciseDraft) => setExercises((list) => list.map((e) => (e.key === key ? update(e) : e)));
@@ -559,7 +559,7 @@ function WorkoutForm({
   );
 }
 
-// An Exercise the catalogue lacks, added for the whole Family.
+// An Exercise the catalog lacks, added for the whole Family.
 function AddExercise() {
   const add = useMutation(api.exercises.add);
   const [open, setOpen] = useState(false);

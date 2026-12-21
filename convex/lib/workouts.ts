@@ -39,7 +39,7 @@ export const setValidator = v.object({
 });
 export type WorkoutSet = Infer<typeof setValidator>;
 
-// An Exercise in a Workout. Its name is copied from the catalogue, so the
+// An Exercise in a Workout. Its name is copied from the catalog, so the
 // Workout still reads if a Family's own Exercise goes.
 export const workoutExerciseValidator = v.object({
   exerciseId: v.string(),
@@ -123,7 +123,7 @@ export function parseWorkoutFields(o: Record<string, unknown>, now = Date.now())
   };
 }
 
-// The Exercises with their names from the catalogue; refuses an id that names none.
+// The Exercises with their names from the catalog; refuses an id that names none.
 export async function withNames(ctx: QueryCtx | MutationCtx, exercises: ExerciseInput[]): Promise<Infer<typeof workoutExerciseValidator>[]> {
   const out = [];
   for (const e of exercises) out.push({ ...e, name: (await exerciseFor(ctx, e.exerciseId)).name });

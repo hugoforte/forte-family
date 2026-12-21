@@ -31,7 +31,7 @@ How an AI client outside ForteFamily (a chat app or a coding agent that speaks M
 | `log_workout` | Logs a Workout for the Agent's own Member, or for another Member. One for someone else waits as a Proposal from a Child's Agent, and every change waits at Suggest |
 | `change_workout` | Changes the fields given of a Workout, at the version `list_workouts` gave; `exercises` replaces them all, and a change that changes nothing makes none |
 | `delete_workout` | Asks to delete a Workout; it always waits as a Proposal |
-| `add_exercise` | Adds an Exercise the catalogue lacks, for the whole Family; from a Child's Agent it waits as a Proposal |
+| `add_exercise` | Adds an Exercise the catalog lacks, for the whole Family; from a Child's Agent it waits as a Proposal |
 
 Every tool that takes arguments describes them in its input schema. Each later slice adds the tools of its Area, behind the same Access checks.
 

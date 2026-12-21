@@ -111,7 +111,7 @@ describe("Training", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Not now");
   });
 
-  it("logs a Workout with Exercises picked from the catalogue, weights typed in the Member's unit", async () => {
+  it("logs a Workout with Exercises picked from the catalog, weights typed in the Member's unit", async () => {
     render(<Training viewer={{ ...sam, weightUnit: "lb" }} />);
     fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
     const form = screen.getByRole("form", { name: "Log a Workout" });
@@ -186,7 +186,7 @@ describe("Training", () => {
     expect(state.calls).toEqual([["workouts:remove", { memberId: "sam", workoutId: "w1", version: 1 }]]);
   });
 
-  it("adds an Exercise the catalogue lacks", async () => {
+  it("adds an Exercise the catalog lacks", async () => {
     render(<Training viewer={sam} />);
     fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
     fireEvent.click(screen.getByRole("button", { name: "Not in the list? Add an Exercise" }));

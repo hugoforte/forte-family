@@ -1,4 +1,4 @@
-// The Training Area's Exercises: the bundled catalogue and the Family's own.
+// The Training Area's Exercises: the bundled catalog and the Family's own.
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller, requireAccess } from "./lib/access";
