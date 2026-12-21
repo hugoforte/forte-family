@@ -108,6 +108,35 @@ const add: ProposalKind<ExerciseFields> = {
   },
 };
 
+// The Exercise a Connector's movement is, as an id: the catalog's when it
+// names one; the Family's own added for this movement before; the Family's
+// own of that name and type; else one added now. A name the Family already
+// uses for another type gets the Connector's name after it.
+export async function exerciseFromConnector(
+  ctx: MutationCtx,
+  connector: { id: string; name: string },
+  ref: { externalId: string; name: string; type: string; equipment?: string; catalogId?: string },
+): Promise<string> {
+  if (typeof ref?.externalId !== "string" || !ref.externalId) throw new ConvexError("An Exercise from a Connector names its id there");
+  if (ref.catalogId && LIBRARY_BY_ID.has(ref.catalogId)) return ref.catalogId;
+  const externalId = String(ref.externalId).slice(0, 200);
+  const before = await ctx.db
+    .query("exercises")
+    .withIndex("by_source", (q) => q.eq("source.connectorId", connector.id).eq("source.externalId", externalId))
+    .first();
+  if (before) return `custom:${before._id}`;
+  const fields = parseExerciseFields(ref);
+  const custom = await ctx.db.query("exercises").take(MAX_CUSTOM_EXERCISES);
+  const named = (name: string) => custom.find((e) => normalized(e.name) === normalized(name));
+  const same = named(fields.name);
+  if (same?.type === fields.type) return `custom:${same._id}`;
+  if (custom.length >= MAX_CUSTOM_EXERCISES) throw new ConvexError(`A Family has at most ${MAX_CUSTOM_EXERCISES} Exercises of its own`);
+  const name = same ? `${fields.name.slice(0, MAX_NAME - connector.name.length - 3)} (${connector.name})` : fields.name;
+  if (same && named(name)) throw new ConvexError(`The Family already has the Exercise ${name}`);
+  const id = await ctx.db.insert("exercises", { ...fields, name, source: { connectorId: connector.id, externalId } });
+  return `custom:${id}`;
+}
+
 export const EXERCISE_KINDS = {
   "exercise.add": add,
 } satisfies Record<string, ProposalKind<any>>;

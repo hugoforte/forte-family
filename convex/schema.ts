@@ -342,7 +342,9 @@ export default defineSchema({
     type: exerciseTypeValidator,
     equipment: v.optional(v.string()),
     createdById: v.optional(v.id("members")),
-  }),
+    // Added by a Connector for a movement the catalog lacks: which, and its id there.
+    source: v.optional(v.object({ connectorId: v.string(), externalId: v.string() })),
+  }).index("by_source", ["source.connectorId", "source.externalId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

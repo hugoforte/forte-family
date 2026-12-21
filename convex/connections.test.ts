@@ -15,7 +15,7 @@ const imported = (externalId: string, over: Partial<ImportedWorkout> = {}): Impo
   externalId,
   at: NOW - 60 * 60 * 1000,
   title: `Session ${externalId}`,
-  exercises: [{ exerciseId: SQUAT, sets: [{ kind: "normal", reps: 5, weightKg: 60, done: true }] }],
+  exercises: [{ exercise: { externalId: "sq", name: "Back Squat", type: "weightReps", catalogId: SQUAT }, sets: [{ kind: "normal", reps: 5, weightKg: 60, done: true }] }],
   ...over,
 });
 
@@ -141,10 +141,40 @@ describe("Connections", () => {
   it("skip a Workout the Training rules refuse, and say so on the Connection", async () => {
     const { t, asChild } = await setup();
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
-    fake.next = { workouts: [imported("1", { exercises: [{ exerciseId: "lib:Nope", sets: [] }] }), imported("2")] };
+    fake.next = { workouts: [imported("1", { at: NOW + 7 * 24 * 60 * 60 * 1000 }), imported("2")] };
     await poll(t);
     expect((await workouts(t)).map((w) => w.title)).toEqual(["Session 2"]);
-    expect((await asChild.query(api.connections.mine, {}))[0].error).toBe("1 Workout not brought in: Session 1: There is no Exercise lib:Nope");
+    expect((await asChild.query(api.connections.mine, {}))[0].error).toMatch(/^1 Workout not brought in: Session 1: /);
+  });
+
+  it("bring in an Exercise the catalog lacks as the Family's own, once, and reuse one of the same name", async () => {
+    const { t, asChild, asParent } = await setup();
+    await asParent.mutation(api.exercises.add, { name: "Sled push", type: "weightDistance" });
+    await asParent.mutation(api.exercises.add, { name: "Neutral Grip Row", type: "reps" });
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const set = { kind: "normal" as const, reps: 8, weightKg: 30, done: true };
+    const session = (id: string) =>
+      imported(id, {
+        exercises: [
+          { exercise: { externalId: "m-1", name: "Lateral Raise Pulse", type: "weightReps", equipment: "Tonal" }, sets: [set] },
+          { exercise: { externalId: "m-2", name: "sled  PUSH", type: "weightDistance" }, sets: [{ kind: "normal", weightKg: 30, distanceM: 20, done: true }] },
+          { exercise: { externalId: "m-3", name: "Neutral Grip Row", type: "weightReps" }, sets: [set] },
+          { exercise: { externalId: "m-4", name: "Gone", type: "weightReps", catalogId: "lib:Nope" }, sets: [set] },
+        ],
+      });
+    fake.next = { workouts: [session("1"), session("2")] };
+    await poll(t);
+    const own = await t.run(async (ctx) => (await ctx.db.query("exercises").collect()).map((e) => [e.name, e.type, e.source?.externalId ?? null]));
+    expect(own).toEqual([
+      ["Sled push", "weightDistance", null],
+      ["Neutral Grip Row", "reps", null],
+      ["Lateral Raise Pulse", "weightReps", "m-1"],
+      ["Neutral Grip Row (Fake Gym)", "weightReps", "m-3"],
+      ["Gone", "weightReps", "m-4"],
+    ]);
+    const [first, second] = await workouts(t);
+    expect(first.exercises.map((e) => e.name)).toEqual(["Lateral Raise Pulse", "Sled push", "Neutral Grip Row (Fake Gym)", "Gone"]);
+    expect(second.exercises.map((e) => e.exerciseId)).toEqual(first.exercises.map((e) => e.exerciseId));
   });
 
   it("fail alone: show the failure on the Connection and back off", async () => {

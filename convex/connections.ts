@@ -11,6 +11,7 @@ import { ALL_CONNECTORS, enabledConnectors } from "./connectors";
 import { ConnectorRefusal, type Connector, type ImportedWorkout } from "./connectors/types";
 import { requireAccess, requireMember } from "./lib/access";
 import { recordChangeIn } from "./lib/activity";
+import { exerciseFromConnector } from "./lib/exercises";
 import { checkSealingKey, seal, unseal } from "./lib/sealing";
 import { MAX_WORKOUT_BYTES, parseWorkoutFields, withNames } from "./lib/workouts";
 
@@ -257,8 +258,9 @@ export const keepSecret = internalMutation({
 
 // Writes what a poll brought in as the Member's own Workouts, each once, and
 // keeps the Connector's cursor. Each Workout is checked here, alone: one the
-// Training rules refuse is skipped and counted, not written half. When the
-// service has more, the Connection is due again at once.
+// Training rules refuse is skipped and counted, not written half, though an
+// Exercise added for it stays, ready for the next. When the service has
+// more, the Connection is due again at once.
 export const bringIn = internalMutation({
   args: { connectionId: v.id("connections"), workouts: v.array(v.any()), cursor: v.optional(v.string()), more: v.boolean() },
   returns: v.null(),
@@ -271,6 +273,7 @@ export const bringIn = internalMutation({
       return null;
     }
     const name = ALL_CONNECTORS[c.connectorId]?.name ?? c.connectorId;
+    const connector = { id: c.connectorId, name };
     await requireOwnTraining(ctx, member);
     let added = 0;
     const refused: string[] = [];
@@ -291,8 +294,15 @@ export const bringIn = internalMutation({
         continue;
       }
       try {
-        const { externalId: _, ...raw } = w;
-        const fields = parseWorkoutFields(raw);
+        const { externalId: _, exercises: imported, ...rest } = w;
+        const exercises = [];
+        if (!Array.isArray(imported)) throw new ConvexError("A Workout's Exercises are a list");
+        for (const item of imported) {
+          if (!item || typeof item !== "object") throw new ConvexError("Each of a Workout's Exercises is an object");
+          const { exercise, ...entry } = item;
+          exercises.push({ ...entry, exerciseId: await exerciseFromConnector(ctx, connector, exercise) });
+        }
+        const fields = parseWorkoutFields({ ...rest, exercises });
         await ctx.db.insert("workouts", { ...fields, memberId: member._id, exercises: await withNames(ctx, fields.exercises), source, version: 1 });
         added += 1;
       } catch (err) {
