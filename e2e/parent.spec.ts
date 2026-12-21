@@ -38,6 +38,31 @@ test("a Parent adds a Child, sees it in Activity, and removes them", async ({ pa
   await expect(page.getByRole("list", { name: "Members" }).getByText(name)).toHaveCount(0);
 });
 
+test("a Parent sets an Agent's Access and sees it in Activity", async ({ page }) => {
+  await page.goto("/family");
+  await page.getByRole("link", { name: /^Access/ }).click();
+  await page.getByLabel("Whose Access").selectOption({ label: "Robin Example's Agent" });
+  const health = page.getByRole("list", { name: "Access of Robin Example's Agent" }).getByLabel("Health");
+  // Previews keep their data between runs, so start from Off either way.
+  if ((await health.inputValue()) !== "off") {
+    await health.selectOption("off");
+    await expect(health).toBeEnabled();
+  }
+  await health.selectOption("see");
+  await expect(health).toBeEnabled();
+  await expect(health).toHaveValue("see");
+  await expectPhoneLayout(page);
+
+  await page.getByRole("link", { name: "Activity" }).click();
+  await expect(
+    page.getByRole("list", { name: "Activity" }).getByText("Pat Example set the Access of Robin Example's Agent in Health to See").first(),
+  ).toBeVisible();
+
+  await page.goto("/access");
+  await page.getByLabel("Whose Access").selectOption({ label: "Robin Example's Agent" });
+  await page.getByRole("list", { name: "Access of Robin Example's Agent" }).getByLabel("Health").selectOption("off");
+});
+
 test("a Parent cannot add an email address already in the Family", async ({ page }) => {
   await page.goto("/family");
   const form = page.getByRole("form", { name: "Add a Member" });

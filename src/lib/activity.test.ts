@@ -17,4 +17,17 @@ describe("describeActivity", () => {
       "Sam signed in again after a reset",
     );
   });
+
+  it("says whose Access changed, in which Area, and to what", () => {
+    const change = { action: "access.changed" as const, actorName: "Pat", area: "health" as const, level: "see" as const };
+    expect(describeActivity({ ...change, subjectName: "Sam", accessSubject: "member" })).toBe(
+      "Pat set Sam's Access in Health to See",
+    );
+    expect(describeActivity({ ...change, subjectName: "Sam", accessSubject: "agent" })).toBe(
+      "Pat set the Access of Sam's Agent in Health to See",
+    );
+    expect(describeActivity({ ...change, accessSubject: "familyAgent" })).toBe(
+      "Pat set the Family Agent's Access in Health to See",
+    );
+  });
 });
