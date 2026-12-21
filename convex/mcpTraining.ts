@@ -10,20 +10,16 @@ import type { Doc } from "./_generated/dataModel";
 import { agentFor, requireAccess } from "./lib/access";
 import { customExercises, EXERCISE_TYPES, LIBRARY } from "./lib/exercises";
 import type { McpTool } from "./lib/mcp";
+import { parseArguments, parseIsoTime } from "./lib/mcpArgs";
+import { parseVersion } from "./lib/parse";
 import { applyOrPropose } from "./lib/proposals";
 import { MAX_EXERCISES, MAX_SETS, parseWorkoutFields, sameWorkout, SET_KINDS, workoutFor } from "./lib/workouts";
 import { allMembers } from "./members";
-import { PAGE } from "./workouts";
+import { PAGE, workoutsNewestFirst } from "./workouts";
 
 const signIn = { workosUserId: v.string() };
 const toolArgs = { ...signIn, arguments: v.string() };
 const MAX_FOUND = 25;
-
-function parseArguments(json: string): Record<string, unknown> {
-  const parsed: unknown = JSON.parse(json);
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`Tool arguments must be a JSON object, not ${json.slice(0, 100)}`);
-  return parsed as Record<string, unknown>;
-}
 
 async function agentWithRead(ctx: QueryCtx | MutationCtx, workosUserId: string) {
   const agent = await agentFor(ctx, workosUserId);
@@ -45,11 +41,7 @@ async function memberNamed(ctx: QueryCtx | MutationCtx, name: unknown, own: Doc<
 
 const AT_FORMAT = "at is an ISO 8601 time with its offset, such as 2026-12-20T07:30:00+01:00";
 
-function parseAt(raw: unknown): number {
-  const at = typeof raw === "string" && /(Z|[+-]\d{2}:\d{2})$/.test(raw) ? Date.parse(raw) : Number.NaN;
-  if (Number.isNaN(at)) throw new ConvexError(AT_FORMAT);
-  return at;
-}
+const parseAt = (raw: unknown) => parseIsoTime(raw, AT_FORMAT);
 
 type AgentOutcome = { status: "done" } | { status: "proposed"; note: string } | { status: "unchanged" };
 
@@ -84,27 +76,17 @@ export const listWorkouts = internalQuery({
         exercises: v.array(v.object({ exerciseId: v.string(), name: v.string(), equipment: v.optional(v.string()), notes: v.optional(v.string()), sets: v.array(agentSet) })),
       }),
     ),
-    more: v.boolean(),
+    cursor: v.optional(v.string()),
   }),
   handler: async (ctx, { workosUserId, arguments: json }) => {
     const a = parseArguments(json);
     const agent = await agentWithRead(ctx, workosUserId);
     const member = a.member === undefined ? undefined : await memberNamed(ctx, a.member, agent.member);
-    const end = a.before === undefined ? Number.MAX_SAFE_INTEGER : parseAt(a.before);
-    const page = member
-      ? await ctx.db
-          .query("workouts")
-          .withIndex("by_member_at", (q) => q.eq("memberId", member._id).lt("at", end))
-          .order("desc")
-          .take(PAGE + 1)
-      : await ctx.db
-          .query("workouts")
-          .withIndex("by_at", (q) => q.lt("at", end))
-          .order("desc")
-          .take(PAGE + 1);
+    if (a.cursor !== undefined && typeof a.cursor !== "string") throw new ConvexError("cursor is the cursor of the page before, from list_workouts");
+    const result = await workoutsNewestFirst(ctx, member?._id).paginate({ cursor: a.cursor ?? null, numItems: PAGE });
     const names = new Map((await allMembers(ctx)).map((m) => [m._id as string, m.name]));
     return {
-      workouts: page.slice(0, PAGE).map((w) => ({
+      workouts: result.page.map((w) => ({
         workoutId: w._id,
         version: w.version,
         member: names.get(w.memberId) ?? "a removed Member",
@@ -114,7 +96,7 @@ export const listWorkouts = internalQuery({
         notes: w.notes,
         exercises: w.exercises,
       })),
-      more: page.length > PAGE,
+      ...(result.isDone ? {} : { cursor: result.continueCursor }),
     };
   },
 });
@@ -155,7 +137,7 @@ export const changeWorkout = internalMutation({
     const a = parseArguments(json);
     const agent = await agentWithRead(ctx, workosUserId);
     if (typeof a.workoutId !== "string") throw new ConvexError("workoutId is a Workout's id from list_workouts");
-    const workout = await workoutFor(ctx, a.workoutId, typeof a.version === "number" ? a.version : undefined);
+    const workout = await workoutFor(ctx, a.workoutId, parseVersion(a.version));
     const fields = {
       at: a.at === undefined ? workout.at : parseAt(a.at),
       durationMin: a.durationMin === undefined ? workout.durationMin : a.durationMin,
@@ -233,12 +215,12 @@ export function trainingTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
   return [
     {
       name: "list_workouts",
-      description: `The newest Workouts, ${PAGE} at a time, of one Member or the whole Family, with their Exercises and Sets. Weights are in kilograms.`,
+      description: `The newest Workouts, ${PAGE} at a time, of one Member or the whole Family, with their Exercises and Sets. Weights are in kilograms. A cursor in the answer means there are more.`,
       inputSchema: {
         type: "object",
         properties: {
           member: str("A Member's name, from list_members. Leave it out for the whole Family."),
-          before: str("For the next page: the at of the last Workout you got."),
+          cursor: str("For the next page: the cursor the page before gave."),
         },
         additionalProperties: false,
       },

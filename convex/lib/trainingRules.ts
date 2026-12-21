@@ -33,6 +33,8 @@ export type SetKind = (typeof SET_KINDS)[number];
 
 export const MAX_EXERCISES = 30;
 export const MAX_SETS = 30;
+// Workouts per page of the history, in the app and for Agents.
+export const WORKOUTS_PAGE = 30;
 
 export const WEIGHT_UNITS = ["kg", "lb"] as const;
 export type WeightUnit = (typeof WEIGHT_UNITS)[number];

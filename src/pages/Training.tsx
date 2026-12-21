@@ -1,17 +1,29 @@
-import { useState, type FormEvent } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
-import { EXERCISE_TYPE_NAMES, EXERCISE_TYPES, MAX_EXERCISES, MAX_SETS, SET_FIELDS, SET_KINDS, type ExerciseType, type SetKind, type WeightUnit } from "../../convex/lib/trainingRules";
+import {
+  EXERCISE_TYPE_NAMES,
+  EXERCISE_TYPES,
+  MAX_EXERCISES,
+  MAX_SETS,
+  SET_FIELDS,
+  SET_KINDS,
+  WORKOUTS_PAGE,
+  type ExerciseType,
+  type SetKind,
+  type WeightUnit,
+} from "../../convex/lib/trainingRules";
 import { input, primary, secondary } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { formatWhen, fromLocalInput, toLocalInput } from "../lib/time";
 import { setsText, toKg, weightInput } from "../lib/training";
 
-type Workout = FunctionReturnType<typeof api.workouts.list>["workouts"][number];
+type Workout = FunctionReturnType<typeof api.workouts.list>["page"][number];
+type StoredSet = Workout["exercises"][number]["sets"][number];
 type Exercise = FunctionReturnType<typeof api.exercises.catalog>["exercises"][number];
 type Member = FunctionReturnType<typeof api.members.list>[number];
 type Outcome = { status: "applied" } | { status: "proposed" } | { status: "unchanged" };
@@ -37,8 +49,6 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
   const catalog = useQuery(api.exercises.catalog, {});
   const setUnit = useMutation(api.workouts.setWeightUnit);
   const [whose, setWhose] = useState<string>(viewer._id);
-  // Each page's cursor: the start time of the last Workout of the page before.
-  const [pages, setPages] = useState<(number | undefined)[]>([undefined]);
   const [logging, setLogging] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const unit: WeightUnit = viewer.weightUnit ?? "kg";
@@ -82,10 +92,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
           <span className="text-sm font-medium">Whose Workouts</span>
           <select
             value={whose}
-            onChange={(e) => {
-              setWhose(e.target.value);
-              setPages([undefined]);
-            }}
+            onChange={(e) => setWhose(e.target.value)}
             className={input}
           >
             <option value="">Everyone's</option>
@@ -98,7 +105,14 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
         </label>
         <label className="block w-28">
           <span className="text-sm font-medium">Weights in</span>
-          <select value={unit} onChange={(e) => void setUnit({ unit: e.target.value as WeightUnit })} className={input}>
+          <select
+            value={unit}
+            onChange={(e) => {
+              setMessage(null);
+              setUnit({ unit: e.target.value as WeightUnit }).catch((err: unknown) => setMessage(userMessage(err)));
+            }}
+            className={input}
+          >
             <option value="kg">kg</option>
             <option value="lb">lb</option>
           </select>
@@ -107,60 +121,42 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
 
       <div className="space-y-3">
         <h2 className="text-lg font-semibold">History</h2>
-        {pages.map((before, i) => (
-          <WorkoutPage
-            key={`${whose}-${before ?? "first"}`}
-            memberId={memberId}
-            before={before}
-            last={i === pages.length - 1}
-            viewer={viewer}
-            members={members}
-            catalog={catalog.exercises}
-            unit={unit}
-            notify={setMessage}
-            onMore={(cursor) => setPages((p) => [...p, cursor])}
-          />
-        ))}
+        <History memberId={memberId} viewer={viewer} members={members} catalog={catalog.exercises} unit={unit} notify={setMessage} />
       </div>
     </div>
   );
 }
 
-function WorkoutPage({
+// The Workouts, newest first, a page more each time the Member asks.
+function History({
   memberId,
-  before,
-  last,
   viewer,
   members,
   catalog,
   unit,
   notify,
-  onMore,
 }: {
   memberId: Id<"members"> | undefined;
-  before: number | undefined;
-  last: boolean;
   viewer: Doc<"members">;
   members: Member[];
   catalog: Exercise[];
   unit: WeightUnit;
   notify: (message: string) => void;
-  onMore: (cursor: number) => void;
 }) {
-  const page = useQuery(api.workouts.list, { memberId, before });
-  if (!page) return null;
-  if (page.workouts.length === 0 && before === undefined) return <p className="text-sm text-stone-600">No Workouts yet.</p>;
+  const { results, status, loadMore } = usePaginatedQuery(api.workouts.list, { memberId }, { initialNumItems: WORKOUTS_PAGE });
+  if (status === "LoadingFirstPage") return null;
+  if (results.length === 0) return <p className="text-sm text-stone-600">No Workouts yet.</p>;
   return (
     <>
-      <ul aria-label={before === undefined ? "Workouts" : "Older Workouts"} className="space-y-3">
-        {page.workouts.map((w) => (
+      <ul aria-label="Workouts" className="space-y-3">
+        {results.map((w) => (
           <li key={w._id} className="space-y-3 rounded-lg bg-white p-4">
             <WorkoutItem w={w} viewer={viewer} members={members} catalog={catalog} unit={unit} notify={notify} />
           </li>
         ))}
       </ul>
-      {last && page.more && (
-        <button type="button" className={`${secondary} w-full`} onClick={() => onMore(page.workouts.at(-1)!.at)}>
+      {status === "CanLoadMore" && (
+        <button type="button" className={`${secondary} w-full`} onClick={() => loadMore(WORKOUTS_PAGE)}>
           Show older Workouts
         </button>
       )}
@@ -246,8 +242,10 @@ function WorkoutItem({
   );
 }
 
-// A Set as the form holds it: what the Member typed, in their unit.
-type SetDraft = { kind: SetKind; reps: string; weight: string; durationS: string; distanceM: string; done: boolean };
+// A Set as the form holds it: what the Member typed, in their unit, and the
+// Set as it was saved, so what the form does not show (such as an Agent's
+// RPE) and a weight left as it was keep their exact values.
+type SetDraft = { kind: SetKind; reps: string; weight: string; durationS: string; distanceM: string; done: boolean; stored?: StoredSet };
 type ExerciseDraft = { key: number; exerciseId: string; name: string; equipment: string; notes: string; sets: SetDraft[] };
 
 const emptySet = (): SetDraft => ({ kind: "normal", reps: "", weight: "", durationS: "", distanceM: "", done: true });
@@ -268,6 +266,7 @@ function toDraft(e: Workout["exercises"][number], unit: WeightUnit): ExerciseDra
       durationS: s.durationS === undefined ? "" : String(s.durationS),
       distanceM: s.distanceM === undefined ? "" : String(s.distanceM),
       done: s.done,
+      stored: s,
     })),
   };
 }
@@ -293,11 +292,24 @@ function fromDraft(e: ExerciseDraft, type: ExerciseType, unit: WeightUnit) {
       const weight = fields.includes("weightKg") ? typedNumber(s.weight, "Weight") : undefined;
       const durationS = fields.includes("durationS") ? typedNumber(s.durationS, "Time") : undefined;
       const distanceM = fields.includes("distanceM") ? typedNumber(s.distanceM, "Distance") : undefined;
+      const stored = s.stored;
+      // What the form does not show stays as it was saved.
+      const hidden = stored
+        ? {
+            ...(stored.rpe === undefined ? {} : { rpe: stored.rpe }),
+            ...(fields.includes("reps") || stored.reps === undefined ? {} : { reps: stored.reps }),
+            ...(fields.includes("weightKg") || stored.weightKg === undefined ? {} : { weightKg: stored.weightKg }),
+            ...(fields.includes("durationS") || stored.durationS === undefined ? {} : { durationS: stored.durationS }),
+            ...(fields.includes("distanceM") || stored.distanceM === undefined ? {} : { distanceM: stored.distanceM }),
+          }
+        : {};
+      const weightKg = weight === undefined ? undefined : stored?.weightKg !== undefined && s.weight === weightInput(stored.weightKg, unit) ? stored.weightKg : toKg(weight, unit);
       return {
         kind: s.kind,
         done: s.done,
+        ...hidden,
         ...(reps === undefined ? {} : { reps }),
-        ...(weight === undefined ? {} : { weightKg: toKg(weight, unit) }),
+        ...(weightKg === undefined ? {} : { weightKg }),
         ...(durationS === undefined ? {} : { durationS }),
         ...(distanceM === undefined ? {} : { distanceM }),
       };
@@ -309,7 +321,7 @@ function WorkoutForm({
   viewer,
   members,
   catalog,
-  unit,
+  unit: unitNow,
   initial,
   onSaved,
   onCancel,
@@ -324,6 +336,10 @@ function WorkoutForm({
 }) {
   const add = useMutation(api.workouts.add);
   const edit = useMutation(api.workouts.edit);
+  // As they were when the form opened: the weights were typed in that unit,
+  // and a change made since by someone else must not be overwritten.
+  const [unit] = useState(unitNow);
+  const [version] = useState(initial?.version);
   const [memberId, setMemberId] = useState<string>(initial?.memberId ?? viewer._id);
   const [title, setTitle] = useState(initial?.title ?? "");
   const [when, setWhen] = useState(toLocalInput(initial?.at ?? Date.now()));
@@ -347,7 +363,9 @@ function WorkoutForm({
     try {
       const at = fromLocalInput(when);
       if (at === undefined) throw new ConvexError("Say when the Workout was");
-      const unknown = exercises.find((e) => !byId.has(e.exerciseId));
+      // A name typed before its Exercise was added to the list is picked now.
+      const picked = exercises.map((e) => (byId.has(e.exerciseId) ? e : { ...e, exerciseId: byName.get(e.name.trim().toLowerCase())?.id ?? "" }));
+      const unknown = picked.find((e) => !byId.has(e.exerciseId));
       if (unknown) throw new ConvexError(`Pick ${unknown.name.trim() || "each Exercise"} from the list, or add it as the Family's own`);
       const durationMin = typedNumber(duration, "Length");
       args = {
@@ -356,7 +374,7 @@ function WorkoutForm({
         title,
         ...(durationMin === undefined ? {} : { durationMin }),
         ...(notes.trim() ? { notes } : {}),
-        exercises: exercises.map((e) => fromDraft(e, byId.get(e.exerciseId)!.type, unit)),
+        exercises: picked.map((e) => fromDraft(e, byId.get(e.exerciseId)!.type, unit)),
       };
     } catch (err) {
       setError(userMessage(err));
@@ -364,7 +382,7 @@ function WorkoutForm({
     }
     setPending(true);
     try {
-      const result: Outcome = initial ? await edit({ ...args, workoutId: initial._id, version: initial.version }) : await add(args);
+      const result: Outcome = initial ? await edit({ ...args, workoutId: initial._id, version: version! }) : await add(args);
       onSaved(result.status === "proposed" ? PROPOSED : result.status === "unchanged" ? "Nothing changed." : `${title.trim()} was saved.`);
     } catch (err) {
       setError(userMessage(err));
@@ -421,7 +439,18 @@ function WorkoutForm({
                 onChange={(ev) => {
                   const name = ev.target.value;
                   const found = byName.get(name.trim().toLowerCase());
-                  change(e.key, (d) => ({ ...d, name, exerciseId: found?.id ?? "", equipment: d.equipment || (found?.equipment ?? "") }));
+                  change(e.key, (d) => {
+                    if ((found?.id ?? "") === d.exerciseId) return { ...d, name };
+                    // Equipment the Member typed stays; the last Exercise's own gives way to this one's.
+                    const typed = d.equipment !== "" && d.equipment !== (byId.get(d.exerciseId)?.equipment ?? "");
+                    return {
+                      ...d,
+                      name,
+                      exerciseId: found?.id ?? "",
+                      equipment: typed ? d.equipment : (found?.equipment ?? ""),
+                      sets: d.sets.map(({ stored: _, ...s }) => s),
+                    };
+                  });
                 }}
                 readOnly={pending}
                 placeholder="Barbell Squat"
@@ -566,9 +595,15 @@ function AddExercise() {
       setPending(false);
     }
   }
-  // Not a form of its own: it sits inside the Workout's form.
+  // Not a form of its own: it sits inside the Workout's form, so Enter here
+  // adds the Exercise instead of logging the Workout.
+  const onEnter = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    if (!pending && name.trim() !== "") void save();
+  };
   return (
-    <div role="group" aria-label="Add an Exercise" className="space-y-3 rounded-lg bg-stone-50 p-3">
+    <div role="group" aria-label="Add an Exercise" onKeyDown={onEnter} className="space-y-3 rounded-lg bg-stone-50 p-3">
       <label className="block">
         <span className="text-sm font-medium">Exercise</span>
         <input maxLength={100} value={name} onChange={(e) => setName(e.target.value)} readOnly={pending} className={input} />

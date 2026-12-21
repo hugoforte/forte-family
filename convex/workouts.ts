@@ -1,16 +1,17 @@
 // The Training Area's Workouts, for Members in the app. Changes go through
 // applyOrPropose with the kinds in lib/workouts.ts.
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
-import type { Doc } from "./_generated/dataModel";
+import { mutation, query, type QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
 import { getCaller, requireAccess, requireMember } from "./lib/access";
 import { applyOrPropose } from "./lib/proposals";
+import { WORKOUTS_PAGE } from "./lib/trainingRules";
 import { parseWorkoutFields, sameWorkout, workoutExerciseInput, workoutExerciseValidator, workoutFor } from "./lib/workouts";
 import { MAX_MEMBERS } from "./members";
 import { weightUnitValidator } from "./schema";
 
-// Workouts per page of the history.
-export const PAGE = 30;
+export const PAGE = WORKOUTS_PAGE;
 
 const outcome = v.union(
   v.object({ status: v.literal("applied") }),
@@ -37,26 +38,21 @@ export const workoutEntry = v.object({
   version: v.number(),
 });
 
-// The newest Workouts, of one Member or the whole Family, PAGE at a time:
-// before is the start time of the last Workout of the page before.
+// The Workouts of one Member or the whole Family, newest first. Paged by
+// Convex's cursors, so Workouts that start in the same minute are neither
+// skipped nor repeated at a page's edge.
+export function workoutsNewestFirst(ctx: QueryCtx, memberId: Id<"members"> | undefined) {
+  return (memberId ? ctx.db.query("workouts").withIndex("by_member_at", (q) => q.eq("memberId", memberId)) : ctx.db.query("workouts").withIndex("by_at")).order("desc");
+}
+
+// The newest Workouts, at most PAGE at a time.
 export const list = query({
-  args: { memberId: v.optional(v.id("members")), before: v.optional(v.number()) },
-  returns: v.object({ workouts: v.array(workoutEntry), more: v.boolean() }),
-  handler: async (ctx, { memberId, before }) => {
+  args: { memberId: v.optional(v.id("members")), paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(workoutEntry),
+  handler: async (ctx, { memberId, paginationOpts }) => {
     await requireAccess(ctx, await getCaller(ctx), "training", "read");
     const names = new Map((await ctx.db.query("members").take(MAX_MEMBERS)).map((m) => [m._id as string, m.name]));
-    const end = before ?? Number.MAX_SAFE_INTEGER;
-    const page = memberId
-      ? await ctx.db
-          .query("workouts")
-          .withIndex("by_member_at", (q) => q.eq("memberId", memberId).lt("at", end))
-          .order("desc")
-          .take(PAGE + 1)
-      : await ctx.db
-          .query("workouts")
-          .withIndex("by_at", (q) => q.lt("at", end))
-          .order("desc")
-          .take(PAGE + 1);
+    const result = await workoutsNewestFirst(ctx, memberId).paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, PAGE) });
     const entry = (w: Doc<"workouts">) => ({
       _id: w._id,
       memberId: w.memberId,
@@ -68,7 +64,7 @@ export const list = query({
       exercises: w.exercises,
       version: w.version,
     });
-    return { workouts: page.slice(0, PAGE).map(entry), more: page.length > PAGE };
+    return { ...result, page: result.page.map(entry) };
   },
 });
 
@@ -84,11 +80,10 @@ export const edit = mutation({
   returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
   handler: async (ctx, args) => {
     const caller = await getCaller(ctx);
+    // Read Access first, so a Member without it learns nothing of the Workout.
+    await requireAccess(ctx, caller, "training", "read");
     const workout = await workoutFor(ctx, args.workoutId, args.version, args.memberId);
-    if (sameWorkout(parseWorkoutFields(args), workout)) {
-      await requireAccess(ctx, caller, "training", "read");
-      return { status: "unchanged" as const };
-    }
+    if (sameWorkout(parseWorkoutFields(args), workout)) return { status: "unchanged" as const };
     return await applyOrPropose(ctx, caller, "workout.edit", args);
   },
 });

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { familyWithParentAndChild, newTest } from "./test.setup";
+import { PAGE } from "./workouts";
 
 const PARENT = "user_parent";
 const CHILD = "user_child";
@@ -77,11 +78,35 @@ describe("the Training tools", () => {
     }
   });
 
-  it("refuse a time without its offset", async () => {
+  it("refuse a time without its offset, or one that never was", async () => {
     const { t } = await setup();
     await expect(t.mutation(internal.mcpTraining.logWorkout, as(CHILD, { ...legDay, at: "2026-12-20T07:30:00" }))).rejects.toMatchObject({
       data: "at is an ISO 8601 time with its offset, such as 2026-12-20T07:30:00+01:00",
     });
+    await expect(t.mutation(internal.mcpTraining.logWorkout, as(CHILD, { ...legDay, at: "2026-02-30T07:30:00+01:00" }))).rejects.toMatchObject({
+      data: "2026-02-30T07:30:00+01:00 is not a real time",
+    });
+  });
+
+  it("refuse a change without the version it was read at", async () => {
+    const { t } = await setup();
+    await t.mutation(internal.mcpTraining.logWorkout, as(CHILD, legDay));
+    const [w] = (await t.query(internal.mcpTraining.listWorkouts, as(CHILD))).workouts;
+    for (const version of [undefined, "1"]) {
+      await expect(t.mutation(internal.mcpTraining.changeWorkout, as(CHILD, { workoutId: w.workoutId, version, title: "Legs" }))).rejects.toMatchObject({
+        data: "version must be a whole number",
+      });
+    }
+  });
+
+  it("list a page at a time, with a cursor for the next, Workouts in the same minute included", async () => {
+    const { t } = await setup();
+    for (let i = 0; i < PAGE + 2; i++) await t.mutation(internal.mcpTraining.logWorkout, as(CHILD, { ...legDay, title: `W${i}` }));
+    const first = await t.query(internal.mcpTraining.listWorkouts, as(CHILD));
+    expect(first.workouts).toHaveLength(PAGE);
+    const next = await t.query(internal.mcpTraining.listWorkouts, as(CHILD, { cursor: first.cursor }));
+    expect(next.cursor).toBeUndefined();
+    expect(new Set([...first.workouts, ...next.workouts].map((w) => w.title)).size).toBe(PAGE + 2);
   });
 
   it("add an Exercise for the Family", async () => {

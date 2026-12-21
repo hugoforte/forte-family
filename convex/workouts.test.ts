@@ -9,6 +9,7 @@ const NOW = new Date("2026-12-20T12:00:00Z").getTime();
 const HOUR = 60 * 60 * 1000;
 const SQUAT = "lib:Barbell_Squat";
 const BENCH = "lib:Barbell_Bench_Press_-_Medium_Grip";
+const FIRST = { paginationOpts: { numItems: PAGE, cursor: null } };
 
 const set = (reps: number, weightKg: number) => ({ kind: "normal" as const, reps, weightKg, done: true });
 const workout = (memberId: Id<"members">, over: Record<string, unknown> = {}) => ({
@@ -41,7 +42,7 @@ describe("Workouts", () => {
   it("are logged, read, changed and deleted by their Member, with the Exercises' names from the catalogue", async () => {
     const { t, asChild, childId } = await setup();
     expect(await asChild.mutation(api.workouts.add, workout(childId))).toEqual({ status: "applied" });
-    const [w] = (await asChild.query(api.workouts.list, {})).workouts;
+    const [w] = (await asChild.query(api.workouts.list, FIRST)).page;
     expect(w).toMatchObject({ memberName: "Sam", title: "Leg day", version: 1, exercises: [{ exerciseId: SQUAT, name: "Barbell Squat", equipment: "barbell", sets: [set(5, 60), set(5, 60)] }] });
 
     const changed = { ...workout(childId), title: "Legs", exercises: [...workout(childId).exercises, { exerciseId: BENCH, sets: [set(8, 40)] }] };
@@ -109,19 +110,35 @@ describe("Workouts", () => {
     const { asParent, childId, parentId } = await setup();
     for (let i = 0; i < PAGE + 2; i++) await asParent.mutation(api.workouts.add, workout(childId, { at: NOW - (i + 1) * HOUR, title: `W${i}` }));
     await asParent.mutation(api.workouts.add, workout(parentId, { at: NOW - 30 * 60_000, title: "Pat's" }));
-    const first = await asParent.query(api.workouts.list, { memberId: childId });
-    expect(first.workouts.map((w) => w.title)).toEqual(Array.from({ length: PAGE }, (_, i) => `W${i}`));
-    expect(first.more).toBe(true);
-    const next = await asParent.query(api.workouts.list, { memberId: childId, before: first.workouts.at(-1)!.at });
-    expect(next).toMatchObject({ workouts: [{ title: `W${PAGE}` }, { title: `W${PAGE + 1}` }], more: false });
-    expect((await asParent.query(api.workouts.list, {})).workouts[0].title).toBe("Pat's");
+    const first = await asParent.query(api.workouts.list, { memberId: childId, ...FIRST });
+    expect(first.page.map((w) => w.title)).toEqual(Array.from({ length: PAGE }, (_, i) => `W${i}`));
+    expect(first.isDone).toBe(false);
+    const next = await asParent.query(api.workouts.list, { memberId: childId, paginationOpts: { numItems: PAGE, cursor: first.continueCursor } });
+    expect(next).toMatchObject({ page: [{ title: `W${PAGE}` }, { title: `W${PAGE + 1}` }], isDone: true });
+    expect((await asParent.query(api.workouts.list, FIRST)).page[0].title).toBe("Pat's");
+  });
+
+  it("that start in the same minute are neither skipped nor repeated at a page's edge", async () => {
+    const { asParent, childId } = await setup();
+    for (let i = 0; i < PAGE + 2; i++) await asParent.mutation(api.workouts.add, workout(childId, { title: `W${i}` }));
+    const first = await asParent.query(api.workouts.list, FIRST);
+    const next = await asParent.query(api.workouts.list, { paginationOpts: { numItems: PAGE, cursor: first.continueCursor } });
+    expect(new Set([...first.page, ...next.page].map((w) => w.title)).size).toBe(PAGE + 2);
+    // Asking for more than a page gets a page.
+    expect((await asParent.query(api.workouts.list, { paginationOpts: { numItems: 500, cursor: null } })).page).toHaveLength(PAGE);
   });
 
   it("are hidden from a Member whose Access to Training is Off", async () => {
-    const { asParent, asChild, childId } = await setup();
+    const { t, asParent, asChild, childId } = await setup();
+    await asParent.mutation(api.workouts.add, workout(childId, { title: "Secret squats" }));
+    const [w] = await rows(t);
     await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "training", level: "off" });
-    await expect(asChild.query(api.workouts.list, {})).rejects.toThrow();
+    await expect(asChild.query(api.workouts.list, FIRST)).rejects.toThrow();
     await expect(asChild.mutation(api.workouts.add, workout(childId))).rejects.toThrow();
+    // Not even a stale version gives the Workout's title away.
+    const stale = asChild.mutation(api.workouts.edit, { ...workout(childId), workoutId: w._id, version: 9 });
+    await expect(stale).rejects.toThrow();
+    await expect(stale).rejects.not.toMatchObject({ data: expect.stringContaining("Secret squats") });
   });
 
   it("keep a Member's own weight unit", async () => {
