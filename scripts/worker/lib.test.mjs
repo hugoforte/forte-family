@@ -118,6 +118,12 @@ describe("runPiece", () => {
     const spaced = { ...env, AI_BASE_URL: "https://us er:se cret@model.example/v1" };
     const third = await runPiece({ id: "w1", kind: "checkWorker", input: {}, attempt: 1 }, spaced, fn);
     expect(JSON.stringify(third)).not.toMatch(/se cret|cret@|us er/);
+    // Or is short.
+    const short = { ...env, AI_BASE_URL: "https://xy@model.example/v1" };
+    const fourth = await runPiece({ id: "w1", kind: "checkWorker", input: {}, attempt: 1 }, short, fn);
+    expect(fourth).toEqual({
+      error: "Request cannot be constructed from a URL that includes credentials: https://model.example/v1/chat/completions",
+    });
   });
 
   test("keeps the API key out of any error", async () => {

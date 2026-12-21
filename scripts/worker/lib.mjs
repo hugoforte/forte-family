@@ -122,23 +122,32 @@ export async function runPiece(piece, env, fetchFn) {
 }
 
 /**
- * The credentials this Worker holds, as they may appear in a message: every
- * AI_API_KEY value, and the userinfo of every AI_BASE_URL with its parts.
+ * The credentials this Worker holds, as they may appear in a message: each
+ * AI_BASE_URL's userinfo with its @ (any length, so nothing of it is left in
+ * a URL), then every AI_API_KEY value and the userinfo's parts on their own.
+ * Parts shorter than 3 characters are left, as removing them everywhere
+ * would mangle the message.
  * @param {Env} env
  */
 function secretsIn(env) {
   /** @type {string[]} */
-  const found = [];
+  const withAt = [];
+  /** @type {string[]} */
+  const alone = [];
   for (const [name, value] of Object.entries(env)) {
     if (!value) continue;
-    if (name.startsWith("AI_API_KEY")) found.push(value);
+    if (name.startsWith("AI_API_KEY")) alone.push(value);
     if (name.startsWith("AI_BASE_URL")) {
       // Up to the last @ before the path, as a password may hold an @.
       const userinfo = value.match(/^[a-z][a-z0-9+.-]*:\/\/([^/]*)@/i)?.[1];
-      if (userinfo) found.push(userinfo, ...userinfo.split(":"));
+      if (userinfo) {
+        withAt.push(`${userinfo}@`);
+        alone.push(userinfo, ...userinfo.split(":"));
+      }
     }
   }
-  return found.filter((s) => s.length >= 3).sort((a, b) => b.length - a.length);
+  const byLength = (/** @type {string} */ a, /** @type {string} */ b) => b.length - a.length;
+  return { withAt: withAt.sort(byLength), alone: alone.filter((s) => s.length >= 3).sort(byLength) };
 }
 
 /**
@@ -149,9 +158,11 @@ function secretsIn(env) {
  * @param {Env} env
  */
 function redact(message, env) {
+  const { withAt, alone } = secretsIn(env);
   let out = message;
-  for (const secret of secretsIn(env)) out = out.split(secret).join("***");
-  return out.replace(/\/\/\*\*\*@/g, "//");
+  for (const secret of withAt) out = out.split(secret).join("");
+  for (const secret of alone) out = out.split(secret).join("***");
+  return out;
 }
 
 /**
