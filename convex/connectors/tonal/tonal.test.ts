@@ -161,12 +161,20 @@ describe("the Tonal Connector", () => {
       ["a1", "StrongLift A"],
       ["a2", "Custom workout"],
     ]);
-    expect(first).toMatchObject({ cursor: times[1], more: true });
+    expect(first).toMatchObject({ cursor: `${times[1]}|a2`, more: true });
     expect(keep).not.toHaveBeenCalled();
 
+    // a2, at the cursor's time, is not taken again: deleted in ForteFamily, it stays deleted.
     const second = await tonal.poll(secretFor(), first.cursor, 3, keep);
-    expect(second.workouts.map((w) => w.externalId)).toEqual(["a2", "a3"]);
-    expect(second).toMatchObject({ cursor: times[2], more: false });
+    expect(second.workouts.map((w) => w.externalId)).toEqual(["a3"]);
+    expect(second).toMatchObject({ cursor: `${times[2]}|a3`, more: false });
+    expect((await tonal.poll(secretFor(), second.cursor, 3, keep)).workouts).toEqual([]);
+
+    // Another at the cursor's time, new since, is taken, and the cursor keeps both.
+    tonalApi.activities = [activity("a3b", times[2]), ...tonalApi.activities];
+    const third = await tonal.poll(secretFor(), second.cursor, 3, keep);
+    expect(third).toMatchObject({ cursor: `${times[2]}|a3,a3b` });
+    expect(third.workouts.map((w) => w.externalId)).toEqual(["a3b"]);
 
     tonalApi.calls = [];
     const none = await tonal.poll(secretFor(), "2026-12-06T00:00:00.000Z", 3, keep);
@@ -183,6 +191,16 @@ describe("the Tonal Connector", () => {
     expect(polled.workouts[99].externalId).toBe("p50");
     expect(polled.more).toBe(true);
     expect(tonalApi.calls.filter((c) => c.endsWith("workout-activities"))).toHaveLength(2);
+  });
+
+  it("reads a history of exactly the 10,000 activities a poll allows, and fails past it", async () => {
+    const history = (count: number) => Array.from({ length: count }, (_, i) => activity(`h${i}`, new Date(Date.parse("2026-12-10T00:00:00Z") - i * 60_000).toISOString(), { workoutId: null }));
+    tonalApi.activities = history(10_000);
+    const polled = await tonal.poll(secretFor(), undefined, 10, keep);
+    expect(polled.workouts.map((w) => w.externalId)[0]).toBe("h9999");
+    expect(polled.more).toBe(true);
+    tonalApi.activities = history(10_001);
+    await expect(tonal.poll(secretFor(), undefined, 10, keep)).rejects.toThrow("More than 10000 Tonal activities to read in one poll");
   });
 
   it("keeps a rotated refresh token before reading anything, so a failure after it spends nothing", async () => {
@@ -264,6 +282,6 @@ describe("the Tonal Connector", () => {
       ["lib", "Barbell Squat", "tonal"],
       ["custom", "Single Arm Curl", "tonal"],
     ]);
-    expect(await t.run(async (ctx) => (await ctx.db.query("connections").collect()).map((c) => [c.cursor, c.error ?? null]))).toEqual([["2026-12-19T07:00:00.000Z", null]]);
+    expect(await t.run(async (ctx) => (await ctx.db.query("connections").collect()).map((c) => [c.cursor, c.error ?? null]))).toEqual([["2026-12-19T07:00:00.000Z|a1", null]]);
   });
 });
