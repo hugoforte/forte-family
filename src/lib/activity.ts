@@ -6,7 +6,8 @@ type Entry = FunctionReturnType<typeof api.activity.recent>[number];
 
 // One line a Parent reads in the Activity list.
 export function describeActivity(
-  e: Pick<Entry, "action"> & Partial<Pick<Entry, "actorName" | "subjectName" | "accessSubject" | "area" | "level">>,
+  e: Pick<Entry, "action"> &
+    Partial<Pick<Entry, "actorName" | "subjectName" | "accessSubject" | "area" | "level" | "proposer" | "summary">>,
 ): string {
   const who = e.subjectName ?? "a removed Member";
   switch (e.action) {
@@ -33,5 +34,18 @@ export function describeActivity(
       const level = e.level ? ` to ${ACCESS_LEVEL_NAMES[e.level]}` : "";
       return `${e.actorName ?? "Someone"} set ${whose}${area}${level}`;
     }
+    case "proposal.made":
+      return `${proposerName(e.proposer, who)} proposed: ${e.summary ?? "a change"}`;
+    case "proposal.approved":
+    case "proposal.declined": {
+      const verb = e.action === "proposal.approved" ? "approved" : "declined";
+      const proposer = e.proposer === "familyAgent" ? "the Family Agent" : proposerName(e.proposer, who);
+      return `${e.actorName ?? "Someone"} ${verb} what ${proposer} proposed: ${e.summary ?? "a change"}`;
+    }
   }
+}
+
+function proposerName(proposer: Entry["proposer"], who: string): string {
+  if (proposer === "familyAgent") return "The Family Agent";
+  return proposer === "agent" ? `${who}'s Agent` : who;
 }

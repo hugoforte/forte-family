@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
 import { requireParent } from "./lib/access";
-import { accessSubjectKindValidator, activityActionValidator } from "./schema";
+import { accessSubjectKindValidator, activityActionValidator, proposerKindValidator } from "./schema";
 import { accessLevelValidator, areaValidator } from "./lib/accessRules";
 
 const RECENT = 100;
@@ -19,6 +19,8 @@ export const recent = query({
       accessSubject: v.optional(accessSubjectKindValidator),
       area: v.optional(areaValidator),
       level: v.optional(accessLevelValidator),
+      proposer: v.optional(proposerKindValidator),
+      summary: v.optional(v.string()),
     }),
   ),
   handler: async (ctx) => {
@@ -34,6 +36,8 @@ export const recent = query({
         accessSubject: e.accessSubject,
         area: e.area,
         level: e.level,
+        proposer: e.proposer,
+        summary: e.summary,
       })),
     );
   },

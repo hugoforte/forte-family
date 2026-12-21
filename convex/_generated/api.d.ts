@@ -16,7 +16,9 @@ import type * as lib_access from "../lib/access.js";
 import type * as lib_accessRules from "../lib/accessRules.js";
 import type * as lib_activity from "../lib/activity.js";
 import type * as lib_email from "../lib/email.js";
+import type * as lib_proposals from "../lib/proposals.js";
 import type * as members from "../members.js";
+import type * as proposals from "../proposals.js";
 import type * as seed from "../seed.js";
 import type * as seedData from "../seedData.js";
 
@@ -35,7 +37,9 @@ declare const fullApi: ApiFromModules<{
   "lib/accessRules": typeof lib_accessRules;
   "lib/activity": typeof lib_activity;
   "lib/email": typeof lib_email;
+  "lib/proposals": typeof lib_proposals;
   members: typeof members;
+  proposals: typeof proposals;
   seed: typeof seed;
   seedData: typeof seedData;
 }>;

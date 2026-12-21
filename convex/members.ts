@@ -12,6 +12,10 @@ import schema, { roleValidator } from "./schema";
 // A Family's Member list is small; this caps every read of it.
 export const MAX_MEMBERS = 50;
 
+// Removing a Member deletes at most this many of their waiting Proposals (and
+// as many of their Agent's); more than that is not a real Family's queue.
+const MAX_PROPOSALS_OF_A_MEMBER = 500;
+
 const memberEntry = v.object({
   _id: v.id("members"),
   name: v.string(),
@@ -106,6 +110,14 @@ export const remove = mutation({
         .withIndex("by_subject", (q) => q.eq("subjectKind", subjectKind).eq("memberId", memberId))
         .take(AREAS.length);
       for (const row of rows) await ctx.db.delete("access", row._id);
+      // A waiting Proposal of someone who left can no longer be applied.
+      const waiting = await ctx.db
+        .query("proposals")
+        .withIndex("by_proposer", (q) =>
+          q.eq("proposerKind", subjectKind).eq("proposerId", memberId).eq("status", "pending"),
+        )
+        .take(MAX_PROPOSALS_OF_A_MEMBER);
+      for (const proposal of waiting) await ctx.db.delete("proposals", proposal._id);
     }
     await ctx.db.delete("members", memberId);
     await recordActivity(ctx, "member.removed", parent._id, member);

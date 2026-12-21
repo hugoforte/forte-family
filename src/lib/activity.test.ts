@@ -30,4 +30,23 @@ describe("describeActivity", () => {
       "Pat set the Family Agent's Access in Health to See",
     );
   });
+
+  it("says who proposed what and who decided it", () => {
+    const summary = "Add milk to the Shopping List";
+    expect(describeActivity({ action: "proposal.made", subjectName: "Sam", proposer: "member", summary })).toBe(
+      "Sam proposed: Add milk to the Shopping List",
+    );
+    expect(describeActivity({ action: "proposal.made", subjectName: "Sam", proposer: "agent", summary })).toBe(
+      "Sam's Agent proposed: Add milk to the Shopping List",
+    );
+    expect(describeActivity({ action: "proposal.made", proposer: "familyAgent", summary })).toBe(
+      "The Family Agent proposed: Add milk to the Shopping List",
+    );
+    expect(
+      describeActivity({ action: "proposal.approved", actorName: "Pat", subjectName: "Sam", proposer: "agent", summary }),
+    ).toBe("Pat approved what Sam's Agent proposed: Add milk to the Shopping List");
+    expect(
+      describeActivity({ action: "proposal.declined", actorName: "Pat", proposer: "familyAgent", summary }),
+    ).toBe("Pat declined what the Family Agent proposed: Add milk to the Shopping List");
+  });
 });
