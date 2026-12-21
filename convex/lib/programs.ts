@@ -197,11 +197,10 @@ const start: ProposalKind<StartArgs> = {
 
 export type CarriedOver = { warmUps: boolean; lastKey?: string; weights: { exercise: string; weight: number; failures: number }[] };
 
-// Starts StrongLifts 5×5 for a Member where another planner left it, in
-// pounds: each Exercise's working weight on the barbell and its misses in a
-// row, and the last workout done. Applied straight, not as a Proposal: only
-// the Member or a Parent brings history in (imports.ts).
-export async function startCarriedOver(ctx: MutationCtx, caller: Caller, member: Doc<"members">, carried: CarriedOver): Promise<void> {
+// What startCarriedOver would start, or why it would refuse, without
+// starting it: the baseline, once the Member follows no Program and the
+// workout, the Exercises and the misses are StrongLifts 5×5's.
+export async function checkCarriedOver(ctx: QueryCtx, member: Doc<"members">, carried: CarriedOver) {
   const program = PROGRAMS.stronglifts;
   const enrollment = await enrollmentOf(ctx, member._id);
   if (enrollment) throw new ConvexError(`${member.name} already follows ${PROGRAMS[enrollment.programId].name}; stop it first`);
@@ -209,13 +208,22 @@ export async function startCarriedOver(ctx: MutationCtx, caller: Caller, member:
     throw new ConvexError(`${program.name} has no workout ${carried.lastKey}; its workouts are ${Object.keys(program.workouts).join(", ")}`);
   }
   const weights = programWeights(program, "lb", carried.weights.map(({ exercise, weight }) => ({ exercise, weight })));
-  const baseline = weights.map((w, i) => {
+  return weights.map((w, i) => {
     const failures = carried.weights[i].failures;
     if (!Number.isInteger(failures) || failures < 0 || failures >= program.failuresToDeload) {
       throw new ConvexError(`Misses in a row are a whole number from 0 to ${program.failuresToDeload - 1}`);
     }
     return { exercise: w.exercise, equipment: PROGRAM_EQUIPMENT[0], weight: w.weight, failures };
   });
+}
+
+// Starts StrongLifts 5×5 for a Member where another planner left it, in
+// pounds: each Exercise's working weight on the barbell and its misses in a
+// row, and the last workout done. Applied straight, not as a Proposal: only
+// the Member or a Parent brings history in (imports.ts).
+export async function startCarriedOver(ctx: MutationCtx, caller: Caller, member: Doc<"members">, carried: CarriedOver): Promise<void> {
+  const program = PROGRAMS.stronglifts;
+  const baseline = await checkCarriedOver(ctx, member, carried);
   await ctx.db.insert("enrollments", {
     memberId: member._id,
     programId: program.id,
