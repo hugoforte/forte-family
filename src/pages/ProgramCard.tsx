@@ -87,7 +87,7 @@ function StartProgram({ memberId, own, unit, notify }: { memberId: Id<"members">
   return (
     <div role="group" aria-label={`Start ${program.name}`} className="space-y-3">
       <h2 className="text-lg font-semibold">Start {program.name}</h2>
-      <p className="text-sm text-stone-600">Each Exercise starts at the empty bar unless you give a weight. Weights stay in the unit you start in.</p>
+      <p className="text-sm text-stone-600">Each Exercise starts at the weight shown unless you give one. Weights stay in the unit you start in.</p>
       <label className="block w-28">
         <span className="text-sm font-medium">Weights in</span>
         <select value={chosenUnit} onChange={(e) => setChosenUnit(e.target.value as WeightUnit)} disabled={pending} className={input}>
