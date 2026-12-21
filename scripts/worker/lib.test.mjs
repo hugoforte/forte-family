@@ -109,6 +109,11 @@ describe("runPiece", () => {
     expect(outcome).toEqual({
       error: "Request cannot be constructed from a URL that includes credentials: https://model.example/v1/chat/completions",
     });
+    // A password may hold an @ of its own.
+    const twoAts = { ...env, AI_BASE_URL: "https://user:sec@ret@model.example/v1" };
+    const second = await runPiece({ id: "w1", kind: "checkWorker", input: {}, attempt: 1 }, twoAts, fn);
+    expect(JSON.stringify(second)).not.toContain("ret@");
+    expect(JSON.stringify(second)).toContain("https://model.example/v1/chat/completions");
   });
 
   test("says when it does not know a kind", async () => {

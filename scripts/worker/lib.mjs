@@ -117,8 +117,9 @@ export async function runPiece(piece, env, fetchFn) {
     if (JSON.stringify(result).length > MAX_RESULT_BYTES) return { error: `The result is larger than ${MAX_RESULT_BYTES} bytes` };
     return { result };
   } catch (err) {
-    // fetch puts a URL it refuses, credentials and all, in its message.
-    return { error: /** @type {Error} */ (err).message.replace(/\/\/[^/\s@]+@/g, "//") };
+    // fetch puts a URL it refuses, credentials and all, in its message. The
+    // userinfo runs to the last @ before the path, as a password may hold one.
+    return { error: /** @type {Error} */ (err).message.replace(/\/\/[^/\s]*@/g, "//") };
   }
 }
 
