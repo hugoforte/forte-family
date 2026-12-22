@@ -93,6 +93,7 @@
       root.innerHTML = banner() + '<div class="shell">' + header(route, r.path) + notices() + "<main>" + body + "</main></div>" + tabbar(r.path);
     }
     if (route.after) route.after(r.params);
+    if (FF.afterRender) FF.afterRender(r.path, route); // feedback.js
   }
 
   function formValues(form) {

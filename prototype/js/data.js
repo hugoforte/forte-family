@@ -8,6 +8,7 @@
   // Raise when the data's shape changes: saved state of another version is
   // dropped for the seed.
   var VERSION = 1;
+  FF.VERSION = VERSION;
   var MIN = 60e3, H = 60 * MIN, D = 24 * H;
 
   function at(daysFromToday, hour, minute) {

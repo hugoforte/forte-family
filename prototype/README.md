@@ -11,6 +11,7 @@ A clickable mock-up of the whole app, for trying ideas on a phone before they ar
 - Open `app.html` on a phone and add it to the home screen. The banner's **as Dana ▾** switches who you are (two Parents, three Children, one of them with no sign-in yet), **Screens** goes to the list, **Reset** puts the made-up data back.
 - What you do is kept in this browser only (`localStorage`, key `ff-prototype-v1`).
 - Each screen ends with a "Prototype notes" box: what it fakes, and what it guesses where the app or the roadmap does not say.
+- Feedback: the violet, dashed "+ Feedback" pill on each card or section, and the "Page feedback" box at the end of each screen, take a note with quick tags (too long, unclear, wrong order, like it). Feedback stays in this browser under its own key (`ff-prototype-feedback-v1`, which Reset leaves alone) and is never sent; "Copy all feedback" (or Share, on a phone) gives plain text in the format the work page mockup uses too, and "Clear feedback" deletes it. `js/feedback.js`; `scripts/ci/prototype-feedback.test.mjs` proves it makes no network call.
 - Locally: serve the folder with any static server, for example `python -m http.server` in `prototype/`, then open `http://localhost:8000/`.
 
 ## How it is built

@@ -1,0 +1,326 @@
+/* Feedback on the prototype itself, not part of the app's design.
+   Each card or section gets a "+ Feedback" pill, each screen a "Page
+   feedback" box. Feedback stays in this browser (its own localStorage key,
+   which the prototype's Reset leaves alone) and is never sent anywhere: it
+   leaves only when someone copies it or hands it to the share sheet.
+   "Copy all feedback" writes the text format agreed with the work page
+   mockup (work.hugoforte.com/mockup), so both read the same. */
+(function () {
+  "use strict";
+  var FF = (window.FF = window.FF || {});
+  var KEY = "ff-prototype-feedback-v1";
+  var NAME = "ForteFamily prototype";
+  var TAGS = ["too long", "unclear", "wrong order", "like it"];
+  var PAGE = null; // an item with no section is about the whole screen
+
+  var current = { path: null, title: "" };
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function load() {
+    try {
+      var items = JSON.parse(localStorage.getItem(KEY) || "[]");
+      if (!Array.isArray(items)) return [];
+      // Hand-edited or older entries must not break every screen.
+      return items.filter(function (i) { return i && typeof i.id === "string" && typeof i.screen === "string"; }).map(function (i) {
+        return {
+          id: i.id, screen: i.screen, screenTitle: String(i.screenTitle || i.screen),
+          section: typeof i.section === "string" ? i.section : PAGE,
+          tags: Array.isArray(i.tags) ? i.tags.filter(function (t) { return TAGS.indexOf(t) >= 0; }) : [],
+          text: typeof i.text === "string" ? i.text : "", at: Number(i.at) || 0
+        };
+      });
+    } catch (e) {
+      console.warn("Feedback could not be read; starting with none.", e);
+      return [];
+    }
+  }
+  function store(items) {
+    try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {
+      console.warn("Feedback could not be saved", e);
+      toast("Feedback could not be saved in this browser.");
+    }
+  }
+  function toast(text) { if (FF.ui && FF.ui.toast) FF.ui.toast(text); }
+  function confirmIt(question, okText) {
+    if (FF.ui && FF.ui.confirm) return FF.ui.confirm(question, okText, true);
+    return Promise.resolve(window.confirm(question));
+  }
+
+  function itemsFor(path, section) {
+    return load().filter(function (i) { return i.screen === path && i.section === section; });
+  }
+
+  function save(fields) {
+    var items = load();
+    var text = String(fields.text || "").trim();
+    var tags = TAGS.filter(function (t) { return (fields.tags || []).indexOf(t) >= 0; });
+    if (!text && !tags.length) throw new Error("Pick a tag or write something.");
+    if (fields.id) {
+      var found = items.find(function (i) { return i.id === fields.id; });
+      if (!found) throw new Error("That feedback is gone.");
+      found.text = text;
+      found.tags = tags;
+    } else {
+      items.push({
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+        screen: fields.screen, screenTitle: fields.screenTitle, section: fields.section,
+        tags: tags, text: text, at: Date.now()
+      });
+    }
+    store(items);
+  }
+  function remove(id) { store(load().filter(function (i) { return i.id !== id; })); }
+  function clear() { localStorage.removeItem(KEY); }
+
+  /* ----- The text that "Copy all feedback" gives ----- */
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function zoneName(d) {
+    try {
+      var part = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(d).find(function (p) { return p.type === "timeZoneName"; });
+      return part ? part.value : "";
+    } catch (e) { return ""; }
+  }
+  function screenOrder() {
+    var order = [];
+    (FF.SCREENS || []).forEach(function (g) { g.items.forEach(function (s) { order.push(s[0]); }); });
+    return order;
+  }
+  function text(now) {
+    var d = now || new Date();
+    var items = load();
+    var lines = [
+      "Feedback on " + NAME,
+      "Version: " + (FF.VERSION == null ? "unknown" : FF.VERSION),
+      "Copied: " + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + (zoneName(d) ? " " + zoneName(d) : ""),
+      "Items: " + items.length
+    ];
+    if (!items.length) return lines.concat(["", "No feedback yet."]).join("\n") + "\n";
+    var order = screenOrder();
+    var screens = [];
+    items.forEach(function (i) { if (screens.indexOf(i.screen) < 0) screens.push(i.screen); });
+    screens.sort(function (a, b) {
+      var ia = order.indexOf(a), ib = order.indexOf(b);
+      if (ia < 0 && ib < 0) return 0;
+      if (ia < 0) return 1;
+      if (ib < 0) return -1;
+      return ia - ib;
+    });
+    screens.forEach(function (path) {
+      var mine = items.filter(function (i) { return i.screen === path; });
+      var title = mine[mine.length - 1].screenTitle || path;
+      mine.sort(function (a, b) { return (a.section === PAGE ? 0 : 1) - (b.section === PAGE ? 0 : 1) || a.at - b.at; });
+      lines.push("", "## " + title + " (#" + path + ")");
+      mine.forEach(function (i) {
+        var head = "- " + (i.section === PAGE ? "Page" : i.section) + (i.tags.length ? " [" + i.tags.join(", ") + "]" : "");
+        var body = i.text ? i.text.split(/\r?\n/) : [];
+        lines.push(body.length ? head + ": " + body[0] : head);
+        body.slice(1).forEach(function (l) { lines.push("  " + l); });
+      });
+    });
+    return lines.join("\n") + "\n";
+  }
+
+  /* ----- Pills, the page box and the editor ----- */
+  function pill(section, count) {
+    var label = section === PAGE ? "page" : section;
+    return '<button type="button" class="fb-pill' + (count ? " has" : "") + '" data-fb="open" data-fb-section="' + esc(section === PAGE ? "" : section) + '" data-fb-page="' + (section === PAGE ? "1" : "") + '" aria-label="Feedback on ' + esc(label) + (count ? ", " + count + " left" : "") + '">' +
+      (count ? "Feedback " + count : "+ Feedback") + "</button>";
+  }
+
+  function words(el, max) {
+    var t = el ? el.textContent.replace(/\s+/g, " ").trim() : "";
+    return t.length > max ? t.slice(0, max - 1).trim() + "…" : t;
+  }
+  // A heading or label names the block; a block with neither takes its first
+  // words, so the copied text still says which one it was.
+  function sectionName(host, n) {
+    var label = host.getAttribute("aria-label");
+    if (label) return label.trim();
+    return words(host.querySelector("h1, h2, h3"), 60) || words(host.querySelector("legend, .legend, label > span, .row-title, strong, p"), 40) || words(host, 40) || "Card " + n;
+  }
+
+  var HOSTS = ".section, .card, section[aria-label], ul[aria-label], ol[aria-label]";
+  // The outermost named blocks of the screen, never one inside another, a
+  // link or button (a pill there would also follow it or run its action),
+  // the prototype's own notes or this tool's box.
+  function hosts(root) {
+    var all = Array.prototype.slice.call(root.querySelectorAll(HOSTS));
+    return all.filter(function (el) {
+      if (el.closest("a, button, [data-action], .proto-note, .fb-page")) return false;
+      var up = el.parentElement && el.parentElement.closest(HOSTS);
+      return !up || !root.contains(up);
+    });
+  }
+
+  function decorate() {
+    var root = document.querySelector("#root main") || document.querySelector("#root .shell");
+    if (!root || current.path == null) return;
+    Array.prototype.forEach.call(document.querySelectorAll("#root .fb-row, #root .fb-page"), function (el) { el.remove(); });
+    var seen = {};
+    hosts(root).forEach(function (host, i) {
+      var name = sectionName(host, i + 1);
+      seen[name] = (seen[name] || 0) + 1;
+      if (seen[name] > 1) name += " (" + seen[name] + ")";
+      var row = document.createElement("div");
+      row.className = "fb-row";
+      row.innerHTML = pill(name, itemsFor(current.path, name).length);
+      // A list takes only list items, so its pill goes just above it.
+      if (host.tagName === "UL" || host.tagName === "OL") host.parentNode.insertBefore(row, host);
+      else host.insertBefore(row, host.firstChild);
+    });
+    var total = load().length;
+    var page = itemsFor(current.path, PAGE);
+    var box = document.createElement("aside");
+    box.className = "fb-page";
+    box.setAttribute("aria-label", "Page feedback");
+    box.innerHTML = '<div class="fb-page-head"><h2>Page feedback</h2>' + pill(PAGE, page.length) + "</div>" +
+      (page.length ? '<ul class="fb-list">' + page.map(itemHtml).join("") + "</ul>" : '<p class="fb-meta">Anything about this screen as a whole.</p>') +
+      '<p class="fb-meta">Feedback stays in this browser and is never sent. ' + (total ? total + " left on all screens." : "None left yet.") + "</p>" +
+      '<div class="fb-bar"><button type="button" class="fb-btn" data-fb="copy">Copy all feedback</button>' +
+      (navigator.share ? '<button type="button" class="fb-btn" data-fb="share">Share</button>' : "") +
+      '<button type="button" class="fb-btn fb-danger" data-fb="clear"' + (total ? "" : " disabled") + ">Clear feedback</button></div>";
+    root.appendChild(box);
+  }
+
+  function itemHtml(i) {
+    return '<li class="fb-item"><div>' + (i.tags.length ? '<span class="fb-tags-text">' + esc(i.tags.join(", ")) + "</span> " : "") + esc(i.text) + "</div>" +
+      '<div class="fb-item-actions"><button type="button" class="fb-link" data-fb="edit" data-fb-id="' + esc(i.id) + '">Edit</button>' +
+      '<button type="button" class="fb-link" data-fb="delete" data-fb-id="' + esc(i.id) + '">Delete</button></div></li>';
+  }
+
+  var sheet = null; // { el, section, editing }
+  function openSheet(section, editId) {
+    closeSheet();
+    var label = section === PAGE ? "this page" : section;
+    var el = document.createElement("div");
+    el.className = "sheet-backdrop fb-backdrop";
+    el.innerHTML = '<div class="sheet fb-sheet" role="dialog" aria-modal="true" aria-label="Feedback on ' + esc(label) + '"></div>';
+    document.body.appendChild(el);
+    sheet = { el: el, section: section, editing: null };
+    drawSheet(editId);
+  }
+  function drawSheet(editId) {
+    var items = itemsFor(current.path, sheet.section);
+    var editing = editId ? items.find(function (i) { return i.id === editId; }) : null;
+    sheet.editing = editing ? editing.id : null;
+    var label = sheet.section === PAGE ? "this page" : sheet.section;
+    var tags = editing ? editing.tags : [];
+    sheet.el.firstChild.innerHTML =
+      "<div><h2>Feedback on " + esc(label) + '</h2><p class="fb-meta">' + esc(current.title) + ". Saved in this browser only; nothing is sent.</p></div>" +
+      (items.length ? '<ul class="fb-list">' + items.map(itemHtml).join("") + "</ul>" : "") +
+      '<div class="fb-form"><div class="fb-chips" role="group" aria-label="Quick tags">' + TAGS.map(function (t) {
+        return '<button type="button" class="fb-chip" data-fb="tag" aria-pressed="' + (tags.indexOf(t) >= 0) + '">' + esc(t) + "</button>";
+      }).join("") + "</div>" +
+      '<label class="fb-label">' + (editing ? "Change your feedback" : items.length ? "Add more" : "Your feedback") + '<textarea class="fb-text" rows="4">' + esc(editing ? editing.text : "") + "</textarea></label>" +
+      '<p class="fb-error" role="alert"></p>' +
+      '<div class="fb-bar"><button type="button" class="fb-btn fb-primary" data-fb="save">' + (editing ? "Save changes" : "Save") + "</button>" +
+      '<button type="button" class="fb-btn" data-fb="cancel">' + (editing ? "Stop editing" : "Close") + "</button></div></div>";
+    var ta = sheet.el.querySelector(".fb-text");
+    if (ta && (editing || !items.length)) ta.focus();
+  }
+  function closeSheet() { if (sheet) { sheet.el.remove(); sheet = null; } }
+
+  /* ----- Copy and share ----- */
+  function fallbackCopy(value) {
+    var ta = document.createElement("textarea");
+    ta.value = value;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand && document.execCommand("copy"); } catch (e) { ok = false; }
+    ta.remove();
+    return !!ok;
+  }
+  function showText(value) {
+    closeSheet();
+    var el = document.createElement("div");
+    el.className = "sheet-backdrop fb-backdrop";
+    el.innerHTML = '<div class="sheet fb-sheet" role="dialog" aria-modal="true" aria-label="All feedback"><div><h2>All feedback</h2><p class="fb-meta">This browser would not copy it. Select the text and copy it yourself.</p></div>' +
+      '<textarea class="fb-text" rows="12" readonly>' + esc(value) + '</textarea><div class="fb-bar"><button type="button" class="fb-btn" data-fb="cancel">Close</button></div></div>';
+    document.body.appendChild(el);
+    sheet = { el: el, section: PAGE, editing: null };
+    el.querySelector("textarea").select();
+  }
+  function copyAll() {
+    var value = text();
+    var done = function (ok) { if (ok) toast("All feedback copied."); else showText(value); };
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(value).then(function () { done(true); }, function () { done(fallbackCopy(value)); });
+    }
+    done(fallbackCopy(value));
+    return Promise.resolve();
+  }
+  function shareAll() {
+    if (!navigator.share) return copyAll();
+    return navigator.share({ title: "Feedback on " + NAME, text: text() }).catch(function (e) {
+      if (e && e.name !== "AbortError") { console.warn("Share failed", e); copyAll(); }
+    });
+  }
+
+  /* ----- Events: data-fb, kept apart from the app's data-action ----- */
+  document.addEventListener("click", function (e) {
+    var el = e.target.closest("[data-fb]");
+    if (!el) {
+      if (sheet && e.target === sheet.el) closeSheet();
+      return;
+    }
+    e.preventDefault();
+    var what = el.getAttribute("data-fb");
+    if (what === "open") {
+      openSheet(el.getAttribute("data-fb-page") ? PAGE : el.getAttribute("data-fb-section"));
+    } else if (what === "tag") {
+      el.setAttribute("aria-pressed", el.getAttribute("aria-pressed") === "true" ? "false" : "true");
+    } else if (what === "save") {
+      var tags = Array.prototype.filter.call(sheet.el.querySelectorAll(".fb-chip"), function (c) { return c.getAttribute("aria-pressed") === "true"; }).map(function (c) { return c.textContent; });
+      try {
+        save({ id: sheet.editing, screen: current.path, screenTitle: current.title, section: sheet.section, tags: tags, text: sheet.el.querySelector(".fb-text").value });
+      } catch (err) {
+        sheet.el.querySelector(".fb-error").textContent = err.message;
+        return;
+      }
+      toast(sheet.editing ? "Feedback changed." : "Feedback saved.");
+      closeSheet();
+      decorate();
+    } else if (what === "cancel") {
+      if (sheet && sheet.editing) drawSheet(null); else closeSheet();
+    } else if (what === "edit") {
+      var item = load().find(function (i) { return i.id === el.getAttribute("data-fb-id"); });
+      if (!item) return;
+      if (!sheet) openSheet(item.section, item.id); else drawSheet(item.id);
+    } else if (what === "delete") {
+      remove(el.getAttribute("data-fb-id"));
+      toast("Feedback deleted.");
+      if (sheet) drawSheet(null);
+      decorate();
+    } else if (what === "copy") {
+      copyAll();
+    } else if (what === "share") {
+      shareAll();
+    } else if (what === "clear") {
+      confirmIt("Delete all " + load().length + " pieces of feedback on every screen? This cannot be undone.", "Clear feedback").then(function (ok) {
+        if (!ok) return;
+        clear();
+        toast("Feedback cleared.");
+        decorate();
+      });
+    }
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sheet) closeSheet(); });
+
+  // app.js calls this after it draws a screen.
+  FF.afterRender = function (path, route) {
+    current = { path: path, title: (route && route.title) || path };
+    closeSheet();
+    decorate();
+  };
+
+  FF.feedback = { KEY: KEY, TAGS: TAGS, list: load, save: save, remove: remove, clear: clear, text: text };
+})();
