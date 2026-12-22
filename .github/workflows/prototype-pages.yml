@@ -1,0 +1,63 @@
+name: Prototype on GitHub Pages
+
+# Publishes prototype/, the clickable static mock-up of the whole app with a
+# made-up family, to this repository's GitHub Pages site. Nothing else is
+# published: the artifact is that folder alone. The app never reads it, and
+# Vercel and the end-to-end jobs skip changes made only of it
+# (scripts/ci/prototype-paths.mjs). See prototype/README.md.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "prototype/**"
+      - ".github/workflows/prototype-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push waits rather than cancelling one
+# halfway.
+concurrency:
+  group: prototype-pages
+  cancel-in-progress: false
+
+jobs:
+  # A copy of the repository without Pages turned on (source: GitHub Actions)
+  # skips the deploy with a notice instead of failing.
+  pages-enabled:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if build_type=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null) && [ "$build_type" = "workflow" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::GitHub Pages is not set to deploy from GitHub Actions in this repository, so the prototype is not published."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: pages-enabled
+    if: needs.pages-enabled.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: prototype
+      - id: deployment
+        uses: actions/deploy-pages@v5
