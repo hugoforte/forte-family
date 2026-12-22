@@ -10,6 +10,7 @@ import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { recordChangeIn } from "./activity";
+import { dropEarlierVersions, keepEarlierVersion } from "./earlierVersions";
 import { notify, parentIds, syncReminder } from "./notify";
 import type { ProposalKind } from "./proposals";
 import { asObject, optionalId, parseId, parseTitle, parseVersion } from "./parse";
@@ -102,8 +103,13 @@ export async function recordChange(
   caller: Caller,
   subjectId: Id<"members"> | undefined,
   summary: string,
-) {
-  await recordChangeIn(ctx, "choresAndRewards", action, caller, subjectId, summary);
+): Promise<Id<"activity">> {
+  return await recordChangeIn(ctx, "choresAndRewards", action, caller, subjectId, summary);
+}
+
+// The fields a Chore's edit changes, as an Agent's edit keeps them to put back.
+export function editedChoreFields(chore: Doc<"chores">) {
+  return { title: chore.title, points: chore.points, dueAt: chore.dueAt, dueMinutes: chore.dueMinutes, repeats: chore.repeats, timeZone: chore.timeZone };
 }
 
 // --- The kinds of change. -----------------------------------------------------
@@ -179,7 +185,8 @@ const edit: ProposalKind<EditArgs> = {
     const { choreId: _, version: __, ...fields } = args;
     await ctx.db.patch("chores", chore._id, { ...fields, ...dueFields(fields), version: chore.version + 1 });
     await syncReminder(ctx, chore._id);
-    await recordChange(ctx, "chore.changed", proposer, chore.assigneeId, describeChore(fields, await memberName(ctx, chore.assigneeId)));
+    const activityId = await recordChange(ctx, "chore.changed", proposer, chore.assigneeId, describeChore(fields, await memberName(ctx, chore.assigneeId)));
+    await keepEarlierVersion(ctx, proposer, activityId, "chore", chore._id, chore.version + 1, editedChoreFields(chore));
   },
 };
 
@@ -235,6 +242,7 @@ const remove: ProposalKind<DeleteArgs> = {
     await checkDelete(ctx, args);
     const chore = await choreFor(ctx, args.choreId);
     await ctx.db.delete("chores", chore._id);
+    await dropEarlierVersions(ctx, "chore", chore._id);
     await syncReminder(ctx, chore._id);
     await recordChange(ctx, "chore.deleted", proposer, chore.assigneeId, chore.title);
   },

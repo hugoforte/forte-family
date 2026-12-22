@@ -14,10 +14,10 @@ export async function recordChangeIn(
   caller: Caller,
   subjectId: Id<"members"> | undefined,
   summary: string,
-): Promise<void> {
+): Promise<Id<"activity">> {
   const subject = subjectId ? await ctx.db.get("members", subjectId) : null;
   const actorId = caller.kind === "familyAgent" ? undefined : caller.member._id;
-  await recordActivity(ctx, action, actorId, subject, { proposer: caller.kind, area, summary });
+  return await recordActivity(ctx, action, actorId, subject, { proposer: caller.kind, area, summary });
 }
 
 export async function recordActivity(
@@ -26,9 +26,9 @@ export async function recordActivity(
   actorId: Id<"members"> | undefined,
   subject?: Doc<"members"> | null,
   detail: Partial<Pick<Doc<"activity">, "accessSubject" | "area" | "level" | "proposer" | "summary">> = {},
-): Promise<void> {
+): Promise<Id<"activity">> {
   const actor = actorId ? await ctx.db.get("members", actorId) : null;
-  await ctx.db.insert("activity", {
+  return await ctx.db.insert("activity", {
     action,
     actorId,
     actorName: actor?.name,

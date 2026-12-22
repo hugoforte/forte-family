@@ -34,6 +34,7 @@ What a Family needs from ForteFamily. The words follow [GLOSSARY.md](../GLOSSARY
 - Every Member can talk to their Agent in the app, and can sign in an outside AI client as themselves. An Agent sees only what its Member may see.
 - Agent work includes recording Observations, reading Lab Reports and Body Scans into Drafts, building the Shopping List from the Pantry and the Meal Plan, planning the week, a weekly family summary, turning messages into Events, adding Recipes and running Meetings.
 - With Act, an Agent may read, summarize, add to the Shopping List, add Recipes, record Drafts and send Reminders. Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal for a Parent.
+- An Agent's change can be undone: when it edits a Workout or a Chore, the record as it was before the Agent's first edit is kept, and a Parent puts it back from the Activity until a Member changes the record.
 - Each kind of AI work runs on a model the deployment chooses, local or in the cloud.
 
 ## Data to bring in
