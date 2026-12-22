@@ -47,4 +47,14 @@ describe("the prototype's designs", () => {
     const keys = LETTERS.map((l) => read(`designs/${l}/js/theme.js`).match(/var KEY = "([^"]+)"/)[1]);
     expect(keys).toEqual(LETTERS.map((l) => `ff-design-${l}-theme`));
   });
+
+  it("shows a phone screenshot of each design on the start page", () => {
+    const start = read("index.html");
+    for (const name of ["current", ...LETTERS]) {
+      expect(start).toContain(`src="designs/previews/${name}.png"`);
+      expect(existsSync(join(prototypeDir, `designs/previews/${name}.png`))).toBe(true);
+    }
+    expect(start).toContain('<meta name="robots" content="noindex, nofollow" />');
+    expect(start).toContain("Prototype, made-up data");
+  });
 });
