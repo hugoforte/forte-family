@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PROTOTYPE_PATHS, isPrototypeFile, onlyPrototype } from "./prototype-paths.mjs";
 
@@ -38,6 +38,16 @@ describe("the configuration that relies on it", () => {
     );
     expect(blocks).toHaveLength(2);
     for (const paths of blocks) expect(paths).toEqual(PROTOTYPE_PATHS);
+  });
+
+  it("has every published page say it is a prototype with made-up data, in its HTML, and ask not to be indexed", () => {
+    const pages = readdirSync(new URL("../../prototype/", import.meta.url)).filter((f) => f.endsWith(".html"));
+    expect(pages.length).toBeGreaterThan(0);
+    for (const page of pages) {
+      const html = read(`prototype/${page}`);
+      expect(html, page).toMatch(/<meta name="robots" content="noindex[^"]*"/);
+      expect(html, page).toContain("Prototype, made-up data");
+    }
   });
 
   it("publishes only the prototype folder to Pages", () => {
