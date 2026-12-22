@@ -1,6 +1,7 @@
 // @ts-check
-// Which Vercel preview deployments the cleanup deletes. Free of side effects,
-// so it is tested without Vercel or GitHub (preview-cleanup.test.mjs).
+// Which Vercel and Convex preview deployments the cleanup deletes. Free of
+// side effects, so it is tested without Vercel, Convex or GitHub
+// (preview-cleanup.test.mjs).
 
 /**
  * @typedef {{ uid: string, url?: string, target?: string | null, createdAt: number, meta?: { githubCommitRef?: string } }} VercelDeployment
@@ -82,6 +83,52 @@ export function mergedBranches(prs, repository, openPrBranches) {
  */
 export function previewsBeforeMerge(deployments, branch, mergedAt) {
   return previewsOfBranch(deployments, branch).filter((d) => d.createdAt <= mergedAt);
+}
+
+/**
+ * @typedef {{ name: string, deploymentType: string, previewIdentifier: string | null, createTime: number }} ConvexDeployment
+ */
+
+/**
+ * The newest preview time of each branch.
+ * @param {VercelDeployment[]} deployments
+ * @returns {Map<string, number>}
+ */
+export function newestPreviewByBranch(deployments) {
+  /** @type {Map<string, number>} */
+  const newest = new Map();
+  for (const d of deployments) {
+    if (!isBranchPreview(d)) continue;
+    const branch = d.meta.githubCommitRef;
+    newest.set(branch, Math.max(newest.get(branch) ?? 0, d.createdAt));
+  }
+  return newest;
+}
+
+/**
+ * The Convex preview deployments to delete. Convex keeps one preview per
+ * branch (previewIdentifier, the branch name) and every push of the branch
+ * reuses it, so the branch's Vercel previews say whether it is still in use:
+ * - with cutoffs (a branch and the time its pull request merged, or Infinity
+ *   for a branch cleaned by hand), the previews of exactly those branches
+ *   whose newest Vercel preview is not after the cutoff, so a branch pushed
+ *   again after its merge keeps its backend;
+ * - with none (the sweep), the previews of branches whose newest Vercel
+ *   preview is older than SWEEP_GRACE_MS. A preview no Vercel preview of
+ *   this project knows (one made by hand, or another project's) is left to
+ *   expire on its own.
+ * Never production, dev, main's or an open pull request's.
+ * @param {ConvexDeployment[]} deployments
+ * @param {{ openPrBranches: Set<string>, newestVercel: Map<string, number>, cutoffs: Map<string, number> | null, now: number }} context
+ */
+export function convexPreviewsToDelete(deployments, { openPrBranches, newestVercel, cutoffs, now }) {
+  return deployments.filter((d) => {
+    const branch = d.previewIdentifier;
+    if (d.deploymentType !== "preview" || !branch || branch === "main" || openPrBranches.has(branch)) return false;
+    const newest = newestVercel.get(branch);
+    if (cutoffs) return cutoffs.has(branch) && (newest ?? -Infinity) <= /** @type {number} */ (cutoffs.get(branch));
+    return newest !== undefined && now - newest > SWEEP_GRACE_MS;
+  });
 }
 
 /**

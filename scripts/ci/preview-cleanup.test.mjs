@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  convexPreviewsToDelete,
   mergedBranches,
+  newestPreviewByBranch,
   previewsBeforeMerge,
   previewsOfBranch,
   previewsToSweep,
@@ -108,5 +110,83 @@ describe("previewsBeforeMerge", () => {
     const merged = NOW - 1000;
     const previews = [dep("before", "feat/a", merged - 1), dep("at", "feat/a", merged), dep("after", "feat/a", merged + 1)];
     expect(previewsBeforeMerge(previews, "feat/a", merged).map((d) => d.uid)).toEqual(["before", "at"]);
+  });
+});
+
+describe("convexPreviewsToDelete", () => {
+  const convex = (name, previewIdentifier, createTime, deploymentType = "preview") => ({
+    name,
+    deploymentType,
+    previewIdentifier,
+    createTime,
+  });
+  const merged = NOW - 60 * 60 * 1000;
+  const all = [
+    convex("prod", null, old, "prod"),
+    convex("dev", null, old, "dev"),
+    convex("done", "feat/done", old),
+    convex("repushed", "feat/repushed", old),
+    convex("open", "feat/open", old),
+    convex("old-orphan", "feat/orphan", old),
+    convex("busy", "feat/busy", old),
+    convex("at-grace", "feat/at-grace", old),
+    convex("by-hand", "sandbox", old),
+    convex("prefix", "feat/done-more", old),
+  ];
+  // Each branch's newest Vercel preview: a Convex preview is first made at a
+  // branch's first push and reused, so its own createTime says nothing.
+  const newestVercel = new Map([
+    ["feat/done", merged - 1],
+    ["feat/repushed", merged + 1],
+    ["feat/open", old],
+    ["feat/orphan", old],
+    ["feat/busy", fresh],
+    ["feat/at-grace", atGrace],
+    ["feat/done-more", fresh],
+    ["main", old],
+  ]);
+  const open = new Set(["feat/open"]);
+  const names = (list) => list.map((d) => d.name);
+  const run = (cutoffs, deployments = all, openPrBranches = open) =>
+    names(convexPreviewsToDelete(deployments, { openPrBranches, newestVercel, cutoffs, now: NOW }));
+
+  it("deletes a merged branch's Convex preview unless the branch was pushed again after the merge", () => {
+    const cutoffs = new Map([
+      ["feat/done", merged],
+      ["feat/repushed", merged],
+    ]);
+    expect(run(cutoffs)).toEqual(["done"]);
+  });
+
+  it("deletes a branch cleaned by hand, never an open pull request's", () => {
+    expect(run(new Map([["feat/open", Infinity], ["feat/busy", Infinity]]))).toEqual(["busy"]);
+  });
+
+  it("matches branch names exactly, so a longer name sharing the prefix is kept", () => {
+    expect(run(new Map([["feat/done", merged]]))).not.toContain("prefix");
+  });
+
+  it("sweeps the previews of branches whose newest Vercel preview is past the grace, keeping those it does not know", () => {
+    // busy and at-grace were pushed within the grace; by-hand has no Vercel preview.
+    expect(run(null)).toEqual(["old-orphan"]);
+  });
+
+  it("never returns production, dev, main's or a deployment with no branch", () => {
+    const odd = [...all, convex("nameless", null, old), convex("main-preview", "main", old)];
+    const swept = run(null, odd, new Set());
+    for (const kept of ["prod", "dev", "nameless", "main-preview"]) expect(swept).not.toContain(kept);
+    expect(run(new Map([["main", Infinity]]), odd, new Set())).toEqual([]);
+  });
+});
+
+describe("newestPreviewByBranch", () => {
+  it("is each branch's newest preview, ignoring production and deployments with no branch", () => {
+    expect(newestPreviewByBranch(deployments)).toEqual(
+      new Map([
+        ["feat/closed", old],
+        ["feat/open", old],
+        ["main", old],
+      ]),
+    );
   });
 });
