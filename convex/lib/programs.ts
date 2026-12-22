@@ -17,6 +17,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import type { Change } from "./accessRules";
 import { recordChangeIn } from "./activity";
+import { dropEarlierVersions } from "./earlierVersions";
 import { asObject, parseId, parseVersion } from "./parse";
 import {
   nextWorkoutKey,
@@ -134,20 +135,36 @@ async function carryForward(ctx: MutationCtx, enrollment: Doc<"enrollments">): P
     .take(MAX_REPLAY + 1);
   if (workouts.length <= CARRY_AFTER) return {};
   const floor = enrollment.countsFrom ?? enrollment.since - BACKDATE_GRACE;
-  const counting = workouts.filter((w) => counts(enrollment, w)).sort((a, b) => a.at - b.at || a._creationTime - b._creationTime);
-  let cut = Math.max(counting.length - KEEP_REPLAYED, 0);
-  while (cut > 0 && cut < counting.length && counting[cut - 1].at === counting[cut].at) cut--;
-  const carried = counting.slice(0, cut);
-  const kept = counting.slice(cut);
-  const firstKeptLogged = Math.min(...kept.map((w) => w._creationTime));
-  const since = Math.max(enrollment.since, ...workouts.filter((w) => w._creationTime < firstKeptLogged).map((w) => w._creationTime));
-  if (carried.length === 0 && since === enrollment.since) return {};
+  let carried: Doc<"workouts">[];
+  let since: number;
+  let countsFrom: number;
+  if (workouts.length > MAX_REPLAY) {
+    // Not all were read, and one not read, logged late, may have been done
+    // before any cut by time. So carry by when logged instead and leave the
+    // line where it is: every Workout not read still counts, after these.
+    const prefix = workouts.slice(0, workouts.length - KEEP_REPLAYED);
+    carried = prefix.filter((w) => counts(enrollment, w));
+    since = prefix[prefix.length - 1]._creationTime;
+    countsFrom = floor;
+  } else {
+    const counting = workouts.filter((w) => counts(enrollment, w)).sort((a, b) => a.at - b.at || a._creationTime - b._creationTime);
+    let cut = Math.max(counting.length - KEEP_REPLAYED, 0);
+    while (cut > 0 && cut < counting.length && counting[cut - 1].at === counting[cut].at) cut--;
+    carried = counting.slice(0, cut);
+    const firstKeptLogged = Math.min(...counting.slice(cut).map((w) => w._creationTime));
+    since = Math.max(enrollment.since, ...workouts.filter((w) => w._creationTime < firstKeptLogged).map((w) => w._creationTime));
+    if (carried.length === 0 && since === enrollment.since) return {};
+    countsFrom = carried.length > 0 ? Math.max(carried[carried.length - 1].at + 1, floor) : floor;
+  }
   const replayed = replayOver(enrollment, carried);
+  // A carried Workout no longer moves the Program, so putting back an
+  // Agent's edit of it would leave the Program as the edit made it.
+  for (const w of carried) await dropEarlierVersions(ctx, "workout", w._id);
   return {
     baseline: baselineOf(replayed.states),
     lastKey: replayed.lastKey ?? enrollment.lastKey,
     since,
-    countsFrom: carried.length > 0 ? Math.max(carried[carried.length - 1].at + 1, floor) : floor,
+    countsFrom,
   };
 }
 

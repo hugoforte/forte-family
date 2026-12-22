@@ -71,7 +71,7 @@ A change an Agent or Child asked for that waits until a Parent approves or decli
 _Avoid_: Suggestion, request, pending change
 
 **Earlier Version**:
-A Workout or Chore as it was before an Agent edited it, kept so a Parent can **put it back** from the Activity until a Member changes or deletes the record. An Agent's later edits keep the one from before its first.
+A Workout or Chore as it was before an Agent edited it, kept so a Parent can **put it back** from the Activity until the record changes otherwise (a Member's edit, a delete, a Chore marked done, sent back or given to another) or the Workout goes into its Program's baseline. An Agent's later edits keep the one from before its first.
 _Avoid_: Undo, revert, history, backup
 
 **AI Work**:

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import type { Caller } from "./lib/access";
+import { applyOrPropose } from "./lib/proposals";
 import { KG_PER_LB } from "./lib/trainingRules";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
@@ -343,6 +345,51 @@ describe("Programs", () => {
     });
     const replayed = (await asChild.query(api.programs.get, { memberId: childId }))!;
     expect(carried.next).toEqual(replayed.next);
+  });
+
+  it("keep counting a Workout logged late past the 1000 a carry reads, though it was done among those carried", async () => {
+    const { t, asChild, childId } = await setup();
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
+    const started = await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0]);
+    const late = await t.run(async (ctx) => {
+      const insert = async (s: ReturnType<typeof session>) =>
+        await ctx.db.insert("workouts", { ...s, exercises: s.exercises.map((e) => ({ ...e, name: e.exerciseId })), version: 1 });
+      for (let i = 0; i < 1001; i++) await insert(session(childId, i % 2 === 0 ? "A" : "B", { squat: 45, bench: 45, row: 65, press: 45, deadlift: 95 }, NOW + (i + 1) * MINUTE));
+      // Logged after them all, done in the middle of them.
+      return await ctx.db.get("workouts", await insert(session(childId, "A", { squat: 45, bench: 45, row: 65 }, NOW + 500 * MINUTE)));
+    });
+    clock = NOW + 2000 * MINUTE;
+    tick();
+    await asChild.mutation(api.workouts.add, session(childId, "A", { squat: 45, bench: 45, row: 65 }, clock));
+    const enrollment = await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0]);
+    expect(late!._creationTime).toBeGreaterThan(enrollment.since);
+    expect(late!.at).toBeGreaterThanOrEqual(enrollment.countsFrom!);
+    expect(enrollment.countsFrom).toBe(started.since - 6 * 60 * MINUTE);
+    await expect(asChild.query(api.programs.get, { memberId: childId })).resolves.toBeTruthy();
+  });
+
+  it("stop offering to put back an Agent's edit once its Workout goes into the baseline", async () => {
+    const { t, asChild, asParent, childId } = await setup();
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "training", level: "act" });
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
+    await asChild.mutation(api.workouts.add, session(childId, "A", { squat: 45, bench: 45, row: 65 }, tick()));
+    const first = await t.run(async (ctx) => (await ctx.db.query("workouts").collect())[0]);
+    await t.run(async (ctx) => {
+      const agent: Caller = { kind: "agent", member: (await ctx.db.get("members", childId))! };
+      const { _id, _creationTime, exercises, source: _s, version, ...rest } = first;
+      await applyOrPropose(ctx, agent, "workout.edit", { ...rest, exercises: exercises.map(({ name: _n, ...e }) => e), title: "Heavier", workoutId: _id, version });
+    });
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 100; i++) {
+        const s = session(childId, i % 2 === 0 ? "B" : "A", { squat: 45, bench: 45, row: 65, press: 45, deadlift: 95 }, NOW + (i + 10) * 60 * MINUTE);
+        await ctx.db.insert("workouts", { ...s, exercises: s.exercises.map((e) => ({ ...e, name: e.exerciseId })), version: 1 });
+      }
+    });
+    clock = NOW + 200 * 60 * MINUTE;
+    await asChild.mutation(api.workouts.add, session(childId, "B", { squat: 45, press: 45, deadlift: 95 }, tick()));
+    expect((await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0])).countsFrom).toBeDefined();
+    expect(await t.run(async (ctx) => ctx.db.query("earlierVersions").collect())).toEqual([]);
+    expect((await asParent.query(api.activity.recent, {})).some((e) => e.canPutBack)).toBe(false);
   });
 
   it("carry forward Workouts done long before the Program without making them count", async () => {
