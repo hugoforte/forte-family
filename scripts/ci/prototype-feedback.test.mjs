@@ -185,8 +185,8 @@ describe("the prototype's feedback tool", () => {
     for (const [name, spy] of Object.entries(network)) expect(spy, name).not.toHaveBeenCalled();
   });
 
-  it("holds no way to send in its source", () => {
-    for (const [file, code] of [["js/feedback.js", FEEDBACK]]) {
+  it("holds no way to send in its source, nor does the design switcher", () => {
+    for (const [file, code] of [["js/feedback.js", FEEDBACK], ["js/design-switcher.js", source("js/design-switcher.js")]]) {
       for (const banned of ["fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", ".submit(", "requestSubmit", "<form", "new Image", "import(", "src=", "action="]) {
         expect(code, `${file}: ${banned}`).not.toContain(banned);
       }
