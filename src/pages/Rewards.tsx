@@ -171,21 +171,23 @@ function RewardItem({
     edit: useMutation(api.rewards.edit),
     remove: useMutation(api.rewards.remove),
   };
-  const [editing, setEditing] = useState(false);
+  // The version the form opened with, so a change made while it is open is
+  // refused rather than overwritten.
+  const [editingVersion, setEditingVersion] = useState<number | null>(null);
 
-  if (editing) {
+  if (editingVersion !== null) {
     return (
       <RewardForm
         label={`Change ${r.title}`}
         initial={r}
         defaultCurrency={currency}
         submitText="Save"
-        onCancel={() => setEditing(false)}
+        onCancel={() => setEditingVersion(null)}
         onSubmit={async (values) => {
-          const result = await m.edit({ ...values, rewardId: r._id, version: r.version });
+          const result = await m.edit({ ...values, rewardId: r._id, version: editingVersion });
           // The form closes, so the page says what came of it.
           notify(result.status === "proposed" ? PROPOSED : result.status === "unchanged" ? "Nothing changed." : `${values.title.trim()} was saved.`);
-          setEditing(false);
+          setEditingVersion(null);
           return result.status === "proposed" ? result : { status: "applied" };
         }}
       />
@@ -214,7 +216,7 @@ function RewardItem({
             Buy
           </button>
         )}
-        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={() => setEditing(true)}>
+        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={() => setEditingVersion(r.version)}>
           Edit
         </button>
         <button
