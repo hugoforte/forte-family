@@ -66,6 +66,21 @@ describe("a Parent's Chores", () => {
     });
   });
 
+  it("keeps a reassignment made while an edit was open, and refuses changing the assignee over it", async () => {
+    const { t, asParent, childId } = await setup();
+    const robinId = await t.run(async (ctx) => ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child" }));
+    await asParent.mutation(api.chores.add, { ...feedCat, assigneeId: childId });
+    const chore = await onlyChore(t);
+    // One Parent opens Edit with the Chore for the Child; another gives it to Robin meanwhile.
+    await asParent.mutation(api.chores.edit, { ...feedCat, choreId: chore._id, version: 1, assigneeId: robinId });
+    await asParent.mutation(api.chores.edit, { ...feedCat, points: 7, choreId: chore._id, version: 1, assigneeId: childId, openedAssigneeId: childId });
+    expect(await onlyChore(t)).toMatchObject({ points: 7, assigneeId: robinId });
+    await expect(
+      asParent.mutation(api.chores.edit, { ...feedCat, points: 7, choreId: chore._id, version: 2, assigneeId: undefined, openedAssigneeId: childId }),
+    ).rejects.toMatchObject({ data: "The Chore Feed the cat changed since; look at it again" });
+    expect((await onlyChore(t)).assigneeId).toBe(robinId);
+  });
+
   it("deletes a Chore", async () => {
     const { t, asParent } = await setup();
     await asParent.mutation(api.chores.add, feedCat);
