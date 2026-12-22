@@ -6,10 +6,10 @@
 //     branches whose pull requests a push to main merged, built before the
 //     merge.
 //   --sweep: those of every branch with no open pull request, past a grace.
-// Then the Convex preview deployments of the same branches (the sweep: of
-// every branch with no open pull request, past the grace), when
-// CONVEX_CLEANUP_TOKEN (a Convex team access token) and CONVEX_PROJECT_ID are
-// set.
+// Then, when CONVEX_CLEANUP_TOKEN (a Convex team access token) and
+// CONVEX_PROJECT_ID are set, the Convex preview deployments of the same
+// branches that no Vercel preview still uses (convexPreviewsToDelete). Both
+// or neither: one alone fails before anything is deleted.
 // --dry-run lists them and deletes nothing. Run by cleanup-preview.yml.
 // Needs VERCEL_TOKEN, VERCEL_PROJECT_ID, VERCEL_TEAM_ID; --merged, --sweep
 // and the Convex step also need GITHUB_TOKEN (contents and pull-requests:
@@ -17,6 +17,7 @@
 import {
   convexPreviewsToDelete,
   mergedBranches,
+  newestPreviewByBranch,
   previewsBeforeMerge,
   previewsOfBranch,
   previewsToSweep,
@@ -24,11 +25,15 @@ import {
 } from "./preview-cleanup.mjs";
 
 const { VERCEL_TOKEN: token, VERCEL_PROJECT_ID: projectId, VERCEL_TEAM_ID: teamId, BRANCH: branch } = process.env;
+const { CONVEX_CLEANUP_TOKEN: convexToken, CONVEX_PROJECT_ID: convexProject } = process.env;
 const sweep = process.argv.includes("--sweep");
 const merged = process.argv.includes("--merged");
 const dryRun = process.argv.includes("--dry-run");
 if (!token || !projectId || !teamId) throw new Error("Missing VERCEL_TOKEN, VERCEL_PROJECT_ID or VERCEL_TEAM_ID");
 if (!sweep && !merged && !branch) throw new Error("Give BRANCH, --merged or --sweep");
+if (Boolean(convexToken) !== Boolean(convexProject)) {
+  throw new Error("Set both CONVEX_CLEANUP_TOKEN and CONVEX_PROJECT_ID, or neither; one alone means a secret was lost");
+}
 
 const vercelHeaders = { Authorization: `Bearer ${token}` };
 
@@ -125,6 +130,11 @@ async function pushedCommits(sha, before) {
   return commits;
 }
 
+/**
+ * The Vercel previews of the branches a push to main merged, built before
+ * the merge; with each branch's merge time and newest preview, for the
+ * Convex step.
+ */
 async function previewsOfMergedBranches() {
   const { COMMIT_SHA: sha, BEFORE_SHA: before } = process.env;
   if (!sha) throw new Error("Missing COMMIT_SHA for --merged");
@@ -144,20 +154,58 @@ async function previewsOfMergedBranches() {
   const branches = mergedBranches(prs, repo, await openPrBranches());
   if (branches.length === 0) console.log(`The push to ${sha} merged no pull request of ${repo}.`);
   const previews = [];
+  const ofBranches = [];
   for (const { branch: b, mergedAt } of branches) {
-    previews.push(...previewsBeforeMerge(await listDeployments(b), b, mergedAt));
+    const deployments = await listDeployments(b);
+    ofBranches.push(...deployments);
+    previews.push(...previewsBeforeMerge(deployments, b, mergedAt));
   }
-  return { previews, branches: branches.map((b) => b.branch) };
+  return {
+    previews,
+    cutoffs: new Map(branches.map((b) => [b.branch, b.mergedAt])),
+    newestVercel: newestPreviewByBranch(ofBranches),
+  };
 }
 
+/**
+ * The project's Convex deployments, read before anything is deleted so a bad
+ * token, project or answer stops the run while nothing is half done. Null
+ * when the Convex step is not set up.
+ */
+async function convexDeployments() {
+  if (!convexToken) {
+    console.log("::notice title=Convex previews kept::No CONVEX_CLEANUP_TOKEN or CONVEX_PROJECT_ID; Convex previews expire on their own after 5 days.");
+    return null;
+  }
+  github();
+  const res = await requestWithRetry(`https://api.convex.dev/v1/projects/${convexProject}/list_deployments`, {
+    headers: convexHeaders,
+  });
+  if (!res.ok) throw new Error(`Listing Convex deployments failed (${res.status}): ${await res.text()}`);
+  const list = await res.json();
+  if (!Array.isArray(list)) throw new Error(`Listing Convex deployments gave no list: ${JSON.stringify(list).slice(0, 300)}`);
+  return list;
+}
+
+const convexHeaders = { Authorization: `Bearer ${convexToken}` };
+const convex = await convexDeployments();
+
 let doomed;
-/** The branches whose Convex previews go too; null for the sweep. */
-let doneBranches = null;
-if (sweep) doomed = previewsToSweep(await listDeployments(), await openPrBranches(), Date.now());
-else if (merged) ({ previews: doomed, branches: doneBranches } = await previewsOfMergedBranches());
-else {
-  doomed = previewsOfBranch(await listDeployments(branch), branch);
-  doneBranches = [branch];
+/** Each branch whose Convex preview may go, with its cutoff time; null for the sweep. */
+let cutoffs = null;
+/** @type {Map<string, number>} */
+let newestVercel;
+if (sweep) {
+  const all = await listDeployments();
+  doomed = previewsToSweep(all, await openPrBranches(), Date.now());
+  newestVercel = newestPreviewByBranch(all);
+} else if (merged) {
+  ({ previews: doomed, cutoffs, newestVercel } = await previewsOfMergedBranches());
+} else {
+  const ofBranch = await listDeployments(branch);
+  doomed = previewsOfBranch(ofBranch, branch);
+  cutoffs = new Map([[branch, Infinity]]);
+  newestVercel = newestPreviewByBranch(ofBranch);
 }
 
 if (doomed.length === 0) {
@@ -181,26 +229,12 @@ for (const d of doomed) {
   console.log(`Deleted ${what}.`);
 }
 
-await cleanUpConvex();
-
-/**
- * Deletes the Convex preview deployments of the same branches (the sweep: of
- * branches with no open pull request), which otherwise count against the
- * Convex team's deployment quota until they expire.
- */
-async function cleanUpConvex() {
-  const { CONVEX_CLEANUP_TOKEN: convexToken, CONVEX_PROJECT_ID: convexProject } = process.env;
-  if (!convexToken || !convexProject) {
-    console.log("::notice title=Convex previews kept::No CONVEX_CLEANUP_TOKEN or CONVEX_PROJECT_ID; Convex previews expire on their own.");
-    return;
+if (convex) {
+  const openBranches = await openPrBranches();
+  if (branch && openBranches.has(branch)) {
+    console.log(`Kept the Convex preview of "${branch}": it has an open pull request.`);
   }
-  if (doneBranches?.length === 0) return;
-  const convexHeaders = { Authorization: `Bearer ${convexToken}` };
-  const res = await requestWithRetry(`https://api.convex.dev/v1/projects/${convexProject}/list_deployments`, {
-    headers: convexHeaders,
-  });
-  if (!res.ok) throw new Error(`Listing Convex deployments failed (${res.status}): ${await res.text()}`);
-  const gone = convexPreviewsToDelete(await res.json(), await openPrBranches(), doneBranches, Date.now());
+  const gone = convexPreviewsToDelete(convex, { openPrBranches: openBranches, newestVercel, cutoffs, now: Date.now() });
   if (gone.length === 0) console.log("No Convex previews to delete.");
   for (const d of gone) {
     const what = `Convex preview ${d.name} of ${d.previewIdentifier}`;

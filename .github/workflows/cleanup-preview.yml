@@ -9,13 +9,15 @@ name: Clean up preview deployments
 #   - by hand, one branch: gh workflow run cleanup-preview.yml -f branch=<branch>
 #   - by hand, the nightly sweep: gh workflow run cleanup-preview.yml
 #     (add -f dry_run=true to list what would go and delete nothing).
-# Each time it also deletes the same branches' Convex preview backends, which
-# otherwise fill the Convex team's deployment quota until they expire after 5
-# days, when the environment holds CONVEX_CLEANUP_TOKEN and CONVEX_PROJECT_ID.
+# When the environment holds CONVEX_CLEANUP_TOKEN and CONVEX_PROJECT_ID, each
+# run also deletes the Convex preview backends of those branches that no
+# Vercel preview still uses (a branch pushed again after its merge keeps its
+# backend; the sweep leaves a backend no Vercel preview knows to expire). They
+# otherwise fill the Convex team's deployment quota for 5 days.
 #
-# The Vercel and Convex tokens live only in the "vercel-cleanup" environment, which
-# GitHub hands to runs of main alone (its deployment branch rule), so no
-# branch's code, this file as a branch changes it included, can read it.
+# The Vercel and Convex tokens live only in the "vercel-cleanup" environment,
+# which GitHub hands to runs of main alone (its deployment branch rule), so no
+# branch's code, this file as a branch changes it included, can read them.
 # Not on pull_request: even a merged pull request's close runs as
 # refs/pull/N/merge, with the pull request's copy of this file, and the
 # environment refuses it.
@@ -40,6 +42,12 @@ permissions:
   contents: read
   # The pull requests a push merged, and those still open (kept).
   pull-requests: read
+
+# One run at a time, none cancelled: two runs would list and delete the same
+# previews.
+concurrency:
+  group: cleanup-preview
+  cancel-in-progress: false
 
 jobs:
   cleanup:
