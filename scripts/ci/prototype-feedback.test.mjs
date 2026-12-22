@@ -153,8 +153,24 @@ describe("the prototype's feedback tool", () => {
     delete navigator.share;
   });
 
-  it("keeps the original key for Current, so feedback left before there were designs stays", () => {
-    expect(window.FF.feedback.key()).toBe("ff-prototype-feedback-v1");
+  it("shows Current the feedback left on the live site before there were designs", () => {
+    // As main's feedback.js saved it, under the one key it had.
+    localStorage.setItem(
+      "ff-prototype-feedback-v1",
+      JSON.stringify([{ id: "old1", screen: "/family", screenTitle: "Family", section: "Members", tags: ["unclear"], text: "Left before designs.", at: 1766400000000 }]),
+    );
+    window.FF.afterRender("/family", { title: "Family" });
+    expect(window.FF.feedback.list().map((i) => i.text)).toEqual(["Left before designs."]);
+    expect(document.querySelector('.fb-pill[aria-label^="Feedback on Members"]').textContent).toBe("Feedback 1");
+    expect(document.querySelector(".fb-page").textContent).toContain("1 left on all screens of design Current.");
+    window.FF.DESIGN = "A";
+    expect(window.FF.feedback.list(), "not shown in another design").toEqual([]);
+  });
+
+  it("refuses to keep feedback on a page that does not name its design", () => {
+    delete window.FF.DESIGN;
+    expect(() => window.FF.afterRender("/family", { title: "Family" })).toThrow(/FF\.DESIGN is not set.*js\/design\.js/);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("ff-prototype-feedback"))).toEqual([]);
   });
 
   it("keeps each design's feedback apart, and names the design in what it copies", async () => {
@@ -170,9 +186,11 @@ describe("the prototype's feedback tool", () => {
       expect(window.FF.feedback.text().split("\n")[0]).toBe(`Feedback on ForteFamily prototype, design ${design}`);
       expect(window.FF.feedback.text()).not.toContain("On Current.");
     }
-    // Clearing one design's feedback leaves the others'.
+    // Clearing one design's feedback leaves the others', and says so.
+    expect(document.querySelector(".fb-page").textContent).toContain("1 left on all screens of design B.");
     click(document.querySelector('[data-fb="clear"]'));
     await Promise.resolve();
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/^Delete all 1 pieces of feedback on every screen of design B\? Other designs keep theirs\./));
     expect(window.FF.feedback.list()).toEqual([]);
     window.FF.DESIGN = "A";
     expect(window.FF.feedback.list().map((i) => i.text)).toEqual(["On A."]);

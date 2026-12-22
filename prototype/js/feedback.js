@@ -12,8 +12,14 @@
   var FF = (window.FF = window.FF || {});
   var BASE_KEY = "ff-prototype-feedback-v1";
   var NAME = "ForteFamily prototype";
-  // js/design.js names the design this page shows.
-  function design() { return FF.DESIGN == null ? "unknown" : String(FF.DESIGN); }
+  // js/design.js names the design this page shows. Without it there is no
+  // key to keep feedback under, so the tool stops rather than guess one.
+  function design() {
+    if (FF.DESIGN == null || String(FF.DESIGN) === "") {
+      throw new Error("feedback.js: FF.DESIGN is not set on " + location.pathname + ". Load js/design.js before js/feedback.js.");
+    }
+    return String(FF.DESIGN);
+  }
   // Every design on the site shares one origin, so each keeps its feedback
   // under its own key. "Current" keeps the original key: feedback left before
   // there were other designs stays where it was.
@@ -191,7 +197,7 @@
     box.setAttribute("aria-label", "Page feedback");
     box.innerHTML = '<div class="fb-page-head"><h2>Page feedback</h2>' + pill(PAGE, page.length) + "</div>" +
       (page.length ? '<ul class="fb-list">' + page.map(itemHtml).join("") + "</ul>" : '<p class="fb-meta">Anything about this screen as a whole.</p>') +
-      '<p class="fb-meta">Feedback stays in this browser and is never sent. ' + (total ? total + " left on all screens." : "None left yet.") + "</p>" +
+      '<p class="fb-meta">Feedback stays in this browser and is never sent. ' + (total ? total + " left on all screens of design " : "None left yet in design ") + esc(design()) + ".</p>" +
       '<div class="fb-bar"><button type="button" class="fb-btn" data-fb="copy">Copy all feedback</button>' +
       (navigator.share ? '<button type="button" class="fb-btn" data-fb="share">Share</button>' : "") +
       '<button type="button" class="fb-btn fb-danger" data-fb="clear"' + (total ? "" : " disabled") + ">Clear feedback</button></div>";
@@ -316,7 +322,7 @@
     } else if (what === "share") {
       shareAll();
     } else if (what === "clear") {
-      confirmIt("Delete all " + load().length + " pieces of feedback on every screen? This cannot be undone.", "Clear feedback").then(function (ok) {
+      confirmIt("Delete all " + load().length + " pieces of feedback on every screen of design " + design() + "? Other designs keep theirs. This cannot be undone.", "Clear feedback").then(function (ok) {
         if (!ok) return;
         clear();
         toast("Feedback cleared.");
