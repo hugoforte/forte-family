@@ -14,6 +14,7 @@ import { dropEarlierVersions, keepEarlierVersion } from "./earlierVersions";
 import { exerciseFor } from "./exercises";
 import { asObject, parseId, parseTitle, parseVersion } from "./parse";
 import { PROGRAM_IDS, PROGRAMS, type ProgramId } from "./programRules";
+import { programWorkoutMoved } from "./programs";
 import type { ProposalKind } from "./proposals";
 import { isTimeZone } from "./repeat";
 import { MAX_EXERCISES, MAX_SETS, SET_KINDS, type SetKind } from "./trainingRules";
@@ -245,6 +246,7 @@ const add: ProposalKind<AddArgs> = {
     const member = await memberFor(ctx, args.memberId);
     const { memberId: _, ...fields } = args;
     await ctx.db.insert("workouts", { ...fields, memberId: member._id, exercises: await withNames(ctx, fields.exercises), version: 1 });
+    await programWorkoutMoved(ctx, member._id, [fields.program?.id]);
     await recordChangeIn(ctx, "training", "workout.added", proposer, member._id, describeWorkout(args, member.name));
   },
 };
@@ -275,6 +277,7 @@ const edit: ProposalKind<EditArgs> = {
       program: fields.program,
       version: workout.version + 1,
     });
+    await programWorkoutMoved(ctx, workout.memberId, [workout.program?.id, fields.program?.id]);
     const member = await ctx.db.get("members", workout.memberId);
     const activityId = await recordChangeIn(ctx, "training", "workout.changed", proposer, workout.memberId, describeWorkout({ ...fields, timeZone: fields.timeZone ?? workout.timeZone }, member?.name));
     await keepEarlierVersion(ctx, proposer, activityId, "workout", workout._id, workout.version + 1, editedWorkoutFields(workout));
@@ -301,6 +304,7 @@ const remove: ProposalKind<DeleteArgs> = {
     const workout = await workoutFor(ctx, args.workoutId, args.version, args.memberId);
     await ctx.db.delete("workouts", workout._id);
     await dropEarlierVersions(ctx, "workout", workout._id);
+    await programWorkoutMoved(ctx, workout.memberId, [workout.program?.id]);
     const member = await ctx.db.get("members", workout.memberId);
     await recordChangeIn(ctx, "training", "workout.deleted", proposer, workout.memberId, describeWorkout(workout, member?.name));
   },

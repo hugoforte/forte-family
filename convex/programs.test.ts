@@ -233,7 +233,8 @@ describe("Programs", () => {
     // The miss was in fact done in full.
     await asChild.mutation(api.workouts.edit, { ...fields, exercises: session(childId, "A", { squat: 45, bench: 45, row: 45 }, fields.at).exercises, workoutId: _id, version });
     const program = (await asChild.query(api.programs.get, { memberId: childId }))!;
-    expect(program).toMatchObject({ warmUps: false, version: started + 1, next: { title: "StrongLift B" } });
+    // One for the warm-ups, one for the edited Program Workout.
+    expect(program).toMatchObject({ warmUps: false, version: started + 2, next: { title: "StrongLift B" } });
     expect(program.next.exercises[0]).toMatchObject({ key: "squat", weight: 50, failures: 0 });
     expect(program.recent).toHaveLength(1);
   });
@@ -250,6 +251,67 @@ describe("Programs", () => {
     await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
     await asParent.mutation(api.members.remove, { memberId: childId });
     expect(await t.run(async (ctx) => (await ctx.db.query("enrollments").collect()).length)).toBe(0);
+  });
+
+  it("refuse a change proposed before a Program Workout was logged, changed or deleted", async () => {
+    const { asParent, asChild, parentId } = await setup();
+    await asParent.mutation(api.programs.start, { memberId: parentId, programId: "stronglifts", unit: "lb" });
+    const { version } = (await asChild.query(api.programs.get, { memberId: parentId }))!;
+    // The Child proposes B next while A is next.
+    expect((await asChild.mutation(api.programs.change, { memberId: parentId, version, nextKey: "B" })).status).toBe("proposed");
+    tick();
+    // Before deciding, the Parent logs A, so B is next on its own.
+    await asParent.mutation(api.workouts.add, session(parentId, "A", { squat: 45, bench: 45, row: 45 }, tick()));
+    const moved = (await asParent.query(api.programs.get, { memberId: parentId }))!;
+    expect(moved).toMatchObject({ version: version + 1, next: { title: "StrongLift B" } });
+    const [proposal] = (await asParent.query(api.proposals.pending, {})).entries;
+    await expect(asParent.mutation(api.proposals.decide, { proposalId: proposal._id, approve: true })).rejects.toMatchObject({
+      data: "The StrongLifts 5×5 changed since; look at it again",
+    });
+    expect((await asParent.query(api.programs.get, { memberId: parentId }))!.next.title).toBe("StrongLift B");
+
+    // Changing or deleting a Program Workout moves it too; a Workout outside the Program does not.
+    const [logged] = (await asParent.query(api.workouts.list, { memberId: parentId, paginationOpts: { numItems: 30, cursor: null } })).page;
+    const { _id, memberName: _, version: workoutVersion, ...fields } = logged;
+    const exercises = fields.exercises.map(({ name: __, ...e }) => e);
+    await asParent.mutation(api.workouts.edit, { ...fields, exercises, title: "StrongLift A, heavy", workoutId: _id, version: workoutVersion });
+    expect((await asParent.query(api.programs.get, { memberId: parentId }))!.version).toBe(version + 2);
+    await asParent.mutation(api.workouts.add, { memberId: parentId, at: tick(), title: "Run", exercises: [] });
+    expect((await asParent.query(api.programs.get, { memberId: parentId }))!.version).toBe(version + 2);
+    await asParent.mutation(api.workouts.remove, { memberId: parentId, workoutId: _id, version: workoutVersion + 1 });
+    expect((await asParent.query(api.programs.get, { memberId: parentId }))!.version).toBe(version + 3);
+  });
+
+  it("carry older Workouts into the baseline as they pile up, so the Program stays readable", async () => {
+    const { t, asChild, childId } = await setup();
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
+    tick();
+    // Years of sessions, missed so the weights stay put, written straight in.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 1000; i++) {
+        const key = i % 2 === 0 ? "A" : "B";
+        const s = session(childId, key, { squat: 45, bench: 45, row: 45, press: 45, deadlift: 95 }, NOW + (i + 1) * MINUTE, 4);
+        await ctx.db.insert("workouts", { ...s, exercises: s.exercises.map((e) => ({ ...e, name: e.exerciseId })), version: 1 });
+      }
+    });
+    clock = NOW + 2000 * MINUTE;
+    vi.setSystemTime(clock);
+    const before = (await asChild.query(api.programs.get, { memberId: childId }))!;
+    // A Program Workout that moves nothing: none of its Exercises is A's.
+    await asChild.mutation(api.workouts.add, { memberId: childId, at: tick(), title: "StrongLift A", program: { id: "stronglifts", workoutKey: "A" }, exercises: [{ exerciseId: DEADLIFT, sets: sets(1, 5, 95) }] });
+    const after = (await asChild.query(api.programs.get, { memberId: childId }))!;
+    expect(after.next).toEqual(before.next);
+    expect(after.recent).toEqual(before.recent);
+    // The Workouts replayed since the baseline are back under the limit.
+    const enrollment = await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0]);
+    const since = await t.run(async (ctx) =>
+      ctx.db
+        .query("workouts")
+        .withIndex("by_member_program", (q) => q.eq("memberId", childId).eq("program.id", "stronglifts").gt("_creationTime", enrollment.since))
+        .collect(),
+    );
+    expect(since.length).toBeLessThanOrEqual(1000);
+    expect(since.length).toBeGreaterThanOrEqual(20);
   });
 
   it("refuse a Workout tagged with a workout the Program lacks", async () => {
