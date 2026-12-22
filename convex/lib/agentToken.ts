@@ -26,7 +26,8 @@ const TOKEN_ERRORS = new Set([
 
 export async function verifyAgentToken(
   token: string,
-  { issuer, audience, keys }: { issuer: string; audience: string; keys: JWTVerifyGetKey },
+  // Any one of several audiences is enough.
+  { issuer, audience, keys }: { issuer: string; audience: string | string[]; keys: JWTVerifyGetKey },
 ): Promise<{ workosUserId: string }> {
   let payload;
   try {

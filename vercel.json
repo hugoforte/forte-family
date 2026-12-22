@@ -9,11 +9,6 @@
       "destination": "https://amicable-anteater-373.convex.site/mcp"
     },
     {
-      "source": "/.well-known/oauth-protected-resource/mcp",
-      "has": [{ "type": "host", "value": "home.hugoforte.com" }],
-      "destination": "https://amicable-anteater-373.convex.site/.well-known/oauth-protected-resource/mcp"
-    },
-    {
       "source": "/((?!.*\\.).*)",
       "destination": "/index.html"
     }

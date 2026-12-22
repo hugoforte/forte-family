@@ -120,20 +120,32 @@ function authkitDomain(): string | null {
   return domain;
 }
 
-// The origin clients reach the MCP server at: the app's own domain when it
-// forwards /mcp and its metadata here (MCP_PUBLIC_ORIGIN), else this
-// deployment's own site URL. Tokens must be issued for that origin's /mcp.
+// The origin clients reach the MCP server at: the app's own domain when its
+// host forwards /mcp here (MCP_PUBLIC_ORIGIN), else this deployment's own
+// site URL. The metadata stays on the site URL: hosts such as Vercel do not
+// forward /.well-known, and RFC 9728 lets it live apart from the resource.
 function publicOrigin(): string {
   const origin = env.MCP_PUBLIC_ORIGIN;
   if (!origin) return env.CONVEX_SITE_URL;
-  if (!/^https:\/\/[a-z0-9.-]+$/i.test(origin)) {
-    throw new Error(`MCP_PUBLIC_ORIGIN must be an https origin such as https://family.example.com, not ${origin}`);
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    // Reported below.
+  }
+  if (parsed?.protocol !== "https:" || parsed.origin !== origin) {
+    throw new Error(
+      `MCP_PUBLIC_ORIGIN must be a lowercase https origin with no path or trailing slash, such as https://family.example.com, not ${origin}`,
+    );
   }
   return origin;
 }
 
 const resourceUrl = () => `${publicOrigin()}/mcp`;
-const metadataUrl = () => `${publicOrigin()}/.well-known/oauth-protected-resource/mcp`;
+// Tokens for the deployment's own URL stay good too, so connectors keep working
+// while the Resource Indicator moves to the app's domain.
+const acceptedAudiences = () => [...new Set([resourceUrl(), `${env.CONVEX_SITE_URL}/mcp`])];
+const metadataUrl = () => `${env.CONVEX_SITE_URL}/.well-known/oauth-protected-resource/mcp`;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
@@ -163,7 +175,7 @@ export const endpoint = httpAction(async (ctx, request) => {
   try {
     ({ workosUserId } = await verifyAgentToken(token, {
       issuer: `https://${domain}`,
-      audience: resourceUrl(),
+      audience: acceptedAudiences(),
       keys: authkitKeys(domain),
     }));
   } catch (err) {
