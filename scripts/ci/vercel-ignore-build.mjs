@@ -7,8 +7,9 @@
 // paths-ignore sees, so a skipped preview never leaves an end-to-end job
 // waiting for it:
 //   - a preview: the whole branch against main, as for a pull request;
-//   - production: everything since the last production deployment, or the
-//     newest commit when Vercel does not say which that was.
+//   - production: everything since the last production deployment; when
+//     Vercel does not say which that was, or it cannot be fetched, it builds,
+//     since a push may carry more than its newest commit.
 import { execFileSync } from "node:child_process";
 import { onlyPrototype } from "./prototype-paths.mjs";
 
@@ -30,7 +31,10 @@ function hasCommit(sha) {
 function base() {
   if (process.env.VERCEL_ENV === "production") {
     const previous = process.env.VERCEL_GIT_PREVIOUS_SHA;
-    return previous && hasCommit(previous) ? previous : "HEAD^";
+    if (!previous) throw new Error("Vercel gave no previous production deployment (VERCEL_GIT_PREVIOUS_SHA)");
+    // Vercel's clone is shallow and may not reach it.
+    if (!hasCommit(previous)) git(["fetch", "--no-tags", "--depth=500", "origin", previous]);
+    return previous;
   }
   // Vercel clones only the newest commits of the branch: deepen it, then
   // fetch main, so the merge base is there to find.
@@ -48,7 +52,9 @@ function base() {
 
 try {
   const from = base();
-  const files = git(["diff", "--name-only", from, "HEAD"]).split("\n").filter(Boolean);
+  // --no-renames lists both sides of a rename, so moving an app file into
+  // prototype/ still counts as an app change.
+  const files = git(["diff", "--name-only", "--no-renames", from, "HEAD"]).split("\n").filter(Boolean);
   if (onlyPrototype(files)) {
     console.log(`Only the prototype changed since ${from} (${files.length} files): skipping the build.`);
     process.exit(0);
