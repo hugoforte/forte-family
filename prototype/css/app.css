@@ -313,6 +313,43 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
 .screen-list a { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; border-radius: var(--radius-sm); background: white; box-shadow: var(--shadow); color: inherit; text-decoration: none; min-height: 48px; }
 .screen-list .path { font-size: 0.75rem; color: var(--stone-500); font-family: ui-monospace, Menlo, Consolas, monospace; }
 
+/* Feedback on the prototype (feedback.js). Violet and dashed on purpose:
+   it is not part of the app's design. Same look as the work page mockup's. */
+.fb-row { display: flex; justify-content: flex-end; }
+.fb-pill {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 999px;
+  border: 1px dashed #7c3aed; background: #f5f3ff; color: #6d28d9;
+  font: 600 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer; white-space: nowrap;
+}
+.fb-pill.has { background: #6d28d9; color: white; border-style: solid; }
+.fb-page { margin-top: 24px; padding: 12px; border: 1px dashed #7c3aed; border-radius: 12px; background: #f5f3ff; color: #3b0764; display: flex; flex-direction: column; gap: 10px; }
+.fb-page-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fb-page h2, .fb-sheet h2 { font-size: 1rem; color: #4c1d95; margin: 0; }
+.fb-meta { font-size: 0.8125rem; color: #5b21b6; margin: 0; }
+.fb-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.fb-btn {
+  min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #7c3aed; background: white; color: #5b21b6;
+  font: 600 0.875rem/1 system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer;
+}
+.fb-btn.fb-primary { background: #6d28d9; color: white; border-color: #6d28d9; }
+.fb-btn.fb-danger { color: #b91c1c; border-color: #b91c1c; }
+.fb-btn:disabled { opacity: 0.5; cursor: default; }
+.fb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fb-item { background: white; border: 1px solid #ddd6fe; border-radius: 8px; padding: 8px 10px; font-size: 0.875rem; color: #1c1917; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fb-tags-text { font-weight: 700; color: #6d28d9; }
+.fb-item-actions { display: flex; gap: 16px; margin-top: 4px; white-space: normal; }
+.fb-link { background: none; border: 0; padding: 4px 0; color: #6d28d9; font: 600 0.8125rem/1 system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
+.fb-backdrop { z-index: 75; }
+.fb-sheet { border-top: 4px solid #7c3aed; max-height: 88vh; overflow-y: auto; }
+.fb-form { display: flex; flex-direction: column; gap: 12px; }
+.fb-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.fb-chip { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px dashed #7c3aed; background: #f5f3ff; color: #6d28d9; font: 600 0.8125rem/1 system-ui, sans-serif; cursor: pointer; }
+.fb-chip[aria-pressed="true"] { background: #6d28d9; color: white; border-style: solid; }
+.fb-label { display: flex; flex-direction: column; gap: 6px; font-size: 0.875rem; font-weight: 600; color: #4c1d95; }
+.fb-text { font-size: 16px; padding: 10px; border: 1px solid #c4b5fd; border-radius: 8px; resize: vertical; font-family: inherit; color: #1c1917; }
+.fb-error { margin: 0; font-size: 0.875rem; color: #b91c1c; }
+.fb-error:empty { display: none; }
+
 /* Desktop: still a phone column, with more room around it. */
 @media (min-width: 900px) {
   body { background: var(--stone-100); }
