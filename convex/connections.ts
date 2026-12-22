@@ -2,19 +2,25 @@
 // Connector (convex/connectors/). The core keeps the sign-in sealed, polls
 // each Connection on its Connector's timer from one cron, and writes what
 // comes in as the Member's own Workouts, so Access holds. A Connector that
-// fails fails alone: its Connection shows the error and backs off.
+// fails fails alone: its Connection shows the error and backs off. A Workout
+// the Training rules refuse is kept on the Connection until the Member brings
+// it in again or dismisses it. Parents see a Child's Connections and can
+// disconnect one. Polling needs the Member's consent, held as a pending
+// scheduled job, so a Connection a restore brings back without it waits for
+// its Member to resume it.
 import { ConvexError, v } from "convex/values";
 import { action, env, internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { ALL_CONNECTORS, enabledConnectors } from "./connectors";
 import { ConnectorRefusal, type Connector } from "./connectors/types";
-import { requireAccess, requireMember } from "./lib/access";
+import { requireAccess, requireMember, requireParent } from "./lib/access";
 import { recordChangeIn } from "./lib/activity";
 import { ExerciseFinder, type OutsideExercise } from "./lib/exercises";
-import { bringInWorkouts } from "./lib/outsideWorkouts";
+import { bringInWorkouts, type Refusal } from "./lib/outsideWorkouts";
 import { checkSealingKey, seal, unseal } from "./lib/sealing";
 import { MAX_WORKOUT_BYTES } from "./lib/workouts";
+import { MAX_MEMBERS } from "./members";
 
 // Connections polled each run of the cron, at most, so one run stays small.
 const POLL_BATCH = 20;
@@ -23,6 +29,11 @@ export const MAX_IMPORT = 100;
 // After failures in a row, a Connection waits its interval times this, up to a day.
 const MAX_BACKOFF_MS = 24 * 60 * 60 * 1000;
 const MAX_ERROR = 300;
+// Refused Workouts kept a Connection, at most; past it they are only counted.
+export const MAX_REFUSED = 20;
+// A consent job runs this long after it is given, and gives the next. Kept
+// under the 24.8 days a JavaScript timer can wait, which convex-test uses.
+const CONSENT_MS = 20 * 24 * 60 * 60 * 1000;
 
 function connectorFor(id: string): Connector {
   const connector = enabledConnectors(env.CONNECTORS).find((c) => c.id === id);
@@ -42,13 +53,51 @@ async function requireOwnTraining(ctx: QueryCtx | MutationCtx, member: Doc<"memb
   if (decision !== "allow") throw new ConvexError(NEEDS_ACT);
 }
 
+// The Member's consent to polling a Connection, while it holds: its job,
+// still pending. A restored row's job is cancelled (the Member disconnected
+// after the Backup) or not here at all (another deployment, or a Connection
+// from before consent was kept).
+async function consentOf(ctx: QueryCtx | MutationCtx, c: Doc<"connections">) {
+  const id = c.consentJobId ? ctx.db.system.normalizeId("_scheduled_functions", c.consentJobId) : null;
+  const job = id ? await ctx.db.system.get(id) : null;
+  return job && job.state.kind === "pending" ? job : null;
+}
+
+async function giveConsent(ctx: MutationCtx, connectionId: Id<"connections">): Promise<void> {
+  const consentJobId = await ctx.scheduler.runAfter(CONSENT_MS, internal.connections.renewConsent, { connectionId });
+  await ctx.db.patch("connections", connectionId, { consentJobId });
+}
+
+// The consent holds until it is withdrawn: each job gives the next. A
+// Connection's one job is cancelled with it, so no other job runs for it.
+export const renewConsent = internalMutation({
+  args: { connectionId: v.id("connections") },
+  returns: v.null(),
+  handler: async (ctx, { connectionId }) => {
+    if (await ctx.db.get("connections", connectionId)) await giveConsent(ctx, connectionId);
+    return null;
+  },
+});
+
+// Forgets a Connection: its sign-in, its consent and its refused Workouts.
+async function dropConnection(ctx: MutationCtx, c: Doc<"connections">): Promise<void> {
+  const consent = await consentOf(ctx, c);
+  if (consent) await ctx.scheduler.cancel(consent._id);
+  const refused = await ctx.db
+    .query("refusedWorkouts")
+    .withIndex("by_connection", (q) => q.eq("connectionId", c._id))
+    .take(MAX_REFUSED);
+  for (const r of refused) await ctx.db.delete("refusedWorkouts", r._id);
+  await ctx.db.delete("connections", c._id);
+}
+
 // A Member leaving the Family takes their Connections, and their sign-ins, with them.
 export async function dropConnectionsOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
   const rows = await ctx.db
     .query("connections")
     .withIndex("by_member", (q) => q.eq("memberId", memberId))
     .take(50);
-  for (const row of rows) await ctx.db.delete("connections", row._id);
+  for (const row of rows) await dropConnection(ctx, row);
 }
 
 export const available = query({
@@ -60,33 +109,76 @@ export const available = query({
   },
 });
 
-const connectionEntry = v.object({
+const connectionFields = {
   _id: v.id("connections"),
   connectorId: v.string(),
   name: v.string(),
   account: v.string(),
   lastPolledAt: v.optional(v.number()),
   error: v.optional(v.string()),
-});
+  // No poll runs until the Member resumes it (consentOf).
+  paused: v.boolean(),
+};
 
-// The signed-in Member's own Connections; a sign-in is no one else's.
+const connectionsOf = (ctx: QueryCtx, memberId: Id<"members">) =>
+  ctx.db
+    .query("connections")
+    .withIndex("by_member", (q) => q.eq("memberId", memberId))
+    .take(50);
+
+async function describeConnection(ctx: QueryCtx, c: Doc<"connections">) {
+  return {
+    _id: c._id,
+    connectorId: c.connectorId,
+    name: ALL_CONNECTORS[c.connectorId]?.name ?? c.connectorId,
+    account: c.account,
+    lastPolledAt: c.lastPolledAt,
+    error: c.error,
+    paused: (await consentOf(ctx, c)) === null,
+  };
+}
+
+// The signed-in Member's own Connections, with the Workouts each could not
+// bring in; a sign-in is no one else's to use.
 export const mine = query({
   args: {},
-  returns: v.array(connectionEntry),
+  returns: v.array(
+    v.object({
+      ...connectionFields,
+      refused: v.array(v.object({ _id: v.id("refusedWorkouts"), title: v.string(), reason: v.string(), canRetry: v.boolean() })),
+    }),
+  ),
   handler: async (ctx) => {
     const member = await requireMember(ctx);
-    const rows = await ctx.db
-      .query("connections")
-      .withIndex("by_member", (q) => q.eq("memberId", member._id))
-      .take(50);
-    return rows.map((c) => ({
-      _id: c._id,
-      connectorId: c.connectorId,
-      name: ALL_CONNECTORS[c.connectorId]?.name ?? c.connectorId,
-      account: c.account,
-      lastPolledAt: c.lastPolledAt,
-      error: c.error,
-    }));
+    return await Promise.all(
+      (await connectionsOf(ctx, member._id)).map(async (c) => {
+        const refused = await ctx.db
+          .query("refusedWorkouts")
+          .withIndex("by_connection", (q) => q.eq("connectionId", c._id))
+          .take(MAX_REFUSED);
+        return {
+          ...(await describeConnection(ctx, c)),
+          // In the order they were refused, not the index's externalId order.
+          refused: refused.sort((a, b) => a._creationTime - b._creationTime).map((r) => ({ _id: r._id, title: r.title, reason: r.reason, canRetry: r.workout !== undefined })),
+        };
+      }),
+    );
+  },
+});
+
+// Each Child's Connections, for a Parent, who sees and manages their
+// Children's records: never the sealed sign-in.
+export const children = query({
+  args: {},
+  returns: v.array(v.object({ ...connectionFields, memberId: v.id("members"), memberName: v.string() })),
+  handler: async (ctx) => {
+    await requireParent(ctx);
+    const kids = (await ctx.db.query("members").take(MAX_MEMBERS)).filter((m) => m.role === "child");
+    const out = [];
+    for (const kid of kids) {
+      for (const c of await connectionsOf(ctx, kid._id)) out.push({ ...(await describeConnection(ctx, c)), memberId: kid._id, memberName: kid.name });
+    }
+    return out;
   },
 });
 
@@ -147,23 +239,97 @@ export const save = internalMutation({
       .withIndex("by_member", (q) => q.eq("memberId", member._id))
       .take(50);
     if (existing.some((c) => c.connectorId === args.connectorId)) throw new ConvexError(`You are already connected to ${connector.name}; disconnect first`);
-    await ctx.db.insert("connections", { memberId: member._id, ...args, failures: 0, nextPollAt: Date.now() });
+    await giveConsent(ctx, await ctx.db.insert("connections", { memberId: member._id, ...args, failures: 0, nextPollAt: Date.now() }));
     await recordChangeIn(ctx, "training", "connection.added", { kind: "member", member }, member._id, `${connector.name} (${args.account})`);
     return null;
   },
 });
 
-// Disconnecting forgets the sign-in; the Workouts brought in stay.
+// The Member's own Connection; for a Parent, a Child's too.
+async function connectionManagedBy(ctx: MutationCtx, member: Doc<"members">, connectionId: Id<"connections">): Promise<Doc<"connections">> {
+  const connection = await ctx.db.get("connections", connectionId);
+  if (connection && connection.memberId !== member._id && member.role === "parent") {
+    const owner = await ctx.db.get("members", connection.memberId);
+    if (owner?.role === "child") return connection;
+  }
+  if (!connection || connection.memberId !== member._id) throw new ConvexError("That Connection is gone");
+  return connection;
+}
+
+// Disconnecting forgets the sign-in and withdraws the consent; the Workouts
+// brought in stay. The Member does it, or a Parent for a Child.
 export const disconnect = mutation({
   args: { connectionId: v.id("connections") },
   returns: v.null(),
   handler: async (ctx, { connectionId }) => {
     const member = await requireMember(ctx);
-    const connection = await ctx.db.get("connections", connectionId);
-    if (!connection || connection.memberId !== member._id) throw new ConvexError("That Connection is gone");
-    await ctx.db.delete("connections", connection._id);
+    const connection = await connectionManagedBy(ctx, member, connectionId);
+    await dropConnection(ctx, connection);
     const name = ALL_CONNECTORS[connection.connectorId]?.name ?? connection.connectorId;
-    await recordChangeIn(ctx, "training", "connection.removed", { kind: "member", member }, member._id, `${name} (${connection.account})`);
+    await recordChangeIn(ctx, "training", "connection.removed", { kind: "member", member }, connection.memberId, `${name} (${connection.account})`);
+    return null;
+  },
+});
+
+// The Member's own Connection: consent is theirs alone to give.
+async function ownConnection(ctx: MutationCtx, member: Doc<"members">, connectionId: Id<"connections">): Promise<Doc<"connections">> {
+  const connection = await ctx.db.get("connections", connectionId);
+  if (!connection || connection.memberId !== member._id) throw new ConvexError("That Connection is gone");
+  return connection;
+}
+
+// The Member consents again to a paused Connection, which polls at once.
+export const resume = mutation({
+  args: { connectionId: v.id("connections") },
+  returns: v.null(),
+  handler: async (ctx, { connectionId }) => {
+    const member = await requireMember(ctx);
+    const connection = await ownConnection(ctx, member, connectionId);
+    await requireOwnTraining(ctx, member);
+    if (await consentOf(ctx, connection)) return null;
+    await giveConsent(ctx, connection._id);
+    await ctx.db.patch("connections", connection._id, { nextPollAt: Date.now() });
+    return null;
+  },
+});
+
+// The Member's own refused Workout.
+async function ownRefused(ctx: MutationCtx, member: Doc<"members">, refusedId: Id<"refusedWorkouts">): Promise<Doc<"refusedWorkouts">> {
+  const row = await ctx.db.get("refusedWorkouts", refusedId);
+  if (!row || row.memberId !== member._id) throw new ConvexError("That Workout is gone");
+  return row;
+}
+
+// The Member brings a refused Workout in again, once its cause is fixed (a
+// date the service got wrong has come, an Exercise the Family now has).
+export const retryRefused = mutation({
+  args: { refusedId: v.id("refusedWorkouts") },
+  returns: v.union(v.object({ status: v.literal("added") }), v.object({ status: v.literal("refused"), reason: v.string() })),
+  handler: async (ctx, { refusedId }) => {
+    const member = await requireMember(ctx);
+    const row = await ownRefused(ctx, member, refusedId);
+    if (row.workout === undefined) throw new ConvexError(`${row.title} was too large to keep, so it cannot be brought in again`);
+    const connection = await ctx.db.get("connections", row.connectionId);
+    if (!connection) throw new ConvexError("That Workout is gone");
+    await requireOwnTraining(ctx, member);
+    const { refusals } = await bringInFrom(ctx, connection, member, [JSON.parse(row.workout)]);
+    if (refusals.length > 0) {
+      await ctx.db.patch("refusedWorkouts", row._id, { reason: refusals[0].reason });
+      return { status: "refused" as const, reason: refusals[0].reason };
+    }
+    // Brought in now, or already by a poll since.
+    await ctx.db.delete("refusedWorkouts", row._id);
+    return { status: "added" as const };
+  },
+});
+
+// The Member lets a refused Workout go.
+export const dismissRefused = mutation({
+  args: { refusedId: v.id("refusedWorkouts") },
+  returns: v.null(),
+  handler: async (ctx, { refusedId }) => {
+    const member = await requireMember(ctx);
+    await ctx.db.delete("refusedWorkouts", (await ownRefused(ctx, member, refusedId))._id);
     return null;
   },
 });
@@ -172,6 +338,7 @@ export const disconnect = mutation({
 // next poll set now, so a slow or failing one never holds up the rest or
 // runs twice at once. A Connection of a Connector turned off is left as it
 // is, so a deployment without CONNECTORS (a restore drill's) writes nothing.
+// One without its Member's consent is not polled.
 export const pollDue = internalMutation({
   args: {},
   returns: v.null(),
@@ -184,7 +351,7 @@ export const pollDue = internalMutation({
         .take(POLL_BATCH);
       for (const c of due) {
         await ctx.db.patch("connections", c._id, { nextPollAt: now + connector.arrives.everyMinutes * 60_000 });
-        await ctx.scheduler.runAfter(0, internal.connections.pollOne, { connectionId: c._id });
+        if (await consentOf(ctx, c)) await ctx.scheduler.runAfter(0, internal.connections.pollOne, { connectionId: c._id });
       }
     }
     return null;
@@ -196,7 +363,8 @@ export const load = internalQuery({
   returns: v.union(v.null(), v.object({ memberId: v.id("members"), connectorId: v.string(), sealed: v.string(), cursor: v.optional(v.string()), refusal: v.optional(v.string()) })),
   handler: async (ctx, { connectionId }) => {
     const c = await ctx.db.get("connections", connectionId);
-    if (!c) return null;
+    // Paused since it was scheduled: nothing to do until the Member resumes it.
+    if (!c || !(await consentOf(ctx, c))) return null;
     // A Member who left, or lost Act in Training, is not polled for: the
     // service is not called with their sign-in.
     const member = await ctx.db.get("members", c.memberId);
@@ -258,10 +426,60 @@ export const keepSecret = internalMutation({
   },
 });
 
-// Writes what a poll brought in as the Member's own Workouts, each once
-// (lib/outsideWorkouts.ts), and keeps the Connector's cursor. A Workout the
-// Training rules refuse is skipped and counted on the Connection. When the
-// service has more, the Connection is due again at once.
+// Brings Workouts in for a Connection as its Member's own (lib/outsideWorkouts.ts)
+// and records what came in.
+async function bringInFrom(ctx: MutationCtx, c: Doc<"connections">, member: Doc<"members">, workouts: unknown[]) {
+  const name = ALL_CONNECTORS[c.connectorId]?.name ?? c.connectorId;
+  const connector = { id: c.connectorId, name };
+  const finder = await ExerciseFinder.load(ctx, member._id);
+  const batch = { member, sourceId: c.connectorId, from: name, exerciseOf: (ref: unknown) => ({ service: connector, ref: ref as OutsideExercise }), programTags: "ignore" as const };
+  const result = await bringInWorkouts(ctx, finder, batch, workouts);
+  await finder.recordAdded({ kind: "member", member }, name);
+  if (result.added > 0) {
+    await recordChangeIn(ctx, "training", "workout.imported", { kind: "member", member }, member._id, `${result.added} Workout${result.added === 1 ? "" : "s"} from ${name}`);
+  }
+  return result;
+}
+
+// Keeps each refused Workout on the Connection, up to MAX_REFUSED, and drops
+// those now brought in. Returns the refusals it could not keep.
+async function keepRefused(ctx: MutationCtx, c: Doc<"connections">, refusals: Refusal[], addedIds: string[]): Promise<Refusal[]> {
+  const rowFor = (externalId: string) =>
+    ctx.db
+      .query("refusedWorkouts")
+      .withIndex("by_connection", (q) => q.eq("connectionId", c._id).eq("externalId", externalId))
+      .unique();
+  for (const id of addedIds) {
+    const row = await rowFor(id);
+    if (row) await ctx.db.delete("refusedWorkouts", row._id);
+  }
+  let count = (
+    await ctx.db
+      .query("refusedWorkouts")
+      .withIndex("by_connection", (q) => q.eq("connectionId", c._id))
+      .take(MAX_REFUSED)
+  ).length;
+  const notKept: Refusal[] = [];
+  for (const r of refusals) {
+    const row = await rowFor(r.externalId);
+    if (row) {
+      await ctx.db.patch("refusedWorkouts", row._id, { reason: r.reason });
+    } else if (count < MAX_REFUSED) {
+      const workout = r.workout.tooLarge ? undefined : JSON.stringify(r.workout);
+      await ctx.db.insert("refusedWorkouts", { connectionId: c._id, memberId: c.memberId, externalId: r.externalId, title: r.title, reason: r.reason, workout });
+      count += 1;
+    } else {
+      notKept.push(r);
+    }
+  }
+  return notKept;
+}
+
+// Writes what a poll brought in as the Member's own Workouts, each once,
+// and keeps the Connector's cursor. A Workout the Training rules refuse is
+// kept on the Connection (keepRefused); one with no id, or past
+// MAX_REFUSED, is counted in its error. When the service has more, the
+// Connection is due again at once.
 export const bringIn = internalMutation({
   args: { connectionId: v.id("connections"), workouts: v.array(v.any()), cursor: v.optional(v.string()), more: v.boolean() },
   returns: v.null(),
@@ -273,23 +491,19 @@ export const bringIn = internalMutation({
       await ctx.db.delete("connections", c._id);
       return null;
     }
-    const name = ALL_CONNECTORS[c.connectorId]?.name ?? c.connectorId;
-    const connector = { id: c.connectorId, name };
     await requireOwnTraining(ctx, member);
-    const finder = await ExerciseFinder.load(ctx, member._id);
-    const batch = { member, sourceId: c.connectorId, from: name, exerciseOf: (ref: unknown) => ({ service: connector, ref: ref as OutsideExercise }), programTags: "ignore" as const };
-    const { added, refused } = await bringInWorkouts(ctx, finder, batch, workouts);
+    const { refused, refusals, addedIds } = await bringInFrom(ctx, c, member, workouts);
+    const notKept = await keepRefused(ctx, c, refusals, addedIds);
+    // Those with no id, then those past MAX_REFUSED.
+    const kept = new Set(refusals.filter((r) => !notKept.includes(r)).map((r) => `${r.title}: ${r.reason}`));
+    const lost = refused.filter((text) => !kept.delete(text));
     await ctx.db.patch("connections", c._id, {
       ...(cursor === undefined ? {} : { cursor }),
       lastPolledAt: Date.now(),
       ...(more ? { nextPollAt: Date.now() } : {}),
       failures: 0,
-      error: refused.length ? `${refused.length} Workout${refused.length === 1 ? "" : "s"} not brought in: ${refused[0]}`.slice(0, MAX_ERROR) : undefined,
+      error: lost.length ? `${lost.length} Workout${lost.length === 1 ? "" : "s"} not brought in: ${lost[0]}`.slice(0, MAX_ERROR) : undefined,
     });
-    await finder.recordAdded({ kind: "member", member }, name);
-    if (added > 0) {
-      await recordChangeIn(ctx, "training", "workout.imported", { kind: "member", member }, member._id, `${added} Workout${added === 1 ? "" : "s"} from ${name}`);
-    }
     return null;
   },
 });

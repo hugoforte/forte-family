@@ -96,7 +96,7 @@ Restoring takes two steps on purpose: the restore script fetches, checks and dec
    ```
 
    A Backup also holds each device's push address and keys (`pushSubscriptions`), so restored devices keep their notifications.
-6. Connections' sign-ins are sealed with `CONNECTOR_SEALING_KEY`, which a Backup does not hold. Restored onto a deployment with another key, each Connection asks its Member to connect again ([connectors.md](connectors.md)). With the same key, a Connection works only if its service has not rotated the sign-in since the Backup. Tonal may rotate it on any poll, so expect each Tonal Connection to ask its Member to disconnect and connect again after any restore.
+6. Connections' sign-ins are sealed with `CONNECTOR_SEALING_KEY`, which a Backup does not hold. Restored onto a deployment with another key, each Connection asks its Member to connect again ([connectors.md](connectors.md)). With the same key, a Connection works only if its service has not rotated the sign-in since the Backup. Tonal may rotate it on any poll, so expect each Tonal Connection to ask its Member to disconnect and connect again after any restore. Before any of that, expect a restored Connection to be paused: nothing is polled until its Member taps **Resume** under **Training**, **Connections**, so one they disconnected after the Backup never comes back on its own ([connectors.md](connectors.md)).
 
 ### By hand
 

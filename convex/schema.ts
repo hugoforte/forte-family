@@ -345,7 +345,7 @@ export default defineSchema({
   }).index("by_member", ["memberId"]),
 
   // A Member's sign-in to an outside service through a Connector
-  // (connections.ts), at most one a Connector. Only the Member sees or uses it; Parents see in the Activity that it was added.
+  // (connections.ts), at most one a Connector. Only the Member uses it; Parents see a Child's (never the sealed sign-in) and can disconnect it.
   connections: defineTable({
     memberId: v.id("members"),
     connectorId: v.string(),
@@ -356,14 +356,38 @@ export default defineSchema({
     // Where the Connector's next poll starts.
     cursor: v.optional(v.string()),
     lastPolledAt: v.optional(v.number()),
-    // The last poll's failure, or Workouts it could not bring in.
+    // The last poll's failure, or Workouts it could not bring in nor keep in
+    // refusedWorkouts.
     error: v.optional(v.string()),
     // Failed polls in a row, for the back-off.
     failures: v.number(),
     nextPollAt: v.number(),
+    // The Member's consent to polling: a scheduled job, kept pending while
+    // they stay connected and cancelled when they disconnect. A Backup holds
+    // no scheduled jobs, so a restored Connection whose job is not pending
+    // here is paused until its Member resumes it (connections.ts). Kept as a
+    // string, as a Reminder's job is.
+    consentJobId: v.optional(v.string()),
   })
     .index("by_member", ["memberId"])
     .index("by_connector_next_poll", ["connectorId", "nextPollAt"]),
+
+  // A Workout a Connection brought that the Training rules refused, kept
+  // until its Member brings it in again or dismisses it, so none is lost when
+  // the cursor moves past it. Only the Member sees it.
+  refusedWorkouts: defineTable({
+    connectionId: v.id("connections"),
+    memberId: v.id("members"),
+    // Its id at the service.
+    externalId: v.string(),
+    title: v.string(),
+    reason: v.string(),
+    // The Workout as the Connector gave it, as JSON, to bring in again.
+    // Absent when it was too large to keep.
+    workout: v.optional(v.string()),
+  })
+    .index("by_connection", ["connectionId", "externalId"])
+    .index("by_member", ["memberId"]),
 
   // The Family's own Exercises (lib/exercises.ts), beside the bundled
   // catalog. Shared with every Member who has Access to Training.

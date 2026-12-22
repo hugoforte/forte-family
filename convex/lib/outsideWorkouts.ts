@@ -35,18 +35,25 @@ function checkSizes(exercises: unknown): asserts exercises is { exercise: unknow
   }
 }
 
+// One Workout the Training rules refused, with its id where it came from and
+// the Workout as given, so it can be kept and brought in again.
+export type Refusal = { externalId: string; title: string; reason: string; workout: Record<string, unknown> };
+
 // Writes the Workouts not brought in before. Each is checked alone: one the
-// Training rules refuse is skipped and named in `refused`, not written half,
-// though an Exercise added for it stays, ready for the next.
+// Training rules refuse is skipped and named in `refused` (and, when it has
+// an id, in `refusals`), not written half, though an Exercise added for it
+// stays, ready for the next. `addedIds` are the ids of those written.
 export async function bringInWorkouts(
   ctx: MutationCtx,
   finder: ExerciseFinder,
   batch: BringIn,
   workouts: unknown[],
-): Promise<{ added: number; untagged: number; refused: string[] }> {
+): Promise<{ added: number; untagged: number; refused: string[]; refusals: Refusal[]; addedIds: string[] }> {
   let added = 0;
   let untagged = 0;
   const refused: string[] = [];
+  const refusals: Refusal[] = [];
+  const addedIds: string[] = [];
   const programIds = new Set<string>();
   for (const raw of workouts) {
     const w = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -61,8 +68,12 @@ export async function bringInWorkouts(
       .withIndex("by_source", (q) => q.eq("memberId", batch.member._id).eq("source.connectorId", source.connectorId).eq("source.externalId", source.externalId))
       .first();
     if (seen) continue;
+    const refuse = (reason: string) => {
+      refused.push(`${title}: ${reason}`);
+      refusals.push({ externalId: source.externalId, title, reason, workout: w });
+    };
     if (w.tooLarge) {
-      refused.push(`${title}: it is more than ${MAX_WORKOUT_BYTES / 1024} KB`);
+      refuse(`it is more than ${MAX_WORKOUT_BYTES / 1024} KB`);
       continue;
     }
     try {
@@ -78,13 +89,14 @@ export async function bringInWorkouts(
       const named = fields.exercises.map((e) => ({ ...e, name: finder.nameOf(e.exerciseId) }));
       await ctx.db.insert("workouts", { ...fields, ...(tagged ? { program: tagged } : {}), memberId: batch.member._id, exercises: named, source, version: 1 });
       added += 1;
+      addedIds.push(source.externalId);
       if (tagged) programIds.add(tagged.id);
       if (program !== undefined && batch.programTags === "drop") untagged += 1;
     } catch (err) {
       if (!(err instanceof ConvexError)) throw err;
-      refused.push(`${title}: ${String(err.data)}`);
+      refuse(String(err.data));
     }
   }
   if (programIds.size > 0) await programWorkoutMoved(ctx, batch.member._id, [...programIds]);
-  return { added, untagged, refused };
+  return { added, untagged, refused, refusals, addedIds };
 }
