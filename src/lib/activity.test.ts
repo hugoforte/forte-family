@@ -92,6 +92,10 @@ describe("describeActivity", () => {
     expect(describeActivity({ action: "workout.added", actorName: "Sam", summary })).toBe(`Sam logged the Workout ${summary}`);
     expect(describeActivity({ action: "workout.changed", actorName: "Pat", summary })).toBe(`Pat changed the Workout ${summary}`);
     expect(describeActivity({ action: "workout.deleted", actorName: "Sam", proposer: "agent", summary })).toBe(`Sam's Agent deleted the Workout ${summary}`);
+    expect(describeActivity({ action: "workout.putBack", actorName: "Pat", proposer: "member", summary })).toBe(`Pat put back the Workout as it was: ${summary}`);
+    expect(describeActivity({ action: "chore.putBack", actorName: "Pat", proposer: "member", summary: "Dishes (3 Points, for any Child)" })).toBe(
+      "Pat put back the Chore as it was: Dishes (3 Points, for any Child)",
+    );
     expect(describeActivity({ action: "exercise.added", proposer: "familyAgent", summary: "Sled push" })).toBe("The Family Agent added the Exercise Sled push");
     expect(describeActivity({ action: "program.started", actorName: "Sam", summary: "StrongLifts 5×5 (Sam)" })).toBe("Sam started StrongLifts 5×5 (Sam)");
     expect(describeActivity({ action: "program.changed", actorName: "Pat", summary: "StrongLifts 5×5 (Sam): Squat at 60 kg" })).toBe("Pat changed StrongLifts 5×5 (Sam): Squat at 60 kg");

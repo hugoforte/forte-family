@@ -25,6 +25,7 @@ export const activityActionValidator = v.union(
   v.literal("chore.added"),
   v.literal("chore.changed"),
   v.literal("chore.deleted"),
+  v.literal("chore.putBack"),
   v.literal("chore.done"),
   v.literal("chore.confirmed"),
   v.literal("chore.sentBack"),
@@ -37,6 +38,7 @@ export const activityActionValidator = v.union(
   v.literal("workout.added"),
   v.literal("workout.changed"),
   v.literal("workout.deleted"),
+  v.literal("workout.putBack"),
   v.literal("exercise.added"),
   v.literal("exercise.broughtIn"),
   v.literal("program.started"),
@@ -147,7 +149,24 @@ export default defineSchema({
     // Agent's, or the Family Agent's) and what it asked for.
     proposer: v.optional(proposerKindValidator),
     summary: v.optional(v.string()),
+    // For an Agent's edit: the record as it was before, which a Parent can
+    // put back (activity.putBack). Cleared once it can no longer be.
+    earlierVersionId: v.optional(v.id("earlierVersions")),
   }),
+
+  // The record an Agent's edit replaced (lib/earlierVersions.ts), so a Parent
+  // can undo the edit from the Activity (ADR-0005: at Act, an Agent makes
+  // changes that can be undone). Kept only while the record is as the edit
+  // left it: the next change to it, or deleting it, drops the row.
+  earlierVersions: defineTable({
+    activityId: v.id("activity"),
+    kind: v.union(v.literal("workout"), v.literal("chore")),
+    recordId: v.string(),
+    // The record's version right after the edit; putting back needs it unchanged.
+    version: v.number(),
+    // The fields the edit replaced, as JSON.
+    fields: v.string(),
+  }).index("by_record", ["kind", "recordId"]),
 
   // Changes an Agent or a Child asked for that wait until a Parent approves or
   // declines them (lib/proposals.ts).

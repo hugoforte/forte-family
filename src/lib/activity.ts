@@ -51,6 +51,8 @@ export function describeActivity(
       return `${actor(e)} changed a Chore: ${e.summary ?? ""}`.trim();
     case "chore.deleted":
       return `${actor(e)} deleted the Chore ${e.summary ?? ""}`.trim();
+    case "chore.putBack":
+      return `${actor(e)} put back the Chore as it was: ${e.summary ?? ""}`.trim();
     case "chore.done":
       return `${actor(e)} marked the Chore ${e.summary ?? ""} done`;
     case "chore.confirmed":
@@ -75,6 +77,8 @@ export function describeActivity(
       return `${actor(e)} changed the Workout ${e.summary ?? ""}`.trim();
     case "workout.deleted":
       return `${actor(e)} deleted the Workout ${e.summary ?? ""}`.trim();
+    case "workout.putBack":
+      return `${actor(e)} put back the Workout as it was: ${e.summary ?? ""}`.trim();
     case "exercise.added":
       return `${actor(e)} added the Exercise ${e.summary ?? ""}`.trim();
     case "exercise.broughtIn":

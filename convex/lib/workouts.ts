@@ -10,6 +10,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import type { Change } from "./accessRules";
 import { recordChangeIn } from "./activity";
+import { dropEarlierVersions, keepEarlierVersion } from "./earlierVersions";
 import { exerciseFor } from "./exercises";
 import { asObject, parseId, parseTitle, parseVersion } from "./parse";
 import { PROGRAM_IDS, PROGRAMS, type ProgramId } from "./programRules";
@@ -216,6 +217,12 @@ export async function workoutFor(ctx: QueryCtx | MutationCtx, raw: string, versi
   return workout;
 }
 
+// The fields a Workout's edit changes, as an Agent's edit keeps them to put back.
+export function editedWorkoutFields(workout: Doc<"workouts">) {
+  const { at, durationMin, title, notes, exercises, timeZone, program } = workout;
+  return { at, durationMin, title, notes, exercises, timeZone, program };
+}
+
 const isOwn = (memberId: string, caller: Caller) => caller.kind !== "familyAgent" && caller.member._id === memberId;
 
 type AddArgs = WorkoutFields & { memberId: string };
@@ -257,6 +264,7 @@ const edit: ProposalKind<EditArgs> = {
   apply: async (ctx, args, proposer) => {
     const workout = await workoutFor(ctx, args.workoutId, args.version, args.memberId);
     const { memberId: _, workoutId: __, version: ___, ...fields } = args;
+    await dropEarlierVersions(ctx, "workout", workout._id);
     await ctx.db.patch("workouts", workout._id, {
       at: fields.at,
       durationMin: fields.durationMin,
@@ -268,7 +276,8 @@ const edit: ProposalKind<EditArgs> = {
       version: workout.version + 1,
     });
     const member = await ctx.db.get("members", workout.memberId);
-    await recordChangeIn(ctx, "training", "workout.changed", proposer, workout.memberId, describeWorkout({ ...fields, timeZone: fields.timeZone ?? workout.timeZone }, member?.name));
+    const activityId = await recordChangeIn(ctx, "training", "workout.changed", proposer, workout.memberId, describeWorkout({ ...fields, timeZone: fields.timeZone ?? workout.timeZone }, member?.name));
+    await keepEarlierVersion(ctx, proposer, activityId, "workout", workout._id, workout.version + 1, editedWorkoutFields(workout));
   },
 };
 
@@ -291,6 +300,7 @@ const remove: ProposalKind<DeleteArgs> = {
   apply: async (ctx, args, proposer) => {
     const workout = await workoutFor(ctx, args.workoutId, args.version, args.memberId);
     await ctx.db.delete("workouts", workout._id);
+    await dropEarlierVersions(ctx, "workout", workout._id);
     const member = await ctx.db.get("members", workout.memberId);
     await recordChangeIn(ctx, "training", "workout.deleted", proposer, workout.memberId, describeWorkout(workout, member?.name));
   },

@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { getCaller, requireAccess, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { choreFor, MAX_OPEN_CHORES, parseFields } from "./lib/chores";
+import { dropEarlierVersions } from "./lib/earlierVersions";
 import { notify, syncReminder } from "./lib/notify";
 import { balanceOf, changePoints } from "./lib/points";
 import { applyOrPropose, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
@@ -206,6 +207,8 @@ export const confirm = mutation({
       confirmedById: parent._id,
       confirmedByName: parent.name,
     });
+    // A confirmed Chore is the record of Points earned, so no edit of it is put back.
+    await dropEarlierVersions(ctx, "chore", chore._id);
     await syncReminder(ctx, chore._id);
     if (chore.repeats !== "never" && chore.dueAt !== undefined) {
       const minutes = chore.dueMinutes ?? minutesOfDay(chore.dueAt, chore.timeZone);
