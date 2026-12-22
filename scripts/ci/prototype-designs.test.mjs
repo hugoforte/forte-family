@@ -3,7 +3,7 @@
 // they must read the same data; they share the feedback tool and the design
 // switcher, so each must load those one copies and keep its own keys.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -17,6 +17,28 @@ function scripts(html) {
 }
 function styles(html) {
   return [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => m[1]);
+}
+// Every file under prototype/, as a path relative to it with "/" separators.
+function files(dir = prototypeDir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? files(join(dir, e.name)) : [relative(prototypeDir, join(dir, e.name)).split(sep).join("/")],
+  );
+}
+// The relative paths a page, stylesheet or manifest points at: href, src,
+// url() and the manifest's paths. Links to other sites and in-page hashes
+// are not files.
+function references(path) {
+  const text = read(path);
+  const found = path.endsWith(".webmanifest")
+    ? (() => {
+        const m = JSON.parse(text);
+        return [m.start_url, m.scope, ...m.icons.map((i) => i.src)];
+      })()
+    : [
+        ...[...text.matchAll(/\s(?:href|src)="([^"]*)"/g)].map((m) => m[1]),
+        ...[...text.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map((m) => m[1]),
+      ];
+  return found.filter((ref) => !/^(?:[a-z]+:|#)/i.test(ref));
 }
 
 describe("the prototype's designs", () => {
@@ -56,5 +78,49 @@ describe("the prototype's designs", () => {
     }
     expect(start).toContain('<meta name="robots" content="noindex, nofollow" />');
     expect(start).toContain("Prototype, made-up data");
+  });
+
+  it("points only at files that exist, by paths that work under the Pages site's /forte-family/", () => {
+    const pages = files().filter((f) => /\.(?:html|css|webmanifest)$/.test(f));
+    const broken = [];
+    for (const page of pages) {
+      for (const ref of references(page)) {
+        const target = resolve(prototypeDir, dirname(page), ref.replace(/[?#].*$/, "") || ".");
+        if (ref.startsWith("/")) broken.push(`${page}: ${ref} starts at the domain, not the site`);
+        else if (!target.startsWith(prototypeDir)) broken.push(`${page}: ${ref} leaves the site`);
+        else if (!existsSync(target)) broken.push(`${page}: ${ref} does not exist`);
+      }
+    }
+    expect(pages.length).toBeGreaterThan(10);
+    expect(broken).toEqual([]);
+  });
+
+  it.each(LETTERS)("installs design %s over the whole site, so the switcher stays in the installed app, under its own name", (l) => {
+    const manifest = JSON.parse(read(`designs/${l}/manifest.webmanifest`));
+    expect(resolve(prototypeDir, `designs/${l}`, manifest.scope)).toBe(resolve(prototypeDir));
+    expect(manifest.short_name).toBe(`Family proto ${l.toUpperCase()}`);
+    expect(manifest.name).toBe(`ForteFamily prototype, design ${l.toUpperCase()}`);
+    expect(read(`designs/${l}/app.html`)).toContain(`<meta name="apple-mobile-web-app-title" content="Family proto ${l.toUpperCase()}" />`);
+  });
+
+  it("links each design's screen list back to the start page", () => {
+    for (const { dir } of designs) {
+      const list = dir ? `${dir}index.html` : "screens.html";
+      expect(read(list), list).toContain(`<a href="${dir ? "../../" : ""}index.html">Designs</a>`);
+    }
+  });
+
+  // The start page's blind test hides how each design was made until Reveal
+  // is pressed: no file but the start page may say it, and there only the
+  // Reveal button's click handler.
+  it("names how the designs were made only inside the start page's Reveal handler", () => {
+    const tell = /skill|anthropic|frontend-design/i;
+    const text = files().filter((f) => /\.(?:html|css|js|mjs|json|webmanifest|svg|md|txt)$/.test(f) && f !== "index.html");
+    expect(text.filter((f) => tell.test(read(f)))).toEqual([]);
+    const start = read("index.html");
+    const handler = start.indexOf('button.addEventListener("click", function () {');
+    expect(handler).toBeGreaterThan(0);
+    expect(start.slice(0, handler)).not.toMatch(tell);
+    expect(start.slice(start.indexOf("</script>"))).not.toMatch(tell);
   });
 });

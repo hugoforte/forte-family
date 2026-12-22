@@ -1,8 +1,8 @@
 {
-  "name": "ForteFamily prototype",
-  "short_name": "Family proto",
+  "name": "ForteFamily prototype, design A",
+  "short_name": "Family proto A",
   "start_url": "app.html#/",
-  "scope": "./",
+  "scope": "../../",
   "display": "standalone",
   "background_color": "#fbf5ea",
   "theme_color": "#211b14",
