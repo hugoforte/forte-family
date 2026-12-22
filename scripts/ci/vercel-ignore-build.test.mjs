@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { fetchSource } from "./vercel-ignore-build.mjs";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "vercel-ignore-build.mjs");
 const gitEnv = {
@@ -46,6 +47,23 @@ function repo() {
     spawnSync(process.execPath, [script], { cwd: work, env: { ...process.env, ...env }, encoding: "utf8" }).status;
   return { work, git, write, commit, first, run };
 }
+
+describe("fetchSource", () => {
+  const vercel = { VERCEL_GIT_PROVIDER: "github", VERCEL_GIT_REPO_OWNER: "someone", VERCEL_GIT_REPO_SLUG: "family" };
+
+  it("fetches from the GitHub repository Vercel names, since Vercel's clone has no remote", () => {
+    expect(fetchSource(vercel, false)).toBe("https://github.com/someone/family.git");
+  });
+
+  it("uses origin where there is one", () => {
+    expect(fetchSource(vercel, true)).toBe("origin");
+  });
+
+  it("gives up, so the build goes ahead, with neither", () => {
+    expect(() => fetchSource({}, false)).toThrow(/No origin remote/);
+    expect(() => fetchSource({ ...vercel, VERCEL_GIT_PROVIDER: "gitlab" }, false)).toThrow(/gitlab/);
+  });
+});
 
 // Each test runs git and the script as child processes, which outlast the
 // default 5 s timeout when the whole suite runs at once.
