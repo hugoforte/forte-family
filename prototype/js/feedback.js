@@ -4,12 +4,23 @@
    which the prototype's Reset leaves alone) and is never sent anywhere: it
    leaves only when someone copies it or hands it to the share sheet.
    "Copy all feedback" writes the text format agreed with the work page
-   mockup (work.hugoforte.com/mockup), so both read the same. */
+   mockup (work.hugoforte.com/mockup), so both read the same, with the
+   design's name (js/design.js) on its first line. Its look is in
+   css/feedback.css, apart from the app's. */
 (function () {
   "use strict";
   var FF = (window.FF = window.FF || {});
-  var KEY = "ff-prototype-feedback-v1";
+  var BASE_KEY = "ff-prototype-feedback-v1";
   var NAME = "ForteFamily prototype";
+  // js/design.js names the design this page shows.
+  function design() { return FF.DESIGN == null ? "unknown" : String(FF.DESIGN); }
+  // Every design on the site shares one origin, so each keeps its feedback
+  // under its own key. "Current" keeps the original key: feedback left before
+  // there were other designs stays where it was.
+  function key() {
+    var d = design();
+    return d === "Current" ? BASE_KEY : BASE_KEY + "-design-" + d.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  }
   var TAGS = ["too long", "unclear", "wrong order", "like it"];
   var PAGE = null; // an item with no section is about the whole screen
 
@@ -23,7 +34,7 @@
 
   function load() {
     try {
-      var items = JSON.parse(localStorage.getItem(KEY) || "[]");
+      var items = JSON.parse(localStorage.getItem(key()) || "[]");
       if (!Array.isArray(items)) return [];
       // Hand-edited or older entries must not break every screen.
       return items.filter(function (i) { return i && typeof i.id === "string" && typeof i.screen === "string"; }).map(function (i) {
@@ -40,7 +51,7 @@
     }
   }
   function store(items) {
-    try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {
+    try { localStorage.setItem(key(), JSON.stringify(items)); } catch (e) {
       console.warn("Feedback could not be saved", e);
       toast("Feedback could not be saved in this browser.");
     }
@@ -75,7 +86,7 @@
     store(items);
   }
   function remove(id) { store(load().filter(function (i) { return i.id !== id; })); }
-  function clear() { localStorage.removeItem(KEY); }
+  function clear() { localStorage.removeItem(key()); }
 
   /* ----- The text that "Copy all feedback" gives ----- */
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -94,7 +105,7 @@
     var d = now || new Date();
     var items = load();
     var lines = [
-      "Feedback on " + NAME,
+      "Feedback on " + NAME + ", design " + design(),
       "Version: " + (FF.VERSION == null ? "unknown" : FF.VERSION),
       "Copied: " + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + (zoneName(d) ? " " + zoneName(d) : ""),
       "Items: " + items.length
@@ -198,8 +209,8 @@
     closeSheet();
     var label = section === PAGE ? "this page" : section;
     var el = document.createElement("div");
-    el.className = "sheet-backdrop fb-backdrop";
-    el.innerHTML = '<div class="sheet fb-sheet" role="dialog" aria-modal="true" aria-label="Feedback on ' + esc(label) + '"></div>';
+    el.className = "fb-backdrop";
+    el.innerHTML = '<div class="fb-sheet" role="dialog" aria-modal="true" aria-label="Feedback on ' + esc(label) + '"></div>';
     document.body.appendChild(el);
     sheet = { el: el, section: section, editing: null };
     drawSheet(editId);
@@ -242,8 +253,8 @@
   function showText(value) {
     closeSheet();
     var el = document.createElement("div");
-    el.className = "sheet-backdrop fb-backdrop";
-    el.innerHTML = '<div class="sheet fb-sheet" role="dialog" aria-modal="true" aria-label="All feedback"><div><h2>All feedback</h2><p class="fb-meta">This browser would not copy it. Select the text and copy it yourself.</p></div>' +
+    el.className = "fb-backdrop";
+    el.innerHTML = '<div class="fb-sheet" role="dialog" aria-modal="true" aria-label="All feedback"><div><h2>All feedback</h2><p class="fb-meta">This browser would not copy it. Select the text and copy it yourself.</p></div>' +
       '<textarea class="fb-text" rows="12" readonly>' + esc(value) + '</textarea><div class="fb-bar"><button type="button" class="fb-btn" data-fb="cancel">Close</button></div></div>';
     document.body.appendChild(el);
     sheet = { el: el, section: PAGE, editing: null };
@@ -260,7 +271,7 @@
   }
   function shareAll() {
     if (!navigator.share) return copyAll();
-    return navigator.share({ title: "Feedback on " + NAME, text: text() }).catch(function (e) {
+    return navigator.share({ title: "Feedback on " + NAME + ", design " + design(), text: text() }).catch(function (e) {
       if (e && e.name !== "AbortError") { console.warn("Share failed", e); copyAll(); }
     });
   }
@@ -322,5 +333,5 @@
     decorate();
   };
 
-  FF.feedback = { KEY: KEY, TAGS: TAGS, list: load, save: save, remove: remove, clear: clear, text: text };
+  FF.feedback = { key: key, TAGS: TAGS, list: load, save: save, remove: remove, clear: clear, text: text };
 })();
