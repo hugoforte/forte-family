@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import type { Caller } from "./lib/access";
+import { applyOrPropose } from "./lib/proposals";
 import { KG_PER_LB } from "./lib/trainingRules";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
@@ -233,7 +235,8 @@ describe("Programs", () => {
     // The miss was in fact done in full.
     await asChild.mutation(api.workouts.edit, { ...fields, exercises: session(childId, "A", { squat: 45, bench: 45, row: 45 }, fields.at).exercises, workoutId: _id, version });
     const program = (await asChild.query(api.programs.get, { memberId: childId }))!;
-    expect(program).toMatchObject({ warmUps: false, version: started + 1, next: { title: "StrongLift B" } });
+    // One for the warm-ups, one for the edited Program Workout.
+    expect(program).toMatchObject({ warmUps: false, version: started + 2, next: { title: "StrongLift B" } });
     expect(program.next.exercises[0]).toMatchObject({ key: "squat", weight: 50, failures: 0 });
     expect(program.recent).toHaveLength(1);
   });
@@ -250,6 +253,163 @@ describe("Programs", () => {
     await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
     await asParent.mutation(api.members.remove, { memberId: childId });
     expect(await t.run(async (ctx) => (await ctx.db.query("enrollments").collect()).length)).toBe(0);
+  });
+
+  it("refuse a change proposed before a Program Workout was logged, changed or deleted", async () => {
+    const { asParent, asChild, parentId } = await setup();
+    await asParent.mutation(api.programs.start, { memberId: parentId, programId: "stronglifts", unit: "lb" });
+    const { version } = (await asChild.query(api.programs.get, { memberId: parentId }))!;
+    // The Child proposes B next while A is next.
+    expect((await asChild.mutation(api.programs.change, { memberId: parentId, version, nextKey: "B" })).status).toBe("proposed");
+    tick();
+    // Before deciding, the Parent logs A, so B is next on its own.
+    await asParent.mutation(api.workouts.add, session(parentId, "A", { squat: 45, bench: 45, row: 45 }, tick()));
+    const moved = (await asParent.query(api.programs.get, { memberId: parentId }))!;
+    expect(moved).toMatchObject({ version: version + 1, next: { title: "StrongLift B" } });
+    const [proposal] = (await asParent.query(api.proposals.pending, {})).entries;
+    await expect(asParent.mutation(api.proposals.decide, { proposalId: proposal._id, approve: true })).rejects.toMatchObject({
+      data: "The StrongLifts 5×5 changed since; look at it again",
+    });
+    expect((await asParent.query(api.programs.get, { memberId: parentId }))!.next.title).toBe("StrongLift B");
+
+    // Changing or deleting a Program Workout moves it too; a Workout outside the Program does not.
+    const [logged] = (await asParent.query(api.workouts.list, { memberId: parentId, paginationOpts: { numItems: 30, cursor: null } })).page;
+    const { _id, memberName: _, version: workoutVersion, ...fields } = logged;
+    const exercises = fields.exercises.map(({ name: __, ...e }) => e);
+    await asParent.mutation(api.workouts.edit, { ...fields, exercises, title: "StrongLift A, heavy", workoutId: _id, version: workoutVersion });
+    expect((await asParent.query(api.programs.get, { memberId: parentId }))!.version).toBe(version + 2);
+    await asParent.mutation(api.workouts.add, { memberId: parentId, at: tick(), title: "Run", exercises: [] });
+    expect((await asParent.query(api.programs.get, { memberId: parentId }))!.version).toBe(version + 2);
+    await asParent.mutation(api.workouts.remove, { memberId: parentId, workoutId: _id, version: workoutVersion + 1 });
+    expect((await asParent.query(api.programs.get, { memberId: parentId }))!.version).toBe(version + 3);
+  });
+
+  it("carry older Workouts into the baseline as they pile up, so the Program stays readable", async () => {
+    const { t, asChild, childId } = await setup();
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
+    tick();
+    // Years of sessions, missed so the weights stay put, written straight in.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 1000; i++) {
+        const key = i % 2 === 0 ? "A" : "B";
+        const s = session(childId, key, { squat: 45, bench: 45, row: 45, press: 45, deadlift: 95 }, NOW + (i + 1) * MINUTE, 4);
+        await ctx.db.insert("workouts", { ...s, exercises: s.exercises.map((e) => ({ ...e, name: e.exerciseId })), version: 1 });
+      }
+    });
+    clock = NOW + 2000 * MINUTE;
+    vi.setSystemTime(clock);
+    const before = (await asChild.query(api.programs.get, { memberId: childId }))!;
+    // A Program Workout that moves nothing: none of its Exercises is A's.
+    await asChild.mutation(api.workouts.add, { memberId: childId, at: tick(), title: "StrongLift A", program: { id: "stronglifts", workoutKey: "A" }, exercises: [{ exerciseId: DEADLIFT, sets: sets(1, 5, 95) }] });
+    const after = (await asChild.query(api.programs.get, { memberId: childId }))!;
+    expect(after.next).toEqual(before.next);
+    expect(after.recent).toEqual(before.recent);
+    // The Workouts replayed since the baseline are back under the limit.
+    const enrollment = await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0]);
+    const since = await t.run(async (ctx) =>
+      ctx.db
+        .query("workouts")
+        .withIndex("by_member_program", (q) => q.eq("memberId", childId).eq("program.id", "stronglifts").gt("_creationTime", enrollment.since))
+        .collect(),
+    );
+    expect(since.length).toBeLessThanOrEqual(1000);
+    expect(since.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it("carry forward to the same weights and next workout as replaying every Workout, past one that does not count", async () => {
+    const { t, asChild, childId } = await setup();
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
+    const started = await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0]);
+    // Sessions that progress, written straight in; the 86th was done before the Program started, so it does not count.
+    const lifted: Record<string, number> = { squat: 45, bench: 45, row: 65, press: 45, deadlift: 95 };
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 100; i++) {
+        const key = i % 2 === 0 ? "A" : "B";
+        const names = key === "A" ? ["squat", "bench", "row"] : ["squat", "press", "deadlift"];
+        const at = i === 85 ? NOW - 30 * 24 * 60 * MINUTE : NOW + (i + 1) * 60 * MINUTE;
+        const s = session(childId, key, Object.fromEntries(names.map((n) => [n, lifted[n]])), at, i % 7 === 3 ? 4 : 5);
+        if (i !== 85) for (const n of names) lifted[n] += n === "deadlift" ? 10 : 5;
+        await ctx.db.insert("workouts", { ...s, exercises: s.exercises.map((e) => ({ ...e, name: e.exerciseId })), version: 1 });
+      }
+    });
+    clock = NOW + 200 * 60 * MINUTE;
+    vi.setSystemTime(clock);
+    await asChild.mutation(api.workouts.add, { ...session(childId, "A", { squat: lifted.squat, bench: lifted.bench, row: lifted.row }, tick()) });
+    const carried = (await asChild.query(api.programs.get, { memberId: childId }))!;
+    const enrollment = await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0]);
+    expect(enrollment.countsFrom).toBe(NOW + 80 * 60 * MINUTE + 1);
+
+    // The same Enrollment replayed over all of them, from the start.
+    await t.run(async (ctx) => {
+      await ctx.db.patch("enrollments", enrollment._id, { baseline: started.baseline, lastKey: started.lastKey, since: started.since, countsFrom: undefined });
+    });
+    const replayed = (await asChild.query(api.programs.get, { memberId: childId }))!;
+    expect(carried.next).toEqual(replayed.next);
+  });
+
+  it("keep counting a Workout logged late past the 1000 a carry reads, though it was done among those carried", async () => {
+    const { t, asChild, childId } = await setup();
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
+    const started = await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0]);
+    const late = await t.run(async (ctx) => {
+      const insert = async (s: ReturnType<typeof session>) =>
+        await ctx.db.insert("workouts", { ...s, exercises: s.exercises.map((e) => ({ ...e, name: e.exerciseId })), version: 1 });
+      for (let i = 0; i < 1001; i++) await insert(session(childId, i % 2 === 0 ? "A" : "B", { squat: 45, bench: 45, row: 65, press: 45, deadlift: 95 }, NOW + (i + 1) * MINUTE));
+      // Logged after them all, done in the middle of them.
+      return await ctx.db.get("workouts", await insert(session(childId, "A", { squat: 45, bench: 45, row: 65 }, NOW + 500 * MINUTE)));
+    });
+    clock = NOW + 2000 * MINUTE;
+    tick();
+    await asChild.mutation(api.workouts.add, session(childId, "A", { squat: 45, bench: 45, row: 65 }, clock));
+    const enrollment = await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0]);
+    expect(late!._creationTime).toBeGreaterThan(enrollment.since);
+    expect(late!.at).toBeGreaterThanOrEqual(enrollment.countsFrom!);
+    expect(enrollment.countsFrom).toBe(started.since - 6 * 60 * MINUTE);
+    await expect(asChild.query(api.programs.get, { memberId: childId })).resolves.toBeTruthy();
+  });
+
+  it("stop offering to put back an Agent's edit once its Workout goes into the baseline", async () => {
+    const { t, asChild, asParent, childId } = await setup();
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "training", level: "act" });
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
+    await asChild.mutation(api.workouts.add, session(childId, "A", { squat: 45, bench: 45, row: 65 }, tick()));
+    const first = await t.run(async (ctx) => (await ctx.db.query("workouts").collect())[0]);
+    await t.run(async (ctx) => {
+      const agent: Caller = { kind: "agent", member: (await ctx.db.get("members", childId))! };
+      const { _id, _creationTime, exercises, source: _s, version, ...rest } = first;
+      await applyOrPropose(ctx, agent, "workout.edit", { ...rest, exercises: exercises.map(({ name: _n, ...e }) => e), title: "Heavier", workoutId: _id, version });
+    });
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 100; i++) {
+        const s = session(childId, i % 2 === 0 ? "B" : "A", { squat: 45, bench: 45, row: 65, press: 45, deadlift: 95 }, NOW + (i + 10) * 60 * MINUTE);
+        await ctx.db.insert("workouts", { ...s, exercises: s.exercises.map((e) => ({ ...e, name: e.exerciseId })), version: 1 });
+      }
+    });
+    clock = NOW + 200 * 60 * MINUTE;
+    await asChild.mutation(api.workouts.add, session(childId, "B", { squat: 45, press: 45, deadlift: 95 }, tick()));
+    expect((await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0])).countsFrom).toBeDefined();
+    expect(await t.run(async (ctx) => ctx.db.query("earlierVersions").collect())).toEqual([]);
+    expect((await asParent.query(api.activity.recent, {})).some((e) => e.canPutBack)).toBe(false);
+  });
+
+  it("carry forward Workouts done long before the Program without making them count", async () => {
+    const { t, asChild, childId } = await setup();
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
+    const started = await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0]);
+    const before = (await asChild.query(api.programs.get, { memberId: childId }))!;
+    // A year of old sessions, logged after the start, heavy enough to move it if they counted.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 100; i++) {
+        const s = session(childId, i % 2 === 0 ? "A" : "B", { squat: 300, bench: 200, row: 200, press: 150, deadlift: 400 }, NOW - (400 - i) * 24 * 60 * MINUTE);
+        await ctx.db.insert("workouts", { ...s, exercises: s.exercises.map((e) => ({ ...e, name: e.exerciseId })), version: 1 });
+      }
+    });
+    tick();
+    await asChild.mutation(api.workouts.add, { ...session(childId, "A", { squat: 45, bench: 45, row: 65 }, NOW - 380 * 24 * 60 * MINUTE) });
+    const after = (await asChild.query(api.programs.get, { memberId: childId }))!;
+    expect(after.next).toEqual(before.next);
+    const enrollment = await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0]);
+    expect(enrollment.countsFrom).toBe(started.since - 6 * 60 * MINUTE);
   });
 
   it("refuse a Workout tagged with a workout the Program lacks", async () => {

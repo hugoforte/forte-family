@@ -33,7 +33,7 @@ Seen by every Member who has Access to its Area, or, when Shared with named Memb
 _Avoid_: Public, visible
 
 **Connection**:
-A Member's link to an outside service through its Connector, such as their Google Calendar, Oura or Withings account.
+A Member's link to an outside service through its Connector, such as their Google Calendar, Oura or Withings account. It is polled only while its Member consents; a restore leaves it **paused** until they resume it. A Workout it brought that the Training rules refused waits on it, **not brought in**, until the Member tries it again or dismisses it.
 _Avoid_: Device, account link
 
 **Connector**:
@@ -69,6 +69,10 @@ _Avoid_: Permission, right, scope
 **Proposal**:
 A change an Agent or Child asked for that waits until a Parent approves or declines it. Either Parent may decide it.
 _Avoid_: Suggestion, request, pending change
+
+**Earlier Version**:
+A Workout or Chore as it was before an Agent edited it, kept so a Parent can **put it back** from the Activity until the record changes otherwise (a Member's edit, a delete, a Chore marked done, sent back or given to another) or the Workout goes into its Program's baseline. An Agent's later edits keep the one from before its first.
+_Avoid_: Undo, revert, history, backup
 
 **AI Work**:
 One piece of work for a model, such as reading a Lab Report or writing a Transcript. The deployment queues it for the Worker, acting for one Member's Agent or for the Family Agent, with only what that Agent may see.

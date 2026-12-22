@@ -80,7 +80,7 @@ Restoring takes two steps on purpose: the restore script fetches, checks and dec
    ```
 
    It prints the deployment and the app commit the Backup came from. It refuses a file whose size or SHA-256 differs from its manifest, and a decrypted file that is not a ZIP file. With an SSH key that has a passphrase, age asks for it. The checkout's `.gitignore` keeps `*.zip` out of git.
-2. Check out the commit the manifest names, so the deployment's schema matches the data, and deploy it if production runs something else.
+2. Check out the commit the manifest names, so the deployment's schema matches the data, and deploy it if production runs something else. A commit whose `convex/schema.ts` has no `consentJobId` polls Connections without their Members' consent, one they disconnected after the Backup included. Before deploying such a commit, note the deployment's `CONNECTORS` and remove it (`npx convex env remove CONNECTORS --prod`), and set it back only once production runs a commit that has `consentJobId` again.
 3. Import, replacing all data, then delete the decrypted file: it holds the Family's data unencrypted.
 
    ```sh
@@ -96,7 +96,7 @@ Restoring takes two steps on purpose: the restore script fetches, checks and dec
    ```
 
    A Backup also holds each device's push address and keys (`pushSubscriptions`), so restored devices keep their notifications.
-6. Connections' sign-ins are sealed with `CONNECTOR_SEALING_KEY`, which a Backup does not hold. Restored onto a deployment with another key, each Connection asks its Member to connect again ([connectors.md](connectors.md)). With the same key, a Connection works only if its service has not rotated the sign-in since the Backup. Tonal may rotate it on any poll, so expect each Tonal Connection to ask its Member to disconnect and connect again after any restore.
+6. Connections' sign-ins are sealed with `CONNECTOR_SEALING_KEY`, which a Backup does not hold. Restored onto a deployment with another key, each Connection asks its Member to connect again ([connectors.md](connectors.md)). With the same key, a Connection works only if its service has not rotated the sign-in since the Backup. Tonal may rotate it on any poll, so expect each Tonal Connection to ask its Member to disconnect and connect again after any restore. Before any of that, expect a restored Connection to be paused: nothing is polled until its Member taps **Resume** under **Training**, **Connections**, so one they disconnected after the Backup never comes back on its own ([connectors.md](connectors.md)).
 
 ### By hand
 

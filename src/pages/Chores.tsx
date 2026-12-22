@@ -163,24 +163,26 @@ function OpenChore({
     markDone: useMutation(api.chores.markDone),
     confirm: useMutation(api.chores.confirm),
   };
-  const [editing, setEditing] = useState(false);
+  // The version and assignee the form opened with, so a change made while it
+  // is open is refused rather than overwritten.
+  const [opened, setOpened] = useState<{ version: number; assigneeId: Id<"members"> | null } | null>(null);
   const isParent = viewer.role === "parent";
   const mineToDo = !isParent && (c.assigneeId === undefined || c.assigneeId === viewer._id);
 
-  if (editing) {
+  if (opened !== null) {
     return (
       <ChoreForm
         label={`Change ${c.title}`}
         kids={kids}
         initial={c}
         submitText="Save"
-        onCancel={() => setEditing(false)}
+        onCancel={() => setOpened(null)}
         onSubmit={async (values) => {
-          const result = await m.edit({ ...values, choreId: c._id, version: c.version });
+          const result = await m.edit({ ...values, choreId: c._id, version: opened.version, openedAssigneeId: opened.assigneeId });
           const proposed = result.edit?.status === "proposed" || result.assign?.status === "proposed";
           // The form closes, so the page says what came of it.
           notify(proposed ? "Sent to a Parent as a Proposal." : `${values.title.trim()} was saved.`);
-          setEditing(false);
+          setOpened(null);
           return proposed ? { status: "proposed" } : { status: "applied" };
         }}
       />
@@ -200,7 +202,7 @@ function OpenChore({
             Confirm
           </button>
         )}
-        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={() => setEditing(true)}>
+        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={() => setOpened({ version: c.version, assigneeId: c.assigneeId ?? null })}>
           Edit
         </button>
         <button

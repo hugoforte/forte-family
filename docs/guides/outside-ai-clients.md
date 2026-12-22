@@ -30,7 +30,7 @@ How an AI client outside ForteFamily (a chat app or a coding agent that speaks M
 | `get_program` | The Program a Member follows, such as StrongLifts 5×5, and its next workout: each Exercise's Sets, reps and weight in kilograms, with warm-ups |
 | `find_exercises` | Exercises whose name holds every word of a query, the Family's own first, with the id `log_workout` needs and what a Set of each records |
 | `log_workout` | Logs a Workout for the Agent's own Member, or for another Member. One for someone else waits as a Proposal from a Child's Agent, and every change waits at Suggest. Given the `program` workout from `get_program`, the Program moves on from it |
-| `change_workout` | Changes the fields given of a Workout, at the version `list_workouts` gave; `exercises` replaces them all, and a change that changes nothing makes none |
+| `change_workout` | Changes the fields given of a Workout, at the version `list_workouts` gave; `exercises` replaces them all, and a change that changes nothing makes none. A Parent can put the Workout back as it was from the Activity until a Member changes it |
 | `delete_workout` | Asks to delete a Workout; it always waits as a Proposal |
 | `add_exercise` | Adds an Exercise the catalog lacks, for the whole Family; from a Child's Agent it waits as a Proposal |
 

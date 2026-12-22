@@ -58,7 +58,8 @@ const activity = (t: T) => t.run(async (ctx) => (await ctx.db.query("activity").
 
 async function poll(t: T) {
   await t.mutation(internal.connections.pollDue, {});
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  // Only what is due now: a Connection's consent job waits 20 days.
+  await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
 }
 
 beforeEach(() => {
@@ -83,7 +84,7 @@ describe("Connections", () => {
     const { t, asChild, asParent } = await setup();
     expect(await asChild.query(api.connections.available, {})).toEqual([{ id: "fake", name: "Fake Gym", fields: connector.signIn.fields }]);
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
-    expect(await asChild.query(api.connections.mine, {})).toEqual([{ _id: expect.any(String), connectorId: "fake", name: "Fake Gym", account: "sam@gym.example" }]);
+    expect(await asChild.query(api.connections.mine, {})).toEqual([{ _id: expect.any(String), connectorId: "fake", name: "Fake Gym", account: "sam@gym.example", paused: false, refused: [] }]);
     expect(await asParent.query(api.connections.mine, {})).toEqual([]);
     const [row] = await connections(t);
     expect(row.sealed).toMatch(/^v1:/);
@@ -156,13 +157,88 @@ describe("Connections", () => {
     expect(fake.seen).toEqual(["token-1"]);
   });
 
-  it("skip a Workout the Training rules refuse, and say so on the Connection", async () => {
+  it("keep a Workout the Training rules refuse on the Connection until the Member brings it in or dismisses it", async () => {
     const { t, asChild } = await setup();
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
-    fake.next = { workouts: [imported("1", { at: NOW + 7 * 24 * 60 * 60 * 1000 }), imported("2")] };
+    // A clock fault at the service dates two Workouts a week ahead.
+    const ahead = NOW + 7 * 24 * 60 * 60 * 1000;
+    fake.next = { workouts: [imported("1", { at: ahead }), imported("2"), imported("3", { at: ahead })] };
     await poll(t);
     expect((await workouts(t)).map((w) => w.title)).toEqual(["Session 2"]);
-    expect((await asChild.query(api.connections.mine, {}))[0].error).toMatch(/^1 Workout not brought in: Session 1: /);
+    const [c] = await asChild.query(api.connections.mine, {});
+    expect(c.error).toBeUndefined();
+    expect(c.refused).toEqual([
+      { _id: expect.any(String), title: "Session 1", reason: "That is not when the Workout was", canRetry: true },
+      { _id: expect.any(String), title: "Session 3", reason: "That is not when the Workout was", canRetry: true },
+    ]);
+
+    // A later poll that refuses nothing keeps them.
+    vi.setSystemTime(NOW + 31 * 60_000);
+    fake.next = { workouts: [] };
+    await poll(t);
+    expect((await asChild.query(api.connections.mine, {}))[0].refused).toHaveLength(2);
+
+    // Still refused before its time; brought in once the week has passed.
+    await expect(asChild.mutation(api.connections.retryRefused, { refusedId: c.refused[0]._id })).resolves.toEqual({ status: "refused", reason: "That is not when the Workout was" });
+    vi.setSystemTime(ahead);
+    expect(await asChild.mutation(api.connections.retryRefused, { refusedId: c.refused[0]._id })).toEqual({ status: "added" });
+    expect((await workouts(t)).map((w) => w.title)).toEqual(["Session 2", "Session 1"]);
+    expect((await activity(t)).at(-1)).toEqual(["workout.imported", "1 Workout from Fake Gym"]);
+    await asChild.mutation(api.connections.dismissRefused, { refusedId: c.refused[1]._id });
+    expect((await asChild.query(api.connections.mine, {}))[0].refused).toEqual([]);
+  });
+
+  it("keep refused Workouts of the same title each, naming none of them lost", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const ahead = NOW + 7 * 24 * 60 * 60 * 1000;
+    fake.next = { workouts: [imported("1", { at: ahead, title: "Strength" }), imported("2", { at: ahead, title: "Strength" })] };
+    await poll(t);
+    const [c] = await asChild.query(api.connections.mine, {});
+    expect(c.error).toBeUndefined();
+    expect(c.refused.map((r) => r.title)).toEqual(["Strength", "Strength"]);
+  });
+
+  it("show refused Workouts only with Access to Training, and let them be tried again or dismissed only with Act", async () => {
+    const { t, asChild, asParent, childId } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = { workouts: [imported("1", { at: NOW + 7 * 24 * 60 * 60 * 1000 })] };
+    await poll(t);
+    const [refused] = (await asChild.query(api.connections.mine, {}))[0].refused;
+    const setTraining = (level: "off" | "see") => asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "training", level });
+
+    await setTraining("see");
+    expect((await asChild.query(api.connections.mine, {}))[0].refused).toHaveLength(1);
+    for (const change of [api.connections.retryRefused, api.connections.dismissRefused]) {
+      await expect(asChild.mutation(change, { refusedId: refused._id })).rejects.toMatchObject({ data: "Access to Training is See: no changes" });
+    }
+    await setTraining("off");
+    expect((await asChild.query(api.connections.mine, {}))[0].refused).toEqual([]);
+    expect(await t.run(async (ctx) => ctx.db.query("refusedWorkouts").collect())).toHaveLength(1);
+  });
+
+  it("bring a refused Workout in again only while its Connector is turned on", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = { workouts: [imported("1", { at: NOW + 7 * 24 * 60 * 60 * 1000 })] };
+    await poll(t);
+    const [refused] = (await asChild.query(api.connections.mine, {}))[0].refused;
+    vi.stubEnv("CONNECTORS", "");
+    vi.setSystemTime(NOW + 8 * 24 * 60 * 60 * 1000);
+    await expect(asChild.mutation(api.connections.retryRefused, { refusedId: refused._id })).rejects.toMatchObject({ data: "Fake Gym is not turned on for this Family" });
+    expect(await workouts(t)).toEqual([]);
+  });
+
+  it("let only the Member retry or dismiss their refused Workouts, and forget them on Disconnect", async () => {
+    const { t, asChild, asParent } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = { workouts: [imported("1", { at: NOW + 7 * 24 * 60 * 60 * 1000 })] };
+    await poll(t);
+    const [c] = await asChild.query(api.connections.mine, {});
+    await expect(asParent.mutation(api.connections.dismissRefused, { refusedId: c.refused[0]._id })).rejects.toMatchObject({ data: "That Workout is gone" });
+    await expect(asParent.mutation(api.connections.retryRefused, { refusedId: c.refused[0]._id })).rejects.toMatchObject({ data: "That Workout is gone" });
+    await asChild.mutation(api.connections.disconnect, { connectionId: c._id });
+    expect(await t.run(async (ctx) => ctx.db.query("refusedWorkouts").collect())).toEqual([]);
   });
 
   it("bring in an Exercise the catalog lacks as the Family's own, once, and reuse one of the same name", async () => {
@@ -234,7 +310,10 @@ describe("Connections", () => {
     await poll(t);
     expect(await workouts(t)).toEqual([]);
     expect(await t.run(async (ctx) => ctx.db.query("exercises").collect())).toEqual([]);
-    expect((await asChild.query(api.connections.mine, {}))[0].error).toBe("2 Workouts not brought in: Session wide: A Workout has at most 30 Exercises");
+    expect((await asChild.query(api.connections.mine, {}))[0].refused.map((r) => [r.title, r.reason])).toEqual([
+      ["Session wide", "A Workout has at most 30 Exercises"],
+      ["Session long", "An Exercise has at most 30 Sets"],
+    ]);
   });
 
   it("fail alone: show the failure on the Connection and back off", async () => {
@@ -305,7 +384,10 @@ describe("Connections", () => {
     expect((await workouts(t)).map((w) => w.title)).toEqual(["Session nulls", "Session ok"]);
     // A Connector's Workout never moves a Program.
     expect((await workouts(t))[1].program).toBeUndefined();
-    expect((await asChild.query(api.connections.mine, {}))[0].error).toBe("2 Workouts not brought in: Session big: it is more than 64 KB");
+    const [c] = await asChild.query(api.connections.mine, {});
+    // One with no id cannot be kept to bring in later; one too large is kept, but not its content.
+    expect(c.error).toBe("1 Workout not brought in: Session x: it has no id at Fake Gym");
+    expect(c.refused).toEqual([{ _id: expect.any(String), title: "Session big", reason: "it is more than 64 KB", canRetry: false }]);
   });
 
   it("ask the Member to connect again when the sealing key changed, without calling the service", async () => {
@@ -338,19 +420,144 @@ describe("Connections", () => {
     expect((await connections(t))[0].error).toBe("A Connection logs Workouts as yours, so it needs Act in Training");
     await asParent.mutation(api.members.remove, { memberId: childId });
     expect(await connections(t)).toEqual([]);
+    // Their consent and refused Workouts go with them.
+    const left = await t.run(async (ctx) => ({
+      consents: (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => j.name.includes("renewConsent") && j.state.kind === "pending"),
+      refused: await ctx.db.query("refusedWorkouts").collect(),
+    }));
+    expect(left).toEqual({ consents: [], refused: [] });
   });
 
-  it("disconnect only the Member's own, leaving the Workouts brought in", async () => {
+  it("let a Parent disconnect a Child's Connection, never another Parent's", async () => {
+    const { t, asParent, parentId } = await setup();
+    const otherParent = await t.run(async (ctx) => ctx.db.insert("members", { name: "Alex", email: "alex@example.org", role: "parent", workosUserId: "user_alex" }));
+    const asOther = t.withIdentity({ subject: "user_alex" });
+    await asOther.action(api.connections.connect, { connectorId: "fake", fields: { email: "alex@gym.example", password: "right" } });
+    const [theirs] = await asOther.query(api.connections.mine, {});
+    await expect(asParent.mutation(api.connections.disconnect, { connectionId: theirs._id })).rejects.toMatchObject({ data: "That Connection is gone" });
+    expect((await connections(t)).map((c) => c.memberId)).toEqual([otherParent]);
+    expect(parentId).not.toBe(otherParent);
+  });
+
+  it("disconnect the Member's own, leaving the Workouts brought in, and never a Parent's for a Child", async () => {
     const { t, asChild, asParent } = await setup();
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    await asParent.action(api.connections.connect, { connectorId: "fake", fields: { email: "pat@gym.example", password: "right" } });
     fake.next = { workouts: [imported("1")] };
     await poll(t);
     const [mine] = await asChild.query(api.connections.mine, {});
-    await expect(asParent.mutation(api.connections.disconnect, { connectionId: mine._id })).rejects.toMatchObject({ data: "That Connection is gone" });
+    const [parents] = await asParent.query(api.connections.mine, {});
+    await expect(asChild.mutation(api.connections.disconnect, { connectionId: parents._id })).rejects.toMatchObject({ data: "That Connection is gone" });
     await asChild.mutation(api.connections.disconnect, { connectionId: mine._id });
-    expect(await connections(t)).toEqual([]);
-    expect(await workouts(t)).toHaveLength(1);
+    expect((await connections(t)).map((c) => c.account)).toEqual(["pat@gym.example"]);
+    expect(await workouts(t)).toHaveLength(2);
     expect((await activity(t)).at(-1)).toEqual(["connection.removed", "Fake Gym (sam@gym.example)"]);
+  });
+
+  it("show Parents each Child's Connections, never the sign-in, and let a Parent disconnect one", async () => {
+    const { t, asChild, asParent, childId } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    await asParent.action(api.connections.connect, { connectorId: "fake", fields: { email: "pat@gym.example", password: "right" } });
+    await expect(asChild.query(api.connections.children, {})).rejects.toThrow("Only a Parent can do this");
+    const children = await asParent.query(api.connections.children, {});
+    expect(children).toEqual([{ _id: expect.any(String), memberId: childId, memberName: "Sam", connectorId: "fake", name: "Fake Gym", account: "sam@gym.example", paused: false }]);
+    expect(JSON.stringify(children)).not.toContain("v1:");
+    await asParent.mutation(api.connections.disconnect, { connectionId: children[0]._id });
+    expect((await connections(t)).map((c) => c.account)).toEqual(["pat@gym.example"]);
+    const [entry] = await t.run(async (ctx) => ctx.db.query("activity").order("desc").take(1));
+    expect(entry).toMatchObject({ action: "connection.removed", actorName: "Pat", subjectName: "Sam", summary: "Fake Gym (sam@gym.example)" });
+  });
+
+  it("pause a restored Connection its Member had disconnected, until they resume it", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    // The Backup holds the Connection; the Member disconnects after it.
+    const [backedUp] = await connections(t);
+    await asChild.mutation(api.connections.disconnect, { connectionId: backedUp._id });
+    // The restore brings the row back, without the Member's new consent.
+    const { _id: _, _creationTime: __, ...row } = backedUp;
+    await t.run(async (ctx) => {
+      await ctx.db.insert("connections", row);
+    });
+    vi.setSystemTime(NOW + 31 * 60_000);
+    await poll(t);
+    expect(fake.seen).toEqual([]);
+    const [restored] = await asChild.query(api.connections.mine, {});
+    expect(restored.paused).toBe(true);
+
+    await asChild.mutation(api.connections.resume, { connectionId: restored._id });
+    expect((await asChild.query(api.connections.mine, {}))[0].paused).toBe(false);
+    await poll(t);
+    expect(fake.seen).toEqual(["token-1"]);
+  });
+
+  it("keep the Member's consent while the Connection stands, and pause one restored from before the consent was last given", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const [backedUp] = await connections(t);
+    // A consent job gives the next when it runs, 20 days on.
+    vi.advanceTimersByTime(20 * 24 * 60 * 60 * 1000 + 1);
+    await t.finishInProgressScheduledFunctions();
+    const [renewed] = await connections(t);
+    expect(renewed.consentJobId).not.toBe(backedUp.consentJobId);
+    expect((await asChild.query(api.connections.mine, {}))[0].paused).toBe(false);
+    await poll(t);
+    expect(fake.seen).toEqual(["token-1"]);
+
+    // A Backup taken before that, restored in place (an import keeps each _id),
+    // holds the job that has run since.
+    const { _id: _, _creationTime: __, ...row } = backedUp;
+    await t.run(async (ctx) => {
+      await ctx.db.replace("connections", renewed._id, row);
+    });
+    expect((await asChild.query(api.connections.mine, {}))[0].paused).toBe(true);
+    // The job given after the Backup runs, and gives no consent back.
+    vi.advanceTimersByTime(20 * 24 * 60 * 60 * 1000 + 1);
+    await t.finishInProgressScheduledFunctions();
+    expect((await asChild.query(api.connections.mine, {}))[0].paused).toBe(true);
+
+    // Resumed, one consent holds, and Disconnect withdraws it.
+    await asChild.mutation(api.connections.resume, { connectionId: renewed._id });
+    const pendingConsents = () =>
+      t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => j.name.includes("renewConsent") && j.state.kind === "pending").length);
+    expect(await pendingConsents()).toBe(1);
+    await asChild.mutation(api.connections.disconnect, { connectionId: renewed._id });
+    expect(await pendingConsents()).toBe(0);
+  });
+
+  it("pause a Connection restored onto another deployment, or kept from before consent was asked", async () => {
+    const { t, asChild, childId } = await setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("connections", { memberId: childId, connectorId: "fake", account: "sam@gym.example", sealed: "v1:x", failures: 0, nextPollAt: NOW, consentJobId: "not-a-job" });
+    });
+    await poll(t);
+    expect(fake.seen).toEqual([]);
+    expect((await asChild.query(api.connections.mine, {}))[0].paused).toBe(true);
+    await t.run(async (ctx) => {
+      const [c] = await ctx.db.query("connections").collect();
+      await ctx.db.patch("connections", c._id, { consentJobId: undefined });
+    });
+    expect((await asChild.query(api.connections.mine, {}))[0].paused).toBe(true);
+  });
+
+  it("bring in nothing a poll fetched once its Connection is paused, keeping the cursor for Resume", async () => {
+    const { t, childId } = await setup();
+    // A poll already under way when a restore paused the Connection.
+    const connectionId = await t.run(async (ctx) =>
+      ctx.db.insert("connections", { memberId: childId, connectorId: "fake", account: "sam@gym.example", sealed: "v1:x", failures: 0, nextPollAt: NOW, cursor: "c1" }),
+    );
+    await t.mutation(internal.connections.bringIn, { connectionId, workouts: [imported("1")], cursor: "c2", more: false });
+    expect(await workouts(t)).toEqual([]);
+    expect((await connections(t))[0].cursor).toBe("c1");
+  });
+
+  it("let only the Member resume their Connection", async () => {
+    const { t, asChild, asParent, childId } = await setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("connections", { memberId: childId, connectorId: "fake", account: "sam@gym.example", sealed: "v1:x", failures: 0, nextPollAt: NOW });
+    });
+    const [c] = await asChild.query(api.connections.mine, {});
+    await expect(asParent.mutation(api.connections.resume, { connectionId: c._id })).rejects.toMatchObject({ data: "That Connection is gone" });
   });
 });
 

@@ -71,7 +71,7 @@ function MemberGate() {
         <Route path="/chores" element={<Chores viewer={viewer} />} />
         <Route path="/chores/rewards" element={<Rewards viewer={viewer} />} />
         <Route path="/training" element={<Training viewer={viewer} />} />
-        <Route path="/training/connections" element={<Connections />} />
+        <Route path="/training/connections" element={<Connections viewer={viewer} />} />
         <Route path="/training/import" element={<TrainingImport viewer={viewer} />} />
         <Route path="/notifications" element={<Notifications viewer={viewer} />} />
         <Route path="/family" element={<Family viewer={viewer} />} />

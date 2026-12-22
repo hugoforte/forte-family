@@ -122,6 +122,41 @@ describe("Chores", () => {
     expect(state.mutation).toHaveBeenCalledWith(expect.objectContaining({ title: "Feed the cats", choreId: "c1", version: 1, assigneeId: "sam" }));
   });
 
+  it("saves with the version the form opened with, so a change made meanwhile is not overwritten", async () => {
+    state.list = { chores: [chore({})], confirmed: [], points: [] };
+    const { rerender } = show(parent);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    // Another Parent changes the Points while the form is open.
+    state.list = { chores: [chore({ points: 8, version: 2 })], confirmed: [], points: [] };
+    rerender(
+      <MemoryRouter initialEntries={["/chores"]}>
+        <Chores viewer={parent} />
+      </MemoryRouter>,
+    );
+    const form = screen.getByRole("form", { name: "Change Feed the cat" });
+    fireEvent.change(within(form).getByLabelText("Chore"), { target: { value: "Feed the cats" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(state.mutation).toHaveBeenCalledTimes(1));
+    expect(state.mutation).toHaveBeenCalledWith(expect.objectContaining({ title: "Feed the cats", choreId: "c1", version: 1, openedAssigneeId: null }));
+  });
+
+  it("saves with the assignee the form opened with, since a reassignment raises no version", async () => {
+    state.list = { chores: [chore({ assigneeId: "sam", assigneeName: "Sam" })], confirmed: [], points: [] };
+    const { rerender } = show(parent);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    // Another Parent gives the Chore to Robin while the form is open.
+    state.list = { chores: [chore({ assigneeId: "robin", assigneeName: "Robin" })], confirmed: [], points: [] };
+    rerender(
+      <MemoryRouter initialEntries={["/chores"]}>
+        <Chores viewer={parent} />
+      </MemoryRouter>,
+    );
+    const form = screen.getByRole("form", { name: "Change Feed the cat" });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(state.mutation).toHaveBeenCalledTimes(1));
+    expect(state.mutation).toHaveBeenCalledWith(expect.objectContaining({ version: 1, assigneeId: "sam", openedAssigneeId: "sam" }));
+  });
+
   it("gives a Chore this device's time zone with its first due time, and keeps the zone of one that had one", async () => {
     state.list = {
       chores: [chore({ _id: "nodue", title: "Trash" }), chore({ _id: "due", title: "Dishes", dueAt: Date.parse("2026-12-24T18:00:00Z"), timeZone: "Europe/Stockholm" })],

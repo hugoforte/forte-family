@@ -25,6 +25,7 @@ export const activityActionValidator = v.union(
   v.literal("chore.added"),
   v.literal("chore.changed"),
   v.literal("chore.deleted"),
+  v.literal("chore.putBack"),
   v.literal("chore.done"),
   v.literal("chore.confirmed"),
   v.literal("chore.sentBack"),
@@ -37,6 +38,7 @@ export const activityActionValidator = v.union(
   v.literal("workout.added"),
   v.literal("workout.changed"),
   v.literal("workout.deleted"),
+  v.literal("workout.putBack"),
   v.literal("exercise.added"),
   v.literal("exercise.broughtIn"),
   v.literal("program.started"),
@@ -147,7 +149,24 @@ export default defineSchema({
     // Agent's, or the Family Agent's) and what it asked for.
     proposer: v.optional(proposerKindValidator),
     summary: v.optional(v.string()),
+    // For an Agent's edit: the record as it was before, which a Parent can
+    // put back (activity.putBack). Cleared once it can no longer be.
+    earlierVersionId: v.optional(v.id("earlierVersions")),
   }),
+
+  // The record an Agent's edit replaced (lib/earlierVersions.ts), so a Parent
+  // can undo the edit from the Activity (ADR-0005: at Act, an Agent makes
+  // changes that can be undone). Kept only while the record is as the edit
+  // left it: the next change to it, or deleting it, drops the row.
+  earlierVersions: defineTable({
+    activityId: v.id("activity"),
+    kind: v.union(v.literal("workout"), v.literal("chore")),
+    recordId: v.string(),
+    // The record's version right after the edit; putting back needs it unchanged.
+    version: v.number(),
+    // The fields the edit replaced, as JSON.
+    fields: v.string(),
+  }).index("by_record", ["kind", "recordId"]),
 
   // Changes an Agent or a Child asked for that wait until a Parent approves or
   // declines them (lib/proposals.ts).
@@ -313,14 +332,20 @@ export default defineSchema({
     // The last workout before since, so the next one is known before any is logged.
     lastKey: v.optional(v.string()),
     since: v.number(),
+    // Set when older Workouts were carried forward into the baseline: the
+    // Workouts replayed are those done from then on. Absent, those done
+    // within a grace before since.
+    countsFrom: v.optional(v.number()),
     // Starts at the time the Enrollment started (firstVersion in
-    // lib/programs.ts) and goes up by one on every change, so a request or
-    // Proposal made for an Enrollment since stopped never matches the next.
+    // lib/programs.ts) and goes up by one on every change, and whenever one
+    // of its Program Workouts is logged, changed or deleted, so a request or
+    // Proposal made before is never applied over what came since, and one
+    // made for an Enrollment since stopped never matches the next.
     version: v.number(),
   }).index("by_member", ["memberId"]),
 
   // A Member's sign-in to an outside service through a Connector
-  // (connections.ts), at most one a Connector. Only the Member sees or uses it; Parents see in the Activity that it was added.
+  // (connections.ts), at most one a Connector. Only the Member uses it; Parents see a Child's (never the sealed sign-in) and can disconnect it.
   connections: defineTable({
     memberId: v.id("members"),
     connectorId: v.string(),
@@ -331,14 +356,38 @@ export default defineSchema({
     // Where the Connector's next poll starts.
     cursor: v.optional(v.string()),
     lastPolledAt: v.optional(v.number()),
-    // The last poll's failure, or Workouts it could not bring in.
+    // The last poll's failure, or Workouts it could not bring in nor keep in
+    // refusedWorkouts.
     error: v.optional(v.string()),
     // Failed polls in a row, for the back-off.
     failures: v.number(),
     nextPollAt: v.number(),
+    // The Member's consent to polling: a scheduled job, kept pending while
+    // they stay connected and cancelled when they disconnect. A Backup holds
+    // no scheduled jobs, so a restored Connection whose job is not pending
+    // here is paused until its Member resumes it (connections.ts). Kept as a
+    // string, as a Reminder's job is.
+    consentJobId: v.optional(v.string()),
   })
     .index("by_member", ["memberId"])
     .index("by_connector_next_poll", ["connectorId", "nextPollAt"]),
+
+  // A Workout a Connection brought that the Training rules refused, kept
+  // until its Member brings it in again or dismisses it, so none is lost when
+  // the cursor moves past it. Only the Member sees it.
+  refusedWorkouts: defineTable({
+    connectionId: v.id("connections"),
+    memberId: v.id("members"),
+    // Its id at the service.
+    externalId: v.string(),
+    title: v.string(),
+    reason: v.string(),
+    // The Workout as the Connector gave it, as JSON, to bring in again.
+    // Absent when it was too large to keep.
+    workout: v.optional(v.string()),
+  })
+    .index("by_connection", ["connectionId", "externalId"])
+    .index("by_member", ["memberId"]),
 
   // The Family's own Exercises (lib/exercises.ts), beside the bundled
   // catalog. Shared with every Member who has Access to Training.

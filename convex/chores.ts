@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { getCaller, requireAccess, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { choreFor, MAX_OPEN_CHORES, parseFields } from "./lib/chores";
+import { dropEarlierVersions } from "./lib/earlierVersions";
 import { notify, syncReminder } from "./lib/notify";
 import { balanceOf, changePoints } from "./lib/points";
 import { applyOrPropose, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
@@ -121,11 +122,20 @@ export const add = mutation({
 
 // Changes a Chore's details and its assignee, each only when it changed: two
 // changes, so a Child's or an Agent's edit and reassignment are two
-// Proposals, which a Parent may approve in either order.
+// Proposals, which a Parent may approve in either order. A reassignment
+// raises no version, so a form gives the assignee it opened with
+// (openedAssigneeId, null for any Child): one it left as it was keeps a
+// reassignment made meanwhile, and one it changed over that is refused.
 export const edit = mutation({
-  args: { ...fields, choreId: v.id("chores"), version: v.number(), assigneeId: v.optional(v.id("members")) },
+  args: {
+    ...fields,
+    choreId: v.id("chores"),
+    version: v.number(),
+    assigneeId: v.optional(v.id("members")),
+    openedAssigneeId: v.optional(v.union(v.id("members"), v.null())),
+  },
   returns: v.object({ edit: v.optional(outcome), assign: v.optional(outcome) }),
-  handler: async (ctx, { assigneeId, ...args }) => {
+  handler: async (ctx, { assigneeId, openedAssigneeId, ...args }) => {
     const caller = await getCaller(ctx);
     await requireAccess(ctx, caller, "choresAndRewards", "read");
     const chore = await choreFor(ctx, args.choreId, args.version);
@@ -136,9 +146,13 @@ export const edit = mutation({
       details.dueAt === chore.dueAt &&
       details.repeats === chore.repeats &&
       details.timeZone === chore.timeZone;
+    const opened = openedAssigneeId === undefined ? chore.assigneeId : (openedAssigneeId ?? undefined);
+    if (assigneeId !== opened && opened !== chore.assigneeId) {
+      throw new ConvexError(`The Chore ${chore.title} changed since; look at it again`);
+    }
     return {
       ...(same ? {} : { edit: await applyOrPropose(ctx, caller, "chore.edit", args) }),
-      ...(assigneeId === chore.assigneeId
+      ...(assigneeId === opened || assigneeId === chore.assigneeId
         ? {}
         : { assign: await applyOrPropose(ctx, caller, "chore.assign", { choreId: args.choreId, assigneeId }) }),
     };
@@ -206,6 +220,8 @@ export const confirm = mutation({
       confirmedById: parent._id,
       confirmedByName: parent.name,
     });
+    // A confirmed Chore is the record of Points earned, so no edit of it is put back.
+    await dropEarlierVersions(ctx, "chore", chore._id);
     await syncReminder(ctx, chore._id);
     if (chore.repeats !== "never" && chore.dueAt !== undefined) {
       const minutes = chore.dueMinutes ?? minutesOfDay(chore.dueAt, chore.timeZone);
@@ -244,6 +260,7 @@ export const sendBack = mutation({
     const { parent, chore } = await parentChore(ctx, choreId);
     if (chore.status !== "done") throw new ConvexError(`The Chore ${chore.title} is not waiting for a Parent`);
     const child = chore.doneById ? await ctx.db.get("members", chore.doneById) : null;
+    await dropEarlierVersions(ctx, "chore", chore._id);
     await ctx.db.patch("chores", chore._id, { status: "open", doneAt: undefined, doneById: undefined });
     await syncReminder(ctx, chore._id);
     await recordActivity(ctx, "chore.sentBack", parent._id, child, { area: "choresAndRewards", summary: chore.title });
