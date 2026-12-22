@@ -621,16 +621,18 @@
   };
 
   /* ----- Log or change a Workout ----- */
+  // A link's ?member= names a Member only if one has that id; anything else
+  // (a typo, or markup in a crafted link) means the viewer.
+  function memberParam(params) { return U.member(params.member) ? params.member : db().viewerId; }
   function blankSet() { return { kind: "normal", reps: "", weight: "", durationS: "", distanceM: "" }; }
   function draftFrom(params) {
-    var v = U.viewer();
     if (params.id) {
       var w = find(db().workouts, params.id);
       if (!w) return null;
       return { id: w.id, memberId: w.memberId, title: w.title, when: U.toLocalInput(w.at), minutes: w.durationMin || "", notes: w.notes || "", program: w.program,
         exercises: w.exercises.map(function (e) { return { exerciseId: e.exerciseId, equipment: e.equipment || "", sets: e.sets.map(function (s) { return { kind: s.kind, reps: s.reps == null ? "" : s.reps, weight: s.kg == null ? "" : showW(s.kg), durationS: s.durationS == null ? "" : s.durationS, distanceM: s.distanceM == null ? "" : s.distanceM }; }) }; }) };
     }
-    var memberId = params.member || v.id;
+    var memberId = memberParam(params);
     if (params.program) {
       var en = db().enrollments[memberId];
       if (en) {
@@ -748,7 +750,7 @@
 
   /* ----- Start or change the Program ----- */
   R["/training/program"] = { title: PROGRAM.name, back: "/training", backLabel: "Training", render: function (params) {
-    var memberId = params.member || db().viewerId, en = db().enrollments[memberId];
+    var memberId = memberParam(params), en = db().enrollments[memberId];
     var exercises = [["squat", "Barbell Squat"], ["bench", "Bench Press"], ["row", "Barbell Row"], ["press", "Overhead Press"], ["deadlift", "Deadlift"]];
     var who = memberId === db().viewerId ? "" : " for " + U.first(U.member(memberId));
     if (!en) {

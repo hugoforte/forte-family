@@ -121,7 +121,7 @@
     FF.view.upload = "reading";
     setTimeout(function () {
       var id = U.id("doc");
-      db().health.documents.unshift({ id: id, kind: "Lab Report", memberId: U.viewer().role === "parent" ? U.viewer().id : U.viewer().id, title: "Complete blood count", lab: "Northside Lab (invented)", at: Date.now() - 2 * D, status: "drafts", results: [
+      db().health.documents.unshift({ id: id, kind: "Lab Report", memberId: U.viewer().id, title: "Complete blood count", lab: "Northside Lab (invented)", at: Date.now() - 2 * D, status: "drafts", results: [
         { name: "Hemoglobin", value: 13.9, unit: "g/dL", range: "12.0 to 15.5", flag: null, approved: null },
         { name: "White blood cells", value: 6.1, unit: "K/uL", range: "3.4 to 10.8", flag: null, approved: null },
         { name: "Platelets", value: 412, unit: "K/uL", range: "150 to 400", flag: "high", approved: null },
