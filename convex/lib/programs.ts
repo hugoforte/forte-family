@@ -7,7 +7,8 @@
 // started the Program at and logged after. A change
 // to the weights or the next workout carries the replayed state forward as
 // the new baseline, and so does logging a Program Workout once more than
-// CARRY_AFTER follow it (only the older ones go in).
+// CARRY_AFTER follow it (only the older ones go in, and editing or deleting
+// one of those no longer moves the Program, as after a change).
 // Starting, changing and stopping are kinds of change for applyOrPropose,
 // each one's own part (doOwn) for the Member themselves.
 import { ConvexError } from "convex/values";
@@ -36,7 +37,7 @@ import type { ProposalKind } from "./proposals";
 import { KG_PER_LB, WEIGHT_UNITS, type WeightUnit } from "./trainingRules";
 
 // Program Workouts replayed at most; a change to the weights or the next
-// workout starts the count again.
+// workout starts the count again, and carryForward keeps it near CARRY_AFTER.
 export const MAX_REPLAY = 1000;
 const MAX_WEIGHT_KG = 1000;
 export const BACKDATE_GRACE = 6 * 60 * 60 * 1000;
@@ -119,30 +120,35 @@ const baselineOf = (states: ExerciseStates) =>
   });
 
 // What carrying forward patches onto the Enrollment, or nothing while few
-// Program Workouts follow the baseline. The oldest go into the baseline: as
-// many as leave KEEP_REPLAYED, but cut only where every one carried was done
-// before every one kept, since replay orders by when each was done and a
-// Workout logged late may sit between them. The kept ones then count from
-// just after the last one carried.
+// Program Workouts follow the baseline. Of the ones that count, in the order
+// replay takes them (when each was done, then when logged), all but the
+// newest KEEP_REPLAYED go into the baseline, never splitting Workouts done at
+// the same time. The kept ones count from just after the last one carried,
+// and never from before the old line, so a Workout that did not count still
+// does not. since moves to just before the first kept one logged; what was
+// logged after it and does not count stays read, and ignored.
 async function carryForward(ctx: MutationCtx, enrollment: Doc<"enrollments">): Promise<Partial<Doc<"enrollments">>> {
   const workouts = await ctx.db
     .query("workouts")
     .withIndex("by_member_program", (q) => q.eq("memberId", enrollment.memberId).eq("program.id", enrollment.programId).gt("_creationTime", enrollment.since))
-    .take(CARRY_AFTER + 1);
+    .take(MAX_REPLAY + 1);
   if (workouts.length <= CARRY_AFTER) return {};
-  for (let cut = workouts.length - KEEP_REPLAYED; cut > 0; cut--) {
-    const carried = workouts.slice(0, cut);
-    const lastCarriedAt = Math.max(...carried.map((w) => w.at));
-    if (workouts.slice(cut).some((w) => w.at <= lastCarriedAt)) continue;
-    const replayed = replayOver(enrollment, carried);
-    return {
-      baseline: baselineOf(replayed.states),
-      lastKey: replayed.lastKey ?? enrollment.lastKey,
-      since: carried[carried.length - 1]._creationTime,
-      countsFrom: lastCarriedAt + 1,
-    };
-  }
-  return {};
+  const floor = enrollment.countsFrom ?? enrollment.since - BACKDATE_GRACE;
+  const counting = workouts.filter((w) => counts(enrollment, w)).sort((a, b) => a.at - b.at || a._creationTime - b._creationTime);
+  let cut = Math.max(counting.length - KEEP_REPLAYED, 0);
+  while (cut > 0 && cut < counting.length && counting[cut - 1].at === counting[cut].at) cut--;
+  const carried = counting.slice(0, cut);
+  const kept = counting.slice(cut);
+  const firstKeptLogged = Math.min(...kept.map((w) => w._creationTime));
+  const since = Math.max(enrollment.since, ...workouts.filter((w) => w._creationTime < firstKeptLogged).map((w) => w._creationTime));
+  if (carried.length === 0 && since === enrollment.since) return {};
+  const replayed = replayOver(enrollment, carried);
+  return {
+    baseline: baselineOf(replayed.states),
+    lastKey: replayed.lastKey ?? enrollment.lastKey,
+    since,
+    countsFrom: carried.length > 0 ? Math.max(carried[carried.length - 1].at + 1, floor) : floor,
+  };
 }
 
 // A Program Workout of the Member was logged, changed or deleted: their
