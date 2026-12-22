@@ -194,6 +194,24 @@ describe("Rewards", () => {
     expect(state.mutation).toHaveBeenCalledWith({ title: "Movie night", points: 20, allowance: undefined, rewardId: "r1", version: 1 });
   });
 
+  it("saves with the version the form opened with, so a change made meanwhile is not overwritten", async () => {
+    state.rewards = { rewards: [reward({})], waiting: [], recent: [] };
+    const { rerender } = show(parent);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    // Another Parent changes the cost while the form is open.
+    state.rewards = { rewards: [reward({ points: 30, version: 2 })], waiting: [], recent: [] };
+    rerender(
+      <MemoryRouter initialEntries={["/chores/rewards"]}>
+        <Rewards viewer={parent} />
+      </MemoryRouter>,
+    );
+    const form = screen.getByRole("form", { name: "Change Movie night" });
+    fireEvent.change(within(form).getByLabelText("Reward"), { target: { value: "Movie evening" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(state.mutation).toHaveBeenCalledTimes(1));
+    expect(state.mutation).toHaveBeenCalledWith(expect.objectContaining({ title: "Movie evening", rewardId: "r1", version: 1 }));
+  });
+
   it("shows a Child their own Points history and a Parent the Child they pick", () => {
     state.rewards = { rewards: [], waiting: [], recent: [] };
     state.history = [{ _id: "e1", at: 0, amount: -20, balanceAfter: 10, note: "Bought Movie night" }];
