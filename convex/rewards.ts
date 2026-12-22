@@ -93,11 +93,10 @@ export const edit = mutation({
   returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
   handler: async (ctx, args) => {
     const caller = await getCaller(ctx);
+    // Read Access first, so a Member without it learns nothing of the Reward.
+    await requireAccess(ctx, caller, "choresAndRewards", "read");
     const reward = await rewardFor(ctx, args.rewardId, args.version);
-    if (sameReward(parseRewardFields(args), reward)) {
-      await requireAccess(ctx, caller, "choresAndRewards", "read");
-      return { status: "unchanged" as const };
-    }
+    if (sameReward(parseRewardFields(args), reward)) return { status: "unchanged" as const };
     return await applyOrPropose(ctx, caller, "reward.edit", args);
   },
 });

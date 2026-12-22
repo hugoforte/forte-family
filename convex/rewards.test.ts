@@ -75,6 +75,26 @@ describe("a Parent's Rewards", () => {
     await expect(asChild.query(api.rewards.list, {})).rejects.toThrow("No Access");
   });
 
+  it("tells a Member with no Access nothing of a Reward they edit, whatever its id and version", async () => {
+    const { t, asParent, asChild, childId } = await setup();
+    await asParent.mutation(api.rewards.add, movie);
+    const reward = await onlyReward(t);
+    await asParent.mutation(api.rewards.edit, { ...movie, points: 50, rewardId: reward._id, version: 1 });
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "choresAndRewards", level: "off" });
+    const gone = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("rewards", { title: "Gone", points: 1, version: 1 });
+      await ctx.db.delete("rewards", id);
+      return id;
+    });
+    for (const [rewardId, version] of [
+      [reward._id, 1],
+      [reward._id, 2],
+      [gone, 1],
+    ] as const) {
+      await expect(asChild.mutation(api.rewards.edit, { ...movie, rewardId, version })).rejects.toMatchObject({ data: "No Access to Chores and Rewards" });
+    }
+  });
+
   it("refuses a Reward with a bad cost or Allowance", async () => {
     const { asParent } = await setup();
     await expect(asParent.mutation(api.rewards.add, { ...movie, points: 0 })).rejects.toMatchObject({ data: "A Reward costs from 1 to 100000 Points" });
