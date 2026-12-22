@@ -145,6 +145,42 @@ describe("the MCP endpoint", () => {
     );
   });
 
+  it("names the app's own domain as the MCP URL when the app forwards /mcp here", async () => {
+    vi.stubEnv("MCP_PUBLIC_ORIGIN", "https://family.example.com");
+    const t = newTest();
+    await familyWithParentAndChild(t);
+    // The metadata stays where the deployment serves it, and names the app's URL.
+    const res = await rpc(t, null, ping);
+    expect(res.headers.get("WWW-Authenticate")).toBe(`Bearer resource_metadata="${METADATA}"`);
+    const meta = (await (await t.fetch("/.well-known/oauth-protected-resource/mcp")).json()) as { resource: string };
+    expect(meta.resource).toBe("https://family.example.com/mcp");
+    const forApp = await tokenFor("user_child", {}, { aud: "https://family.example.com/mcp" });
+    expect((await rpc(t, forApp, ping)).status).toBe(200);
+    // Tokens for the deployment's own URL stay good while connectors move over.
+    expect((await rpc(t, await tokenFor("user_child"), ping)).status).toBe(200);
+    const elsewhere = await tokenFor("user_child", {}, { aud: "https://elsewhere.example/mcp" });
+    expect((await rpc(t, elsewhere, ping)).status).toBe(401);
+  });
+
+  it("fails loudly when the app's origin is not a lowercase https origin", async () => {
+    const bad = [
+      "",
+      "family.example.com",
+      "http://family.example.com",
+      "https://family.example.com/mcp",
+      "https://family.example.com/",
+      "https://Family.Example.com",
+    ];
+    for (const origin of bad) {
+      vi.stubEnv("MCP_PUBLIC_ORIGIN", origin);
+      const t = newTest();
+      await expect(t.fetch("/.well-known/oauth-protected-resource/mcp")).rejects.toThrow(
+        `MCP_PUBLIC_ORIGIN must be a lowercase https origin with no path or trailing slash, such as https://family.example.com, not ${origin}`,
+      );
+      await expect(rpc(t, null, ping)).rejects.toThrow("MCP_PUBLIC_ORIGIN must be a lowercase https origin");
+    }
+  });
+
   it("serves only POST", async () => {
     const t = newTest();
     const res = await t.fetch("/mcp", { method: "GET" });

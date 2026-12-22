@@ -4,9 +4,9 @@ How an AI client outside ForteFamily (a chat app or a coding agent that speaks M
 
 ## How it works
 
-- Each deployment serves an MCP server at `https://<deployment>.convex.site/mcp`: one POST per JSON-RPC message, a JSON answer, no sessions and no server-sent events. It answers programs only: a request from a web page (one with an `Origin` header) is refused.
+- Each deployment serves an MCP server at `https://<deployment>.convex.site/mcp`; production is reached at the app's own domain, `https://<production domain>/mcp`, which Vercel forwards to it (`vercel.json`, step 3). The MCP URL is that public one; its metadata stays at `https://<deployment>.convex.site/.well-known/oauth-protected-resource/mcp`, since Vercel does not forward `/.well-known` paths. One POST per JSON-RPC message, a JSON answer, no sessions and no server-sent events. It answers programs only: a request from a web page (one with an `Origin` header) is refused.
 - The client signs in over OAuth through the Family's AuthKit, as a Member. AuthKit gives it an access token for that URL, valid for a few minutes, and a refresh token to get the next one. The refresh token lives as long as the Member's consent, so stop a client as "Stop a client" says.
-- The endpoint checks the token against AuthKit's keys, its issuer, its audience (the MCP URL) and its expiry, and refuses one issued to an autonomous AI agent rather than a person.
+- The endpoint checks the token against AuthKit's keys, its issuer, its audience (the MCP URL, or the deployment's own `/mcp` URL) and its expiry, and refuses one issued to an autonomous AI agent rather than a person.
 - The sign-in must already be linked to a Member, which happens the first time that person signs in to the Family's app. Until then the endpoint says to sign in to the app once.
 - The client then acts as **that Member's Agent**: it never has more Access than its Member, and Agents start with Off in every Area until a Parent changes it on the Access page. With Off everywhere it learns nothing but whose Agent it is. At Suggest, and for the fixed list of changes such as deleting, its changes wait as Proposals for a Parent.
 - Only the MCP endpoint accepts these tokens. The app's backend functions accept only the app's own sign-in (`convex/auth.config.ts`), so an Agent's token opens nothing but the MCP tools.
@@ -41,14 +41,23 @@ Every tool that takes arguments describes them in its input schema. Each later s
 1. In the WorkOS dashboard, for the environment the deployment's AuthKit application is in, open _Connect_, then _Configuration_:
    - Turn on **Client ID Metadata Document**, which current MCP clients use to register.
    - Turn on **Dynamic Client Registration** too, for older clients.
-   - Add the deployment's MCP URL, `https://<deployment>.convex.site/mcp`, as a **Resource Indicator**.
+   - Add the deployment's MCP URL, `https://<deployment>.convex.site/mcp`, as a **Resource Indicator**, and `https://<production domain>/mcp` too when the app forwards it (step 3). Make neither the default, which would give the app's own sign-in tokens that audience.
 2. Note the environment's AuthKit domain (such as `example-family.authkit.app`, shown under _Domains_) and set it on the deployment:
 
    ```sh
    npx convex env set WORKOS_AUTHKIT_DOMAIN example-family.authkit.app --deployment <production deployment name>
    ```
 
-3. Check: `https://<deployment>.convex.site/.well-known/oauth-protected-resource/mcp` names the MCP URL and the AuthKit domain.
+3. To serve it at the app's own domain, on production only:
+   - In `vercel.json`, the `/mcp` rewrite names the production host and the deployment's `https://<deployment>.convex.site/mcp`. A Family deploying its own copy changes both.
+   - With the app's MCP URL already a Resource Indicator (step 1) and the rewrite deployed, check that a POST to `https://<production domain>/mcp` answers 401, then tell the deployment its public origin:
+
+     ```sh
+     npx convex env set MCP_PUBLIC_ORIGIN https://<production domain> --deployment <production deployment name>
+     ```
+
+   - Tokens for either URL keep working, but a client added with the deployment's URL now finds the app's URL in the metadata and stops: remove it and add it again with `https://<production domain>/mcp`.
+4. Check: `https://<deployment>.convex.site/.well-known/oauth-protected-resource/mcp` names the MCP URL and the AuthKit domain.
 
 ## Connect a client
 

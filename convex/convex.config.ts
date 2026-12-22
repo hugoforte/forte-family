@@ -8,6 +8,9 @@ import { v } from "convex/values";
 // refuses to run anywhere else, so production never gets the made-up Family.
 // WORKOS_AUTHKIT_DOMAIN (the AuthKit domain, such as example.authkit.app) lets
 // outside AI clients sign in to the MCP endpoint (mcp.ts); unset, it is off.
+// MCP_PUBLIC_ORIGIN (such as https://family.example.com) is the app's own
+// origin when its host forwards /mcp here; unset, the MCP URL is the
+// deployment's own site URL.
 // WORKER_TOKEN_SHA256 is the SHA-256 (hex) of the Worker's key (worker.ts);
 // unset, no Worker can connect.
 // VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT (a mailto: or https
@@ -22,6 +25,7 @@ const app = defineApp({
     WORKOS_API_KEY: v.string(),
     ALLOW_DEMO_SEED: v.optional(v.string()),
     WORKOS_AUTHKIT_DOMAIN: v.optional(v.string()),
+    MCP_PUBLIC_ORIGIN: v.optional(v.string()),
     WORKER_TOKEN_SHA256: v.optional(v.string()),
     VAPID_PUBLIC_KEY: v.optional(v.string()),
     VAPID_PRIVATE_KEY: v.optional(v.string()),

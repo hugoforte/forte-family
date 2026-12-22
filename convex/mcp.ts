@@ -120,7 +120,31 @@ function authkitDomain(): string | null {
   return domain;
 }
 
-const resourceUrl = () => `${env.CONVEX_SITE_URL}/mcp`;
+// The origin clients reach the MCP server at: the app's own domain when its
+// host forwards /mcp here (MCP_PUBLIC_ORIGIN), else this deployment's own
+// site URL. The metadata stays on the site URL: hosts such as Vercel do not
+// forward /.well-known, and RFC 9728 lets it live apart from the resource.
+function publicOrigin(): string {
+  const origin = env.MCP_PUBLIC_ORIGIN;
+  if (origin === undefined) return env.CONVEX_SITE_URL;
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    // Reported below.
+  }
+  if (parsed?.protocol !== "https:" || parsed.origin !== origin) {
+    throw new Error(
+      `MCP_PUBLIC_ORIGIN must be a lowercase https origin with no path or trailing slash, such as https://family.example.com, not ${origin}`,
+    );
+  }
+  return origin;
+}
+
+const resourceUrl = () => `${publicOrigin()}/mcp`;
+// Tokens for the deployment's own URL stay good too, so connectors keep working
+// while the Resource Indicator moves to the app's domain.
+const acceptedAudiences = () => [...new Set([resourceUrl(), `${env.CONVEX_SITE_URL}/mcp`])];
 const metadataUrl = () => `${env.CONVEX_SITE_URL}/.well-known/oauth-protected-resource/mcp`;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -142,6 +166,8 @@ function signInNeeded(error?: string) {
 export const endpoint = httpAction(async (ctx, request) => {
   const domain = authkitDomain();
   if (!domain) return notSetUp();
+  // A bad MCP_PUBLIC_ORIGIN fails every request, not only signed-in ones.
+  resourceUrl();
   // MCP clients are programs, not web pages; a page's request could come from
   // a site the Member happens to visit (DNS rebinding), so none is accepted.
   if (request.headers.has("Origin")) return json({ error: "Requests from web pages are not accepted" }, 403);
@@ -151,7 +177,7 @@ export const endpoint = httpAction(async (ctx, request) => {
   try {
     ({ workosUserId } = await verifyAgentToken(token, {
       issuer: `https://${domain}`,
-      audience: resourceUrl(),
+      audience: acceptedAudiences(),
       keys: authkitKeys(domain),
     }));
   } catch (err) {

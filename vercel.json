@@ -4,6 +4,11 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/mcp",
+      "has": [{ "type": "host", "value": "home.hugoforte.com" }],
+      "destination": "https://amicable-anteater-373.convex.site/mcp"
+    },
+    {
       "source": "/((?!.*\\.).*)",
       "destination": "/index.html"
     }
