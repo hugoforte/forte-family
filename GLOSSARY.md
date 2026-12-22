@@ -70,6 +70,10 @@ _Avoid_: Permission, right, scope
 A change an Agent or Child asked for that waits until a Parent approves or declines it. Either Parent may decide it.
 _Avoid_: Suggestion, request, pending change
 
+**Earlier Version**:
+A Workout or Chore as it was before an Agent edited it, kept so a Parent can **put it back** from the Activity until a Member changes or deletes the record. An Agent's later edits keep the one from before its first.
+_Avoid_: Undo, revert, history, backup
+
 **AI Work**:
 One piece of work for a model, such as reading a Lab Report or writing a Transcript. The deployment queues it for the Worker, acting for one Member's Agent or for the Family Agent, with only what that Agent may see.
 _Avoid_: Job, task, prompt
