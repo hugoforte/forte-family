@@ -80,7 +80,7 @@ Restoring takes two steps on purpose: the restore script fetches, checks and dec
    ```
 
    It prints the deployment and the app commit the Backup came from. It refuses a file whose size or SHA-256 differs from its manifest, and a decrypted file that is not a ZIP file. With an SSH key that has a passphrase, age asks for it. The checkout's `.gitignore` keeps `*.zip` out of git.
-2. Check out the commit the manifest names, so the deployment's schema matches the data, and deploy it if production runs something else.
+2. Check out the commit the manifest names, so the deployment's schema matches the data, and deploy it if production runs something else. A commit whose `convex/schema.ts` has no `consentJobId` polls Connections without their Members' consent, one they disconnected after the Backup included. Before deploying such a commit, note the deployment's `CONNECTORS` and remove it (`npx convex env remove CONNECTORS --prod`), and set it back only once production runs a commit that has `consentJobId` again.
 3. Import, replacing all data, then delete the decrypted file: it holds the Family's data unencrypted.
 
    ```sh
