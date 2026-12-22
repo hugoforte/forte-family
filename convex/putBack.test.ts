@@ -128,6 +128,40 @@ describe("putting back an Agent's edit", () => {
     expect(recent[100]).toMatchObject({ action: "workout.changed", canPutBack: true });
   });
 
+  it("lists an older Agent's edit to put back though the newest 100 hold 50 more", async () => {
+    const { t, asParent, asChild, childId } = await setup();
+    for (let i = 0; i < 51; i++) {
+      await asChild.mutation(api.workouts.add, { ...legDay(childId), title: `Run ${i}` });
+      const w = await t.run(async (ctx) => (await ctx.db.query("workouts").order("desc").take(1))[0]);
+      await asAgent(t, childId, "workout.edit", { ...legDay(childId), title: `Run ${i}.`, workoutId: w._id, version: 1 });
+    }
+    const recent = await asParent.query(api.activity.recent, {});
+    expect(recent.filter((e) => e.canPutBack)).toHaveLength(51);
+    expect(recent.at(-1)).toMatchObject({ action: "workout.changed", summary: expect.stringContaining("Run 0.") });
+  });
+
+  it("keeps nothing to put back once a Member marks the Chore done, sends it back or gives it to another", async () => {
+    const { t, asParent, asChild, parentId, childId } = await setup();
+    const robinId = await t.run(async (ctx) => ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child" }));
+    await asParent.mutation(api.chores.add, { ...feedCat, assigneeId: childId });
+    const chore = await onlyChore(t);
+    const agentEdit = async (version: number) => {
+      await asAgent(t, parentId, "chore.edit", { ...feedCat, points: 7 + version, choreId: chore._id, version });
+      return (await asParent.query(api.activity.recent, {})).find((e) => e.action === "chore.changed" && e.canPutBack)!;
+    };
+    const kept = () => t.run(async (ctx) => ctx.db.query("earlierVersions").collect());
+
+    await agentEdit(1);
+    await asChild.mutation(api.chores.markDone, { choreId: chore._id });
+    expect(await kept()).toEqual([]);
+    await agentEdit(2);
+    await asParent.mutation(api.chores.sendBack, { choreId: chore._id });
+    expect(await kept()).toEqual([]);
+    await agentEdit(3);
+    await asParent.mutation(api.chores.edit, { ...feedCat, points: 10, choreId: chore._id, version: 4, assigneeId: robinId });
+    expect(await kept()).toEqual([]);
+  });
+
   it("keeps nothing to put back once a Parent confirms the Chore", async () => {
     const { t, asParent, asChild, parentId, childId } = await setup();
     await asParent.mutation(api.chores.add, { ...feedCat, assigneeId: childId });

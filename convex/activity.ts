@@ -40,7 +40,10 @@ export const recent = query({
     // An Agent's edit still to put back stays listed past the newest, after them.
     const shown = new Set(newest.map((e) => e._id));
     const older = [];
-    for (const kept of await ctx.db.query("earlierVersions").order("desc").take(KEPT_SHOWN)) {
+    // Each entry links at most one kept version, so past those already shown
+    // there are always KEPT_SHOWN more to take, when there are that many.
+    for (const kept of await ctx.db.query("earlierVersions").order("desc").take(RECENT + KEPT_SHOWN)) {
+      if (older.length === KEPT_SHOWN) break;
       const entry = shown.has(kept.activityId) ? null : await ctx.db.get("activity", kept.activityId);
       if (entry) older.push(entry);
     }

@@ -260,6 +260,7 @@ export const sendBack = mutation({
     const { parent, chore } = await parentChore(ctx, choreId);
     if (chore.status !== "done") throw new ConvexError(`The Chore ${chore.title} is not waiting for a Parent`);
     const child = chore.doneById ? await ctx.db.get("members", chore.doneById) : null;
+    await dropEarlierVersions(ctx, "chore", chore._id);
     await ctx.db.patch("chores", chore._id, { status: "open", doneAt: undefined, doneById: undefined });
     await syncReminder(ctx, chore._id);
     await recordActivity(ctx, "chore.sentBack", parent._id, child, { area: "choresAndRewards", summary: chore.title });

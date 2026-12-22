@@ -215,6 +215,7 @@ const assign: ProposalKind<AssignArgs> = {
     const child = await childFor(ctx, args.assigneeId);
     // A Chore done by someone else goes back to be done again.
     const keepsDone = chore.status === "done" && (child === undefined || chore.doneById === child._id);
+    await dropEarlierVersions(ctx, "chore", chore._id);
     await ctx.db.patch("chores", chore._id, {
       assigneeId: child?._id,
       ...(keepsDone ? {} : { status: "open" as const, doneAt: undefined, doneById: undefined }),
@@ -271,6 +272,7 @@ const markDone: ProposalKind<DoneArgs> = {
   summarize: async (args, ctx) => `Mark the Chore ${(await choreFor(ctx, args.choreId)).title} done`,
   apply: async (ctx, args, proposer) => {
     const { chore, child } = await checkDone(ctx, args, proposer);
+    await dropEarlierVersions(ctx, "chore", chore._id);
     await ctx.db.patch("chores", chore._id, { status: "done", doneAt: Date.now(), doneById: child._id });
     await syncReminder(ctx, chore._id);
     await recordChange(ctx, "chore.done", proposer, child._id, chore.title);
@@ -312,6 +314,7 @@ export async function releaseChoresOf(ctx: MutationCtx, memberId: Id<"members">)
     if (seen.has(chore._id)) continue;
     seen.add(chore._id);
     const current = (await ctx.db.get("chores", chore._id))!;
+    await dropEarlierVersions(ctx, "chore", current._id);
     await ctx.db.patch("chores", current._id, {
       assigneeId: current.assigneeId === memberId ? undefined : current.assigneeId,
       ...(current.doneById === memberId ? { status: "open" as const, doneAt: undefined, doneById: undefined } : {}),
