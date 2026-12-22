@@ -27,13 +27,13 @@ function ActivityList() {
 
   async function undo(activityId: Id<"activity">, description: string) {
     // Putting back is itself a change, kept by nothing, so it is asked first.
-    if (!window.confirm(`Put back what this change replaced? ${description}`)) return;
+    if (!window.confirm(`Put it back as it was before the Agent's first edit? The latest: ${description}`)) return;
     setError(null);
     setMessage(null);
     setBusy(activityId);
     try {
       await putBack({ activityId });
-      setMessage("Put back as it was before that change.");
+      setMessage("Put back as it was before the Agent's first edit.");
     } catch (err) {
       setError(userMessage(err));
     } finally {

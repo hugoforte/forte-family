@@ -42,11 +42,11 @@ describe("Activity", () => {
     // Asked first, since putting back keeps nothing to undo it with.
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
     fireEvent.click(within(agentEdit).getByRole("button", { name: "Put back" }));
-    expect(confirm).toHaveBeenCalledWith("Put back what this change replaced? Sam's Agent changed the Workout Legs (Sam, Dec 20, 1 Exercise, 0 Sets)");
+    expect(confirm).toHaveBeenCalledWith("Put it back as it was before the Agent's first edit? The latest: Sam's Agent changed the Workout Legs (Sam, Dec 20, 1 Exercise, 0 Sets)");
     expect(state.putBack).not.toHaveBeenCalled();
     fireEvent.click(within(agentEdit).getByRole("button", { name: "Put back" }));
     await vi.waitFor(() => expect(state.putBack).toHaveBeenCalledWith({ activityId: "a2" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Put back as it was before that change.");
+    expect(await screen.findByRole("status")).toHaveTextContent("Put back as it was before the Agent's first edit.");
 
     state.putBack.mockRejectedValueOnce(new ConvexError("That change can no longer be put back"));
     const button = within(agentEdit).getByRole("button", { name: "Put back" });
