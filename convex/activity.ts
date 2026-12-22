@@ -11,9 +11,12 @@ import { accessSubjectKindValidator, activityActionValidator, proposerKindValida
 import { accessLevelValidator, areaValidator } from "./lib/accessRules";
 
 const RECENT = 100;
+// Older Agent edits a Parent can still put back, listed at most.
+const KEPT_SHOWN = 50;
 
 // The newest changes first, with the acting Member's name. Parents only.
-// canPutBack marks an Agent's edit whose record is still as the edit left it.
+// canPutBack marks an Agent's edit whose record is still as the edit left
+// it; the newest of those older than the rest follow them.
 export const recent = query({
   args: {},
   returns: v.array(
@@ -33,7 +36,15 @@ export const recent = query({
   ),
   handler: async (ctx) => {
     await requireParent(ctx);
-    const entries = await ctx.db.query("activity").order("desc").take(RECENT);
+    const newest = await ctx.db.query("activity").order("desc").take(RECENT);
+    // An Agent's edit still to put back stays listed past the newest, after them.
+    const shown = new Set(newest.map((e) => e._id));
+    const older = [];
+    for (const kept of await ctx.db.query("earlierVersions").order("desc").take(KEPT_SHOWN)) {
+      const entry = shown.has(kept.activityId) ? null : await ctx.db.get("activity", kept.activityId);
+      if (entry) older.push(entry);
+    }
+    const entries = [...newest, ...older.sort((a, b) => b._creationTime - a._creationTime)];
     return await Promise.all(
       entries.map(async (e) => ({
         _id: e._id,

@@ -23,9 +23,11 @@ export async function dropEarlierVersions(ctx: MutationCtx, kind: RecordKind, re
   }
 }
 
-// After an edit by an Agent (or the Family Agent), keeps the fields it
-// replaced, linked from the edit's Activity entry. version is the record's
-// version right after the edit.
+// After an edit, called with the edit's Activity entry. A Member's edit
+// drops what was kept. An Agent's (or the Family Agent's) keeps the fields
+// it replaced, or, after an earlier Agent edit still kept, the record as it
+// was before that first one, so a second edit never replaces the copy a
+// Parent would put back. version is the record's version right after the edit.
 export async function keepEarlierVersion(
   ctx: MutationCtx,
   editor: Caller,
@@ -35,7 +37,18 @@ export async function keepEarlierVersion(
   version: number,
   fields: Record<string, unknown>,
 ): Promise<void> {
-  if (editor.kind === "member") return;
+  if (editor.kind === "member") return await dropEarlierVersions(ctx, kind, recordId);
+  const [kept] = await ctx.db
+    .query("earlierVersions")
+    .withIndex("by_record", (q) => q.eq("kind", kind).eq("recordId", recordId))
+    .take(1);
+  if (kept) {
+    const entry = await ctx.db.get("activity", kept.activityId);
+    if (entry?.earlierVersionId === kept._id) await ctx.db.patch("activity", entry._id, { earlierVersionId: undefined });
+    await ctx.db.patch("earlierVersions", kept._id, { activityId, version });
+    await ctx.db.patch("activity", activityId, { earlierVersionId: kept._id });
+    return;
+  }
   const earlierVersionId = await ctx.db.insert("earlierVersions", { activityId, kind, recordId, version, fields: JSON.stringify(fields) });
   await ctx.db.patch("activity", activityId, { earlierVersionId });
 }
