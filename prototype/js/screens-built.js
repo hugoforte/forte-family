@@ -120,7 +120,7 @@
       '<div class="section"><h2>Family</h2><ul class="list">' + fam.join("") + "</ul></div>" +
       '<div class="section"><h2>Areas</h2><ul class="list">' + areas.join("") + "</ul></div>" +
       '<div class="section"><h2>Setup</h2><ul class="list">' + setup.join("") + "</ul></div>" +
-      '<div class="section"><h2>Prototype</h2><ul class="list"><li><a class="row" href="index.html"><span class="row-main"><span class="row-title">All screens</span><span class="meta" style="display:block">Jump to any screen</span></span><span class="chev">›</span></a></li>' +
+      '<div class="section"><h2>Prototype</h2><ul class="list"><li><a class="row" href="screens.html"><span class="row-main"><span class="row-title">All screens</span><span class="meta" style="display:block">Jump to any screen</span></span><span class="chev">›</span></a></li>' +
       item("/signin", "signout", "Sign-in screens", "Signed out, not a Member, reset, failed") + "</ul></div></section>";
   } };
 

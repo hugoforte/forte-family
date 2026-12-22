@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 // The prototype's feedback tool (prototype/js/feedback.js) runs on a public
-// page: it must keep feedback in the browser and send nothing anywhere.
+// page: it must keep feedback in the browser and send nothing anywhere. All
+// designs on the site share one origin and this one file, so each design
+// must keep its feedback apart and name itself in the copied text.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,13 +33,14 @@ beforeAll(() => {
   network.webSocket = window.WebSocket = vi.fn();
   document.execCommand = vi.fn(() => true);
   window.confirm = vi.fn(() => true);
-  load("js/data.js", "js/screens-index.js");
+  load("js/data.js", "js/screens-index.js", "js/design.js");
   new Function(FEEDBACK)();
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  window.FF.DESIGN = "Current";
   window.FF.reset();
   document.body.innerHTML =
     '<div id="root"><div class="shell"><main><section class="page">' +
@@ -74,7 +77,7 @@ describe("the prototype's feedback tool", () => {
     leave("Members", ["too long"], "Hide email addresses behind a tap.\nShow them on a tap.");
     leave("Worker", ["like it"], "");
     const text = window.FF.feedback.text(new Date(2026, 11, 22, 14, 5));
-    expect(text).toMatch(/^Feedback on ForteFamily prototype\nVersion: 1\nCopied: 2026-12-22 14:05( \S+)?\nItems: 3\n\n/);
+    expect(text).toMatch(/^Feedback on ForteFamily prototype, design Current\nVersion: 1\nCopied: 2026-12-22 14:05( \S+)?\nItems: 3\n\n/);
     expect(text.split("\n\n").slice(1).join("\n\n")).toBe(
       "## Family (#/family)\n" +
         "- Page: Put Children before Parents.\n" +
@@ -111,7 +114,7 @@ describe("the prototype's feedback tool", () => {
 
   it("survives saved feedback that is broken or from an older shape", () => {
     localStorage.setItem(
-      window.FF.feedback.KEY,
+      window.FF.feedback.key(),
       JSON.stringify([null, { id: "a", screen: "/family", section: "Members" }, { id: "b", screen: "/family", tags: "unclear", text: 7 }]),
     );
     window.FF.afterRender("/family", { title: "Family" });
@@ -144,15 +147,67 @@ describe("the prototype's feedback tool", () => {
     click(document.querySelector('[data-fb="share"]'));
     click(document.querySelector('[data-fb="clear"]'));
     await Promise.resolve();
-    expect(navigator.share).toHaveBeenCalledWith({ title: "Feedback on ForteFamily prototype", text: expect.stringContaining("- Members [like it]: Clear.") });
+    expect(navigator.share).toHaveBeenCalledWith({ title: "Feedback on ForteFamily prototype, design Current", text: expect.stringContaining("- Members [like it]: Clear.") });
     for (const [name, spy] of Object.entries(network)) expect(spy, name).not.toHaveBeenCalled();
     expect(document.querySelectorAll("form"), "only the screen's own form").toHaveLength(1);
     delete navigator.share;
   });
 
-  it("holds no way to send in its source", () => {
-    for (const banned of ["fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", ".submit(", "requestSubmit", "<form", "new Image", "import(", "src=", "action="]) {
-      expect(FEEDBACK, banned).not.toContain(banned);
+  it("shows Current the feedback left on the live site before there were designs", () => {
+    // As main's feedback.js saved it, under the one key it had.
+    localStorage.setItem(
+      "ff-prototype-feedback-v1",
+      JSON.stringify([{ id: "old1", screen: "/family", screenTitle: "Family", section: "Members", tags: ["unclear"], text: "Left before designs.", at: 1766400000000 }]),
+    );
+    window.FF.afterRender("/family", { title: "Family" });
+    expect(window.FF.feedback.list().map((i) => i.text)).toEqual(["Left before designs."]);
+    expect(document.querySelector('.fb-pill[aria-label^="Feedback on Members"]').textContent).toBe("Feedback 1");
+    expect(document.querySelector(".fb-page").textContent).toContain("1 left on all screens of design Current.");
+    window.FF.DESIGN = "A";
+    expect(window.FF.feedback.list(), "not shown in another design").toEqual([]);
+  });
+
+  it("refuses to keep feedback on a page that does not name its design", () => {
+    delete window.FF.DESIGN;
+    expect(() => window.FF.afterRender("/family", { title: "Family" })).toThrow(/FF\.DESIGN is not set.*js\/design\.js/);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("ff-prototype-feedback"))).toEqual([]);
+  });
+
+  it("keeps each design's feedback apart, and names the design in what it copies", async () => {
+    leave("Members", ["unclear"], "On Current.");
+    for (const [design, key] of [["A", "ff-prototype-feedback-v1-design-a"], ["B", "ff-prototype-feedback-v1-design-b"]]) {
+      window.FF.DESIGN = design;
+      window.FF.afterRender("/family", { title: "Family" });
+      expect(window.FF.feedback.key()).toBe(key);
+      expect(window.FF.feedback.list(), `${design} starts with none`).toEqual([]);
+      expect(document.querySelector('.fb-pill[aria-label^="Feedback on Members"]').textContent).toBe("+ Feedback");
+      leave("Worker", ["like it"], `On ${design}.`);
+      expect(JSON.parse(localStorage.getItem(key)).map((i) => i.text)).toEqual([`On ${design}.`]);
+      expect(window.FF.feedback.text().split("\n")[0]).toBe(`Feedback on ForteFamily prototype, design ${design}`);
+      expect(window.FF.feedback.text()).not.toContain("On Current.");
+    }
+    // Clearing one design's feedback leaves the others', and says so.
+    expect(document.querySelector(".fb-page").textContent).toContain("1 left on all screens of design B.");
+    click(document.querySelector('[data-fb="clear"]'));
+    await Promise.resolve();
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/^Delete all 1 pieces of feedback on every screen of design B\? Other designs keep theirs\./));
+    expect(window.FF.feedback.list()).toEqual([]);
+    window.FF.DESIGN = "A";
+    expect(window.FF.feedback.list().map((i) => i.text)).toEqual(["On A."]);
+    window.FF.DESIGN = "Current";
+    expect(window.FF.feedback.list().map((i) => i.text)).toEqual(["On Current."]);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("ff-prototype-feedback")).sort()).toEqual([
+      "ff-prototype-feedback-v1",
+      "ff-prototype-feedback-v1-design-a",
+    ]);
+    for (const [name, spy] of Object.entries(network)) expect(spy, name).not.toHaveBeenCalled();
+  });
+
+  it("holds no way to send in its source, nor does the design switcher", () => {
+    for (const [file, code] of [["js/feedback.js", FEEDBACK], ["js/design-switcher.js", source("js/design-switcher.js")]]) {
+      for (const banned of ["fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", ".submit(", "requestSubmit", "<form", "new Image", "import(", "src=", "action="]) {
+        expect(code, `${file}: ${banned}`).not.toContain(banned);
+      }
     }
   });
 });

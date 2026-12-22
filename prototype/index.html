@@ -4,70 +4,163 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>All screens · ForteFamily prototype</title>
+    <meta name="color-scheme" content="light dark" />
+    <title>Designs · ForteFamily prototype</title>
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <meta name="theme-color" content="#0f766e" />
-    <link rel="stylesheet" href="css/app.css" />
+    <meta name="theme-color" content="#1c1917" />
+    <style>
+      :root {
+        --bg: #f5f5f4; --surface: #ffffff; --text: #1c1917; --muted: #57534e; --line: #d6d3d1;
+        --bar: #1c1917; --bar-text: #fafaf9; --tag: #fde68a; --link: #0f5f58; --btn: #1c1917; --btn-text: #fafaf9;
+        --shot: #e7e5e4; --yes: #14532d; --yes-bg: #dcfce7; --no: #3f3f46; --no-bg: #e4e4e7;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0c0a09; --surface: #1c1917; --text: #f5f5f4; --muted: #a8a29e; --line: #44403c;
+          --bar: #292524; --bar-text: #fafaf9; --tag: #fcd34d; --link: #5eead4; --btn: #f5f5f4; --btn-text: #1c1917;
+          --shot: #292524; --yes: #bbf7d0; --yes-bg: #14532d; --no: #e4e4e7; --no-bg: #3f3f46;
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      a { color: var(--link); }
+      .proto-banner { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--bar); color: var(--bar-text); font-size: 0.875rem; }
+      .proto-banner .tag { font-weight: 700; color: var(--tag); }
+      .proto-banner .spacer { flex: 1; }
+      .proto-banner a { color: var(--bar-text); }
+      .wrap { max-width: 60rem; margin: 0 auto; padding: 20px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
+      .hero { display: flex; align-items: center; gap: 14px; }
+      .hero img { width: 52px; height: 52px; border-radius: 12px; flex: none; }
+      h1 { margin: 0; font-size: 1.625rem; line-height: 1.2; }
+      h2 { margin: 0; font-size: 1.125rem; line-height: 1.3; }
+      p { margin: 0; }
+      .lede { color: var(--muted); }
+      .how { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+      .designs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 16px; }
+      @media (min-width: 720px) { .designs { grid-template-columns: 1fr 1fr; } }
+      .design { display: grid; grid-template-columns: 132px 1fr; gap: 14px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+      .shot { display: block; width: 132px; height: auto; aspect-ratio: 390 / 844; border-radius: 12px; border: 1px solid var(--line); background: var(--shot); }
+      .body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+      .label { display: inline-flex; align-self: flex-start; align-items: center; justify-content: center; min-width: 32px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--btn); color: var(--btn-text); font-weight: 800; }
+      .idea { font-size: 0.9375rem; }
+      .links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: auto; padding-top: 4px; }
+      .open { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 10px; background: var(--btn); color: var(--btn-text); font-weight: 700; text-decoration: none; }
+      .reveal-result { padding: 6px 10px; border-radius: 8px; font-size: 0.875rem; font-weight: 600; }
+      .reveal-result.yes { background: var(--yes-bg); color: var(--yes); }
+      .reveal-result.no { background: var(--no-bg); color: var(--no); }
+      .test { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--surface); border: 1px dashed var(--line); border-radius: 16px; }
+      .test button { align-self: flex-start; min-height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid var(--text); background: transparent; color: var(--text); font-family: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; }
+      .test button[aria-pressed="true"] { background: var(--btn); color: var(--btn-text); }
+      .meta { font-size: 0.875rem; color: var(--muted); }
+    </style>
   </head>
   <body>
-    <div class="proto-banner" role="note"><span class="tag">Prototype, made-up data</span><span class="spacer"></span><a href="app.html#/">Open the app</a></div>
-    <div class="index-wrap">
-      <div class="index-hero">
+    <div class="proto-banner" role="note"><span class="tag">Prototype, made-up data</span><span class="spacer"></span><a href="screens.html">All screens</a></div>
+    <main class="wrap">
+      <div class="hero">
         <img src="icon.svg" alt="" />
         <div>
-          <h1>ForteFamily prototype</h1>
-          <p class="lede">Every screen of the app, clickable, with a made-up family.</p>
+          <h1>ForteFamily prototype: designs</h1>
+          <p class="lede">The same screens and flows in five looks. Open one, then compare.</p>
         </div>
       </div>
 
-      <a class="btn btn-primary btn-lg btn-block" href="app.html#/">Open the app</a>
+      <ul class="how">
+        <li>Each design is the whole clickable app with the made-up Marlowe Family.</li>
+        <li>The gray strip at the top of each app opens the same screen in another design.</li>
+        <li>What you do in the app is shared by all designs. Feedback is kept per design, and "Copy all feedback" names the design.</li>
+      </ul>
 
-      <div class="card">
-        <h2>How it works</h2>
-        <ul style="list-style: disc; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 0.9375rem">
-          <li>The Marlowe Family is invented: two Parents (Dana, Sam) and three Children (Juniper, Theo, Wren). Every name, address and number is made up.</li>
-          <li>Tap <strong>as Dana</strong> in the dark bar to see the app as another Member. A Child sees less and their changes wait as Proposals.</li>
-          <li>Buttons and forms work. What you do stays on this phone; <strong>Reset</strong> puts the made-up data back.</li>
-          <li>Screens with a <span class="badge badge-planned">planned</span> badge are slices not built yet: rough ideas to react to.</li>
-          <li>Purple <strong>Prototype notes</strong> boxes list guesses and open questions on each screen.</li>
-          <li>On an iPhone: Share, then Add to Home Screen, to open it like the real app.</li>
-        </ul>
-      </div>
+      <ul class="designs" aria-label="Designs">
+        <li class="design" data-design="Current">
+          <img class="shot" src="designs/previews/current.png" width="390" height="844" alt="Current design: Home as Dana" />
+          <div class="body">
+            <span class="label">Current</span>
+            <h2>Live today</h2>
+            <p class="idea">The design the prototype has had so far: teal and stone, as in the app.</p>
+            <div class="links"><a class="open" href="app.html#/">Open Current</a><a href="screens.html">Screens</a></div>
+          </div>
+        </li>
+        <li class="design" data-design="A">
+          <img class="shot" src="designs/previews/a.png" width="390" height="844" alt="Design A: Home as Dana" />
+          <div class="body">
+            <span class="label">A</span>
+            <h2>Sticker Chart</h2>
+            <p class="idea">The family sticker chart, grown up: chunky ink-outlined stickers on warm grid paper, one color per Area, so anyone in the house finds their thing at a glance.</p>
+            <div class="links"><a class="open" href="designs/a/app.html#/">Open A</a><a href="designs/a/index.html">Screens</a></div>
+          </div>
+        </li>
+        <li class="design" data-design="B">
+          <img class="shot" src="designs/previews/b.png" width="390" height="844" alt="Design B: Home as Dana" />
+          <div class="body">
+            <span class="label">B</span>
+            <h2>Rooms</h2>
+            <p class="idea">The app is a house: each Area is a room with its own color and sign, so you always know where you are; what needs you comes first, with big buttons near the thumb.</p>
+            <div class="links"><a class="open" href="designs/b/app.html#/">Open B</a><a href="designs/b/index.html">Screens</a></div>
+          </div>
+        </li>
+        <li class="design" data-design="C">
+          <img class="shot" src="designs/previews/c.png" width="390" height="844" alt="Design C: Home as Dana" />
+          <div class="body">
+            <span class="label">C</span>
+            <h2>Family Binder</h2>
+            <p class="idea">The household as one binder with colored tabs: each Area has its own color tab, so one glance tells you where you are and what needs you.</p>
+            <div class="links"><a class="open" href="designs/c/app.html#/">Open C</a><a href="designs/c/index.html">Screens</a></div>
+          </div>
+        </li>
+        <li class="design" data-design="D">
+          <img class="shot" src="designs/previews/d.png" width="390" height="844" alt="Design D: Home as Dana" />
+          <div class="body">
+            <span class="label">D</span>
+            <h2>Fridge Door</h2>
+            <p class="idea">Every Area has its own color, like magnets on the fridge door: you know where you are at a glance, and the next thing to do is one thumb away.</p>
+            <div class="links"><a class="open" href="designs/d/app.html#/">Open D</a><a href="designs/d/index.html">Screens</a></div>
+          </div>
+        </li>
+      </ul>
 
-      <div id="screens"></div>
-      <p class="meta-light" id="count"></p>
-    </div>
-    <script src="js/screens-index.js"></script>
+      <section class="test" aria-label="Blind test">
+        <h2>Blind test</h2>
+        <p class="meta">One fact about how each design was made is hidden. Press Reveal once you have compared them.</p>
+        <button type="button" id="reveal" aria-pressed="false">Reveal</button>
+        <p class="meta" id="reveal-note" role="status"></p>
+      </section>
+
+      <p class="meta">Every name, email address and value here is made up. Nothing you do is sent anywhere.</p>
+    </main>
     <script>
       (function () {
         "use strict";
-        var esc = function (s) {
-          return String(s).replace(/[&<>"]/g, function (c) {
-            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+        var button = document.getElementById("reveal");
+        button.addEventListener("click", function () {
+          var shown = button.getAttribute("aria-pressed") === "true";
+          Array.prototype.forEach.call(document.querySelectorAll(".reveal-result"), function (el) { el.remove(); });
+          if (shown) {
+            button.setAttribute("aria-pressed", "false");
+            button.textContent = "Reveal";
+            document.getElementById("reveal-note").textContent = "";
+            return;
+          }
+          var usedSkill = { A: true, B: false, C: true, D: false };
+          Array.prototype.forEach.call(document.querySelectorAll(".design"), function (card) {
+            var id = card.getAttribute("data-design");
+            var p = document.createElement("p");
+            if (id in usedSkill) {
+              p.className = "reveal-result " + (usedSkill[id] ? "yes" : "no");
+              p.textContent = usedSkill[id] ? "Made with Anthropic's frontend-design skill" : "Made without the frontend-design skill";
+            } else {
+              p.className = "reveal-result no";
+              p.textContent = "Not part of the test: the design live before it";
+            }
+            card.querySelector(".idea").insertAdjacentElement("afterend", p);
           });
-        };
-        var n = 0;
-        var html = window.FF.SCREENS.map(function (g) {
-          return (
-            '<div class="section"><h2>' + esc(g.group) + '</h2><div class="screen-list">' +
-            g.items
-              .map(function (s) {
-                n++;
-                return (
-                  '<a href="app.html#' + esc(s[0]) + '"><span class="row-main"><span class="row-title" style="display:block">' + esc(s[1]) +
-                  '</span><span class="path">' + esc(s[0]) + "</span></span>" +
-                  (s[2] ? '<span class="badge badge-planned">planned · ' + s[2] + "</span>" : '<span class="badge badge-green">built</span>') +
-                  "</a>"
-                );
-              })
-              .join("") +
-            "</div></div>"
-          );
-        }).join("");
-        document.getElementById("screens").innerHTML = html;
-        document.getElementById("count").textContent = n + " screens.";
+          document.getElementById("reveal-note").textContent = "The designers of A and C used Anthropic's frontend-design skill; B and D did not. None saw another's work.";
+          button.setAttribute("aria-pressed", "true");
+          button.textContent = "Hide";
+        });
       })();
     </script>
   </body>

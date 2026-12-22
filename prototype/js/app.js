@@ -34,7 +34,7 @@
     var v = U.viewer();
     return '<div class="proto-banner" role="note"><span class="tag">Prototype, made-up data</span>' +
       '<button type="button" class="viewas" data-action="viewAsSheet" title="View as another Member" aria-label="Viewing as ' + esc(v.name) + ", " + (v.role === "parent" ? "a Parent" : "a Child") + '. Change">as ' + esc(U.first(v)) + " ▾</button>" +
-      '<span class="spacer"></span><a href="index.html">Screens</a><button type="button" data-action="resetData" title="Reset the made-up data">Reset</button></div>';
+      '<span class="spacer"></span><a href="screens.html">Screens</a><button type="button" data-action="resetData" title="Reset the made-up data">Reset</button></div>';
   }
 
   function header(route, path) {

@@ -1,0 +1,13 @@
+{
+  "name": "ForteFamily prototype, design A",
+  "short_name": "Family proto A",
+  "start_url": "app.html#/",
+  "scope": "../../",
+  "display": "standalone",
+  "background_color": "#fbf5ea",
+  "theme_color": "#211b14",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
