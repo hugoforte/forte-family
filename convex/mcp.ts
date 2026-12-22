@@ -126,7 +126,7 @@ function authkitDomain(): string | null {
 // forward /.well-known, and RFC 9728 lets it live apart from the resource.
 function publicOrigin(): string {
   const origin = env.MCP_PUBLIC_ORIGIN;
-  if (!origin) return env.CONVEX_SITE_URL;
+  if (origin === undefined) return env.CONVEX_SITE_URL;
   let parsed: URL | null = null;
   try {
     parsed = new URL(origin);
@@ -166,6 +166,8 @@ function signInNeeded(error?: string) {
 export const endpoint = httpAction(async (ctx, request) => {
   const domain = authkitDomain();
   if (!domain) return notSetUp();
+  // A bad MCP_PUBLIC_ORIGIN fails every request, not only signed-in ones.
+  resourceUrl();
   // MCP clients are programs, not web pages; a page's request could come from
   // a site the Member happens to visit (DNS rebinding), so none is accepted.
   if (request.headers.has("Origin")) return json({ error: "Requests from web pages are not accepted" }, 403);

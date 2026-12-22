@@ -164,6 +164,7 @@ describe("the MCP endpoint", () => {
 
   it("fails loudly when the app's origin is not a lowercase https origin", async () => {
     const bad = [
+      "",
       "family.example.com",
       "http://family.example.com",
       "https://family.example.com/mcp",
@@ -176,9 +177,7 @@ describe("the MCP endpoint", () => {
       await expect(t.fetch("/.well-known/oauth-protected-resource/mcp")).rejects.toThrow(
         `MCP_PUBLIC_ORIGIN must be a lowercase https origin with no path or trailing slash, such as https://family.example.com, not ${origin}`,
       );
-      await expect(rpc(t, await tokenFor("user_child"), ping)).rejects.toThrow(
-        "MCP_PUBLIC_ORIGIN must be a lowercase https origin",
-      );
+      await expect(rpc(t, null, ping)).rejects.toThrow("MCP_PUBLIC_ORIGIN must be a lowercase https origin");
     }
   });
 

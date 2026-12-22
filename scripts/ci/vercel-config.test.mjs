@@ -18,7 +18,8 @@ describe("vercel.json", () => {
   });
 
   it("forwards no /.well-known path, which Vercel does not let a rewrite touch", () => {
-    expect(config.rewrites.filter((r) => r.source.startsWith("/.well-known"))).toEqual([]);
+    expect(firstMatch("/.well-known/oauth-protected-resource/mcp")).toBeUndefined();
+    expect(firstMatch("/.well-known/oauth-protected-resource")).toBeUndefined();
   });
 
   it("still serves the app's page for its own routes", () => {
