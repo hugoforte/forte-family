@@ -5,7 +5,9 @@
   "use strict";
   var KEY = "ff-design-c-theme";
   var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  var memo = null; // this page's choice, which wins even when saving it failed
   function saved() {
+    if (memo) return memo;
     try { return localStorage.getItem(KEY); } catch (e) { return null; }
   }
   function current() {
@@ -31,15 +33,10 @@
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest(".theme-toggle");
     if (!b) return;
-    var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    try {
-      localStorage.setItem(KEY, next);
-      apply();
-    } catch (err) {
-      // Storage refused (private mode): the choice lasts until the page reloads.
-      document.documentElement.setAttribute("data-theme", next);
-      b.setAttribute("aria-pressed", next === "dark" ? "true" : "false");
-    }
+    memo = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    // Storage refused (private mode): the choice lasts until the page reloads.
+    try { localStorage.setItem(KEY, memo); } catch (err) { /* memo keeps it */ }
+    apply();
   });
   window.FFTheme = {
     button: function () {

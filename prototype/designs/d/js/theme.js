@@ -7,7 +7,9 @@
   var root = document.documentElement;
   var media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
+  var memo = null; // this page's pick, which wins even when saving it failed
   function saved() {
+    if (memo) return memo;
     try { var v = localStorage.getItem(KEY); return v === "light" || v === "dark" ? v : null; } catch (e) { return null; }
   }
   function resolved() { return saved() || (media && media.matches ? "dark" : "light"); }
@@ -34,8 +36,8 @@
     var btn = e.target.closest && e.target.closest("[data-theme-toggle]");
     if (!btn) return;
     e.preventDefault();
-    var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    try { localStorage.setItem(KEY, next); } catch (err) { /* private mode: the pick lasts this page only */ }
+    memo = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    try { localStorage.setItem(KEY, memo); } catch (err) { /* private mode: the pick lasts this page only */ }
     apply();
   });
   // The app re-renders its bar on every click: label the new button.

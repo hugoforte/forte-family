@@ -7,7 +7,9 @@
   var root = document.documentElement;
   var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
+  var memo = null; // this page's choice, which wins even when saving it failed
   function stored() {
+    if (memo) return memo;
     try { return localStorage.getItem(KEY); } catch (e) { return null; }
   }
   function current() {
@@ -35,8 +37,8 @@
     var b = e.target.closest && e.target.closest(".theme-toggle");
     if (!b) return;
     e.preventDefault();
-    var next = current() === "dark" ? "light" : "dark";
-    try { localStorage.setItem(KEY, next); } catch (err) { /* private mode: the choice lasts this page only */ root.setAttribute("data-theme", next); return; }
+    memo = current() === "dark" ? "light" : "dark";
+    try { localStorage.setItem(KEY, memo); } catch (err) { /* private mode: the choice lasts this page only */ }
     apply();
   });
 
