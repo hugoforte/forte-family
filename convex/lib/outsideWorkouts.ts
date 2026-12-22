@@ -6,7 +6,6 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import type { ExerciseFinder, OutsideExercise } from "./exercises";
-import { programWorkoutMoved } from "./programs";
 import { MAX_EXERCISES, MAX_SETS, MAX_WORKOUT_BYTES, parseWorkoutFields } from "./workouts";
 
 export type OutsideService = { id: string; name: string };
@@ -54,7 +53,6 @@ export async function bringInWorkouts(
   const refused: string[] = [];
   const refusals: Refusal[] = [];
   const addedIds: string[] = [];
-  const programIds = new Set<string>();
   for (const raw of workouts) {
     const w = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
     const title = typeof w.title === "string" ? w.title.slice(0, 60) : "A Workout";
@@ -90,13 +88,11 @@ export async function bringInWorkouts(
       await ctx.db.insert("workouts", { ...fields, ...(tagged ? { program: tagged } : {}), memberId: batch.member._id, exercises: named, source, version: 1 });
       added += 1;
       addedIds.push(source.externalId);
-      if (tagged) programIds.add(tagged.id);
       if (program !== undefined && batch.programTags === "drop") untagged += 1;
     } catch (err) {
       if (!(err instanceof ConvexError)) throw err;
       refuse(String(err.data));
     }
   }
-  if (programIds.size > 0) await programWorkoutMoved(ctx, batch.member._id, [...programIds]);
   return { added, untagged, refused, refusals, addedIds };
 }
