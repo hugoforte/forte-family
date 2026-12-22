@@ -6,7 +6,9 @@
 // done within BACKDATE_GRACE before it does, such as the session the Member
 // started the Program at and logged after. A change
 // to the weights or the next workout carries the replayed state forward as
-// the new baseline.
+// the new baseline, and so does logging a Program Workout once more than
+// CARRY_AFTER follow it (only the older ones go in, and editing or deleting
+// one of those no longer moves the Program, as after a change).
 // Starting, changing and stopping are kinds of change for applyOrPropose,
 // each one's own part (doOwn) for the Member themselves.
 import { ConvexError } from "convex/values";
@@ -35,10 +37,16 @@ import type { ProposalKind } from "./proposals";
 import { KG_PER_LB, WEIGHT_UNITS, type WeightUnit } from "./trainingRules";
 
 // Program Workouts replayed at most; a change to the weights or the next
-// workout starts the count again.
+// workout starts the count again, and carryForward keeps it near CARRY_AFTER.
 export const MAX_REPLAY = 1000;
 const MAX_WEIGHT_KG = 1000;
 export const BACKDATE_GRACE = 6 * 60 * 60 * 1000;
+// Past this many Program Workouts since the baseline, logging one carries the
+// older ones forward into the baseline (carryForward), keeping at least the
+// newest KEEP_REPLAYED, so editing a recent one still moves the Program and
+// a replay stays far below MAX_REPLAY and a transaction's read limit.
+export const CARRY_AFTER = 100;
+export const KEEP_REPLAYED = 20;
 
 async function memberNamed(ctx: QueryCtx | MutationCtx, raw: string): Promise<Doc<"members">> {
   const id = ctx.db.normalizeId("members", raw);
@@ -83,7 +91,16 @@ export async function programState(ctx: QueryCtx | MutationCtx, enrollment: Doc<
   if (workouts.length > MAX_REPLAY) {
     throw new ConvexError(`More than ${MAX_REPLAY} ${program.name} Workouts since its weights were last set; stop it and start it again from the weights it shows`);
   }
-  const sessions = workouts.filter((w) => w.at >= enrollment.since - BACKDATE_GRACE).map((w) => ({
+  const replayed = replayOver(enrollment, workouts);
+  return { program, states: replayed.states, lastKey: replayed.lastKey ?? enrollment.lastKey, outcomes: replayed.outcomes };
+}
+
+// The Workouts done late enough to count: from countsFrom when the baseline
+// was carried forward, else within BACKDATE_GRACE before it was set.
+const counts = (enrollment: Doc<"enrollments">, w: Doc<"workouts">) => w.at >= (enrollment.countsFrom ?? enrollment.since - BACKDATE_GRACE);
+
+function replayOver(enrollment: Doc<"enrollments">, workouts: Doc<"workouts">[]) {
+  const sessions = workouts.filter((w) => counts(enrollment, w)).map((w) => ({
     at: w.at,
     workoutKey: w.program!.workoutKey,
     exercises: w.exercises.map((e) => ({
@@ -93,8 +110,56 @@ export async function programState(ctx: QueryCtx | MutationCtx, enrollment: Doc<
     })),
   }));
   const baseline = Object.fromEntries(enrollment.baseline.map((b) => [stateKey(b.exercise, b.equipment), { weight: b.weight, failures: b.failures }]));
-  const replayed = replay(program, enrollment.unit, baseline, sessions, PROGRAM_EQUIPMENT);
-  return { program, states: replayed.states, lastKey: replayed.lastKey ?? enrollment.lastKey, outcomes: replayed.outcomes };
+  return replay(PROGRAMS[enrollment.programId], enrollment.unit, baseline, sessions, PROGRAM_EQUIPMENT);
+}
+
+const baselineOf = (states: ExerciseStates) =>
+  Object.entries(states).map(([key, s]) => {
+    const [exercise, equipment] = key.split(":");
+    return { exercise, equipment, weight: s.weight, failures: s.failures };
+  });
+
+// What carrying forward patches onto the Enrollment, or nothing while few
+// Program Workouts follow the baseline. Of the ones that count, in the order
+// replay takes them (when each was done, then when logged), all but the
+// newest KEEP_REPLAYED go into the baseline, never splitting Workouts done at
+// the same time. The kept ones count from just after the last one carried,
+// and never from before the old line, so a Workout that did not count still
+// does not. since moves to just before the first kept one logged; what was
+// logged after it and does not count stays read, and ignored.
+async function carryForward(ctx: MutationCtx, enrollment: Doc<"enrollments">): Promise<Partial<Doc<"enrollments">>> {
+  const workouts = await ctx.db
+    .query("workouts")
+    .withIndex("by_member_program", (q) => q.eq("memberId", enrollment.memberId).eq("program.id", enrollment.programId).gt("_creationTime", enrollment.since))
+    .take(MAX_REPLAY + 1);
+  if (workouts.length <= CARRY_AFTER) return {};
+  const floor = enrollment.countsFrom ?? enrollment.since - BACKDATE_GRACE;
+  const counting = workouts.filter((w) => counts(enrollment, w)).sort((a, b) => a.at - b.at || a._creationTime - b._creationTime);
+  let cut = Math.max(counting.length - KEEP_REPLAYED, 0);
+  while (cut > 0 && cut < counting.length && counting[cut - 1].at === counting[cut].at) cut--;
+  const carried = counting.slice(0, cut);
+  const kept = counting.slice(cut);
+  const firstKeptLogged = Math.min(...kept.map((w) => w._creationTime));
+  const since = Math.max(enrollment.since, ...workouts.filter((w) => w._creationTime < firstKeptLogged).map((w) => w._creationTime));
+  if (carried.length === 0 && since === enrollment.since) return {};
+  const replayed = replayOver(enrollment, carried);
+  return {
+    baseline: baselineOf(replayed.states),
+    lastKey: replayed.lastKey ?? enrollment.lastKey,
+    since,
+    countsFrom: carried.length > 0 ? Math.max(carried[carried.length - 1].at + 1, floor) : floor,
+  };
+}
+
+// A Program Workout of the Member was logged, changed or deleted: their
+// Enrollment's version moves, so a change asked for before (a Proposal
+// waiting, a form left open) is refused rather than applied over it, and the
+// baseline is carried forward when Workouts pile up. programIds are the
+// Programs the Workout was, before and after the change.
+export async function programWorkoutMoved(ctx: MutationCtx, memberId: Id<"members">, programIds: (string | undefined)[]): Promise<void> {
+  const enrollment = await enrollmentOf(ctx, memberId);
+  if (!enrollment || !programIds.includes(enrollment.programId)) return;
+  await ctx.db.patch("enrollments", enrollment._id, { ...(await carryForward(ctx, enrollment)), version: enrollment.version + 1 });
 }
 
 export type NextWorkout = { workoutKey: string; title: string; exercises: PlannedExercise[] };
@@ -284,12 +349,10 @@ const change: ProposalKind<ChangeArgs> = {
     // The workout before the one asked for, so that one comes next.
     const lastKey = args.nextKey === undefined ? state.lastKey : keys[(keys.indexOf(args.nextKey) + keys.length - 1) % keys.length];
     await ctx.db.patch("enrollments", enrollment._id, {
-      baseline: Object.entries(states).map(([key, s]) => {
-        const [exercise, equipment] = key.split(":");
-        return { exercise, equipment, weight: s.weight, failures: s.failures };
-      }),
+      baseline: baselineOf(states),
       lastKey,
       since: Date.now(),
+      countsFrom: undefined,
       warmUps: args.warmUps ?? enrollment.warmUps,
       version: enrollment.version + 1,
     });

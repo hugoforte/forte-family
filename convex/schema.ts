@@ -332,9 +332,15 @@ export default defineSchema({
     // The last workout before since, so the next one is known before any is logged.
     lastKey: v.optional(v.string()),
     since: v.number(),
+    // Set when older Workouts were carried forward into the baseline: the
+    // Workouts replayed are those done from then on. Absent, those done
+    // within a grace before since.
+    countsFrom: v.optional(v.number()),
     // Starts at the time the Enrollment started (firstVersion in
-    // lib/programs.ts) and goes up by one on every change, so a request or
-    // Proposal made for an Enrollment since stopped never matches the next.
+    // lib/programs.ts) and goes up by one on every change, and whenever one
+    // of its Program Workouts is logged, changed or deleted, so a request or
+    // Proposal made before is never applied over what came since, and one
+    // made for an Enrollment since stopped never matches the next.
     version: v.number(),
   }).index("by_member", ["memberId"]),
 
