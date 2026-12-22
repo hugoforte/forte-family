@@ -5,6 +5,9 @@
   "use strict";
   var FF = (window.FF = window.FF || {});
   var KEY = "ff-prototype-v1";
+  // Raise when the data's shape changes: saved state of another version is
+  // dropped for the seed.
+  var VERSION = 1;
   var MIN = 60e3, H = 60 * MIN, D = 24 * H;
 
   function at(daysFromToday, hour, minute) {
@@ -29,7 +32,7 @@
   function seed() {
     var now = Date.now();
     return {
-      version: 1,
+      version: VERSION,
       viewerId: "m1",
       family: { name: "Marlowe Family" },
       settings: { unit: "lb", notifications: false, backupStale: false, workerDown: false },
@@ -361,7 +364,7 @@
       var raw = localStorage.getItem(KEY);
       if (raw) {
         var db = JSON.parse(raw);
-        if (db && db.version === 1) return db;
+        if (db && db.version === VERSION) return db;
       }
     } catch (e) {
       console.warn("Prototype state could not be read; starting from the seed.", e);

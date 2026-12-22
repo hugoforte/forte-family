@@ -16,7 +16,7 @@ A clickable mock-up of the whole app, for trying ideas on a phone before they ar
 ## How it is built
 
 - `css/app.css`: the design system (teal brand, stone neutrals, as in the app).
-- `js/data.js`: the made-up Family and every slice's data, saved to `localStorage`.
+- `js/data.js`: the made-up Family and every slice's data, saved to `localStorage`. Raise its `VERSION` when the data's shape changes, so a phone holding the old shape starts again from the seed instead of breaking.
 - `js/ui.js`: shared helpers and components, and the Access rules (a Member's Agent acts at the lower of its own Access and the Member's).
 - `js/app.js`: the hash router (`app.html#/chores`), the shell, the banner and the event handling (`data-action`, `data-submit`, `data-change`, `data-filter`).
 - `js/screens-built.js`, `js/screens-planned.js`: one entry per screen in `FF.routes`.
