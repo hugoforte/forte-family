@@ -15,11 +15,21 @@ name: Playwright E2E
 # two runs would race for the same deployment. Not on reopen either: a closed
 # PR's previews are deleted (on merge, or by the nightly sweep), so a
 # reopened PR needs a push to build one.
+#
+# Not for a change made only of the prototype either: Vercel builds no
+# deployment for one (scripts/ci/vercel-ignore-build.mjs), so there would be
+# nothing to test. Both use the paths in scripts/ci/prototype-paths.mjs.
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review]
+    paths-ignore:
+      - "prototype/**"
+      - ".github/workflows/prototype-pages.yml"
   push:
     branches: [main]
+    paths-ignore:
+      - "prototype/**"
+      - ".github/workflows/prototype-pages.yml"
   schedule:
     - cron: "17 9 * * 1"
 
