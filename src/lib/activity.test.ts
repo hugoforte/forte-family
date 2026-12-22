@@ -104,6 +104,8 @@ describe("describeActivity", () => {
   it("says what came in from outside, and who brought it in for someone else", () => {
     expect(describeActivity({ action: "connection.added", actorName: "Sam", summary: "Tonal (sam@example.com)" })).toBe("Sam connected Tonal (sam@example.com)");
     expect(describeActivity({ action: "connection.removed", actorName: "Sam", summary: "Tonal (sam@example.com)" })).toBe("Sam disconnected Tonal (sam@example.com)");
+    expect(describeActivity({ action: "connection.removed", actorName: "Pat", subjectName: "Sam", summary: "Tonal (sam@example.com)" })).toBe("Pat disconnected Sam's Tonal (sam@example.com)");
+    expect(describeActivity({ action: "connection.removed", actorName: "Sam", subjectName: "Sam", summary: "Tonal (sam@example.com)" })).toBe("Sam disconnected Tonal (sam@example.com)");
     expect(describeActivity({ action: "exercise.broughtIn", actorName: "Sam", summary: "2 Exercises from Tonal: Face Pull (Tonal), Lunge" })).toBe(
       "Sam brought in 2 Exercises from Tonal: Face Pull (Tonal), Lunge",
     );

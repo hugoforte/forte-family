@@ -74,7 +74,7 @@ async function bringInBatch(ctx: MutationCtx, caller: Caller, member: Doc<"membe
   if (result.added > 0) {
     await recordChangeIn(ctx, "training", "workout.imported", caller, member._id, `${result.added} Workout${result.added === 1 ? "" : "s"} from ${told}`);
   }
-  return result;
+  return { added: result.added, untagged: result.untagged, refused: result.refused };
 }
 
 export const workouts = mutation({

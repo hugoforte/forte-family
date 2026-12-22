@@ -33,7 +33,7 @@ Seen by every Member who has Access to its Area, or, when Shared with named Memb
 _Avoid_: Public, visible
 
 **Connection**:
-A Member's link to an outside service through its Connector, such as their Google Calendar, Oura or Withings account.
+A Member's link to an outside service through its Connector, such as their Google Calendar, Oura or Withings account. It is polled only while its Member consents; a restore leaves it **paused** until they resume it. A Workout it brought that the Training rules refused waits on it, **not brought in**, until the Member tries it again or dismisses it.
 _Avoid_: Device, account link
 
 **Connector**:

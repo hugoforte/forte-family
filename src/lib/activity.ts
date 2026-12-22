@@ -92,7 +92,8 @@ export function describeActivity(
     case "connection.added":
       return `${actor(e)} connected ${e.summary ?? "an outside service"}`;
     case "connection.removed":
-      return `${actor(e)} disconnected ${e.summary ?? "an outside service"}`;
+      // A Parent may disconnect a Child's Connection.
+      return `${actor(e)} disconnected ${e.subjectName && e.actorName && e.actorName !== e.subjectName ? `${e.subjectName}'s ` : ""}${e.summary ?? "an outside service"}`;
     case "workout.imported":
       // A Connection's poll is logged as its own Member's; an import names whoever ran it.
       return e.actorName && e.actorName !== e.subjectName
