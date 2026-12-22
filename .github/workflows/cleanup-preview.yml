@@ -9,9 +9,11 @@ name: Clean up preview deployments
 #   - by hand, one branch: gh workflow run cleanup-preview.yml -f branch=<branch>
 #   - by hand, the nightly sweep: gh workflow run cleanup-preview.yml
 #     (add -f dry_run=true to list what would go and delete nothing).
-# The branch's Convex preview backend deletes itself after 5 days.
+# Each time it also deletes the same branches' Convex preview backends, which
+# otherwise fill the Convex team's deployment quota until they expire after 5
+# days, when the environment holds CONVEX_CLEANUP_TOKEN and CONVEX_PROJECT_ID.
 #
-# The Vercel token lives only in the "vercel-cleanup" environment, which
+# The Vercel and Convex tokens live only in the "vercel-cleanup" environment, which
 # GitHub hands to runs of main alone (its deployment branch rule), so no
 # branch's code, this file as a branch changes it included, can read it.
 # Not on pull_request: even a merged pull request's close runs as
@@ -25,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: "The branch whose Vercel previews to delete; empty runs the nightly sweep"
+        description: "The branch whose Vercel and Convex previews to delete; empty runs the nightly sweep"
         required: false
         type: string
       dry_run:
@@ -61,6 +63,9 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          # Optional: without them the Convex previews are left to expire.
+          CONVEX_CLEANUP_TOKEN: ${{ secrets.CONVEX_CLEANUP_TOKEN }}
+          CONVEX_PROJECT_ID: ${{ secrets.CONVEX_PROJECT_ID }}
           GITHUB_TOKEN: ${{ github.token }}
           COMMIT_SHA: ${{ github.sha }}
           # A push can carry several merges (a stack landing): the script

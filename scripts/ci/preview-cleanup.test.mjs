@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  convexPreviewsToDelete,
   mergedBranches,
   previewsBeforeMerge,
   previewsOfBranch,
@@ -108,5 +109,44 @@ describe("previewsBeforeMerge", () => {
     const merged = NOW - 1000;
     const previews = [dep("before", "feat/a", merged - 1), dep("at", "feat/a", merged), dep("after", "feat/a", merged + 1)];
     expect(previewsBeforeMerge(previews, "feat/a", merged).map((d) => d.uid)).toEqual(["before", "at"]);
+  });
+});
+
+describe("convexPreviewsToDelete", () => {
+  const convex = (name, previewIdentifier, createTime, deploymentType = "preview") => ({
+    name,
+    deploymentType,
+    previewIdentifier,
+    createTime,
+  });
+  const all = [
+    convex("prod", null, old, "prod"),
+    convex("dev", null, old, "dev"),
+    convex("done", "feat/done", fresh),
+    convex("open", "feat/open", old),
+    convex("old-orphan", "feat/orphan", old),
+    convex("fresh-orphan", "feat/new", fresh),
+    convex("prefix", "feat/done-more", old),
+  ];
+  const open = new Set(["feat/open"]);
+  const names = (list) => list.map((d) => d.name);
+
+  it("deletes the Convex previews of the branches given, whatever their age, never an open pull request's", () => {
+    expect(names(convexPreviewsToDelete(all, open, ["feat/done", "feat/open"], NOW))).toEqual(["done"]);
+  });
+
+  it("matches branch names exactly, so a longer name sharing the prefix is kept", () => {
+    expect(names(convexPreviewsToDelete(all, open, ["feat/done"], NOW))).not.toContain("prefix");
+  });
+
+  it("sweeps, with no branches given, each preview of no open pull request past the grace", () => {
+    expect(names(convexPreviewsToDelete(all, open, null, NOW))).toEqual(["old-orphan", "prefix"]);
+  });
+
+  it("never returns production, dev, main's or a deployment with no branch", () => {
+    const odd = [...all, convex("nameless", null, old), convex("main-preview", "main", old)];
+    const swept = names(convexPreviewsToDelete(odd, new Set(), null, NOW));
+    for (const kept of ["prod", "dev", "nameless", "main-preview"]) expect(swept).not.toContain(kept);
+    expect(names(convexPreviewsToDelete(odd, new Set(), ["main"], NOW))).toEqual([]);
   });
 });

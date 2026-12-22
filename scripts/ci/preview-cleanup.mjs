@@ -1,6 +1,7 @@
 // @ts-check
-// Which Vercel preview deployments the cleanup deletes. Free of side effects,
-// so it is tested without Vercel or GitHub (preview-cleanup.test.mjs).
+// Which Vercel and Convex preview deployments the cleanup deletes. Free of
+// side effects, so it is tested without Vercel, Convex or GitHub
+// (preview-cleanup.test.mjs).
 
 /**
  * @typedef {{ uid: string, url?: string, target?: string | null, createdAt: number, meta?: { githubCommitRef?: string } }} VercelDeployment
@@ -82,6 +83,29 @@ export function mergedBranches(prs, repository, openPrBranches) {
  */
 export function previewsBeforeMerge(deployments, branch, mergedAt) {
   return previewsOfBranch(deployments, branch).filter((d) => d.createdAt <= mergedAt);
+}
+
+/**
+ * @typedef {{ name: string, deploymentType: string, previewIdentifier: string | null, createTime: number }} ConvexDeployment
+ */
+
+/**
+ * The Convex preview deployments to delete. Convex names a preview after its
+ * branch (previewIdentifier) and gives it no commit time, so it goes with its
+ * branch: given branches, the previews of exactly those; with none (the
+ * sweep), each preview older than SWEEP_GRACE_MS. Never production, dev,
+ * main's or an open pull request's.
+ * @param {ConvexDeployment[]} deployments
+ * @param {Set<string>} openPrBranches
+ * @param {string[] | null} branches
+ * @param {number} now
+ */
+export function convexPreviewsToDelete(deployments, openPrBranches, branches, now) {
+  return deployments.filter((d) => {
+    const branch = d.previewIdentifier;
+    if (d.deploymentType !== "preview" || !branch || branch === "main" || openPrBranches.has(branch)) return false;
+    return branches ? branches.includes(branch) : now - d.createTime > SWEEP_GRACE_MS;
+  });
 }
 
 /**

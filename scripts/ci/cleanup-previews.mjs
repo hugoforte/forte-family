@@ -6,11 +6,16 @@
 //     branches whose pull requests a push to main merged, built before the
 //     merge.
 //   --sweep: those of every branch with no open pull request, past a grace.
+// Then the Convex preview deployments of the same branches (the sweep: of
+// every branch with no open pull request, past the grace), when
+// CONVEX_CLEANUP_TOKEN (a Convex team access token) and CONVEX_PROJECT_ID are
+// set.
 // --dry-run lists them and deletes nothing. Run by cleanup-preview.yml.
-// Needs VERCEL_TOKEN, VERCEL_PROJECT_ID, VERCEL_TEAM_ID; --merged and --sweep
-// also need GITHUB_TOKEN (contents and pull-requests: read) and
-// GITHUB_REPOSITORY.
+// Needs VERCEL_TOKEN, VERCEL_PROJECT_ID, VERCEL_TEAM_ID; --merged, --sweep
+// and the Convex step also need GITHUB_TOKEN (contents and pull-requests:
+// read) and GITHUB_REPOSITORY.
 import {
+  convexPreviewsToDelete,
   mergedBranches,
   previewsBeforeMerge,
   previewsOfBranch,
@@ -29,8 +34,8 @@ const vercelHeaders = { Authorization: `Bearer ${token}` };
 
 /**
  * A request, tried up to 3 times while the server answers 5xx or the network
- * fails. Every request here (GET, and DELETE, whose 404 counts as done) is
- * safe to repeat.
+ * fails. Every request here (GET, and the deletes, whose 404 counts as done)
+ * is safe to repeat.
  * @param {string} url
  * @param {RequestInit} init
  */
@@ -142,13 +147,18 @@ async function previewsOfMergedBranches() {
   for (const { branch: b, mergedAt } of branches) {
     previews.push(...previewsBeforeMerge(await listDeployments(b), b, mergedAt));
   }
-  return previews;
+  return { previews, branches: branches.map((b) => b.branch) };
 }
 
 let doomed;
+/** The branches whose Convex previews go too; null for the sweep. */
+let doneBranches = null;
 if (sweep) doomed = previewsToSweep(await listDeployments(), await openPrBranches(), Date.now());
-else if (merged) doomed = await previewsOfMergedBranches();
-else doomed = previewsOfBranch(await listDeployments(branch), branch);
+else if (merged) ({ previews: doomed, branches: doneBranches } = await previewsOfMergedBranches());
+else {
+  doomed = previewsOfBranch(await listDeployments(branch), branch);
+  doneBranches = [branch];
+}
 
 if (doomed.length === 0) {
   console.log(branch ? `No preview deployments for "${branch}".` : "No previews to delete.");
@@ -169,4 +179,44 @@ for (const d of doomed) {
   }
   if (!res.ok) throw new Error(`Deleting ${what} failed (${res.status}): ${await res.text()}`);
   console.log(`Deleted ${what}.`);
+}
+
+await cleanUpConvex();
+
+/**
+ * Deletes the Convex preview deployments of the same branches (the sweep: of
+ * branches with no open pull request), which otherwise count against the
+ * Convex team's deployment quota until they expire.
+ */
+async function cleanUpConvex() {
+  const { CONVEX_CLEANUP_TOKEN: convexToken, CONVEX_PROJECT_ID: convexProject } = process.env;
+  if (!convexToken || !convexProject) {
+    console.log("::notice title=Convex previews kept::No CONVEX_CLEANUP_TOKEN or CONVEX_PROJECT_ID; Convex previews expire on their own.");
+    return;
+  }
+  if (doneBranches?.length === 0) return;
+  const convexHeaders = { Authorization: `Bearer ${convexToken}` };
+  const res = await requestWithRetry(`https://api.convex.dev/v1/projects/${convexProject}/list_deployments`, {
+    headers: convexHeaders,
+  });
+  if (!res.ok) throw new Error(`Listing Convex deployments failed (${res.status}): ${await res.text()}`);
+  const gone = convexPreviewsToDelete(await res.json(), await openPrBranches(), doneBranches, Date.now());
+  if (gone.length === 0) console.log("No Convex previews to delete.");
+  for (const d of gone) {
+    const what = `Convex preview ${d.name} of ${d.previewIdentifier}`;
+    if (dryRun) {
+      console.log(`Would delete ${what}.`);
+      continue;
+    }
+    const del = await requestWithRetry(`https://api.convex.dev/v1/deployments/${d.name}/delete`, {
+      method: "POST",
+      headers: convexHeaders,
+    });
+    if (del.status === 404) {
+      console.log(`Already gone: ${what}.`);
+      continue;
+    }
+    if (!del.ok) throw new Error(`Deleting ${what} failed (${del.status}): ${await del.text()}`);
+    console.log(`Deleted ${what}.`);
+  }
 }
