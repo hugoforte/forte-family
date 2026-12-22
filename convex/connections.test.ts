@@ -199,6 +199,24 @@ describe("Connections", () => {
     expect(c.refused.map((r) => r.title)).toEqual(["Strength", "Strength"]);
   });
 
+  it("show refused Workouts only with Access to Training, and let them be tried again or dismissed only with Act", async () => {
+    const { t, asChild, asParent, childId } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = { workouts: [imported("1", { at: NOW + 7 * 24 * 60 * 60 * 1000 })] };
+    await poll(t);
+    const [refused] = (await asChild.query(api.connections.mine, {}))[0].refused;
+    const setTraining = (level: "off" | "see") => asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "training", level });
+
+    await setTraining("see");
+    expect((await asChild.query(api.connections.mine, {}))[0].refused).toHaveLength(1);
+    for (const change of [api.connections.retryRefused, api.connections.dismissRefused]) {
+      await expect(asChild.mutation(change, { refusedId: refused._id })).rejects.toMatchObject({ data: "Access to Training is See: no changes" });
+    }
+    await setTraining("off");
+    expect((await asChild.query(api.connections.mine, {}))[0].refused).toEqual([]);
+    expect(await t.run(async (ctx) => ctx.db.query("refusedWorkouts").collect())).toHaveLength(1);
+  });
+
   it("bring a refused Workout in again only while its Connector is turned on", async () => {
     const { t, asChild } = await setup();
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
@@ -520,6 +538,17 @@ describe("Connections", () => {
       await ctx.db.patch("connections", c._id, { consentJobId: undefined });
     });
     expect((await asChild.query(api.connections.mine, {}))[0].paused).toBe(true);
+  });
+
+  it("bring in nothing a poll fetched once its Connection is paused, keeping the cursor for Resume", async () => {
+    const { t, childId } = await setup();
+    // A poll already under way when a restore paused the Connection.
+    const connectionId = await t.run(async (ctx) =>
+      ctx.db.insert("connections", { memberId: childId, connectorId: "fake", account: "sam@gym.example", sealed: "v1:x", failures: 0, nextPollAt: NOW, cursor: "c1" }),
+    );
+    await t.mutation(internal.connections.bringIn, { connectionId, workouts: [imported("1")], cursor: "c2", more: false });
+    expect(await workouts(t)).toEqual([]);
+    expect((await connections(t))[0].cursor).toBe("c1");
   });
 
   it("let only the Member resume their Connection", async () => {

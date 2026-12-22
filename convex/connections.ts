@@ -158,12 +158,19 @@ export const mine = query({
   ),
   handler: async (ctx) => {
     const member = await requireMember(ctx);
+    // Refused Workouts are Training records: shown only with Access to it.
+    const mayRead = await requireAccess(ctx, { kind: "member", member }, "training", "read").then(
+      () => true,
+      () => false,
+    );
     return await Promise.all(
       (await connectionsOf(ctx, member._id)).map(async (c) => {
-        const refused = await ctx.db
-          .query("refusedWorkouts")
-          .withIndex("by_connection", (q) => q.eq("connectionId", c._id))
-          .take(MAX_REFUSED);
+        const refused = mayRead
+          ? await ctx.db
+              .query("refusedWorkouts")
+              .withIndex("by_connection", (q) => q.eq("connectionId", c._id))
+              .take(MAX_REFUSED)
+          : [];
         return {
           ...(await describeConnection(ctx, c)),
           // In the order they were refused, not the index's externalId order.
@@ -316,12 +323,12 @@ export const retryRefused = mutation({
   handler: async (ctx, { refusedId }) => {
     const member = await requireMember(ctx);
     const row = await ownRefused(ctx, member, refusedId);
+    await requireOwnTraining(ctx, member);
     if (row.workout === undefined) throw new ConvexError(`${row.title} was too large to keep, so it cannot be brought in again`);
     const connection = await ctx.db.get("connections", row.connectionId);
     if (!connection) throw new ConvexError("That Workout is gone");
     // A deployment without the Connector (a restore drill's) writes nothing.
     connectorFor(connection.connectorId);
-    await requireOwnTraining(ctx, member);
     const { refusals } = await bringInFrom(ctx, connection, member, [JSON.parse(row.workout)]);
     if (refusals.length > 0) {
       await ctx.db.patch("refusedWorkouts", row._id, { reason: refusals[0].reason });
@@ -339,7 +346,9 @@ export const dismissRefused = mutation({
   returns: v.null(),
   handler: async (ctx, { refusedId }) => {
     const member = await requireMember(ctx);
-    await ctx.db.delete("refusedWorkouts", (await ownRefused(ctx, member, refusedId))._id);
+    const row = await ownRefused(ctx, member, refusedId);
+    await requireOwnTraining(ctx, member);
+    await ctx.db.delete("refusedWorkouts", row._id);
     return null;
   },
 });
@@ -501,6 +510,9 @@ export const bringIn = internalMutation({
       await dropConnection(ctx, c);
       return null;
     }
+    // Paused while the poll ran (a restore): nothing comes in, and the cursor
+    // stays, so the Member's Resume fetches the same Workouts again.
+    if (!(await consentOf(ctx, c))) return null;
     await requireOwnTraining(ctx, member);
     const { refused, refusals, addedIds } = await bringInFrom(ctx, c, member, workouts);
     const notKept = await keepRefused(ctx, c, refusals, addedIds);
