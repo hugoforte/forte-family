@@ -183,7 +183,6 @@ const edit: ProposalKind<EditArgs> = {
     await checkEdit(ctx, args);
     const chore = await choreFor(ctx, args.choreId);
     const { choreId: _, version: __, ...fields } = args;
-    await dropEarlierVersions(ctx, "chore", chore._id);
     await ctx.db.patch("chores", chore._id, { ...fields, ...dueFields(fields), version: chore.version + 1 });
     await syncReminder(ctx, chore._id);
     const activityId = await recordChange(ctx, "chore.changed", proposer, chore.assigneeId, describeChore(fields, await memberName(ctx, chore.assigneeId)));
