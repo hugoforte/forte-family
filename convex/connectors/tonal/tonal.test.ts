@@ -274,7 +274,7 @@ describe("the Tonal Connector", () => {
     tonalApi.activities = [activity("a1", "2026-12-19T07:00:00.000Z")];
     await asChild.action(api.connections.connect, { connectorId: "tonal", fields: { email: "sam@example.org", password: "right" } });
     await t.mutation(internal.connections.pollDue, {});
-    // Only what is due now: a Connection's consent job waits a year.
+    // Only what is due now: a Connection's consent job waits 20 days.
     await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
     const workouts = await t.run(async (ctx) => ctx.db.query("workouts").collect());
     expect(workouts).toHaveLength(1);

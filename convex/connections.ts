@@ -55,26 +55,34 @@ async function requireOwnTraining(ctx: QueryCtx | MutationCtx, member: Doc<"memb
 
 // The Member's consent to polling a Connection, while it holds: its job,
 // still pending. A restored row's job is cancelled (the Member disconnected
-// after the Backup) or not here at all (another deployment, or a Connection
-// from before consent was kept).
+// after the Backup), has run (it gave a newer one after the Backup), or is
+// not here at all (another deployment, or a Connection from before consent
+// was kept).
 async function consentOf(ctx: QueryCtx | MutationCtx, c: Doc<"connections">) {
   const id = c.consentJobId ? ctx.db.system.normalizeId("_scheduled_functions", c.consentJobId) : null;
   const job = id ? await ctx.db.system.get(id) : null;
   return job && job.state.kind === "pending" ? job : null;
 }
 
+// due names the job, so a job can tell whether it is the one its Connection holds.
 async function giveConsent(ctx: MutationCtx, connectionId: Id<"connections">): Promise<void> {
-  const consentJobId = await ctx.scheduler.runAfter(CONSENT_MS, internal.connections.renewConsent, { connectionId });
+  const consentJobId = await ctx.scheduler.runAfter(CONSENT_MS, internal.connections.renewConsent, { connectionId, due: Date.now() + CONSENT_MS });
   await ctx.db.patch("connections", connectionId, { consentJobId });
 }
 
-// The consent holds until it is withdrawn: each job gives the next. A
-// Connection's one job is cancelled with it, so no other job runs for it.
+// The consent holds until it is withdrawn: each job gives the next. Only the
+// job the Connection holds renews it. Any other ends its chain: one a restore
+// left behind (the row came back naming an older job) or one the Member's
+// Resume replaced. A running mutation sees its own job as pending, so it
+// tells itself apart by due, not by state.
 export const renewConsent = internalMutation({
-  args: { connectionId: v.id("connections") },
+  args: { connectionId: v.id("connections"), due: v.number() },
   returns: v.null(),
-  handler: async (ctx, { connectionId }) => {
-    if (await ctx.db.get("connections", connectionId)) await giveConsent(ctx, connectionId);
+  handler: async (ctx, { connectionId, due }) => {
+    const c = await ctx.db.get("connections", connectionId);
+    const id = c?.consentJobId ? ctx.db.system.normalizeId("_scheduled_functions", c.consentJobId) : null;
+    const held = id ? await ctx.db.system.get(id) : null;
+    if (c && (held?.args[0] as { due?: number } | undefined)?.due === due) await giveConsent(ctx, connectionId);
     return null;
   },
 });
@@ -311,6 +319,8 @@ export const retryRefused = mutation({
     if (row.workout === undefined) throw new ConvexError(`${row.title} was too large to keep, so it cannot be brought in again`);
     const connection = await ctx.db.get("connections", row.connectionId);
     if (!connection) throw new ConvexError("That Workout is gone");
+    // A deployment without the Connector (a restore drill's) writes nothing.
+    connectorFor(connection.connectorId);
     await requireOwnTraining(ctx, member);
     const { refusals } = await bringInFrom(ctx, connection, member, [JSON.parse(row.workout)]);
     if (refusals.length > 0) {
@@ -488,15 +498,20 @@ export const bringIn = internalMutation({
     if (!c) return null;
     const member = await ctx.db.get("members", c.memberId);
     if (!member) {
-      await ctx.db.delete("connections", c._id);
+      await dropConnection(ctx, c);
       return null;
     }
     await requireOwnTraining(ctx, member);
     const { refused, refusals, addedIds } = await bringInFrom(ctx, c, member, workouts);
     const notKept = await keepRefused(ctx, c, refusals, addedIds);
     // Those with no id, then those past MAX_REFUSED.
-    const kept = new Set(refusals.filter((r) => !notKept.includes(r)).map((r) => `${r.title}: ${r.reason}`));
-    const lost = refused.filter((text) => !kept.delete(text));
+    const kept = new Map<string, number>();
+    for (const r of refusals.filter((r) => !notKept.includes(r))) kept.set(`${r.title}: ${r.reason}`, (kept.get(`${r.title}: ${r.reason}`) ?? 0) + 1);
+    const lost = refused.filter((text) => {
+      const left = kept.get(text) ?? 0;
+      kept.set(text, left - 1);
+      return left <= 0;
+    });
     await ctx.db.patch("connections", c._id, {
       ...(cursor === undefined ? {} : { cursor }),
       lastPolledAt: Date.now(),
@@ -515,7 +530,7 @@ export const failed = internalMutation({
     const c = await ctx.db.get("connections", connectionId);
     if (!c) return null;
     if (!(await ctx.db.get("members", c.memberId))) {
-      await ctx.db.delete("connections", c._id);
+      await dropConnection(ctx, c);
       return null;
     }
     const connector = enabledConnectors(env.CONNECTORS).find((x) => x.id === c.connectorId);

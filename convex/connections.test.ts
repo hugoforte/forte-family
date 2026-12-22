@@ -58,7 +58,7 @@ const activity = (t: T) => t.run(async (ctx) => (await ctx.db.query("activity").
 
 async function poll(t: T) {
   await t.mutation(internal.connections.pollDue, {});
-  // Only what is due now: a Connection's consent job waits a year.
+  // Only what is due now: a Connection's consent job waits 20 days.
   await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
 }
 
@@ -186,6 +186,29 @@ describe("Connections", () => {
     expect((await activity(t)).at(-1)).toEqual(["workout.imported", "1 Workout from Fake Gym"]);
     await asChild.mutation(api.connections.dismissRefused, { refusedId: c.refused[1]._id });
     expect((await asChild.query(api.connections.mine, {}))[0].refused).toEqual([]);
+  });
+
+  it("keep refused Workouts of the same title each, naming none of them lost", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const ahead = NOW + 7 * 24 * 60 * 60 * 1000;
+    fake.next = { workouts: [imported("1", { at: ahead, title: "Strength" }), imported("2", { at: ahead, title: "Strength" })] };
+    await poll(t);
+    const [c] = await asChild.query(api.connections.mine, {});
+    expect(c.error).toBeUndefined();
+    expect(c.refused.map((r) => r.title)).toEqual(["Strength", "Strength"]);
+  });
+
+  it("bring a refused Workout in again only while its Connector is turned on", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = { workouts: [imported("1", { at: NOW + 7 * 24 * 60 * 60 * 1000 })] };
+    await poll(t);
+    const [refused] = (await asChild.query(api.connections.mine, {}))[0].refused;
+    vi.stubEnv("CONNECTORS", "");
+    vi.setSystemTime(NOW + 8 * 24 * 60 * 60 * 1000);
+    await expect(asChild.mutation(api.connections.retryRefused, { refusedId: refused._id })).rejects.toMatchObject({ data: "Fake Gym is not turned on for this Family" });
+    expect(await workouts(t)).toEqual([]);
   });
 
   it("let only the Member retry or dismiss their refused Workouts, and forget them on Disconnect", async () => {
@@ -379,6 +402,23 @@ describe("Connections", () => {
     expect((await connections(t))[0].error).toBe("A Connection logs Workouts as yours, so it needs Act in Training");
     await asParent.mutation(api.members.remove, { memberId: childId });
     expect(await connections(t)).toEqual([]);
+    // Their consent and refused Workouts go with them.
+    const left = await t.run(async (ctx) => ({
+      consents: (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => j.name.includes("renewConsent") && j.state.kind === "pending"),
+      refused: await ctx.db.query("refusedWorkouts").collect(),
+    }));
+    expect(left).toEqual({ consents: [], refused: [] });
+  });
+
+  it("let a Parent disconnect a Child's Connection, never another Parent's", async () => {
+    const { t, asParent, parentId } = await setup();
+    const otherParent = await t.run(async (ctx) => ctx.db.insert("members", { name: "Alex", email: "alex@example.org", role: "parent", workosUserId: "user_alex" }));
+    const asOther = t.withIdentity({ subject: "user_alex" });
+    await asOther.action(api.connections.connect, { connectorId: "fake", fields: { email: "alex@gym.example", password: "right" } });
+    const [theirs] = await asOther.query(api.connections.mine, {});
+    await expect(asParent.mutation(api.connections.disconnect, { connectionId: theirs._id })).rejects.toMatchObject({ data: "That Connection is gone" });
+    expect((await connections(t)).map((c) => c.memberId)).toEqual([otherParent]);
+    expect(parentId).not.toBe(otherParent);
   });
 
   it("disconnect the Member's own, leaving the Workouts brought in, and never a Parent's for a Child", async () => {
@@ -446,13 +486,25 @@ describe("Connections", () => {
     await poll(t);
     expect(fake.seen).toEqual(["token-1"]);
 
-    // A Backup taken before that holds the job that has run since.
+    // A Backup taken before that, restored in place (an import keeps each _id),
+    // holds the job that has run since.
     const { _id: _, _creationTime: __, ...row } = backedUp;
     await t.run(async (ctx) => {
-      await ctx.db.delete("connections", renewed._id);
-      await ctx.db.insert("connections", row);
+      await ctx.db.replace("connections", renewed._id, row);
     });
     expect((await asChild.query(api.connections.mine, {}))[0].paused).toBe(true);
+    // The job given after the Backup runs, and gives no consent back.
+    vi.advanceTimersByTime(20 * 24 * 60 * 60 * 1000 + 1);
+    await t.finishInProgressScheduledFunctions();
+    expect((await asChild.query(api.connections.mine, {}))[0].paused).toBe(true);
+
+    // Resumed, one consent holds, and Disconnect withdraws it.
+    await asChild.mutation(api.connections.resume, { connectionId: renewed._id });
+    const pendingConsents = () =>
+      t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => j.name.includes("renewConsent") && j.state.kind === "pending").length);
+    expect(await pendingConsents()).toBe(1);
+    await asChild.mutation(api.connections.disconnect, { connectionId: renewed._id });
+    expect(await pendingConsents()).toBe(0);
   });
 
   it("pause a Connection restored onto another deployment, or kept from before consent was asked", async () => {
