@@ -64,7 +64,7 @@ function ConnectionsContent({ isParent }: { isParent: boolean }) {
               <ConnectionItem key={c._id} connection={c} notify={notify}>
                 {c.paused && (
                   <>
-                    <p className="text-sm text-stone-600">Paused: nothing comes in until you resume it. This happens when the Family's data was restored.</p>
+                    <p className="text-sm text-stone-600">Paused: nothing comes in until you resume it. A Connection pauses when the Family's data is restored, and once when ForteFamily first asked for this.</p>
                     <button type="button" className={`${primary} w-full`} onClick={() => act(() => resume({ connectionId: c._id }).then(() => `${c.name} is resumed.`))}>
                       Resume
                     </button>
@@ -184,7 +184,7 @@ function Connect({ connector, onConnected }: { connector: Available; onConnected
   return (
     <form onSubmit={submit} aria-label={`Connect ${connector.name}`} className="space-y-3 rounded-lg bg-white p-4">
       <h2 className="text-lg font-semibold">Connect {connector.name}</h2>
-      <p className="text-sm text-stone-600">Your sign-in goes to {connector.name} once; what it gives back is kept sealed, and only you see or use it. Parents see in the Activity that you connected.</p>
+      <p className="text-sm text-stone-600">Your sign-in goes to {connector.name} once; what it gives back is kept sealed, and only you use it. Parents see the Connection, never your sign-in, and can disconnect it.</p>
       {connector.fields.map((f) => (
         <label key={f.name} className="block">
           <span className="text-sm font-medium">{f.label}</span>
