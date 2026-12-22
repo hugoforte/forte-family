@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { Caller } from "./lib/access";
 import { applyOrPropose } from "./lib/proposals";
@@ -99,6 +99,44 @@ describe("putting back an Agent's edit", () => {
     ]);
     await expect(asParent.mutation(api.activity.putBack, { activityId: agentEntry._id })).rejects.toMatchObject({ data: "That change can no longer be put back" });
     expect(await onlyWorkout(t)).toMatchObject({ title: "Leg day 2", version: 3 });
+  });
+
+  it("keeps the Workout as it was before an Agent's first edit through its later ones", async () => {
+    const { t, asParent, asChild, childId } = await setup();
+    await asChild.mutation(api.workouts.add, legDay(childId));
+    const before = await onlyWorkout(t);
+    const agentChange = (args: Record<string, unknown>) =>
+      t.mutation(internal.mcpTraining.changeWorkout, { workosUserId: "user_child", arguments: JSON.stringify({ workoutId: before._id, ...args }) });
+    // The Agent empties the Workout, then edits it again.
+    await agentChange({ version: 1, exercises: [{ exerciseId: SQUAT, sets: [] }], notes: null });
+    await agentChange({ version: 2, title: "Legs." });
+
+    const edits = (await asParent.query(api.activity.recent, {})).filter((e) => e.action === "workout.changed");
+    expect(edits.map((e) => e.canPutBack ?? false)).toEqual([true, false]);
+    await asParent.mutation(api.activity.putBack, { activityId: edits[0]._id });
+    expect(await onlyWorkout(t)).toMatchObject({ title: "Leg day", notes: "Felt strong", exercises: before.exercises, version: 4 });
+  });
+
+  it("lists an Agent's edit to put back past the newest 100 changes", async () => {
+    const { t, asParent, asChild, childId } = await setup();
+    await asChild.mutation(api.workouts.add, legDay(childId));
+    const w = await onlyWorkout(t);
+    await asAgent(t, childId, "workout.edit", { ...legDay(childId), title: "Legs", workoutId: w._id, version: 1 });
+    for (let i = 0; i < 100; i++) await asChild.mutation(api.workouts.add, { ...legDay(childId), title: `Run ${i}` });
+    const recent = await asParent.query(api.activity.recent, {});
+    expect(recent).toHaveLength(101);
+    expect(recent[100]).toMatchObject({ action: "workout.changed", canPutBack: true });
+  });
+
+  it("keeps nothing to put back once a Parent confirms the Chore", async () => {
+    const { t, asParent, asChild, parentId, childId } = await setup();
+    await asParent.mutation(api.chores.add, { ...feedCat, assigneeId: childId });
+    const chore = await onlyChore(t);
+    await asAgent(t, parentId, "chore.edit", { ...feedCat, points: 7, choreId: chore._id, version: 1 });
+    await asChild.mutation(api.chores.markDone, { choreId: chore._id });
+    await asParent.mutation(api.chores.confirm, { choreId: chore._id });
+    expect(await t.run(async (ctx) => ctx.db.query("earlierVersions").collect())).toEqual([]);
+    expect((await asParent.query(api.activity.recent, {})).some((e) => e.canPutBack)).toBe(false);
   });
 
   it("says a deleted record is gone, and lets only a Parent put back", async () => {

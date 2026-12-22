@@ -264,7 +264,6 @@ const edit: ProposalKind<EditArgs> = {
   apply: async (ctx, args, proposer) => {
     const workout = await workoutFor(ctx, args.workoutId, args.version, args.memberId);
     const { memberId: _, workoutId: __, version: ___, ...fields } = args;
-    await dropEarlierVersions(ctx, "workout", workout._id);
     await ctx.db.patch("workouts", workout._id, {
       at: fields.at,
       durationMin: fields.durationMin,
