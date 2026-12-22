@@ -86,12 +86,13 @@ describe("a Parent's Rewards", () => {
       await ctx.db.delete("rewards", id);
       return id;
     });
-    for (const [rewardId, version] of [
-      [reward._id, 1],
-      [reward._id, 2],
-      [gone, 1],
+    // Stale, unchanged at the current version, and deleted: each read first would say so.
+    for (const [rewardId, version, points] of [
+      [reward._id, 1, movie.points],
+      [reward._id, 2, 50],
+      [gone, 1, movie.points],
     ] as const) {
-      await expect(asChild.mutation(api.rewards.edit, { ...movie, rewardId, version })).rejects.toMatchObject({ data: "No Access to Chores and Rewards" });
+      await expect(asChild.mutation(api.rewards.edit, { ...movie, points, rewardId, version })).rejects.toMatchObject({ data: "No Access to Chores and Rewards" });
     }
   });
 
