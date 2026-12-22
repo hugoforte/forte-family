@@ -145,6 +145,32 @@ describe("the MCP endpoint", () => {
     );
   });
 
+  it("names the app's own domain as the MCP URL when the app forwards /mcp here", async () => {
+    vi.stubEnv("MCP_PUBLIC_ORIGIN", "https://family.example.com");
+    const t = newTest();
+    await familyWithParentAndChild(t);
+    const res = await rpc(t, null, ping);
+    expect(res.headers.get("WWW-Authenticate")).toBe(
+      `Bearer resource_metadata="https://family.example.com/.well-known/oauth-protected-resource/mcp"`,
+    );
+    const meta = (await (await t.fetch("/.well-known/oauth-protected-resource/mcp")).json()) as { resource: string };
+    expect(meta.resource).toBe("https://family.example.com/mcp");
+    const forApp = await tokenFor("user_child", {}, { aud: "https://family.example.com/mcp" });
+    expect((await rpc(t, forApp, ping)).status).toBe(200);
+    // A token for the deployment's own URL was not asked for this resource.
+    expect((await rpc(t, await tokenFor("user_child"), ping)).status).toBe(401);
+  });
+
+  it("fails loudly when the app's origin is not a bare https origin", async () => {
+    for (const bad of ["family.example.com", "http://family.example.com", "https://family.example.com/mcp"]) {
+      vi.stubEnv("MCP_PUBLIC_ORIGIN", bad);
+      const t = newTest();
+      await expect(t.fetch("/.well-known/oauth-protected-resource/mcp")).rejects.toThrow(
+        "MCP_PUBLIC_ORIGIN must be an https origin such as https://family.example.com",
+      );
+    }
+  });
+
   it("serves only POST", async () => {
     const t = newTest();
     const res = await t.fetch("/mcp", { method: "GET" });

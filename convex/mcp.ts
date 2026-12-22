@@ -120,8 +120,20 @@ function authkitDomain(): string | null {
   return domain;
 }
 
-const resourceUrl = () => `${env.CONVEX_SITE_URL}/mcp`;
-const metadataUrl = () => `${env.CONVEX_SITE_URL}/.well-known/oauth-protected-resource/mcp`;
+// The origin clients reach the MCP server at: the app's own domain when it
+// forwards /mcp and its metadata here (MCP_PUBLIC_ORIGIN), else this
+// deployment's own site URL. Tokens must be issued for that origin's /mcp.
+function publicOrigin(): string {
+  const origin = env.MCP_PUBLIC_ORIGIN;
+  if (!origin) return env.CONVEX_SITE_URL;
+  if (!/^https:\/\/[a-z0-9.-]+$/i.test(origin)) {
+    throw new Error(`MCP_PUBLIC_ORIGIN must be an https origin such as https://family.example.com, not ${origin}`);
+  }
+  return origin;
+}
+
+const resourceUrl = () => `${publicOrigin()}/mcp`;
+const metadataUrl = () => `${publicOrigin()}/.well-known/oauth-protected-resource/mcp`;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
