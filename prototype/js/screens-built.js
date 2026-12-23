@@ -43,7 +43,7 @@
   } };
 
   /* ======================= Home ======================= */
-  R["/"] = { title: "Home", render: function () {
+  R["/"] = { title: "Home", layout: "dashboard", render: function () {
     var v = U.viewer(), isP = U.isParent();
     // Fridge Door greets the viewer with their avatar beside the words.
     var hello = "<h1>Hi, " + esc(U.first(v)) + "</h1><p class=\"lede\">" + U.date(Date.now()) + "</p>";
@@ -58,7 +58,9 @@
       var stat = function (href, area, n, lbl) {
         return '<a class="stat tone-' + area[0] + " zone z-" + area[2] + (n ? "" : " is-zero") + '" data-room="' + area[1] + '" href="#' + href + '"><span class="num">' + n + '</span><span class="lbl">' + lbl + "</span></a>";
       };
-      out += '<div class="section"><h2>Waiting for you</h2><div class="stat-row">' +
+      // home-main, home-side and home-areas place Home's blocks on a big
+      // screen (css/layout.css).
+      out += '<div class="section home-main"><h2>Waiting for you</h2><div class="stat-row">' +
         stat("/proposals", ["proposals", "proposals", "home"], pend, pend === 1 ? "Proposal" : "Proposals") +
         stat("/chores", ["chores", "chores", "chores"], conf, "Chores to confirm") +
         stat("/chores/rewards", ["rewards", "chores", "chores"], give, "Rewards to give") + "</div></div>";
@@ -67,19 +69,19 @@
       var mine = db().chores.filter(function (c) { return c.status === "open" && (c.assigneeId === v.id || c.assigneeId === null); });
       out += U.listSection("Your Chores", mine, function (c) {
         return '<li><span class="row-main"><span class="row-title">' + esc(c.title) + '</span><span class="meta subline">' + choreMeta(c) + '</span></span><button class="btn btn-primary btn-sm" data-action="markDone" data-id="' + c.id + '">Done</button></li>';
-      }, { empty: "No Chores to do.", link: '<a href="#/chores">All Chores</a>' });
+      }, { empty: "No Chores to do.", link: '<a href="#/chores">All Chores</a>', cls: "home-main" });
     }
     // Today (planned Calendar)
     if (U.viewerCan("calendar")) {
       var today = db().calendar.events.filter(function (e) { return new Date(e.start).toDateString() === new Date().toDateString(); });
-      out += '<div class="section zone z-calendar"><div class="section-head"><h2>Today ' + U.planned(6) + '</h2><a href="#/calendar">Week</a></div><ul class="list">' +
+      out += '<div class="section home-side zone z-calendar"><div class="section-head"><h2>Today ' + U.planned(6) + '</h2><a href="#/calendar">Week</a></div><ul class="list">' +
         (today.length ? today.map(function (e) { return '<li><span class="row-main"><span class="row-title">' + esc(e.title) + '</span><span class="meta subline">' + U.time(e.start) + " to " + U.time(e.end) + "</span></span></li>"; }).join("") : '<li class="empty">Nothing on the calendar today.</li>') + "</ul></div>";
     }
     var en = db().enrollments[v.id];
     if (en && U.viewerCan("training")) {
-      out += '<div class="section zone z-training"><div class="section-head"><h2>Next workout</h2><a href="#/training">Training</a></div><div class="card compact"><p class="row-title">StrongLifts Workout ' + en.next + '</p><p class="meta">' + nextWorkout(en).map(function (l) { return l.name + " " + l.weight + " " + en.unit; }).join(" · ") + '</p><a class="btn btn-primary" href="#/training/log?program=1">Log this workout</a></div></div>';
+      out += '<div class="section home-side zone z-training"><div class="section-head"><h2>Next workout</h2><a href="#/training">Training</a></div><div class="card compact"><p class="row-title">StrongLifts Workout ' + en.next + '</p><p class="meta">' + nextWorkout(en).map(function (l) { return l.name + " " + l.weight + " " + en.unit; }).join(" · ") + '</p><a class="btn btn-primary" href="#/training/log?program=1">Log this workout</a></div></div>';
     }
-    out += '<div class="section"><h2>Areas</h2><div class="grid-areas">' + areaTiles() + "</div></div>";
+    out += '<div class="section home-areas"><h2>Areas</h2><div class="grid-areas">' + areaTiles() + "</div></div>";
     out += U.linkRow("/notifications", "Notifications on this device");
     out += U.note([
       "The real Home today says only \"Chores are here. Calendar, Tasks and more arrive slice by slice.\" and links to Notifications. This Home is a proposal: what waits for you, today, the next workout, then every Area.",
@@ -108,7 +110,7 @@
   }
 
   /* ======================= More ======================= */
-  R["/more"] = { title: "More", render: function () {
+  R["/more"] = { title: "More", layout: "columns", render: function () {
     var isP = U.isParent();
     function item(href, icon, title, meta, slice) {
       return '<li><a class="row" data-room="' + icon + '" href="#' + href + '"><span class="row-icon tone-' + FF.toneOf(href) + " zone z-" + FF.zoneOf(href) + '">' + U.icon(icon) + '</span><span class="row-main"><span class="row-title">' + esc(title) + "</span>" + (meta ? '<span class="meta subline">' + esc(meta) + "</span>" : "") + "</span>" + (slice ? U.planned(slice) : "") + '<span class="chev">›</span></a></li>';
@@ -135,13 +137,15 @@
   } };
 
   /* ======================= Family (Members) ======================= */
-  R["/family"] = { title: "Family", back: "/more", backLabel: "More", render: function () {
+  R["/family"] = { title: "Family", back: "/more", backLabel: "More", layout: "columns", render: function () {
     var v = U.viewer(), isP = U.isParent();
     var list = '<ul class="list" aria-label="Members">' + db().members.map(function (m) {
       var meta = (m.role === "parent" ? "Parent" : "Child") + (m.email ? " · " + esc(m.email) : "") +
         (isP && m.signedIn === false ? (m.signedInBefore ? " · sign-in reset, not signed in again yet" : " · not signed in yet") : "");
       var btns = isP && m.id !== v.id ? '<div class="btn-col">' + (m.signedIn ? '<button class="btn btn-sm btn-quiet btn-neutral" data-action="resetSignIn" data-id="' + m.id + '">Reset sign-in</button>' : "") + '<button class="btn btn-sm btn-danger" data-action="removeMember" data-id="' + m.id + '">Remove</button></div>' : "";
-      return '<li>' + U.avatar(m) + '<span class="row-main"><span class="row-title">' + esc(m.name) + (m.id === v.id ? " (you)" : "") + '</span><span class="meta subline">' + meta + "</span></span>" + btns + "</li>";
+      // member-row: below about 480 px, Reset sign-in and Remove go under the
+      // name, so a long name keeps the row's width (css/layout.css).
+      return '<li class="member-row">' + U.avatar(m) + '<span class="row-main"><span class="row-title">' + esc(m.name) + (m.id === v.id ? " (you)" : "") + '</span><span class="meta subline">' + meta + "</span></span>" + btns + "</li>";
     }).join("") + "</ul>";
     var out = '<section class="page">' + U.pageHead("Family") + U.msg("family") + list;
     if (isP) {
@@ -225,7 +229,7 @@
     if (s.kind === "member") return U.memberLevel(s.memberId, area);
     return (db().access[s.key] || {})[area] || "off";
   }
-  R["/access"] = { title: "Access", back: "/family", backLabel: "Family", render: function () {
+  R["/access"] = { title: "Access", back: "/family", backLabel: "Family", layout: "columns", render: function () {
     if (!U.isParent()) return U.notAllowed("Access", "Only a Parent sets Access.");
     var subs = subjects();
     var cur = subs.find(function (s) { return s.key === FF.view.accessSubject; }) || subs.find(function (s) { return s.kind === "agent"; });
@@ -269,7 +273,7 @@
   };
 
   /* ======================= Proposals ======================= */
-  R["/proposals"] = { title: "Proposals", render: function () {
+  R["/proposals"] = { title: "Proposals", layout: "columns", render: function () {
     var v = U.viewer(), isP = U.isParent();
     var out = '<section class="page">' + U.pageHead("Proposals") + U.msg("proposals");
     if (isP) {
@@ -338,7 +342,7 @@
     return esc(bits.join(" · "));
   }
   function choresNav(cur) { return U.seg("Chores and Rewards", [["/chores", "Chores"], ["/chores/rewards", "Rewards"]], cur); }
-  R["/chores"] = { title: "Chores", render: function () {
+  R["/chores"] = { title: "Chores", layout: "columns", render: function () {
     if (!U.viewerCan("choresAndRewards")) return U.notAllowed("Chores", "A Parent turned Chores and Rewards off for you.");
     var v = U.viewer(), isP = U.isParent();
     var waiting = db().chores.filter(function (c) { return c.status === "done"; });
@@ -431,7 +435,7 @@
 
   /* ======================= Rewards ======================= */
   function rewardText(r) { return U.pointsText(r.points) + (r.allowance ? " · " + U.money(r.allowance) + " Allowance" : ""); }
-  R["/chores/rewards"] = { title: "Rewards", back: null, render: function () {
+  R["/chores/rewards"] = { title: "Rewards", back: null, layout: "columns", render: function () {
     if (!U.viewerCan("choresAndRewards")) return U.notAllowed("Rewards", "A Parent turned Chores and Rewards off for you.");
     var v = U.viewer(), isP = U.isParent();
     var bal = db().points[v.id] || 0, canBuy = !isP && db().points[v.id] != null;
@@ -584,7 +588,7 @@
   }
   function trainingNav(cur) { return U.seg("Training", [["/training", "Workouts"], ["/training/exercises", "Exercises"], ["/training/connections", "Connections"]], cur); }
 
-  R["/training"] = { title: "Training", render: function () {
+  R["/training"] = { title: "Training", layout: "columns", render: function () {
     if (!U.viewerCan("training")) return U.notAllowed("Training", "A Parent turned Training off for you.");
     var v = U.viewer();
     var whose = FF.view.whose == null ? v.id : FF.view.whose;
@@ -808,7 +812,7 @@
   };
 
   /* ----- Exercises ----- */
-  R["/training/exercises"] = { title: "Exercises", render: function () {
+  R["/training/exercises"] = { title: "Exercises", layout: "columns", render: function () {
     var list = db().exercises.slice().sort(function (a, b) { return (b.own ? 1 : 0) - (a.own ? 1 : 0) || a.name.localeCompare(b.name); });
     return '<section class="page">' + U.pageHead("Training") + trainingNav("/training/exercises") +
       U.field("Find an Exercise", '<input class="input" type="search" placeholder="Squat" data-filter="exlist">') +

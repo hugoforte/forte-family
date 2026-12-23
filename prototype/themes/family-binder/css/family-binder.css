@@ -105,6 +105,8 @@ html[data-theme="dark"] {
 }
 
 /* The color of each Area: on the screen (.shell[data-area]) and on any link into it. */
+/* More belongs to no Area: it keeps the page's ink on any screen. */
+.tabbar a[href="#/more"] { --a-l: #3b2f27; --t-l: #ece3d5; --a-d: #e8dccb; --t-d: #2e2620; }
 [data-area="home"], [href="#/"] { --a-l: #a3410f; --t-l: #fbe4d3; --a-d: #ffab7a; --t-d: #3a2216; }
 [data-area="chores"], [href^="#/chores"], [href^="app.html#/chores"] { --a-l: #b42318; --t-l: #fde2dd; --a-d: #ff9787; --t-d: #3d1c18; }
 [data-area="training"], [href^="#/training"], [href^="app.html#/training"] { --a-l: #0b6b61; --t-l: #d3eee9; --a-d: #5fd3c3; --t-d: #14302c; }
@@ -879,4 +881,34 @@ html[data-theme="dark"] .rec-btn { border-color: #3d1c18; }
   .tabbar { padding-bottom: 18px; }
   .sheet-backdrop { align-items: center; }
   .sheet { border-radius: 26px; }
+}
+
+/* ---------- Layout (with css/layout.css) ----------
+   Rules here start with "html" to win over css/layout.css, which loads
+   after this file. */
+html .seg { --ff-seg-bg: var(--sheet); }
+html .list a.row { min-height: 44px; }
+@media (min-width: 1024px) {
+  /* The side rail: the binder's divider tabs, each edged in its Area's
+     color; the open section's tab is pulled out in full color. */
+  html .shell > .tabbar { padding: 18px 12px 24px 4px; }
+  html .shell > .tabbar ul { gap: 6px; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
+  html .shell > .tabbar a {
+    padding: 4px 12px; border: 1px solid var(--line); border-left: 6px solid var(--a);
+    border-radius: 4px 14px 14px 4px; background: var(--sheet); color: var(--ink);
+    font-size: 0.9375rem; font-weight: 700;
+    transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+  }
+  html .shell > .tabbar a svg { width: 21px; height: 21px; color: var(--a); }
+  html .shell > .tabbar a:hover { transform: translateX(3px); }
+  html .shell > .tabbar a:active { transform: translateX(3px) scale(0.98); }
+  html .shell > .tabbar a[aria-current="page"] {
+    background: var(--a); border-color: var(--a); color: var(--on-a); font-weight: 800;
+    transform: translateX(8px); box-shadow: 0 6px 14px -8px rgba(30, 20, 10, 0.55);
+  }
+  html .shell > .tabbar a[aria-current="page"] svg { color: currentColor; animation: none; }
+  html .shell > .tabbar .dot { box-shadow: 0 0 0 2px var(--sheet); }
+  html .shell > .tabbar .rail-head {
+    font-family: var(--font-display); font-style: italic; font-size: 1.0625rem; font-weight: 600; color: var(--ink-2);
+  }
 }

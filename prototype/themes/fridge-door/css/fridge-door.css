@@ -787,6 +787,46 @@ a.slot-meal { font-weight: 650; text-decoration: none; }
   .page > .page-head:first-child, .page > h1:first-child { padding-left: 24px; padding-right: 24px; }
 }
 
+/* ===================== Layout (with css/layout.css) =====================
+   Rules here start with "html" to win over css/layout.css, which loads
+   after this file. */
+html .seg { --ff-seg-bg: var(--surface); }
+/* On a one-column screen the band keeps the content area's full width, as
+   it hangs from the top bar, and its words line up with the column. */
+@media (min-width: 1024px) {
+  /* The side rail: the dock stood upright, each place a magnet in its
+     zone's color; the open one sits on its own tint, its magnet askew. */
+  html .shell > .tabbar {
+    top: calc(var(--ff-rail-top, 52px) + 12px); margin-top: 12px; padding: 10px;
+    border: 1px solid var(--line); border-radius: 26px; box-shadow: var(--shadow-lg);
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
+    -webkit-backdrop-filter: saturate(1.5) blur(16px); backdrop-filter: saturate(1.5) blur(16px);
+    max-height: calc(100dvh - var(--ff-rail-top, 52px) - 24px);
+  }
+  html .shell > .tabbar ul { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html .shell > .tabbar a { border-radius: 18px; padding: 5px 10px 5px 5px; font-size: 0.9375rem; color: var(--muted); }
+  html .shell > .tabbar a:hover { background: var(--surface-2); color: var(--ink); }
+  html .shell > .tabbar a svg {
+    width: 36px; height: 36px; padding: 8px; border-radius: 13px;
+    background: var(--accent); color: var(--on-accent); stroke-width: 2;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.18), 0 6px 10px -6px rgba(0, 0, 0, 0.5);
+    transition: transform 0.18s;
+  }
+  html .shell > .tabbar a:not(.zone) svg { background: var(--surface-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  html .shell > .tabbar a[aria-current="page"] { color: var(--accent-text); background: var(--accent-soft); }
+  html .shell > .tabbar a[aria-current="page"] svg { transform: rotate(-6deg); }
+  html .shell > .tabbar .dot { box-shadow: none; }
+  html .shell > .tabbar .rail-areas { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  html .shell > .tabbar .rail-head { font-family: var(--font-display); font-size: 0.8125rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--minor); }
+  html .shell[data-layout="single"] main > .page { max-width: none; }
+  html .shell[data-layout="single"] main > .page > * { width: 100%; max-width: var(--ff-read, 46rem); align-self: center; }
+  html .shell[data-layout="single"] main > .page > :is(.page-head, h1):first-child {
+    width: auto; max-width: none; align-self: stretch;
+    padding-left: calc((100% - var(--ff-read, 46rem)) / 2 + 16px);
+    padding-right: calc((100% - var(--ff-read, 46rem)) / 2 + 16px);
+  }
+}
+
 /* ===================== Motion ===================== */
 @keyframes ff-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes ff-fade { from { opacity: 0; } to { opacity: 1; } }

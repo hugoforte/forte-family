@@ -37,7 +37,7 @@
     sleep: { name: "Sleep", unit: "h", dec: 1 },
     height: { name: "Height", unit: "in", dec: 1 }
   };
-  R["/health"] = { title: "Health", render: function () {
+  R["/health"] = { title: "Health", layout: "columns", render: function () {
     var off = areaOff("health", "Health"); if (off) return off;
     var who = healthWho(), m = U.member(who), o = db().health.observations[who] || {};
     var drafts = db().health.documents.filter(function (d) { return d.status === "drafts" && healthPeople().some(function (p) { return p.id === d.memberId; }); });
@@ -65,7 +65,7 @@
   } };
   A.takeDose = function (el, d) { var md = find(db().health.medications, d.id); md.doses.today = "taken"; U.toast(md.name + ": taken."); };
 
-  R["/health/trends"] = { title: "Trends", back: "/health", backLabel: "Health", render: function (params) {
+  R["/health/trends"] = { title: "Trends", back: "/health", backLabel: "Health", layout: "columns", render: function (params) {
     var off = areaOff("health", "Trends"); if (off) return off;
     var who = healthWho(), o = db().health.observations[who] || {};
     var keys = Object.keys(o).filter(function (k) { return OBS[k] && o[k].length; });
@@ -103,7 +103,7 @@
     FF.go("/health");
   };
 
-  R["/health/reports"] = { title: "Reports", back: "/health", backLabel: "Health", render: function () {
+  R["/health/reports"] = { title: "Reports", back: "/health", backLabel: "Health", layout: "columns", render: function () {
     var off = areaOff("health", "Reports"); if (off) return off;
     var docs = db().health.documents.filter(function (d) { return healthPeople().some(function (p) { return p.id === d.memberId; }); });
     var st = FF.view.upload;
@@ -133,7 +133,7 @@
   };
   // A route per document, registered on demand.
   function docRoute(id) {
-    return { title: "Check Drafts", back: "/health/reports", backLabel: "Reports", render: function () {
+    return { title: "Check Drafts", back: "/health/reports", backLabel: "Reports", layout: "columns", render: function () {
       var d = find(db().health.documents, id);
       if (!d) return R["/404"].render();
       var waiting = d.results.filter(function (r) { return r.approved === null; }).length;
@@ -161,7 +161,7 @@
     U.toast("All Drafts approved.");
   };
 
-  R["/health/medications"] = { title: "Medications", back: "/health", backLabel: "Health", render: function () {
+  R["/health/medications"] = { title: "Medications", back: "/health", backLabel: "Health", layout: "columns", render: function () {
     var off = areaOff("health", "Medications"); if (off) return off;
     var meds = db().health.medications.filter(function (x) { return healthPeople().some(function (p) { return p.id === x.memberId; }); });
     return '<section class="page">' + U.pageHead("Medications", { slice: 5, lede: "Each Medication has a Schedule; each Dose is recorded as taken or missed, with a Reminder." }) + healthNav("/health/medications") +
@@ -203,7 +203,7 @@
   /* ======================= Calendar (slice 6) ======================= */
   function monday(offsetWeeks) { var d = new Date(); d.setHours(0, 0, 0, 0); var dow = (d.getDay() + 6) % 7; return d.getTime() - dow * D + (offsetWeeks || 0) * 7 * D; }
   function calOf(id) { return find(db().calendar.calendars, id) || {}; }
-  R["/calendar"] = { title: "Calendar", render: function () {
+  R["/calendar"] = { title: "Calendar", layout: "wide", render: function () {
     var off = areaOff("calendar", "Calendar"); if (off) return off;
     var wk = FF.view.week || 0, start = monday(wk);
     var on = db().calendar.calendars.filter(function (c) { return c.on; }).map(function (c) { return c.id; });
@@ -229,7 +229,7 @@
     var e = find(db().calendar.events, p.id);
     if (!e) return R["/404"].render();
     var c = calOf(e.calendarId);
-    return '<section class="page">' + U.pageHead(e.title, { slice: 6 }) + '<div class="card"><dl class="kv"><dt>When</dt><dd>' + (e.allDay ? U.date(e.start) + ", all day" : U.when(e.start) + " to " + U.time(e.end)) + '</dd><dt>Calendar</dt><dd><span class="color-dot" style="--item-color:' + c.color + '">●</span> ' + esc(c.name) + "</dd><dt>Seen by</dt><dd>" + esc(c.sharedWith === "everyone" ? "Everyone Google shares it with" : c.sharedWith) + "</dd><dt>Who</dt><dd>" + esc(e.who.map(U.nameOf).join(", ") || "The Family") + "</dd></dl></div>" +
+    return '<section class="page">' + U.pageHead(e.title, { slice: 6 }) + '<div class="card"><dl class="kv"><dt>When</dt><dd>' + (e.allDay ? U.date(e.start) + ", all day" : U.when(e.start) + " to " + U.time(e.end)) + '</dd><dt>Calendar</dt><dd><span class="color-dot" style="--item-color:' + c.color + '" aria-hidden="true">●</span> ' + esc(c.name) + "</dd><dt>Seen by</dt><dd>" + esc(c.sharedWith === "everyone" ? "Everyone Google shares it with" : c.sharedWith) + "</dd><dt>Who</dt><dd>" + esc(e.who.map(U.nameOf).join(", ") || "The Family") + "</dd></dl></div>" +
       '<div class="btn-row"><a class="btn btn-secondary" href="#/calendar">Back</a><button class="btn btn-secondary btn-delete" data-action="deleteEvent" data-id="' + e.id + '">Delete</button></div>' +
       U.note(["Changes here are written to Google Calendar, and changes in Google come back within minutes."]) + "</section>";
   } };
@@ -265,7 +265,7 @@
     return '<section class="page">' + U.pageHead("Calendars and sync", { slice: 6 }) +
       '<div class="card"><div class="section-head"><h2>Google Calendar</h2>' + U.badge("connected", "ok") + '</div><p class="meta">dana@example.com · synced ' + U.ago(db().calendar.lastSync) + '</p><button class="btn btn-secondary" data-action="syncNow">Sync now</button></div>' +
       '<div class="section"><h2>Calendars shown</h2><ul class="list">' + db().calendar.calendars.map(function (c) {
-        return '<li><span class="color-dot" style="--item-color:' + c.color + '">●</span><span class="row-main"><span class="row-title">' + esc(c.name) + '</span><span class="meta subline">Seen by ' + esc(c.sharedWith) + '</span></span><input type="checkbox" aria-label="Show ' + esc(c.name) + '" data-change="calToggle" data-id="' + c.id + '"' + (c.on ? " checked" : "") + "></li>";
+        return '<li><span class="color-dot" style="--item-color:' + c.color + '" aria-hidden="true">●</span><span class="row-main"><span class="row-title">' + esc(c.name) + '</span><span class="meta subline">Seen by ' + esc(c.sharedWith) + '</span></span><label class="tap-box"><input type="checkbox" aria-label="Show ' + esc(c.name) + '" data-change="calToggle" data-id="' + c.id + '"' + (c.on ? " checked" : "") + "></label></li>";
       }).join("") + "</ul></div>" + U.note(["Each Member connects their own Google account; a calendar shows here only if Google shares it with them."]) + "</section>";
   } };
   A.syncNow = function () { db().calendar.lastSync = Date.now(); U.toast("Synced with Google Calendar."); };
@@ -283,7 +283,7 @@
     var done = t.state === "done";
     return '<li><div class="task-row"><button class="tick" role="checkbox" aria-checked="' + done + '" aria-label="Done: ' + esc(t.title) + '" data-action="toggleTask" data-id="' + t.id + '">' + (done ? U.icon("check", 16) : "") + '</button><a href="#/tasks/task?id=' + t.id + '" class="task-link"><span class="row-title' + (done ? " done-text" : "") + '">' + esc(t.title) + '</span><span class="meta subline">' + esc(meta.join(" · ")) + "</span></a></div></li>";
   }
-  R["/tasks"] = { title: "Tasks", render: function () {
+  R["/tasks"] = { title: "Tasks", layout: "columns", render: function () {
     var off = areaOff("tasks", "Tasks"); if (off) return off;
     var v = U.viewer(), filter = FF.view.taskFilter || "mine";
     var items = db().tasks.items.filter(function (t) { return filter === "all" || t.assigneeId === v.id; });
@@ -325,12 +325,12 @@
       FF.go("/tasks");
     });
   };
-  R["/tasks/projects"] = { title: "Projects", render: function () {
+  R["/tasks/projects"] = { title: "Projects", layout: "columns", render: function () {
     var off = areaOff("tasks", "Projects"); if (off) return off;
     return '<section class="page">' + U.pageHead("Projects", { slice: 7 }) + tasksNav("/tasks/projects") +
       '<ul class="list">' + db().tasks.projects.map(function (p) {
         var ts = db().tasks.items.filter(function (t) { return t.projectId === p.id; });
-        return U.row("/tasks/board?id=" + p.id, p.name, ts.filter(function (t) { return t.state === "done"; }).length + " of " + ts.length + " done", '<span class="color-dot" style="--item-color:' + p.color + '">■</span>');
+        return U.row("/tasks/board?id=" + p.id, p.name, ts.filter(function (t) { return t.state === "done"; }).length + " of " + ts.length + " done", '<span class="color-dot" style="--item-color:' + p.color + '" aria-hidden="true">■</span>');
       }).join("") + "</ul>" +
       '<form class="card form" data-submit="addProject"><h2>New Project</h2>' + U.field("Name", U.input("name", "", "required")) + U.field("Start from a template", U.select("template", [["", "Blank"]].concat(db().tasks.templates.map(function (t) { return [t, t]; })), "")) + '<button class="btn btn-primary btn-lg" type="submit">Create</button></form></section>';
   } };
@@ -340,7 +340,7 @@
     if (v.template) secs.forEach(function (s) { db().tasks.items.push({ id: U.id("t"), title: s + ": first step", projectId: id, section: s, assigneeId: null, dueAt: null, state: "todo", subtasks: [] }); });
     FF.go("/tasks/board?id=" + id);
   };
-  R["/tasks/board"] = { title: "Board", back: "/tasks/projects", backLabel: "Projects", render: function (p) {
+  R["/tasks/board"] = { title: "Board", back: "/tasks/projects", backLabel: "Projects", layout: "wide", render: function (p) {
     var pj = find(db().tasks.projects, p.id);
     if (!pj) return R["/404"].render();
     var ts = db().tasks.items.filter(function (t) { return t.projectId === pj.id; });
@@ -380,7 +380,7 @@
   /* ======================= Food (slice 8) ======================= */
   function foodNav(cur) { return U.seg("Food", [["/food", "Meal Plan"], ["/food/recipes", "Recipes"], ["/food/pantry", "Pantry"], ["/food/shopping", "Shopping List"]], cur); }
   var SLOTS = ["Breakfast", "Lunch", "Dinner"];
-  R["/food"] = { title: "Meal Plan", render: function () {
+  R["/food"] = { title: "Meal Plan", layout: "columns", render: function () {
     var off = areaOff("food", "Food"); if (off) return off;
     var start = monday(0);
     var out = '<section class="page">' + U.pageHead("Meal Plan", { slice: 8, lede: "This week's Meals, settled in the Family Meeting." }) + foodNav("/food") + '<div class="cards">';
@@ -419,7 +419,7 @@
     });
     U.toast(added ? U.plural(added, "item") + " added to the Shopping List." : "The Shopping List already has them.");
   };
-  R["/food/recipes"] = { title: "Recipes", render: function () {
+  R["/food/recipes"] = { title: "Recipes", layout: "columns", render: function () {
     var off = areaOff("food", "Recipes"); if (off) return off;
     return '<section class="page">' + U.pageHead("Recipes", { slice: 8 }) + foodNav("/food/recipes") +
       '<a class="btn btn-primary btn-lg btn-block" href="#/food/import">' + U.icon("link", 18) + " Add from a link</a>" +
@@ -428,7 +428,7 @@
         return '<li data-text="' + esc((r.title + " " + r.tags.join(" ")).toLowerCase()) + '"><a class="row" href="#/food/recipe?id=' + r.id + '"><span class="row-main"><span class="row-title">' + esc(r.title) + '</span><span class="meta subline">' + r.minutes + " min · serves " + r.serves + " · " + esc(r.tags.join(", ")) + '</span></span><span class="chev">›</span></a></li>';
       }).join("") + "</ul></section>";
   } };
-  R["/food/recipe"] = { title: "Recipe", back: "/food/recipes", backLabel: "Recipes", render: function (p) {
+  R["/food/recipe"] = { title: "Recipe", back: "/food/recipes", backLabel: "Recipes", layout: "columns", render: function (p) {
     var r = find(db().food.recipes, p.id);
     if (!r) return R["/404"].render();
     return '<section class="page">' + U.pageHead(r.title, { slice: 8, lede: r.minutes + " min · serves " + r.serves + " · " + esc(r.source) }) +
@@ -465,7 +465,7 @@
     FF.go("/food/recipe?id=" + id);
   };
   A.discardImported = function () { FF.view.recipeImport = null; };
-  R["/food/pantry"] = { title: "Pantry", render: function () {
+  R["/food/pantry"] = { title: "Pantry", layout: "columns", render: function () {
     var off = areaOff("food", "Pantry"); if (off) return off;
     var now = Date.now();
     var items = db().food.pantry.slice().sort(function (a, b) { return (a.expiresAt || 9e15) - (b.expiresAt || 9e15); });
@@ -498,7 +498,7 @@
     db().food.shopping.push({ id: U.id("s"), name: i.name, done: false, by: "Pantry (used up)" });
     U.toast(i.name + " used up and added to the Shopping List.");
   };
-  R["/food/shopping"] = { title: "Shopping List", render: function () {
+  R["/food/shopping"] = { title: "Shopping List", layout: "columns", render: function () {
     var off = areaOff("food", "Shopping List"); if (off) return off;
     var list = db().food.shopping, open = list.filter(function (s) { return !s.done; }), got = list.filter(function (s) { return s.done; });
     function row(s) { return '<li><div class="task-row"><button class="tick" role="checkbox" aria-checked="' + s.done + '" aria-label="Got ' + esc(s.name) + '" data-action="toggleShop" data-id="' + s.id + '">' + (s.done ? U.icon("check", 16) : "") + '</button><span class="task-text"><span class="' + (s.done ? "done-text" : "row-title") + '">' + esc(s.name) + '</span><span class="meta-minor subline">' + esc(s.by) + "</span></span></div></li>"; }
@@ -519,7 +519,7 @@
 
   /* ======================= Meetings (slice 9) ======================= */
   function visibleMeetings() { return db().meetings.list.filter(function (m) { return m.kind === "family" || U.isParent(); }); }
-  R["/meetings"] = { title: "Meetings", render: function () {
+  R["/meetings"] = { title: "Meetings", layout: "columns", render: function () {
     var off = areaOff("meetings", "Meetings"); if (off) return off;
     var ms = visibleMeetings(), next = ms.filter(function (m) { return m.status === "upcoming"; }), past = ms.filter(function (m) { return m.status === "done"; });
     return '<section class="page">' + U.pageHead("Meetings", { slice: 9, lede: "The weekly Family Meeting, prepared and recorded by the Family Agent." + (U.isParent() ? " Parents' Meetings are Shared with the Parents only." : "") }) +
@@ -584,7 +584,7 @@
     U.toast("Meeting ended. Minutes are on their way.");
     FF.go("/meetings/minutes?id=" + m.id);
   };
-  R["/meetings/minutes"] = { title: "Minutes", back: "/meetings", backLabel: "Meetings", render: function (p) {
+  R["/meetings/minutes"] = { title: "Minutes", back: "/meetings", backLabel: "Meetings", layout: "columns", render: function (p) {
     var m = find(db().meetings.list, p.id);
     if (!m || m.status !== "done") return R["/404"].render();
     if (m.kind === "parents" && !U.isParent()) return U.notAllowed("Parents' Meeting", "Shared with the Parents only.");
@@ -605,7 +605,7 @@
     if (n.shared === "Private") { var o = U.member(n.ownerId); return v.role === "parent" && o && o.role === "child"; }
     return false;
   }
-  R["/notes"] = { title: "Notes", render: function () {
+  R["/notes"] = { title: "Notes", layout: "columns", render: function () {
     var off = areaOff("notes", "Notes"); if (off) return off;
     var notes = db().notes.filter(canSeeNote).sort(function (a, b) { return b.updated - a.updated; });
     return '<section class="page">' + U.pageHead("Notes", { slice: 10, lede: "Family Notes. Personal notes stay where you already keep them." }) +

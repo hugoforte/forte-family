@@ -118,7 +118,7 @@
   U.listSection = function (title, items, render, opts) {
     opts = opts || {};
     if (items.length === 0 && opts.hideEmpty) return "";
-    return '<div class="section"><div class="section-head"><h2>' + esc(title) + "</h2>" + (opts.link || "") + "</div>" +
+    return '<div class="section' + (opts.cls ? " " + opts.cls : "") + '"><div class="section-head"><h2>' + esc(title) + "</h2>" + (opts.link || "") + "</div>" +
       (items.length === 0 ? '<p class="empty">' + esc(opts.empty || "Nothing yet.") + "</p>" : '<ul class="list" aria-label="' + esc(title) + '">' + items.map(render).join("") + "</ul>") + "</div>";
   };
   U.linkRow = function (href, text, extra) { return '<a class="link-row" href="#' + href + '"><span>' + esc(text) + "</span>" + (extra || "") + '<span class="chev" aria-hidden="true">›</span></a>'; };
