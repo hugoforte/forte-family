@@ -69,13 +69,13 @@
       var mine = db().chores.filter(function (c) { return c.status === "open" && (c.assigneeId === v.id || c.assigneeId === null); });
       out += U.listSection("Your Chores", mine, function (c) {
         return '<li><span class="row-main"><span class="row-title">' + esc(c.title) + '</span><span class="meta subline">' + choreMeta(c) + '</span></span><button class="btn btn-primary btn-sm" data-action="markDone" data-id="' + c.id + '">Done</button></li>';
-      }, { empty: "No Chores to do.", link: '<a href="#/chores">All Chores</a>', cls: "home-main" });
+      }, { empty: "No Chores to do.", icon: "chores", link: '<a href="#/chores">All Chores</a>', cls: "home-main" });
     }
     // Today (planned Calendar)
     if (U.viewerCan("calendar")) {
       var today = db().calendar.events.filter(function (e) { return new Date(e.start).toDateString() === new Date().toDateString(); });
       out += '<div class="section home-side zone z-calendar"><div class="section-head"><h2>Today ' + U.planned(6) + '</h2><a href="#/calendar">Week</a></div><ul class="list">' +
-        (today.length ? today.map(function (e) { return '<li><span class="row-main"><span class="row-title">' + esc(e.title) + '</span><span class="meta subline">' + U.time(e.start) + " to " + U.time(e.end) + "</span></span></li>"; }).join("") : '<li class="empty">Nothing on the calendar today.</li>') + "</ul></div>";
+        (today.length ? today.map(function (e) { return '<li><span class="row-main"><span class="row-title">' + esc(e.title) + '</span><span class="meta subline">' + U.time(e.start) + " to " + U.time(e.end) + "</span></span></li>"; }).join("") : U.empty("Nothing on the calendar today.", "calendar", "li")) + "</ul></div>";
     }
     var en = db().enrollments[v.id];
     if (en && U.viewerCan("training")) {
@@ -280,13 +280,13 @@
       var pend = db().proposals.filter(function (p) { return p.status === "pending"; });
       out += U.group("Waiting for a Parent", "Nothing is waiting.", pend, function (p) {
         return proposalText(p) + '<div class="btn-row"><button class="btn btn-primary" data-action="decide" data-id="' + p.id + '" data-approve="1">Approve</button><button class="btn btn-secondary" data-action="decide" data-id="' + p.id + '" data-approve="0">Decline</button></div>';
-      });
+      }, { icon: "proposals" });
     }
     var mine = db().proposals.filter(function (p) { return p.proposerId === v.id; });
     out += U.listSection("Yours and your Agent's", mine, function (p) {
       var st = p.status === "pending" ? "Waiting for a Parent" : p.status === "approved" ? "Approved" : "Declined";
       return '<li class="stack">' + proposalText(p) + '<p class="meta">' + st + (p.decidedById ? " by " + esc(U.nameOf(p.decidedById)) : "") + "</p></li>";
-    }, { empty: "You and your Agent have proposed nothing." });
+    }, { empty: "You and your Agent have proposed nothing.", icon: "proposals" });
     if (isP) {
       var decided = db().proposals.filter(function (p) { return p.status !== "pending" && p.proposerId !== v.id; }).slice(0, 6);
       out += U.listSection("Decided lately", decided, function (p) {
@@ -446,7 +446,7 @@
     out += U.group("Waiting for a Parent", isP ? "Nothing to give." : "Nothing is waiting.", waiting, function (p) {
       return '<div class="row-main"><p class="row-title">' + esc(p.title) + '</p><p class="meta">' + esc([U.nameOf(p.memberId), rewardText(p), "bought " + U.when(p.at)].join(" · ")) + "</p></div>" +
         (isP ? '<div class="btn-row"><button class="btn btn-primary" data-action="give" data-id="' + p.id + '">Give</button><button class="btn btn-secondary" data-action="refund" data-id="' + p.id + '">Refund</button></div>' : "");
-    });
+    }, { icon: "star" });
     var rewards = db().rewards.slice().sort(function (a, b) { return a.points - b.points; });
     out += U.group("Rewards", "No Rewards yet.", rewards, function (r) {
       if (FF.view.editReward === r.id) return rewardForm("Change " + r.title, "editReward", r, "Save");
@@ -455,7 +455,7 @@
         (canBuy && short > 0 ? '<p class="meta">' + U.pointsText(short) + " to go.</p>" : "") +
         '<div class="btn-row">' + (canBuy ? '<button class="btn btn-primary" data-action="buy" data-id="' + r.id + '"' + (short > 0 ? " disabled" : "") + ">Buy</button>" : "") +
         '<button class="btn btn-secondary" data-action="openEditReward" data-id="' + r.id + '">Edit</button><button class="btn btn-secondary" data-action="deleteReward" data-id="' + r.id + '">Delete</button></div>';
-    });
+    }, { icon: "star" });
     out += '<div class="card"><h2>Add a Reward</h2>' + (!isP ? '<p class="meta">A Parent approves it first.</p>' : "") + rewardForm("Add a Reward", "addReward", null, "Add") + "</div>";
     // Points history
     var kids = U.kids();
@@ -463,7 +463,7 @@
     if (who) {
       var hist = db().pointsHistory[who] || [];
       out += '<div class="section"><h2>Points history</h2>' + (isP ? U.field("Child", U.select("kid", kids.map(function (k) { return [k.id, k.name]; }), who, 'data-change="historyKid"')) : "") +
-        (hist.length === 0 ? '<p class="empty">No Points yet.</p>' : '<ul class="list" aria-label="Points history">' + hist.map(function (h) {
+        (hist.length === 0 ? U.empty("No Points yet.", "star") : '<ul class="list" aria-label="Points history">' + hist.map(function (h) {
           return '<li><span class="row-main"><span class="subline">' + esc(h.note) + '</span><span class="meta">' + U.when(h.at) + '</span></span><strong class="points-delta ' + (h.delta < 0 ? "points-minus" : "points-plus") + '">' + (h.delta > 0 ? "+" : "") + h.delta + "</strong></li>";
         }).join("") + "</ul>") + "</div>";
     }
@@ -598,7 +598,7 @@
     out += '<div class="field-row">' + U.field("Whose Workouts", U.select("whose", [["", "Everyone's"]].concat(db().members.map(function (m) { return [m.id, m.id === v.id ? "Mine" : m.name]; })), whose, 'data-change="whose"')) +
       '<div class="field narrow">' + U.field("Weights in", U.select("unit", [["kg", "kg"], ["lb", "lb"]], unit(), 'data-change="unit"')) + "</div></div>";
     var ws = db().workouts.filter(function (w) { return !whose || w.memberId === whose; }).sort(function (a, b) { return b.at - a.at; });
-    out += '<div class="section"><h2>History</h2>' + (ws.length === 0 ? '<p class="empty">No Workouts yet.</p>' : '<ul class="cards" aria-label="Workouts">' + ws.map(function (w) {
+    out += '<div class="section"><h2>History</h2>' + (ws.length === 0 ? U.empty("No Workouts yet.") : '<ul class="cards" aria-label="Workouts">' + ws.map(function (w) {
       return '<li class="card compact"><div class="row-main"><p class="row-title">' + esc(w.title) + (w.program ? " " + U.badge("StrongLifts", "highlight") : "") + (w.source ? " " + U.badge("from " + w.source, "info") : "") + '</p><p class="meta">' + esc([U.nameOf(w.memberId), U.when(w.at)].concat(w.durationMin ? [w.durationMin + " min"] : []).join(" · ")) + "</p></div>" +
         '<ul class="exercise-lines">' + w.exercises.map(function (e) { return '<li><span class="exercise-name">' + esc(exName(e.exerciseId)) + "</span>" + (e.equipment ? " (" + esc(e.equipment) + ")" : "") + ": " + esc(setsText(e.sets)) + "</li>"; }).join("") + "</ul>" +
         (w.notes ? '<p class="meta">' + esc(w.notes) + "</p>" : "") +
@@ -841,7 +841,7 @@
     var mine = db().connections.filter(function (c) { return c.memberId === v.id; });
     var open = CONNECTORS.filter(function (c) { return !mine.some(function (m) { return m.connectorId === c.id; }); });
     var out = '<section class="page">' + U.pageHead("Training") + trainingNav("/training/connections") + U.msg("connections");
-    out += '<div class="section"><h2>Your Connections</h2>' + (mine.length === 0 ? '<p class="empty">None yet. A Connection brings your Workouts in from another service.</p>' : '<ul class="cards">' + mine.map(function (c) {
+    out += '<div class="section"><h2>Your Connections</h2>' + (mine.length === 0 ? U.empty("None yet. A Connection brings your Workouts in from another service.", "link") : '<ul class="cards">' + mine.map(function (c) {
       var con = find(CONNECTORS, c.connectorId);
       return '<li class="card compact"><p class="row-title">' + esc(con.name) + ' <span class="meta">(' + esc(c.account) + ')</span></p><p class="meta">Last brought in ' + U.when(c.lastPolledAt) + '</p><button class="btn btn-secondary btn-block" data-action="disconnect" data-id="' + c.id + '">Disconnect</button></li>';
     }).join("") + "</ul>") + "</div>";
@@ -908,15 +908,19 @@
   A.sendTest = function () { flash("notifications", "Sent. It arrives in a moment."); setTimeout(function () { U.toast("ForteFamily: this is a test notification."); }, 1200); };
 
   /* ======================= Theme (js/themes.js) ======================= */
-  // The four themes, each with a small picture of its Home and its name.
-  // The one marked is the one in use; picking runs the action given.
+  // The four themes, each with a picture of its Home in light and in dark,
+  // and its name. The one in use is pressed, with a check and its mark;
+  // picking runs the action given. css/theme-picker.css lays it out.
   function themeList(chosen, action, mark) {
     return '<ul class="list theme-list" aria-label="Themes">' + FF.themes.list.map(function (t) {
       var on = t.id === chosen.id;
-      return '<li><button type="button" class="btn member-pick theme-pick" data-action="' + action + '" data-theme-id="' + t.id + '" aria-pressed="' + on + '">' +
+      return '<li' + (on ? ' class="is-chosen"' : "") + '><button type="button" class="theme-pick" data-action="' + action + '" data-theme-id="' + t.id + '" aria-pressed="' + on + '">' +
+        '<span class="theme-previews" aria-hidden="true">' +
         '<img class="theme-thumb" src="' + t.preview + '" alt="" width="390" height="844" loading="lazy">' +
-        '<span class="row-main"><span class="row-title">' + esc(t.name) + '</span><span class="meta subline">' + esc(t.blurb) + "</span></span>" +
-        (on ? U.badge(mark, "highlight") : "") + "</button></li>";
+        '<img class="theme-thumb theme-thumb-dark" src="' + t.previewDark + '" alt="" width="390" height="844" loading="lazy"></span>' +
+        '<span class="row-main"><span class="row-title">' + esc(t.name) + '</span><span class="meta subline">' + esc(t.blurb) + "</span>" +
+        (on ? U.badge(mark, "highlight") : "") + "</span>" +
+        '<span class="theme-check" aria-hidden="true">' + U.icon("check", 18) + "</span></button></li>";
     }).join("") + "</ul>";
   }
   R["/theme"] = { title: "Theme", back: "/more", backLabel: "More", render: function () {
@@ -953,7 +957,7 @@
       '<div class="section"><h2>The Family\'s theme</h2>' + themeList(fam, "pickFamilyTheme", "the Family's") + "</div>" +
       U.listSection("Picked their own", own, function (m) {
         return "<li>" + U.avatar(m) + '<span class="row-main"><span class="row-title">' + esc(m.name) + '</span><span class="meta subline">' + esc(FF.themes.memberChoice(m.id).name) + "</span></span></li>";
-      }, { empty: "Nobody yet: everyone has the Family's theme." }) +
+      }, { empty: "Nobody yet: everyone has the Family's theme.", icon: "palette" }) +
       U.note(["An idea, not in the app or a slice yet.", "Changing it changes nobody's own pick. Guess: a Parent cannot pick a theme for another Member."]) + "</section>";
   } };
   A.pickFamilyTheme = function (el, d) {
@@ -971,7 +975,7 @@
       '<div class="card"><div class="section-head"><h2>Newest Backup</h2>' + (stale ? U.badge("stopped", "warn") : U.badge("on time", "ok")) + "</div>" +
       '<dl class="kv"><dt>Taken</dt><dd>' + U.when(stale ? b[0].at - 2 * 864e5 : b[0].at) + "</dd><dt>Size</dt><dd>" + b[0].sizeMb + " MB, encrypted</dd><dt>Kept</dt><dd>Away from the deployment</dd></dl>" +
       '<p class="meta">Parents are warned on every page when the newest is more than 36 hours old.</p></div>' +
-      U.listSection("Last nights", b, function (x) { return '<li><span class="row-main">' + U.date(x.at) + '</span><span class="meta">' + x.sizeMb + " MB</span>" + U.badge("ok", "ok") + "</li>"; }) +
+      U.listSection("Last nights", b, function (x) { return '<li><span class="row-main">' + U.date(x.at) + '</span><span class="meta">' + x.sizeMb + " MB</span>" + U.badge("ok", "ok") + "</li>"; }, { icon: "backup" }) +
       '<div class="card secondary"><h3>Try it</h3><label class="check"><input type="checkbox" data-change="toggleBackupStale"' + (stale ? " checked" : "") + "> Pretend the nightly Backups stopped</label></div>" +
       U.note(["Guess: the real app has no Backup page, only the warning at the top of every page for Parents. Is a status page like this worth having?", "Restoring stays a command-line job (docs/guides/backup-and-restore.md), so no Restore button."]) + "</section>";
   } };
@@ -1004,7 +1008,7 @@
       '<div class="copy-row"><input class="input" readonly value="' + url + '" aria-label="MCP address"><button class="btn btn-secondary" data-action="toast" data-text="Address copied.">Copy</button></div>' +
       '<ol class="steps" start="2"><li>The app opens the Family\'s sign-in. Sign in as yourself.</li><li>' + (isP ? "Set your Agent's Access" : "Ask a Parent to set your Agent's Access") + ' on the Access page. Agents start with Off in every Area.</li></ol></div>' +
       '<div class="card"><div class="section-head"><h2>Your Agent can</h2>' + (isP ? '<a href="#/access">Access</a>' : "") + '</div><div class="chips">' + U.AREAS.map(function (a) { var l = U.actsAs(v.id, a); return U.badge(U.AREA_NAMES[a] + ": " + U.LEVEL_NAMES[l], l === "off" ? "" : l === "act" ? "highlight" : l === "suggest" ? "warn" : "info"); }).join("") + "</div></div>" +
-      U.listSection(isP ? "Clients in the Family" : "Your clients", clients, function (c) { return '<li>' + U.avatar(U.member(c.memberId), true) + '<span class="row-main"><span class="row-title">' + esc(c.client) + '</span><span class="meta subline">' + esc(U.nameOf(c.memberId)) + "'s Agent · last used " + U.ago(c.lastUsed) + "</span></span></li>"; }, { empty: "No clients yet." }) +
+      U.listSection(isP ? "Clients in the Family" : "Your clients", clients, function (c) { return '<li>' + U.avatar(U.member(c.memberId), true) + '<span class="row-main"><span class="row-title">' + esc(c.client) + '</span><span class="meta subline">' + esc(U.nameOf(c.memberId)) + "'s Agent · last used " + U.ago(c.lastUsed) + "</span></span></li>"; }, { empty: "No clients yet.", icon: "plug" }) +
       '<div class="card secondary"><h3>Stop a client</h3><p class="meta">Remove it in the AI app itself; it stops within minutes. ' + (isP ? "To stop all of a Member's clients at once, set their Agent to Off in every Area." : "A Parent can stop all your clients by setting your Agent to Off.") + "</p></div>" +
       '<details class="card"><summary class="row-title">What the Agent can use (' + tools.length + " tools)</summary><p class=\"meta tool-names\">" + tools.join(", ") + "</p><p class=\"meta\">Each later slice adds the tools of its Area, behind the same Access checks.</p></details>" +
       U.note(["Guess: the real app has no page for this; the setup lives in docs/guides/outside-ai-clients.md. This page puts the address and steps in the app.", "Guess: a list of connected clients. The app may not know them (sign-ins live in WorkOS), so this list may not be buildable as shown.", "The address is invented."]) + "</section>";

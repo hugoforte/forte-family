@@ -32,7 +32,7 @@
     {
       id: "sticker-chart", letter: "a", name: "Sticker Chart",
       blurb: "Chunky ink-outlined stickers on warm grid paper, one color per Area.",
-      css: "themes/sticker-chart/css/sticker-chart.css", icon: "themes/sticker-chart/icon.svg", preview: "themes/sticker-chart/preview.png",
+      css: "themes/sticker-chart/css/sticker-chart.css", icon: "themes/sticker-chart/icon.svg", preview: "themes/sticker-chart/preview.png", previewDark: "themes/sticker-chart/preview-dark.png",
       fonts: ["themes/sticker-chart/fonts/fraunces.woff2", "themes/sticker-chart/fonts/atkinson-hyperlegible-next.woff2"],
       color: { light: "#211b14", dark: "#0b0907" },
       toggle: { cls: "theme-toggle", inner: function () {
@@ -43,7 +43,7 @@
     {
       id: "rooms", letter: "b", name: "Rooms",
       blurb: "The app as a house: each Area is a room with its own color and sign.",
-      css: "themes/rooms/css/rooms.css", icon: "themes/rooms/icon.svg", preview: "themes/rooms/preview.png", fonts: [],
+      css: "themes/rooms/css/rooms.css", icon: "themes/rooms/icon.svg", preview: "themes/rooms/preview.png", previewDark: "themes/rooms/preview-dark.png", fonts: [],
       color: { light: "#f7f3ec", dark: "#15130f" },
       // Rooms draws only the icon of the mode a press switches to.
       toggle: { cls: "theme-btn", inner: function (dark) { return dark ? SUN_B : MOON_B; } }
@@ -51,7 +51,7 @@
     {
       id: "family-binder", letter: "c", name: "Family Binder",
       blurb: "One binder with a colored tab per Area.",
-      css: "themes/family-binder/css/family-binder.css", icon: "themes/family-binder/icon.svg", preview: "themes/family-binder/preview.png",
+      css: "themes/family-binder/css/family-binder.css", icon: "themes/family-binder/icon.svg", preview: "themes/family-binder/preview.png", previewDark: "themes/family-binder/preview-dark.png",
       fonts: ["themes/family-binder/fonts/atkinson-next-latin-var.woff2", "themes/family-binder/fonts/fraunces-latin-var.woff2"],
       color: { light: "#251d17", dark: "#0c0907" },
       toggle: { cls: "theme-toggle", inner: function () {
@@ -62,7 +62,7 @@
     {
       id: "fridge-door", letter: "d", name: "Fridge Door",
       blurb: "Every Area has its own color, like magnets on the fridge door.",
-      css: "themes/fridge-door/css/fridge-door.css", icon: "themes/fridge-door/icon.svg", preview: "themes/fridge-door/preview.png", fonts: [],
+      css: "themes/fridge-door/css/fridge-door.css", icon: "themes/fridge-door/icon.svg", preview: "themes/fridge-door/preview.png", previewDark: "themes/fridge-door/preview-dark.png", fonts: [],
       color: { light: "#f6f1ea", dark: "#14110e" },
       toggle: { cls: "theme-toggle", inner: function () {
         return '<svg class="i-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></svg>' +

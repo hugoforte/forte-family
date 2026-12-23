@@ -1,19 +1,78 @@
-/* The Theme screens' rows (js/screens-built.js, themeList). Loaded after
-   every theme's stylesheet. A row is a button, so it drops the theme's
-   button chrome (Sticker Chart's outlined pill, for one) and reads as a
-   list row; color and type stay the theme's. The picture of each theme
-   gets its size and shape here. */
+/* The Theme screens' picker (js/screens-built.js, themeList). Loaded after
+   every theme's stylesheet. A row is a button without the .btn class, so no
+   theme's button look (Sticker Chart's outlined pill, for one) reaches it
+   and it reads as a list row; color and type stay the theme's. This file
+   sets the structure
+   and a neutral chosen state that reads in every theme: the pictures of
+   each theme's Home in light and dark, the check, and on a laptop or wider
+   a 2x2 grid of cards. A theme's sheet loads before this one, so it dresses
+   the picker with rules that start with "html[data-ff-theme] body", which
+   outrank the ones here.
+
+   Markup: ul.theme-list > li(.is-chosen) > button.theme-pick[aria-pressed]
+   with .theme-previews (two img.theme-thumb, the second .theme-thumb-dark),
+   .row-main (name, blurb, the chosen one's badge) and .theme-check. */
 html body .theme-pick {
   display: flex; align-items: center; justify-content: flex-start; gap: 12px;
-  width: 100%; min-height: 44px; padding: 4px 0; margin: 0;
+  width: 100%; min-height: 44px; padding: 6px 0; margin: 0;
   background: none; border: 0; border-radius: 0; box-shadow: none; transform: none;
   color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-html body .theme-pick .row-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+html body .theme-list > li:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+html body .theme-pick .row-main { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: 1; min-width: 0; }
+html body .theme-pick .row-main > .badge { margin-top: 6px; }
+
+/* The two pictures: light in front, dark peeking out behind it. */
+html body .theme-previews { position: relative; flex: none; display: block; width: 80px; height: 104px; }
 html body .theme-thumb {
-  display: block; flex: none; width: 56px; height: 84px;
+  position: absolute; top: 0; left: 0; display: block; width: 56px; height: 92px;
   object-fit: cover; object-position: top;
-  border-radius: 8px; border: 1px solid currentColor;
+  border-radius: 8px; border: 1px solid currentColor; background: #fff;
 }
-html body .theme-pick[aria-pressed="true"] .theme-thumb { outline: 3px solid currentColor; outline-offset: 2px; }
+html body .theme-thumb-dark { left: auto; right: 0; top: 12px; background: #000; }
+html body .theme-thumb:not(.theme-thumb-dark) { z-index: 1; }
+
+/* The check: an empty ring on each row, filled with a check on the chosen
+   one, so the chosen row reads at a glance as well as by its badge. */
+html body .theme-check {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 50%;
+  border: 2px solid currentColor; opacity: 0.45;
+}
+html body .theme-check svg { width: 18px; height: 18px; visibility: hidden; }
+html body .theme-pick[aria-pressed="true"] .theme-check { opacity: 1; background: currentColor; }
+html body .theme-pick[aria-pressed="true"] .theme-check svg { visibility: visible; stroke-width: 3; }
+/* The check's stroke: the theme's --ff-pick-check, else the page's own
+   background color (Canvas follows the theme's color-scheme). */
+html body .theme-pick[aria-pressed="true"] .theme-check svg { color: var(--ff-pick-check, Canvas); }
+html body .theme-pick[aria-pressed="true"] .theme-thumb:not(.theme-thumb-dark) { outline: 3px solid currentColor; outline-offset: 2px; }
 html body .theme-pick:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+
+/* Laptop and up: a 2x2 grid of cards, each with both pictures side by side. */
+@media (min-width: 1024px) {
+  html body .theme-list {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
+    padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible;
+  }
+  html body .theme-list > li {
+    display: flex; padding: 0; margin: 0; min-height: 0;
+    border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 14px;
+  }
+  html body .theme-list > li + li { border-top: 1px solid color-mix(in srgb, currentColor 30%, transparent); }
+  /* Rooms draws its row line with ::before; a card has none. */
+  html body .theme-list > li::before { content: none; }
+  html body .theme-list > li.is-chosen { border: 2px solid currentColor; }
+  html body .theme-pick {
+    position: relative; flex-direction: column; align-items: stretch; gap: 12px;
+    height: 100%; padding: 16px; border-radius: inherit;
+  }
+  html body .theme-previews { display: flex; gap: 12px; width: auto; height: auto; }
+  html body .theme-thumb, html body .theme-thumb-dark {
+    position: static; flex: 1 1 0; min-width: 0; width: auto; height: auto; aspect-ratio: 390 / 520;
+  }
+  /* The check sits at the card's bottom right, beside the name and blurb,
+     which keep clear of it. */
+  html body .theme-pick .row-main { padding-right: 44px; }
+  html body .theme-check { position: absolute; bottom: 16px; right: 16px; opacity: 1; }
+  html body .theme-pick:not([aria-pressed="true"]) .theme-check { border-color: color-mix(in srgb, currentColor 55%, transparent); }
+}

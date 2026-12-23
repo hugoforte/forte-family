@@ -71,6 +71,16 @@ details > summary.row-title { display: flex; align-items: center; }
 /* The Areas behind More show only in the side rail (laptop and up). */
 .rail-areas { display: none; }
 
+/* An empty state (ui.js: U.empty): the icon, then the line of text. Each
+   theme gives it its look with "html .empty-state" rules. */
+.empty-state { display: flex; align-items: center; gap: 10px; }
+/* As a list's only row, the line stays beside its icon: a theme's rows push
+   their two ends apart. */
+.list > li.empty-state { justify-content: flex-start; }
+.empty-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.empty-icon svg { display: block; width: 22px; height: 22px; }
+.empty-text { min-width: 0; }
+
 /* ---------- Phone ---------- */
 /* Sub-tabs that do not fit scroll sideways, with a soft shade at each edge
    that has more (the shades move with the scroll, so they show only where
@@ -137,9 +147,15 @@ details > summary.row-title { display: flex; align-items: center; }
   .shell > main { padding-bottom: 48px; }
 
   /* The side rail: the top bar, any notices and the screen sit beside it,
-     and it stays in view as the screen scrolls. */
+     and it stays in view as the screen scrolls. The rows: room for the top
+     bar and up to seven notices, which take only the rows they fill, then
+     the screen in the last row. The rail spans them all, so its height
+     goes to the screen's row and never opens a gap between the notices.
+     An eighth notice would land under the screen: add rows first. */
+  .shell { grid-template-rows: repeat(8, auto) 1fr; }
+  .shell > main { grid-row: -2 / -1; }
   .shell > .tabbar {
-    grid-column: rail; grid-row: 1 / span 4; align-self: start;
+    grid-column: rail; grid-row: 1 / -1; align-self: start;
     position: sticky; top: var(--ff-rail-top, 52px); left: auto; right: auto; bottom: auto; z-index: 5;
     max-height: calc(100dvh - var(--ff-rail-top, 52px)); overflow-y: auto; overscroll-behavior: contain;
     padding: 16px 8px 24px; pointer-events: auto; transform: none;

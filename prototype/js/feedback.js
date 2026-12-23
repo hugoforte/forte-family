@@ -249,10 +249,11 @@
      - beside a heading the block starts with (fb-float: feedback.css pins it
        to the block's top right corner and keeps the heading clear of it and
        tall enough that the pill's tap area ends above the next thing);
-     - just above a list, which takes only list items;
+     - just above a list, which takes only list items, and above a
+       folding card (<details>), whose closed state shows only its summary;
      - else on a row of its own at the top of the block. */
   function place(host, row) {
-    if (host.tagName === "UL" || host.tagName === "OL") {
+    if (host.tagName === "UL" || host.tagName === "OL" || host.tagName === "DETAILS") {
       row.classList.add("fb-above");
       host.parentNode.insertBefore(row, host);
       return;

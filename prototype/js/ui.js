@@ -110,16 +110,25 @@
       return '<a href="#' + it[0] + '"' + (it[0] === current ? ' aria-current="page"' : "") + ">" + esc(it[1]) + "</a>";
     }).join("") + "</nav>";
   };
+  /* An empty state: one line of text after an icon. Every theme styles
+     .empty-state and its two slots, .empty-icon and .empty-text. The icon is
+     the screen's Area's unless the caller names one from U.icon's set. */
+  var AREA_ICONS = { chores: "chores", training: "training", health: "health", calendar: "calendar", tasks: "tasks", food: "food", meetings: "meetings", notes: "notes", agent: "chat" };
+  U.emptyIcon = function () { return AREA_ICONS[FF.zoneOf(location.hash.replace(/^#/, "").split("?")[0] || "/")] || "check"; };
+  U.empty = function (text, icon, tag) {
+    tag = tag || "p";
+    return "<" + tag + ' class="empty empty-state"><span class="empty-icon" aria-hidden="true">' + U.icon(icon || U.emptyIcon(), 22) + '</span><span class="empty-text">' + esc(text) + "</span></" + tag + ">";
+  };
   U.group = function (title, empty, items, render, opts) {
     opts = opts || {};
     return '<div class="section"><div class="section-head"><h2>' + esc(title) + "</h2>" + (opts.link || "") + "</div>" +
-      (items.length === 0 ? '<p class="empty">' + esc(empty) + "</p>" : '<ul class="cards" aria-label="' + esc(title) + '">' + items.map(function (it) { return '<li class="card">' + render(it) + "</li>"; }).join("") + "</ul>") + "</div>";
+      (items.length === 0 ? U.empty(empty, opts.icon) : '<ul class="cards" aria-label="' + esc(title) + '">' + items.map(function (it) { return '<li class="card">' + render(it) + "</li>"; }).join("") + "</ul>") + "</div>";
   };
   U.listSection = function (title, items, render, opts) {
     opts = opts || {};
     if (items.length === 0 && opts.hideEmpty) return "";
     return '<div class="section' + (opts.cls ? " " + opts.cls : "") + '"><div class="section-head"><h2>' + esc(title) + "</h2>" + (opts.link || "") + "</div>" +
-      (items.length === 0 ? '<p class="empty">' + esc(opts.empty || "Nothing yet.") + "</p>" : '<ul class="list" aria-label="' + esc(title) + '">' + items.map(render).join("") + "</ul>") + "</div>";
+      (items.length === 0 ? U.empty(opts.empty || "Nothing yet.", opts.icon) : '<ul class="list" aria-label="' + esc(title) + '">' + items.map(render).join("") + "</ul>") + "</div>";
   };
   U.linkRow = function (href, text, extra) { return '<a class="link-row" href="#' + href + '"><span>' + esc(text) + "</span>" + (extra || "") + '<span class="chev" aria-hidden="true">›</span></a>'; };
   U.row = function (href, title, meta, left, right) {
@@ -159,7 +168,7 @@
   };
   U.chart = function (pts, opts) {
     opts = opts || {};
-    if (!pts || pts.length < 2) return '<p class="empty">Not enough Observations for a trend yet.</p>';
+    if (!pts || pts.length < 2) return U.empty("Not enough Observations for a trend yet.", "health");
     var W = 320, Hh = 180, L = 34, R = 8, T = 10, B = 22;
     var vals = pts.map(function (p) { return p.value; });
     var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
