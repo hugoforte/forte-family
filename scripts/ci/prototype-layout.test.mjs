@@ -66,10 +66,9 @@ describe("the prototype's shared layout", () => {
     }
   });
 
-  it("lays out each layout from laptop up: Home's grid, columns, the week and board side by side, one readable column", () => {
+  it("lays out each layout from laptop up: columns, the week and board side by side, one readable column", () => {
     const at1024 = layout.filter((r) => minWidth(r.media) === 1024);
     const find = (sel, prop) => at1024.find((r) => r.selectors.includes(sel) && r.decls[prop]);
-    expect(find('.shell[data-layout="dashboard"] .page', "grid-template-columns")).toBeTruthy();
     expect(find('.shell[data-layout="columns"] main > .page', "columns").decls.columns).toBe("2");
     expect(find('.shell[data-layout="wide"] .week', "grid-template-columns").decls["grid-template-columns"]).toBe("repeat(7, minmax(0, 1fr))");
     expect(find(".board", "overflow-x").decls["overflow-x"]).toBe("visible");
@@ -288,6 +287,57 @@ describe("each screen's layout", () => {
       document.head.appendChild(style);
     }
   }
+
+  it("sets Home in full rows on a laptop and wider, so no column ends before the other, in every theme", () => {
+    const col = (el) => getComputedStyle(el).getPropertyValue("grid-column");
+    const FULL = "1 / -1";
+    // [who, width, what waits, the blocks beside it]
+    const want = [
+      ["m1", 1440, FULL, ["auto", "auto"]], // Today beside the next workout
+      ["m1", 1920, "auto", ["auto", "auto"]], // all three in one row
+      ["m3", 1440, "auto", ["auto"]], // no Program: their Chores beside Today
+      ["m3", 1920, "auto", ["auto"]],
+    ];
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      for (const [who, width, main, sides] of want) {
+        window.FF.db.viewerId = who;
+        show("#/");
+        dress(t, width);
+        const page = document.querySelector("main > .page");
+        const label = `${t.name}, ${who}, ${width}px`;
+        expect(col(page.querySelector(".home-main")), label).toBe(main);
+        expect([...page.querySelectorAll(".home-side")].map(col), label).toEqual(sides);
+        const tracks = getComputedStyle(page).getPropertyValue("grid-template-columns");
+        const columns = /repeat\(2/.test(tracks) ? (/^repeat/.test(tracks) ? 2 : 3) : tracks.match(/minmax/g).length;
+        expect(columns, `${label}: ${tracks}`).toBe((main === "auto" ? 1 : 0) + sides.length);
+        expect(col(page.querySelector(".home-areas")), label).toBe(FULL);
+        expect(getComputedStyle(page.querySelector(".home-side")).alignSelf, label).toBe("stretch");
+      }
+    }
+  });
+
+  it("fills the last row of Home's Areas, however many tiles the viewer has", () => {
+    window.FF.db.viewerId = "m1";
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      for (const width of [1440, 1920]) {
+        for (let n = 9; n >= 3; n--) {
+          // Drawn anew each time: jsdom keeps an element's style as it was.
+          show("#/");
+          dress(t, width);
+          const grid = document.querySelector(".grid-areas");
+          expect(grid.children).toHaveLength(9);
+          while (grid.children.length > n) grid.firstElementChild.remove();
+          const columns = Number(/repeat\((\d)/.exec(getComputedStyle(grid).getPropertyValue("grid-template-columns"))[1]);
+          const last = getComputedStyle(grid.lastElementChild).getPropertyValue("grid-column");
+          const wide = last === "span 2" ? 2 : 1;
+          expect(["auto", "span 2"], `${t.name}, ${n} tiles`).toContain(last);
+          expect((n - 1 + wide) % columns, `${t.name}, ${width}px, ${n} tiles in ${columns} columns`).toBe(0);
+        }
+      }
+    }
+  });
 
   it("keeps a list's empty line beside its icon in every theme, not at the row's far end", () => {
     window.FF.db.calendar.events = [];

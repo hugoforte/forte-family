@@ -60,7 +60,7 @@
       };
       // home-main, home-side and home-areas place Home's blocks on a big
       // screen (css/layout.css).
-      out += '<div class="section home-main"><h2>Waiting for you</h2><div class="stat-row">' +
+      out += '<div class="section home-main"><div class="section-head"><h2>Waiting for you</h2></div><div class="stat-row">' +
         stat("/proposals", ["proposals", "proposals", "home"], pend, pend === 1 ? "Proposal" : "Proposals") +
         stat("/chores", ["chores", "chores", "chores"], conf, "Chores to confirm") +
         stat("/chores/rewards", ["rewards", "chores", "chores"], give, "Rewards to give") + "</div></div>";
