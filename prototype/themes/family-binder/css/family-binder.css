@@ -1011,6 +1011,44 @@ html .list a.row { min-height: 44px; }
   html .grid-areas > .area-tile:last-child:nth-child(4n + 1) > .badge { grid-column: 3; }
 }
 
+/* An empty state (ui.js: U.empty): a blank page of the binder, dashed, with
+   the icon on the Area's tint. In a list it is the list's one row. */
+html .empty-state {
+  gap: 14px; padding: 14px 16px; min-height: 64px;
+  border: 1.5px dashed var(--line-strong); border-radius: 18px;
+  color: var(--ink-2); font-style: normal; font-weight: 500; line-height: 1.35;
+}
+html .empty-state > .empty-icon { width: 40px; height: 40px; border-radius: 13px; background: var(--t); color: var(--a); }
+html .list > li.empty-state { padding: 12px 0; border: 0; border-radius: 0; font-style: normal; color: var(--ink-2); }
+
+/* The theme picker: each theme is a page with a color tab at its top left;
+   the chosen one's tab, edge and check are in full color. These rules start
+   with "html[data-ff-theme] body" to win over css/theme-picker.css. */
+html[data-ff-theme] body .theme-list { --ff-pick-check: var(--on-a); }
+html[data-ff-theme] body .theme-list > li:hover { background: none; }
+html[data-ff-theme] body .theme-pick:hover .row-title { color: var(--a); }
+html[data-ff-theme] body .theme-pick:focus-visible { outline: 3px solid var(--a); outline-offset: 3px; border-radius: 12px; }
+html[data-ff-theme] body .theme-thumb { border-color: var(--line-strong); box-shadow: 0 6px 12px -8px rgba(30, 20, 10, 0.6); }
+html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-thumb:not(.theme-thumb-dark) { outline: 3px solid var(--a); outline-offset: 1px; }
+html[data-ff-theme] body .theme-check { border-color: var(--field-line); opacity: 1; }
+html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check { background: var(--a); border-color: var(--a); }
+@media (min-width: 1024px) {
+  html[data-ff-theme] body .theme-list { gap: 26px 20px; padding-top: 14px; }
+  html[data-ff-theme] body .theme-list > li,
+  html[data-ff-theme] body .theme-list > li + li {
+    position: relative; background: var(--sheet); border: 1px solid var(--line); border-radius: 0 20px 20px 20px;
+    box-shadow: var(--shadow); transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+  html[data-ff-theme] body .theme-list > li::before {
+    content: ""; position: absolute; left: -1px; top: -12px; width: 92px; height: 12px;
+    border-radius: 9px 12px 0 0; background: var(--line-strong);
+  }
+  html[data-ff-theme] body .theme-list > li:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); }
+  html[data-ff-theme] body .theme-list > li.is-chosen { border-color: var(--a); box-shadow: 0 0 0 1px var(--a), var(--shadow); }
+  html[data-ff-theme] body .theme-list > li.is-chosen::before { left: -2px; background: var(--a); }
+  html[data-ff-theme] body .theme-pick:focus-visible { border-radius: 0 20px 20px 20px; }
+}
+
 /* The quiet buttons under a Member's name line up with it. */
 @media (max-width: 479px) {
   html .list > li.member-row > .btn-col { padding-left: 42px; }
