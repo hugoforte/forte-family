@@ -150,35 +150,105 @@ describe("the prototype site", () => {
     expect(broken).toEqual([]);
   });
 
-  // The cascaded value of a property on an element with these classes and no
-  // ancestor that matters, from rules whose selector is classes only.
-  function cascaded(css, classes, property) {
-    let best = null;
-    const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g);
-    for (const [, selectors, body] of rules) {
-      const decl = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`).exec(body);
-      if (!decl) continue;
-      for (const sel of selectors.split(",").map((s) => s.trim())) {
-        if (!/^(?:\.[\w-]+)+$/.test(sel)) continue;
-        const parts = sel.slice(1).split(".");
-        if (!parts.every((c) => classes.includes(c))) continue;
-        if (!best || parts.length >= best.specificity) best = { specificity: parts.length, value: decl[1].trim() };
-      }
+  /* A small cascade for the inline forms' layout. It reads every style rule
+     in order, notes whether an at-rule (@media and the like) wraps it, and
+     turns the shorthands it knows (flex-flow, flex, gap) into the longhands
+     the test asks about. A rule it cannot judge, one that styles the form or
+     its button through another selector or under an at-rule, is returned in
+     `unknown`, so the test fails instead of passing on a guess. */
+  const LAYOUT = ["display", "flex-direction", "flex-wrap", "flex-flow", "flex", "flex-shrink", "gap", "column-gap"];
+  function styleRules(css) {
+    const rules = [];
+    const open = [];
+    for (const [, text, brace] of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]*)([{}])/g)) {
+      if (brace === "{") { open.push(text.trim()); continue; }
+      const prelude = open.pop();
+      if (prelude === undefined || prelude.startsWith("@")) continue;
+      const decls = text.split(";").map((d) => /^\s*([\w-]+)\s*:\s*(.+?)\s*$/s.exec(d)).filter(Boolean).map((m) => [m[1].toLowerCase(), m[2]]);
+      const selectors = prelude.split(",").map((s) => s.trim().replace(/\s*>\s*/g, ">").replace(/\s+/g, " "));
+      rules.push({ selectors, decls, inAtRule: open.some((p) => p.startsWith("@")) });
     }
-    return best && best.value;
+    return rules;
   }
+  function longhands(prop, value) {
+    const words = value.split(/\s+/);
+    if (prop === "flex-flow") {
+      return [["flex-direction", words.find((w) => /^(?:row|column)(?:-reverse)?$/.test(w)) || "row"], ["flex-wrap", words.find((w) => /^(?:no)?wrap(?:-reverse)?$/.test(w)) || "nowrap"]];
+    }
+    if (prop === "flex") {
+      if (value === "none") return [["flex-shrink", "0"]];
+      return [["flex-shrink", /^[\d.]+$/.test(words[1] || "") ? words[1] : "1"]];
+    }
+    if (prop === "gap") return [["column-gap", words[1] || words[0]]];
+    return [[prop, value]];
+  }
+  // matches(selector) gives the selector's specificity when it styles the
+  // element in question, null when it does not, or "unknown".
+  function cascaded(rules, matches, property) {
+    let best = null;
+    const unknown = [];
+    rules.forEach((rule, order) => {
+      const values = rule.decls.flatMap(([p, v]) => (LAYOUT.includes(p) ? longhands(p, v) : [])).filter(([p]) => p === property);
+      if (!values.length) return;
+      for (const sel of rule.selectors) {
+        const spec = matches(sel);
+        if (spec === null) continue;
+        if (spec === "unknown" || rule.inAtRule) { unknown.push(`${sel}${rule.inAtRule ? " (in an at-rule)" : ""}`); continue; }
+        if (!best || spec > best.spec || (spec === best.spec && order >= best.order)) best = { spec, order, value: values[values.length - 1][1] };
+      }
+    });
+    return { value: best && best.value, unknown };
+  }
+  const subjectOf = (sel) => sel.split(/[ >+~]/).pop();
+  const classesOf = (compound) => (/^(?:\.[\w-]+)+$/.test(compound) ? compound.slice(1).split(".") : null);
+  // The form itself: a selector whose subject names .form or .inline-form.
+  const formMatcher = (classes) => (sel) => {
+    const subject = subjectOf(sel);
+    if (!/\.(?:form|inline-form)(?![\w-])/.test(subject)) return null;
+    const own = sel === subject && classesOf(sel);
+    if (!own) return "unknown";
+    return own.every((c) => classes.includes(c)) ? own.length : null;
+  };
+  // The form's button: .btn, or .inline-form > .btn; any other selector
+  // that names .inline-form and ends at a .btn cannot be judged here.
+  const buttonMatcher = (sel) => {
+    if (sel === ".btn") return 1;
+    if (sel === ".inline-form>.btn") return 2;
+    return /\.inline-form(?![\w-])/.test(sel) && /\.btn(?![\w-])/.test(subjectOf(sel)) ? "unknown" : null;
+  };
 
   it("keeps an inline form's field and button on one row in every theme, the quick-add forms that are also a .form included", () => {
     for (const t of T.list) {
-      const css = read(t.css);
+      const rules = styleRules(read(t.css));
       for (const classes of [["inline-form"], ["form", "inline-form"]]) {
         const where = `${t.id}: .${classes.join(".")}`;
-        expect(cascaded(css, classes, "display"), where).toBe("flex");
-        expect(cascaded(css, classes, "flex-direction") || "row", where).toBe("row");
-        expect(cascaded(css, classes, "flex-wrap"), where).toBe("nowrap");
+        const get = (p) => cascaded(rules, formMatcher(classes), p);
+        for (const p of ["display", "flex-direction", "flex-wrap", "column-gap"]) expect(get(p).unknown, `${where}: rules this test cannot judge for ${p}`).toEqual([]);
+        expect(get("display").value, where).toBe("flex");
+        expect(get("flex-direction").value || "row", where).toBe("row");
+        expect(get("flex-wrap").value, where).toBe("nowrap");
+        expect(get("column-gap").value, `${where}: the same gap as every inline form`).toBe("8px");
       }
-      expect(css, `${t.id}: the button keeps its size`).toMatch(/(?:^|[},]\s*)\.inline-form > \.btn\s*\{[^}]*flex-shrink:\s*0/m);
+      const shrink = cascaded(rules, buttonMatcher, "flex-shrink");
+      expect(shrink.unknown, `${t.id}: button rules this test cannot judge`).toEqual([]);
+      expect(shrink.value, `${t.id}: the button keeps its size`).toBe("0");
     }
+  });
+
+  it("judges the inline forms' cascade the way a browser does", () => {
+    const one = (css, classes, p) => cascaded(styleRules(css), formMatcher(classes), p);
+    const base = ".form { display: flex; flex-direction: column; gap: 14px; } .inline-form { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 8px; }";
+    expect(one(base, ["form", "inline-form"], "flex-direction")).toEqual({ value: "row", unknown: [] });
+    expect(one(base + " .form { flex-flow: column wrap; }", ["form", "inline-form"], "flex-direction").value).toBe("column");
+    expect(one(base + " .form.inline-form { gap: 2px 6px; }", ["form", "inline-form"], "column-gap").value).toBe("6px");
+    expect(one(base + " .page > .form { flex-direction: column; }", ["form", "inline-form"], "flex-direction").unknown).toEqual([".page>.form"]);
+    expect(one(base + " form.form { flex-direction: column; }", ["form", "inline-form"], "flex-direction").unknown).toEqual(["form.form"]);
+    expect(one(base + " @media (min-width: 700px) { .inline-form { flex-direction: column; } }", ["inline-form"], "flex-direction").unknown).toEqual([".inline-form (in an at-rule)"]);
+    const button = (css) => cascaded(styleRules(css), buttonMatcher, "flex-shrink");
+    expect(button(".inline-form>.btn{flex:none}").value).toBe("0");
+    expect(button(".inline-form > .btn { flex-shrink: 0; } .inline-form > .btn { flex-shrink: 1; }").value).toBe("1");
+    expect(button(".btn { flex: 1 0 auto; } .btn-row > .btn { flex: 1; }").value).toBe("0");
+    expect(button(".board .inline-form .btn { flex: 1; }").unknown).toEqual([".board .inline-form .btn"]);
   });
 
   it("holds no way to send or fetch in its scripts", () => {
