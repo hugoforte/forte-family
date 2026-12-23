@@ -81,6 +81,25 @@ describe("the prototype's feedback tool", () => {
     expect(document.querySelector('ul[aria-label="Children"]').previousElementSibling.classList.contains("fb-row")).toBe(true);
   });
 
+  it("puts a block's pill in its heading row or beside its heading, so the pill takes no row of its own there", () => {
+    const pillOf = (name) => document.querySelector(`.fb-pill[aria-label^="Feedback on ${name}"]`).closest(".fb-row");
+    const members = pillOf("Members");
+    expect(members.parentElement.classList.contains("section-head"), "in the heading row").toBe(true);
+    expect(members.previousElementSibling.tagName, "right after the heading").toBe("H2");
+    expect(members.classList.contains("fb-in-head")).toBe(true);
+    const worker = pillOf("Worker");
+    expect(worker.classList.contains("fb-float"), "pinned beside the heading the card starts with").toBe(true);
+    expect(worker.parentElement.classList.contains("fb-host")).toBe(true);
+    expect(worker.nextElementSibling.tagName).toBe("H2");
+    expect(pillOf("Children").classList.contains("fb-above"), "a list's pill sits above it").toBe(true);
+    const name = pillOf("Name");
+    expect(name.className, "a block with no heading or text first keeps a row at its top").toBe("fb-row");
+    expect(name.parentElement.firstElementChild).toBe(name);
+    // Drawn again, the pills move, not pile up.
+    window.FF.afterRender("/family", { title: "Family" });
+    expect(document.querySelectorAll(".fb-row")).toHaveLength(4);
+  });
+
   it("copies the text format agreed with the work page mockup", () => {
     leave("page", [], "Put Children before Parents.");
     leave("Members", ["too long"], "Hide email addresses behind a tap.\nShow them on a tap.");
@@ -296,6 +315,16 @@ describe("the prototype's feedback tool", () => {
       window.FF.themes = themes;
     }
     expect(Object.keys(localStorage).filter((k) => k.startsWith("ff-prototype-feedback"))).toEqual([]);
+  });
+
+  it("follows dark mode in its own violet look, and keeps every control a 44 px tap target", () => {
+    const css = source("css/feedback.css");
+    for (const part of [".fb-page", ".fb-sheet", ".fb-face", ".fb-btn", ".fb-item", ".fb-text"]) {
+      expect(css, `${part} has a dark variant`).toMatch(new RegExp(`html\\[data-theme="dark"\\] body [^{]*\\${part}(?![\\w-])`));
+    }
+    for (const control of [".fb-pill", ".fb-btn", ".fb-chip", ".fb-link"]) {
+      expect(css, `${control} is 44 px tall`).toMatch(new RegExp(`html body \\${control} \\{[^}]*min-height: 44px`));
+    }
   });
 
   it("holds no way to send in its source, nor does the theme switcher", () => {
