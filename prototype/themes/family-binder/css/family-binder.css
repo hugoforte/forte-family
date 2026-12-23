@@ -1032,7 +1032,7 @@ html .list a.row { min-height: 44px; }
   html .list a.row:has(> .badge-planned) > .chev { grid-column: 3; }
   html .list a.row:has(> .badge-planned) > .row-main { grid-column: 2; }
 }
-@media (min-width: 700px) and (max-width: 1023.98px), (min-width: 1600px) {
+@media (min-width: 700px) and (max-width: 1023.98px) {
   html .grid-areas > .area-tile:last-child:nth-child(4n + 1):not(:only-child) {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; align-items: center; min-height: 0; padding: 18px 16px 14px;
   }
@@ -1040,15 +1040,6 @@ html .list a.row { min-height: 44px; }
   html .grid-areas > .area-tile:last-child:nth-child(4n + 1) > .name { align-self: end; }
   html .grid-areas > .area-tile:last-child:nth-child(4n + 1) > .sub { grid-column: 2; align-self: start; }
   html .grid-areas > .area-tile:last-child:nth-child(4n + 1) > .badge { grid-column: 3; }
-}
-@media (min-width: 1024px) and (max-width: 1599.98px) {
-  html .grid-areas > .area-tile:last-child:nth-child(3n + 1):not(:only-child) {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; align-items: center; min-height: 0; padding: 18px 16px 14px;
-  }
-  html .grid-areas > .area-tile:last-child:nth-child(3n + 1) > :is(svg, .badge) { grid-row: 1 / span 2; margin: 0; transform: none; }
-  html .grid-areas > .area-tile:last-child:nth-child(3n + 1) > .name { align-self: end; }
-  html .grid-areas > .area-tile:last-child:nth-child(3n + 1) > .sub { grid-column: 2; align-self: start; }
-  html .grid-areas > .area-tile:last-child:nth-child(3n + 1) > .badge { grid-column: 3; }
 }
 
 /* An empty state (ui.js: U.empty): a blank page of the binder, dashed, with
@@ -1129,17 +1120,19 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check { backgro
   html .page h1 { font-size: 2.375rem; }
   html .page > .page-head { padding: 22px 24px 20px; }
 
-  /* Home's counts fill their row beside Today: larger, in the middle. */
-  html .shell[data-layout="dashboard"] .page > .home-main > .stat-row > .stat { justify-content: center; gap: 8px; padding: 18px 18px 14px; }
+  /* Home's counts are larger, and start at one height whether their labels
+     take one line or two. */
+  html .shell[data-layout="dashboard"] .page > .home-main > .stat-row > .stat { justify-content: flex-start; gap: 8px; padding: 22px 18px 14px; }
   html .shell[data-layout="dashboard"] .stat .num { font-size: 3.5rem; }
   html .shell[data-layout="dashboard"] .stat .lbl { font-size: 0.9375rem; }
   html .shell[data-layout="dashboard"] .stat::before { left: 18px; width: 36px; }
 }
 @media (min-width: 1024px) and (max-width: 1279.98px) {
-  /* Some labels and heading rows take two lines here: the counts start at
-     one height, and no heading row is pulled up over its first line. */
-  html .shell[data-layout="dashboard"] .page > .home-main > .stat-row > .stat { justify-content: flex-start; padding: 22px 14px 14px; }
+  html .shell[data-layout="dashboard"] .page > .home-main > .stat-row > .stat { padding-left: 14px; padding-right: 14px; }
+  /* Some heading rows take two lines here: none is pulled up over its first. */
   html .shell[data-layout="dashboard"] .page > .section > .section-head:first-child { margin-top: 0; }
+}
+@media (min-width: 1024px) and (max-width: 1599.98px) {
   /* Seven narrow days: their words get the room. */
   html .shell[data-layout="wide"] .week { gap: 6px; }
   html .shell[data-layout="wide"] .day { padding: 5px; }

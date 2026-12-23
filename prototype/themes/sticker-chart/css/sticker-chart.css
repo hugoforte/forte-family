@@ -1059,8 +1059,23 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check svg { col
   }
   html[data-ff-theme] body .theme-pick .row-title { font: 750 1.1875rem/1.2 var(--display); font-variation-settings: "SOFT" 100; }
 
-  /* Your Agent fits one tile of the grid as well as its whole row. */
-  html .shell[data-layout="dashboard"] .area-tile.tone-agent { grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; }
-  html .shell[data-layout="dashboard"] .area-tile.tone-agent > svg { grid-row: 1 / 4; }
-  html .shell[data-layout="dashboard"] .area-tile.tone-agent .badge-planned { grid-column: 2; grid-row: 3; justify-self: start; margin-top: 6px; }
+  /* Home's heading rows share a line, with a link in them or not. */
+  html .shell[data-layout="dashboard"] .page > :is(.home-main, .home-side) > .section-head { align-items: center; min-height: 44px; }
+}
+/* Your Agent on Home where it does not have a row to itself (css/layout.css
+   sets the columns by how many Areas there are): two columns wide, its badge
+   goes under its words; in one column it stands as the other tiles do. */
+@media (min-width: 700px) {
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(7) { grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(7) > svg { grid-row: 1 / 4; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(7) .badge-planned { grid-column: 2; grid-row: 3; justify-self: start; margin-top: 6px; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:is(:nth-child(2), :nth-child(3), :nth-child(4), :nth-child(6), :nth-child(8)) { display: flex; align-items: flex-start; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:is(:nth-child(2), :nth-child(3), :nth-child(4), :nth-child(6), :nth-child(8)) > svg { margin-bottom: 8px; }
+}
+@media (min-width: 1024px) {
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(9) { grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(9) > svg { grid-row: 1 / 4; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(9) .badge-planned { grid-column: 2; grid-row: 3; justify-self: start; margin-top: 6px; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(5) { display: flex; align-items: flex-start; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(5) > svg { margin-bottom: 8px; }
 }

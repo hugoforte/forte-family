@@ -334,12 +334,31 @@ describe("each screen's layout", () => {
     }
   });
 
+  it("stretches Home's blocks to one height, but not an empty state or a block beside a long list", () => {
+    window.FF.db.viewerId = "m3";
+    const chore = window.FF.db.chores.find((c) => c.status === "open" && c.assigneeId === null);
+    const events = window.FF.db.calendar.events;
+    // [Chores, whether today has Events, whether the Chores and Today fill the row]
+    const cases = [[2, true, [true, true]], [4, true, [true, true]], [5, true, [false, false]], [0, true, [false, true]], [2, false, [true, false]]];
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      for (const [n, busy, want] of cases) {
+        window.FF.db.chores = Array.from({ length: n }, (_, i) => ({ ...chore, id: `c-${i}` }));
+        window.FF.db.calendar.events = busy ? events : [];
+        show("#/");
+        dress(t, 1440);
+        const fills = [".home-main", ".home-side"].map((s) => getComputedStyle(document.querySelector(s).lastElementChild).flexGrow === "1");
+        expect(fills, `${t.name}, ${n} Chores, ${busy ? "with" : "no"} Events`).toEqual(want);
+      }
+    }
+  });
+
   it("fills the last row of Home's Areas, however many tiles the viewer has", () => {
     window.FF.db.viewerId = "m1";
     for (const t of window.FF.themes.list) {
       window.FF.themes.setFamily(t.id);
-      for (const width of [1440, 1920]) {
-        for (let n = 9; n >= 3; n--) {
+      for (const width of [820, 1440, 1920]) {
+        for (let n = 9; n >= 1; n--) {
           // Drawn anew each time: jsdom keeps an element's style as it was.
           show("#/");
           dress(t, width);
@@ -348,13 +367,13 @@ describe("each screen's layout", () => {
           while (grid.children.length > n) grid.firstElementChild.remove();
           const columns = Number(/repeat\((\d)/.exec(getComputedStyle(grid).getPropertyValue("grid-template-columns"))[1]);
           const last = getComputedStyle(grid.lastElementChild).getPropertyValue("grid-column");
-          const wide = last === "span 2" ? 2 : 1;
-          expect(["auto", "span 2"], `${t.name}, ${n} tiles`).toContain(last);
-          expect((n - 1 + wide) % columns, `${t.name}, ${width}px, ${n} tiles in ${columns} columns`).toBe(0);
+          const wide = { auto: 1, "span 2": 2, "1 / -1": columns }[last];
+          expect((n - 1 + wide) % columns, `${t.name}, ${width}px, ${n} tiles in ${columns} columns, the last ${last}`).toBe(0);
         }
       }
     }
-  });
+    // 108 Homes: more than the default 5 s on a busy machine.
+  }, 30_000);
 
   it("keeps a list's empty line beside its icon in every theme, not at the row's far end", () => {
     window.FF.db.calendar.events = [];
