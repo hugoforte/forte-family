@@ -150,6 +150,37 @@ describe("the prototype site", () => {
     expect(broken).toEqual([]);
   });
 
+  // The cascaded value of a property on an element with these classes and no
+  // ancestor that matters, from rules whose selector is classes only.
+  function cascaded(css, classes, property) {
+    let best = null;
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g);
+    for (const [, selectors, body] of rules) {
+      const decl = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`).exec(body);
+      if (!decl) continue;
+      for (const sel of selectors.split(",").map((s) => s.trim())) {
+        if (!/^(?:\.[\w-]+)+$/.test(sel)) continue;
+        const parts = sel.slice(1).split(".");
+        if (!parts.every((c) => classes.includes(c))) continue;
+        if (!best || parts.length >= best.specificity) best = { specificity: parts.length, value: decl[1].trim() };
+      }
+    }
+    return best && best.value;
+  }
+
+  it("keeps an inline form's field and button on one row in every theme, the quick-add forms that are also a .form included", () => {
+    for (const t of T.list) {
+      const css = read(t.css);
+      for (const classes of [["inline-form"], ["form", "inline-form"]]) {
+        const where = `${t.id}: .${classes.join(".")}`;
+        expect(cascaded(css, classes, "display"), where).toBe("flex");
+        expect(cascaded(css, classes, "flex-direction") || "row", where).toBe("row");
+        expect(cascaded(css, classes, "flex-wrap"), where).toBe("nowrap");
+      }
+      expect(css, `${t.id}: the button keeps its size`).toMatch(/(?:^|[},]\s*)\.inline-form > \.btn\s*\{[^}]*flex-shrink:\s*0/m);
+    }
+  });
+
   it("holds no way to send or fetch in its scripts", () => {
     for (const file of files().filter((f) => f.endsWith(".js"))) {
       const code = read(file);

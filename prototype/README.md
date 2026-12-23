@@ -4,7 +4,7 @@ A clickable mock-up of the whole app, for trying ideas on a phone before they ar
 
 - Published at https://hugoforte.github.io/forte-family/ by `.github/workflows/prototype-pages.yml` on a push to `main` that changes this folder. `index.html` is the start page and lists every screen; `app.html` is the app.
 - One app in four themes (Sticker Chart, Rooms, Family Binder, Fridge Door). Each Member picks their own; see [Themes](#themes).
-- Plain HTML, CSS and a little JavaScript: no build step, no backend. Nothing in the app imports it, and the app's typecheck, build and tests never read it. A change made only here builds no Vercel deployment ([ci-and-deploy.md](../docs/guides/ci-and-deploy.md)).
+- Plain HTML, CSS and a little JavaScript: no build step, no backend. Nothing in the app imports it, and the app's typecheck and build never read it; `npm test` checks it with `scripts/ci/prototype-*.test.mjs`. A change made only here builds no Vercel deployment ([ci-and-deploy.md](../docs/guides/ci-and-deploy.md)).
 - Every name, email address, value and document is made up (the Marlowe Family). Never put real data here: the site is public. Every page says "Prototype, made-up data" and asks search engines not to index it. No page loads anything from another site.
 
 ## Use it

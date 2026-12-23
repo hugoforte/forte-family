@@ -427,7 +427,9 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .radios label { padding: 0 16px 0 12px; border-radius: 999px; background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--line-strong); font-weight: 600; cursor: pointer; }
 .radios label:has(input:checked) { background: var(--room-tint); box-shadow: inset 0 0 0 1.5px var(--room-fill); color: var(--room-ink); }
 .check { cursor: pointer; }
-.inline-form { flex-wrap: nowrap; }
+/* One row even on a .form (the quick-add forms), which stacks its fields. */
+.inline-form { flex-direction: row; flex-wrap: nowrap; gap: 8px; }
+.inline-form > .btn { flex-shrink: 0; }
 .copy-row { flex-wrap: nowrap; }
 .form-msg { padding: 11px 14px; border-radius: var(--r-sm); font-size: 0.9375rem; font-weight: 600; display: flex; gap: 10px; align-items: flex-start; }
 .form-msg::before { flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 800; margin-top: 1px; color: #fff; }
