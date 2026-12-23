@@ -168,6 +168,28 @@ describe("a Member's theme", () => {
     expect(drawn().theme).toBe("sticker-chart");
   });
 
+  it("marks the chosen theme in the picker with its check and badge, and shows each theme in light and in dark", async () => {
+    loadApp("#/theme");
+    await pick("family-binder");
+    const rows = [...document.querySelectorAll(".theme-list > li")];
+    expect(rows).toHaveLength(4);
+    const chosen = rows.filter((li) => li.classList.contains("is-chosen"));
+    expect(chosen).toHaveLength(1);
+    const btn = chosen[0].querySelector(".theme-pick");
+    expect(btn.getAttribute("data-theme-id")).toBe("family-binder");
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    expect(btn.querySelector(".row-main .badge").textContent, "the badge, under the name").toBe("yours");
+    for (const li of rows) {
+      const t = window.FF.themes.byId(li.querySelector(".theme-pick").getAttribute("data-theme-id"));
+      // Every row has the check's ring; only the chosen one is pressed.
+      expect(li.querySelector(".theme-check svg")).toBeTruthy();
+      expect(li.querySelector(".theme-pick").getAttribute("aria-pressed")).toBe(String(li === chosen[0]));
+      const pics = [...li.querySelectorAll(".theme-previews img")].map((img) => img.getAttribute("src"));
+      expect(pics, t.name).toEqual([t.preview, t.previewDark]);
+      expect(li.querySelector(".theme-previews").getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
   it("lets only Parents set the Family's default", async () => {
     loadApp("#/");
     await viewAs("m3");

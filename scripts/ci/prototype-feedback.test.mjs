@@ -100,6 +100,17 @@ describe("the prototype's feedback tool", () => {
     expect(document.querySelectorAll(".fb-row")).toHaveLength(4);
   });
 
+  it("puts a folding card's pill above it, so the pill shows while the card is closed", () => {
+    document.querySelector("main .page").insertAdjacentHTML("beforeend", '<details class="card"><summary class="row-title">Transcript</summary><p>Dana: hello</p></details>');
+    window.FF.afterRender("/meetings/minutes", { title: "Minutes" });
+    const card = document.querySelector("details.card");
+    const row = document.querySelector('.fb-pill[aria-label^="Feedback on Transcript"]').closest(".fb-row");
+    expect(card.open).toBe(false);
+    expect(card.contains(row), "outside the card, where a closed card hides nothing").toBe(false);
+    expect(card.previousElementSibling).toBe(row);
+    expect(row.classList.contains("fb-above")).toBe(true);
+  });
+
   it("keeps a heading row's own link beside its heading, and pins a pill beside a heading only, never beside text", () => {
     document.body.innerHTML =
       '<div id="root"><div class="shell"><main><section class="page">' +

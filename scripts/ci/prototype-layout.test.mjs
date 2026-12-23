@@ -111,6 +111,18 @@ describe("the prototype's shared layout", () => {
     }
   });
 
+  it("spans the rail over the top bar, every notice and the screen, so a third notice opens no gap", () => {
+    const at1024 = layout.filter((r) => minWidth(r.media) === 1024);
+    const nav = at1024.find((r) => r.selectors.includes(".shell > .tabbar") && r.decls["grid-row"]);
+    expect(nav.decls["grid-row"], "every row, however many").toBe("1 / -1");
+    expect(at1024.find((r) => r.selectors.includes(".shell > main") && r.decls["grid-row"]).decls["grid-row"], "the screen in the last row").toBe("-2 / -1");
+    const rows = at1024.find((r) => r.selectors.includes(".shell") && r.decls["grid-template-rows"]).decls["grid-template-rows"];
+    const m = /^repeat\((\d+), auto\) 1fr$/.exec(rows);
+    expect(m, rows).toBeTruthy();
+    // The top bar and the notices: two today, room for more than three.
+    expect(Number(m[1])).toBeGreaterThanOrEqual(1 + 3);
+  });
+
   it("gives every theme's sub-tabs the background their edge shades need", () => {
     for (const css of T) expect(rules(source(css)).some((r) => r.selectors.includes("html .seg") && r.decls["--ff-seg-bg"]), css).toBe(true);
   });
@@ -206,6 +218,37 @@ describe("each screen's layout", () => {
     show("#/family");
     const rows = document.querySelectorAll('ul[aria-label="Members"] > li');
     expect([...rows].every((li) => li.classList.contains("member-row"))).toBe(true);
+  });
+
+  it("draws every empty state with the shared hook: an icon, then its line of text", () => {
+    const empties = () => [...document.querySelectorAll("#root main .empty")];
+    show("#/family/theme");
+    const [none] = empties();
+    expect(none.classList.contains("empty-state")).toBe(true);
+    expect(none.querySelector(":scope > .empty-icon[aria-hidden='true'] > svg")).toBeTruthy();
+    expect(none.querySelector(":scope > .empty-text").textContent).toBe("Nobody yet: everyone has the Family's theme.");
+    // Every screen, as a Parent, a Child and a Child with no sign-in, with
+    // the lists emptied so each screen shows its empty states.
+    const db = window.FF.db;
+    for (const k of ["chores", "rewards", "purchases", "proposals", "confirmed"]) db[k] = [];
+    db.pointsHistory = {};
+    let seen = 0;
+    for (const viewer of ["m1", "m3", "m5"]) {
+      db.viewerId = viewer;
+      for (const group of window.FF.SCREENS) {
+        if (group.group === "Signed out") continue;
+        for (const [path] of group.items) {
+          show("#" + path);
+          for (const el of empties()) {
+            seen++;
+            expect(el.classList.contains("empty-state"), path).toBe(true);
+            expect(el.querySelectorAll(":scope > .empty-icon > svg"), path).toHaveLength(1);
+            expect(el.querySelector(":scope > .empty-text").textContent.trim(), path).not.toBe("");
+          }
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(10);
   });
 
   it("draws one nav in the shell: the tabs, then the Areas behind More, with an Area current in the rail", () => {

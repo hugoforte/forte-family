@@ -53,7 +53,7 @@ function themes() {
 describe("the prototype site", () => {
   const T = themes();
 
-  it("has the four themes, each with its stylesheet, icon and preview on disk", () => {
+  it("has the four themes, each with its stylesheet, icon and light and dark previews on disk", () => {
     expect(T.list.map((t) => [t.id, t.letter, t.name])).toEqual([
       ["sticker-chart", "a", "Sticker Chart"],
       ["rooms", "b", "Rooms"],
@@ -63,7 +63,8 @@ describe("the prototype site", () => {
     const dirs = readdirSync(join(prototypeDir, "themes"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
     expect(dirs.sort()).toEqual(T.list.map((t) => t.id).sort());
     for (const t of T.list) {
-      for (const path of [t.css, t.icon, t.preview, ...t.fonts]) {
+      expect(t.previewDark, t.id).toBe(`themes/${t.id}/preview-dark.png`);
+      for (const path of [t.css, t.icon, t.preview, t.previewDark, ...t.fonts]) {
         expect(path.startsWith(`themes/${t.id}/`), path).toBe(true);
         expect(existsSync(join(prototypeDir, path)), path).toBe(true);
       }

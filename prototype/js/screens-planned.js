@@ -46,7 +46,7 @@
     if (drafts.length) out += '<a class="link-row link-row-warn" href="#/health/reports/' + drafts[0].id + '"><span>' + U.plural(drafts.reduce(function (n, d) { return n + d.results.filter(function (r) { return r.approved === null; }).length; }, 0), "Draft") + " to check: " + esc(drafts[0].kind) + " of " + esc(U.first(U.member(drafts[0].memberId))) + '</span><span class="chev">›</span></a>';
     out += U.listSection("Alerts", alerts, function (a) { return '<li class="stack"><p class="row-title alert-text">' + esc(a.text) + '</p><p class="meta-minor">' + esc(a.source) + " · " + U.when(a.at) + "</p></li>"; }, { hideEmpty: true });
     var keys = Object.keys(o).filter(function (k) { return OBS[k] && o[k].length; });
-    out += '<div class="section"><div class="section-head"><h2>Latest ' + esc(m.id === db().viewerId ? "" : "for " + U.first(m)) + '</h2><a href="#/health/add">Add</a></div>' + (keys.length === 0 && !o.bp ? '<p class="empty">No Observations yet.</p>' : '<div class="cards">' +
+    out += '<div class="section"><div class="section-head"><h2>Latest ' + esc(m.id === db().viewerId ? "" : "for " + U.first(m)) + '</h2><a href="#/health/add">Add</a></div>' + (keys.length === 0 && !o.bp ? U.empty("No Observations yet.") : '<div class="cards">' +
       keys.map(function (k) {
         var s = o[k], last = s[s.length - 1], def = OBS[k];
         return '<a class="card compact card-link" href="#/health/trends?k=' + k + '"><div class="section-head"><span class="meta">' + def.name + '</span><span class="meta-minor">' + U.ago(last.at) + '</span></div><p class="reading">' + last.value.toFixed(def.dec) + ' <span class="meta">' + def.unit + "</span></p>" + U.spark(s.slice(-30)) + "</a>";
@@ -72,7 +72,7 @@
     var k = keys.indexOf(params.k) >= 0 ? params.k : keys[0];
     var range = FF.view.trendRange || 30;
     var out = '<section class="page">' + U.pageHead("Trends", { slice: 5 }) + healthNav("/health/trends") + whoPicker();
-    if (!k) return out + '<p class="empty">No Observations yet.</p></section>';
+    if (!k) return out + U.empty("No Observations yet.") + "</section>";
     var def = OBS[k], pts = o[k].slice(-range);
     out += '<nav class="seg" aria-label="Observation">' + keys.map(function (x) { return '<a href="#/health/trends?k=' + x + '"' + (x === k ? ' aria-current="page"' : "") + ">" + OBS[x].name + "</a>"; }).join("") + "</nav>" +
       '<div class="card"><div class="section-head"><h2>' + def.name + '</h2><div class="chips">' + [7, 30, 60].map(function (r) { return '<button class="btn btn-sm ' + (r === range ? "btn-primary" : "btn-secondary") + '" data-action="trendRange" data-r="' + r + '">' + r + " d</button>"; }).join("") + "</div></div>" +
