@@ -381,11 +381,11 @@ describe("each screen's layout", () => {
     }
   });
 
-  it("fills the last row of Home's Areas, however many tiles the viewer has", () => {
+  it("fills every row of Home's Areas, however many tiles the viewer has", () => {
     window.FF.db.viewerId = "m1";
     for (const t of window.FF.themes.list) {
       window.FF.themes.setFamily(t.id);
-      for (const width of [820, 1024, 1440, 1920]) {
+      for (const width of [390, 640, 820, 1024, 1440, 1920]) {
         for (let n = 9; n >= 1; n--) {
           // Drawn anew each time: jsdom keeps an element's style as it was.
           show("#/");
@@ -393,16 +393,21 @@ describe("each screen's layout", () => {
           const grid = document.querySelector(".grid-areas");
           expect(grid.children).toHaveLength(9);
           while (grid.children.length > n) grid.firstElementChild.remove();
-          const columns = Number(/repeat\((\d)/.exec(getComputedStyle(grid).getPropertyValue("grid-template-columns"))[1]);
-          const last = getComputedStyle(grid.lastElementChild).getPropertyValue("grid-column");
-          const wide = { auto: 1, "span 2": 2, "1 / -1": columns }[last];
-          expect((n - 1 + wide) % columns, `${t.name}, ${width}px, ${n} tiles in ${columns} columns, the last ${last}`).toBe(0);
+          const tracks = getComputedStyle(grid).getPropertyValue("grid-template-columns");
+          const columns = tracks === "1fr 1fr" ? 2 : Number(/repeat\((\d)/.exec(tracks)[1]);
+          const rows = [columns];
+          for (const tile of grid.children) {
+            const wide = { "": 1, auto: 1, "span 2": 2, "1 / -1": columns }[getComputedStyle(tile).getPropertyValue("grid-column")];
+            if (rows.at(-1) + wide > columns) rows.push(0);
+            rows[rows.length - 1] += wide;
+          }
+          expect(rows.every((filled) => filled === columns), `${t.name}, ${width}px, ${n} tiles in ${columns} columns, rows of ${rows.slice(1).join(" + ")}`).toBe(true);
           // Five columns at 1024px are narrower than a tile's "planned" badge.
           if (width === 1024) expect(columns, `${t.name}, 1024px, ${n} tiles`).toBeLessThanOrEqual(4);
         }
       }
     }
-    // 144 Homes: more than the default 5 s on a busy machine.
+    // 216 Homes: more than the default 5 s on a busy machine.
   }, 30_000);
 
   it("lays a last Area alone on its row across the whole row on a phone, in every theme", () => {

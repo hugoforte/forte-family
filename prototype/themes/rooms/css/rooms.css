@@ -863,7 +863,6 @@ a.slot-meal:hover { text-decoration: underline; }
 
 /* ================= Desktop ================= */
 @media (min-width: 560px) {
-  .grid-areas { grid-template-columns: repeat(3, 1fr); }
   main { padding-left: 20px; padding-right: 20px; }
 }
 @media (min-width: 900px) {
