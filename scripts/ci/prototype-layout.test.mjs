@@ -196,7 +196,6 @@ describe("each screen's layout", () => {
     window.matchMedia = (q) => ({ matches: rail && q === "(min-width: 1024px)", addEventListener() {} });
     const shell = show("#/health");
     expect(document.querySelectorAll("#root .tabbar")).toHaveLength(1);
-    expect(shell.lastElementChild.matches("nav.tabbar")).toBe(true);
     const tabs = [...shell.querySelectorAll(".tabbar > ul > li > a")].map((a) => a.querySelector("span").textContent);
     expect(tabs).toEqual(["Home", "Chores", "Training", "Proposals", "More"]);
     const areas = [...shell.querySelectorAll(".tabbar .rail-areas a")].map((a) => a.textContent);
@@ -211,5 +210,41 @@ describe("each screen's layout", () => {
     show("#/chores");
     expect(current()).toEqual(["Chores"]);
     delete window.matchMedia;
+  });
+
+  // What a keyboard and a screen reader meet, in document order.
+  const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex='-1'])";
+  const focusOrder = () => [...document.querySelectorAll(`#root :is(${FOCUSABLE})`)];
+
+  it("puts the skip link first and the nav before the screen, on every screen", () => {
+    for (const group of window.FF.SCREENS) {
+      for (const [path] of group.items) {
+        show("#" + path);
+        const order = focusOrder();
+        expect(order[0].textContent, path).toBe("Skip to content");
+        if (group.group === "Signed out") continue;
+        const main = document.querySelector("#root main");
+        const nav = document.querySelector('#root nav[aria-label="Main"]');
+        // The nav's links come before anything inside the screen.
+        expect(nav.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING, path).toBeTruthy();
+        const firstInMain = order.findIndex((el) => main.contains(el));
+        const lastInNav = order.findLastIndex((el) => nav.contains(el));
+        if (firstInMain >= 0) expect(lastInNav, path).toBeLessThan(firstInMain);
+      }
+    }
+  });
+
+  it("moves focus to the screen from the skip link, without leaving the screen", () => {
+    show("#/chores");
+    const skip = focusOrder()[0];
+    skip.focus();
+    skip.click();
+    expect(document.activeElement).toBe(document.querySelector("#root main"));
+    expect(location.hash).toBe("#/chores");
+    expect(document.querySelector("#root main h1, #root main .page-head")).toBeTruthy();
+    show("#/signin");
+    focusOrder()[0].click();
+    expect(document.activeElement.matches("#root main.bare-main")).toBe(true);
+    expect(location.hash).toBe("#/signin");
   });
 });

@@ -170,10 +170,14 @@
     // "columns", "wide", or one readable column ("single", the default).
     var layout = route.bare ? "bare" : route.layout || "single";
     var shell = '<div class="shell tone-' + toneOf(r.path) + (entering ? " enter" : "") + '" data-area="' + areaOf(r.path) + '" data-layout="' + layout + '">';
+    // The skip link comes first, so a keyboard reaches the screen in one
+    // step. The nav comes before <main> in reading order; css/layout.css and
+    // each theme place it (the fixed tab bar, or the rail column).
+    var skip = '<a class="skip-link" href="#content" data-action="skipToContent">Skip to content</a>';
     if (route.bare) {
-      root.innerHTML = banner() + shell + body + "</div>";
+      root.innerHTML = skip + banner() + shell + body + "</div>";
     } else {
-      root.innerHTML = banner() + shell + header(route, r.path, theme) + notices() + "<main" + (entering ? ' class="arrived"' : "") + ">" + body + "</main>" + nav(r.path) + "</div>";
+      root.innerHTML = skip + banner() + shell + header(route, r.path, theme) + notices() + nav(r.path) + '<main id="content" tabindex="-1"' + (entering ? ' class="arrived"' : "") + ">" + body + "</main></div>";
     }
     if (route.after) route.after(r.params);
     if (FF.afterRender) FF.afterRender(r.path, route); // feedback.js
@@ -283,6 +287,16 @@
       FF.view = {};
       U.toast("Prototype data reset.");
     });
+  };
+  // The hash is the router's, so the skip link moves focus itself instead of
+  // following #content.
+  FF.actions.skipToContent = function () {
+    var main = document.querySelector("#root main");
+    if (!main) throw new Error("Skip to content: the screen has no <main>");
+    if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+    main.focus();
+    main.scrollIntoView({ block: "start" });
+    return false;
   };
   FF.actions.toast = function (el, d) { U.toast(d.text); return false; };
   FF.actions.go = function (el, d) { FF.go(d.to); return false; };

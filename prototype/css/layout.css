@@ -20,8 +20,10 @@
    - single (the default): one readable column.
    - bare: the signed-out screens, which keep their own small column.
 
-   Navigation: the shell ends with <nav class="tabbar"> (app.js: nav). On a
-   phone and a tablet each theme shows it as its tab bar. From laptop up the
+   Navigation: <nav class="tabbar"> (app.js: nav) comes before <main> in the
+   shell, so a keyboard and a screen reader meet it first, after the skip
+   link that opens #root (.skip-link). Position, not order, places it: on a
+   phone and a tablet each theme fixes it to the bottom as its tab bar. From laptop up the
    shell is a grid of two columns, "rail" and "content", and the nav is a
    side rail in the first: the same links, then the Areas behind More
    (.rail-areas, hidden below laptop). This file sets the rail's structure;
@@ -53,6 +55,18 @@ details > summary.row-title { display: flex; align-items: center; }
 .tick::after { content: ""; position: absolute; inset: -8px; }
 .set-row .btn-remove { min-width: 44px; width: 44px; min-height: 44px; }
 .inline-form > .btn, .proto-note > summary { min-width: 44px; min-height: 44px; }
+
+/* "Skip to content": out of sight until a keyboard focuses it, then on top
+   of everything at the top left. Its own dark colors read on every theme,
+   light or dark. <main> takes focus from it with no ring of its own. */
+.skip-link {
+  position: fixed; top: 8px; left: 8px; z-index: 1000;
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px;
+  border-radius: 10px; background: #14110d; color: #fff; font-weight: 700; text-decoration: none;
+  transform: translateY(calc(-100% - 16px));
+}
+.skip-link:focus { transform: none; box-shadow: 0 0 0 2px #fff, 0 4px 14px rgba(0, 0, 0, 0.35); outline: 3px solid #f8c46a; outline-offset: 2px; }
+#root main[tabindex="-1"]:focus { outline: none; }
 
 /* The Areas behind More show only in the side rail (laptop and up). */
 .rail-areas { display: none; }
