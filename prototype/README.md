@@ -13,7 +13,7 @@ A clickable mock-up of the whole app, for trying ideas on a phone before they ar
 - What you do is kept in this browser only (`localStorage`, key `ff-prototype-v1`).
 - Each screen ends with a "Prototype notes" box: what it fakes, and what it guesses where the app or the roadmap does not say.
 - Feedback: the violet, dashed "+ Feedback" pill on each card or section, and the "Page feedback" box at the end of each screen, take a note with quick tags (too long, unclear, wrong order, like it). Feedback stays in this browser under one key, `ff-prototype-feedback-v2` (Reset leaves it alone), and is never sent. Each item keeps the theme it was written in. "Copy all feedback" (or Share, on a phone) gives plain text in the format the work page mockup uses too, headed "Feedback on ForteFamily prototype", with the theme on each item: `- Members [too long] [theme: Rooms]: …`. "Clear feedback" deletes it all. `js/feedback.js`; `scripts/ci/prototype-feedback.test.mjs` proves the format, the theme per item and that it makes no network call.
-- Feedback left before the themes, when each design kept its own (`ff-prototype-feedback-v1` for the first design, "Current", and `ff-prototype-feedback-v1-design-<a to d>`), moves into the one key the first time feedback is read, with that design's theme, and the old keys are deleted.
+- Feedback left before the themes, when each design kept its own (`ff-prototype-feedback-v1` for the first design, "Current", and `ff-prototype-feedback-v1-design-<a to d>`), moves into the one key the first time feedback is read, with that design's theme. An old key is deleted only once all of it is saved in the one key; one that cannot be read stays as it is.
 - Locally: serve the folder with any static server, for example `python -m http.server` in `prototype/`, then open `http://localhost:8000/`.
 
 ## Themes
@@ -22,7 +22,7 @@ A clickable mock-up of the whole app, for trying ideas on a phone before they ar
 - **The Family's theme**: a Parent sets it on Family, then The Family's theme (`#/family/theme`). It is for every Member who has not picked, for the signed-out screens and for the screen list.
 - Kept in this browser under `ff-prototype-themes-v1`, as `{ "family": "<theme id>", "members": { "<member id>": "<theme id>" } }`. Reset leaves it alone. With nothing saved, the Family's theme is Sticker Chart.
 - Light or dark is kept per theme, under `ff-design-<a to d>-theme` (the letters of the four designs the themes came from), and follows the phone until the sun or moon is pressed.
-- The old design addresses still work: `designs/<a to d>/app.html#/<screen>` opens `app.html` on the same screen with that theme as the viewer's own (`?theme=<letter>`), and `designs/<a to d>/index.html` and `screens.html` open the screen list.
+- The old design addresses still work: `designs/<a to d>/app.html#/<screen>` opens `app.html` on the same screen with that theme as the viewer's own (`?theme=<letter>`) if they have not picked one, and `designs/<a to d>/index.html` and `screens.html` open the screen list.
 
 ## How it is built
 

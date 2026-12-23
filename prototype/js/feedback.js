@@ -45,26 +45,46 @@
     var items = JSON.parse(raw || "[]");
     return Array.isArray(items) ? items : [];
   }
+  // Same feedback: the theme it was tagged with aside.
+  function sameItem(a, b) {
+    return JSON.stringify([a.screen, a.section, a.text, a.tags]) === JSON.stringify([b.screen, b.section, b.text, b.tags]);
+  }
+  /* Nothing old is lost: a key goes only once every item in it is in KEY,
+     saved. A key that does not read as a list of items stays as it is. An id
+     already in KEY with other feedback under it keeps both, the old one under
+     a free id. A KEY that does not read as a list stops the move, since
+     rebuilding it from the old keys would lose what it holds. */
   function migrate() {
     var found = OLD_KEYS.filter(function (k) { return localStorage.getItem(k[0]) != null; });
     if (!found.length) return;
-    var items = [];
-    try { items = parse(localStorage.getItem(KEY)); } catch (e) { console.warn("Feedback could not be read; the old feedback starts it again.", e); }
-    var ids = {};
-    items.forEach(function (i) { if (i && i.id) ids[i.id] = true; });
-    var merged = found.filter(function (k) {
+    var raw = localStorage.getItem(KEY);
+    var items = raw == null ? [] : JSON.parse(raw);
+    if (!Array.isArray(items)) throw new Error(KEY + " holds " + typeof items + ", not a list.");
+    var byId = {};
+    items.forEach(function (i) { if (i && typeof i.id === "string") byId[i.id] = i; });
+    var added = 0;
+    var done = found.filter(function (k) {
       var old;
-      try { old = parse(localStorage.getItem(k[0])); } catch (e) { console.warn("Old feedback under " + k[0] + " could not be read; it stays there.", e); return false; }
+      try { old = JSON.parse(localStorage.getItem(k[0])); } catch (e) { console.warn("Old feedback under " + k[0] + " could not be read; it stays there.", e); return false; }
+      if (!Array.isArray(old)) { console.warn("Old feedback under " + k[0] + " is not a list; it stays there."); return false; }
+      var whole = true;
       old.forEach(function (i) {
-        if (!i || typeof i.id !== "string" || ids[i.id]) return;
-        ids[i.id] = true;
-        items.push(Object.assign({}, i, { theme: typeof i.theme === "string" && i.theme ? i.theme : k[1] }));
+        if (!i || typeof i !== "object" || typeof i.id !== "string") { whole = false; return; }
+        var item = Object.assign({}, i, { theme: typeof i.theme === "string" && i.theme ? i.theme : k[1] });
+        for (var n = 1, id = i.id; byId[id]; id = i.id + "-" + ++n) {
+          if (sameItem(byId[id], item)) return; // already moved
+        }
+        item.id = id;
+        byId[id] = item;
+        items.push(item);
+        added++;
       });
-      return true;
+      if (!whole) console.warn("Some old feedback under " + k[0] + " has no id; the key stays there.");
+      return whole;
     });
     // The old keys go only once the merged list is saved.
-    localStorage.setItem(KEY, JSON.stringify(items));
-    merged.forEach(function (k) { localStorage.removeItem(k[0]); });
+    if (added) localStorage.setItem(KEY, JSON.stringify(items));
+    done.forEach(function (k) { localStorage.removeItem(k[0]); });
   }
 
   function load() {

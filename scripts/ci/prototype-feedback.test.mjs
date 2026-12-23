@@ -222,6 +222,51 @@ describe("the prototype's feedback tool", () => {
     expect(window.FF.feedback.list().map((i) => [i.text, i.theme]), "moved on the next try").toEqual([["Keep me.", "Sticker Chart"]]);
   });
 
+  it("touches nothing when the one store does not read as a list", () => {
+    const store = window.FF.feedback.key();
+    localStorage.setItem(store, '[{"id":"n1","screen":"/family","text":"Mine"'); // cut short
+    localStorage.setItem("ff-prototype-feedback-v1-design-a", JSON.stringify([{ id: "a1", screen: "/family", text: "Old." }]));
+    window.FF.feedback.list();
+    expect(localStorage.getItem(store)).toBe('[{"id":"n1","screen":"/family","text":"Mine"');
+    expect(JSON.parse(localStorage.getItem("ff-prototype-feedback-v1-design-a"))[0].text).toBe("Old.");
+  });
+
+  it("keeps an old key that is not a list of items with ids, and moves the rest", () => {
+    localStorage.setItem("ff-prototype-feedback-v1-design-a", "{not json");
+    localStorage.setItem("ff-prototype-feedback-v1-design-b", JSON.stringify({ items: [] }));
+    localStorage.setItem("ff-prototype-feedback-v1-design-c", JSON.stringify([{ id: "c1", screen: "/family", text: "Fine." }, { text: "No id." }]));
+    localStorage.setItem("ff-prototype-feedback-v1-design-d", JSON.stringify([{ id: "d1", screen: "/family", text: "Also fine." }]));
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    let first, writes;
+    try {
+      first = window.FF.feedback.list().map((i) => [i.id, i.theme]);
+      window.FF.feedback.list();
+      window.FF.feedback.list();
+      writes = setItem.mock.calls.length;
+    } finally {
+      setItem.mockRestore();
+    }
+    expect(first).toEqual([["c1", "Family Binder"], ["d1", "Fridge Door"]]);
+    expect(writes, "saved once, not on every read").toBe(1);
+    expect(localStorage.getItem("ff-prototype-feedback-v1-design-a")).toBe("{not json");
+    expect(localStorage.getItem("ff-prototype-feedback-v1-design-b")).toBe('{"items":[]}');
+    expect(JSON.parse(localStorage.getItem("ff-prototype-feedback-v1-design-c"))).toHaveLength(2);
+    expect(localStorage.getItem("ff-prototype-feedback-v1-design-d")).toBeNull();
+  });
+
+  it("keeps both when an old id is already in the store with other feedback, and moves each once", () => {
+    const item = (text) => ({ id: "x1", screen: "/family", section: "Members", tags: [], text });
+    localStorage.setItem(window.FF.feedback.key(), JSON.stringify([{ ...item("In the store."), theme: "Rooms" }]));
+    localStorage.setItem("ff-prototype-feedback-v1-design-a", JSON.stringify([item("Edited on A.")]));
+    localStorage.setItem("ff-prototype-feedback-v1-design-c", JSON.stringify([item("Edited on A."), item("In the store.")]));
+    expect(window.FF.feedback.list().map((i) => [i.id, i.text])).toEqual([
+      ["x1", "In the store."],
+      ["x1-2", "Edited on A."],
+    ]);
+    localStorage.setItem("ff-prototype-feedback-v1-design-a", JSON.stringify([item("Edited on A.")]));
+    expect(window.FF.feedback.list(), "moved again: nothing new").toHaveLength(2);
+  });
+
   it("refuses to keep feedback on a page without a theme", () => {
     const themes = window.FF.themes;
     delete window.FF.themes;
