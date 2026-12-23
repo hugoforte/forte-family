@@ -145,11 +145,11 @@ describe("a Member's theme", () => {
     await pick("rooms");
     await viewAs("m3");
     show("#/theme");
+    const pending = () => window.FF.db.proposals.filter((p) => p.status === "pending").length;
+    const before = pending();
     await pick("family-binder");
     expect(saved().members).toEqual({ m1: "rooms", m3: "family-binder" });
-    expect(window.FF.db.proposals.filter((p) => p.status === "pending").length, "a Child's own look needs no Proposal").toBe(
-      window.FF.load().proposals.filter((p) => p.status === "pending").length,
-    );
+    expect(pending(), "a Child's own look needs no Proposal").toBe(before);
 
     await viewAs("m1");
     expect(drawn()).toEqual({ theme: "rooms", css: "themes/rooms/css/rooms.css" });
