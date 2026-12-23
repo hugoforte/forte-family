@@ -122,9 +122,16 @@ html[data-theme="dark"] {
   --room-tint: color-mix(in srgb, var(--room) 10%, var(--surface));
   --room-tint-2: color-mix(in srgb, var(--room) 18%, var(--surface));
   --room-line: color-mix(in srgb, var(--room) 28%, var(--surface));
-  --room-wash: color-mix(in srgb, var(--room) 7%, var(--bg));
+  --room-wash: color-mix(in srgb, var(--room) 10%, var(--bg));
+  /* The room's sign: a solid board in its color, a little darker at the far
+     corner. White text reads on every room's color (4.9:1 at the least). */
+  --room-sign: linear-gradient(135deg, var(--room) 0%, color-mix(in srgb, var(--room) 80%, #000) 100%);
+  --focus: var(--room);
 }
 html[data-theme="dark"], html[data-theme="dark"] [data-room] {
+  --focus: var(--room-ink);
+  /* In the dark the sign glows less: a deeper shade of the same color. */
+  --room-sign: linear-gradient(135deg, color-mix(in srgb, var(--room) 86%, #000) 0%, color-mix(in srgb, var(--room) 64%, #000) 100%);
   --room-ink: color-mix(in srgb, var(--room) 42%, #fff);
   --room-tint: color-mix(in srgb, var(--room) 20%, var(--surface));
   --room-tint-2: color-mix(in srgb, var(--room) 32%, var(--surface));
@@ -133,6 +140,8 @@ html[data-theme="dark"], html[data-theme="dark"] [data-room] {
 }
 @media (prefers-color-scheme: dark) {
   html:not([data-theme="light"]), html:not([data-theme="light"]) [data-room] {
+    --focus: var(--room-ink);
+    --room-sign: linear-gradient(135deg, color-mix(in srgb, var(--room) 86%, #000) 0%, color-mix(in srgb, var(--room) 64%, #000) 100%);
     --room-ink: color-mix(in srgb, var(--room) 42%, #fff);
     --room-tint: color-mix(in srgb, var(--room) 20%, var(--surface));
     --room-tint-2: color-mix(in srgb, var(--room) 32%, var(--surface));
@@ -256,31 +265,43 @@ main { flex: 1; padding: 6px 16px calc(var(--tabbar-h) + 52px + env(safe-area-in
 .page > .section-head > strong { flex: 1; text-align: center; font-size: 0.875rem; }
 .section-head h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-/* The room sign: every screen opens on its room's color and icon. */
+/* The room sign: every screen opens on a board in its room's color, with
+   the room's icon on it and again, large and faint, at the far edge. */
 .page-head {
+  position: relative; overflow: hidden; isolation: isolate;
   display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 4px; align-items: center;
-  padding: 16px; border-radius: var(--r-lg);
-  background: var(--room-tint);
-  box-shadow: inset 0 0 0 1px var(--room-line);
+  padding: 18px 18px 18px 16px; border-radius: var(--r-lg);
+  background: var(--room-sign); color: #fff;
+  box-shadow: 0 12px 28px -18px color-mix(in srgb, var(--room) 90%, #000), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 .page-head::before {
   content: ""; grid-row: 1 / span 2; align-self: start;
   width: 44px; height: 44px; border-radius: 14px;
-  background: var(--room-icon, none) center / 24px no-repeat, var(--room-fill);
-  box-shadow: 0 4px 10px -4px color-mix(in srgb, var(--room) 70%, transparent);
+  background: var(--room-icon, none) center / 24px no-repeat, rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+.page-head::after {
+  content: ""; position: absolute; z-index: -1; right: -26px; bottom: -38px; width: 132px; height: 132px;
+  background: var(--room-icon, none) center / contain no-repeat; opacity: 0.11; transform: rotate(-8deg);
+  pointer-events: none;
 }
 .page-head > * { grid-column: 2; min-width: 0; }
 .page-head > :only-child { grid-row: 1 / span 2; }
-.page-head h1 { color: var(--ink); overflow-wrap: anywhere; }
+.page-head h1 { color: #fff; overflow-wrap: anywhere; }
 .title-row { align-items: center; gap: 6px 10px; }
-.page-head .lede { color: var(--ink-2); }
+.page-head .lede { color: #fff; font-weight: 450; }
 .lede { font-size: 0.9375rem; color: var(--ink-2); }
 .page > h1 { padding: 0 4px; }
+/* Badges on the sign: a white chip in the room's dark shade. The planned
+   badge keeps its blueprint stripe. */
+.page-head .badge:not(.badge-planned) { background: rgba(255, 255, 255, 0.94); color: color-mix(in srgb, var(--room) 80%, #000); box-shadow: none; }
+.page-head .badge-planned { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5); }
 
 /* Home: the hearth. A bigger greeting. */
-[data-room="home"] .page-head { padding: 20px 18px; }
+[data-room="home"] .page-head { padding: 22px 20px; }
 [data-room="home"] .page-head h1 { font-size: 2rem; }
 [data-room="home"] .page-head::before { width: 52px; height: 52px; border-radius: 16px; background-size: 28px; }
+[data-room="home"] .page-head::after { width: 160px; height: 160px; bottom: -44px; }
 
 /* ================= Cards ================= */
 .card {
@@ -332,11 +353,17 @@ details.card[open] > summary { margin-bottom: 6px; }
 .chev { color: var(--muted); font-size: 1.5rem; line-height: 1; margin-left: -2px; flex-shrink: 0; }
 .meta { font-size: 0.875rem; color: var(--ink-2); }
 .meta-minor { font-size: 0.8125rem; color: var(--muted); }
+/* An empty room: its sign, faded, beside the sentence, in a dashed frame. */
 .empty {
-  font-size: 0.9375rem; color: var(--muted); padding: 14px 16px; border-radius: var(--r);
-  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
+  position: relative;
+  font-size: 0.9375rem; color: var(--ink-2); padding: 18px 16px 18px 60px; border-radius: var(--r);
+  background: var(--surface-2); border: 1.5px dashed var(--line-strong);
 }
-.list > li.empty { background: none; box-shadow: none; border-radius: 0; }
+.empty::before {
+  content: ""; position: absolute; left: 14px; top: 50%; margin-top: -16px; width: 32px; height: 32px; border-radius: 10px;
+  background: var(--room-icon, none) center / 18px no-repeat, var(--room-fill); opacity: 0.55;
+}
+.list > li.empty { background: none; border: 0; border-radius: 0; padding-left: 60px; }
 .link-row {
   min-height: 54px; padding: 0 14px 0 16px; border-radius: var(--r);
   background: var(--surface); box-shadow: var(--shadow); font-weight: 600;
@@ -399,6 +426,12 @@ html[data-theme="dark"] .link-row-warn > span:first-child::before { color: #1513
 a.btn-quiet.btn-inline { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
 .member-pick { justify-content: flex-start; text-align: left; background: none; border: 0; padding: 0; min-height: 56px; border-radius: 0; font-weight: 400; }
 .member-pick:active:not(:disabled) { transform: none; }
+/* The Theme screens: the chosen theme's row lights up in the room's tint,
+   and its picture takes the room's color (css/theme-picker.css sets the
+   rest). */
+.list > li:has(> .theme-pick[aria-pressed="true"]) { background: var(--room-tint); box-shadow: inset 4px 0 0 var(--room-fill); }
+html body .list .theme-pick[aria-pressed="true"] .theme-thumb { outline-color: var(--room-fill); }
+html body .list .theme-pick[aria-pressed="true"] .row-title { color: var(--room-ink); }
 
 /* ================= Forms ================= */
 .form { gap: 14px; }
@@ -619,12 +652,19 @@ html[data-theme="dark"] .tabbar .dot { color: #15130f; }
 
 /* Home */
 .stat-row { gap: 10px; flex-wrap: nowrap; }
+/* What waits: a door into its room, with the room's color and sign. */
 .stat {
   position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-decoration: none;
-  padding: 14px 12px 12px; border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow); overflow: hidden;
-  transition: transform 0.12s ease;
+  padding: 14px 12px 12px; border-radius: var(--r); overflow: hidden;
+  background: linear-gradient(180deg, var(--room-tint) 0, var(--surface) 72%); box-shadow: var(--shadow);
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
 }
 .stat::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--room-fill); }
+.stat::after {
+  content: ""; position: absolute; top: 14px; right: 12px; width: 28px; height: 28px; border-radius: 9px;
+  background: var(--room-icon, none) center / 16px no-repeat, var(--room-fill);
+}
+.stat:hover { box-shadow: var(--shadow), 0 0 0 2px var(--room-line); }
 .stat:active { transform: scale(0.97); }
 .stat .num { font-family: var(--font-display); font-size: 2.125rem; font-weight: 800; line-height: 1.05; color: var(--room-ink); font-variant-numeric: tabular-nums; }
 .stat .lbl { font-size: 0.8125rem; font-weight: 600; color: var(--ink-2); line-height: 1.25; }
@@ -632,7 +672,8 @@ html[data-theme="dark"] .tabbar .dot { color: #15130f; }
 .area-tile {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0;
   padding: 14px; border-radius: var(--r); text-decoration: none; color: var(--ink);
-  background: var(--surface); box-shadow: var(--shadow); transition: transform 0.12s ease, box-shadow 0.15s ease;
+  background: linear-gradient(160deg, var(--room-tint) 0, var(--surface) 62%); box-shadow: var(--shadow);
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
 }
 .area-tile:hover { box-shadow: var(--shadow), 0 0 0 2px var(--room-line); }
 .area-tile:active { transform: scale(0.97); }
@@ -806,11 +847,17 @@ html .seg { --ff-seg-bg: var(--bg-2); }
   html .shell > .tabbar a { border-radius: 16px; padding: 6px 10px 6px 6px; font-size: 0.9375rem; color: var(--ink-2); }
   html .shell > .tabbar a::before { top: 0; left: 0; width: 100%; height: 100%; margin: 0; border-radius: 16px; transform: none; }
   html .shell > .tabbar a:hover::before { opacity: 0.55; background: var(--room-tint); }
-  html .shell > .tabbar a[aria-current="page"]::before { opacity: 1; background: var(--room-tint-2); }
+  html .shell > .tabbar a[aria-current="page"]::before { opacity: 1; background: var(--room-tint-2); box-shadow: inset 0 0 0 1px var(--room-line); }
+  html .shell > .tabbar a[aria-current="page"] { color: var(--room-ink); }
   html .shell > .tabbar a svg { width: 34px; height: 34px; padding: 7px; border-radius: 11px; background: var(--room-fill); color: #fff; stroke-width: 2; }
   html .shell > .tabbar .dot { box-shadow: none; }
   html .shell > .tabbar .rail-areas { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
   html .shell > .tabbar .rail-head { font-size: 0.75rem; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  /* What waits, beside Today: a taller tile, so its number grows. */
+  html .shell[data-layout="dashboard"] .stat { padding: 18px 16px 14px; }
+  html .shell[data-layout="dashboard"] .stat .num { font-size: 2.75rem; }
+  html .shell[data-layout="dashboard"] .stat .lbl { font-size: 0.875rem; }
+  html .shell[data-layout="dashboard"] .stat::after { top: 18px; right: 16px; width: 32px; height: 32px; background-size: 18px; }
   /* The week as seven columns: the line between days stands upright. */
   html .shell[data-layout="wide"] .day { padding: 10px 8px; }
   html .shell[data-layout="wide"] .day + .day::before { top: 12px; bottom: 12px; left: 0; right: auto; width: 1px; height: auto; }
