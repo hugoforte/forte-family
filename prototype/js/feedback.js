@@ -53,10 +53,12 @@
      saved. A key that does not read as a list of items stays as it is. An id
      already in KEY with other feedback under it keeps both, the old one under
      a free id. A KEY that does not read as a list stops the move, since
-     rebuilding it from the old keys would lose what it holds. */
+     rebuilding it from the old keys would lose what it holds. When the merged
+     list cannot be saved, it is returned for this read and the old keys
+     stay, so the feedback still shows and the move runs again next read. */
   function migrate() {
     var found = OLD_KEYS.filter(function (k) { return localStorage.getItem(k[0]) != null; });
-    if (!found.length) return;
+    if (!found.length) return null;
     var raw = localStorage.getItem(KEY);
     var items = raw == null ? [] : JSON.parse(raw);
     if (!Array.isArray(items)) throw new Error(KEY + " holds " + typeof items + ", not a list.");
@@ -83,14 +85,21 @@
       return whole;
     });
     // The old keys go only once the merged list is saved.
-    if (added) localStorage.setItem(KEY, JSON.stringify(items));
+    if (added) {
+      try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {
+        console.warn("Old feedback could not be saved in the one store; it stays under its old keys.", e);
+        return items;
+      }
+    }
     done.forEach(function (k) { localStorage.removeItem(k[0]); });
+    return null;
   }
 
   function load() {
-    try { migrate(); } catch (e) { console.warn("Old feedback could not be moved; it stays under its old keys.", e); }
+    var unsaved = null;
+    try { unsaved = migrate(); } catch (e) { console.warn("Old feedback could not be moved; it stays under its old keys.", e); }
     try {
-      var items = parse(localStorage.getItem(KEY));
+      var items = unsaved || parse(localStorage.getItem(KEY));
       // Hand-edited or older entries must not break every screen.
       return items.filter(function (i) { return i && typeof i.id === "string" && typeof i.screen === "string"; }).map(function (i) {
         return {
@@ -142,7 +151,16 @@
     store(items);
   }
   function remove(id) { store(load().filter(function (i) { return i.id !== id; })); }
-  function clear() { localStorage.removeItem(KEY); }
+  // Clear deletes what load() shows, old keys not moved yet included; an old
+  // key that does not read as a list was never shown, so it stays.
+  function clear() {
+    localStorage.removeItem(KEY);
+    OLD_KEYS.forEach(function (k) {
+      var old;
+      try { old = JSON.parse(localStorage.getItem(k[0])); } catch (e) { return; }
+      if (Array.isArray(old)) localStorage.removeItem(k[0]);
+    });
+  }
 
   /* ----- The text that "Copy all feedback" gives ----- */
   function pad(n) { return (n < 10 ? "0" : "") + n; }

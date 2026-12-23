@@ -213,13 +213,33 @@ describe("the prototype's feedback tool", () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
     });
+    let shown;
     try {
-      expect(window.FF.feedback.list()).toEqual([]);
+      shown = window.FF.feedback.list().map((i) => i.text);
     } finally {
       setItem.mockRestore();
     }
+    expect(shown, "still shown and copied while it cannot move").toEqual(["Keep me."]);
     expect(JSON.parse(localStorage.getItem("ff-prototype-feedback-v1-design-a"))[0].text).toBe("Keep me.");
     expect(window.FF.feedback.list().map((i) => [i.text, i.theme]), "moved on the next try").toEqual([["Keep me.", "Sticker Chart"]]);
+  });
+
+  it("clears old feedback not moved yet along with the rest, and leaves an old key it could not read", async () => {
+    leave("Members", ["unclear"], "New.");
+    localStorage.setItem("ff-prototype-feedback-v1-design-a", JSON.stringify([{ id: "a1", screen: "/family", text: "Old." }]));
+    localStorage.setItem("ff-prototype-feedback-v1-design-b", "{not json");
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    });
+    try {
+      expect(window.FF.feedback.list()).toHaveLength(2);
+      window.FF.feedback.clear();
+    } finally {
+      setItem.mockRestore();
+    }
+    expect(window.FF.feedback.list(), "nothing comes back once storage frees up").toEqual([]);
+    expect(localStorage.getItem("ff-prototype-feedback-v1-design-a")).toBeNull();
+    expect(localStorage.getItem("ff-prototype-feedback-v1-design-b")).toBe("{not json");
   });
 
   it("touches nothing when the one store does not read as a list", () => {
