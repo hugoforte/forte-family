@@ -1069,10 +1069,10 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check svg { col
   html .shell[data-layout="dashboard"] .page > :is(.home-main, .home-side) > .section-head { align-items: center; min-height: 44px; }
 }
 /* The week's seven columns on a small laptop: slimmer stickers, so the words
-   stay whole; the longest get a hyphen. */
+   stay whole. */
 @media (min-width: 1024px) and (max-width: 1279.98px) {
   html .shell[data-layout="wide"] .week { gap: 6px; }
-  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 7px; border-left-width: 4px; font-size: 0.8125rem; hyphens: auto; }
+  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 7px; border-left-width: 4px; font-size: 0.8125rem; }
 }
 /* Your Agent on Home where it does not have a row to itself (css/layout.css
    sets the columns by how many Areas there are): two columns wide, its badge

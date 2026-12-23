@@ -880,6 +880,13 @@ html .seg { --ff-seg-bg: var(--bg-2); }
   html .topbar .family { gap: 8px; font-size: 1rem; }
   html .topbar .right { gap: 2px; }
 }
+/* There a row's "planned" badge goes under its words, which keep the row's
+   width. */
+@media (max-width: 379.98px) {
+  html .list a.row:has(> .badge-planned) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 5px 12px; }
+  html .list a.row > .badge-planned { grid-column: 2; grid-row: 2; justify-self: start; }
+  html .list a.row:has(> .badge-planned) > .row-main { grid-column: 2; }
+}
 @media (min-width: 1024px) {
   /* The rail and the content keep clear of the window's edges. */
   html .shell:not([data-layout="bare"]) { width: calc(100% - 24px); }
@@ -919,11 +926,10 @@ html .seg { --ff-seg-bg: var(--bg-2); }
   html .shell[data-layout="wide"] .day { padding: 10px 8px; }
   html .shell[data-layout="wide"] .day + .day::before { top: 12px; bottom: 12px; left: 0; right: auto; width: 1px; height: auto; }
 }
-/* On a small laptop the days are slimmer inside, so the words stay whole;
-   the longest get a hyphen. */
+/* On a small laptop the days are slimmer inside, so the words stay whole. */
 @media (min-width: 1024px) and (max-width: 1279.98px) {
   html .shell[data-layout="wide"] .day { padding: 10px 5px; }
-  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 6px; border-left-width: 3px; font-size: 0.8125rem; hyphens: auto; }
+  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 6px; border-left-width: 3px; font-size: 0.8125rem; }
 }
 
 /* ================= Motion ================= */

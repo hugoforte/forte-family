@@ -168,6 +168,10 @@ describe("the prototype's shared layout", () => {
     for (const sel of [".btn", ".badge", ".seg", ".level-pick", ".tabbar"]) expect(wraps(sel), sel).toBe("break-word");
   });
 
+  it("never hyphenates, so a short word like library moves to the next line whole", () => {
+    for (const css of ["css/layout.css", ...T]) expect(rules(source(css)).filter((r) => r.decls.hyphens).map((r) => r.selectors), css).toEqual([]);
+  });
+
   it("keeps a gap between the screen list's groups in every theme", () => {
     for (const css of T) {
       const list = rules(source(css)).find((r) => !r.media && r.selectors.includes("#screens"));
@@ -318,7 +322,8 @@ describe("each screen's layout", () => {
      resolves the cascade but not media queries, so only the rules that hold
      at that width go in. */
   function dress(theme, width) {
-    const holds = (media) => !/prefers-/.test(media) && width >= minWidth(media) && width <= Number((/max-width:\s*([\d.]+)px/.exec(media) || [])[1] || Infinity);
+    // A media list holds when one of its queries does.
+    const holds = (media) => !/prefers-/.test(media) && media.split(",").some((q) => width >= minWidth(q) && width <= Number((/max-width:\s*([\d.]+)px/.exec(q) || [])[1] || Infinity));
     document.head.querySelectorAll("style").forEach((s) => s.remove());
     for (const css of [theme.css, "css/layout.css", "css/theme-picker.css"]) {
       const style = document.createElement("style");
@@ -411,6 +416,48 @@ describe("each screen's layout", () => {
       const last = getComputedStyle(tiles[8]);
       expect(last.getPropertyValue("grid-column"), t.name).toBe("1 / -1");
       expect(last.display, `${t.name}: the icon beside the words`).toBe("grid");
+    }
+  });
+
+  it("puts a Member's buttons under the name where Family's rows are narrow, so a name never breaks, in every theme", () => {
+    window.FF.db.viewerId = "m1";
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      show("#/family");
+      for (const width of [390, 1024, 1279]) {
+        dress(t, width);
+        const buttons = document.querySelector(".list > li.member-row > .btn-col");
+        expect(getComputedStyle(buttons.parentElement).getPropertyValue("flex-wrap"), `${t.name} at ${width}`).toBe("wrap");
+        expect(getComputedStyle(buttons).getPropertyValue("flex-basis"), `${t.name} at ${width}`).toBe("100%");
+        expect(getComputedStyle(buttons).getPropertyValue("flex-direction"), `${t.name} at ${width}`).toBe("row");
+      }
+      dress(t, 1280);
+      expect(getComputedStyle(document.querySelector(".list > li.member-row")).getPropertyValue("flex-wrap"), `${t.name} at 1280`).not.toBe("wrap");
+    }
+  });
+
+  it("keeps Fridge Door's days slim up to a wide screen, so a word like Thanksgiving fits its day", () => {
+    window.FF.db.viewerId = "m1";
+    const fridge = window.FF.themes.list.find((t) => t.id === "fridge-door");
+    window.FF.themes.setFamily(fridge.id);
+    show("#/calendar");
+    for (const width of [1024, 1280, 1440]) {
+      dress(fridge, width);
+      const event = getComputedStyle(document.querySelector(".ev"));
+      const sides = (style) => parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      expect(sides(event) + sides(getComputedStyle(document.querySelector(".day:has(.ev)"))), `at ${width}`).toBeLessThanOrEqual(21);
+    }
+  });
+
+  it("puts a row's planned badge under its words on the smallest phones in Rooms and Fridge Door, whose badges leave the words no room", () => {
+    window.FF.db.viewerId = "m1";
+    for (const t of window.FF.themes.list.filter((x) => ["rooms", "fridge-door"].includes(x.id))) {
+      window.FF.themes.setFamily(t.id);
+      show("#/more");
+      dress(t, 320);
+      const badge = document.querySelector(".list a.row > .badge-planned");
+      expect(getComputedStyle(badge.parentElement).display, t.name).toBe("grid");
+      expect(getComputedStyle(badge).getPropertyValue("grid-row"), t.name).toBe("2");
     }
   });
 

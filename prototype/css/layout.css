@@ -108,8 +108,11 @@ details > summary.row-title { display: flex; align-items: center; }
 }
 @media (max-width: 479px) {
   .seg a { flex: 1 1 auto; padding-left: 10px; padding-right: 10px; }
-  /* A Member's Reset sign-in and Remove go under their name and email, so a
-     long name keeps the row's width. */
+}
+/* A Member's Reset sign-in and Remove go under their name and email, so a
+   long name keeps the row's width: on a narrow phone, and on a small laptop,
+   where Family's two columns are as narrow. */
+@media (max-width: 479px), (min-width: 1024px) and (max-width: 1279.98px) {
   .list > li.member-row { flex-wrap: wrap; row-gap: 2px; }
   .list > li.member-row > .row-main { flex: 1 1 0; }
   .list > li.member-row > .btn-col {

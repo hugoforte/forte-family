@@ -1088,7 +1088,7 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check { backgro
 }
 
 /* The quiet buttons under a Member's name line up with it. */
-@media (max-width: 479px) {
+@media (max-width: 479px), (min-width: 1024px) and (max-width: 1279.98px) {
   html .list > li.member-row > .btn-col { padding-left: 42px; }
 }
 @media (min-width: 700px) {
@@ -1143,7 +1143,7 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check { backgro
   /* Seven narrow days: their words get the room. */
   html .shell[data-layout="wide"] .week { gap: 6px; }
   html .shell[data-layout="wide"] .day { padding: 5px; }
-  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 5px; font-size: 0.8125rem; hyphens: auto; }
+  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 5px; font-size: 0.8125rem; }
 }
 @media (min-width: 1024px) {
 
