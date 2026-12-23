@@ -181,6 +181,8 @@ h1 {
   font-variation-settings: "SOFT" 100, "WONK" 0;
   text-wrap: balance;
 }
+/* A long word or web address breaks rather than leaving its box. */
+h1, .lede, .ev, .bubble, .kv dd, .tool-names { overflow-wrap: anywhere; }
 h2 { font-size: 1.0625rem; font-weight: 750; line-height: 1.25; }
 h3 { font-size: 0.9375rem; font-weight: 750; }
 a { color: inherit; }
@@ -259,9 +261,10 @@ html[data-theme="dark"] .theme-toggle .moon { display: block; }
 /* A small link drawn as a slim pill inside its 44 px tap area. */
 .topbar .back::before, .section-head > a::before {
   content: ""; position: absolute; inset: 5px 0; z-index: -1; border-radius: 999px;
-  background: var(--t); transition: background-color 0.15s ease;
+  background: var(--t); transition: box-shadow 0.15s ease;
 }
-.topbar .back:hover::before, .section-head > a:hover::before { background: color-mix(in srgb, var(--a) 16%, var(--t)); }
+/* An edge, not a deeper fill, which would take the words under 4.5:1. */
+.topbar .back:hover::before, .section-head > a:hover::before { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--a) 55%, transparent); }
 .topbar .back span { font-size: 1.4rem; line-height: 1; margin-top: -2px; }
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
@@ -536,7 +539,8 @@ details.card[open] > summary::after { content: "–"; }
 }
 .input::placeholder, .textarea::placeholder { color: var(--muted); opacity: 1; }
 .input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--a); box-shadow: 0 0 0 1px var(--a), 0 0 0 5px color-mix(in srgb, var(--a) 24%, transparent); }
-.input[readonly], .textarea[readonly], .select:disabled { background: var(--sheet-2); }
+/* background-color, not background, so a select keeps its arrow. */
+.input[readonly], .textarea[readonly], .select:disabled { background-color: var(--sheet-2); }
 .select {
   appearance: none; -webkit-appearance: none; padding-right: 40px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b5d50' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
@@ -628,7 +632,7 @@ html[data-theme="dark"] .level-pick .level-act[aria-pressed="true"] { background
 .badge-highlight { background: var(--t); color: var(--a); }
 .badge-restricted { background: var(--ink); color: var(--paper); }
 h1 .badge, .page-head .badge { font-size: 0.75rem; }
-.page-head .badge-planned { background: var(--sheet); }
+.page-head :is(.badge-planned, .badge-highlight) { background: var(--sheet); }
 .avatar {
   flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
   width: 42px; height: 42px; border-radius: 50%;
@@ -978,14 +982,41 @@ html[data-theme="dark"] .rec-btn { border-color: #3d1c18; }
    Rules here start with "html" to win over css/layout.css, which loads
    after this file. */
 :root { --ff-rail: 14rem; --ff-col-gap: 28px; }
+/* The page always leaves a strip of table at each side, so its rings show whole.
+   The dark bar's items keep in line with it until the page is at its full width. */
+@media (min-width: 760px) { html .shell:not([data-layout="bare"]) { width: calc(100% - 40px); } }
+@media (min-width: 1024px) and (max-width: 1319.98px) { html .proto-banner { padding-left: 32px; padding-right: 32px; } }
+@media (min-width: 1024px) and (max-width: 1365.98px) { :root { --ff-rail: 12rem; --ff-col-gap: 20px; } }
 @media (min-width: 1600px) { :root { --ff-rail: 15rem; } }
 html .seg { --ff-seg-bg: var(--sheet); }
 html .list a.row { min-height: 44px; }
 
+/* On a phone the divider has no room beside its words for the large emblem.
+   A small one sits beside the badge, or in the words under the title, which
+   wrap around it. Home's greeting and date are short: it keeps the large one. */
+@media (max-width: 699.98px) {
+  html .page > .page-head:has(.badge)::after {
+    opacity: 0.32;
+    -webkit-mask: var(--emblem) right 18px bottom 13px / 34px no-repeat;
+    mask: var(--emblem) right 18px bottom 13px / 34px no-repeat;
+  }
+  html .shell:not([data-area="home"]) .page > .page-head:has(.lede)::after { content: none; }
+  html .shell:not([data-area="home"]) .page > .page-head > .lede::before {
+    content: ""; float: right; width: 44px; height: 44px; margin: 2px -4px 0 12px;
+    background: var(--a); opacity: 0.32;
+    -webkit-mask: var(--emblem) center / contain no-repeat;
+    mask: var(--emblem) center / contain no-repeat;
+  }
+}
+
+/* The narrowest tiles, on the smallest phones and laptops: a slimmer badge. */
+@media (max-width: 359.98px), (min-width: 1024px) and (max-width: 1199.98px) {
+  html .area-tile .badge { padding: 2px 6px; letter-spacing: 0; }
+  html .area-tile .badge::before { content: none; }
+}
+
 /* A last Area tile alone on its row lies across it, icon beside the words. */
 @media (max-width: 699.98px) {
-  /* Words run over the emblem here: it fades further back. */
-  html .page > .page-head:has(.lede):has(.badge)::after { opacity: 0.08; }
   html .grid-areas > .area-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
   html .grid-areas > .area-tile:last-child:nth-child(odd):not(:only-child) {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; align-items: center; min-height: 0; padding: 18px 14px 14px;
@@ -1009,6 +1040,15 @@ html .list a.row { min-height: 44px; }
   html .grid-areas > .area-tile:last-child:nth-child(4n + 1) > .name { align-self: end; }
   html .grid-areas > .area-tile:last-child:nth-child(4n + 1) > .sub { grid-column: 2; align-self: start; }
   html .grid-areas > .area-tile:last-child:nth-child(4n + 1) > .badge { grid-column: 3; }
+}
+@media (min-width: 1024px) and (max-width: 1599.98px) {
+  html .grid-areas > .area-tile:last-child:nth-child(3n + 1):not(:only-child) {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; align-items: center; min-height: 0; padding: 18px 16px 14px;
+  }
+  html .grid-areas > .area-tile:last-child:nth-child(3n + 1) > :is(svg, .badge) { grid-row: 1 / span 2; margin: 0; transform: none; }
+  html .grid-areas > .area-tile:last-child:nth-child(3n + 1) > .name { align-self: end; }
+  html .grid-areas > .area-tile:last-child:nth-child(3n + 1) > .sub { grid-column: 2; align-self: start; }
+  html .grid-areas > .area-tile:last-child:nth-child(3n + 1) > .badge { grid-column: 3; }
 }
 
 /* An empty state (ui.js: U.empty): a blank page of the binder, dashed, with
@@ -1068,6 +1108,11 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check { backgro
   /* Today's heading row, the longest, stays on one line. */
   html .shell[data-layout="dashboard"] .page { grid-template-columns: minmax(0, 1.17fr) minmax(0, 1fr); }
 }
+@media (min-width: 760px) and (max-width: 819.98px) {
+  html .shell[data-layout="dashboard"] > .topbar { padding-left: 6px; padding-right: 2px; }
+  html .shell[data-layout="dashboard"] > main { padding-left: 10px; padding-right: 14px; }
+  html .shell[data-layout="dashboard"] .page { column-gap: 14px; }
+}
 @media (min-width: 1024px) {
   /* What reaches above a column's top is drawn at the foot of the column
      before it, so here the heading rows are not pulled up. */
@@ -1089,6 +1134,18 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check { backgro
   html .shell[data-layout="dashboard"] .stat .num { font-size: 3.5rem; }
   html .shell[data-layout="dashboard"] .stat .lbl { font-size: 0.9375rem; }
   html .shell[data-layout="dashboard"] .stat::before { left: 18px; width: 36px; }
+}
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  /* Some labels and heading rows take two lines here: the counts start at
+     one height, and no heading row is pulled up over its first line. */
+  html .shell[data-layout="dashboard"] .page > .home-main > .stat-row > .stat { justify-content: flex-start; padding: 22px 14px 14px; }
+  html .shell[data-layout="dashboard"] .page > .section > .section-head:first-child { margin-top: 0; }
+  /* Seven narrow days: their words get the room. */
+  html .shell[data-layout="wide"] .week { gap: 6px; }
+  html .shell[data-layout="wide"] .day { padding: 5px; }
+  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 5px; font-size: 0.8125rem; hyphens: auto; }
+}
+@media (min-width: 1024px) {
 
   /* The side rail: the binder's divider tabs, each edged in its Area's
      color; the open section's tab is pulled out in full color. */
