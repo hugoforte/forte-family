@@ -2,73 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="robots" content="noindex, nofollow" />
     <title>All screens · ForteFamily prototype</title>
-    <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <meta name="theme-color" content="#0f766e" />
-    <link rel="stylesheet" href="css/app.css" />
+    <meta http-equiv="refresh" content="0; url=index.html" />
   </head>
   <body>
-    <div class="proto-banner" role="note"><span class="tag">Prototype, made-up data</span><span class="spacer"></span><a href="index.html">Designs</a><a href="app.html#/">Open the app</a></div>
-    <div class="index-wrap">
-      <div class="index-hero">
-        <img src="icon.svg" alt="" />
-        <div>
-          <h1>ForteFamily prototype</h1>
-          <p class="lede">Every screen of the app, clickable, with a made-up family.</p>
-        </div>
-      </div>
-
-      <a class="btn btn-primary btn-lg btn-block" href="app.html#/">Open the app</a>
-
-      <div class="card">
-        <h2>How it works</h2>
-        <ul style="list-style: disc; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 0.9375rem">
-          <li>The Marlowe Family is invented: two Parents (Dana, Sam) and three Children (Juniper, Theo, Wren). Every name, address and number is made up.</li>
-          <li>Tap <strong>as Dana</strong> in the dark bar to see the app as another Member. A Child sees less and their changes wait as Proposals.</li>
-          <li>Buttons and forms work. What you do stays on this phone; <strong>Reset</strong> puts the made-up data back.</li>
-          <li>Screens with a <span class="badge badge-planned">planned</span> badge are slices not built yet: rough ideas to react to.</li>
-          <li>Purple <strong>Prototype notes</strong> boxes list guesses and open questions on each screen.</li>
-          <li>On an iPhone: Share, then Add to Home Screen, to open it like the real app.</li>
-        </ul>
-      </div>
-
-      <div id="screens"></div>
-      <p class="meta-light" id="count"></p>
-    </div>
-    <script src="js/screens-index.js"></script>
-    <script>
-      (function () {
-        "use strict";
-        var esc = function (s) {
-          return String(s).replace(/[&<>"]/g, function (c) {
-            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
-          });
-        };
-        var n = 0;
-        var html = window.FF.SCREENS.map(function (g) {
-          return (
-            '<div class="section"><h2>' + esc(g.group) + '</h2><div class="screen-list">' +
-            g.items
-              .map(function (s) {
-                n++;
-                return (
-                  '<a href="app.html#' + esc(s[0]) + '"><span class="row-main"><span class="row-title" style="display:block">' + esc(s[1]) +
-                  '</span><span class="path">' + esc(s[0]) + "</span></span>" +
-                  (s[2] ? '<span class="badge badge-planned">planned · ' + s[2] + "</span>" : '<span class="badge badge-green">built</span>') +
-                  "</a>"
-                );
-              })
-              .join("") +
-            "</div></div>"
-          );
-        }).join("");
-        document.getElementById("screens").innerHTML = html;
-        document.getElementById("count").textContent = n + " screens.";
-      })();
-    </script>
+    <p><strong>Prototype, made-up data.</strong> The screen list is the start page now: <a href="index.html">all screens</a>.</p>
   </body>
 </html>

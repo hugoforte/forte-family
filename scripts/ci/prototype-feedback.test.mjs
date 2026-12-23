@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // The prototype's feedback tool (prototype/js/feedback.js) runs on a public
-// page: it must keep feedback in the browser and send nothing anywhere. All
-// designs on the site share one origin and this one file, so each design
-// must keep its feedback apart and name itself in the copied text.
+// page: it must keep feedback in the browser and send nothing anywhere. It
+// keeps one store for all four themes, records on each item the theme it was
+// written in, and names that theme on the item in the copied text.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,14 +33,23 @@ beforeAll(() => {
   network.webSocket = window.WebSocket = vi.fn();
   document.execCommand = vi.fn(() => true);
   window.confirm = vi.fn(() => true);
-  load("js/data.js", "js/screens-index.js", "js/design.js");
+  Object.defineProperty(document, "currentScript", { configurable: true, get: () => ({ getAttribute: () => "list" }) });
+  load("js/themes.js");
+  delete document.currentScript;
+  load("js/data.js", "js/screens-index.js");
   new Function(FEEDBACK)();
 });
+
+// Draws the screen in the theme given, as app.js does on each render.
+function inTheme(id) {
+  window.FF.themes.setFamily(id);
+  window.FF.themes.sync(null);
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
-  window.FF.DESIGN = "Current";
+  inTheme("sticker-chart");
   window.FF.reset();
   document.body.innerHTML =
     '<div id="root"><div class="shell"><main><section class="page">' +
@@ -77,13 +86,13 @@ describe("the prototype's feedback tool", () => {
     leave("Members", ["too long"], "Hide email addresses behind a tap.\nShow them on a tap.");
     leave("Worker", ["like it"], "");
     const text = window.FF.feedback.text(new Date(2026, 11, 22, 14, 5));
-    expect(text).toMatch(/^Feedback on ForteFamily prototype, design Current\nVersion: 1\nCopied: 2026-12-22 14:05( \S+)?\nItems: 3\n\n/);
+    expect(text).toMatch(/^Feedback on ForteFamily prototype\nVersion: 1\nCopied: 2026-12-22 14:05( \S+)?\nItems: 3\n\n/);
     expect(text.split("\n\n").slice(1).join("\n\n")).toBe(
       "## Family (#/family)\n" +
-        "- Page: Put Children before Parents.\n" +
-        "- Members [too long]: Hide email addresses behind a tap.\n" +
+        "- Page [theme: Sticker Chart]: Put Children before Parents.\n" +
+        "- Members [too long] [theme: Sticker Chart]: Hide email addresses behind a tap.\n" +
         "  Show them on a tap.\n" +
-        "- Worker [like it]\n",
+        "- Worker [like it] [theme: Sticker Chart]\n",
     );
   });
 
@@ -147,64 +156,85 @@ describe("the prototype's feedback tool", () => {
     click(document.querySelector('[data-fb="share"]'));
     click(document.querySelector('[data-fb="clear"]'));
     await Promise.resolve();
-    expect(navigator.share).toHaveBeenCalledWith({ title: "Feedback on ForteFamily prototype, design Current", text: expect.stringContaining("- Members [like it]: Clear.") });
+    expect(navigator.share).toHaveBeenCalledWith({ title: "Feedback on ForteFamily prototype", text: expect.stringContaining("- Members [like it] [theme: Sticker Chart]: Clear.") });
     for (const [name, spy] of Object.entries(network)) expect(spy, name).not.toHaveBeenCalled();
     expect(document.querySelectorAll("form"), "only the screen's own form").toHaveLength(1);
     delete navigator.share;
   });
 
-  it("shows Current the feedback left on the live site before there were designs", () => {
-    // As main's feedback.js saved it, under the one key it had.
-    localStorage.setItem(
-      "ff-prototype-feedback-v1",
-      JSON.stringify([{ id: "old1", screen: "/family", screenTitle: "Family", section: "Members", tags: ["unclear"], text: "Left before designs.", at: 1766400000000 }]),
-    );
+  it("records the theme each item was written in, and names it per item in what it copies", async () => {
+    leave("Members", ["unclear"], "In stickers.");
+    inTheme("rooms");
     window.FF.afterRender("/family", { title: "Family" });
-    expect(window.FF.feedback.list().map((i) => i.text)).toEqual(["Left before designs."]);
-    expect(document.querySelector('.fb-pill[aria-label^="Feedback on Members"]').textContent).toBe("Feedback 1");
-    expect(document.querySelector(".fb-page").textContent).toContain("1 left on all screens of design Current.");
-    window.FF.DESIGN = "A";
-    expect(window.FF.feedback.list(), "not shown in another design").toEqual([]);
-  });
-
-  it("refuses to keep feedback on a page that does not name its design", () => {
-    delete window.FF.DESIGN;
-    expect(() => window.FF.afterRender("/family", { title: "Family" })).toThrow(/FF\.DESIGN is not set.*js\/design\.js/);
-    expect(Object.keys(localStorage).filter((k) => k.startsWith("ff-prototype-feedback"))).toEqual([]);
-  });
-
-  it("keeps each design's feedback apart, and names the design in what it copies", async () => {
-    leave("Members", ["unclear"], "On Current.");
-    for (const [design, key] of [["A", "ff-prototype-feedback-v1-design-a"], ["B", "ff-prototype-feedback-v1-design-b"]]) {
-      window.FF.DESIGN = design;
-      window.FF.afterRender("/family", { title: "Family" });
-      expect(window.FF.feedback.key()).toBe(key);
-      expect(window.FF.feedback.list(), `${design} starts with none`).toEqual([]);
-      expect(document.querySelector('.fb-pill[aria-label^="Feedback on Members"]').textContent).toBe("+ Feedback");
-      leave("Worker", ["like it"], `On ${design}.`);
-      expect(JSON.parse(localStorage.getItem(key)).map((i) => i.text)).toEqual([`On ${design}.`]);
-      expect(window.FF.feedback.text().split("\n")[0]).toBe(`Feedback on ForteFamily prototype, design ${design}`);
-      expect(window.FF.feedback.text()).not.toContain("On Current.");
-    }
-    // Clearing one design's feedback leaves the others', and says so.
-    expect(document.querySelector(".fb-page").textContent).toContain("1 left on all screens of design B.");
+    expect(document.querySelector('.fb-pill[aria-label^="Feedback on Members"]').textContent, "one store for every theme").toBe("Feedback 1");
+    leave("Worker", ["like it"], "In rooms.");
+    expect(JSON.parse(localStorage.getItem("ff-prototype-feedback-v2")).map((i) => [i.text, i.theme])).toEqual([
+      ["In stickers.", "Sticker Chart"],
+      ["In rooms.", "Rooms"],
+    ]);
+    const text = window.FF.feedback.text();
+    expect(text.split("\n")[0]).toBe("Feedback on ForteFamily prototype");
+    expect(text).not.toMatch(/design/i);
+    expect(text).toContain("- Members [unclear] [theme: Sticker Chart]: In stickers.\n");
+    expect(text).toContain("- Worker [like it] [theme: Rooms]: In rooms.\n");
+    expect(document.querySelector(".fb-page").textContent).toContain("2 left on all screens.");
     click(document.querySelector('[data-fb="clear"]'));
     await Promise.resolve();
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/^Delete all 1 pieces of feedback on every screen of design B\? Other designs keep theirs\./));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/^Delete all 2 pieces of feedback on every screen\? This cannot be undone\./));
     expect(window.FF.feedback.list()).toEqual([]);
-    window.FF.DESIGN = "A";
-    expect(window.FF.feedback.list().map((i) => i.text)).toEqual(["On A."]);
-    window.FF.DESIGN = "Current";
-    expect(window.FF.feedback.list().map((i) => i.text)).toEqual(["On Current."]);
-    expect(Object.keys(localStorage).filter((k) => k.startsWith("ff-prototype-feedback")).sort()).toEqual([
-      "ff-prototype-feedback-v1",
-      "ff-prototype-feedback-v1-design-a",
-    ]);
     for (const [name, spy] of Object.entries(network)) expect(spy, name).not.toHaveBeenCalled();
   });
 
-  it("holds no way to send in its source, nor does the design switcher", () => {
-    for (const [file, code] of [["js/feedback.js", FEEDBACK], ["js/design-switcher.js", source("js/design-switcher.js")]]) {
+  it("moves the feedback left under the old per-design keys into the one store once, each with its design's theme", () => {
+    const old = (id, text) => ({ id, screen: "/family", screenTitle: "Family", section: "Members", tags: ["unclear"], text, at: 1766400000000 });
+    // As PR 57's feedback.js saved it: Current under the first key, each design under its own.
+    localStorage.setItem("ff-prototype-feedback-v1", JSON.stringify([old("c1", "Left on Current.")]));
+    localStorage.setItem("ff-prototype-feedback-v1-design-b", JSON.stringify([old("b1", "Left on B.")]));
+    localStorage.setItem("ff-prototype-feedback-v1-design-d", JSON.stringify([old("d1", "Left on D."), old("d2", "Also on D.")]));
+    window.FF.afterRender("/family", { title: "Family" });
+    expect(window.FF.feedback.list().map((i) => [i.id, i.theme])).toEqual([
+      ["c1", "Current"],
+      ["b1", "Rooms"],
+      ["d1", "Fridge Door"],
+      ["d2", "Fridge Door"],
+    ]);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("ff-prototype-feedback")), "the old keys are gone").toEqual(["ff-prototype-feedback-v2"]);
+    expect(document.querySelector('.fb-pill[aria-label^="Feedback on Members"]').textContent).toBe("Feedback 4");
+    expect(window.FF.feedback.text()).toContain("- Members [unclear] [theme: Rooms]: Left on B.\n");
+
+    // An old tab writing the old key again: merged once more, never twice.
+    localStorage.setItem("ff-prototype-feedback-v1-design-b", JSON.stringify([old("b1", "Left on B."), old("b2", "Later on B.")]));
+    expect(window.FF.feedback.list().map((i) => i.id)).toEqual(["c1", "b1", "d1", "d2", "b2"]);
+    expect(localStorage.getItem("ff-prototype-feedback-v1-design-b")).toBeNull();
+  });
+
+  it("leaves old feedback where it is when the one store cannot be saved", () => {
+    localStorage.setItem("ff-prototype-feedback-v1-design-a", JSON.stringify([{ id: "a1", screen: "/family", text: "Keep me." }]));
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    });
+    try {
+      expect(window.FF.feedback.list()).toEqual([]);
+    } finally {
+      setItem.mockRestore();
+    }
+    expect(JSON.parse(localStorage.getItem("ff-prototype-feedback-v1-design-a"))[0].text).toBe("Keep me.");
+    expect(window.FF.feedback.list().map((i) => [i.text, i.theme]), "moved on the next try").toEqual([["Keep me.", "Sticker Chart"]]);
+  });
+
+  it("refuses to keep feedback on a page without a theme", () => {
+    const themes = window.FF.themes;
+    delete window.FF.themes;
+    try {
+      expect(() => window.FF.afterRender("/family", { title: "Family" })).toThrow(/no theme on .*Load js\/themes\.js/);
+    } finally {
+      window.FF.themes = themes;
+    }
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("ff-prototype-feedback"))).toEqual([]);
+  });
+
+  it("holds no way to send in its source, nor does the theme switcher", () => {
+    for (const [file, code] of [["js/feedback.js", FEEDBACK], ["js/themes.js", source("js/themes.js")]]) {
       for (const banned of ["fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", ".submit(", "requestSubmit", "<form", "new Image", "import(", "src=", "action="]) {
         expect(code, `${file}: ${banned}`).not.toContain(banned);
       }

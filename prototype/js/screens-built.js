@@ -9,14 +9,14 @@
   function find(list, id) { return list.find(function (x) { return x.id === id; }); }
 
   /* ======================= Sign-in states (bare screens) ======================= */
-  function bare(inner) { return '<main style="max-width:24rem;margin:0 auto;min-height:calc(100dvh - 34px);display:flex;flex-direction:column;justify-content:center;gap:16px;padding:0 24px">' + inner + "</main>"; }
+  function bare(inner) { return '<main class="bare-main">' + inner + "</main>"; }
   R["/signin"] = { title: "Sign in", bare: true, render: function () {
-    return bare('<img src="icon.svg" alt="" width="64" height="64" style="border-radius:14px"><h1 style="font-size:1.875rem;color:var(--brand-800)">ForteFamily</h1><p class="lede">Sign in to see your Family.</p>' +
+    return bare('<img class="signin-logo" src="' + FF.themes.current().icon + '" alt="" width="64" height="64"><h1 class="signin-title">ForteFamily</h1><p class="lede">Sign in to see your Family.</p>' +
       '<a class="btn btn-primary btn-lg" href="#/signin/authkit">Sign in</a>' +
       U.note(["The real app sends you to the Family's hosted sign-in (WorkOS AuthKit), then back to the page you asked for.", "Other sign-in outcomes: <a href=\"#/not-a-member\">not a Member</a>, <a href=\"#/sign-in-reset\">sign-in needs a reset</a>, <a href=\"#/link-failed\">check failed</a>."]));
   } };
   R["/signin/authkit"] = { title: "Sign in", bare: true, render: function () {
-    return bare('<p class="meta-light">Hosted sign-in page (stand-in)</p><h1>Sign in to ForteFamily</h1>' +
+    return bare('<p class="meta-minor">Hosted sign-in page (stand-in)</p><h1>Sign in to ForteFamily</h1>' +
       '<form class="form" data-submit="fakeSignIn">' + U.field("Email", U.input("email", U.viewer().email, 'type="email" required autocomplete="off"')) +
       '<button class="btn btn-primary btn-lg" type="submit">Continue</button></form>' +
       '<p class="meta">Any address of an invented Member signs in as them. An unknown address shows the not-a-Member screen.</p>' +
@@ -45,31 +45,39 @@
   /* ======================= Home ======================= */
   R["/"] = { title: "Home", render: function () {
     var v = U.viewer(), isP = U.isParent();
-    var out = '<section class="page"><div class="page-head"><h1>Hi, ' + esc(U.first(v)) + "</h1><p class=\"lede\">" + U.date(Date.now()) + "</p></div>";
+    // Fridge Door greets the viewer with their avatar beside the words.
+    var hello = "<h1>Hi, " + esc(U.first(v)) + "</h1><p class=\"lede\">" + U.date(Date.now()) + "</p>";
+    var out = FF.themes.current().id === "fridge-door"
+      ? '<section class="page"><div class="page-head hello">' + U.avatar(v) + '<div class="hello-text">' + hello + "</div></div>"
+      : '<section class="page"><div class="page-head">' + hello + "</div>";
     if (isP) {
       var pend = db().proposals.filter(function (p) { return p.status === "pending"; }).length;
       var conf = db().chores.filter(function (c) { return c.status === "done"; }).length;
       var give = db().purchases.filter(function (p) { return p.status === "waiting"; }).length;
+      // [tone, room, zone]: the Area each count belongs to, in every theme's words.
+      var stat = function (href, area, n, lbl) {
+        return '<a class="stat tone-' + area[0] + " zone z-" + area[2] + (n ? "" : " is-zero") + '" data-room="' + area[1] + '" href="#' + href + '"><span class="num">' + n + '</span><span class="lbl">' + lbl + "</span></a>";
+      };
       out += '<div class="section"><h2>Waiting for you</h2><div class="stat-row">' +
-        '<a class="stat" href="#/proposals"><span class="num">' + pend + '</span><span class="lbl">' + (pend === 1 ? "Proposal" : "Proposals") + "</span></a>" +
-        '<a class="stat" href="#/chores"><span class="num">' + conf + '</span><span class="lbl">Chores to confirm</span></a>' +
-        '<a class="stat" href="#/chores/rewards"><span class="num">' + give + '</span><span class="lbl">Rewards to give</span></a></div></div>';
+        stat("/proposals", ["proposals", "proposals", "home"], pend, pend === 1 ? "Proposal" : "Proposals") +
+        stat("/chores", ["chores", "chores", "chores"], conf, "Chores to confirm") +
+        stat("/chores/rewards", ["rewards", "chores", "chores"], give, "Rewards to give") + "</div></div>";
     } else {
       out += U.yourPoints(db().points[v.id] || 0);
       var mine = db().chores.filter(function (c) { return c.status === "open" && (c.assigneeId === v.id || c.assigneeId === null); });
       out += U.listSection("Your Chores", mine, function (c) {
-        return '<li><span class="row-main"><span class="row-title">' + esc(c.title) + '</span><span class="meta" style="display:block">' + choreMeta(c) + '</span></span><button class="btn btn-primary btn-sm" data-action="markDone" data-id="' + c.id + '">Done</button></li>';
+        return '<li><span class="row-main"><span class="row-title">' + esc(c.title) + '</span><span class="meta subline">' + choreMeta(c) + '</span></span><button class="btn btn-primary btn-sm" data-action="markDone" data-id="' + c.id + '">Done</button></li>';
       }, { empty: "No Chores to do.", link: '<a href="#/chores">All Chores</a>' });
     }
     // Today (planned Calendar)
     if (U.viewerCan("calendar")) {
       var today = db().calendar.events.filter(function (e) { return new Date(e.start).toDateString() === new Date().toDateString(); });
-      out += '<div class="section"><div class="section-head"><h2>Today ' + U.planned(6) + '</h2><a href="#/calendar">Week</a></div><ul class="list">' +
-        (today.length ? today.map(function (e) { return '<li><span class="row-main"><span class="row-title">' + esc(e.title) + '</span><span class="meta" style="display:block">' + U.time(e.start) + " to " + U.time(e.end) + "</span></span></li>"; }).join("") : '<li class="empty">Nothing on the calendar today.</li>') + "</ul></div>";
+      out += '<div class="section zone z-calendar"><div class="section-head"><h2>Today ' + U.planned(6) + '</h2><a href="#/calendar">Week</a></div><ul class="list">' +
+        (today.length ? today.map(function (e) { return '<li><span class="row-main"><span class="row-title">' + esc(e.title) + '</span><span class="meta subline">' + U.time(e.start) + " to " + U.time(e.end) + "</span></span></li>"; }).join("") : '<li class="empty">Nothing on the calendar today.</li>') + "</ul></div>";
     }
     var en = db().enrollments[v.id];
     if (en && U.viewerCan("training")) {
-      out += '<div class="section"><div class="section-head"><h2>Next workout</h2><a href="#/training">Training</a></div><div class="card tight"><p class="row-title">StrongLifts Workout ' + en.next + '</p><p class="meta">' + nextWorkout(en).map(function (l) { return l.name + " " + l.weight + " " + en.unit; }).join(" · ") + '</p><a class="btn btn-primary" href="#/training/log?program=1">Log this workout</a></div></div>';
+      out += '<div class="section zone z-training"><div class="section-head"><h2>Next workout</h2><a href="#/training">Training</a></div><div class="card compact"><p class="row-title">StrongLifts Workout ' + en.next + '</p><p class="meta">' + nextWorkout(en).map(function (l) { return l.name + " " + l.weight + " " + en.unit; }).join(" · ") + '</p><a class="btn btn-primary" href="#/training/log?program=1">Log this workout</a></div></div>';
     }
     out += '<div class="section"><h2>Areas</h2><div class="grid-areas">' + areaTiles() + "</div></div>";
     out += U.linkRow("/notifications", "Notifications on this device");
@@ -93,7 +101,9 @@
       ["/chat", "chat", "Your Agent", null, 10, "Talk to your Agent"]
     ];
     return tiles.filter(function (t) { return !t[3] || U.viewerCan(t[3]); }).map(function (t) {
-      return '<a class="area-tile" href="#' + t[0] + '">' + U.icon(t[1]) + '<span class="name">' + esc(t[2]) + '</span><span class="sub">' + esc(t[5]) + "</span>" + (t[4] ? U.planned(t[4]) : "") + "</a>";
+      // Fridge Door sets the icon in a tile of its own.
+      var icon = FF.themes.current().id === "fridge-door" ? '<span class="tile-icon">' + U.icon(t[1]) + "</span>" : U.icon(t[1]);
+      return '<a class="area-tile tone-' + FF.toneOf(t[0]) + " zone z-" + FF.zoneOf(t[0]) + '" data-room="' + t[1] + '" href="#' + t[0] + '">' + icon + '<span class="name">' + esc(t[2]) + '</span><span class="sub">' + esc(t[5]) + "</span>" + (t[4] ? U.planned(t[4]) : "") + "</a>";
     }).join("");
   }
 
@@ -101,7 +111,7 @@
   R["/more"] = { title: "More", render: function () {
     var isP = U.isParent();
     function item(href, icon, title, meta, slice) {
-      return '<li><a class="row" href="#' + href + '"><span style="color:var(--brand-700)">' + U.icon(icon) + '</span><span class="row-main"><span class="row-title">' + esc(title) + "</span>" + (meta ? '<span class="meta" style="display:block">' + esc(meta) + "</span>" : "") + "</span>" + (slice ? U.planned(slice) : "") + '<span class="chev">›</span></a></li>';
+      return '<li><a class="row" data-room="' + icon + '" href="#' + href + '"><span class="row-icon tone-' + FF.toneOf(href) + " zone z-" + FF.zoneOf(href) + '">' + U.icon(icon) + '</span><span class="row-main"><span class="row-title">' + esc(title) + "</span>" + (meta ? '<span class="meta subline">' + esc(meta) + "</span>" : "") + "</span>" + (slice ? U.planned(slice) : "") + '<span class="chev">›</span></a></li>';
     }
     var fam = [item("/family", "family", "Family", "Members, Parents and Children, add a Member")];
     if (isP) fam.push(item("/access", "access", "Access", "What Members and Agents may do"), item("/activity", "activity", "Activity", "Who changed what"));
@@ -114,13 +124,13 @@
     if (U.viewerCan("meetings")) areas.push(item("/meetings", "meetings", "Meetings", "Agenda, recording, Decisions", 9));
     if (U.viewerCan("notes")) areas.push(item("/notes", "notes", "Notes", "Family Notes", 10));
     areas.push(item("/chat", "chat", "Talk to your Agent", "Ask, plan, propose", 10));
-    var setup = [item("/notifications", "bell", "Notifications", "On this device"), item("/training/connections", "plug", "Connections", "Your outside services"), item("/ai-clients", "key", "Outside AI clients", "Use your Agent from Claude, ChatGPT and others")];
+    var setup = [item("/notifications", "bell", "Notifications", "On this device"),item("/training/connections", "plug", "Connections", "Your outside services"), item("/ai-clients", "key", "Outside AI clients", "Use your Agent from Claude, ChatGPT and others")];
     if (isP) setup.push(item("/backup", "backup", "Backup", "Nightly encrypted copy"), item("/worker", "worker", "The Worker", "Runs the Family's AI Work"));
     return '<section class="page">' + U.pageHead("More") +
       '<div class="section"><h2>Family</h2><ul class="list">' + fam.join("") + "</ul></div>" +
       '<div class="section"><h2>Areas</h2><ul class="list">' + areas.join("") + "</ul></div>" +
       '<div class="section"><h2>Setup</h2><ul class="list">' + setup.join("") + "</ul></div>" +
-      '<div class="section"><h2>Prototype</h2><ul class="list"><li><a class="row" href="screens.html"><span class="row-main"><span class="row-title">All screens</span><span class="meta" style="display:block">Jump to any screen</span></span><span class="chev">›</span></a></li>' +
+      '<div class="section"><h2>Prototype</h2><ul class="list"><li><a class="row" href="index.html"><span class="row-main"><span class="row-title">All screens</span><span class="meta subline">Jump to any screen</span></span><span class="chev">›</span></a></li>' +
       item("/signin", "signout", "Sign-in screens", "Signed out, not a Member, reset, failed") + "</ul></div></section>";
   } };
 
@@ -130,8 +140,8 @@
     var list = '<ul class="list" aria-label="Members">' + db().members.map(function (m) {
       var meta = (m.role === "parent" ? "Parent" : "Child") + (m.email ? " · " + esc(m.email) : "") +
         (isP && m.signedIn === false ? (m.signedInBefore ? " · sign-in reset, not signed in again yet" : " · not signed in yet") : "");
-      var btns = isP && m.id !== v.id ? '<div class="btn-col">' + (m.signedIn ? '<button class="btn btn-sm btn-quiet" style="color:var(--stone-700)" data-action="resetSignIn" data-id="' + m.id + '">Reset sign-in</button>' : "") + '<button class="btn btn-sm btn-danger" data-action="removeMember" data-id="' + m.id + '">Remove</button></div>' : "";
-      return '<li>' + U.avatar(m) + '<span class="row-main"><span class="row-title">' + esc(m.name) + (m.id === v.id ? " (you)" : "") + '</span><span class="meta" style="display:block">' + meta + "</span></span>" + btns + "</li>";
+      var btns = isP && m.id !== v.id ? '<div class="btn-col">' + (m.signedIn ? '<button class="btn btn-sm btn-quiet btn-neutral" data-action="resetSignIn" data-id="' + m.id + '">Reset sign-in</button>' : "") + '<button class="btn btn-sm btn-danger" data-action="removeMember" data-id="' + m.id + '">Remove</button></div>' : "";
+      return '<li>' + U.avatar(m) + '<span class="row-main"><span class="row-title">' + esc(m.name) + (m.id === v.id ? " (you)" : "") + '</span><span class="meta subline">' + meta + "</span></span>" + btns + "</li>";
     }).join("") + "</ul>";
     var out = '<section class="page">' + U.pageHead("Family") + U.msg("family") + list;
     if (isP) {
@@ -142,7 +152,7 @@
         '<fieldset><legend class="legend">Role</legend><div class="radios"><label><input type="radio" name="role" value="child" checked> Child</label><label><input type="radio" name="role" value="parent"> Parent</label></div></fieldset>' +
         U.msg("addMember") + '<button class="btn btn-primary btn-lg btn-block" type="submit">Add</button></form>';
       out += workerCard();
-      out += U.linkRow("/backup", "Backup", '<span class="badge badge-green">newest ' + esc(U.ago(db().backups[0].at)) + "</span>");
+      out += U.linkRow("/backup", "Backup", '<span class="badge badge-ok">newest ' + esc(U.ago(db().backups[0].at)) + "</span>");
       out += U.linkRow("/ai-clients", "Outside AI clients");
     }
     out += U.note([
@@ -225,18 +235,17 @@
     out += '<ul class="list" aria-label="Access of ' + esc(cur.label) + '">' + U.AREAS.map(function (a) {
       var lvl = levelOf(cur, a);
       var acts = cur.kind === "agent" ? U.actsAs(cur.memberId, a) : lvl;
-      return '<li class="stack"><div class="section-head"><span class="row-title">' + U.AREA_NAMES[a] + (["health", "calendar", "tasks", "food", "meetings", "notes"].indexOf(a) >= 0 ? ' <span class="meta-light">(' + ({ health: 5, calendar: 6, tasks: 7, food: 8, meetings: 9, notes: 10 })[a] + ")</span>" : "") + "</span>" +
+      return '<li class="stack"><div class="section-head"><span class="row-title">' + U.AREA_NAMES[a] + (["health", "calendar", "tasks", "food", "meetings", "notes"].indexOf(a) >= 0 ? ' <span class="meta-minor">(' + ({ health: 5, calendar: 6, tasks: 7, food: 8, meetings: 9, notes: 10 })[a] + ")</span>" : "") + "</span>" +
         (acts !== lvl ? '<span class="meta">acts as ' + U.LEVEL_NAMES[acts] + "</span>" : "") + '</div><div class="level-pick" role="group" aria-label="' + U.AREA_NAMES[a] + '">' +
-        U.LEVELS.map(function (l) { return '<button type="button" class="level-' + l + '" aria-pressed="' + (l === lvl) + '"' + (cur.editable ? "" : " disabled") + ' data-action="setAccess" data-area="' + a + '" data-level="' + l + '" style="flex:1">' + U.LEVEL_NAMES[l] + "</button>"; }).join("") + "</div></li>";
+        U.LEVELS.map(function (l) { return '<button type="button" class="level-' + l + '" aria-pressed="' + (l === lvl) + '"' + (cur.editable ? "" : " disabled") + ' data-action="setAccess" data-area="' + a + '" data-level="' + l + '">' + U.LEVEL_NAMES[l] + "</button>"; }).join("") + "</div></li>";
     }).join("") + "</ul>";
     // At a glance
     var abbr = { off: "–", see: "S", suggest: "Su", act: "A" };
-    var col = { off: "var(--stone-400)", see: "var(--sky-800)", suggest: "var(--amber-800)", act: "var(--brand-700)" };
-    out += '<div class="section"><h2>At a glance</h2><div class="card" style="overflow-x:auto;padding:12px"><table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr><th></th>' +
-      U.AREAS.map(function (a) { return '<th title="' + U.AREA_NAMES[a] + '" style="padding:2px 3px;color:var(--stone-500);font-weight:600">' + U.AREA_NAMES[a].slice(0, 3) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+    out += '<div class="section"><h2>At a glance</h2><div class="card glance-card"><table class="glance"><thead><tr><th></th>' +
+      U.AREAS.map(function (a) { return '<th title="' + U.AREA_NAMES[a] + '" class="glance-area">' + U.AREA_NAMES[a].slice(0, 3) + "</th>"; }).join("") + "</tr></thead><tbody>" +
       subs.filter(function (s) { return s.editable; }).map(function (s) {
-        return '<tr><th style="text-align:left;padding:4px 4px 4px 0;font-weight:500;white-space:nowrap">' + esc(s.label.replace("Marlowe", "").replace(/\s+/g, " ").replace(" 's", "'s")) + "</th>" + U.AREAS.map(function (a) { var l = levelOf(s, a); return '<td style="text-align:center;font-weight:700;color:' + col[l] + '">' + abbr[l] + "</td>"; }).join("") + "</tr>";
-      }).join("") + '</tbody></table><p class="meta-light" style="margin-top:6px">A Act · Su Suggest · S See · – Off</p></div></div>';
+        return '<tr><th class="glance-who">' + esc(s.label.replace("Marlowe", "").replace(/\s+/g, " ").replace(" 's", "'s")) + "</th>" + U.AREAS.map(function (a) { var l = levelOf(s, a); return '<td class="glance-level glance-' + l + '">' + abbr[l] + "</td>"; }).join("") + "</tr>";
+      }).join("") + '</tbody></table><p class="meta-minor glance-key">A Act · Su Suggest · S See · – Off</p></div></div>';
     out += U.note([
       "The real page uses one dropdown per Area; here each Area gets four buttons, so a phone needs one tap instead of two. Which do you prefer?",
       "\"At a glance\" is new: every Child, Agent and the Family Agent in one table.",
@@ -286,7 +295,7 @@
     return out + "</section>";
   } };
   function proposalText(p) {
-    return '<div class="row-main"><p class="row-title">' + esc(p.summary) + '</p><p class="meta-light">' + esc(U.proposerName(p)) + " · " + U.AREA_NAMES[p.area] + " · " + U.when(p.at) + (p.planned ? " " + U.planned(8) : "") + "</p></div>";
+    return '<div class="row-main"><p class="row-title">' + esc(p.summary) + '</p><p class="meta-minor">' + esc(U.proposerName(p)) + " · " + U.AREA_NAMES[p.area] + " · " + U.when(p.at) + (p.planned ? " " + U.planned(8) : "") + "</p></div>";
   }
   A.decide = function (el, d) {
     var p = find(db().proposals, d.id), approve = d.approve === "1", v = U.viewer();
@@ -315,7 +324,7 @@
   R["/activity"] = { title: "Activity", back: "/more", backLabel: "More", render: function () {
     if (!U.isParent()) return U.notAllowed("Activity", "Only Parents see the Family's Activity.");
     return '<section class="page">' + U.pageHead("Activity", { lede: "Who changed what in the Family, newest first." }) +
-      '<ol class="list" aria-label="Activity">' + db().activity.slice(0, 60).map(function (e) { return '<li class="stack"><p>' + esc(e.text) + '</p><time class="meta-light">' + U.when(e.at) + "</time></li>"; }).join("") + "</ol></section>";
+      '<ol class="list" aria-label="Activity">' + db().activity.slice(0, 60).map(function (e) { return '<li class="stack"><p>' + esc(e.text) + '</p><time class="meta-minor">' + U.when(e.at) + "</time></li>"; }).join("") + "</ol></section>";
   } };
 
   /* ======================= Chores ======================= */
@@ -449,7 +458,7 @@
       var hist = db().pointsHistory[who] || [];
       out += '<div class="section"><h2>Points history</h2>' + (isP ? U.field("Child", U.select("kid", kids.map(function (k) { return [k.id, k.name]; }), who, 'data-change="historyKid"')) : "") +
         (hist.length === 0 ? '<p class="empty">No Points yet.</p>' : '<ul class="list" aria-label="Points history">' + hist.map(function (h) {
-          return '<li><span class="row-main"><span style="display:block">' + esc(h.note) + '</span><span class="meta">' + U.when(h.at) + '</span></span><strong style="color:' + (h.delta < 0 ? "var(--stone-600)" : "var(--brand-700)") + '">' + (h.delta > 0 ? "+" : "") + h.delta + "</strong></li>";
+          return '<li><span class="row-main"><span class="subline">' + esc(h.note) + '</span><span class="meta">' + U.when(h.at) + '</span></span><strong class="points-delta ' + (h.delta < 0 ? "points-minus" : "points-plus") + '">' + (h.delta > 0 ? "+" : "") + h.delta + "</strong></li>";
         }).join("") + "</ul>") + "</div>";
     }
     var recent = db().purchases.filter(function (p) { return p.status !== "waiting"; });
@@ -462,9 +471,9 @@
   function rewardForm(label, handler, r, submit) {
     return '<form class="form" data-submit="' + handler + '"' + (r ? ' data-id="' + r.id + '"' : "") + ' aria-label="' + esc(label) + '">' +
       U.field("Reward", U.input("title", r ? r.title : "", "required maxlength=100")) +
-      '<div class="field narrow" style="max-width:8rem">' + U.field("Costs Points", U.input("points", r ? r.points : 10, 'type="number" inputmode="numeric" min="1" required')) + "</div>" +
+      '<div class="field narrow points-field">' + U.field("Costs Points", U.input("points", r ? r.points : 10, 'type="number" inputmode="numeric" min="1" required')) + "</div>" +
       '<div class="field-row">' + U.field("Allowance (optional)", U.input("amount", r && r.allowance ? (r.allowance.amount / 100).toFixed(2) : "", 'inputmode="decimal" placeholder="None"')) +
-      '<div class="field narrow">' + U.field("Currency", U.input("currency", r && r.allowance ? r.allowance.currency : "USD", 'maxlength="3" style="text-transform:uppercase"')) + "</div></div>" + U.msg(handler) +
+      '<div class="field narrow">' + U.field("Currency", U.input("currency", r && r.allowance ? r.allowance.currency : "USD", 'maxlength="3"')) + "</div></div>" + U.msg(handler) +
       '<div class="btn-row"><button class="btn btn-primary btn-lg" type="submit">' + submit + "</button>" + (r ? '<button class="btn btn-secondary btn-lg" type="button" data-action="cancelEditReward">Cancel</button>' : "") + "</div></form>";
   }
   function rewardValues(v) {
@@ -584,8 +593,8 @@
       '<div class="field narrow">' + U.field("Weights in", U.select("unit", [["kg", "kg"], ["lb", "lb"]], unit(), 'data-change="unit"')) + "</div></div>";
     var ws = db().workouts.filter(function (w) { return !whose || w.memberId === whose; }).sort(function (a, b) { return b.at - a.at; });
     out += '<div class="section"><h2>History</h2>' + (ws.length === 0 ? '<p class="empty">No Workouts yet.</p>' : '<ul class="cards" aria-label="Workouts">' + ws.map(function (w) {
-      return '<li class="card tight"><div class="row-main"><p class="row-title">' + esc(w.title) + (w.program ? " " + U.badge("StrongLifts", "brand") : "") + (w.source ? " " + U.badge("from " + w.source, "sky") : "") + '</p><p class="meta">' + esc([U.nameOf(w.memberId), U.when(w.at)].concat(w.durationMin ? [w.durationMin + " min"] : []).join(" · ")) + "</p></div>" +
-        '<ul style="font-size:0.875rem;display:flex;flex-direction:column;gap:2px">' + w.exercises.map(function (e) { return '<li><span style="font-weight:550">' + esc(exName(e.exerciseId)) + "</span>" + (e.equipment ? " (" + esc(e.equipment) + ")" : "") + ": " + esc(setsText(e.sets)) + "</li>"; }).join("") + "</ul>" +
+      return '<li class="card compact"><div class="row-main"><p class="row-title">' + esc(w.title) + (w.program ? " " + U.badge("StrongLifts", "highlight") : "") + (w.source ? " " + U.badge("from " + w.source, "info") : "") + '</p><p class="meta">' + esc([U.nameOf(w.memberId), U.when(w.at)].concat(w.durationMin ? [w.durationMin + " min"] : []).join(" · ")) + "</p></div>" +
+        '<ul class="exercise-lines">' + w.exercises.map(function (e) { return '<li><span class="exercise-name">' + esc(exName(e.exerciseId)) + "</span>" + (e.equipment ? " (" + esc(e.equipment) + ")" : "") + ": " + esc(setsText(e.sets)) + "</li>"; }).join("") + "</ul>" +
         (w.notes ? '<p class="meta">' + esc(w.notes) + "</p>" : "") +
         '<div class="btn-row"><a class="btn btn-secondary" href="#/training/log?id=' + w.id + '">Edit</a><button class="btn btn-secondary" data-action="deleteWorkout" data-id="' + w.id + '">Delete</button></div></li>';
     }).join("") + "</ul>") + "</div>";
@@ -601,13 +610,13 @@
       return '<section class="card" aria-label="Program"><h2>Program</h2><p class="meta">' + (own ? "You follow no Program." : "No Program yet.") + " " + PROGRAM.name + ' plans each workout\'s weights from the last.</p><a class="btn btn-secondary btn-block" href="#/training/program?member=' + memberId + '">Start ' + PROGRAM.name + "</a></section>";
     }
     var lines = nextWorkout(en);
-    return '<section class="card" aria-label="Program"><div class="section-head"><h2>' + PROGRAM.name + '</h2><span class="meta-light">' + esc(own ? "yours" : U.first(U.member(memberId))) + '</span></div><p class="row-title">Next: Workout ' + en.next + "</p>" +
-      '<ul style="font-size:0.875rem;display:flex;flex-direction:column;gap:8px">' + lines.map(function (l) {
-        return '<li><span style="font-weight:600">' + esc(l.name) + "</span>: " + (l.sets === 1 ? "1" : l.sets) + " × " + l.reps + " at " + l.weight + " " + en.unit +
-          (plates(l.weight) ? ' <span class="meta-light">(' + plates(l.weight) + ")</span>" : "") +
+    return '<section class="card" aria-label="Program"><div class="section-head"><h2>' + PROGRAM.name + '</h2><span class="meta-minor">' + esc(own ? "yours" : U.first(U.member(memberId))) + '</span></div><p class="row-title">Next: Workout ' + en.next + "</p>" +
+      '<ul class="exercise-lines">' + lines.map(function (l) {
+        return '<li><span class="exercise-name">' + esc(l.name) + "</span>: " + (l.sets === 1 ? "1" : l.sets) + " × " + l.reps + " at " + l.weight + " " + en.unit +
+          (plates(l.weight) ? ' <span class="meta-minor">(' + plates(l.weight) + ")</span>" : "") +
           (l.failures ? ", missed " + l.failures + " time" + (l.failures === 1 ? "" : "s") + " in a row" : "") +
-          (l.warm.length ? '<span class="meta" style="display:block">Warm-up: ' + l.warm.map(function (w) { return w[0] + " × " + w[1]; }).join(", ") + "</span>" : "") + "</li>";
-      }).join("") + '</ul><p class="meta-light">Rest ' + en.restMin + ' minutes between work Sets.</p><div class="btn-row"><a class="btn btn-primary" href="#/training/log?program=1&member=' + memberId + '">Log this workout</a><a class="btn btn-secondary" href="#/training/program?member=' + memberId + '">Change</a></div></section>';
+          (l.warm.length ? '<span class="meta subline">Warm-up: ' + l.warm.map(function (w) { return w[0] + " × " + w[1]; }).join(", ") + "</span>" : "") + "</li>";
+      }).join("") + '</ul><p class="meta-minor">Rest ' + en.restMin + ' minutes between work Sets.</p><div class="btn-row"><a class="btn btn-primary" href="#/training/log?program=1&member=' + memberId + '">Log this workout</a><a class="btn btn-secondary" href="#/training/program?member=' + memberId + '">Change</a></div></section>';
   }
   A.deleteWorkout = function (el, d) {
     var w = find(db().workouts, d.id), v = U.viewer();
@@ -655,7 +664,7 @@
     if (!d) return R["/404"].render();
     var v = U.viewer();
     var title = d.id ? "Change " + d.title : "Log a Workout";
-    var out = '<section class="page">' + U.pageHead(title, d.program ? { badge: U.badge("StrongLifts Workout " + d.program, "brand") } : {}) +
+    var out = '<section class="page">' + U.pageHead(title, d.program ? { badge: U.badge("StrongLifts Workout " + d.program, "highlight") } : {}) +
       '<form class="form" id="wform" data-submit="saveWorkout" aria-label="' + esc(title) + '">';
     if (!d.id && db().members.length > 1) out += U.field("Whose", U.select("memberId", db().members.map(function (m) { return [m.id, m.id === v.id ? "Mine" : m.name]; }), d.memberId));
     out += U.field("Workout", U.input("title", d.title, 'required maxlength=100 placeholder="Leg day"')) +
@@ -663,22 +672,22 @@
     d.exercises.forEach(function (e, i) {
       var ex = find(db().exercises, e.exerciseId);
       var fields = ex ? TYPE_FIELDS[ex.type] : ["reps", "weight"];
-      out += '<fieldset class="card soft"><legend class="legend" style="padding:0 4px">Exercise ' + (i + 1) + "</legend>" +
+      out += '<fieldset class="card secondary"><legend class="legend">Exercise ' + (i + 1) + "</legend>" +
         U.field("Exercise", U.select("ex-" + i, [["", "Pick an Exercise"]].concat(db().exercises.map(function (x) { return [x.id, x.name + (x.own ? " (Family's own)" : "")]; })), e.exerciseId, 'data-change="draftSync"')) +
-        (ex ? '<p class="meta-light" style="margin-top:-6px">' + TYPE_NAMES[ex.type] + "</p>" : "") +
+        (ex ? '<p class="meta-minor exercise-type">' + TYPE_NAMES[ex.type] + "</p>" : "") +
         U.field("Equipment", U.input("eq-" + i, e.equipment, "maxlength=50")) +
-        '<ol style="display:flex;flex-direction:column;gap:8px" aria-label="Sets">' + e.sets.map(function (s, j) {
-          return '<li style="display:flex;gap:6px;align-items:flex-end"><label class="field" style="flex:1.3"><span style="font-size:0.75rem">Set ' + (j + 1) + "</span>" + U.select("kind-" + i + "-" + j, SET_KINDS, s.kind) + "</label>" +
+        '<ol class="set-list" aria-label="Sets">' + e.sets.map(function (s, j) {
+          return '<li class="set-row"><label class="field set-kind"><span class="set-label">Set ' + (j + 1) + "</span>" + U.select("kind-" + i + "-" + j, SET_KINDS, s.kind) + "</label>" +
             fields.map(function (f) {
               var lbl = { reps: "Reps", weight: unit(), durationS: "Seconds", distanceM: "Meters" }[f];
-              return '<label class="field" style="flex:1"><span style="font-size:0.75rem">' + lbl + "</span>" + U.input(f + "-" + i + "-" + j, s[f], 'inputmode="decimal"') + "</label>";
+              return '<label class="field set-value"><span class="set-label">' + lbl + "</span>" + U.input(f + "-" + i + "-" + j, s[f], 'inputmode="decimal"') + "</label>";
             }).join("") +
-            '<button type="button" class="btn btn-quiet" style="padding:0 6px;color:var(--stone-500)" aria-label="Remove Set ' + (j + 1) + '" data-action="draftRemoveSet" data-i="' + i + '" data-j="' + j + '">×</button></li>';
+            '<button type="button" class="btn btn-quiet btn-remove" aria-label="Remove Set ' + (j + 1) + '" data-action="draftRemoveSet" data-i="' + i + '" data-j="' + j + '">×</button></li>';
         }).join("") + "</ol>" +
         '<div class="btn-row"><button type="button" class="btn btn-secondary" data-action="draftAddSet" data-i="' + i + '">Add a Set</button><button type="button" class="btn btn-secondary" data-action="draftRemoveEx" data-i="' + i + '">Remove</button></div></fieldset>';
     });
     out += '<button type="button" class="btn btn-secondary btn-block" data-action="draftAddEx">Add an Exercise</button>' +
-      '<a class="btn btn-quiet" href="#/training/exercises" style="align-self:flex-start">Not in the list? Add it as the Family\'s own</a>' +
+      '<a class="btn btn-quiet btn-inline" href="#/training/exercises">Not in the list? Add it as the Family\'s own</a>' +
       U.field("Notes (optional)", U.textarea("notes", d.notes, 'maxlength=1000 rows="2"')) + U.msg("saveWorkout") +
       '<div class="btn-row"><button type="submit" class="btn btn-primary btn-lg">' + (d.id ? "Save" : "Log") + '</button><a class="btn btn-secondary btn-lg" href="#/training" data-action="draftCancel">Cancel</a></div></form>';
     return out + "</section>";
@@ -802,7 +811,7 @@
     return '<section class="page">' + U.pageHead("Training") + trainingNav("/training/exercises") +
       U.field("Find an Exercise", '<input class="input" type="search" placeholder="Squat" data-filter="exlist">') +
       '<ul class="list" id="exlist" aria-label="Exercises">' + list.map(function (e) {
-        return '<li data-text="' + esc(e.name.toLowerCase()) + '"><span class="row-main"><span class="row-title">' + esc(e.name) + '</span><span class="meta" style="display:block">' + TYPE_NAMES[e.type] + (e.equipment ? " · " + esc(e.equipment) : "") + "</span></span>" + (e.own ? U.badge("Family's own", "brand") : U.badge("Catalog")) + "</li>";
+        return '<li data-text="' + esc(e.name.toLowerCase()) + '"><span class="row-main"><span class="row-title">' + esc(e.name) + '</span><span class="meta subline">' + TYPE_NAMES[e.type] + (e.equipment ? " · " + esc(e.equipment) : "") + "</span></span>" + (e.own ? U.badge("Family's own", "highlight") : U.badge("Catalog")) + "</li>";
       }).join("") + "</ul>" +
       '<form class="card form" data-submit="addExercise" aria-label="Add an Exercise"><h2>Add an Exercise</h2><p class="meta">For one the Catalog lacks. It is added for the whole Family.</p>' +
       U.field("Exercise", U.input("name", "", "required maxlength=100")) +
@@ -828,7 +837,7 @@
     var out = '<section class="page">' + U.pageHead("Training") + trainingNav("/training/connections") + U.msg("connections");
     out += '<div class="section"><h2>Your Connections</h2>' + (mine.length === 0 ? '<p class="empty">None yet. A Connection brings your Workouts in from another service.</p>' : '<ul class="cards">' + mine.map(function (c) {
       var con = find(CONNECTORS, c.connectorId);
-      return '<li class="card tight"><p class="row-title">' + esc(con.name) + ' <span class="meta">(' + esc(c.account) + ')</span></p><p class="meta">Last brought in ' + U.when(c.lastPolledAt) + '</p><button class="btn btn-secondary btn-block" data-action="disconnect" data-id="' + c.id + '">Disconnect</button></li>';
+      return '<li class="card compact"><p class="row-title">' + esc(con.name) + ' <span class="meta">(' + esc(c.account) + ')</span></p><p class="meta">Last brought in ' + U.when(c.lastPolledAt) + '</p><button class="btn btn-secondary btn-block" data-action="disconnect" data-id="' + c.id + '">Disconnect</button></li>';
     }).join("") + "</ul>") + "</div>";
     out += open.map(function (c) {
       return '<form class="card form" data-submit="connect" data-id="' + c.id + '" aria-label="Connect ' + c.name + '"><h2>Connect ' + c.name + '</h2><p class="meta">Your sign-in goes to ' + c.name + " once; what it gives back is kept sealed, and only you see or use it. Parents see in the Activity that you connected.</p>" +
@@ -864,7 +873,7 @@
     var out = '<section class="page">' + U.pageHead("Training") + '<div class="card"><h2>Bring in your history</h2><p class="meta">From the old planner: choose the file its export command wrote.</p>' +
       '<button class="btn btn-secondary btn-block" data-action="importChoose">' + (st === "none" ? "Choose the export file" : "training-export.json") + "</button></div>";
     if (st !== "none") {
-      out += '<div class="card"><h2>Person 1 in the old planner</h2><ul style="font-size:0.875rem;list-style:disc;padding-left:20px;display:flex;flex-direction:column;gap:4px">' +
+      out += '<div class="card"><h2>Person 1 in the old planner</h2><ul class="bullets">' +
         "<li>142 Workouts, " + U.date(Date.now() - 400 * 864e5) + " to " + U.date(Date.now() - 6 * 864e5) + "</li><li>18 Tonal sessions, left for the Tonal Connection</li>" +
         "<li>StrongLifts weights: Squat 175 lb, Bench Press 115 lb, Barbell Row 135 lb, Overhead Press 80 lb, Deadlift 215 lb on the barbell</li></ul>" +
         U.field("Bring in as", U.select("target", (targets.length > 1 ? [["", "Choose a Member"]] : []).concat(targets.map(function (m) { return [m.id, m.name]; })), FF.view.importTarget || (targets.length === 1 ? targets[0].id : ""), 'data-change="importTarget"')) +
@@ -897,11 +906,11 @@
     if (!U.isParent()) return U.notAllowed("Backup", "Only Parents see the Backup.");
     var b = db().backups, stale = db().settings.backupStale;
     return '<section class="page">' + U.pageHead("Backup", { lede: "An encrypted copy of all the Family's data, taken every night and kept away from the deployment." }) +
-      '<div class="card"><div class="section-head"><h2>Newest Backup</h2>' + (stale ? U.badge("stopped", "amber") : U.badge("on time", "green")) + "</div>" +
+      '<div class="card"><div class="section-head"><h2>Newest Backup</h2>' + (stale ? U.badge("stopped", "warn") : U.badge("on time", "ok")) + "</div>" +
       '<dl class="kv"><dt>Taken</dt><dd>' + U.when(stale ? b[0].at - 2 * 864e5 : b[0].at) + "</dd><dt>Size</dt><dd>" + b[0].sizeMb + " MB, encrypted</dd><dt>Kept</dt><dd>Away from the deployment</dd></dl>" +
       '<p class="meta">Parents are warned on every page when the newest is more than 36 hours old.</p></div>' +
-      U.listSection("Last nights", b, function (x) { return '<li><span class="row-main">' + U.date(x.at) + '</span><span class="meta">' + x.sizeMb + " MB</span>" + U.badge("ok", "green") + "</li>"; }) +
-      '<div class="card soft"><h3>Try it</h3><label class="check"><input type="checkbox" data-change="toggleBackupStale"' + (stale ? " checked" : "") + "> Pretend the nightly Backups stopped</label></div>" +
+      U.listSection("Last nights", b, function (x) { return '<li><span class="row-main">' + U.date(x.at) + '</span><span class="meta">' + x.sizeMb + " MB</span>" + U.badge("ok", "ok") + "</li>"; }) +
+      '<div class="card secondary"><h3>Try it</h3><label class="check"><input type="checkbox" data-change="toggleBackupStale"' + (stale ? " checked" : "") + "> Pretend the nightly Backups stopped</label></div>" +
       U.note(["Guess: the real app has no Backup page, only the warning at the top of every page for Parents. Is a status page like this worth having?", "Restoring stays a command-line job (docs/guides/backup-and-restore.md), so no Restore button."]) + "</section>";
   } };
   C.toggleBackupStale = function (el) { db().settings.backupStale = el.checked; };
@@ -914,8 +923,8 @@
     return '<section class="page">' + U.pageHead("The Worker", { lede: "The program on a machine the Family controls that runs AI Work. It only dials out, and its key can do nothing else." }) +
       '<div class="card"><dl class="kv"><dt>Last seen</dt><dd>' + (down ? U.when(Date.now() - 5 * 3600e3) : U.ago(w.lastSeen)) + "</dd><dt>Waiting</dt><dd>" + (down ? "3 pieces of AI Work" : "Nothing") + "</dd></dl></div>" +
       workerCard() +
-      '<div class="section"><h2>Kinds of AI Work</h2><ul class="list">' + kinds.map(function (k) { return '<li><span class="row-main"><span class="row-title">' + k[0] + '</span><span class="meta" style="display:block">' + k[1] + "</span></span>" + (k[2] ? U.planned(k[2]) : U.badge("built", "green")) + "</li>"; }).join("") + "</ul></div>" +
-      '<div class="card soft"><h3>Try it</h3><label class="check"><input type="checkbox" data-change="toggleWorkerDown"' + (down ? " checked" : "") + "> Pretend the Worker is off</label></div>" +
+      '<div class="section"><h2>Kinds of AI Work</h2><ul class="list">' + kinds.map(function (k) { return '<li><span class="row-main"><span class="row-title">' + k[0] + '</span><span class="meta subline">' + k[1] + "</span></span>" + (k[2] ? U.planned(k[2]) : U.badge("built", "ok")) + "</li>"; }).join("") + "</ul></div>" +
+      '<div class="card secondary"><h3>Try it</h3><label class="check"><input type="checkbox" data-change="toggleWorkerDown"' + (down ? " checked" : "") + "> Pretend the Worker is off</label></div>" +
       U.note(["The real app shows the Worker check on the Family page and a warning on every page when AI Work waits. This page is a guess at where the rest could live."]) + "</section>";
   } };
   C.toggleWorkerDown = function (el) { db().settings.workerDown = el.checked; };
@@ -928,14 +937,14 @@
     var levels = U.AREAS.map(function (a) { return U.AREA_NAMES[a] + " " + U.LEVEL_NAMES[U.actsAs(v.id, a)]; });
     var tools = ["who_am_i", "list_members", "my_proposals", "list_chores", "add_chore", "mark_chore_done", "list_rewards", "add_reward", "change_reward", "buy_reward", "points", "list_workouts", "get_program", "find_exercises", "log_workout", "change_workout", "delete_workout", "add_exercise"];
     return '<section class="page">' + U.pageHead("Outside AI clients", { lede: "Use your Agent from an AI app you already have, such as Claude or ChatGPT. It acts as you, within your Agent's Access." }) +
-      '<div class="card"><h2>Connect a client</h2><ol style="list-style:decimal;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:0.9375rem">' +
+      '<div class="card"><h2>Connect a client</h2><ol class="steps">' +
       "<li>In the AI app, add a custom connector (or remote MCP server) with this address:</li></ol>" +
-      '<div style="display:flex;gap:8px"><input class="input" readonly value="' + url + '" aria-label="MCP address"><button class="btn btn-secondary" data-action="toast" data-text="Address copied.">Copy</button></div>' +
-      '<ol start="2" style="list-style:decimal;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:0.9375rem"><li>The app opens the Family\'s sign-in. Sign in as yourself.</li><li>' + (isP ? "Set your Agent's Access" : "Ask a Parent to set your Agent's Access") + ' on the Access page. Agents start with Off in every Area.</li></ol></div>' +
-      '<div class="card"><div class="section-head"><h2>Your Agent can</h2>' + (isP ? '<a href="#/access">Access</a>' : "") + '</div><div class="chips">' + U.AREAS.map(function (a) { var l = U.actsAs(v.id, a); return U.badge(U.AREA_NAMES[a] + ": " + U.LEVEL_NAMES[l], l === "off" ? "" : l === "act" ? "brand" : l === "suggest" ? "amber" : "sky"); }).join("") + "</div></div>" +
-      U.listSection(isP ? "Clients in the Family" : "Your clients", clients, function (c) { return '<li>' + U.avatar(U.member(c.memberId), true) + '<span class="row-main"><span class="row-title">' + esc(c.client) + '</span><span class="meta" style="display:block">' + esc(U.nameOf(c.memberId)) + "'s Agent · last used " + U.ago(c.lastUsed) + "</span></span></li>"; }, { empty: "No clients yet." }) +
-      '<div class="card soft"><h3>Stop a client</h3><p class="meta">Remove it in the AI app itself; it stops within minutes. ' + (isP ? "To stop all of a Member's clients at once, set their Agent to Off in every Area." : "A Parent can stop all your clients by setting your Agent to Off.") + "</p></div>" +
-      '<details class="card"><summary class="row-title" style="cursor:pointer">What the Agent can use (' + tools.length + " tools)</summary><p class=\"meta\" style=\"font-family:ui-monospace,Menlo,monospace\">" + tools.join(", ") + "</p><p class=\"meta\">Each later slice adds the tools of its Area, behind the same Access checks.</p></details>" +
+      '<div class="copy-row"><input class="input" readonly value="' + url + '" aria-label="MCP address"><button class="btn btn-secondary" data-action="toast" data-text="Address copied.">Copy</button></div>' +
+      '<ol class="steps" start="2"><li>The app opens the Family\'s sign-in. Sign in as yourself.</li><li>' + (isP ? "Set your Agent's Access" : "Ask a Parent to set your Agent's Access") + ' on the Access page. Agents start with Off in every Area.</li></ol></div>' +
+      '<div class="card"><div class="section-head"><h2>Your Agent can</h2>' + (isP ? '<a href="#/access">Access</a>' : "") + '</div><div class="chips">' + U.AREAS.map(function (a) { var l = U.actsAs(v.id, a); return U.badge(U.AREA_NAMES[a] + ": " + U.LEVEL_NAMES[l], l === "off" ? "" : l === "act" ? "highlight" : l === "suggest" ? "warn" : "info"); }).join("") + "</div></div>" +
+      U.listSection(isP ? "Clients in the Family" : "Your clients", clients, function (c) { return '<li>' + U.avatar(U.member(c.memberId), true) + '<span class="row-main"><span class="row-title">' + esc(c.client) + '</span><span class="meta subline">' + esc(U.nameOf(c.memberId)) + "'s Agent · last used " + U.ago(c.lastUsed) + "</span></span></li>"; }, { empty: "No clients yet." }) +
+      '<div class="card secondary"><h3>Stop a client</h3><p class="meta">Remove it in the AI app itself; it stops within minutes. ' + (isP ? "To stop all of a Member's clients at once, set their Agent to Off in every Area." : "A Parent can stop all your clients by setting your Agent to Off.") + "</p></div>" +
+      '<details class="card"><summary class="row-title">What the Agent can use (' + tools.length + " tools)</summary><p class=\"meta tool-names\">" + tools.join(", ") + "</p><p class=\"meta\">Each later slice adds the tools of its Area, behind the same Access checks.</p></details>" +
       U.note(["Guess: the real app has no page for this; the setup lives in docs/guides/outside-ai-clients.md. This page puts the address and steps in the app.", "Guess: a list of connected clients. The app may not know them (sign-ins live in WorkOS), so this list may not be buildable as shown.", "The address is invented."]) + "</section>";
   } };
 

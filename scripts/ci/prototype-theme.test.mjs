@@ -1,76 +1,179 @@
 // @vitest-environment jsdom
-// Each new design of the prototype (prototype/designs/<x>/js/theme.js) has a
-// light or dark toggle that saves its choice under the design's own key. When
-// the browser reads storage but refuses writes (a full or locked store), the
-// toggle must still switch the page, both ways, for as long as it is open.
+// The prototype's themes (prototype/js/themes.js): every Member picks their
+// own on the Theme screen, a Parent sets the Family's default for who has not
+// picked and for the signed-out screens, and View as shows each Member's own.
+// Each theme keeps its own light or dark choice, which must still switch when
+// the browser refuses to save it.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A path, not a URL: under jsdom, URL is jsdom's, which node:fs does not take.
 const prototypeDir = join(dirname(fileURLToPath(import.meta.url)), "../../prototype");
-const LETTERS = ["a", "b", "c", "d"];
+const source = (path) => readFileSync(join(prototypeDir, path), "utf8");
+const KEY = "ff-prototype-themes-v1";
+const APP = ["js/data.js", "js/ui.js", "js/app.js", "js/screens-built.js", "js/screens-planned.js", "js/screens-index.js"];
 
-// Listeners each load adds to document, removed after each test so one
-// design's toggle does not answer another's clicks.
+// Listeners each load adds, removed after each test so one test's scripts
+// do not answer the next one's clicks.
 let added = [];
-
-function load(letter) {
-  document.head.innerHTML = '<meta name="theme-color" content="" />';
-  document.body.innerHTML = '<button type="button" class="theme-toggle" data-theme-toggle></button>';
-  document.documentElement.removeAttribute("data-theme");
-  const add = document.addEventListener.bind(document);
-  vi.spyOn(document, "addEventListener").mockImplementation((type, fn, opts) => {
-    added.push([type, fn, opts]);
+function track(target) {
+  const add = target.addEventListener.bind(target);
+  vi.spyOn(target, "addEventListener").mockImplementation((type, fn, opts) => {
+    added.push([target, type, fn, opts]);
     add(type, fn, opts);
   });
-  new Function(readFileSync(join(prototypeDir, `designs/${letter}/js/theme.js`), "utf8"))();
-  return document.querySelector("button");
 }
 
-function shown() {
-  return {
-    theme: document.documentElement.getAttribute("data-theme"),
-    pressed: document.querySelector("button").getAttribute("aria-pressed"),
-    color: document.querySelector('meta[name="theme-color"]').getAttribute("content"),
-  };
+// themes.js as app.html loads it, in <head>, then the app's scripts.
+function loadThemes(page = "app") {
+  Object.defineProperty(document, "currentScript", { configurable: true, get: () => ({ getAttribute: (n) => (n === "data-page" ? page : null) }) });
+  try {
+    new Function(source("js/themes.js"))();
+  } finally {
+    delete document.currentScript;
+  }
 }
+function loadApp(hash = "#/") {
+  history.replaceState(null, "", "/forte-family/app.html" + hash);
+  loadThemes("app");
+  for (const file of APP) new Function(source(file))();
+  window.FF.rerender();
+}
+function show(hash) {
+  history.replaceState(null, "", "/forte-family/app.html" + hash);
+  window.FF.rerender();
+}
+const drawn = () => ({
+  theme: document.documentElement.getAttribute("data-ff-theme"),
+  css: document.getElementById("ff-theme-css").getAttribute("href"),
+});
+const saved = () => JSON.parse(localStorage.getItem(KEY));
+const click = (el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+const settle = () => new Promise((r) => setTimeout(r, 0));
+async function viewAs(memberId) {
+  click(document.querySelector(".viewas"));
+  await settle();
+  click(document.querySelector(`[data-pick="${memberId}"]`));
+  await settle();
+}
+
+beforeEach(() => {
+  document.head.innerHTML = '<meta name="theme-color" content="" />';
+  document.body.innerHTML = '<div id="root"></div><div id="toast"></div>';
+  document.documentElement.removeAttribute("data-theme");
+  window.FF = {};
+  window.scrollTo = () => {};
+  window.confirm = () => true;
+  track(document);
+  track(window);
+});
 
 afterEach(() => {
-  for (const [type, fn, opts] of added) document.removeEventListener(type, fn, opts);
+  for (const [target, type, fn, opts] of added) target.removeEventListener(type, fn, opts);
   added = [];
   vi.restoreAllMocks();
   localStorage.clear();
+  history.replaceState(null, "", "/");
 });
 
-describe.each(LETTERS)("design %s's light or dark toggle", (letter) => {
-  const KEY = `ff-design-${letter}-theme`;
+describe("a Member's theme", () => {
+  it("draws each Member in their own theme, the Family's for who has none and on signed-out screens, and switches with View as", async () => {
+    loadApp("#/");
+    window.FF.themes.setFamily("family-binder");
+    window.FF.themes.setMember("m1", "rooms");
+    window.FF.themes.setMember("m3", "fridge-door");
+    window.FF.rerender();
+    expect(drawn()).toEqual({ theme: "rooms", css: "themes/rooms/css/rooms.css" });
+    await viewAs("m3");
+    expect(drawn()).toEqual({ theme: "fridge-door", css: "themes/fridge-door/css/fridge-door.css" });
+    expect(document.querySelector(".family-mark").getAttribute("src"), "Fridge Door's own family mark").toBe("themes/fridge-door/icon.svg");
+    await viewAs("m4");
+    expect(drawn().theme).toBe("family-binder");
+    show("#/link-failed");
+    expect(drawn().theme).toBe("family-binder");
+    await viewAs("m1");
+    expect(drawn().theme, "on a signed-out screen, whoever views").toBe("family-binder");
+    show("#/");
+    expect(drawn().theme).toBe("rooms");
+    expect(saved()).toEqual({ family: "family-binder", members: { m1: "rooms", m3: "fridge-door" } });
+  });
+
+  it("paints the first screen in the viewer's theme from <head>, and the Family's on a signed-out screen", () => {
+    localStorage.setItem(KEY, JSON.stringify({ family: "family-binder", members: { m3: "fridge-door" } }));
+    localStorage.setItem("ff-prototype-v1", JSON.stringify({ viewerId: "m3" }));
+    history.replaceState(null, "", "/forte-family/app.html#/chores");
+    loadThemes("app");
+    expect(drawn().theme).toBe("fridge-door");
+    history.replaceState(null, "", "/forte-family/app.html#/signin/authkit");
+    loadThemes("app");
+    expect(drawn().theme).toBe("family-binder");
+    history.replaceState(null, "", "/forte-family/index.html");
+    loadThemes("list");
+    expect(drawn().theme, "the screen list").toBe("family-binder");
+  });
+
+  it("takes the theme an old design address names as the viewer's own, keeping the screen", () => {
+    localStorage.setItem("ff-prototype-v1", JSON.stringify({ viewerId: "m2" }));
+    history.replaceState(null, "", "/forte-family/app.html?theme=d#/chores/rewards");
+    loadThemes("app");
+    expect(saved()).toEqual({ family: null, members: { m2: "fridge-door" } });
+    expect(location.search).toBe("");
+    expect(location.hash).toBe("#/chores/rewards");
+    expect(drawn().theme).toBe("fridge-door");
+  });
+
+  it("refuses a theme that does not exist", () => {
+    loadApp("#/");
+    expect(() => window.FF.themes.setMember("m1", "neon")).toThrow(/No theme "neon"; the themes are sticker-chart, rooms, family-binder, fridge-door\./);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});
+
+describe.each([
+  ["sticker-chart", "a"],
+  ["rooms", "b"],
+  ["family-binder", "c"],
+  ["fridge-door", "d"],
+])("the %s theme's light or dark toggle", (id, letter) => {
+  const MODE = `ff-design-${letter}-theme`;
+  function load() {
+    localStorage.setItem(KEY, JSON.stringify({ family: id, members: {} }));
+    loadThemes("list");
+    document.body.innerHTML = window.FF.themes.modeButton();
+    return () => document.querySelector("[data-theme-toggle]");
+  }
+  const shown = () => ({
+    theme: document.documentElement.getAttribute("data-theme"),
+    pressed: document.querySelector("[data-theme-toggle]").getAttribute("aria-pressed"),
+    color: document.querySelector('meta[name="theme-color"]').getAttribute("content"),
+  });
 
   it("switches both ways while storage can be read but refuses writes", () => {
-    localStorage.setItem(KEY, "dark");
+    localStorage.setItem(MODE, "dark");
+    const button = load();
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
     });
-    const button = load(letter);
     const dark = shown();
     expect(dark).toMatchObject({ theme: "dark", pressed: "true" });
 
-    button.click();
+    click(button());
     const light = shown();
     expect(light).toMatchObject({ theme: "light", pressed: "false" });
     expect(light.color, "the browser bar follows").not.toBe(dark.color);
 
-    button.click();
+    click(button());
     expect(shown()).toEqual(dark);
-    expect(localStorage.getItem(KEY), "the saved choice is untouched").toBe("dark");
+    expect(localStorage.getItem(MODE), "the saved choice is untouched").toBe("dark");
   });
 
-  it("saves the choice under the design's own key when storage works", () => {
-    const button = load(letter);
-    button.click();
+  it("saves the choice under the theme's own key when storage works", () => {
+    const button = load();
+    click(button());
     expect(shown()).toMatchObject({ theme: "dark", pressed: "true" });
-    expect(localStorage.getItem(KEY)).toBe("dark");
-    expect(Object.keys(localStorage)).toEqual([KEY]);
+    expect(localStorage.getItem(MODE)).toBe("dark");
+    expect(Object.keys(localStorage).sort()).toEqual([MODE, KEY].sort());
   });
 });

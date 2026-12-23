@@ -2,36 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="robots" content="noindex, nofollow" />
     <title>ForteFamily prototype</title>
-    <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" href="icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <meta name="theme-color" content="#211b14" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
-    <meta name="apple-mobile-web-app-title" content="Family proto A" />
-    <script src="js/theme.js"></script>
-    <link rel="preload" href="fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="css/sticker-chart.css" />
-    <link rel="stylesheet" href="../../css/feedback.css" />
-    <link rel="stylesheet" href="../../css/design-switcher.css" />
+    <link rel="icon" href="../../icon.svg" type="image/svg+xml" />
+    <!-- Design A is a theme of the one app now: this opens the app on the same screen with it as the viewer's theme. -->
+    <script>location.replace("../../app.html?theme=a" + location.hash);</script>
   </head>
   <body>
-    <div id="root"><p class="boot-msg"><strong>Prototype, made-up data.</strong> Loading…</p></div>
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <noscript><p class="boot-msg">The prototype needs JavaScript.</p></noscript>
-    <script src="js/data.js"></script>
-    <script src="js/ui.js"></script>
-    <script src="js/app.js"></script>
-    <script src="js/screens-built.js"></script>
-    <script src="js/screens-planned.js"></script>
-    <script src="js/screens-index.js"></script>
-    <script src="js/design.js"></script>
-    <script src="../../js/feedback.js"></script>
-    <script src="../../js/design-switcher.js"></script>
+    <p><strong>Prototype, made-up data.</strong> This design is a theme of the app now: <a href="../../app.html?theme=a">open the app</a>.</p>
   </body>
 </html>
