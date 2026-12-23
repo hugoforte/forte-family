@@ -791,8 +791,6 @@ a.slot-meal { font-weight: 650; text-decoration: none; }
    Rules here start with "html" to win over css/layout.css, which loads
    after this file. */
 html .seg { --ff-seg-bg: var(--surface); }
-/* On a one-column screen the band keeps the content area's full width, as
-   it hangs from the top bar, and its words line up with the column. */
 @media (min-width: 1024px) {
   /* The side rail: the dock stood upright, each place a magnet in its
      zone's color; the open one sits on its own tint, its magnet askew. */
@@ -818,6 +816,8 @@ html .seg { --ff-seg-bg: var(--surface); }
   html .shell > .tabbar .dot { box-shadow: none; }
   html .shell > .tabbar .rail-areas { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
   html .shell > .tabbar .rail-head { font-family: var(--font-display); font-size: 0.8125rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--minor); }
+  /* On a one-column screen the band keeps the content area's full width, as
+     it hangs from the top bar, and its words line up with the column. */
   html .shell[data-layout="single"] main > .page { max-width: none; }
   html .shell[data-layout="single"] main > .page > * { width: 100%; max-width: var(--ff-read, 46rem); align-self: center; }
   html .shell[data-layout="single"] main > .page > :is(.page-head, h1):first-child {
