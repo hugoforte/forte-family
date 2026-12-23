@@ -1,0 +1,218 @@
+/* The prototype's shared layout, for every theme. js/themes.js puts the
+   theme's stylesheet first in <head>, so this file comes after it and wins
+   over a theme rule with the same selector. Structure only: widths, grids,
+   columns and tap sizes. Color, type, borders and motion stay in each theme,
+   which tunes this file with custom properties and adds what its own look
+   needs in its "Layout" section, whose rules start with "html" to win over
+   the ones here.
+
+   Sizes: phone under 700px, tablet 700 to 1023px, laptop from 1024px, wide
+   from 1600px.
+
+   Each screen names its layout on the shell (app.js: data-layout, from the
+   route's layout):
+   - dashboard: Home. Its blocks say where they go: home-main, home-side,
+     home-areas (js/screens-built.js).
+   - columns: from laptop up, the screen's sections side by side in two
+     columns, in reading order.
+   - wide: the content area's full width, for the Project board and the
+     Calendar week, which lay their columns side by side.
+   - single (the default): one readable column.
+   - bare: the signed-out screens, which keep their own small column.
+
+   Navigation: <nav class="tabbar"> (app.js: nav) comes before <main> in the
+   shell, so a keyboard and a screen reader meet it first, after the skip
+   link that opens #root (.skip-link). Position, not order, places it: on a
+   phone and a tablet each theme fixes it to the bottom as its tab bar. From laptop up the
+   shell is a grid of two columns, "rail" and "content", and the nav is a
+   side rail in the first: the same links, then the Areas behind More
+   (.rail-areas, hidden below laptop). This file sets the rail's structure;
+   each theme dresses it in its "Layout" section.
+
+   Custom properties a theme may set:
+   --ff-shell-tablet, --ff-shell-laptop, --ff-shell-wide: the shell's
+     widest at each size; from laptop up that holds the rail too.
+   --ff-rail: the rail's width. --ff-rail-top: where the rail sticks, under
+     the dark bar.
+   --ff-read: the column of a single screen from laptop up.
+   --ff-gap: the space between a page's blocks; the same as the theme's
+     .page gap.
+   --ff-col-gap: the space between columns. */
+
+/* ---------- Tap targets: 44 px in the dark bar and in the app's content ---------- */
+.proto-banner a, .proto-banner button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+.btn-sm, .seg a, .level-pick button, .topbar .back, .section-head > a, details > summary.row-title { min-height: 44px; }
+.btn-sm, .section-head > a { min-width: 44px; }
+.section-head > a { display: inline-flex; align-items: center; justify-content: center; }
+details > summary.row-title { display: flex; align-items: center; }
+.board-link, .slot-meal { display: inline-flex; align-items: center; min-height: 44px; }
+.task-link { display: flex; flex-direction: column; justify-content: center; min-height: 44px; }
+.page > a:not([class]) { display: inline-flex; align-items: center; min-height: 44px; align-self: flex-start; }
+/* A lone checkbox's tap area. */
+.tap-box { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; margin: -6px -11px -6px 0; cursor: pointer; }
+/* A small round control (a Task's tick) keeps its look; its tap area grows. */
+.tick { position: relative; }
+.tick::after { content: ""; position: absolute; inset: -8px; }
+.set-row .btn-remove { min-width: 44px; width: 44px; min-height: 44px; }
+.inline-form > .btn, .proto-note > summary { min-width: 44px; min-height: 44px; }
+
+/* "Skip to content": out of sight until a keyboard focuses it, then on top
+   of everything at the top left. Its own dark colors read on every theme,
+   light or dark. <main> takes focus from it with no ring of its own. */
+.skip-link {
+  position: fixed; top: 8px; left: 8px; z-index: 1000;
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px;
+  border-radius: 10px; background: #14110d; color: #fff; font-weight: 700; text-decoration: none;
+  transform: translateY(calc(-100% - 16px));
+}
+.skip-link:focus { transform: none; box-shadow: 0 0 0 2px #fff, 0 4px 14px rgba(0, 0, 0, 0.35); outline: 3px solid #f8c46a; outline-offset: 2px; }
+#root main[tabindex="-1"]:focus { outline: none; }
+
+/* The Areas behind More show only in the side rail (laptop and up). */
+.rail-areas { display: none; }
+
+/* ---------- Phone ---------- */
+/* Sub-tabs that do not fit scroll sideways, with a soft shade at each edge
+   that has more (the shades move with the scroll, so they show only where
+   there is more). app.js scrolls the current tab into view. Every theme sets
+   --ff-seg-bg to its .seg background. */
+/* 699.98, not 699: at a browser zoom the width can fall between 699 and 700
+   css px, where neither this nor the tablet rules would apply. */
+@media (max-width: 699.98px) {
+  .seg {
+    background:
+      linear-gradient(to right, var(--ff-seg-bg) 45%, transparent) left / 32px 100% no-repeat local,
+      linear-gradient(to left, var(--ff-seg-bg) 45%, transparent) right / 32px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, color-mix(in srgb, currentColor 40%, transparent), transparent) left / 14px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, currentColor 40%, transparent), transparent) right / 14px 100% no-repeat scroll,
+      var(--ff-seg-bg);
+  }
+}
+@media (max-width: 479px) {
+  .seg a { flex: 1 1 auto; padding-left: 10px; padding-right: 10px; }
+  /* A Member's Reset sign-in and Remove go under their name and email, so a
+     long name keeps the row's width. */
+  .list > li.member-row { flex-wrap: wrap; row-gap: 2px; }
+  .list > li.member-row > .row-main { flex: 1 1 0; }
+  .list > li.member-row > .btn-col {
+    flex: 1 0 100%; flex-direction: row; justify-content: flex-start; flex-wrap: wrap;
+    padding-left: 52px; gap: 4px 8px;
+  }
+}
+
+/* ---------- Tablet and up ---------- */
+@media (min-width: 700px) {
+  .shell { max-width: var(--ff-shell-tablet, 48rem); }
+  .shell[data-layout="bare"] { max-width: none; }
+  .grid-areas { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* A last tile alone on its row takes the whole row. */
+  .grid-areas > .area-tile:last-child:nth-child(4n + 1) { grid-column: 1 / -1; }
+  .stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  /* Home: Today and the next workout side by side when there are both. */
+  .shell[data-layout="dashboard"] .page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .shell[data-layout="dashboard"] .page > * { grid-column: 1 / -1; }
+  .shell[data-layout="dashboard"] .page > .home-side:has(+ .home-side),
+  .shell[data-layout="dashboard"] .page > .home-side + .home-side { grid-column: auto; }
+
+  /* The Project board: its columns side by side, scrolling only when they
+     do not fit. */
+  .board { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; scroll-snap-type: none; }
+  .board-col { flex: 1 0 13.5rem; max-width: none; }
+
+  /* Forms and the dialogs keep a comfortable width. */
+  .bare-main { max-width: 26rem; }
+}
+
+/* ---------- Laptop and up ---------- */
+@media (min-width: 1024px) {
+  .shell {
+    max-width: var(--ff-shell-laptop, 80rem);
+    display: grid; align-content: start; column-gap: 8px;
+    grid-template-columns: [rail] var(--ff-rail, 14rem) [content] minmax(0, 1fr);
+  }
+  .shell > * { grid-column: content; }
+  .shell[data-layout="bare"] { display: flex; max-width: none; }
+  /* No tab bar under the content now. */
+  .shell > main { padding-bottom: 48px; }
+
+  /* The side rail: the top bar, any notices and the screen sit beside it,
+     and it stays in view as the screen scrolls. */
+  .shell > .tabbar {
+    grid-column: rail; grid-row: 1 / span 4; align-self: start;
+    position: sticky; top: var(--ff-rail-top, 52px); left: auto; right: auto; bottom: auto; z-index: 5;
+    max-height: calc(100dvh - var(--ff-rail-top, 52px)); overflow-y: auto; overscroll-behavior: contain;
+    padding: 16px 8px 24px; pointer-events: auto; transform: none;
+  }
+  .shell > .tabbar ul { flex-direction: column; gap: 4px; max-width: none; margin: 0; }
+  .shell > .tabbar li { flex: none; }
+  .shell > .tabbar a {
+    flex-direction: row; justify-content: flex-start; gap: 12px;
+    min-height: 44px; padding: 4px 12px; text-align: left;
+    font-size: 0.9375rem; line-height: 1.2;
+  }
+  .shell > .tabbar a svg { flex-shrink: 0; }
+  .shell > .tabbar .dot { position: static; margin-left: auto; }
+  .shell > .tabbar .rail-areas { display: block; margin-top: 18px; }
+  .shell > .tabbar .rail-head { margin: 0 0 6px; padding: 0 12px; }
+
+  /* The dark bar's items line up with the shell. */
+  .proto-banner {
+    padding-left: max(12px, calc((100% - var(--ff-shell-laptop, 80rem)) / 2 + 12px));
+    padding-right: max(12px, calc((100% - var(--ff-shell-laptop, 80rem)) / 2 + 12px));
+  }
+
+  /* single: one readable column. */
+  .shell[data-layout="single"] main > .page,
+  .shell[data-layout="single"] main > .fb-page { width: 100%; max-width: var(--ff-read, 46rem); margin-left: auto; margin-right: auto; }
+
+  /* dashboard (Home): what waits and the Areas on the left, today and the
+     next workout on the right. */
+  .shell[data-layout="dashboard"] .page {
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    grid-auto-flow: row dense; column-gap: var(--ff-col-gap, 32px);
+  }
+  .shell[data-layout="dashboard"] .page > :is(.home-main, .home-areas) { grid-column: 1; }
+  /* What waits fills its row beside Today, so no gap opens under it. */
+  .shell[data-layout="dashboard"] .page > .home-main { align-self: stretch; }
+  .shell[data-layout="dashboard"] .page > .home-main > .stat-row { flex: 1 1 auto; }
+  .shell[data-layout="dashboard"] .page > .home-main > .stat-row > .stat { justify-content: space-between; }
+  .shell[data-layout="dashboard"] .page > .home-side,
+  .shell[data-layout="dashboard"] .page > .home-side + .home-side { grid-column: 2; }
+  .shell[data-layout="dashboard"] .page:not(:has(> .home-side)) > * { grid-column: 1 / -1; }
+  .shell[data-layout="dashboard"] .grid-areas { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .shell[data-layout="dashboard"] .grid-areas > .area-tile:last-child:nth-child(4n + 1) { grid-column: auto; }
+  .shell[data-layout="dashboard"] .grid-areas > .area-tile:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
+
+  /* columns: the sections side by side, in reading order. What heads the
+     screen or speaks for all of it spans both columns. */
+  .shell[data-layout="columns"] main > .page { display: block; columns: 2; column-gap: var(--ff-col-gap, 32px); }
+  .shell[data-layout="columns"] main > .page > * { break-inside: avoid; margin-bottom: var(--ff-gap, 22px); }
+  .shell[data-layout="columns"] main > .page > :is(.page-head, h1, .seg, .chips, .form-msg, .notice, .callout, .proto-note, .fb-page, .inline-form) { column-span: all; }
+  .shell[data-layout="columns"] main > .page > .fb-above { break-after: avoid; margin-bottom: 0; }
+  /* The columns end before these, and keep their gap. */
+  .shell[data-layout="columns"] main > .page > :is(.proto-note, .callout, .notice):not(:first-child) { margin-top: var(--ff-gap, 22px); }
+
+  /* wide: the Project board and the Calendar week use the full width. */
+  .board { overflow-x: visible; }
+  .board-col { flex: 1 1 0; min-width: 0; }
+  .shell[data-layout="wide"] .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: stretch; }
+  .shell[data-layout="wide"] .day { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; }
+  .shell[data-layout="wide"] .day-items { justify-content: flex-start; }
+
+  /* A lone full-width button on a big screen reads as a bar: give it a
+     button's width. */
+  main > .page > .btn-block { width: auto; min-width: 16rem; align-self: flex-start; }
+}
+
+/* ---------- Wide ---------- */
+@media (min-width: 1600px) {
+  .shell { max-width: var(--ff-shell-wide, 96rem); grid-template-columns: [rail] var(--ff-rail, 15rem) [content] minmax(0, 1fr); }
+  .shell[data-layout="dashboard"] .grid-areas { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .shell[data-layout="dashboard"] .grid-areas > .area-tile:last-child:nth-child(3n + 1) { grid-column: auto; }
+  .shell[data-layout="dashboard"] .grid-areas > .area-tile:last-child:nth-child(4n + 1) { grid-column: 1 / -1; }
+  .proto-banner {
+    padding-left: max(12px, calc((100% - var(--ff-shell-wide, 96rem)) / 2 + 12px));
+    padding-right: max(12px, calc((100% - var(--ff-shell-wide, 96rem)) / 2 + 12px));
+  }
+}

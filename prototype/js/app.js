@@ -102,12 +102,40 @@
     return out && FF.themes.current().id === "fridge-door" ? '<div class="notices">' + out + "</div>" : out;
   }
 
-  function tabbar(path) {
+  // The Areas behind More, listed in the side rail.
+  var RAIL_AREAS = [
+    { to: "/health", label: "Health", icon: "health", area: "health" },
+    { to: "/calendar", label: "Calendar", icon: "calendar", area: "calendar" },
+    { to: "/tasks", label: "Tasks", icon: "tasks", area: "tasks" },
+    { to: "/food", label: "Food", icon: "food", area: "food" },
+    { to: "/meetings", label: "Meetings", icon: "meetings", area: "meetings" },
+    { to: "/notes", label: "Notes", icon: "notes", area: "notes" }
+  ];
+  var RAIL_QUERY = "(min-width: 1024px)";
+  function railShown() { return !!(window.matchMedia && window.matchMedia(RAIL_QUERY).matches); }
+
+  /* The main navigation: one markup for every size and theme. Phone and
+     tablet show it as the tab bar; from laptop up css/layout.css sets it in
+     the shell's rail column as a side rail, which also lists the Areas
+     behind More. There an Area's own link is the current one, not More. */
+  function nav(path) {
     var pending = U.isParent() ? FF.db.proposals.filter(function (p) { return p.status === "pending"; }).length : 0;
-    return '<nav class="tabbar" aria-label="Main"><ul>' + TABS.map(function (t) {
+    var areas = RAIL_AREAS.filter(function (a) { return U.viewerCan(a.area); });
+    var inArea = areas.some(function (a) { return path === a.to || path.indexOf(a.to + "/") === 0; });
+    // More takes the screen's own zone, as it stands for whichever screen
+    // is open behind it.
+    function link(t, current, extra) {
+      return '<li><a class="tone-' + toneOf(t.to) + (t.to === "/more" ? "" : " zone z-" + zoneOf(t.to)) + '" href="#' + t.to + '" data-room="' + t.icon + '"' +
+        (current ? ' aria-current="page"' : "") + ">" + U.icon(t.icon) + "<span>" + t.label + "</span>" + (extra || "") + "</a></li>";
+    }
+    var tabs = TABS.map(function (t) {
       var dot = t.to === "/proposals" && pending ? '<span class="dot">' + pending + "</span>" : "";
-      return '<li><a class="tone-' + toneOf(t.to) + '" href="#' + t.to + '" data-room="' + t.icon + '"' + (t.match(path) ? ' aria-current="page"' : "") + ">" + U.icon(t.icon) + "<span>" + t.label + "</span>" + dot + "</a></li>";
-    }).join("") + "</ul></nav>";
+      var current = t.match(path) && !(t.to === "/more" && inArea && railShown());
+      return link(t, current, dot);
+    }).join("");
+    var rail = areas.length ? '<div class="rail-areas"><p class="rail-head" id="rail-areas">Areas</p><ul aria-labelledby="rail-areas">' +
+      areas.map(function (a) { return link(a, path === a.to || path.indexOf(a.to + "/") === 0); }).join("") + "</ul></div>" : "";
+    return '<nav class="tabbar" aria-label="Main"><ul>' + tabs + "</ul>" + rail + "</nav>";
   }
 
   var lastPath = null, lastShownPath = null;
@@ -138,14 +166,60 @@
     root.classList.toggle("is-entering", entering);
     document.body.setAttribute("data-room", roomOf(r.path, route));
     document.documentElement.setAttribute("data-zone", zoneOf(r.path));
-    var shell = '<div class="shell tone-' + toneOf(r.path) + (entering ? " enter" : "") + '" data-area="' + areaOf(r.path) + '">';
+    // css/layout.css lays the screen out by its route's layout: "dashboard",
+    // "columns", "wide", or one readable column ("single", the default).
+    var layout = route.bare ? "bare" : route.layout || "single";
+    var shell = '<div class="shell tone-' + toneOf(r.path) + (entering ? " enter" : "") + '" data-area="' + areaOf(r.path) + '" data-layout="' + layout + '">';
+    // The skip link comes first, so a keyboard reaches the screen in one
+    // step. The nav comes before <main> in reading order; css/layout.css and
+    // each theme place it (the fixed tab bar, or the rail column).
+    var skip = '<a class="skip-link" href="#content" data-action="skipToContent">Skip to content</a>';
     if (route.bare) {
-      root.innerHTML = banner() + shell + body + "</div>";
+      root.innerHTML = skip + banner() + shell + body + "</div>";
     } else {
-      root.innerHTML = banner() + shell + header(route, r.path, theme) + notices() + "<main" + (entering ? ' class="arrived"' : "") + ">" + body + "</main></div>" + tabbar(r.path);
+      root.innerHTML = skip + banner() + shell + header(route, r.path, theme) + notices() + nav(r.path) + '<main id="content" tabindex="-1"' + (entering ? ' class="arrived"' : "") + ">" + body + "</main></div>";
     }
     if (route.after) route.after(r.params);
     if (FF.afterRender) FF.afterRender(r.path, route); // feedback.js
+    showCurrentTabs();
+  }
+
+  // Sub-tabs too wide for the screen scroll (css/layout.css): bring the
+  // current one into view, so the screen's own tab is never off the edge.
+  function showCurrentTabs() {
+    Array.prototype.forEach.call(document.querySelectorAll("#root .seg"), function (nav) {
+      var cur = nav.querySelector('[aria-current="page"]');
+      if (!cur || nav.scrollWidth <= nav.clientWidth) return;
+      var navBox = nav.getBoundingClientRect(), curBox = cur.getBoundingClientRect();
+      nav.scrollLeft += curBox.left + curBox.width / 2 - (navBox.left + navBox.width / 2);
+    });
+  }
+  // Only a change of width: a phone's toolbar showing or hiding changes the
+  // height alone, and must not pull back a strip the viewer scrolled.
+  var lastWidth = window.innerWidth;
+  window.addEventListener("resize", function () {
+    if (window.innerWidth === lastWidth) return;
+    lastWidth = window.innerWidth;
+    showCurrentTabs();
+  });
+  // Which link is current differs with the rail (nav), so crossing its width
+  // moves the nav's aria-current in place. The screen is not drawn again, so
+  // a half-filled form, focus and an open sheet stay as they are.
+  function syncNavCurrent() {
+    var navEl = document.querySelector("#root .shell > nav.tabbar");
+    if (!navEl) return;
+    var fresh = document.createElement("div");
+    fresh.innerHTML = nav(parse().path);
+    var want = {};
+    Array.prototype.forEach.call(fresh.querySelectorAll('a[aria-current="page"]'), function (a) { want[a.getAttribute("href")] = true; });
+    Array.prototype.forEach.call(navEl.querySelectorAll("a[href]"), function (a) {
+      if (want[a.getAttribute("href")]) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+  }
+  if (window.matchMedia) {
+    var railMedia = window.matchMedia(RAIL_QUERY);
+    if (railMedia.addEventListener) railMedia.addEventListener("change", syncNavCurrent);
   }
 
   function formValues(form) {
@@ -233,6 +307,16 @@
       FF.view = {};
       U.toast("Prototype data reset.");
     });
+  };
+  // The hash is the router's, so the skip link moves focus itself instead of
+  // following #content.
+  FF.actions.skipToContent = function () {
+    var main = document.querySelector("#root main");
+    if (!main) throw new Error("Skip to content: the screen has no <main>");
+    if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+    main.focus();
+    main.scrollIntoView({ block: "start" });
+    return false;
   };
   FF.actions.toast = function (el, d) { U.toast(d.text); return false; };
   FF.actions.go = function (el, d) { FF.go(d.to); return false; };

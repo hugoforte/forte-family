@@ -18,14 +18,32 @@ html body :is(.fb-row, .fb-page, .fb-backdrop) {
   text-transform: none;
 }
 
-/* The pill on each card or section */
+/* The pill on each card or section (js/feedback.js, place()). The button is
+   a 44 px tap target; .fb-face draws the small pill inside it. */
 html body .fb-row { display: flex; justify-content: flex-end; margin: 0; padding: 0; }
 html body .fb-pill {
-  display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 999px;
-  border: 1px dashed #7c3aed; background: #f5f3ff; color: #6d28d9;
-  font: 600 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0;
+  border: 0; background: none; cursor: pointer;
 }
-html body .fb-pill.has { background: #6d28d9; color: #fff; border-style: solid; }
+html body .fb-face {
+  display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 999px;
+  border: 1px dashed #7c3aed; background: #f5f3ff; color: #6d28d9;
+  font: 600 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap;
+}
+html body .fb-pill.has .fb-face { background: #6d28d9; color: #fff; border-style: solid; }
+html body .fb-pill:focus-visible { outline: 2px solid #7c3aed; outline-offset: -2px; border-radius: 999px; }
+/* In the heading row: last, pushed to the row's end. */
+html body .fb-row.fb-in-head { display: inline-flex; margin-left: auto; align-self: center; }
+/* Beside the heading a block starts with: pinned to the block's top right.
+   The heading keeps clear of it, and is at least as tall as the part of the
+   44 px tap area below the block's top (34 px), so what follows the heading
+   starts below the tap area. */
+html body .fb-host { position: relative; }
+html body .fb-row.fb-float { position: absolute; top: -10px; right: 0; z-index: 2; }
+html body .fb-host > .fb-row.fb-float.fb-inset { top: 4px; right: 6px; }
+html body .fb-host > .fb-float + * { padding-right: 6.5rem; min-height: 34px; }
+/* Above a list: on its own row at the list's top right. */
+html body .fb-row.fb-above { position: relative; z-index: 2; }
 
 /* The Page feedback box at the end of each screen */
 html body .fb-page { display: flex; flex-direction: column; gap: 10px; margin: 24px 0 0; padding: 12px; border: 1px dashed #7c3aed; border-radius: 12px; background: #f5f3ff; color: #3b0764; }
@@ -34,7 +52,7 @@ html body :is(.fb-page, .fb-sheet) h2 { margin: 0; font-size: 1rem; font-weight:
 html body .fb-meta { margin: 0; font-size: 0.8125rem; color: #5b21b6; }
 html body .fb-bar { display: flex; flex-wrap: wrap; gap: 8px; }
 html body .fb-btn {
-  min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #7c3aed; background: #fff; color: #5b21b6;
+  min-height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #7c3aed; background: #fff; color: #5b21b6;
   font: 600 0.875rem/1 system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer;
 }
 html body .fb-btn.fb-primary { background: #6d28d9; color: #fff; border-color: #6d28d9; }
@@ -44,7 +62,7 @@ html body .fb-list { list-style: none; margin: 0; padding: 0; display: flex; fle
 html body .fb-item { margin: 0; padding: 8px 10px; background: #fff; border: 1px solid #ddd6fe; border-radius: 8px; font-size: 0.875rem; color: #1c1917; white-space: pre-wrap; overflow-wrap: anywhere; }
 html body .fb-tags-text { font-weight: 700; color: #6d28d9; }
 html body .fb-item-actions { display: flex; gap: 16px; margin-top: 4px; white-space: normal; }
-html body .fb-link { background: none; border: 0; padding: 4px 0; color: #6d28d9; font: 600 0.8125rem/1 system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
+html body .fb-link { display: inline-flex; align-items: center; min-height: 44px; background: none; border: 0; padding: 0; color: #6d28d9; font: 600 0.8125rem/1 system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
 
 /* The feedback sheet, over everything else */
 html body .fb-backdrop { position: fixed; inset: 0; z-index: 75; display: flex; align-items: flex-end; justify-content: center; background: rgba(28, 25, 23, 0.45); }
@@ -60,9 +78,26 @@ html body .fb-sheet {
 }
 html body .fb-form { display: flex; flex-direction: column; gap: 12px; }
 html body .fb-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-html body .fb-chip { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px dashed #7c3aed; background: #f5f3ff; color: #6d28d9; font: 600 0.8125rem/1 system-ui, sans-serif; cursor: pointer; }
+html body .fb-chip { min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px dashed #7c3aed; background: #f5f3ff; color: #6d28d9; font: 600 0.8125rem/1 system-ui, sans-serif; cursor: pointer; }
 html body .fb-chip[aria-pressed="true"] { background: #6d28d9; color: #fff; border-style: solid; }
 html body .fb-label { display: flex; flex-direction: column; gap: 6px; font-size: 0.875rem; font-weight: 600; color: #4c1d95; }
 html body .fb-text { display: block; width: 100%; font-size: 16px; padding: 10px; border: 1px solid #c4b5fd; border-radius: 8px; background: #fff; resize: vertical; font-family: inherit; color: #1c1917; }
 html body .fb-error { margin: 0; font-size: 0.875rem; color: #b91c1c; }
 html body .fb-error:empty { display: none; }
+
+/* Dark mode (<html data-theme="dark">, which js/themes.js always sets): the
+   same violet and dashes, on a dark violet ground. */
+html[data-theme="dark"] body :is(.fb-row, .fb-page, .fb-backdrop) { color: #f5f3ff; }
+html[data-theme="dark"] body :is(.fb-face, .fb-chip) { background: #2e1065; border-color: #a78bfa; color: #ddd6fe; }
+html[data-theme="dark"] body :is(.fb-pill.has .fb-face, .fb-chip[aria-pressed="true"], .fb-btn.fb-primary) { background: #a78bfa; border-color: #a78bfa; color: #1e1033; }
+html[data-theme="dark"] body .fb-pill:focus-visible { outline-color: #c4b5fd; }
+html[data-theme="dark"] body .fb-page { background: #1c1429; border-color: #8b5cf6; color: #ede9fe; }
+html[data-theme="dark"] body :is(.fb-page, .fb-sheet) h2, html[data-theme="dark"] body .fb-label { color: #ddd6fe; }
+html[data-theme="dark"] body .fb-meta, html[data-theme="dark"] body .fb-tags-text, html[data-theme="dark"] body .fb-link { color: #c4b5fd; }
+html[data-theme="dark"] body .fb-btn { background: #2e1065; border-color: #a78bfa; color: #ede9fe; }
+html[data-theme="dark"] body .fb-btn.fb-danger { color: #fca5a5; border-color: #f87171; }
+html[data-theme="dark"] body .fb-item { background: #261b38; border-color: #4c1d95; color: #f5f3ff; }
+html[data-theme="dark"] body .fb-backdrop { background: rgba(0, 0, 0, 0.6); }
+html[data-theme="dark"] body .fb-sheet { background: #1c1429; border-top-color: #8b5cf6; }
+html[data-theme="dark"] body .fb-text { background: #120c1c; border-color: #7c3aed; color: #f5f3ff; }
+html[data-theme="dark"] body .fb-error { color: #fca5a5; }

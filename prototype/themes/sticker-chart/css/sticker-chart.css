@@ -945,3 +945,43 @@ a.slot-meal { font-weight: 700; text-decoration-color: var(--tone); text-decorat
   .area-tile:nth-child(odd):nth-last-child(2) { grid-column: auto; min-height: 132px; }
   .tabbar { padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
 }
+
+/* ---------- Layout (with css/layout.css) ----------
+   Rules here start with "html" to win over css/layout.css, which loads
+   after this file. */
+:root { --ff-gap: 26px; }
+html .seg { --ff-seg-bg: var(--card); }
+@media (min-width: 700px) {
+  /* Off a phone the sheet is a sticker card in the middle of the screen. */
+  html .sheet-backdrop { align-items: center; padding: 24px; }
+  html .sheet {
+    max-width: 30rem; padding-bottom: 20px;
+    border-bottom: 2px solid var(--line); border-radius: 26px; box-shadow: 5px 5px 0 var(--shadow);
+  }
+}
+@media (min-width: 1024px) {
+  /* The side rail: a sheet of stickers, one per place, in its own color.
+     The open one is stuck on as a card, a little crooked. */
+  html .shell > .tabbar { background: none; border: 0; padding-top: 18px; }
+  html .shell > .tabbar a {
+    border: 2px solid transparent; border-radius: 16px; padding: 4px 12px 4px 6px;
+    font-size: 0.9375rem; font-weight: 700; color: var(--ink-2);
+  }
+  html .shell > .tabbar a svg {
+    width: 46px; height: 32px; padding: 5px 12px;
+    background: var(--tone); color: var(--on-tone); border-color: var(--line);
+  }
+  html .shell > .tabbar a:hover { background: var(--hair); }
+  html .shell > .tabbar a:hover svg { background: var(--tone); transform: rotate(-4deg); }
+  html .shell > .tabbar a[aria-current="page"] {
+    color: var(--ink); background: var(--card); border-color: var(--line); box-shadow: 3px 3px 0 var(--shadow);
+  }
+  html .shell > .tabbar a[aria-current="page"] svg { transform: rotate(-6deg); box-shadow: 2px 2px 0 var(--shadow); }
+  html .shell > .tabbar .rail-head {
+    font: 750 1.0625rem/1.2 var(--display); font-variation-settings: "SOFT" 100; color: var(--ink);
+  }
+  /* Your Agent fits one tile of the grid as well as its whole row. */
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent { grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent > svg { grid-row: 1 / 4; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent .badge-planned { grid-column: 2; grid-row: 3; justify-self: start; margin-top: 6px; }
+}

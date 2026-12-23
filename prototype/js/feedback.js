@@ -213,8 +213,9 @@
   /* ----- Pills, the page box and the editor ----- */
   function pill(section, count) {
     var label = section === PAGE ? "page" : section;
+    // The button is a 44 px tap target; the pill drawn inside it stays small.
     return '<button type="button" class="fb-pill' + (count ? " has" : "") + '" data-fb="open" data-fb-section="' + esc(section === PAGE ? "" : section) + '" data-fb-page="' + (section === PAGE ? "1" : "") + '" aria-label="Feedback on ' + esc(label) + (count ? ", " + count + " left" : "") + '">' +
-      (count ? "Feedback " + count : "+ Feedback") + "</button>";
+      '<span class="fb-face">' + (count ? "Feedback " + count : "+ Feedback") + "</span></button>";
   }
 
   function words(el, max) {
@@ -242,6 +243,35 @@
     });
   }
 
+  /* Where a block's pill goes, so it takes no row of its own where it can:
+     - at the end of the block's heading row (.section-head), after the
+       heading's own link, so on a narrow screen only the pill wraps;
+     - beside a heading the block starts with (fb-float: feedback.css pins it
+       to the block's top right corner and keeps the heading clear of it and
+       tall enough that the pill's tap area ends above the next thing);
+     - just above a list, which takes only list items;
+     - else on a row of its own at the top of the block. */
+  function place(host, row) {
+    if (host.tagName === "UL" || host.tagName === "OL") {
+      row.classList.add("fb-above");
+      host.parentNode.insertBefore(row, host);
+      return;
+    }
+    var first = host.firstElementChild;
+    if (first && first.classList.contains("section-head") && first.querySelector(":scope > h2, :scope > h3")) {
+      row.classList.add("fb-in-head");
+      first.appendChild(row);
+      return;
+    }
+    if (first && /^H[1-3]$/.test(first.tagName)) {
+      row.classList.add("fb-float");
+      // In a block with padding (a card) the pill sits inside its corner.
+      if (parseFloat(getComputedStyle(host).paddingTop) > 4) row.classList.add("fb-inset");
+      host.classList.add("fb-host");
+    }
+    host.insertBefore(row, host.firstChild);
+  }
+
   function decorate() {
     var root = document.querySelector("#root main") || document.querySelector("#root .shell");
     if (!root || current.path == null) return;
@@ -254,9 +284,7 @@
       var row = document.createElement("div");
       row.className = "fb-row";
       row.innerHTML = pill(name, itemsFor(current.path, name).length);
-      // A list takes only list items, so its pill goes just above it.
-      if (host.tagName === "UL" || host.tagName === "OL") host.parentNode.insertBefore(row, host);
-      else host.insertBefore(row, host.firstChild);
+      place(host, row);
     });
     var total = load().length;
     var page = itemsFor(current.path, PAGE);

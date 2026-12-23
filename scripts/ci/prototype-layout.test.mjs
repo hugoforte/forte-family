@@ -1,0 +1,299 @@
+// @vitest-environment jsdom
+// The prototype's shared layout (prototype/css/layout.css): on a laptop or
+// wider the content area widens past the phone column, each screen lays
+// itself out by its route's layout, and the nav turns from the tab bar into
+// a side rail. Every theme loads it after its own stylesheet and gives it
+// what it needs.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// A path, not a URL: under jsdom, URL is jsdom's, which node:fs does not take.
+const prototypeDir = join(dirname(fileURLToPath(import.meta.url)), "../../prototype");
+const source = (path) => readFileSync(join(prototypeDir, path), "utf8").replace(/\r\n/g, "\n");
+const APP = ["js/data.js", "js/ui.js", "js/app.js", "js/screens-built.js", "js/screens-planned.js", "js/screens-index.js"];
+const LAYOUTS = ["dashboard", "columns", "wide", "single"];
+
+/* The style rules of a stylesheet, each with the @media prelude around it
+   ("" when none): { media, selectors, decls }. */
+function rules(css) {
+  const out = [];
+  const open = [];
+  for (const [, text, brace] of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]*)([{}])/g)) {
+    if (brace === "{") { open.push(text.trim()); continue; }
+    const prelude = open.pop();
+    if (prelude === undefined || prelude.startsWith("@")) continue;
+    const decls = Object.fromEntries(text.split(";").map((d) => /^\s*([\w-]+)\s*:\s*(.+?)\s*$/s.exec(d)).filter(Boolean).map((m) => [m[1], m[2]]));
+    out.push({ media: open.filter((p) => p.startsWith("@media")).join(" "), selectors: prelude.split(",").map((s) => s.trim().replace(/\s+/g, " ")), decls });
+  }
+  return out;
+}
+const minWidth = (media) => Number((/min-width:\s*(\d+)px/.exec(media) || [])[1] || 0);
+const rem = (value) => Number((/^([\d.]+)rem$/.exec(value) || [])[1] || NaN);
+// var(--x, 72rem) gives 72rem.
+const fallback = (value) => (/var\(--[\w-]+,\s*([^)]+)\)/.exec(value) || [, value])[1].trim();
+
+describe("the prototype's shared layout", () => {
+  const layout = rules(source("css/layout.css"));
+  // Each theme's stylesheet, from the registry.
+  const T = [...source("js/themes.js").matchAll(/css: "([^"]+)"/g)].map((m) => m[1]);
+
+  it("loads after the theme's stylesheet and before the tools' styles", () => {
+    const head = source("app.html").split("</head>")[0];
+    const at = (s) => head.indexOf(s);
+    expect(at("css/layout.css")).toBeGreaterThan(at("js/themes.js"));
+    expect(at("css/layout.css")).toBeLessThan(at("css/feedback.css"));
+    // themes.js puts the theme before the first stylesheet link, so layout.css comes after it.
+    expect(head.slice(at("js/themes.js")).match(/<link rel="stylesheet" href="([^"]+)"/)[1]).toBe("css/layout.css");
+  });
+
+  it("widens the content area past the phone column on a laptop and wider, in every theme", () => {
+    const shellMax = (min) => layout.filter((r) => r.selectors.includes(".shell") && r.decls["max-width"] && minWidth(r.media) === min).map((r) => rem(fallback(r.decls["max-width"])));
+    expect(shellMax(1024)[0], "laptop").toBeGreaterThanOrEqual(64);
+    expect(shellMax(1600)[0], "wide").toBeGreaterThan(shellMax(1024)[0]);
+    for (const css of T) {
+      const theme = rules(source(css));
+      // A theme narrows the content area only through the custom properties,
+      // and never below the laptop's 64rem; a plain .shell rule loses to layout.css.
+      for (const r of theme) {
+        for (const sel of r.selectors) {
+          const subject = sel.split(/[ >+~]/).pop();
+          if (/\.shell(?![\w-])/.test(subject) && sel !== ".shell" && r.decls["max-width"]) throw new Error(`${css}: ${sel} sets the shell's max-width, which would beat css/layout.css`);
+        }
+        for (const prop of ["--ff-shell-laptop", "--ff-shell-wide"]) if (r.decls[prop]) expect(rem(r.decls[prop]), `${css}: ${prop}`).toBeGreaterThanOrEqual(64);
+      }
+    }
+  });
+
+  it("lays out each layout from laptop up: Home's grid, columns, the week and board side by side, one readable column", () => {
+    const at1024 = layout.filter((r) => minWidth(r.media) === 1024);
+    const find = (sel, prop) => at1024.find((r) => r.selectors.includes(sel) && r.decls[prop]);
+    expect(find('.shell[data-layout="dashboard"] .page', "grid-template-columns")).toBeTruthy();
+    expect(find('.shell[data-layout="columns"] main > .page', "columns").decls.columns).toBe("2");
+    expect(find('.shell[data-layout="wide"] .week', "grid-template-columns").decls["grid-template-columns"]).toBe("repeat(7, minmax(0, 1fr))");
+    expect(find(".board", "overflow-x").decls["overflow-x"]).toBe("visible");
+    expect(find('.shell[data-layout="single"] main > .page', "max-width")).toBeTruthy();
+  });
+
+  it("sets the nav in the shell's rail column from laptop up, and leaves it a tab bar below", () => {
+    const shell = layout.find((r) => minWidth(r.media) === 1024 && r.selectors.includes(".shell") && r.decls["grid-template-columns"]);
+    expect(shell.decls["grid-template-columns"]).toBe("[rail] var(--ff-rail, 14rem) [content] minmax(0, 1fr)");
+    expect(layout.find((r) => r.selectors.includes(".shell > *")).decls["grid-column"]).toBe("content");
+    const rail = layout.filter((r) => r.selectors.some((s) => s.startsWith(".shell > .tabbar")));
+    const nav = rail.find((r) => r.selectors.includes(".shell > .tabbar"));
+    expect(nav.decls["grid-column"]).toBe("rail");
+    expect(nav.decls.position).toBe("sticky");
+    expect(rail.find((r) => r.selectors.includes(".shell > .tabbar ul")).decls["flex-direction"]).toBe("column");
+    expect(rail.find((r) => r.selectors.includes(".shell > .tabbar .rail-areas")).decls.display).toBe("block");
+    // Only from laptop up; below it the Areas list stays hidden.
+    for (const r of rail) expect(minWidth(r.media), r.selectors.join(", ")).toBeGreaterThanOrEqual(1024);
+    expect(layout.find((r) => !r.media && r.selectors.includes(".rail-areas")).decls.display).toBe("none");
+  });
+
+  it("keeps every theme's tab bar on a phone and a tablet, and dresses its side rail from laptop up", () => {
+    for (const css of T) {
+      const theme = rules(source(css));
+      // Rules for the nav itself, not its links.
+      const tabbar = theme.filter((r) => r.selectors.some((s) => /(^|[\s>])\.tabbar$/.test(s)));
+      // The tab bar: fixed to the bottom, with no rule below laptop size that undoes it.
+      expect(tabbar.some((r) => !r.media && r.selectors.includes(".tabbar") && r.decls.position === "fixed" && r.decls.bottom === "0"), `${css}: the tab bar`).toBe(true);
+      for (const r of tabbar) {
+        if (minWidth(r.media) >= 1024) continue;
+        expect(r.decls.position ?? "fixed", `${css}: ${r.selectors.join(", ")} below laptop`).toBe("fixed");
+      }
+      // The rail: the theme's own look, only from laptop up, beating layout.css.
+      const rail = theme.filter((r) => r.selectors.some((s) => s.startsWith("html .shell > .tabbar")));
+      expect(rail.some((r) => r.selectors.includes("html .shell > .tabbar a")), `${css}: the rail's links`).toBe(true);
+      expect(rail.some((r) => r.selectors.some((s) => s.includes('[aria-current="page"]'))), `${css}: the rail's current link`).toBe(true);
+      expect(rail.some((r) => r.selectors.includes("html .shell > .tabbar .rail-head")), `${css}: the Areas heading`).toBe(true);
+      for (const r of rail) expect(minWidth(r.media), `${css}: ${r.selectors.join(", ")}`).toBeGreaterThanOrEqual(1024);
+    }
+  });
+
+  it("gives every theme's sub-tabs the background their edge shades need", () => {
+    for (const css of T) expect(rules(source(css)).some((r) => r.selectors.includes("html .seg") && r.decls["--ff-seg-bg"]), css).toBe(true);
+  });
+
+  it("makes the dark bar's controls and the app's small buttons 44 px tap targets", () => {
+    const tall = (sel) => layout.some((r) => !r.media && r.selectors.includes(sel) && r.decls["min-height"] === "44px");
+    for (const sel of [".proto-banner a", ".proto-banner button", ".btn-sm", ".seg a", ".level-pick button", ".topbar .back", ".section-head > a"]) expect(tall(sel), sel).toBe(true);
+  });
+});
+
+describe("each screen's layout", () => {
+  let added = [];
+  function track(target) {
+    const add = target.addEventListener.bind(target);
+    vi.spyOn(target, "addEventListener").mockImplementation((type, fn, opts) => {
+      added.push([target, type, fn, opts]);
+      add(type, fn, opts);
+    });
+  }
+  function loadApp() {
+    history.replaceState(null, "", "/forte-family/app.html#/");
+    Object.defineProperty(document, "currentScript", { configurable: true, get: () => ({ getAttribute: (n) => (n === "data-page" ? "app" : null) }) });
+    try { new Function(source("js/themes.js"))(); } finally { delete document.currentScript; }
+    for (const file of APP) new Function(source(file))();
+    window.FF.rerender();
+  }
+  function show(hash) {
+    history.replaceState(null, "", "/forte-family/app.html" + hash);
+    window.FF.rerender();
+    return document.querySelector("#root .shell");
+  }
+
+  /* jsdom has no matchMedia. This one answers the rail's query from
+     media.rail, and crossRail() changes it and tells app.js, as a browser
+     does when the window crosses 1024px. */
+  const RAIL = "(min-width: 1024px)";
+  let media;
+  function crossRail(on) {
+    media.rail = on;
+    for (const fn of media.listeners) fn({ matches: on, media: RAIL });
+  }
+
+  beforeEach(() => {
+    document.head.innerHTML = '<meta name="theme-color" content="" />';
+    document.body.innerHTML = '<div id="root"></div><div id="toast"></div>';
+    window.FF = {};
+    window.scrollTo = () => {};
+    Element.prototype.scrollIntoView = () => {}; // the chat screen's; jsdom has none
+    media = { rail: false, listeners: [] };
+    window.matchMedia = (q) => ({
+      media: q,
+      get matches() { return q === RAIL && media.rail; },
+      addEventListener(type, fn) { if (q === RAIL && type === "change") media.listeners.push(fn); },
+      removeEventListener() {},
+    });
+    track(document);
+    track(window);
+    loadApp();
+  });
+  afterEach(() => {
+    for (const [target, type, fn, opts] of added) target.removeEventListener(type, fn, opts);
+    added = [];
+    vi.restoreAllMocks();
+    delete window.matchMedia;
+    localStorage.clear();
+    history.replaceState(null, "", "/");
+  });
+
+  it("names a known layout on the shell of every screen, and bare on the signed-out ones", () => {
+    for (const group of window.FF.SCREENS) {
+      for (const [path] of group.items) {
+        const shell = show("#" + path);
+        const want = group.group === "Signed out" ? ["bare"] : LAYOUTS;
+        expect(want, path).toContain(shell.getAttribute("data-layout"));
+      }
+    }
+  });
+
+  it("lays out Home as a dashboard, the week and the board wide, and a form in one column", () => {
+    expect(show("#/").getAttribute("data-layout")).toBe("dashboard");
+    expect(show("#/calendar").getAttribute("data-layout")).toBe("wide");
+    expect(show("#/tasks/board?id=pj1").getAttribute("data-layout")).toBe("wide");
+    expect(show("#/chores").getAttribute("data-layout")).toBe("columns");
+    expect(show("#/training/log").getAttribute("data-layout")).toBe("single");
+    expect(show("#/health/reports/doc1").getAttribute("data-layout"), "a route with an id in its path").toBe("columns");
+  });
+
+  it("marks where Home's blocks go, and the Member rows whose buttons fold under a long name", () => {
+    show("#/");
+    const page = document.querySelector("main > .page");
+    const where = [...page.children].filter((el) => /home-/.test(el.className)).map((el) => el.querySelector("h2").firstChild.textContent.trim() + ":" + /home-(main|side|areas)/.exec(el.className)[1]);
+    expect(where).toEqual(["Waiting for you:main", "Today:side", "Next workout:side", "Areas:areas"]);
+    show("#/family");
+    const rows = document.querySelectorAll('ul[aria-label="Members"] > li');
+    expect([...rows].every((li) => li.classList.contains("member-row"))).toBe(true);
+  });
+
+  it("draws one nav in the shell: the tabs, then the Areas behind More, with an Area current in the rail", () => {
+    const current = () => [...document.querySelectorAll('.tabbar a[aria-current="page"]')].map((a) => a.textContent.replace(/\d+$/, ""));
+    const shell = show("#/health");
+    expect(document.querySelectorAll("#root .tabbar")).toHaveLength(1);
+    const tabs = [...shell.querySelectorAll(".tabbar > ul > li > a")].map((a) => a.querySelector("span").textContent);
+    expect(tabs).toEqual(["Home", "Chores", "Training", "Proposals", "More"]);
+    const areas = [...shell.querySelectorAll(".tabbar .rail-areas a")].map((a) => a.textContent);
+    expect(areas).toEqual(["Health", "Calendar", "Tasks", "Food", "Meetings", "Notes"]);
+    // The tab bar shows no Areas, so More stays current there.
+    expect(current()).toEqual(["More", "Health"]);
+    media.rail = true;
+    show("#/health/trends");
+    expect(current()).toEqual(["Health"]);
+    show("#/family");
+    expect(current(), "a screen in no Area").toEqual(["More"]);
+    show("#/chores");
+    expect(current()).toEqual(["Chores"]);
+  });
+
+  it("lists in the rail only the Areas the viewer may open: a Child with no sign-in yet sees four", () => {
+    const railAreas = () => [...document.querySelectorAll("#root .tabbar .rail-areas a")].map((a) => a.textContent);
+    const current = () => [...document.querySelectorAll('#root .tabbar a[aria-current="page"]')].map((a) => a.textContent.replace(/\d+$/, ""));
+    media.rail = true;
+    window.FF.db.viewerId = "m5"; // Wren: Health, Training and Notes off
+    show("#/");
+    expect(railAreas()).toEqual(["Calendar", "Tasks", "Food", "Meetings"]);
+    // On a screen of an Area turned off for them, More stays the current link.
+    show("#/health");
+    expect(current()).toEqual(["More"]);
+    window.FF.db.viewerId = "m3"; // Juniper: every Area
+    show("#/");
+    expect(railAreas()).toEqual(["Health", "Calendar", "Tasks", "Food", "Meetings", "Notes"]);
+  });
+
+  it("moves the current link when the window crosses the rail's width, and keeps the screen and what was typed in it", () => {
+    const current = () => [...document.querySelectorAll('#root .tabbar a[aria-current="page"]')].map((a) => a.textContent.replace(/\d+$/, ""));
+    show("#/notes/edit");
+    const main = document.querySelector("#root main");
+    const field = main.querySelector("input, textarea");
+    field.value = "Half-typed note";
+    field.focus();
+    // The tab bar shows no Areas, so More is current there too.
+    expect(current()).toEqual(["More", "Notes"]);
+    crossRail(true);
+    expect(current()).toEqual(["Notes"]);
+    expect(document.querySelector("#root main"), "the same screen, not drawn again").toBe(main);
+    expect(field.value).toBe("Half-typed note");
+    expect(document.activeElement).toBe(field);
+    crossRail(false);
+    expect(current()).toEqual(["More", "Notes"]);
+    expect(field.value).toBe("Half-typed note");
+  });
+
+  // What a keyboard and a screen reader meet, in document order.
+  const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex='-1'])";
+  const focusOrder = () => [...document.querySelectorAll(`#root :is(${FOCUSABLE})`)];
+
+  it("puts the skip link first and the nav before the screen, on every screen", () => {
+    for (const group of window.FF.SCREENS) {
+      for (const [path] of group.items) {
+        show("#" + path);
+        const order = focusOrder();
+        expect(order[0].textContent, path).toBe("Skip to content");
+        if (group.group === "Signed out") continue;
+        const main = document.querySelector("#root main");
+        const nav = document.querySelector('#root nav[aria-label="Main"]');
+        // The nav's links come before anything inside the screen.
+        expect(nav.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING, path).toBeTruthy();
+        const firstInMain = order.findIndex((el) => main.contains(el));
+        const lastInNav = order.findLastIndex((el) => nav.contains(el));
+        if (firstInMain >= 0) expect(lastInNav, path).toBeLessThan(firstInMain);
+      }
+    }
+  });
+
+  it("moves focus to the screen from the skip link, without leaving the screen", () => {
+    show("#/chores");
+    const skip = focusOrder()[0];
+    skip.focus();
+    skip.click();
+    expect(document.activeElement).toBe(document.querySelector("#root main"));
+    expect(location.hash).toBe("#/chores");
+    expect(document.querySelector("#root main h1, #root main .page-head")).toBeTruthy();
+    show("#/signin");
+    focusOrder()[0].click();
+    expect(document.activeElement.matches("#root main.bare-main")).toBe(true);
+    expect(location.hash).toBe("#/signin");
+  });
+});
