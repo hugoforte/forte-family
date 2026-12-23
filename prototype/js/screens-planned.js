@@ -380,7 +380,9 @@
   /* ======================= Food (slice 8) ======================= */
   function foodNav(cur) { return U.seg("Food", [["/food", "Meal Plan"], ["/food/recipes", "Recipes"], ["/food/pantry", "Pantry"], ["/food/shopping", "Shopping List"]], cur); }
   var SLOTS = ["Breakfast", "Lunch", "Dinner"];
-  R["/food"] = { title: "Meal Plan", layout: "columns", render: function () {
+  // One column: the week's list is the whole screen, and in two columns it
+  // would stand alone beside its one button.
+  R["/food"] = { title: "Meal Plan", render: function () {
     var off = areaOff("food", "Food"); if (off) return off;
     var start = monday(0);
     var out = '<section class="page">' + U.pageHead("Meal Plan", { slice: 8, lede: "This week's Meals, settled in the Family Meeting." }) + foodNav("/food") + '<div class="cards">';
@@ -605,7 +607,9 @@
     if (n.shared === "Private") { var o = U.member(n.ownerId); return v.role === "parent" && o && o.role === "child"; }
     return false;
   }
-  R["/notes"] = { title: "Notes", layout: "columns", render: function () {
+  // One column: the list is the whole screen, and in two columns its New
+  // Note button would stand alone beside it.
+  R["/notes"] = { title: "Notes", render: function () {
     var off = areaOff("notes", "Notes"); if (off) return off;
     var notes = db().notes.filter(canSeeNote).sort(function (a, b) { return b.updated - a.updated; });
     return '<section class="page">' + U.pageHead("Notes", { slice: 10, lede: "Family Notes. Personal notes stay where you already keep them." }) +
