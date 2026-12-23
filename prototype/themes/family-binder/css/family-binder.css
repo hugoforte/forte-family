@@ -129,8 +129,22 @@ html[data-theme="dark"] {
 [data-area="calendar"], [href^="#/calendar"], [href^="app.html#/calendar"] { --a-l: #1f5ca3; --t-l: #dbe7f7; --a-d: #8ab8ff; --t-d: #18263a; }
 [data-area="tasks"], [href^="#/tasks"], [href^="app.html#/tasks"] { --a-l: #3c47a0; --t-l: #e0e2f6; --a-d: #a3acff; --t-d: #1e2140; }
 [data-area="food"], [href^="#/food"], [href^="app.html#/food"] { --a-l: #3b7417; --t-l: #e2efd2; --a-d: #9bd66a; --t-d: #1f2d14; }
-[data-area="meetings"], [href^="#/meetings"], [href^="app.html#/meetings"] { --a-l: #7a4a1f; --t-l: #f1e4d4; --a-d: #e0aa74; --t-d: #33261a; }
-[data-area="notes"], [href^="#/notes"], [href^="app.html#/notes"] { --a-l: #4a4740; --t-l: #e9e5dc; --a-d: #cfc8b8; --t-d: #2c2925; }
+[data-area="meetings"], [href^="#/meetings"], [href^="app.html#/meetings"] { --a-l: #7a4a1f; --t-l: #f1e4d4; --a-d: #e0aa74; --t-d: #40301f; }
+[data-area="notes"], [href^="#/notes"], [href^="app.html#/notes"] { --a-l: #4a4740; --t-l: #e9e5dc; --a-d: #cfc8b8; --t-d: #3b3831; }
+
+/* The emblem on each screen's divider: its Area's icon, and a binder for the
+   screens of no Area. */
+.shell[data-area="home"] { --emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11l9-7 9 7'/%3E%3Cpath d='M5 10v10h5v-6h4v6h5V10'/%3E%3C/svg%3E"); }
+.shell[data-area="chores"] { --emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 12.5l2.5 2.5L16 9.5'/%3E%3C/svg%3E"); }
+.shell[data-area="training"] { --emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 7v10M18 7v10M3 9.5v5M21 9.5v5M6 12h12'/%3E%3C/svg%3E"); }
+.shell[data-area="proposals"] { --emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13l2-8h12l2 8'/%3E%3Cpath d='M4 13v6h16v-6h-5l-1 2h-4l-1-2z'/%3E%3C/svg%3E"); }
+.shell[data-area="health"] { --emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z'/%3E%3Cpath d='M8 11h2l1-2 2 4 1-2h2'/%3E%3C/svg%3E"); }
+.shell[data-area="calendar"] { --emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15' rx='2'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E"); }
+.shell[data-area="tasks"] { --emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6h11M9 12h11M9 18h11'/%3E%3Cpath d='M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5'/%3E%3C/svg%3E"); }
+.shell[data-area="food"] { --emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3v8M5 3v5a2 2 0 004 0V3M7 11v10'/%3E%3Cpath d='M17 21V3c-2 1-3 4-3 7h3'/%3E%3C/svg%3E"); }
+.shell[data-area="meetings"] { --emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h11v8H8l-4 3z'/%3E%3Cpath d='M15 9h5v8l-3-2h-6v-2'/%3E%3C/svg%3E"); }
+.shell[data-area="notes"] { --emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h9l4 4v14H6z'/%3E%3Cpath d='M14 3v5h5M9 13h7M9 17h5'/%3E%3C/svg%3E"); }
+.shell[data-area="ink"] { --emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z'/%3E%3Cpath d='M9 3v18M3 7.5h4M3 12h4M3 16.5h4'/%3E%3C/svg%3E"); }
 
 /* Elements that take on their own Area color. */
 .shell, .area-tile, .tabbar a, a.row, .stat, .sheet, .index-wrap, .screen-list a, .proto-banner {
@@ -280,28 +294,32 @@ main { flex: 1; padding: 0 16px calc(112px + env(safe-area-inset-bottom)); }
 .lede { color: var(--ink-2); font-size: 1rem; }
 
 .page > .page-head {
-  position: relative; margin-top: 20px; gap: 6px;
-  padding: 18px 18px 16px;
+  position: relative; isolation: isolate; margin-top: 20px; gap: 6px;
+  padding: 20px 20px 18px;
   background: var(--t);
-  border-radius: 4px 22px 22px 22px;
+  border-radius: 0 22px 22px 22px;
+  box-shadow: inset 0 1px 0 var(--edge-light);
 }
 .page > .page-head::before {
-  content: ""; position: absolute; left: 0; top: -15px;
-  width: 44%; max-width: 168px; height: 16px;
-  background: var(--t); border-radius: 12px 16px 0 0;
+  content: ""; position: absolute; left: 0; top: -14px;
+  width: 38%; max-width: 148px; height: 14px;
+  background: var(--a); border-radius: 10px 14px 0 0;
 }
 .page > .page-head::after {
-  content: ""; position: absolute; right: 18px; top: 18px;
-  width: 10px; height: 10px; border-radius: 50%;
-  background: var(--paper); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; opacity: 0.15;
+  background: var(--a); pointer-events: none;
+  -webkit-mask: var(--emblem) right 14px center / auto min(84%, 92px) no-repeat;
+  mask: var(--emblem) right 14px center / auto min(84%, 92px) no-repeat;
 }
-.page > .page-head h1 { color: var(--a); padding-right: 18px; }
+.page > .page-head h1 { color: var(--a); }
 .page > .page-head .lede { color: var(--ink-2); }
+/* The divider's tab, in the Area's full color. */
 .page > h1 { margin-top: 12px; }
 
 .section > h2::before, .section-head > h2::before {
   content: ""; display: inline-block; width: 10px; height: 14px; margin-right: 9px;
   border-radius: 3px; background: var(--a); vertical-align: -1px;
+/* The Area's emblem, printed large and faint at the divider's right. */
 }
 .section > h2 .badge, .section-head > h2 .badge { margin-left: 4px; vertical-align: 2px; }
 .section-head > a, .section-head > .meta-minor + a {
