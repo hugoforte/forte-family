@@ -345,6 +345,11 @@ main { flex: 1; padding: 0 16px calc(112px + env(safe-area-inset-bottom)); }
    sit where a heading alone would, so the headings of side by side sections
    line up and the space above and below them stays even. */
 .page > .section > .section-head:first-child { margin: -11px 0 1px; column-gap: 4px; }
+/* With only the feedback pill beside the heading, the row is no taller than
+   the pill below the heading's top (css/feedback.css): nothing to pull up. */
+@media (max-width: 1023.98px) {
+  .page > .section > .section-head:first-child:has(> :is(h2, h3):first-child + .fb-row.fb-in-head:last-child) { margin: 0 0 -5px; }
+}
 
 /* ---------- Sub-navigation ---------- */
 .seg {
@@ -1083,7 +1088,7 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check { backgro
 }
 
 /* The quiet buttons under a Member's name line up with it. */
-@media (max-width: 479px) {
+@media (max-width: 479px), (min-width: 1024px) and (max-width: 1279.98px) {
   html .list > li.member-row > .btn-col { padding-left: 42px; }
 }
 @media (min-width: 700px) {
@@ -1138,7 +1143,7 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check { backgro
   /* Seven narrow days: their words get the room. */
   html .shell[data-layout="wide"] .week { gap: 6px; }
   html .shell[data-layout="wide"] .day { padding: 5px; }
-  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 5px; font-size: 0.8125rem; hyphens: auto; }
+  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 5px; font-size: 0.8125rem; }
 }
 @media (min-width: 1024px) {
 

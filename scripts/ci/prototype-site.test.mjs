@@ -2,7 +2,7 @@
 // screens, words and data, and per theme a stylesheet with its fonts, icon
 // and preview under prototype/themes/<id>/. It is published to GitHub Pages
 // under /forte-family/, is public, and must make no request to another site.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -100,7 +100,46 @@ describe("the prototype site", () => {
     expect(head.indexOf("css/feedback.css")).toBeLessThan(head.indexOf("css/theme-picker.css"));
     const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
     expect(scripts).toEqual(["js/themes.js", "js/data.js", "js/ui.js", "js/app.js", "js/screens-built.js", "js/screens-planned.js", "js/screens-index.js", "js/feedback.js"]);
-    expect(read("index.html")).toContain('<script src="js/themes.js" data-page="list"></script>');
+    // The shared layout comes after the theme, so its 44 px tap targets hold in the screen list too.
+    expect(read("index.html")).toMatch(/<script src="js\/themes\.js" data-page="list"><\/script>\s*<link rel="stylesheet" href="css\/layout\.css" \/>/);
+  });
+
+  it("names every picture a theme's folder holds in the README", () => {
+    const readme = read("README.md");
+    for (const t of T.list) {
+      const pictures = readdirSync(join(prototypeDir, "themes", t.id)).filter((f) => /\.(?:svg|png|webp)$/.test(f));
+      for (const f of pictures) expect(readme, `themes/${t.id}/${f}`).toContain(`\`${f}\``);
+    }
+  });
+
+  it("shows every theme before and after in the review page, on a phone and a laptop, each picture once and light to load", () => {
+    const html = read("review/themes.html");
+    const pictures = readdirSync(join(prototypeDir, "review/img"));
+    // <theme>-<screen>[-dark]-<phone or laptop>-<before or after>.webp
+    const shown = [...html.matchAll(/<a href="img\/([^"]+)"[^>]*><img src="img\/([^"]+)"([^>]*)>/g)];
+    expect(shown.length).toBe([...html.matchAll(/<img /g)].length);
+    for (const [, link, src, rest] of shown) {
+      expect(link, "a tap opens the same picture at full size").toBe(src);
+      expect(rest, src).toMatch(/ loading="lazy"/);
+      expect(rest, src).toMatch(/ width="\d+" height="\d+"/);
+      expect(rest, src).toMatch(/ alt="[^"]+"/);
+    }
+    const names = shown.map((m) => m[2]);
+    expect([...names].sort(), "every picture on disk is shown, once").toEqual(pictures.sort());
+    for (const name of names) expect(names, name).toContain(/-before\.webp$/.test(name) ? name.replace("-before.", "-after.") : name.replace("-after.", "-before."));
+    for (const t of T.list) {
+      expect(html, `${t.id}: a jump link`).toContain(`href="#${t.id}"`);
+      expect(html, `${t.id}: its section`).toContain(`<section id="${t.id}"`);
+      for (const size of ["phone", "laptop"]) {
+        expect(names, `${t.id}: Home`).toContain(`${t.id}-home-${size}-after.webp`);
+        expect(names.some((n) => n.startsWith(`${t.id}-`) && n.endsWith(`-dark-${size}-after.webp`)), `${t.id}: a dark pair, ${size}`).toBe(true);
+      }
+    }
+    const bytes = pictures.reduce((n, f) => n + statSync(join(prototypeDir, "review/img", f)).size, 0);
+    expect(bytes, "all pictures together").toBeLessThan(6 * 1024 * 1024);
+    expect(html).toContain('href="../app.html"');
+    expect(html).not.toMatch(/<script|<link rel="stylesheet"/);
+    expect(read("README.md")).toContain("`review/themes.html`");
   });
 
   it("names every signed-out screen the app draws bare, so they get the Family's theme from the first paint", () => {

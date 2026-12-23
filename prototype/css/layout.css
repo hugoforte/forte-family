@@ -50,11 +50,19 @@ details > summary.row-title { display: flex; align-items: center; }
 .page > a:not([class]) { display: inline-flex; align-items: center; min-height: 44px; align-self: flex-start; }
 /* A lone checkbox's tap area. */
 .tap-box { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; margin: -6px -11px -6px 0; cursor: pointer; }
-/* A small round control (a Task's tick) keeps its look; its tap area grows. */
+/* A small round control (a Task's tick) keeps its look; its tap area grows
+   from inside its 2px border: 24 and twice 10 make 44. */
 .tick { position: relative; }
-.tick::after { content: ""; position: absolute; inset: -8px; }
+.tick::after { content: ""; position: absolute; inset: -10px; }
 .set-row .btn-remove { min-width: 44px; width: 44px; min-height: 44px; }
 .inline-form > .btn, .proto-note > summary { min-width: 44px; min-height: 44px; }
+
+/* ---------- Long words ---------- */
+/* A word too long for its line breaks, so it never runs out of its block or
+   makes the page scroll sideways. A short label gives way only when it is
+   longer than the whole line, so its neighbors never squeeze it apart. */
+.shell, .sheet { overflow-wrap: anywhere; }
+.btn, .badge, .seg, .level-pick, .tabbar, .kv dt, th { overflow-wrap: break-word; }
 
 /* "Skip to content": out of sight until a keyboard focuses it, then on top
    of everything at the top left. Its own dark colors read on every theme,
@@ -100,8 +108,11 @@ details > summary.row-title { display: flex; align-items: center; }
 }
 @media (max-width: 479px) {
   .seg a { flex: 1 1 auto; padding-left: 10px; padding-right: 10px; }
-  /* A Member's Reset sign-in and Remove go under their name and email, so a
-     long name keeps the row's width. */
+}
+/* A Member's Reset sign-in and Remove go under their name and email, so a
+   long name keeps the row's width: on a narrow phone, and on a small laptop,
+   where Family's two columns are as narrow. */
+@media (max-width: 479px), (min-width: 1024px) and (max-width: 1279.98px) {
   .list > li.member-row { flex-wrap: wrap; row-gap: 2px; }
   .list > li.member-row > .row-main { flex: 1 1 0; }
   .list > li.member-row > .btn-col {

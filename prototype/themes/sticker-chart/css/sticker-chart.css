@@ -268,7 +268,7 @@ main { flex: 1; padding: 4px 16px calc(112px + env(safe-area-inset-bottom)); }
 .page { display: flex; flex-direction: column; gap: 26px; padding-top: 10px; }
 .page-head, .section, .card, .cards, .form, .field, .week, .chat, .set-list, .exercise-lines, .transcript { display: flex; flex-direction: column; gap: 10px; }
 .title-row, .section-head, .chips, .btn-row, .radios, .stat-row, .field-row, .copy-row, .inline-form, .set-row, .draft-val, .task-row, .btn-col-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.section-head { justify-content: space-between; align-items: baseline; }
+.section-head { justify-content: space-between; align-items: center; }
 .title-row { align-items: center; column-gap: 10px; }
 .chat-page { gap: 14px; }
 
@@ -922,6 +922,7 @@ a.slot-meal { font-weight: 700; text-decoration-color: var(--tone); text-decorat
 
 /* ---------- Index page ---------- */
 .index-wrap { max-width: 44rem; margin: 0 auto; padding: 22px 16px 56px; display: flex; flex-direction: column; gap: 24px; }
+#screens { display: flex; flex-direction: column; gap: 24px; }
 .index-hero { display: flex; align-items: center; gap: 16px; }
 .index-hero img { width: 64px; height: 64px; flex-shrink: 0; transform: rotate(-6deg); filter: drop-shadow(3px 3px 0 var(--shadow)); }
 .index-hero > div { display: flex; flex-direction: column; gap: 6px; }
@@ -1067,18 +1068,24 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check svg { col
   /* Home's heading rows share a line, with a link in them or not. */
   html .shell[data-layout="dashboard"] .page > :is(.home-main, .home-side) > .section-head { align-items: center; min-height: 44px; }
 }
+/* The week's seven columns on a small laptop: slimmer stickers, so the words
+   stay whole. */
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  html .shell[data-layout="wide"] .week { gap: 6px; }
+  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 7px; border-left-width: 4px; font-size: 0.8125rem; }
+}
 /* Your Agent on Home where it does not have a row to itself (css/layout.css
    sets the columns by how many Areas there are): two columns wide, its badge
    goes under its words; in one column it stands as the other tiles do. */
 @media (min-width: 700px) {
-  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(7) { grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(7) { grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; align-content: center; }
   html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(7) > svg { grid-row: 1 / 4; }
   html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(7) .badge-planned { grid-column: 2; grid-row: 3; justify-self: start; margin-top: 6px; }
   html .shell[data-layout="dashboard"] .area-tile.tone-agent:is(:nth-child(2), :nth-child(3), :nth-child(4), :nth-child(6), :nth-child(8)) { display: flex; align-items: flex-start; }
   html .shell[data-layout="dashboard"] .area-tile.tone-agent:is(:nth-child(2), :nth-child(3), :nth-child(4), :nth-child(6), :nth-child(8)) > svg { margin-bottom: 8px; }
 }
 @media (min-width: 1120px) {
-  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(9) { grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; }
+  html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(9) { grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; align-content: center; }
   html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(9) > svg { grid-row: 1 / 4; }
   html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(9) .badge-planned { grid-column: 2; grid-row: 3; justify-self: start; margin-top: 6px; }
   html .shell[data-layout="dashboard"] .area-tile.tone-agent:nth-child(5) { display: flex; align-items: flex-start; }

@@ -152,6 +152,33 @@ describe("the prototype's shared layout", () => {
     const tall = (sel) => layout.some((r) => !r.media && r.selectors.includes(sel) && r.decls["min-height"] === "44px");
     for (const sel of [".proto-banner a", ".proto-banner button", ".btn-sm", ".seg a", ".level-pick button", ".topbar .back", ".section-head > a"]) expect(tall(sel), sel).toBe(true);
   });
+
+  it("grows a Task's tick to a 44 px tap area in every theme, counted from inside its border", () => {
+    const inset = parseFloat(layout.find((r) => r.selectors.includes(".tick::after")).decls.inset);
+    for (const css of T) {
+      const tick = rules(source(css)).find((r) => !r.media && r.selectors.includes(".tick")).decls;
+      const inside = parseFloat(tick.width) - 2 * parseFloat(tick.border);
+      expect(inside - 2 * inset, css).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  it("breaks a word too long for its line, but lets no neighbor squeeze a button or badge apart", () => {
+    const wraps = (sel) => layout.find((r) => !r.media && r.selectors.includes(sel) && r.decls["overflow-wrap"])?.decls["overflow-wrap"];
+    for (const sel of [".shell", ".sheet"]) expect(wraps(sel), sel).toBe("anywhere");
+    for (const sel of [".btn", ".badge", ".seg", ".level-pick", ".tabbar"]) expect(wraps(sel), sel).toBe("break-word");
+  });
+
+  it("never hyphenates, so a short word like library moves to the next line whole", () => {
+    for (const css of ["css/layout.css", ...T]) expect(rules(source(css)).filter((r) => r.decls.hyphens).map((r) => r.selectors), css).toEqual([]);
+  });
+
+  it("keeps a gap between the screen list's groups in every theme", () => {
+    for (const css of T) {
+      const list = rules(source(css)).find((r) => !r.media && r.selectors.includes("#screens"));
+      expect(list?.decls.display, css).toBe("flex");
+      expect(parseFloat(list.decls.gap), css).toBeGreaterThanOrEqual(20);
+    }
+  });
 });
 
 describe("each screen's layout", () => {
@@ -295,7 +322,8 @@ describe("each screen's layout", () => {
      resolves the cascade but not media queries, so only the rules that hold
      at that width go in. */
   function dress(theme, width) {
-    const holds = (media) => !/prefers-/.test(media) && width >= minWidth(media) && width <= Number((/max-width:\s*([\d.]+)px/.exec(media) || [])[1] || Infinity);
+    // A media list holds when one of its queries does.
+    const holds = (media) => !/prefers-/.test(media) && media.split(",").some((q) => width >= minWidth(q) && width <= Number((/max-width:\s*([\d.]+)px/.exec(q) || [])[1] || Infinity));
     document.head.querySelectorAll("style").forEach((s) => s.remove());
     for (const css of [theme.css, "css/layout.css", "css/theme-picker.css"]) {
       const style = document.createElement("style");
@@ -353,11 +381,11 @@ describe("each screen's layout", () => {
     }
   });
 
-  it("fills the last row of Home's Areas, however many tiles the viewer has", () => {
+  it("fills every row of Home's Areas, however many tiles the viewer has", () => {
     window.FF.db.viewerId = "m1";
     for (const t of window.FF.themes.list) {
       window.FF.themes.setFamily(t.id);
-      for (const width of [820, 1024, 1440, 1920]) {
+      for (const width of [390, 640, 820, 1024, 1440, 1920]) {
         for (let n = 9; n >= 1; n--) {
           // Drawn anew each time: jsdom keeps an element's style as it was.
           show("#/");
@@ -365,17 +393,78 @@ describe("each screen's layout", () => {
           const grid = document.querySelector(".grid-areas");
           expect(grid.children).toHaveLength(9);
           while (grid.children.length > n) grid.firstElementChild.remove();
-          const columns = Number(/repeat\((\d)/.exec(getComputedStyle(grid).getPropertyValue("grid-template-columns"))[1]);
-          const last = getComputedStyle(grid.lastElementChild).getPropertyValue("grid-column");
-          const wide = { auto: 1, "span 2": 2, "1 / -1": columns }[last];
-          expect((n - 1 + wide) % columns, `${t.name}, ${width}px, ${n} tiles in ${columns} columns, the last ${last}`).toBe(0);
+          const tracks = getComputedStyle(grid).getPropertyValue("grid-template-columns");
+          const columns = tracks === "1fr 1fr" ? 2 : Number(/repeat\((\d)/.exec(tracks)[1]);
+          const rows = [columns];
+          for (const tile of grid.children) {
+            const wide = { "": 1, auto: 1, "span 2": 2, "1 / -1": columns }[getComputedStyle(tile).getPropertyValue("grid-column")];
+            if (rows.at(-1) + wide > columns) rows.push(0);
+            rows[rows.length - 1] += wide;
+          }
+          expect(rows.every((filled) => filled === columns), `${t.name}, ${width}px, ${n} tiles in ${columns} columns, rows of ${rows.slice(1).join(" + ")}`).toBe(true);
           // Five columns at 1024px are narrower than a tile's "planned" badge.
           if (width === 1024) expect(columns, `${t.name}, 1024px, ${n} tiles`).toBeLessThanOrEqual(4);
         }
       }
     }
-    // 144 Homes: more than the default 5 s on a busy machine.
+    // 216 Homes: more than the default 5 s on a busy machine.
   }, 30_000);
+
+  it("lays a last Area alone on its row across the whole row on a phone, in every theme", () => {
+    window.FF.db.viewerId = "m1";
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      show("#/");
+      dress(t, 390);
+      const tiles = document.querySelectorAll(".grid-areas > .area-tile");
+      expect(tiles, "two columns leave the ninth alone").toHaveLength(9);
+      const last = getComputedStyle(tiles[8]);
+      expect(last.getPropertyValue("grid-column"), t.name).toBe("1 / -1");
+      expect(last.display, `${t.name}: the icon beside the words`).toBe("grid");
+    }
+  });
+
+  it("puts a Member's buttons under the name where Family's rows are narrow, so a name never breaks, in every theme", () => {
+    window.FF.db.viewerId = "m1";
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      show("#/family");
+      for (const width of [390, 1024, 1279]) {
+        dress(t, width);
+        const buttons = document.querySelector(".list > li.member-row > .btn-col");
+        expect(getComputedStyle(buttons.parentElement).getPropertyValue("flex-wrap"), `${t.name} at ${width}`).toBe("wrap");
+        expect(getComputedStyle(buttons).getPropertyValue("flex-basis"), `${t.name} at ${width}`).toBe("100%");
+        expect(getComputedStyle(buttons).getPropertyValue("flex-direction"), `${t.name} at ${width}`).toBe("row");
+      }
+      dress(t, 1280);
+      expect(getComputedStyle(document.querySelector(".list > li.member-row")).getPropertyValue("flex-wrap"), `${t.name} at 1280`).not.toBe("wrap");
+    }
+  });
+
+  it("keeps Fridge Door's days slim up to a wide screen, so a word like Thanksgiving fits its day", () => {
+    window.FF.db.viewerId = "m1";
+    const fridge = window.FF.themes.list.find((t) => t.id === "fridge-door");
+    window.FF.themes.setFamily(fridge.id);
+    show("#/calendar");
+    for (const width of [1024, 1280, 1440]) {
+      dress(fridge, width);
+      const event = getComputedStyle(document.querySelector(".ev"));
+      const sides = (style) => parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      expect(sides(event) + sides(getComputedStyle(document.querySelector(".day:has(.ev)"))), `at ${width}`).toBeLessThanOrEqual(21);
+    }
+  });
+
+  it("puts a row's planned badge under its words on the smallest phones in Rooms and Fridge Door, whose badges leave the words no room", () => {
+    window.FF.db.viewerId = "m1";
+    for (const t of window.FF.themes.list.filter((x) => ["rooms", "fridge-door"].includes(x.id))) {
+      window.FF.themes.setFamily(t.id);
+      show("#/more");
+      dress(t, 320);
+      const badge = document.querySelector(".list a.row > .badge-planned");
+      expect(getComputedStyle(badge.parentElement).display, t.name).toBe("grid");
+      expect(getComputedStyle(badge).getPropertyValue("grid-row"), t.name).toBe("2");
+    }
+  });
 
   it("keeps a list's empty line beside its icon in every theme, not at the row's far end", () => {
     window.FF.db.calendar.events = [];

@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="light dark" />
+    <title>The four themes, before and after · ForteFamily prototype</title>
+    <link rel="icon" href="../icon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --page: #f4f2ee; --card: #ffffff; --ink: #1f1b16; --soft: #5c554b; --line: #ddd7cd;
+        --link: #0b5f58; --now: #0f766e; --on-now: #ffffff; --then: #e6e1d8;
+        --sticker-chart: #ffd152; --rooms: #9a4a24; --family-binder: #1f5ca3; --fridge-door: #c2410c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #14120f; --card: #201d18; --ink: #f3eee6; --soft: #b9b0a3; --line: #3a352d;
+          --link: #7fd6cb; --now: #7fd6cb; --on-now: #0d2421; --then: #39342c;
+          --rooms: #d9875c; --family-binder: #8bb8f0; --fridge-door: #ff8a5c;
+        }
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+      body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      a { color: var(--link); text-underline-offset: 3px; }
+      :focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 6px; }
+      h1, h2, h3, p, figure { margin: 0; }
+      h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
+      .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left)); background: #1a1612; color: #f3ede5; font-size: 0.875rem; }
+      .bar .tag { padding: 3px 8px; border-radius: 6px; background: #fcd34d; color: #1a1612; font-size: 0.75rem; font-weight: 700; }
+      .bar a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; font-weight: 600; }
+      .bar a:focus-visible { outline-color: #fcd34d; }
+      .wrap { max-width: 84rem; margin: 0 auto; padding: 28px 16px calc(48px + env(safe-area-inset-bottom)); }
+      h1 { font-size: 1.875rem; letter-spacing: -0.01em; }
+      .lede { margin-top: 8px; max-width: 40rem; color: var(--soft); }
+      nav ul { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 20px 0 0; padding: 0; list-style: none; }
+      nav a { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font-weight: 650; line-height: 1.2; text-decoration: none; }
+      nav a:hover { border-color: var(--link); }
+      nav a::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--mark); }
+      section { margin-top: 48px; scroll-margin-top: 12px; }
+      .theme-head { padding-left: 14px; border-left: 6px solid var(--mark); }
+      .theme-head p { color: var(--soft); }
+      h2 { font-size: 1.625rem; }
+      article { margin-top: 18px; padding: 16px 14px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+      h3 { font-size: 1.1875rem; }
+      .pair { display: grid; gap: 10px; margin-top: 12px; }
+      .pair + .pair { margin-top: 22px; }
+      .pair > p { grid-column: 1 / -1; }
+      .pair.phone { grid-template-columns: 1fr 1fr; }
+      figure { min-width: 0; }
+      figcaption { display: table; margin-bottom: 6px; padding: 1px 9px; border-radius: 999px; background: var(--then); font-size: 0.8125rem; font-weight: 700; }
+      .after figcaption { background: var(--now); color: var(--on-now); }
+      figure a { display: block; border-radius: 10px; cursor: zoom-in; }
+      img { display: block; width: 100%; height: auto; border-radius: 10px; background: var(--then); box-shadow: 0 0 0 1px var(--line); }
+      .up { margin-top: 6px; }
+      .up a, .later a { display: inline-flex; align-items: center; min-height: 44px; }
+      .later ul { margin: 10px 0 0; padding-left: 1.2rem; max-width: 46rem; }
+      .later li + li { margin-top: 8px; }
+      .later p { margin-top: 14px; }
+      @media (min-width: 700px) {
+        .wrap { padding-left: 24px; padding-right: 24px; }
+        nav ul { grid-template-columns: repeat(4, 1fr); }
+        article { padding: 20px 20px 24px; }
+        .pair.phone { grid-template-columns: repeat(2, minmax(0, 17rem)); }
+        .pair.laptop { grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+      }
+      /* A laptop: the phone pair and the laptop pair on one row. */
+      @media (min-width: 1100px) {
+        h1 { font-size: 2.25rem; }
+        article { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); column-gap: 32px; }
+        article > h3 { grid-column: 1 / -1; }
+        .pair, .pair + .pair { margin-top: 12px; align-content: start; }
+        .pair.phone { grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+        /* The lines above both pairs are as tall as each other, so the pictures start level. */
+        .pair { grid-template-rows: subgrid; grid-row: 2 / span 2; }
+      }
+      @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+    </style>
+  </head>
+  <body id="top">
+    <div class="bar" role="note"><span class="tag">Prototype, made-up data</span><a href="../app.html">Open the app</a></div>
+    <main class="wrap">
+      <h1>The four themes, before and after</h1>
+      <p class="lede">The same screens before and after the polish of December 2026. Tap a picture to see it at full size.</p>
+      <nav aria-label="Themes">
+        <ul>
+          <li><a href="#sticker-chart" style="--mark: var(--sticker-chart)">Sticker Chart</a></li>
+          <li><a href="#rooms" style="--mark: var(--rooms)">Rooms</a></li>
+          <li><a href="#family-binder" style="--mark: var(--family-binder)">Family Binder</a></li>
+          <li><a href="#fridge-door" style="--mark: var(--fridge-door)">Fridge Door</a></li>
+        </ul>
+      </nav>
+      <section id="sticker-chart" aria-labelledby="sticker-chart-name" style="--mark: var(--sticker-chart)">
+        <div class="theme-head">
+          <h2 id="sticker-chart-name">Sticker Chart</h2>
+          <p>Chunky stickers on grid paper.</p>
+        </div>
+        <article>
+          <h3>Home</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> More fits on the first screen. The feedback buttons sit beside the headings.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/sticker-chart-home-phone-before.webp"><img src="img/sticker-chart-home-phone-before.webp" alt="Sticker Chart, Home, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/sticker-chart-home-phone-after.webp"><img src="img/sticker-chart-home-phone-after.webp" alt="Sticker Chart, Home, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> A menu at the side, two columns, and the Areas in view. Before, it was a phone column.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/sticker-chart-home-laptop-before.webp"><img src="img/sticker-chart-home-laptop-before.webp" alt="Sticker Chart, Home, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/sticker-chart-home-laptop-after.webp"><img src="img/sticker-chart-home-laptop-after.webp" alt="Sticker Chart, Home, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Shopping List</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> The Add button sits beside its field, so the list starts higher.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/sticker-chart-shopping-phone-before.webp"><img src="img/sticker-chart-shopping-phone-before.webp" alt="Sticker Chart, Shopping List, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/sticker-chart-shopping-phone-after.webp"><img src="img/sticker-chart-shopping-phone-after.webp" alt="Sticker Chart, Shopping List, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> What to buy and what is in the cart sit side by side.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/sticker-chart-shopping-laptop-before.webp"><img src="img/sticker-chart-shopping-laptop-before.webp" alt="Sticker Chart, Shopping List, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/sticker-chart-shopping-laptop-after.webp"><img src="img/sticker-chart-shopping-laptop-after.webp" alt="Sticker Chart, Shopping List, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Project board</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> The arrows are larger and easier to tap.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/sticker-chart-tasks-board-phone-before.webp"><img src="img/sticker-chart-tasks-board-phone-before.webp" alt="Sticker Chart, Project board, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/sticker-chart-tasks-board-phone-after.webp"><img src="img/sticker-chart-tasks-board-phone-after.webp" alt="Sticker Chart, Project board, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> All three columns fit. Before, the second one was cut off.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/sticker-chart-tasks-board-laptop-before.webp"><img src="img/sticker-chart-tasks-board-laptop-before.webp" alt="Sticker Chart, Project board, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/sticker-chart-tasks-board-laptop-after.webp"><img src="img/sticker-chart-tasks-board-laptop-after.webp" alt="Sticker Chart, Project board, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Home in the dark</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> Clearer card edges. The feedback buttons are dark too.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/sticker-chart-home-dark-phone-before.webp"><img src="img/sticker-chart-home-dark-phone-before.webp" alt="Sticker Chart, Home in the dark, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/sticker-chart-home-dark-phone-after.webp"><img src="img/sticker-chart-home-dark-phone-after.webp" alt="Sticker Chart, Home in the dark, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> The bright stickers use the full width.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/sticker-chart-home-dark-laptop-before.webp"><img src="img/sticker-chart-home-dark-laptop-before.webp" alt="Sticker Chart, Home in the dark, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/sticker-chart-home-dark-laptop-after.webp"><img src="img/sticker-chart-home-dark-laptop-after.webp" alt="Sticker Chart, Home in the dark, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <p class="up"><a href="#top">Back to the top</a></p>
+      </section>
+      <section id="rooms" aria-labelledby="rooms-name" style="--mark: var(--rooms)">
+        <div class="theme-head">
+          <h2 id="rooms-name">Rooms</h2>
+          <p>A house where each Area is a room with its own color.</p>
+        </div>
+        <article>
+          <h3>Home</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> The header is in the room's full color, with its sign behind the words.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/rooms-home-phone-before.webp"><img src="img/rooms-home-phone-before.webp" alt="Rooms, Home, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/rooms-home-phone-after.webp"><img src="img/rooms-home-phone-after.webp" alt="Rooms, Home, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> A menu at the side, two columns, and the Areas in their own colors.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/rooms-home-laptop-before.webp"><img src="img/rooms-home-laptop-before.webp" alt="Rooms, Home, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/rooms-home-laptop-after.webp"><img src="img/rooms-home-laptop-after.webp" alt="Rooms, Home, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Chores</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> The header is solid green. Before, it was a pale tint.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/rooms-chores-phone-before.webp"><img src="img/rooms-chores-phone-before.webp" alt="Rooms, Chores, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/rooms-chores-phone-after.webp"><img src="img/rooms-chores-phone-after.webp" alt="Rooms, Chores, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> Chores on the left, the form to add one on the right.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/rooms-chores-laptop-before.webp"><img src="img/rooms-chores-laptop-before.webp" alt="Rooms, Chores, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/rooms-chores-laptop-after.webp"><img src="img/rooms-chores-laptop-after.webp" alt="Rooms, Chores, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Calendar</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> The same week under a strong blue header.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/rooms-calendar-phone-before.webp"><img src="img/rooms-calendar-phone-before.webp" alt="Rooms, Calendar, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/rooms-calendar-phone-after.webp"><img src="img/rooms-calendar-phone-after.webp" alt="Rooms, Calendar, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> The week is seven columns. Before, it was a long list.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/rooms-calendar-laptop-before.webp"><img src="img/rooms-calendar-laptop-before.webp" alt="Rooms, Calendar, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/rooms-calendar-laptop-after.webp"><img src="img/rooms-calendar-laptop-after.webp" alt="Rooms, Calendar, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Home in the dark</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> The header keeps its color in the dark.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/rooms-home-dark-phone-before.webp"><img src="img/rooms-home-dark-phone-before.webp" alt="Rooms, Home in the dark, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/rooms-home-dark-phone-after.webp"><img src="img/rooms-home-dark-phone-after.webp" alt="Rooms, Home in the dark, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> The room colors show in the menu and on the Areas.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/rooms-home-dark-laptop-before.webp"><img src="img/rooms-home-dark-laptop-before.webp" alt="Rooms, Home in the dark, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/rooms-home-dark-laptop-after.webp"><img src="img/rooms-home-dark-laptop-after.webp" alt="Rooms, Home in the dark, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <p class="up"><a href="#top">Back to the top</a></p>
+      </section>
+      <section id="family-binder" aria-labelledby="family-binder-name" style="--mark: var(--family-binder)">
+        <div class="theme-head">
+          <h2 id="family-binder-name">Family Binder</h2>
+          <p>One binder with a colored tab for each Area.</p>
+        </div>
+        <article>
+          <h3>Home</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> A strong colored tab and a large sign mark the section.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/family-binder-home-phone-before.webp"><img src="img/family-binder-home-phone-before.webp" alt="Family Binder, Home, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/family-binder-home-phone-after.webp"><img src="img/family-binder-home-phone-after.webp" alt="Family Binder, Home, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> The menu is the binder's tabs, and the page hangs on metal rings.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/family-binder-home-laptop-before.webp"><img src="img/family-binder-home-laptop-before.webp" alt="Family Binder, Home, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/family-binder-home-laptop-after.webp"><img src="img/family-binder-home-laptop-after.webp" alt="Family Binder, Home, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Shopping List</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> The Add button sits beside its field, and the open tab shows in full.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/family-binder-shopping-phone-before.webp"><img src="img/family-binder-shopping-phone-before.webp" alt="Family Binder, Shopping List, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/family-binder-shopping-phone-after.webp"><img src="img/family-binder-shopping-phone-after.webp" alt="Family Binder, Shopping List, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> The open section's tab sticks out in its color.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/family-binder-shopping-laptop-before.webp"><img src="img/family-binder-shopping-laptop-before.webp" alt="Family Binder, Shopping List, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/family-binder-shopping-laptop-after.webp"><img src="img/family-binder-shopping-laptop-after.webp" alt="Family Binder, Shopping List, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Calendar</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> Days with nothing in them step back.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/family-binder-calendar-phone-before.webp"><img src="img/family-binder-calendar-phone-before.webp" alt="Family Binder, Calendar, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/family-binder-calendar-phone-after.webp"><img src="img/family-binder-calendar-phone-after.webp" alt="Family Binder, Calendar, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> The week is seven columns. Before, it was a long list.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/family-binder-calendar-laptop-before.webp"><img src="img/family-binder-calendar-laptop-before.webp" alt="Family Binder, Calendar, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/family-binder-calendar-laptop-after.webp"><img src="img/family-binder-calendar-laptop-after.webp" alt="Family Binder, Calendar, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Home in the dark</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> The tab stands out from the dark page.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/family-binder-home-dark-phone-before.webp"><img src="img/family-binder-home-dark-phone-before.webp" alt="Family Binder, Home in the dark, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/family-binder-home-dark-phone-after.webp"><img src="img/family-binder-home-dark-phone-after.webp" alt="Family Binder, Home in the dark, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> The page and its rings stand out from the dark table.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/family-binder-home-dark-laptop-before.webp"><img src="img/family-binder-home-dark-laptop-before.webp" alt="Family Binder, Home in the dark, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/family-binder-home-dark-laptop-after.webp"><img src="img/family-binder-home-dark-laptop-after.webp" alt="Family Binder, Home in the dark, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <p class="up"><a href="#top">Back to the top</a></p>
+      </section>
+      <section id="fridge-door" aria-labelledby="fridge-door-name" style="--mark: var(--fridge-door)">
+        <div class="theme-head">
+          <h2 id="fridge-door-name">Fridge Door</h2>
+          <p>Magnets on the family fridge.</p>
+        </div>
+        <article>
+          <h3>Home</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> What waits for you is held by a round magnet.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/fridge-door-home-phone-before.webp"><img src="img/fridge-door-home-phone-before.webp" alt="Fridge Door, Home, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/fridge-door-home-phone-after.webp"><img src="img/fridge-door-home-phone-after.webp" alt="Fridge Door, Home, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> A menu of magnets at the side, two columns, and the Areas in view.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/fridge-door-home-laptop-before.webp"><img src="img/fridge-door-home-laptop-before.webp" alt="Fridge Door, Home, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/fridge-door-home-laptop-after.webp"><img src="img/fridge-door-home-laptop-after.webp" alt="Fridge Door, Home, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Calendar</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> Days with nothing in them step back, so today stands out.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/fridge-door-calendar-phone-before.webp"><img src="img/fridge-door-calendar-phone-before.webp" alt="Fridge Door, Calendar, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/fridge-door-calendar-phone-after.webp"><img src="img/fridge-door-calendar-phone-after.webp" alt="Fridge Door, Calendar, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> The week is seven columns. Before, it was a long list.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/fridge-door-calendar-laptop-before.webp"><img src="img/fridge-door-calendar-laptop-before.webp" alt="Fridge Door, Calendar, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/fridge-door-calendar-laptop-after.webp"><img src="img/fridge-door-calendar-laptop-after.webp" alt="Fridge Door, Calendar, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Sign-in</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> Stronger color at the top, with magnets on it.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/fridge-door-signin-phone-before.webp"><img src="img/fridge-door-signin-phone-before.webp" alt="Fridge Door, Sign-in, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/fridge-door-signin-phone-after.webp"><img src="img/fridge-door-signin-phone-after.webp" alt="Fridge Door, Sign-in, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> A note held by a magnet. Before, the color stopped at two hard edges.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/fridge-door-signin-laptop-before.webp"><img src="img/fridge-door-signin-laptop-before.webp" alt="Fridge Door, Sign-in, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/fridge-door-signin-laptop-after.webp"><img src="img/fridge-door-signin-laptop-after.webp" alt="Fridge Door, Sign-in, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <article>
+          <h3>Home in the dark</h3>
+          <div class="pair phone">
+            <p><strong>Phone.</strong> The header's color runs down the page, so the two belong together.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/fridge-door-home-dark-phone-before.webp"><img src="img/fridge-door-home-dark-phone-before.webp" alt="Fridge Door, Home in the dark, on a phone, before" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/fridge-door-home-dark-phone-after.webp"><img src="img/fridge-door-home-dark-phone-after.webp" alt="Fridge Door, Home in the dark, on a phone, after" width="780" height="1688" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+          <div class="pair laptop">
+            <p><strong>Laptop.</strong> The color fills the page, and the Areas are in view in their own colors.</p>
+            <figure class="before">
+              <figcaption>Before</figcaption>
+              <a href="img/fridge-door-home-dark-laptop-before.webp"><img src="img/fridge-door-home-dark-laptop-before.webp" alt="Fridge Door, Home in the dark, on a laptop, before" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+            <figure class="after">
+              <figcaption>After</figcaption>
+              <a href="img/fridge-door-home-dark-laptop-after.webp"><img src="img/fridge-door-home-dark-laptop-after.webp" alt="Fridge Door, Home in the dark, on a laptop, after" width="1440" height="900" loading="lazy" decoding="async" /></a>
+            </figure>
+          </div>
+        </article>
+        <p class="up"><a href="#top">Back to the top</a></p>
+      </section>
+      <section class="later" aria-labelledby="later">
+        <h2 id="later">Left for later</h2>
+        <ul>
+          <li>Family, on a laptop: in Rooms and Family Binder a Member's two buttons stand one above the other, so the rows are tall.</li>
+          <li>On a phone, six Areas have no tab of their own. They open from More.</li>
+          <li>A few crowded headings push the feedback button to a second line.</li>
+          <li>The “planned” and “+ Feedback” marks are only for this prototype. They still take space.</li>
+          <li>Safari, on a laptop: a thin line shows above the second column on some screens, and a few screens use one column only.</li>
+          <li>Checked in Chrome and in Safari's engine on a PC. A real iPhone and Firefox are not checked yet.</li>
+        </ul>
+        <p><a href="../app.html#/theme">Pick a theme in the app</a></p>
+      </section>
+    </main>
+  </body>
+</html>
