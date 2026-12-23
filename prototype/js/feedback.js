@@ -249,15 +249,13 @@
      - beside a heading the block starts with (fb-float: feedback.css pins it
        to the block's top right corner and keeps the heading clear of it and
        tall enough that the pill's tap area ends above the next thing);
-     - just above a list, which takes only list items, and above a
-       folding card (<details>), whose closed state shows only its summary;
-     - else on a row of its own at the top of the block. */
+     - just above any other block (fb-above): a list, which takes only list
+       items, a folding card (<details>), whose closed state shows only its
+       summary, and a card that starts with text or a field, whose lines
+       would give up width to it. feedback.css sets it in the space already
+       there between two blocks;
+     - an item of a list keeps it at its top: a list takes only list items. */
   function place(host, row) {
-    if (host.tagName === "UL" || host.tagName === "OL" || host.tagName === "DETAILS") {
-      row.classList.add("fb-above");
-      host.parentNode.insertBefore(row, host);
-      return;
-    }
     var first = host.firstElementChild;
     if (first && first.classList.contains("section-head") && first.querySelector(":scope > h2, :scope > h3")) {
       row.classList.add("fb-in-head");
@@ -269,6 +267,10 @@
       // In a block with padding (a card) the pill sits inside its corner.
       if (parseFloat(getComputedStyle(host).paddingTop) > 4) row.classList.add("fb-inset");
       host.classList.add("fb-host");
+    } else if (host.tagName !== "LI") {
+      row.classList.add("fb-above");
+      host.parentNode.insertBefore(row, host);
+      return;
     }
     host.insertBefore(row, host.firstChild);
   }
