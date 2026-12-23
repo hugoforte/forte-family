@@ -143,12 +143,29 @@ describe("each screen's layout", () => {
     return document.querySelector("#root .shell");
   }
 
+  /* jsdom has no matchMedia. This one answers the rail's query from
+     media.rail, and crossRail() changes it and tells app.js, as a browser
+     does when the window crosses 1024px. */
+  const RAIL = "(min-width: 1024px)";
+  let media;
+  function crossRail(on) {
+    media.rail = on;
+    for (const fn of media.listeners) fn({ matches: on, media: RAIL });
+  }
+
   beforeEach(() => {
     document.head.innerHTML = '<meta name="theme-color" content="" />';
     document.body.innerHTML = '<div id="root"></div><div id="toast"></div>';
     window.FF = {};
     window.scrollTo = () => {};
     Element.prototype.scrollIntoView = () => {}; // the chat screen's; jsdom has none
+    media = { rail: false, listeners: [] };
+    window.matchMedia = (q) => ({
+      media: q,
+      get matches() { return q === RAIL && media.rail; },
+      addEventListener(type, fn) { if (q === RAIL && type === "change") media.listeners.push(fn); },
+      removeEventListener() {},
+    });
     track(document);
     track(window);
     loadApp();
@@ -157,6 +174,7 @@ describe("each screen's layout", () => {
     for (const [target, type, fn, opts] of added) target.removeEventListener(type, fn, opts);
     added = [];
     vi.restoreAllMocks();
+    delete window.matchMedia;
     localStorage.clear();
     history.replaceState(null, "", "/");
   });
@@ -192,8 +210,6 @@ describe("each screen's layout", () => {
 
   it("draws one nav in the shell: the tabs, then the Areas behind More, with an Area current in the rail", () => {
     const current = () => [...document.querySelectorAll('.tabbar a[aria-current="page"]')].map((a) => a.textContent.replace(/\d+$/, ""));
-    let rail = false;
-    window.matchMedia = (q) => ({ matches: rail && q === "(min-width: 1024px)", addEventListener() {} });
     const shell = show("#/health");
     expect(document.querySelectorAll("#root .tabbar")).toHaveLength(1);
     const tabs = [...shell.querySelectorAll(".tabbar > ul > li > a")].map((a) => a.querySelector("span").textContent);
@@ -202,14 +218,47 @@ describe("each screen's layout", () => {
     expect(areas).toEqual(["Health", "Calendar", "Tasks", "Food", "Meetings", "Notes"]);
     // The tab bar shows no Areas, so More stays current there.
     expect(current()).toEqual(["More", "Health"]);
-    rail = true;
+    media.rail = true;
     show("#/health/trends");
     expect(current()).toEqual(["Health"]);
     show("#/family");
     expect(current(), "a screen in no Area").toEqual(["More"]);
     show("#/chores");
     expect(current()).toEqual(["Chores"]);
-    delete window.matchMedia;
+  });
+
+  it("lists in the rail only the Areas the viewer may open: a Child with no sign-in yet sees four", () => {
+    const railAreas = () => [...document.querySelectorAll("#root .tabbar .rail-areas a")].map((a) => a.textContent);
+    const current = () => [...document.querySelectorAll('#root .tabbar a[aria-current="page"]')].map((a) => a.textContent.replace(/\d+$/, ""));
+    media.rail = true;
+    window.FF.db.viewerId = "m5"; // Wren: Health, Training and Notes off
+    show("#/");
+    expect(railAreas()).toEqual(["Calendar", "Tasks", "Food", "Meetings"]);
+    // On a screen of an Area turned off for them, More stays the current link.
+    show("#/health");
+    expect(current()).toEqual(["More"]);
+    window.FF.db.viewerId = "m3"; // Juniper: every Area
+    show("#/");
+    expect(railAreas()).toEqual(["Health", "Calendar", "Tasks", "Food", "Meetings", "Notes"]);
+  });
+
+  it("moves the current link when the window crosses the rail's width, and keeps the screen and what was typed in it", () => {
+    const current = () => [...document.querySelectorAll('#root .tabbar a[aria-current="page"]')].map((a) => a.textContent.replace(/\d+$/, ""));
+    show("#/notes/edit");
+    const main = document.querySelector("#root main");
+    const field = main.querySelector("input, textarea");
+    field.value = "Half-typed note";
+    field.focus();
+    // The tab bar shows no Areas, so More is current there too.
+    expect(current()).toEqual(["More", "Notes"]);
+    crossRail(true);
+    expect(current()).toEqual(["Notes"]);
+    expect(document.querySelector("#root main"), "the same screen, not drawn again").toBe(main);
+    expect(field.value).toBe("Half-typed note");
+    expect(document.activeElement).toBe(field);
+    crossRail(false);
+    expect(current()).toEqual(["More", "Notes"]);
+    expect(field.value).toBe("Half-typed note");
   });
 
   // What a keyboard and a screen reader meet, in document order.

@@ -194,12 +194,32 @@
       nav.scrollLeft += curBox.left + curBox.width / 2 - (navBox.left + navBox.width / 2);
     });
   }
-  window.addEventListener("resize", showCurrentTabs);
-  // Which link is current differs with the rail (nav), so crossing its
-  // width draws the screen again.
+  // Only a change of width: a phone's toolbar showing or hiding changes the
+  // height alone, and must not pull back a strip the viewer scrolled.
+  var lastWidth = window.innerWidth;
+  window.addEventListener("resize", function () {
+    if (window.innerWidth === lastWidth) return;
+    lastWidth = window.innerWidth;
+    showCurrentTabs();
+  });
+  // Which link is current differs with the rail (nav), so crossing its width
+  // moves the nav's aria-current in place. The screen is not drawn again, so
+  // a half-filled form, focus and an open sheet stay as they are.
+  function syncNavCurrent() {
+    var navEl = document.querySelector("#root .shell > nav.tabbar");
+    if (!navEl) return;
+    var fresh = document.createElement("div");
+    fresh.innerHTML = nav(parse().path);
+    var want = {};
+    Array.prototype.forEach.call(fresh.querySelectorAll('a[aria-current="page"]'), function (a) { want[a.getAttribute("href")] = true; });
+    Array.prototype.forEach.call(navEl.querySelectorAll("a[href]"), function (a) {
+      if (want[a.getAttribute("href")]) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+  }
   if (window.matchMedia) {
     var railMedia = window.matchMedia(RAIL_QUERY);
-    if (railMedia.addEventListener) railMedia.addEventListener("change", function () { render(true); });
+    if (railMedia.addEventListener) railMedia.addEventListener("change", syncNavCurrent);
   }
 
   function formValues(form) {
