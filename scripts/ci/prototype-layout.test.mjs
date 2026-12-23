@@ -230,8 +230,27 @@ describe("each screen's layout", () => {
     // Every screen, as a Parent, a Child and a Child with no sign-in, with
     // the lists emptied so each screen shows its empty states.
     const db = window.FF.db;
-    for (const k of ["chores", "rewards", "purchases", "proposals", "confirmed"]) db[k] = [];
+    for (const k of ["chores", "rewards", "purchases", "proposals", "confirmed", "workouts", "connections"]) db[k] = [];
     db.pointsHistory = {};
+    db.calendar.events = [];
+    // The icon is the screen's Area's, or the one that names what is missing.
+    const drawnAs = (name) => { const t = document.createElement("div"); t.innerHTML = window.FF.ui.icon(name, 22); return t.innerHTML; };
+    for (const [path, text, icon] of [
+      ["/", "Nothing on the calendar today.", "calendar"],
+      ["/proposals", "Nothing is waiting.", "proposals"],
+      ["/proposals", "You and your Agent have proposed nothing.", "proposals"],
+      ["/chores", "Nothing to confirm.", "chores"],
+      ["/chores/rewards", "No Rewards yet.", "star"],
+      ["/chores/rewards", "No Points yet.", "star"],
+      ["/training", "No Workouts yet.", "training"],
+      ["/training/connections", "None yet. A Connection brings your Workouts in from another service.", "link"],
+      ["/family/theme", "Nobody yet: everyone has the Family's theme.", "palette"],
+    ]) {
+      show("#" + path);
+      const el = empties().find((e) => e.textContent === text);
+      expect(el, `${path}: ${text}`).toBeTruthy();
+      expect(el.querySelector(".empty-icon").innerHTML, `${path}: ${text}`).toBe(drawnAs(icon));
+    }
     let seen = 0;
     for (const viewer of ["m1", "m3", "m5"]) {
       db.viewerId = viewer;
@@ -249,6 +268,48 @@ describe("each screen's layout", () => {
       }
     }
     expect(seen).toBeGreaterThan(10);
+  });
+
+  /* The page's sheets as they stand at one width, for getComputedStyle: jsdom
+     resolves the cascade but not media queries, so only the rules that hold
+     at that width go in. */
+  function dress(theme, width) {
+    const holds = (media) => !/prefers-/.test(media) && width >= minWidth(media) && width <= Number((/max-width:\s*([\d.]+)px/.exec(media) || [])[1] || Infinity);
+    document.head.querySelectorAll("style").forEach((s) => s.remove());
+    for (const css of [theme.css, "css/layout.css", "css/theme-picker.css"]) {
+      const style = document.createElement("style");
+      style.textContent = rules(source(css)).filter((r) => holds(r.media) && !r.selectors[0].startsWith("@"))
+        .map((r) => `${r.selectors.join(", ")} { ${Object.entries(r.decls).map(([k, v]) => `${k}: ${v}`).join("; ")} }`).join("\n");
+      document.head.appendChild(style);
+    }
+  }
+
+  it("keeps a list's empty line beside its icon in every theme, not at the row's far end", () => {
+    window.FF.db.calendar.events = [];
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      show("#/");
+      dress(t, 390);
+      const row = document.querySelector("#root main li.empty-state");
+      expect(getComputedStyle(row).display, t.name).toBe("flex");
+      expect(getComputedStyle(row).justifyContent, t.name).toBe("flex-start");
+    }
+  });
+
+  it("gives the Theme picker's rows and cards the same insets in every theme, whatever its buttons look like", () => {
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      show("#/theme");
+      const btn = document.querySelector(".theme-pick");
+      dress(t, 1440);
+      const card = getComputedStyle(btn);
+      expect([card.paddingTop, card.paddingLeft, card.marginLeft, card.width, card.borderTopWidth], `${t.name}, laptop`).toEqual(["16px", "16px", "0px", "100%", "0px"]);
+      expect(parseFloat(getComputedStyle(btn.closest("ul")).paddingLeft), `${t.name}: the cards line up with the page`).toBe(0);
+      // On a phone the list or its row insets the pictures and the check.
+      dress(t, 390);
+      const inset = [btn, btn.parentElement, btn.closest("ul")].reduce((n, el) => n + parseFloat(getComputedStyle(el).paddingLeft || 0), 0);
+      expect(inset, `${t.name}, phone`).toBeGreaterThanOrEqual(12);
+    }
   });
 
   it("draws one nav in the shell: the tabs, then the Areas behind More, with an Area current in the rail", () => {

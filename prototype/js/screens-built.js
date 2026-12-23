@@ -914,7 +914,7 @@
   function themeList(chosen, action, mark) {
     return '<ul class="list theme-list" aria-label="Themes">' + FF.themes.list.map(function (t) {
       var on = t.id === chosen.id;
-      return '<li' + (on ? ' class="is-chosen"' : "") + '><button type="button" class="btn member-pick theme-pick" data-action="' + action + '" data-theme-id="' + t.id + '" aria-pressed="' + on + '">' +
+      return '<li' + (on ? ' class="is-chosen"' : "") + '><button type="button" class="theme-pick" data-action="' + action + '" data-theme-id="' + t.id + '" aria-pressed="' + on + '">' +
         '<span class="theme-previews" aria-hidden="true">' +
         '<img class="theme-thumb" src="' + t.preview + '" alt="" width="390" height="844" loading="lazy">' +
         '<img class="theme-thumb theme-thumb-dark" src="' + t.previewDark + '" alt="" width="390" height="844" loading="lazy"></span>' +

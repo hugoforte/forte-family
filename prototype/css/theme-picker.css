@@ -1,7 +1,8 @@
 /* The Theme screens' picker (js/screens-built.js, themeList). Loaded after
-   every theme's stylesheet. A row is a button, so it drops the theme's
-   button chrome (Sticker Chart's outlined pill, for one) and reads as a
-   list row; color and type stay the theme's. This file sets the structure
+   every theme's stylesheet. A row is a button without the .btn class, so no
+   theme's button look (Sticker Chart's outlined pill, for one) reaches it
+   and it reads as a list row; color and type stay the theme's. This file
+   sets the structure
    and a neutral chosen state that reads in every theme: the pictures of
    each theme's Home in light and dark, the check, and on a laptop or wider
    a 2x2 grid of cards. A theme's sheet loads before this one, so it dresses
@@ -17,6 +18,7 @@ html body .theme-pick {
   background: none; border: 0; border-radius: 0; box-shadow: none; transform: none;
   color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
+html body .theme-list > li:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
 html body .theme-pick .row-main { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: 1; min-width: 0; }
 html body .theme-pick .row-main > .badge { margin-top: 6px; }
 
@@ -50,13 +52,15 @@ html body .theme-pick:focus-visible { outline: 3px solid currentColor; outline-o
 @media (min-width: 1024px) {
   html body .theme-list {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
-    background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible;
+    padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible;
   }
   html body .theme-list > li {
     display: flex; padding: 0; margin: 0; min-height: 0;
     border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 14px;
   }
   html body .theme-list > li + li { border-top: 1px solid color-mix(in srgb, currentColor 30%, transparent); }
+  /* Rooms draws its row line with ::before; a card has none. */
+  html body .theme-list > li::before { content: none; }
   html body .theme-list > li.is-chosen { border: 2px solid currentColor; }
   html body .theme-pick {
     position: relative; flex-direction: column; align-items: stretch; gap: 12px;

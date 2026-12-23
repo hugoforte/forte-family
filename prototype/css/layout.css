@@ -74,6 +74,9 @@ details > summary.row-title { display: flex; align-items: center; }
 /* An empty state (ui.js: U.empty): the icon, then the line of text. Each
    theme gives it its look with "html .empty-state" rules. */
 .empty-state { display: flex; align-items: center; gap: 10px; }
+/* As a list's only row, the line stays beside its icon: a theme's rows push
+   their two ends apart. */
+.list > li.empty-state { justify-content: flex-start; }
 .empty-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .empty-icon svg { display: block; width: 22px; height: 22px; }
 .empty-text { min-width: 0; }
@@ -147,8 +150,8 @@ details > summary.row-title { display: flex; align-items: center; }
      and it stays in view as the screen scrolls. The rows: room for the top
      bar and up to seven notices, which take only the rows they fill, then
      the screen in the last row. The rail spans them all, so its height
-     goes to the screen's row and never opens a gap between the notices,
-     however many there are. */
+     goes to the screen's row and never opens a gap between the notices.
+     An eighth notice would land under the screen: add rows first. */
   .shell { grid-template-rows: repeat(8, auto) 1fr; }
   .shell > main { grid-row: -2 / -1; }
   .shell > .tabbar {
