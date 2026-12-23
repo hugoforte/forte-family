@@ -45,10 +45,14 @@ html body .theme-pick[aria-pressed="true"] .theme-check svg { visibility: visibl
 /* The check's stroke: the theme's --ff-pick-check, else the page's own
    background color (Canvas follows the theme's color-scheme). */
 html body .theme-pick[aria-pressed="true"] .theme-check svg { color: var(--ff-pick-check, Canvas); }
-/* Forced colors would paint the disc and its check the same: the chosen
-   one's keep their own. */
+/* Forced colors would paint the disc and its check the same. The chosen one
+   takes the system's own pair for a selected item: a theme's colors may not
+   show on the system's page. The selectors outrank every theme's. */
 @media (forced-colors: active) {
-  html body .theme-pick[aria-pressed="true"] .theme-check { forced-color-adjust: none; }
+  html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check {
+    forced-color-adjust: none; background: Highlight; border-color: Highlight; box-shadow: none;
+  }
+  html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check svg { color: HighlightText; }
 }
 html body .theme-pick[aria-pressed="true"] .theme-thumb:not(.theme-thumb-dark) { outline: 3px solid currentColor; outline-offset: 2px; }
 html body .theme-pick:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }

@@ -127,8 +127,12 @@ describe("the prototype's shared layout", () => {
   });
 
   it("keeps the chosen theme's check readable in forced colors, which would paint its disc and stroke the same", () => {
-    const own = rules(source("css/theme-picker.css")).filter((r) => r.decls["forced-color-adjust"] === "none");
-    expect(own.map((r) => [r.media, r.selectors])).toEqual([["@media (forced-colors: active)", ['html body .theme-pick[aria-pressed="true"] .theme-check']]]);
+    const forced = rules(source("css/theme-picker.css")).filter((r) => r.media === "@media (forced-colors: active)");
+    const disc = 'html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check';
+    const of = (sel) => forced.find((r) => r.selectors.includes(sel))?.decls;
+    // The system's pair, not the theme's colors, which may not show on the system's page.
+    expect(of(disc)).toMatchObject({ "forced-color-adjust": "none", background: "Highlight", "border-color": "Highlight" });
+    expect(of(`${disc} svg`)).toEqual({ color: "HighlightText" });
   });
 
   it("stops every theme's animations for reduced motion, with a rule that outranks them", () => {
