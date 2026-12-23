@@ -39,14 +39,22 @@
 
   --paper: #f5efe4;
   --paper-dots: rgba(120, 88, 56, 0.11);
-  --sheet: #fffcf6;
-  --sheet-2: #f8f1e5;
-  --field: #fffdf9;
-  --line: #e7dccb;
-  --line-strong: #cdbea8;
+  /* From tablet up: the binder page, its gutter behind the rail, and the
+     table it lies on. */
+  --page: #f9f3e8;
+  --gutter: #f0e6d5;
+  --desk: #e3d5be;
+  --sheet: #fffdf8;
+  --sheet-2: #f6eedf;
+  --field: #fffefb;
+  --line: #e6dac7;
+  --line-strong: #c6b59c;
+  /* The edge of a field or a tick: 3:1 on its sheet and its page. */
+  --field-line: #8f7d67;
   --ink: #2a211b;
   --ink-2: #4a3d33;
-  --muted: #6b5d50;
+  --muted: #665849;
+  --edge-light: transparent;
   --shadow: 0 1px 0 rgba(80, 55, 30, 0.05), 0 10px 22px -16px rgba(80, 55, 30, 0.45);
   --shadow-lift: 0 2px 0 rgba(80, 55, 30, 0.05), 0 16px 28px -16px rgba(80, 55, 30, 0.55);
 
@@ -66,31 +74,37 @@
   --hl: #fff0a0;
 
   /* Areas: deep shade, tint (light theme), light shade, deep tint (dark theme). */
-  --a-l: #3b2f27; --t-l: #ece3d5; --a-d: #e8dccb; --t-d: #2e2620;
+  --a-l: #3b2f27; --t-l: #ece3d5; --a-d: #e8dccb; --t-d: #3e342b;
   --chores-a: #b42318; --chores-t: #fde2dd;
 }
 
 /* ---------- Tokens: dark ---------- */
 html[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #17130f;
+  --paper: #15110d;
   --paper-dots: rgba(255, 236, 210, 0.05);
-  --sheet: #221c17;
-  --sheet-2: #2a231d;
-  --field: #1c1713;
-  --line: #3a3029;
-  --line-strong: #56493e;
+  /* Each layer up is lighter: table, page, sheet, inset. */
+  --page: #1e1914;
+  --gutter: #17130f;
+  --desk: #0b0806;
+  --sheet: #2a231c;
+  --sheet-2: #352c24;
+  --field: #18130f;
+  --line: #42372d;
+  --line-strong: #67584a;
+  --field-line: #8d7c6b;
   --ink: #f2eadf;
   --ink-2: #ddd1c1;
   --muted: #b5a796;
-  --shadow: 0 1px 0 rgba(0, 0, 0, 0.3), 0 12px 24px -18px rgba(0, 0, 0, 0.9);
-  --shadow-lift: 0 2px 0 rgba(0, 0, 0, 0.3), 0 18px 30px -16px rgba(0, 0, 0, 0.95);
+  --edge-light: rgba(255, 236, 210, 0.07);
+  --shadow: inset 0 1px 0 var(--edge-light), 0 1px 0 rgba(0, 0, 0, 0.3), 0 12px 24px -16px rgba(0, 0, 0, 0.9);
+  --shadow-lift: inset 0 1px 0 var(--edge-light), 0 2px 0 rgba(0, 0, 0, 0.3), 0 18px 30px -14px rgba(0, 0, 0, 0.95);
 
   --bar: #0c0907;
   --bar-ink: #f3eadc;
-  --dock: #2a221c;
-  --dock-ink: #d6cbbb;
-  --dock-edge: #3d332b;
+  --dock: #322920;
+  --dock-ink: #ddd2c2;
+  --dock-edge: #54473a;
 
   --ok-bg: #1f3317; --ok-ink: #b5e397;
   --warn-bg: #3a2c12; --warn-ink: #f5c870;
@@ -106,7 +120,7 @@ html[data-theme="dark"] {
 
 /* The color of each Area: on the screen (.shell[data-area]) and on any link into it. */
 /* More belongs to no Area: it keeps the page's ink on any screen. */
-.tabbar a[href="#/more"] { --a-l: #3b2f27; --t-l: #ece3d5; --a-d: #e8dccb; --t-d: #2e2620; }
+.tabbar a[href="#/more"] { --a-l: #3b2f27; --t-l: #ece3d5; --a-d: #e8dccb; --t-d: #3e342b; }
 [data-area="home"], [href="#/"] { --a-l: #a3410f; --t-l: #fbe4d3; --a-d: #ffab7a; --t-d: #3a2216; }
 [data-area="chores"], [href^="#/chores"], [href^="app.html#/chores"] { --a-l: #b42318; --t-l: #fde2dd; --a-d: #ff9787; --t-d: #3d1c18; }
 [data-area="training"], [href^="#/training"], [href^="app.html#/training"] { --a-l: #0b6b61; --t-l: #d3eee9; --a-d: #5fd3c3; --t-d: #14302c; }
@@ -866,17 +880,43 @@ html[data-theme="dark"] .rec-btn { border-color: #3d1c18; }
 
 /* ---------- Wider screens: the binder page on a table ---------- */
 @media (min-width: 760px) {
-  .shell {
+  html, body { background-color: var(--desk); }
+  .shell:not([data-layout="bare"]), .bare-main, .index-wrap { position: relative; background-color: var(--page); border: 1px solid var(--line); box-shadow: var(--binder); }
+  .shell, .index-wrap {
+    --binder: inset 0 1px 0 var(--edge-light), 0 0 0 1px rgba(60, 40, 20, 0.05), 0 2px 4px rgba(60, 40, 20, 0.08), 0 30px 60px -24px rgba(60, 40, 20, 0.5);
+  }
+  .shell[data-layout="bare"] { padding: 48px 0; }
+  html[data-theme="dark"] :is(.shell, .index-wrap) { --binder: inset 0 1px 0 var(--edge-light), 0 30px 60px -20px #000; }
+  .shell:not([data-layout="bare"]) {
     margin: 28px auto 0; min-height: calc(100dvh - 70px);
     padding-left: 34px;
-    background-color: var(--sheet-2);
-    background-image: radial-gradient(circle 7px at 17px 50%, var(--paper) 96%, transparent 100%);
-    background-size: 34px 120px; background-repeat: repeat-y;
-    border: 1px solid var(--line); border-bottom: 0; border-radius: 30px 30px 0 0;
-    box-shadow: var(--shadow-lift);
+    background-image: linear-gradient(90deg, rgba(60, 40, 20, 0.1), transparent 22px);
+    border-bottom: 0; border-radius: 26px 26px 0 0;
+  }
+  /* The binder's rings, over the page's left edge. */
+  .shell:not([data-layout="bare"])::before, .bare-main::after, .index-wrap::before {
+    content: ""; position: absolute; left: -16px; top: 28px; bottom: 28px; width: 48px; pointer-events: none;
+    background: url("../ring.svg") left top / 48px 132px no-repeat space;
+  }
+  html[data-theme="dark"] .shell:not([data-layout="bare"])::before, html[data-theme="dark"] .bare-main::after, html[data-theme="dark"] .index-wrap::before { filter: brightness(0.62) contrast(1.15); }
+
+  /* The screen list is a page of the binder too. */
+  .index-wrap { margin: 28px auto 40px; padding: 32px 36px 40px 56px; border-radius: 26px; }
+
+  /* Signed out: the closed binder's first page, its color tabs down the
+     right edge as on the app's icon. */
+  .bare-main {
+    flex: none; margin: auto; min-height: 0; padding: 48px 44px 44px 60px; border-radius: 26px;
+  }
+  .bare-main::before {
+    position: absolute; right: -15px; top: 44px; width: 14px; height: 296px; margin: 0; border-radius: 0 7px 7px 0;
+    background: linear-gradient(180deg,
+      #b42318 0 11%, transparent 0 12.5%, #0b6b61 0 23.5%, transparent 0 25%, #a3154c 0 36%, transparent 0 37.5%,
+      #1f5ca3 0 48.5%, transparent 0 50%, #3c47a0 0 61%, transparent 0 62.5%, #3b7417 0 73.5%, transparent 0 75%,
+      #7a4a1f 0 86%, transparent 0 87.5%, #8a5300 0 100%);
   }
   .topbar { padding-top: 14px; padding-right: 16px; }
-  main { padding-left: 20px; padding-right: 28px; }
+  main:not(.bare-main) { padding-left: 20px; padding-right: 28px; }
   .grid-areas { grid-template-columns: repeat(3, 1fr); }
   .tabbar { padding-bottom: 18px; }
   .sheet-backdrop { align-items: center; }
@@ -912,3 +952,26 @@ html .list a.row { min-height: 44px; }
     font-family: var(--font-display); font-style: italic; font-size: 1.0625rem; font-weight: 600; color: var(--ink-2);
   }
 }
+:root { --ff-rail: 14rem; --ff-col-gap: 28px; }
+@media (min-width: 1600px) { :root { --ff-rail: 15rem; } }
+  /* What reaches above a column's top is drawn at the foot of the column
+     before it, so here the heading rows are not pulled up. */
+  html .shell[data-layout="columns"] .page > .section > .section-head:first-child { margin-top: 0; }
+  html .list > li.member-row > .btn-col { gap: 0; }
+  /* Under the rail the page is the binder's gutter; the tabs reach over its
+     edge onto the page. */
+  html .shell:not([data-layout="bare"]) {
+    --rail-edge: calc(34px + var(--ff-rail) - 6px);
+    background-image:
+      linear-gradient(90deg, rgba(60, 40, 20, 0.1), transparent 22px),
+      linear-gradient(90deg, var(--gutter) calc(var(--rail-edge) - 1px), var(--line) 0 var(--rail-edge), transparent 0);
+  }
+  html .page h1 { font-size: 2.375rem; }
+  html .page > .page-head { padding: 22px 24px 20px; }
+
+  /* Home's counts fill their row beside Today: larger, in the middle. */
+  html .shell[data-layout="dashboard"] .page > .home-main > .stat-row > .stat { justify-content: center; gap: 8px; padding: 18px 18px 14px; }
+  html .shell[data-layout="dashboard"] .stat .num { font-size: 3.5rem; }
+  html .shell[data-layout="dashboard"] .stat .lbl { font-size: 0.9375rem; }
+  html .shell[data-layout="dashboard"] .stat::before { left: 18px; width: 36px; }
+
