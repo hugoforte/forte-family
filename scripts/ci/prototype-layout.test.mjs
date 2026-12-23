@@ -127,6 +127,11 @@ describe("the prototype's shared layout", () => {
     for (const css of T) expect(rules(source(css)).some((r) => r.selectors.includes("html .seg") && r.decls["--ff-seg-bg"]), css).toBe(true);
   });
 
+  it("keeps the chosen theme's check readable in forced colors, which would paint its disc and stroke the same", () => {
+    const own = rules(source("css/theme-picker.css")).filter((r) => r.decls["forced-color-adjust"] === "none");
+    expect(own.map((r) => [r.media, r.selectors])).toEqual([["@media (forced-colors: active)", ['html body .theme-pick[aria-pressed="true"] .theme-check']]]);
+  });
+
   it("makes the dark bar's controls and the app's small buttons 44 px tap targets", () => {
     const tall = (sel) => layout.some((r) => !r.media && r.selectors.includes(sel) && r.decls["min-height"] === "44px");
     for (const sel of [".proto-banner a", ".proto-banner button", ".btn-sm", ".seg a", ".level-pick button", ".topbar .back", ".section-head > a"]) expect(tall(sel), sel).toBe(true);
