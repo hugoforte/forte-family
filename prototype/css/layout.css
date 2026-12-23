@@ -76,7 +76,9 @@ details > summary.row-title { display: flex; align-items: center; }
    that has more (the shades move with the scroll, so they show only where
    there is more). app.js scrolls the current tab into view. Every theme sets
    --ff-seg-bg to its .seg background. */
-@media (max-width: 699px) {
+/* 699.98, not 699: at a browser zoom the width can fall between 699 and 700
+   css px, where neither this nor the tablet rules would apply. */
+@media (max-width: 699.98px) {
   .seg {
     background:
       linear-gradient(to right, var(--ff-seg-bg) 45%, transparent) left / 32px 100% no-repeat local,
