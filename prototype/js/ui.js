@@ -1,5 +1,5 @@
 /* ForteFamily prototype: shared helpers and components. Every screen builds
-   its HTML from these, so the look stays one design system. */
+   its HTML from these, so every screen shares the same markup. */
 (function () {
   "use strict";
   var FF = window.FF;
@@ -55,9 +55,9 @@
   U.kids = function () { return FF.db.members.filter(function (m) { return m.role === "child"; }); };
   U.parents = function () { return FF.db.members.filter(function (m) { return m.role === "parent"; }); };
   U.avatar = function (m, small) {
-    if (!m) return '<span class="avatar' + (small ? " sm" : "") + '" style="background:#a8a29e">?</span>';
+    if (!m) return '<span class="avatar' + (small ? " sm" : "") + '">?</span>';
     var ini = m.name.split(" ").map(function (w) { return w[0]; }).join("").slice(0, 2);
-    return '<span class="avatar' + (small ? " sm" : "") + '" style="background:' + m.color + '" aria-hidden="true">' + esc(ini) + "</span>";
+    return '<span class="avatar' + (small ? " sm" : "") + '" style="--member-color:' + m.color + '" aria-hidden="true">' + esc(ini) + "</span>";
   };
 
   U.AREAS = ["calendar", "tasks", "choresAndRewards", "food", "health", "training", "meetings", "notes"];
@@ -123,7 +123,7 @@
   };
   U.linkRow = function (href, text, extra) { return '<a class="link-row" href="#' + href + '"><span>' + esc(text) + "</span>" + (extra || "") + '<span class="chev" aria-hidden="true">›</span></a>'; };
   U.row = function (href, title, meta, left, right) {
-    return '<li><a class="row" href="#' + href + '">' + (left || "") + '<span class="row-main"><span class="row-title">' + esc(title) + '</span>' + (meta ? '<span class="meta" style="display:block">' + meta + "</span>" : "") + "</span>" + (right || "") + '<span class="chev" aria-hidden="true">›</span></a></li>';
+    return '<li><a class="row" href="#' + href + '">' + (left || "") + '<span class="row-main"><span class="row-title">' + esc(title) + '</span>' + (meta ? '<span class="meta subline">' + meta + "</span>" : "") + "</span>" + (right || "") + '<span class="chev" aria-hidden="true">›</span></a></li>';
   };
   U.field = function (label, control, hint) { return '<label class="field"><span>' + esc(label) + (hint ? ' <span class="hint">' + esc(hint) + "</span>" : "") + "</span>" + control + "</label>"; };
   U.input = function (name, value, attrs) { return '<input class="input" name="' + name + '" value="' + esc(value == null ? "" : value) + '" ' + (attrs || "") + ">"; };
@@ -142,7 +142,11 @@
   U.note = function (items, title) {
     return '<details class="proto-note"><summary>' + esc(title || "Prototype notes") + "</summary><ul>" + items.map(function (i) { return "<li>" + i + "</li>"; }).join("") + "</ul></details>";
   };
-  U.yourPoints = function (n) { return '<p class="callout">You have <strong>' + U.pointsText(n) + "</strong>.</p>"; };
+  U.yourPoints = function (n) {
+    // Sticker Chart gives the callout a star sticker.
+    if (FF.themes.current().id === "sticker-chart") return '<p class="callout"><span class="callout-star" aria-hidden="true">' + U.icon("star", 28) + '</span><span>You have <strong>' + U.pointsText(n) + "</strong>.</span></p>";
+    return '<p class="callout">You have <strong>' + U.pointsText(n) + "</strong>.</p>";
+  };
   U.notAllowed = function (title, text) { return '<section class="page">' + U.pageHead(title) + '<p class="lede">' + esc(text) + "</p></section>"; };
 
   /* Sparkline and line chart, plain SVG. */
@@ -151,7 +155,7 @@
     var vals = pts.map(function (p) { return p.value; });
     var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals), span = max - min || 1;
     var d = pts.map(function (p, i) { return (i === 0 ? "M" : "L") + (i / (pts.length - 1) * 100).toFixed(2) + "," + (44 - (p.value - min) / span * 40).toFixed(2); }).join(" ");
-    return '<svg class="spark" viewBox="0 0 100 48" preserveAspectRatio="none" aria-hidden="true"><path d="' + d + '" fill="none" stroke="' + (color || "#0f766e") + '" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
+    return '<svg class="spark" viewBox="0 0 100 48" preserveAspectRatio="none" aria-hidden="true"><path d="' + d + '" fill="none" stroke="' + (color || "currentColor") + '" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
   };
   U.chart = function (pts, opts) {
     opts = opts || {};
@@ -164,13 +168,13 @@
     var x = function (i) { return L + i / (pts.length - 1) * (W - L - R); };
     var y = function (v) { return T + (1 - (v - min) / (max - min)) * (Hh - T - B); };
     var d = pts.map(function (p, i) { return (i === 0 ? "M" : "L") + x(i).toFixed(1) + "," + y(p.value).toFixed(1); }).join(" ");
-    var band = opts.band ? '<rect x="' + L + '" y="' + y(opts.band[1]).toFixed(1) + '" width="' + (W - L - R) + '" height="' + (y(opts.band[0]) - y(opts.band[1])).toFixed(1) + '" fill="#ccfbf1" opacity="0.7"/>' : "";
+    var band = opts.band ? '<rect x="' + L + '" y="' + y(opts.band[1]).toFixed(1) + '" width="' + (W - L - R) + '" height="' + (y(opts.band[0]) - y(opts.band[1])).toFixed(1) + '" class="chart-band"/>' : "";
     var ticks = [min + pad, (min + max) / 2, max - pad].map(function (v) { return '<text x="' + (L - 4) + '" y="' + (y(v) + 3).toFixed(1) + '" text-anchor="end">' + v.toFixed(opts.decimals == null ? 0 : opts.decimals) + "</text>"; }).join("");
     var first = new Date(pts[0].at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
     var last = new Date(pts[pts.length - 1].at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
     return '<svg class="chart" viewBox="0 0 ' + W + " " + Hh + '" role="img" aria-label="' + esc(opts.label || "Trend") + '">' + band + ticks +
-      '<path d="' + d + '" fill="none" stroke="#0f766e" stroke-width="2"/>' +
-      '<circle cx="' + x(pts.length - 1).toFixed(1) + '" cy="' + y(pts[pts.length - 1].value).toFixed(1) + '" r="3.5" fill="#0f766e"/>' +
+      '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="2"/>' +
+      '<circle cx="' + x(pts.length - 1).toFixed(1) + '" cy="' + y(pts[pts.length - 1].value).toFixed(1) + '" r="3.5" fill="currentColor"/>' +
       '<text x="' + L + '" y="' + (Hh - 6) + '">' + first + '</text><text x="' + (W - R) + '" y="' + (Hh - 6) + '" text-anchor="end">' + last + "</text></svg>";
   };
 
@@ -202,7 +206,9 @@
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',
     barcode: '<path d="M4 5v14M7 5v14M10 5v14M14 5v14M16 5v14M20 5v14"/>',
     link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
-    doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/>'
+    doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/>',
+    star: '<path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z"/>',
+    palette: '<path d="M12 3a9 9 0 100 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.8-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 004-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/>'
   };
   U.icon = function (name, size) {
     return '<svg viewBox="0 0 24 24" width="' + (size || 24) + '" height="' + (size || 24) + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (P[name] || P.doc) + "</svg>";
@@ -222,7 +228,7 @@
     return new Promise(function (resolve) {
       var wrap = document.createElement("div");
       wrap.className = "sheet-backdrop";
-      wrap.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-label="Confirm"><p>' + esc(question) + '</p><div class="btn-row"><button type="button" class="btn btn-lg ' + (danger ? "btn-secondary" : "btn-primary") + '" data-ok' + (danger ? ' style="color:var(--red-700)"' : "") + ">" + esc(okText || "OK") + '</button><button type="button" class="btn btn-lg btn-secondary" data-cancel>Cancel</button></div></div>';
+      wrap.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-label="Confirm"><p>' + esc(question) + '</p><div class="btn-row"><button type="button" class="btn btn-lg ' + (danger ? "btn-secondary btn-delete" : "btn-primary") + '" data-ok>' + esc(okText || "OK") + '</button><button type="button" class="btn btn-lg btn-secondary" data-cancel>Cancel</button></div></div>';
       function done(v) { wrap.remove(); resolve(v); }
       wrap.addEventListener("click", function (e) {
         if (e.target === wrap || e.target.closest("[data-cancel]")) done(false);

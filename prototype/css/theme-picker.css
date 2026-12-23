@@ -1,0 +1,19 @@
+/* The Theme screens' rows (js/screens-built.js, themeList). Loaded after
+   every theme's stylesheet. A row is a button, so it drops the theme's
+   button chrome (Sticker Chart's outlined pill, for one) and reads as a
+   list row; color and type stay the theme's. The picture of each theme
+   gets its size and shape here. */
+html body .theme-pick {
+  display: flex; align-items: center; justify-content: flex-start; gap: 12px;
+  width: 100%; min-height: 44px; padding: 4px 0; margin: 0;
+  background: none; border: 0; border-radius: 0; box-shadow: none; transform: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+html body .theme-pick .row-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+html body .theme-thumb {
+  display: block; flex: none; width: 56px; height: 84px;
+  object-fit: cover; object-position: top;
+  border-radius: 8px; border: 1px solid currentColor;
+}
+html body .theme-pick[aria-pressed="true"] .theme-thumb { outline: 3px solid currentColor; outline-offset: 2px; }
+html body .theme-pick:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }

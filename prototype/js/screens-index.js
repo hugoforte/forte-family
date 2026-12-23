@@ -1,5 +1,6 @@
 /* ForteFamily prototype: every screen, for the index page. [path, title, slice]
-   A slice number marks a planned screen; null marks one the app has today. */
+   A slice number marks a planned screen; null marks one the app has today;
+   a word marks an idea on no slice yet, shown as its badge. */
 (function () {
   "use strict";
   window.FF = window.FF || {};
@@ -19,6 +20,8 @@
       ["/proposals", "Proposals and the Parents' queue", null],
       ["/activity", "Activity", null],
       ["/notifications", "Notifications on this device", null],
+      ["/theme", "Theme: pick how the app looks for you", "idea"],
+      ["/family/theme", "The Family's theme, for who has not picked (Parents)", "idea"],
       ["/ai-clients", "Outside AI clients (connector setup)", null],
       ["/backup", "Backup status", null],
       ["/worker", "The Worker", null],

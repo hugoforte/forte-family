@@ -3,30 +3,33 @@
    feedback" box. Feedback stays in this browser (its own localStorage key,
    which the prototype's Reset leaves alone) and is never sent anywhere: it
    leaves only when someone copies it or hands it to the share sheet.
-   "Copy all feedback" writes the text format agreed with the work page
-   mockup (work.hugoforte.com/mockup), so both read the same, with the
-   design's name (js/design.js) on its first line. Its look is in
-   css/feedback.css, apart from the app's. */
+   Each item keeps the theme it was written in (js/themes.js), and "Copy all
+   feedback" names it on the item, in the text format agreed with the work
+   page mockup (work.hugoforte.com/mockup), so both read the same. Its look
+   is in css/feedback.css, apart from the themes'. */
 (function () {
   "use strict";
   var FF = (window.FF = window.FF || {});
-  var BASE_KEY = "ff-prototype-feedback-v1";
+  var KEY = "ff-prototype-feedback-v2";
   var NAME = "ForteFamily prototype";
-  // js/design.js names the design this page shows. Without it there is no
-  // key to keep feedback under, so the tool stops rather than guess one.
-  function design() {
-    if (FF.DESIGN == null || String(FF.DESIGN) === "") {
-      throw new Error("feedback.js: FF.DESIGN is not set on " + location.pathname + ". Load js/design.js before js/feedback.js.");
-    }
-    return String(FF.DESIGN);
+  // Before the designs became themes, each kept its feedback under its own
+  // key. load() moves it into KEY once, with the theme it was written in,
+  // and deletes the old key.
+  var OLD_KEYS = [
+    ["ff-prototype-feedback-v1", "Current"],
+    ["ff-prototype-feedback-v1-design-a", "Sticker Chart"],
+    ["ff-prototype-feedback-v1-design-b", "Rooms"],
+    ["ff-prototype-feedback-v1-design-c", "Family Binder"],
+    ["ff-prototype-feedback-v1-design-d", "Fridge Door"]
+  ];
+  // The theme the screen is drawn in. Without js/themes.js there is no
+  // theme to record, so the tool stops rather than guess one.
+  function themeName() {
+    var t = FF.themes && FF.themes.current();
+    if (!t) throw new Error("feedback.js: no theme on " + location.pathname + ". Load js/themes.js in <head> before js/feedback.js.");
+    return t.name;
   }
-  // Every design on the site shares one origin, so each keeps its feedback
-  // under its own key. "Current" keeps the original key: feedback left before
-  // there were other designs stays where it was.
-  function key() {
-    var d = design();
-    return d === "Current" ? BASE_KEY : BASE_KEY + "-design-" + d.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  }
+  function key() { return KEY; }
   var TAGS = ["too long", "unclear", "wrong order", "like it"];
   var PAGE = null; // an item with no section is about the whole screen
 
@@ -38,17 +41,73 @@
     });
   }
 
+  function parse(raw) {
+    var items = JSON.parse(raw || "[]");
+    return Array.isArray(items) ? items : [];
+  }
+  // Same feedback: the theme it was tagged with aside.
+  function sameItem(a, b) {
+    return JSON.stringify([a.screen, a.section, a.text, a.tags]) === JSON.stringify([b.screen, b.section, b.text, b.tags]);
+  }
+  /* Nothing old is lost: a key goes only once every item in it is in KEY,
+     saved. A key that does not read as a list of items stays as it is. An id
+     already in KEY with other feedback under it keeps both, the old one under
+     a free id. A KEY that does not read as a list stops the move, since
+     rebuilding it from the old keys would lose what it holds. When the merged
+     list cannot be saved, it is returned for this read and the old keys
+     stay, so the feedback still shows and the move runs again next read. */
+  function migrate() {
+    var found = OLD_KEYS.filter(function (k) { return localStorage.getItem(k[0]) != null; });
+    if (!found.length) return null;
+    var raw = localStorage.getItem(KEY);
+    var items = raw == null ? [] : JSON.parse(raw);
+    if (!Array.isArray(items)) throw new Error(KEY + " holds " + typeof items + ", not a list.");
+    var byId = {};
+    items.forEach(function (i) { if (i && typeof i.id === "string") byId[i.id] = i; });
+    var added = 0;
+    var done = found.filter(function (k) {
+      var old;
+      try { old = JSON.parse(localStorage.getItem(k[0])); } catch (e) { console.warn("Old feedback under " + k[0] + " could not be read; it stays there.", e); return false; }
+      if (!Array.isArray(old)) { console.warn("Old feedback under " + k[0] + " is not a list; it stays there."); return false; }
+      var whole = true;
+      old.forEach(function (i) {
+        if (!i || typeof i !== "object" || typeof i.id !== "string") { whole = false; return; }
+        var item = Object.assign({}, i, { theme: typeof i.theme === "string" && i.theme ? i.theme : k[1] });
+        for (var n = 1, id = i.id; byId[id]; id = i.id + "-" + ++n) {
+          if (sameItem(byId[id], item)) return; // already moved
+        }
+        item.id = id;
+        byId[id] = item;
+        items.push(item);
+        added++;
+      });
+      if (!whole) console.warn("Some old feedback under " + k[0] + " has no id; the key stays there.");
+      return whole;
+    });
+    // The old keys go only once the merged list is saved.
+    if (added) {
+      try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {
+        console.warn("Old feedback could not be saved in the one store; it stays under its old keys.", e);
+        return items;
+      }
+    }
+    done.forEach(function (k) { localStorage.removeItem(k[0]); });
+    return null;
+  }
+
   function load() {
+    var unsaved = null;
+    try { unsaved = migrate(); } catch (e) { console.warn("Old feedback could not be moved; it stays under its old keys.", e); }
     try {
-      var items = JSON.parse(localStorage.getItem(key()) || "[]");
-      if (!Array.isArray(items)) return [];
+      var items = unsaved || parse(localStorage.getItem(KEY));
       // Hand-edited or older entries must not break every screen.
       return items.filter(function (i) { return i && typeof i.id === "string" && typeof i.screen === "string"; }).map(function (i) {
         return {
           id: i.id, screen: i.screen, screenTitle: String(i.screenTitle || i.screen),
           section: typeof i.section === "string" ? i.section : PAGE,
           tags: Array.isArray(i.tags) ? i.tags.filter(function (t) { return TAGS.indexOf(t) >= 0; }) : [],
-          text: typeof i.text === "string" ? i.text : "", at: Number(i.at) || 0
+          text: typeof i.text === "string" ? i.text : "", at: Number(i.at) || 0,
+          theme: typeof i.theme === "string" ? i.theme : ""
         };
       });
     } catch (e) {
@@ -57,7 +116,7 @@
     }
   }
   function store(items) {
-    try { localStorage.setItem(key(), JSON.stringify(items)); } catch (e) {
+    try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {
       console.warn("Feedback could not be saved", e);
       toast("Feedback could not be saved in this browser.");
     }
@@ -86,13 +145,22 @@
       items.push({
         id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
         screen: fields.screen, screenTitle: fields.screenTitle, section: fields.section,
-        tags: tags, text: text, at: Date.now()
+        tags: tags, text: text, at: Date.now(), theme: themeName()
       });
     }
     store(items);
   }
   function remove(id) { store(load().filter(function (i) { return i.id !== id; })); }
-  function clear() { localStorage.removeItem(key()); }
+  // Clear deletes what load() shows, old keys not moved yet included; an old
+  // key that does not read as a list was never shown, so it stays.
+  function clear() {
+    localStorage.removeItem(KEY);
+    OLD_KEYS.forEach(function (k) {
+      var old;
+      try { old = JSON.parse(localStorage.getItem(k[0])); } catch (e) { return; }
+      if (Array.isArray(old)) localStorage.removeItem(k[0]);
+    });
+  }
 
   /* ----- The text that "Copy all feedback" gives ----- */
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -111,7 +179,7 @@
     var d = now || new Date();
     var items = load();
     var lines = [
-      "Feedback on " + NAME + ", design " + design(),
+      "Feedback on " + NAME,
       "Version: " + (FF.VERSION == null ? "unknown" : FF.VERSION),
       "Copied: " + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + (zoneName(d) ? " " + zoneName(d) : ""),
       "Items: " + items.length
@@ -133,7 +201,7 @@
       mine.sort(function (a, b) { return (a.section === PAGE ? 0 : 1) - (b.section === PAGE ? 0 : 1) || a.at - b.at; });
       lines.push("", "## " + title + " (#" + path + ")");
       mine.forEach(function (i) {
-        var head = "- " + (i.section === PAGE ? "Page" : i.section) + (i.tags.length ? " [" + i.tags.join(", ") + "]" : "");
+        var head = "- " + (i.section === PAGE ? "Page" : i.section) + (i.tags.length ? " [" + i.tags.join(", ") + "]" : "") + (i.theme ? " [theme: " + i.theme + "]" : "");
         var body = i.text ? i.text.split(/\r?\n/) : [];
         lines.push(body.length ? head + ": " + body[0] : head);
         body.slice(1).forEach(function (l) { lines.push("  " + l); });
@@ -197,7 +265,7 @@
     box.setAttribute("aria-label", "Page feedback");
     box.innerHTML = '<div class="fb-page-head"><h2>Page feedback</h2>' + pill(PAGE, page.length) + "</div>" +
       (page.length ? '<ul class="fb-list">' + page.map(itemHtml).join("") + "</ul>" : '<p class="fb-meta">Anything about this screen as a whole.</p>') +
-      '<p class="fb-meta">Feedback stays in this browser and is never sent. ' + (total ? total + " left on all screens of design " : "None left yet in design ") + esc(design()) + ".</p>" +
+      '<p class="fb-meta">Feedback stays in this browser and is never sent. ' + (total ? total + " left on all screens." : "None left yet.") + "</p>" +
       '<div class="fb-bar"><button type="button" class="fb-btn" data-fb="copy">Copy all feedback</button>' +
       (navigator.share ? '<button type="button" class="fb-btn" data-fb="share">Share</button>' : "") +
       '<button type="button" class="fb-btn fb-danger" data-fb="clear"' + (total ? "" : " disabled") + ">Clear feedback</button></div>";
@@ -277,7 +345,7 @@
   }
   function shareAll() {
     if (!navigator.share) return copyAll();
-    return navigator.share({ title: "Feedback on " + NAME + ", design " + design(), text: text() }).catch(function (e) {
+    return navigator.share({ title: "Feedback on " + NAME, text: text() }).catch(function (e) {
       if (e && e.name !== "AbortError") { console.warn("Share failed", e); copyAll(); }
     });
   }
@@ -322,7 +390,7 @@
     } else if (what === "share") {
       shareAll();
     } else if (what === "clear") {
-      confirmIt("Delete all " + load().length + " pieces of feedback on every screen of design " + design() + "? Other designs keep theirs. This cannot be undone.", "Clear feedback").then(function (ok) {
+      confirmIt("Delete all " + load().length + " pieces of feedback on every screen? This cannot be undone.", "Clear feedback").then(function (ok) {
         if (!ok) return;
         clear();
         toast("Feedback cleared.");
@@ -334,6 +402,7 @@
 
   // app.js calls this after it draws a screen.
   FF.afterRender = function (path, route) {
+    themeName(); // fails on the first screen drawn, not on the first save
     current = { path: path, title: (route && route.title) || path };
     closeSheet();
     decorate();

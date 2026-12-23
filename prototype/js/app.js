@@ -34,13 +34,53 @@
     var v = U.viewer();
     return '<div class="proto-banner" role="note"><span class="tag">Prototype, made-up data</span>' +
       '<button type="button" class="viewas" data-action="viewAsSheet" title="View as another Member" aria-label="Viewing as ' + esc(v.name) + ", " + (v.role === "parent" ? "a Parent" : "a Child") + '. Change">as ' + esc(U.first(v)) + " ▾</button>" +
-      '<span class="spacer"></span><a href="screens.html">Screens</a><button type="button" data-action="resetData" title="Reset the made-up data">Reset</button></div>';
+      '<span class="spacer"></span><a href="index.html">Screens</a><button type="button" data-action="resetData" title="Reset the made-up data">Reset</button>' +
+      FF.themes.modeButton() + "</div>";
   }
 
-  function header(route, path) {
+  /* The Area a path belongs to, named the way each theme's CSS colors it.
+     The markup carries all four names, so every theme styles the same
+     screens: Sticker Chart reads tone-<x> classes, Rooms data-room, Family
+     Binder the shell's data-area, Fridge Door zone z-<x> classes and
+     <html data-zone>. A name a theme does not know does nothing in it. */
+  var TONES = { "": "home", chores: "chores", training: "training", proposals: "proposals", health: "health", calendar: "calendar", tasks: "tasks", food: "food", meetings: "meetings", notes: "notes", chat: "agent" };
+  function toneOf(path) { return TONES[path.split("/")[1] || ""] || "more"; }
+  FF.toneOf = toneOf;
+  var ROOMS = [["/chores", "chores"], ["/training", "training"], ["/proposals", "proposals"], ["/health", "health"], ["/calendar", "calendar"],
+    ["/tasks", "tasks"], ["/food", "food"], ["/meetings", "meetings"], ["/notes", "notes"], ["/chat", "chat"], ["/family", "family"],
+    ["/access", "access"], ["/activity", "activity"], ["/notifications", "bell"], ["/backup", "backup"], ["/worker", "worker"], ["/ai-clients", "key"]];
+  function roomOf(path, route) {
+    if (path === "/" || route.bare) return "home";
+    var hit = ROOMS.find(function (r) { return path === r[0] || path.indexOf(r[0] + "/") === 0; });
+    return hit ? hit[1] : "more";
+  }
+  var AREA_PREFIXES = ["chores", "training", "proposals", "health", "calendar", "tasks", "food", "meetings", "notes"];
+  function areaOf(path) {
+    if (path === "/" || path.indexOf("/signin") === 0) return "home";
+    var first = path.split("/")[1] || "";
+    return AREA_PREFIXES.indexOf(first) >= 0 ? first : "ink";
+  }
+  function zoneOf(path) {
+    var m = /^\/(chores|training|health|calendar|tasks|food|meetings|notes|chat)/.exec(path);
+    if (!m) return "home";
+    return m[1] === "chat" ? "agent" : m[1];
+  }
+  FF.zoneOf = zoneOf;
+
+  // The family name's mark at the top left is each theme's own.
+  var HOUSE_MARK = '<span class="family-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M12 17.5s-3-1.8-3-3.9a1.6 1.6 0 013-.8 1.6 1.6 0 013 .8c0 2.1-3 3.9-3 3.9z"/></svg></span>';
+  function familyLink(theme) {
+    var name = esc(FF.db.family.name);
+    if (theme.id === "sticker-chart") return '<a class="family" href="#/"><span class="family-mark tone-home" aria-hidden="true">' + U.icon("home", 20) + "</span>" + name + "</a>";
+    if (theme.id === "rooms") return '<a class="family" href="#/">' + HOUSE_MARK + "<span>" + name + "</span></a>";
+    if (theme.id === "fridge-door") return '<a class="family" href="#/"><img class="family-mark" src="' + theme.icon + '" alt="" width="28" height="28">' + name + "</a>";
+    return '<a class="family" href="#/">' + name + "</a>";
+  }
+
+  function header(route, path, theme) {
     var left = route.back
       ? '<a class="back" href="#' + route.back + '"><span aria-hidden="true">‹</span> ' + esc(route.backLabel || "Back") + "</a>"
-      : '<a class="family" href="#/">' + esc(FF.db.family.name) + "</a>";
+      : familyLink(theme);
     return '<header class="topbar">' + left + '<div class="right">' +
       '<a class="icon-btn" href="#/chat" title="Talk to your Agent" aria-label="Talk to your Agent">' + U.icon("chat") + "</a>" +
       '<a class="icon-btn" href="#/notifications" title="Notifications" aria-label="Notifications">' + U.icon("bell") + "</a>" +
@@ -58,26 +98,31 @@
     if (s.workerDown) {
       out += '<p class="notice" role="alert">3 pieces of AI Work are waiting: the Worker was last seen ' + esc(U.when(Date.now() - 5 * 3600e3)) + ". Tell whoever looks after the Family's Worker. <a href=\"#/worker\">The Worker</a></p>";
     }
-    return out;
+    // Fridge Door sets its notices on a band of their own.
+    return out && FF.themes.current().id === "fridge-door" ? '<div class="notices">' + out + "</div>" : out;
   }
 
   function tabbar(path) {
     var pending = U.isParent() ? FF.db.proposals.filter(function (p) { return p.status === "pending"; }).length : 0;
     return '<nav class="tabbar" aria-label="Main"><ul>' + TABS.map(function (t) {
       var dot = t.to === "/proposals" && pending ? '<span class="dot">' + pending + "</span>" : "";
-      return '<li><a href="#' + t.to + '"' + (t.match(path) ? ' aria-current="page"' : "") + ">" + U.icon(t.icon) + "<span>" + t.label + "</span>" + dot + "</a></li>";
+      return '<li><a class="tone-' + toneOf(t.to) + '" href="#' + t.to + '" data-room="' + t.icon + '"' + (t.match(path) ? ' aria-current="page"' : "") + ">" + U.icon(t.icon) + "<span>" + t.label + "</span>" + dot + "</a></li>";
     }).join("") + "</ul></nav>";
   }
 
-  var lastPath = null;
+  var lastPath = null, lastShownPath = null;
   function render(keepFlash) {
     var r = parse();
     var route = FF.routes[r.path] || (FF.dynamicRoute && FF.dynamicRoute(r.path)) || FF.routes["/404"];
+    // The viewer's own theme; the Family's default on the signed-out screens.
+    var theme = FF.themes.sync(route.bare ? null : FF.db.viewerId);
     if (r.path !== lastPath) {
       if (!keepFlash) FF.flash = {};
       lastPath = r.path;
       window.scrollTo(0, 0);
     }
+    var entering = r.path !== lastShownPath;
+    lastShownPath = r.path;
     var body;
     try {
       body = route.render(r.params);
@@ -87,10 +132,17 @@
     }
     document.title = (route.title ? route.title + " · " : "") + "ForteFamily prototype";
     var root = document.getElementById("root");
+    // Blocks settle in only on a new screen, not on every click's re-render:
+    // each theme reads its own marker (#root.is-entering, .shell.enter or
+    // main.arrived).
+    root.classList.toggle("is-entering", entering);
+    document.body.setAttribute("data-room", roomOf(r.path, route));
+    document.documentElement.setAttribute("data-zone", zoneOf(r.path));
+    var shell = '<div class="shell tone-' + toneOf(r.path) + (entering ? " enter" : "") + '" data-area="' + areaOf(r.path) + '">';
     if (route.bare) {
-      root.innerHTML = banner() + '<div class="shell">' + body + "</div>";
+      root.innerHTML = banner() + shell + body + "</div>";
     } else {
-      root.innerHTML = banner() + '<div class="shell">' + header(route, r.path) + notices() + "<main>" + body + "</main></div>" + tabbar(r.path);
+      root.innerHTML = banner() + shell + header(route, r.path, theme) + notices() + "<main" + (entering ? ' class="arrived"' : "") + ">" + body + "</main></div>" + tabbar(r.path);
     }
     if (route.after) route.after(r.params);
     if (FF.afterRender) FF.afterRender(r.path, route); // feedback.js
@@ -158,7 +210,7 @@
       wrap.className = "sheet-backdrop";
       wrap.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-label="View as"><div><h2>View the app as</h2><p class="meta">The app shows each Member only what they may see and do.</p></div><ul class="list">' +
         FF.db.members.map(function (m) {
-          return '<li><button type="button" class="btn" style="width:100%;justify-content:flex-start;gap:12px;padding:0" data-pick="' + m.id + '">' + U.avatar(m) + '<span class="row-main" style="text-align:left"><span class="row-title">' + esc(m.name) + '</span><span class="meta" style="display:block">' + (m.role === "parent" ? "Parent" : "Child") + "</span></span>" + (m.id === FF.db.viewerId ? U.badge("now", "brand") : "") + "</button></li>";
+          return '<li><button type="button" class="btn member-pick" data-pick="' + m.id + '">' + U.avatar(m) + '<span class="row-main"><span class="row-title">' + esc(m.name) + '</span><span class="meta subline">' + (m.role === "parent" ? "Parent" : "Child") + "</span></span>" + (m.id === FF.db.viewerId ? U.badge("now", "highlight") : "") + "</button></li>";
         }).join("") + '</ul><button type="button" class="btn btn-secondary btn-lg" data-cancel>Cancel</button></div>';
       wrap.addEventListener("click", function (e) {
         var pick = e.target.closest("[data-pick]");
