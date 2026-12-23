@@ -30,7 +30,7 @@
         <ul class="bullets">
           <li>The Marlowe Family is invented: two Parents (Dana, Sam) and three Children (Juniper, Theo, Wren). Every name, address and number is made up.</li>
           <li>Tap <strong>as Dana</strong> in the dark bar to see the app as another Member. A Child sees less and their changes wait as Proposals.</li>
-          <li>The app has four themes: Sticker Chart, Rooms, Family Binder and Fridge Door. Each Member has their own; who has none gets the Family's theme. This list shows the Family's theme: <strong id="family-theme"></strong>.</li>
+          <li>Each Member picks their own theme: More, then Theme. There are four: Sticker Chart, Rooms, Family Binder and Fridge Door. A Parent sets the Family's theme for everyone who has not picked. This list shows the Family's theme: <strong id="family-theme"></strong>.</li>
           <li>Buttons and forms work. What you do stays on this phone; <strong>Reset</strong> puts the made-up data back.</li>
           <li>Screens with a <span class="badge badge-planned">planned</span> badge are slices not built yet: rough ideas to react to.</li>
           <li>Purple <strong>Prototype notes</strong> boxes list guesses and open questions on each screen.</li>
@@ -63,7 +63,7 @@
                 return (
                   '<a href="app.html#' + esc(s[0]) + '"><span class="row-main"><span class="row-title subline">' + esc(s[1]) +
                   '</span><span class="path">' + esc(s[0]) + "</span></span>" +
-                  (s[2] ? '<span class="badge badge-planned">planned · ' + s[2] + "</span>" : '<span class="badge badge-ok">built</span>') +
+                  (typeof s[2] === "number" ? '<span class="badge badge-planned">planned · ' + s[2] + "</span>" : s[2] ? '<span class="badge badge-planned">' + esc(s[2]) + "</span>" : '<span class="badge badge-ok">built</span>') +
                   "</a>"
                 );
               })

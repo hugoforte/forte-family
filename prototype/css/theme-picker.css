@@ -1,0 +1,10 @@
+/* The Theme screens' picture of each theme (js/screens-built.js, themeList).
+   Loaded after every theme's stylesheet; only size and shape here, so the
+   row around it keeps the theme's own look. */
+html body .theme-pick { align-items: center; gap: 12px; }
+html body .theme-thumb {
+  display: block; flex: none; width: 56px; height: 84px;
+  object-fit: cover; object-position: top;
+  border-radius: 8px; border: 1px solid currentColor;
+}
+html body .theme-pick[aria-pressed="true"] .theme-thumb { outline: 3px solid currentColor; outline-offset: 2px; }

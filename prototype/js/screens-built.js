@@ -124,7 +124,7 @@
     if (U.viewerCan("meetings")) areas.push(item("/meetings", "meetings", "Meetings", "Agenda, recording, Decisions", 9));
     if (U.viewerCan("notes")) areas.push(item("/notes", "notes", "Notes", "Family Notes", 10));
     areas.push(item("/chat", "chat", "Talk to your Agent", "Ask, plan, propose", 10));
-    var setup = [item("/notifications", "bell", "Notifications", "On this device"),item("/training/connections", "plug", "Connections", "Your outside services"), item("/ai-clients", "key", "Outside AI clients", "Use your Agent from Claude, ChatGPT and others")];
+    var setup = [item("/theme", "palette", "Theme", FF.themes.themeFor(db().viewerId).name + (FF.themes.memberChoice(db().viewerId) ? "" : ", the Family's")), item("/notifications", "bell", "Notifications", "On this device"),item("/training/connections", "plug", "Connections", "Your outside services"), item("/ai-clients", "key", "Outside AI clients", "Use your Agent from Claude, ChatGPT and others")];
     if (isP) setup.push(item("/backup", "backup", "Backup", "Nightly encrypted copy"), item("/worker", "worker", "The Worker", "Runs the Family's AI Work"));
     return '<section class="page">' + U.pageHead("More") +
       '<div class="section"><h2>Family</h2><ul class="list">' + fam.join("") + "</ul></div>" +
@@ -146,6 +146,7 @@
     var out = '<section class="page">' + U.pageHead("Family") + U.msg("family") + list;
     if (isP) {
       out += U.linkRow("/access", "Access: what Members and Agents may do");
+      out += U.linkRow("/family/theme", "The Family's theme", '<span class="meta-minor">' + esc(FF.themes.familyDefault().name) + "</span>");
       out += '<form class="card form" data-submit="addMember" aria-label="Add a Member"><h2>Add a Member</h2><p class="meta">They sign in with this email address to join.</p>' +
         U.field("Name", U.input("name", "", "required maxlength=80")) +
         U.field("Email address", U.input("email", "", 'type="email" required autocomplete="off"')) +
@@ -158,7 +159,8 @@
     out += U.note([
       "Copied from the real Family page: Members with Reset sign-in and Remove, the Access link, Add a Member, and the Worker check.",
       "Today adding a Member sends no email: they just sign in with that address. Should the app send an invite link? (open question)",
-      "Children see the same list, without the buttons."
+      "Children see the same list, without the buttons.",
+      "The Family's theme row is new here, not in the app: an idea to react to."
     ]);
     return out + "</section>";
   } };
@@ -900,6 +902,62 @@
   } };
   A.toggleNotifications = function () { db().settings.notifications = !db().settings.notifications; flash("notifications", db().settings.notifications ? "Notifications are on." : "Notifications are off."); };
   A.sendTest = function () { flash("notifications", "Sent. It arrives in a moment."); setTimeout(function () { U.toast("ForteFamily: this is a test notification."); }, 1200); };
+
+  /* ======================= Theme (js/themes.js) ======================= */
+  // The four themes, each with a small picture of its Home and its name.
+  // The one marked is the one in use; picking runs the action given.
+  function themeList(chosen, action, mark) {
+    return '<ul class="list theme-list" aria-label="Themes">' + FF.themes.list.map(function (t) {
+      var on = t.id === chosen.id;
+      return '<li><button type="button" class="btn member-pick theme-pick" data-action="' + action + '" data-theme-id="' + t.id + '" aria-pressed="' + on + '">' +
+        '<img class="theme-thumb" src="' + t.preview + '" alt="" width="390" height="844" loading="lazy">' +
+        '<span class="row-main"><span class="row-title">' + esc(t.name) + '</span><span class="meta subline">' + esc(t.blurb) + "</span></span>" +
+        (on ? U.badge(mark, "highlight") : "") + "</button></li>";
+    }).join("") + "</ul>";
+  }
+  R["/theme"] = { title: "Theme", back: "/more", backLabel: "More", render: function () {
+    var v = U.viewer(), mine = FF.themes.memberChoice(v.id), fam = FF.themes.familyDefault();
+    var out = '<section class="page">' + U.pageHead("Theme", { badge: U.badge("idea", "planned"), lede: "How the app looks for you. Everyone in the Family picks their own." }) + U.msg("theme") +
+      '<div class="section"><h2>Your theme</h2>' + themeList(mine || fam, "pickTheme", mine ? "yours" : "the Family's") + "</div>";
+    out += mine
+      ? '<div class="card secondary"><p>You picked your own. The Family\'s theme is ' + esc(fam.name) + '.</p><div class="btn-row"><button class="btn btn-secondary" data-action="followFamilyTheme">Use the Family\'s theme</button></div></div>'
+      : '<p class="meta">You have not picked one, so you have the Family\'s theme, ' + esc(fam.name) + ". Pick one to make it yours.</p>";
+    out += '<p class="meta">Light or dark is a separate switch for each theme: the sun or moon in the dark bar at the top.</p>';
+    if (U.isParent()) out += U.linkRow("/family/theme", "The Family's theme", '<span class="meta-minor">' + esc(fam.name) + "</span>");
+    out += U.note([
+      "An idea, not in the app or a slice yet: each Member keeps their own theme, so a Child who loves stickers and a Parent who wants a calm binder do not have to agree. View as shows each Member's own.",
+      "A Child picks their own with no Proposal: it changes only how the app looks to them.",
+      "Kept in this browser here (Reset leaves it alone). Guess: the app keeps it with the Member, so it follows them to every phone they sign in on.",
+      "Open question: on a shared phone, before anyone has signed in, the sign-in screens show the Family's theme. Is that right?"
+    ]);
+    return out + "</section>";
+  } };
+  A.pickTheme = function (el, d) {
+    FF.themes.setMember(db().viewerId, d.themeId);
+    flash("theme", "Your theme is " + FF.themes.byId(d.themeId).name + ".");
+  };
+  A.followFamilyTheme = function () {
+    FF.themes.setMember(db().viewerId, null);
+    flash("theme", "You have the Family's theme again: " + FF.themes.familyDefault().name + ".");
+  };
+
+  R["/family/theme"] = { title: "The Family's theme", back: "/family", backLabel: "Family", render: function () {
+    if (!U.isParent()) return U.notAllowed("The Family's theme", "Only Parents set the Family's theme. You pick your own on More, Theme.");
+    var fam = FF.themes.familyDefault();
+    var own = db().members.filter(function (m) { return FF.themes.memberChoice(m.id); });
+    return '<section class="page">' + U.pageHead("The Family's theme", { badge: U.badge("idea", "planned"), lede: "For every Member who has not picked their own theme, and for the sign-in screens." }) + U.msg("familyTheme") +
+      '<div class="section"><h2>The Family\'s theme</h2>' + themeList(fam, "pickFamilyTheme", "the Family's") + "</div>" +
+      U.listSection("Picked their own", own, function (m) {
+        return "<li>" + U.avatar(m) + '<span class="row-main"><span class="row-title">' + esc(m.name) + '</span><span class="meta subline">' + esc(FF.themes.memberChoice(m.id).name) + "</span></span></li>";
+      }, { empty: "Nobody yet: everyone has the Family's theme." }) +
+      U.note(["An idea, not in the app or a slice yet.", "Changing it changes nobody's own pick. Guess: a Parent cannot pick a theme for another Member."]) + "</section>";
+  } };
+  A.pickFamilyTheme = function (el, d) {
+    FF.themes.setFamily(d.themeId);
+    var name = FF.themes.byId(d.themeId).name;
+    U.log(U.viewer().name + " set the Family's theme to " + name);
+    flash("familyTheme", "The Family's theme is " + name + ".");
+  };
 
   /* ======================= Backup ======================= */
   R["/backup"] = { title: "Backup", back: "/more", backLabel: "More", render: function () {

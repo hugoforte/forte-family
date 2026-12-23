@@ -52,6 +52,10 @@ const drawn = () => ({
 const saved = () => JSON.parse(localStorage.getItem(KEY));
 const click = (el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 const settle = () => new Promise((r) => setTimeout(r, 0));
+async function pick(id) {
+  click(document.querySelector(`.theme-pick[data-theme-id="${id}"]`));
+  await settle();
+}
 async function viewAs(memberId) {
   click(document.querySelector(".viewas"));
   await settle();
@@ -98,6 +102,86 @@ describe("a Member's theme", () => {
     show("#/");
     expect(drawn().theme).toBe("rooms");
     expect(saved()).toEqual({ family: "family-binder", members: { m1: "rooms", m3: "fridge-door" } });
+  });
+
+  it("starts as the Family's default, and is saved with the Member they pick it as", async () => {
+    loadApp("#/theme");
+    expect(drawn()).toEqual({ theme: "sticker-chart", css: "themes/sticker-chart/css/sticker-chart.css" });
+    expect(document.querySelector('.theme-pick[aria-pressed="true"]').textContent).toContain("Sticker Chart");
+    expect(document.querySelector("main").textContent).toContain("You have not picked one, so you have the Family's theme, Sticker Chart.");
+
+    await pick("rooms");
+    expect(saved()).toEqual({ family: null, members: { m1: "rooms" } });
+    expect(drawn()).toEqual({ theme: "rooms", css: "themes/rooms/css/rooms.css" });
+    expect(document.querySelector(".status-msg").textContent).toBe("Your theme is Rooms.");
+    expect(document.querySelector('.theme-pick[aria-pressed="true"]').getAttribute("data-theme-id")).toBe("rooms");
+
+    show("#/more");
+    expect(document.querySelector('a.row[href="#/theme"]').textContent).toContain("Rooms");
+  });
+
+  it("follows the Family's default when the Member has not picked, and on the signed-out screens", async () => {
+    loadApp("#/theme");
+    await pick("rooms"); // Dana's own
+    show("#/family/theme");
+    await pick("fridge-door");
+    expect(saved()).toEqual({ family: "fridge-door", members: { m1: "rooms" } });
+    expect(drawn().theme, "Dana keeps her own").toBe("rooms");
+    expect(document.querySelector(".status-msg").textContent).toBe("The Family's theme is Fridge Door.");
+    expect(window.FF.db.activity[0].text).toBe("Dana Marlowe set the Family's theme to Fridge Door");
+
+    show("#/signin");
+    expect(drawn().theme, "signed out: the Family's").toBe("fridge-door");
+    expect(document.querySelector(".signin-logo").getAttribute("src")).toBe("themes/fridge-door/icon.svg");
+    show("#/");
+    expect(drawn().theme).toBe("rooms");
+
+    await viewAs("m4"); // Theo has not picked
+    expect(drawn().theme).toBe("fridge-door");
+  });
+
+  it("switches with View as, to each Member's own", async () => {
+    loadApp("#/theme");
+    await pick("rooms");
+    await viewAs("m3");
+    show("#/theme");
+    await pick("family-binder");
+    expect(saved().members).toEqual({ m1: "rooms", m3: "family-binder" });
+    expect(window.FF.db.proposals.filter((p) => p.status === "pending").length, "a Child's own look needs no Proposal").toBe(
+      window.FF.load().proposals.filter((p) => p.status === "pending").length,
+    );
+
+    await viewAs("m1");
+    expect(drawn()).toEqual({ theme: "rooms", css: "themes/rooms/css/rooms.css" });
+    await viewAs("m3");
+    expect(drawn()).toEqual({ theme: "family-binder", css: "themes/family-binder/css/family-binder.css" });
+    await viewAs("m5"); // Wren, no sign-in, has not picked
+    expect(drawn().theme).toBe("sticker-chart");
+  });
+
+  it("goes back to the Family's default on Use the Family's theme", async () => {
+    loadApp("#/theme");
+    await pick("fridge-door");
+    click(document.querySelector('[data-action="followFamilyTheme"]'));
+    await settle();
+    expect(saved()).toEqual({ family: null, members: {} });
+    expect(drawn().theme).toBe("sticker-chart");
+  });
+
+  it("lets only Parents set the Family's default", async () => {
+    loadApp("#/");
+    await viewAs("m3");
+    show("#/family/theme");
+    expect(document.querySelector(".theme-pick")).toBeNull();
+    expect(document.querySelector("main").textContent).toContain("Only Parents set the Family's theme.");
+  });
+
+  it("is kept through the prototype's Reset", async () => {
+    loadApp("#/theme");
+    await pick("rooms");
+    window.FF.reset();
+    window.FF.rerender();
+    expect(drawn().theme).toBe("rooms");
   });
 
   it("paints the first screen in the viewer's theme from <head>, and the Family's on a signed-out screen", () => {

@@ -84,6 +84,7 @@ describe("the prototype site", () => {
     const head = html.slice(0, html.indexOf("</head>"));
     expect(head).toContain('<script src="js/themes.js" data-page="app"></script>');
     expect(head.indexOf("js/themes.js")).toBeLessThan(head.indexOf("css/feedback.css"));
+    expect(head.indexOf("css/feedback.css")).toBeLessThan(head.indexOf("css/theme-picker.css"));
     const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
     expect(scripts).toEqual(["js/themes.js", "js/data.js", "js/ui.js", "js/app.js", "js/screens-built.js", "js/screens-planned.js", "js/screens-index.js", "js/feedback.js"]);
     expect(read("index.html")).toContain('<script src="js/themes.js" data-page="list"></script>');
@@ -93,7 +94,13 @@ describe("the prototype site", () => {
     const bare = [...read("js/screens-built.js").matchAll(/R\["([^"]+)"\] = \{[^}]*bare: true/g)].map((m) => m[1]);
     expect(bare.length).toBeGreaterThan(3);
     for (const path of bare) expect(T.signedOutPath(path), path).toBe(true);
-    for (const path of ["/", "/chores", "/family"]) expect(T.signedOutPath(path), path).toBe(false);
+    for (const path of ["/", "/chores", "/theme", "/family/theme"]) expect(T.signedOutPath(path), path).toBe(false);
+  });
+
+  it("lists the Theme screens in the screen list", () => {
+    const list = read("js/screens-index.js");
+    expect(list).toContain('["/theme", "Theme: pick how the app looks for you", "idea"]');
+    expect(list).toContain('["/family/theme", "The Family\'s theme, for who has not picked (Parents)", "idea"]');
   });
 
   it("sends the old design addresses to the app with that theme, on the same screen", () => {
