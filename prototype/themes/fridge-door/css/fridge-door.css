@@ -885,19 +885,27 @@ html .shell:has(> .bare-main) {
   /* A Member's two buttons stand side by side. */
   html .list > li.member-row > .btn-col { flex-direction: row; align-items: center; }
 }
+/* Three Areas or more in a row: their names share a line, with a badge under
+   some of them or not. The badge hangs at the tile's foot. */
+@media (min-width: 600px) {
+  .tile-icon { margin-bottom: 0; }
+  .area-tile .sub:has(+ .badge) { margin-bottom: 8px; }
+  .area-tile .badge { margin-top: auto; }
+  .area-tile:last-child:nth-child(odd) .sub { margin-bottom: 0; }
+}
 /* The last Area alone on its row lies flat; in a row with others it stands
    as they do. */
 @media (min-width: 600px) and (max-width: 699.98px), (min-width: 1120px) {
   .area-tile:last-child:nth-child(odd) { grid-column: auto; display: flex; align-items: flex-start; min-height: 132px; }
-  .area-tile:last-child:nth-child(odd) .tile-icon { margin-bottom: auto; }
   .area-tile:last-child:nth-child(odd) .name { margin-top: 12px; }
-  .area-tile:last-child:nth-child(odd) .badge { margin-top: 8px; }
+  .area-tile:last-child:nth-child(odd) .sub:has(+ .badge) { margin-bottom: 8px; }
+  .area-tile:last-child:nth-child(odd) .badge { margin-top: auto; }
 }
 @media (min-width: 700px) and (max-width: 1119.98px) {
   .area-tile:last-child:nth-child(4n + 3) { grid-column: auto; display: flex; align-items: flex-start; min-height: 132px; }
-  .area-tile:last-child:nth-child(4n + 3) .tile-icon { margin-bottom: auto; }
   .area-tile:last-child:nth-child(4n + 3) .name { margin-top: 12px; }
-  .area-tile:last-child:nth-child(4n + 3) .badge { margin-top: 8px; }
+  .area-tile:last-child:nth-child(4n + 3) .sub:has(+ .badge) { margin-bottom: 8px; }
+  .area-tile:last-child:nth-child(4n + 3) .badge { margin-top: auto; }
 }
 /* A mouse lifts what opens; a touch screen has no hover to leave behind. */
 @media (hover: hover) {
@@ -938,7 +946,24 @@ html .seg { --ff-seg-bg: var(--surface); }
   /* The words of a Member's buttons line up with the name above them. */
   html .list > li.member-row > .btn-col { padding-left: 38px; }
 }
+/* The smallest phones: a row's "planned" badge goes under its words, which
+   keep the row's width. */
+@media (max-width: 379.98px) {
+  html .list a.row:has(> .badge-planned) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 5px 12px; }
+  html .list a.row > .badge-planned { grid-column: 2; grid-row: 2; justify-self: start; }
+  html .list a.row:has(> .badge-planned) > .row-main { grid-column: 2; }
+}
+/* The week's seven columns on a small laptop: slimmer days, so the words
+   stay whole; the longest get a hyphen. */
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  html .shell[data-layout="wide"] .week { gap: 5px; }
+  html .shell[data-layout="wide"] .day,
+  html .shell[data-layout="wide"] .day:not(:has(.ev)) { padding: 8px 4px; }
+  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 6px; border-left-width: 3px; font-size: 0.8125rem; hyphens: auto; }
+}
 @media (min-width: 1024px) {
+  /* The rail and the band keep clear of the window's edges. */
+  html .shell:not([data-layout="bare"]) { width: calc(100% - 24px); }
   /* The side rail: the dock stood upright, each place a magnet in its
      zone's color; the open one sits on its own tint, its magnet askew. */
   html .shell > .tabbar {

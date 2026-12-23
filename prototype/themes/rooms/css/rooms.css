@@ -714,6 +714,16 @@ html[data-theme="dark"] .tabbar .dot { color: #15130f; }
 .area-tile .badge { margin-top: 6px; }
 /* The smallest phones: room for the longest badge. */
 @media (max-width: 359.98px) { .area-tile { padding-left: 10px; padding-right: 10px; } }
+/* A last Area tile alone on its row lies across it, icon beside the words. */
+@media (max-width: 699.98px) {
+  .grid-areas > .area-tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
+  }
+  .grid-areas > .area-tile:last-child:nth-child(odd) > :is(svg, .badge) { grid-row: 1 / span 2; margin: 0; }
+  .grid-areas > .area-tile:last-child:nth-child(odd) > .name { align-self: end; }
+  .grid-areas > .area-tile:last-child:nth-child(odd) > .sub { grid-column: 2; align-self: start; }
+  .grid-areas > .area-tile:last-child:nth-child(odd) > .badge { grid-column: 3; }
+}
 
 /* Access at a glance */
 .glance-card { overflow-x: auto; }
@@ -840,6 +850,7 @@ a.slot-meal:hover { text-decoration: underline; }
 
 /* ================= Index page ================= */
 .index-wrap { max-width: 44rem; margin: 0 auto; padding: 18px 16px 56px; display: flex; flex-direction: column; gap: 22px; }
+#screens { display: flex; flex-direction: column; gap: 22px; }
 .index-hero { display: flex; align-items: center; gap: 16px; padding: 18px; border-radius: var(--r-lg); background: var(--room-tint); box-shadow: inset 0 0 0 1px var(--room-line); }
 .index-hero img { width: 64px; height: 64px; border-radius: 18px; box-shadow: var(--shadow); flex-shrink: 0; }
 .index-hero h1 { font-size: 1.625rem; }
@@ -863,7 +874,15 @@ a.slot-meal:hover { text-decoration: underline; }
    Rules here start with "html" to win over css/layout.css, which loads
    after this file. */
 html .seg { --ff-seg-bg: var(--bg-2); }
+/* The smallest phones: room for the Family's name beside the three buttons. */
+@media (max-width: 359.98px) {
+  html .topbar { gap: 4px; padding-left: 12px; padding-right: 8px; }
+  html .topbar .family { gap: 8px; font-size: 1rem; }
+  html .topbar .right { gap: 2px; }
+}
 @media (min-width: 1024px) {
+  /* The rail and the content keep clear of the window's edges. */
+  html .shell:not([data-layout="bare"]) { width: calc(100% - 24px); }
   /* The picker's check ring keeps the theme's field edge (css/theme-picker.css
      draws its own from here up). */
   html[data-ff-theme] body .theme-pick:not([aria-pressed="true"]) .theme-check { border-color: var(--field-line); }
@@ -899,6 +918,12 @@ html .seg { --ff-seg-bg: var(--bg-2); }
   /* The week as seven columns: the line between days stands upright. */
   html .shell[data-layout="wide"] .day { padding: 10px 8px; }
   html .shell[data-layout="wide"] .day + .day::before { top: 12px; bottom: 12px; left: 0; right: auto; width: 1px; height: auto; }
+}
+/* On a small laptop the days are slimmer inside, so the words stay whole;
+   the longest get a hyphen. */
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  html .shell[data-layout="wide"] .day { padding: 10px 5px; }
+  html .shell[data-layout="wide"] .ev { padding: 7px 3px 7px 6px; border-left-width: 3px; font-size: 0.8125rem; hyphens: auto; }
 }
 
 /* ================= Motion ================= */

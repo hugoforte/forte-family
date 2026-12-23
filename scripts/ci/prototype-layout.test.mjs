@@ -152,6 +152,29 @@ describe("the prototype's shared layout", () => {
     const tall = (sel) => layout.some((r) => !r.media && r.selectors.includes(sel) && r.decls["min-height"] === "44px");
     for (const sel of [".proto-banner a", ".proto-banner button", ".btn-sm", ".seg a", ".level-pick button", ".topbar .back", ".section-head > a"]) expect(tall(sel), sel).toBe(true);
   });
+
+  it("grows a Task's tick to a 44 px tap area in every theme, counted from inside its border", () => {
+    const inset = parseFloat(layout.find((r) => r.selectors.includes(".tick::after")).decls.inset);
+    for (const css of T) {
+      const tick = rules(source(css)).find((r) => !r.media && r.selectors.includes(".tick")).decls;
+      const inside = parseFloat(tick.width) - 2 * parseFloat(tick.border);
+      expect(inside - 2 * inset, css).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  it("breaks a word too long for its line, but lets no neighbor squeeze a button or badge apart", () => {
+    const wraps = (sel) => layout.find((r) => !r.media && r.selectors.includes(sel) && r.decls["overflow-wrap"])?.decls["overflow-wrap"];
+    for (const sel of [".shell", ".sheet"]) expect(wraps(sel), sel).toBe("anywhere");
+    for (const sel of [".btn", ".badge", ".seg", ".level-pick", ".tabbar"]) expect(wraps(sel), sel).toBe("break-word");
+  });
+
+  it("keeps a gap between the screen list's groups in every theme", () => {
+    for (const css of T) {
+      const list = rules(source(css)).find((r) => !r.media && r.selectors.includes("#screens"));
+      expect(list?.decls.display, css).toBe("flex");
+      expect(parseFloat(list.decls.gap), css).toBeGreaterThanOrEqual(20);
+    }
+  });
 });
 
 describe("each screen's layout", () => {
@@ -376,6 +399,20 @@ describe("each screen's layout", () => {
     }
     // 144 Homes: more than the default 5 s on a busy machine.
   }, 30_000);
+
+  it("lays a last Area alone on its row across the whole row on a phone, in every theme", () => {
+    window.FF.db.viewerId = "m1";
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      show("#/");
+      dress(t, 390);
+      const tiles = document.querySelectorAll(".grid-areas > .area-tile");
+      expect(tiles, "two columns leave the ninth alone").toHaveLength(9);
+      const last = getComputedStyle(tiles[8]);
+      expect(last.getPropertyValue("grid-column"), t.name).toBe("1 / -1");
+      expect(last.display, `${t.name}: the icon beside the words`).toBe("grid");
+    }
+  });
 
   it("keeps a list's empty line beside its icon in every theme, not at the row's far end", () => {
     window.FF.db.calendar.events = [];

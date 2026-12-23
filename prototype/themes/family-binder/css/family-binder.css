@@ -345,6 +345,11 @@ main { flex: 1; padding: 0 16px calc(112px + env(safe-area-inset-bottom)); }
    sit where a heading alone would, so the headings of side by side sections
    line up and the space above and below them stays even. */
 .page > .section > .section-head:first-child { margin: -11px 0 1px; column-gap: 4px; }
+/* With only the feedback pill beside the heading, the row is no taller than
+   the pill below the heading's top (css/feedback.css): nothing to pull up. */
+@media (max-width: 1023.98px) {
+  .page > .section > .section-head:first-child:has(> :is(h2, h3):first-child + .fb-row.fb-in-head:last-child) { margin: 0 0 -5px; }
+}
 
 /* ---------- Sub-navigation ---------- */
 .seg {
