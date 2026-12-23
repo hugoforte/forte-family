@@ -357,7 +357,7 @@ describe("each screen's layout", () => {
     window.FF.db.viewerId = "m1";
     for (const t of window.FF.themes.list) {
       window.FF.themes.setFamily(t.id);
-      for (const width of [820, 1440, 1920]) {
+      for (const width of [820, 1024, 1440, 1920]) {
         for (let n = 9; n >= 1; n--) {
           // Drawn anew each time: jsdom keeps an element's style as it was.
           show("#/");
@@ -369,10 +369,12 @@ describe("each screen's layout", () => {
           const last = getComputedStyle(grid.lastElementChild).getPropertyValue("grid-column");
           const wide = { auto: 1, "span 2": 2, "1 / -1": columns }[last];
           expect((n - 1 + wide) % columns, `${t.name}, ${width}px, ${n} tiles in ${columns} columns, the last ${last}`).toBe(0);
+          // Five columns at 1024px are narrower than a tile's "planned" badge.
+          if (width === 1024) expect(columns, `${t.name}, 1024px, ${n} tiles`).toBeLessThanOrEqual(4);
         }
       }
     }
-    // 108 Homes: more than the default 5 s on a busy machine.
+    // 144 Homes: more than the default 5 s on a busy machine.
   }, 30_000);
 
   it("keeps a list's empty line beside its icon in every theme, not at the row's far end", () => {

@@ -1010,10 +1010,11 @@ html .list a.row { min-height: 44px; }
 }
 
 /* The narrowest tiles, on the smallest phones and laptops: a slimmer badge. */
-@media (max-width: 359.98px), (min-width: 1024px) and (max-width: 1199.98px) {
+@media (max-width: 379.98px), (min-width: 1024px) and (max-width: 1199.98px) {
   html .area-tile .badge { padding: 2px 6px; letter-spacing: 0; }
   html .area-tile .badge::before { content: none; }
 }
+@media (max-width: 359.98px) { html .area-tile { padding-left: 11px; padding-right: 11px; } }
 
 /* A last Area tile alone on its row lies across it, icon beside the words. */
 @media (max-width: 699.98px) {
@@ -1032,7 +1033,7 @@ html .list a.row { min-height: 44px; }
   html .list a.row:has(> .badge-planned) > .chev { grid-column: 3; }
   html .list a.row:has(> .badge-planned) > .row-main { grid-column: 2; }
 }
-@media (min-width: 700px) and (max-width: 1023.98px) {
+@media (min-width: 700px) and (max-width: 1119.98px) {
   html .grid-areas > .area-tile:last-child:nth-child(4n + 1):not(:only-child) {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; align-items: center; min-height: 0; padding: 18px 16px 14px;
   }

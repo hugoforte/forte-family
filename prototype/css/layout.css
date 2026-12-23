@@ -197,13 +197,8 @@ details > summary.row-title { display: flex; align-items: center; }
   .shell[data-layout="single"] main > .fb-page { width: 100%; max-width: var(--ff-read, 46rem); margin-left: auto; margin-right: auto; }
 
   /* dashboard (Home): full rows, so no column ends before the other: what
-     waits, then today beside the next workout, then the Areas. Five or nine
-     Areas make five columns here, the last of nine two columns wide; other
-     counts keep the columns they have on a tablet. */
+     waits, then today beside the next workout, then the Areas. */
   .shell[data-layout="dashboard"] .page { column-gap: var(--ff-col-gap, 32px); }
-  .shell[data-layout="dashboard"] .grid-areas:has(> :last-child:is(:nth-child(5), :nth-child(9))) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .shell[data-layout="dashboard"] main .grid-areas > .area-tile:last-child:nth-child(5) { grid-column: auto; }
-  .shell[data-layout="dashboard"] main .grid-areas > .area-tile:last-child:nth-child(9) { grid-column: span 2; }
   /* With one block beside it, what waits shares its row. */
   .shell[data-layout="dashboard"] .page > .home-main:has(+ .home-side + .home-areas),
   .shell[data-layout="dashboard"] .page > .home-main + .home-side:has(+ .home-areas) { grid-column: auto; }
@@ -227,6 +222,15 @@ details > summary.row-title { display: flex; align-items: center; }
   /* A lone full-width button on a big screen reads as a bar: give it a
      button's width. */
   main > .page > .btn-block { width: auto; min-width: 16rem; align-self: flex-start; }
+}
+
+/* Home: five or nine Areas make five columns, the last of nine two columns
+   wide, from the width where a tile still holds its "planned" badge. Below
+   it, and for other counts, the columns are the tablet's. */
+@media (min-width: 1120px) {
+  .shell[data-layout="dashboard"] .grid-areas:has(> :last-child:is(:nth-child(5), :nth-child(9))) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .shell[data-layout="dashboard"] main .grid-areas > .area-tile:last-child:nth-child(5) { grid-column: auto; }
+  .shell[data-layout="dashboard"] main .grid-areas > .area-tile:last-child:nth-child(9) { grid-column: span 2; }
 }
 
 /* ---------- Wide ---------- */

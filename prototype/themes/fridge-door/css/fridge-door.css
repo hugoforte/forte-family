@@ -858,6 +858,7 @@ html .shell:has(> .bare-main) {
   .proto-banner .viewas { flex: none; max-width: 100%; }
   .area-tile { padding: 12px 10px; }
   .area-tile .badge { padding: 2px 7px; }
+  .area-tile .badge::before { content: none; }
 }
 @media (min-width: 600px) {
   .grid-areas { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -886,13 +887,13 @@ html .shell:has(> .bare-main) {
 }
 /* The last Area alone on its row lies flat; in a row with others it stands
    as they do. */
-@media (min-width: 600px) and (max-width: 699.98px), (min-width: 1024px) {
+@media (min-width: 600px) and (max-width: 699.98px), (min-width: 1120px) {
   .area-tile:last-child:nth-child(odd) { grid-column: auto; display: flex; align-items: flex-start; min-height: 132px; }
   .area-tile:last-child:nth-child(odd) .tile-icon { margin-bottom: auto; }
   .area-tile:last-child:nth-child(odd) .name { margin-top: 12px; }
   .area-tile:last-child:nth-child(odd) .badge { margin-top: 8px; }
 }
-@media (min-width: 700px) and (max-width: 1023.98px) {
+@media (min-width: 700px) and (max-width: 1119.98px) {
   .area-tile:last-child:nth-child(4n + 3) { grid-column: auto; display: flex; align-items: flex-start; min-height: 132px; }
   .area-tile:last-child:nth-child(4n + 3) .tile-icon { margin-bottom: auto; }
   .area-tile:last-child:nth-child(4n + 3) .name { margin-top: 12px; }
