@@ -712,6 +712,8 @@ html[data-theme="dark"] .tabbar .dot { color: #15130f; }
 .area-tile .name { font-family: var(--font-display); font-weight: 750; font-size: 1rem; line-height: 1.2; }
 .area-tile .sub { font-size: 0.8125rem; color: var(--ink-2); line-height: 1.3; }
 .area-tile .badge { margin-top: 6px; }
+/* The smallest phones: room for the longest badge. */
+@media (max-width: 359.98px) { .area-tile { padding-left: 10px; padding-right: 10px; } }
 
 /* Access at a glance */
 .glance-card { overflow-x: auto; }

@@ -34,6 +34,14 @@ html body .fb-pill.has .fb-face { background: #6d28d9; color: #fff; border-style
 html body .fb-pill:focus-visible { outline: 2px solid #7c3aed; outline-offset: -2px; border-radius: 999px; }
 /* In the heading row: last, pushed to the row's end. */
 html body .fb-row.fb-in-head { display: inline-flex; margin-left: auto; align-self: center; }
+/* Beside a heading alone in its row, up to a tablet: the tap area reaches up
+   into the space above the row, as beside a heading a block starts with
+   (below), so the pill makes the row 34px tall and not 44. On a laptop
+   nothing may reach above a column's top. */
+@media (max-width: 1023.98px) {
+  html body .section-head > :is(h2, h3):first-child:has(+ .fb-row.fb-in-head:last-child) { align-self: flex-start; }
+  html body .section-head > :is(h2, h3):first-child + .fb-row.fb-in-head:last-child { align-self: flex-start; margin-top: -10px; }
+}
 /* Beside the heading a block starts with: pinned to the block's top right.
    The heading keeps clear of it, and is at least as tall as the part of the
    44 px tap area below the block's top (34 px), so what follows the heading
@@ -42,8 +50,18 @@ html body .fb-host { position: relative; }
 html body .fb-row.fb-float { position: absolute; top: -10px; right: 0; z-index: 2; }
 html body .fb-host > .fb-row.fb-float.fb-inset { top: 4px; right: 6px; }
 html body .fb-host > .fb-float + * { padding-right: 6.5rem; min-height: 34px; }
-/* Above a list: on its own row at the list's top right. */
+/* Above a list or a card with no heading: at its top right, in the space
+   between it and the block before it. The row takes up the gap on both its
+   sides, never more than the smallest gap a theme has there (22px on a page,
+   10px in a form), so its tap area ends where the blocks begin. In a
+   screen's two columns nothing may reach above a column's top. */
 html body .fb-row.fb-above { position: relative; z-index: 2; }
+html body .page > .fb-row.fb-above { margin: -22px 0; }
+html body .form > .fb-row.fb-above { margin: -10px 0; }
+html body .page > .fb-row.fb-above:first-child, html body .form > .fb-row.fb-above:first-child { margin-top: 0; }
+@media (min-width: 1024px) {
+  html body .shell[data-layout="columns"] .page > .fb-row.fb-above { margin: 0; }
+}
 
 /* The Page feedback box at the end of each screen */
 html body .fb-page { display: flex; flex-direction: column; gap: 10px; margin: 24px 0 0; padding: 12px; border: 1px dashed #7c3aed; border-radius: 12px; background: #f5f3ff; color: #3b0764; }

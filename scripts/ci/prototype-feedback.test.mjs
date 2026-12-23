@@ -93,8 +93,8 @@ describe("the prototype's feedback tool", () => {
     expect(worker.nextElementSibling.tagName).toBe("H2");
     expect(pillOf("Children").classList.contains("fb-above"), "a list's pill sits above it").toBe(true);
     const name = pillOf("Name");
-    expect(name.className, "a block with no heading or text first keeps a row at its top").toBe("fb-row");
-    expect(name.parentElement.firstElementChild).toBe(name);
+    expect(name.className, "a block that starts with a field has its pill above it, like a list").toBe("fb-row fb-above");
+    expect(name.nextElementSibling.textContent).toContain("Name");
     // Drawn again, the pills move, not pile up.
     window.FF.afterRender("/family", { title: "Family" });
     expect(document.querySelectorAll(".fb-row")).toHaveLength(4);
@@ -124,12 +124,34 @@ describe("the prototype's feedback tool", () => {
     const head = document.querySelector(".section-head");
     expect([...head.children].map((el) => el.tagName)).toEqual(["H2", "A", "DIV"]);
     expect(head.lastElementChild).toBe(today);
-    // A block that starts with a list of terms or with text keeps the pill on
-    // a row at its top, so no line of that text gives up width to it.
+    // A block that starts with a list of terms or with text has its pill above
+    // it, so no line of that text gives up width to it.
     for (const row of [list, text]) {
-      expect(row.className).toBe("fb-row");
-      expect(row.parentElement.firstElementChild).toBe(row);
-      expect(row.parentElement.classList.contains("fb-host")).toBe(false);
+      expect(row.className).toBe("fb-row fb-above");
+      expect(row.nextElementSibling.matches("section.card")).toBe(true);
+      expect(row.nextElementSibling.classList.contains("fb-host")).toBe(false);
+    }
+  });
+
+  it("keeps a list item's pill inside it: a list takes only list items", () => {
+    document.body.innerHTML = '<div id="root"><div class="shell"><main><section class="page"><ul class="cards"><li class="card"><p>Feed the cat</p></li></ul></section></main></div></div>';
+    window.FF.afterRender("/chores", { title: "Chores" });
+    expect([...document.querySelector("ul").children].map((el) => el.tagName)).toEqual(["LI"]);
+    expect(document.querySelector("li").firstElementChild.className).toBe("fb-row");
+  });
+
+  it("sets a pill above a block in the gap already there, never deeper than any theme's gap, so its tap area covers no neighbor", () => {
+    const css = (path) => source(path).replace(/\/\*[\s\S]*?\*\//g, "");
+    const pulled = (parent) => Number(new RegExp(`body ${parent} > \\.fb-row\\.fb-above \\{ margin: -(\\d+)px 0; \\}`).exec(css("css/feedback.css"))[1]);
+    expect(pulled("\\.page")).toBeGreaterThan(0);
+    expect(pulled("\\.form")).toBeGreaterThan(0);
+    const themes = [...source("js/themes.js").matchAll(/css: "([^"]+)"/g)].map((m) => m[1]);
+    expect(themes).toHaveLength(4);
+    for (const theme of themes) {
+      // The last rule that sets the gap: a theme's .form may be in a group first.
+      const gap = (cls) => Number([...css(theme).matchAll(new RegExp(`(?:^|[},]\\s*)\\.${cls}(?:,[^{}]*)? \\{[^}]*?\\bgap: (\\d+)px`, "g"))].at(-1)[1]);
+      expect(gap("page"), `${theme}: .page`).toBeGreaterThanOrEqual(pulled("\\.page"));
+      expect(gap("form"), `${theme}: .form`).toBeGreaterThanOrEqual(pulled("\\.form"));
     }
   });
 

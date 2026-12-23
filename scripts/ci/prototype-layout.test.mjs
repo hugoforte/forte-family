@@ -66,10 +66,9 @@ describe("the prototype's shared layout", () => {
     }
   });
 
-  it("lays out each layout from laptop up: Home's grid, columns, the week and board side by side, one readable column", () => {
+  it("lays out each layout from laptop up: columns, the week and board side by side, one readable column", () => {
     const at1024 = layout.filter((r) => minWidth(r.media) === 1024);
     const find = (sel, prop) => at1024.find((r) => r.selectors.includes(sel) && r.decls[prop]);
-    expect(find('.shell[data-layout="dashboard"] .page', "grid-template-columns")).toBeTruthy();
     expect(find('.shell[data-layout="columns"] main > .page', "columns").decls.columns).toBe("2");
     expect(find('.shell[data-layout="wide"] .week', "grid-template-columns").decls["grid-template-columns"]).toBe("repeat(7, minmax(0, 1fr))");
     expect(find(".board", "overflow-x").decls["overflow-x"]).toBe("visible");
@@ -125,6 +124,28 @@ describe("the prototype's shared layout", () => {
 
   it("gives every theme's sub-tabs the background their edge shades need", () => {
     for (const css of T) expect(rules(source(css)).some((r) => r.selectors.includes("html .seg") && r.decls["--ff-seg-bg"]), css).toBe(true);
+  });
+
+  it("keeps the chosen theme's check readable in forced colors, which would paint its disc and stroke the same", () => {
+    const forced = rules(source("css/theme-picker.css")).filter((r) => r.media === "@media (forced-colors: active)");
+    const disc = 'html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check';
+    const of = (sel) => forced.find((r) => r.selectors.includes(sel))?.decls;
+    // The system's pair, not the theme's colors, which may not show on the system's page.
+    expect(of(disc)).toMatchObject({ "forced-color-adjust": "none", background: "Highlight", "border-color": "Highlight" });
+    expect(of(`${disc} svg`)).toEqual({ color: "HighlightText" });
+  });
+
+  it("stops every theme's animations for reduced motion, with a rule that outranks them", () => {
+    for (const css of T) {
+      const theme = rules(source(css));
+      const stops = theme.filter((r) => /prefers-reduced-motion:\s*reduce/.test(r.media) && /^none\b/.test(r.decls.animation ?? ""));
+      const all = stops.some((r) => r.selectors.includes("*") && r.decls.animation === "none !important");
+      // Without one rule over everything, a selector is stopped by the same selector.
+      const stopped = new Set(stops.flatMap((r) => r.selectors));
+      const animated = theme.filter((r) => !/reduced-motion/.test(r.media) && r.decls.animation && r.decls.animation !== "none").flatMap((r) => r.selectors);
+      expect(animated.length, css).toBeGreaterThan(0);
+      expect(all ? [] : animated.filter((s) => !stopped.has(s)), css).toEqual([]);
+    }
   });
 
   it("makes the dark bar's controls and the app's small buttons 44 px tap targets", () => {
@@ -283,6 +304,78 @@ describe("each screen's layout", () => {
       document.head.appendChild(style);
     }
   }
+
+  it("sets Home in full rows on a laptop and wider, so no column ends before the other, in every theme", () => {
+    const col = (el) => getComputedStyle(el).getPropertyValue("grid-column");
+    const FULL = "1 / -1";
+    // [who, width, what waits, the blocks beside it]
+    const want = [
+      ["m1", 1440, FULL, ["auto", "auto"]], // Today beside the next workout
+      ["m1", 1920, "auto", ["auto", "auto"]], // all three in one row
+      ["m3", 1440, "auto", ["auto"]], // no Program: their Chores beside Today
+      ["m3", 1920, "auto", ["auto"]],
+    ];
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      for (const [who, width, main, sides] of want) {
+        window.FF.db.viewerId = who;
+        show("#/");
+        dress(t, width);
+        const page = document.querySelector("main > .page");
+        const label = `${t.name}, ${who}, ${width}px`;
+        expect(col(page.querySelector(".home-main")), label).toBe(main);
+        expect([...page.querySelectorAll(".home-side")].map(col), label).toEqual(sides);
+        const tracks = getComputedStyle(page).getPropertyValue("grid-template-columns");
+        const columns = /repeat\(2/.test(tracks) ? (/^repeat/.test(tracks) ? 2 : 3) : tracks.match(/minmax/g).length;
+        expect(columns, `${label}: ${tracks}`).toBe((main === "auto" ? 1 : 0) + sides.length);
+        expect(col(page.querySelector(".home-areas")), label).toBe(FULL);
+        expect(getComputedStyle(page.querySelector(".home-side")).alignSelf, label).toBe("stretch");
+      }
+    }
+  });
+
+  it("stretches Home's blocks to one height, but not an empty state or a block beside a long list", () => {
+    window.FF.db.viewerId = "m3";
+    const chore = window.FF.db.chores.find((c) => c.status === "open" && c.assigneeId === null);
+    const events = window.FF.db.calendar.events;
+    // [Chores, whether today has Events, whether the Chores and Today fill the row]
+    const cases = [[2, true, [true, true]], [4, true, [true, true]], [5, true, [false, false]], [0, true, [false, true]], [2, false, [true, false]]];
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      for (const [n, busy, want] of cases) {
+        window.FF.db.chores = Array.from({ length: n }, (_, i) => ({ ...chore, id: `c-${i}` }));
+        window.FF.db.calendar.events = busy ? events : [];
+        show("#/");
+        dress(t, 1440);
+        const fills = [".home-main", ".home-side"].map((s) => getComputedStyle(document.querySelector(s).lastElementChild).flexGrow === "1");
+        expect(fills, `${t.name}, ${n} Chores, ${busy ? "with" : "no"} Events`).toEqual(want);
+      }
+    }
+  });
+
+  it("fills the last row of Home's Areas, however many tiles the viewer has", () => {
+    window.FF.db.viewerId = "m1";
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      for (const width of [820, 1024, 1440, 1920]) {
+        for (let n = 9; n >= 1; n--) {
+          // Drawn anew each time: jsdom keeps an element's style as it was.
+          show("#/");
+          dress(t, width);
+          const grid = document.querySelector(".grid-areas");
+          expect(grid.children).toHaveLength(9);
+          while (grid.children.length > n) grid.firstElementChild.remove();
+          const columns = Number(/repeat\((\d)/.exec(getComputedStyle(grid).getPropertyValue("grid-template-columns"))[1]);
+          const last = getComputedStyle(grid.lastElementChild).getPropertyValue("grid-column");
+          const wide = { auto: 1, "span 2": 2, "1 / -1": columns }[last];
+          expect((n - 1 + wide) % columns, `${t.name}, ${width}px, ${n} tiles in ${columns} columns, the last ${last}`).toBe(0);
+          // Five columns at 1024px are narrower than a tile's "planned" badge.
+          if (width === 1024) expect(columns, `${t.name}, 1024px, ${n} tiles`).toBeLessThanOrEqual(4);
+        }
+      }
+    }
+    // 144 Homes: more than the default 5 s on a busy machine.
+  }, 30_000);
 
   it("keeps a list's empty line beside its icon in every theme, not at the row's far end", () => {
     window.FF.db.calendar.events = [];
