@@ -69,10 +69,20 @@ describe("the prototype's shared layout", () => {
   it("lays out each layout from laptop up: columns, the week and board side by side, one readable column", () => {
     const at1024 = layout.filter((r) => minWidth(r.media) === 1024);
     const find = (sel, prop) => at1024.find((r) => r.selectors.includes(sel) && r.decls[prop]);
-    expect(find('.shell[data-layout="columns"] main > .page', "columns").decls.columns).toBe("2");
+    const page = '.shell[data-layout="columns"] main > .page';
+    expect(find(page, "display").decls.display).toBe("grid");
+    expect(find(page, "grid-template-columns").decls["grid-template-columns"]).toBe("repeat(2, minmax(0, 1fr))");
     expect(find('.shell[data-layout="wide"] .week', "grid-template-columns").decls["grid-template-columns"]).toBe("repeat(7, minmax(0, 1fr))");
     expect(find(".board", "overflow-x").decls["overflow-x"]).toBe("visible");
     expect(find('.shell[data-layout="single"] main > .page', "max-width")).toBeTruthy();
+  });
+
+  it("sets no text columns: Safari cuts a card's shadow over into the next column, or fills one column only", () => {
+    for (const css of ["css/layout.css", "css/feedback.css", "css/theme-picker.css", ...T]) {
+      for (const r of rules(source(css))) {
+        expect(Object.keys(r.decls).filter((p) => /^(columns|column-(count|width|span|fill))$/.test(p)), `${css}: ${r.selectors.join(", ")}`).toEqual([]);
+      }
+    }
   });
 
   it("sets the nav in the shell's rail column from laptop up, and leaves it a tab bar below", () => {
@@ -281,6 +291,14 @@ describe("each screen's layout", () => {
     for (const k of ["chores", "rewards", "purchases", "proposals", "confirmed", "workouts", "connections"]) db[k] = [];
     db.pointsHistory = {};
     db.calendar.events = [];
+    db.calendar.calendars = [];
+    db.health.connectors = [];
+    db.tasks.projects = [];
+    db.food.recipes = [];
+    db.food.pantry = [];
+    db.exercises = [];
+    db.notes = [];
+    for (const m of db.meetings.list) Object.assign(m, m.status === "done" ? { actionItems: [] } : { agenda: [] });
     // The icon is the screen's Area's, or the one that names what is missing.
     const drawnAs = (name) => { const t = document.createElement("div"); t.innerHTML = window.FF.ui.icon(name, 22); return t.innerHTML; };
     for (const [path, text, icon] of [
@@ -293,6 +311,15 @@ describe("each screen's layout", () => {
       ["/training", "No Workouts yet.", "training"],
       ["/training/connections", "None yet. A Connection brings your Workouts in from another service.", "link"],
       ["/family/theme", "Nobody yet: everyone has the Family's theme.", "palette"],
+      ["/notes", "No Notes yet.", "notes"],
+      ["/tasks/projects", "No Projects yet.", "tasks"],
+      ["/food/recipes", "No Recipes yet.", "food"],
+      ["/food/pantry", "Nothing in the Pantry yet.", "food"],
+      ["/training/exercises", "No Exercises yet.", "training"],
+      ["/calendar/settings", "No calendars yet.", "calendar"],
+      ["/health/connections", "Nothing to connect yet.", "link"],
+      ["/meetings/agenda?id=mt1", "No Agenda Items yet.", "meetings"],
+      ["/meetings/minutes?id=mt2", "No Action Items yet.", "meetings"],
     ]) {
       show("#" + path);
       const el = empties().find((e) => e.textContent === text);
@@ -306,6 +333,7 @@ describe("each screen's layout", () => {
         if (group.group === "Signed out") continue;
         for (const [path] of group.items) {
           show("#" + path);
+          for (const list of document.querySelectorAll("#root main :is(ul, ol)")) expect(list.children.length, `${path}: a list with nothing in it`).toBeGreaterThan(0);
           for (const el of empties()) {
             seen++;
             expect(el.classList.contains("empty-state"), path).toBe(true);
@@ -332,6 +360,58 @@ describe("each screen's layout", () => {
       document.head.appendChild(style);
     }
   }
+
+  it("lists what has a time in the order of time, and what has none last", () => {
+    const { db } = window.FF;
+    const titles = (path, block) => {
+      show("#" + path);
+      const section = [...document.querySelectorAll("#root main .section")].find((s) => s.querySelector("h2")?.textContent.startsWith(block));
+      return [...section.querySelectorAll("li .row-title, li .subline:first-child")].map((el) => el.textContent);
+    };
+    db.viewerId = "m1";
+    expect(titles("/", "Today")).toEqual(["Team planning", "Swim practice"]);
+    expect(titles("/chores", "Waiting for a Parent")).toEqual(["Take out the recycling", "Make your bed"]);
+    expect(titles("/chores", "To do")).toEqual(["Feed the fish", "Empty the dishwasher", "Vacuum the living room", "Practice piano, 20 minutes"]);
+    // Newest first: what has happened.
+    expect(titles("/chores/rewards", "Points history")).toEqual(["Bought 30 min screen time", "Fold the laundry", "Practice piano, 20 minutes", "Vacuum the living room"]);
+    show("#/meetings");
+    const past = [...document.querySelectorAll('ul[aria-label="Past Meetings"] a')].map((a) => a.getAttribute("href"));
+    const at = (href) => db.meetings.list.find((m) => href.endsWith("=" + m.id)).at;
+    expect(past.map(at)).toEqual(past.map(at).sort((a, b) => b - a));
+    window.FF.view.healthWho = "m2";
+    db.viewerId = "m2";
+    expect(titles("/health", "Alerts").map((t) => t.split(" ")[0])).toEqual(["Resting", "LDL"]);
+    db.viewerId = "m3";
+    expect(titles("/", "Your Chores")).toEqual(["Feed the fish", "Vacuum the living room", "Practice piano, 20 minutes"]);
+  });
+
+  it("fills two level columns from laptop up, with what speaks for the whole screen across both", () => {
+    // Each block says its own height; jsdom lays nothing out.
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function () { return Number(this.dataset.h || 0); });
+    window.FF.routes["/two"] = { title: "Two", layout: "columns", render: () => '<section class="page">' +
+      '<div class="page-head" data-h="50"></div><div class="card" id="a" data-h="100"></div><div class="fb-row fb-above" id="pill" data-h="0"></div><div class="card" id="b" data-h="90"></div><div class="card" id="c" data-h="30"></div>' +
+      '<div class="proto-note" data-h="40"></div></section>' };
+    const theme = window.FF.themes.list[0];
+    dress(theme, 1280);
+    show("#/two");
+    const box = (sel) => {
+      const s = document.querySelector(sel).style;
+      const [start, span] = s.gridRow.split(" / span ").map(Number);
+      return { column: s.gridColumn, start, end: start + span };
+    };
+    const [head, a, pill, b, c, note] = [".page-head", "#a", "#pill", "#b", "#c", ".proto-note"].map(box);
+    expect([head.column, note.column]).toEqual(["1 / -1", "1 / -1"]);
+    expect([a.column, pill.column, b.column, c.column], "the pill stays with the block under it").toEqual(["1", "2", "2", "2"]);
+    expect(a.start, "the columns start level, under the head").toBe(head.end);
+    expect(pill.start).toBe(a.start);
+    expect(b.start, "the pill, drawn in the gap, takes no height").toBe(pill.start);
+    expect(c.start).toBe(b.end);
+    expect(note.start, "below both columns").toBe(Math.max(a.end, c.end));
+    // One column on a tablet: nothing is placed.
+    dress(theme, 820);
+    show("#/two");
+    expect(document.querySelector("#b").style.gridRow).toBe("");
+  });
 
   it("sets Home in full rows on a laptop and wider, so no column ends before the other, in every theme", () => {
     const col = (el) => getComputedStyle(el).getPropertyValue("grid-column");
@@ -435,9 +515,39 @@ describe("each screen's layout", () => {
         expect(getComputedStyle(buttons.parentElement).getPropertyValue("flex-wrap"), `${t.name} at ${width}`).toBe("wrap");
         expect(getComputedStyle(buttons).getPropertyValue("flex-basis"), `${t.name} at ${width}`).toBe("100%");
         expect(getComputedStyle(buttons).getPropertyValue("flex-direction"), `${t.name} at ${width}`).toBe("row");
+        // The avatar and its gap are 50 to 54 px; the first button's words start there too.
+        const inset = [buttons, buttons.firstElementChild].reduce((n, el) => n + parseFloat(getComputedStyle(el).paddingLeft), 0);
+        expect(inset, `${t.name} at ${width}: the words line up with the name`).toBeGreaterThanOrEqual(50);
+        expect(inset, `${t.name} at ${width}: the words line up with the name`).toBeLessThanOrEqual(54);
       }
       dress(t, 1280);
       expect(getComputedStyle(document.querySelector(".list > li.member-row")).getPropertyValue("flex-wrap"), `${t.name} at 1280`).not.toBe("wrap");
+    }
+  });
+
+  it("sets a Member's two buttons side by side where they stand beside the name, in every theme", () => {
+    window.FF.db.viewerId = "m1";
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      show("#/family");
+      for (const width of [820, 1280, 1920]) {
+        dress(t, width);
+        expect(getComputedStyle(document.querySelector(".list > li.member-row > .btn-col")).getPropertyValue("flex-direction"), `${t.name} at ${width}`).toBe("row");
+      }
+    }
+  });
+
+  it("shows the same toggle icon in every theme: the mode a press switches to", () => {
+    for (const t of window.FF.themes.list) {
+      window.FF.themes.setFamily(t.id);
+      show("#/");
+      dress(t, 1280);
+      // Each drawing's own shape: the sun has a disc and rays, the moon neither.
+      const shown = () => [document.documentElement.getAttribute("data-theme"),
+        ...[...document.querySelectorAll("[data-theme-toggle] svg")].filter((s) => getComputedStyle(s).display !== "none").map((s) => (s.querySelector("circle") ? "sun" : "moon"))];
+      expect(shown(), t.name).toEqual(["light", "moon"]);
+      window.FF.themes.toggleMode();
+      expect(shown(), t.name).toEqual(["dark", "sun"]);
     }
   });
 
@@ -567,6 +677,78 @@ describe("each screen's layout", () => {
         if (firstInMain >= 0) expect(lastInNav, path).toBeLessThan(firstInMain);
       }
     }
+  });
+
+  describe("focus, though an action draws the screen again", () => {
+    const button = (action, id) => document.querySelector(`#root [data-action="${action}"]${id ? `[data-id="${id}"]` : ""}`);
+    const settled = () => new Promise((r) => setTimeout(r));
+    async function press(el) { el.focus(); el.click(); await settled(); }
+    const focused = () => { const el = document.activeElement; return [el.dataset.action || el.tagName, el.dataset.id].filter(Boolean).join(" "); };
+    beforeEach(() => { window.FF.db.viewerId = "m1"; });
+
+    it("stays on the control that was pressed, on the new drawing of it", async () => {
+      show("#/tasks/task?id=t1");
+      const tick = document.querySelector('#root [data-action="toggleSub"][data-i="1"]') || document.querySelector('#root [data-action="toggleSub"]');
+      expect(tick, "a Task with Subtasks").toBeTruthy();
+      await press(tick);
+      expect(tick.isConnected).toBe(false);
+      expect(document.activeElement.dataset).toMatchObject({ action: "toggleSub", i: tick.dataset.i });
+    });
+
+    it("stays in the field a form was sent from, so the next one can be typed", async () => {
+      show("#/tasks/task?id=t1");
+      const field = document.querySelector('#root form[data-submit="addSub"] input');
+      field.focus();
+      field.value = "Buy tape";
+      field.closest("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await settled();
+      const now = document.activeElement;
+      expect(now).not.toBe(field);
+      expect([now.name, now.value, now.closest("form").dataset.submit]).toEqual(["t", "", "addSub"]);
+    });
+
+    it("moves to the same button of the next row when the row is gone, and to a control still there after the last one", async () => {
+      show("#/chores");
+      await press(button("confirmChore", "c5"));
+      expect(focused()).toBe("confirmChore c4");
+      await press(button("confirmChore", "c4"));
+      expect(document.activeElement, "never the page's body").not.toBe(document.body);
+      expect(document.activeElement.dataset.action, "nor a Confirm of another list").not.toBe("confirmChore");
+    });
+
+    it("moves to a form an action opens, and back to its button when it closes", async () => {
+      show("#/chores");
+      await press(button("openEditChore", "c1"));
+      expect(document.activeElement.matches('form[data-submit="editChore"]')).toBe(true);
+      await press(button("cancelEditChore"));
+      expect(focused()).toBe("openEditChore c1");
+    });
+
+    it("goes back to the button that asked, whichever answer its question gets", async () => {
+      show("#/family");
+      const reset = button("resetSignIn");
+      reset.focus();
+      reset.click();
+      document.querySelector(".sheet [data-cancel]").click();
+      await settled();
+      expect(document.activeElement).toBe(reset);
+      const remove = button("removeMember", "m4");
+      remove.focus();
+      remove.click();
+      document.querySelector(".sheet [data-ok]").click();
+      await settled();
+      expect(button("removeMember", "m4")).toBeNull();
+      expect(document.activeElement.dataset.action).toBe("removeMember");
+    });
+
+    it("takes no focus on another screen, or when nothing had it", async () => {
+      show("#/chores");
+      button("confirmChore").focus();
+      show("#/family");
+      expect(document.activeElement).toBe(document.body);
+      window.FF.rerender();
+      expect(document.activeElement).toBe(document.body);
+    });
   });
 
   it("moves focus to the screen from the skip link, without leaving the screen", () => {

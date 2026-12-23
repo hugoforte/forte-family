@@ -976,18 +976,16 @@ a.slot-meal { font-weight: 700; text-decoration-color: var(--tone); text-decorat
   /* The tabs spread as wide as the screen's column, not bunched in the middle. */
   .tabbar ul { max-width: var(--ff-shell-tablet, 48rem); }
 }
-/* A Member's Reset sign-in and Remove sit side by side, not at the row's top
-   and bottom corners. Not from 1024 to 1199px, where Family's two columns are
-   too narrow for them beside a name. */
-@media (min-width: 700px) and (max-width: 1023.98px), (min-width: 1200px) {
-  .list > li.member-row > .btn-col { flex-direction: row; align-items: center; gap: 4px; }
-}
 
 /* ---------- Layout (with css/layout.css) ----------
    Rules here start with "html" to win over css/layout.css, which loads
    after this file. */
 :root { --ff-gap: 26px; }
 html .seg { --ff-seg-bg: var(--card); }
+/* The words of a Member's buttons line up with the name above them. */
+@media (max-width: 479px), (min-width: 1024px) and (max-width: 1279.98px) {
+  html .list > li.member-row > .btn-col { padding-left: 36px; }
+}
 
 /* Empty states (ui.js: U.empty): the screen's Area icon as a small crooked
    sticker beside the line, on a dashed patch of the chart not filled in yet. */

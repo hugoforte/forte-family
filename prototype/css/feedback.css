@@ -37,7 +37,7 @@ html body .fb-row.fb-in-head { display: inline-flex; margin-left: auto; align-se
 /* Beside a heading alone in its row, up to a tablet: the tap area reaches up
    into the space above the row, as beside a heading a block starts with
    (below), so the pill makes the row 34px tall and not 44. On a laptop
-   nothing may reach above a column's top. */
+   nothing reaches above a column's top, so two columns start level. */
 @media (max-width: 1023.98px) {
   html body .section-head > :is(h2, h3):first-child:has(+ .fb-row.fb-in-head:last-child) { align-self: flex-start; }
   html body .section-head > :is(h2, h3):first-child + .fb-row.fb-in-head:last-child { align-self: flex-start; margin-top: -10px; }
@@ -49,12 +49,12 @@ html body .fb-row.fb-in-head { display: inline-flex; margin-left: auto; align-se
 html body .fb-host { position: relative; }
 html body .fb-row.fb-float { position: absolute; top: -10px; right: 0; z-index: 2; }
 html body .fb-host > .fb-row.fb-float.fb-inset { top: 4px; right: 6px; }
-html body .fb-host > .fb-float + * { padding-right: 6.5rem; min-height: 34px; }
+html body .fb-host > .fb-beside { padding-right: 6.5rem; min-height: 34px; }
 /* Above a list or a card with no heading: at its top right, in the space
    between it and the block before it. The row takes up the gap on both its
    sides, never more than the smallest gap a theme has there (22px on a page,
    10px in a form), so its tap area ends where the blocks begin. In a
-   screen's two columns nothing may reach above a column's top. */
+   screen's two columns it keeps its own height, for the same reason. */
 html body .fb-row.fb-above { position: relative; z-index: 2; }
 html body .page > .fb-row.fb-above { margin: -22px 0; }
 html body .form > .fb-row.fb-above { margin: -10px 0; }

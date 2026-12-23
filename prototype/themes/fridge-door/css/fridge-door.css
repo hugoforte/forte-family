@@ -984,6 +984,10 @@ html .seg { --ff-seg-bg: var(--surface); }
      it hangs from the top bar, and its words line up with the column. */
   html .shell[data-layout="single"] main > .page { max-width: none; }
   html .shell[data-layout="single"] main > .page > * { width: 100%; max-width: var(--ff-read, 46rem); align-self: center; }
+  /* A note on the door stays as wide as its words, at the column's left. */
+  html .shell[data-layout="single"] main > .page > .empty-state {
+    width: fit-content; max-width: 28rem; align-self: flex-start; margin-left: max(0px, calc((100% - var(--ff-read, 46rem)) / 2));
+  }
   html .shell[data-layout="single"] main > .page > :is(.page-head, h1):first-child {
     width: auto; max-width: none; align-self: stretch;
     padding-left: calc((100% - var(--ff-read, 46rem)) / 2 + 16px);

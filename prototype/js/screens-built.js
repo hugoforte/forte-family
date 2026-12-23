@@ -67,13 +67,13 @@
     } else {
       out += U.yourPoints(db().points[v.id] || 0);
       var mine = db().chores.filter(function (c) { return c.status === "open" && (c.assigneeId === v.id || c.assigneeId === null); });
-      out += U.listSection("Your Chores", mine, function (c) {
+      out += U.listSection("Your Chores", U.byTime(mine, "dueAt"), function (c) {
         return '<li><span class="row-main"><span class="row-title">' + esc(c.title) + '</span><span class="meta subline">' + choreMeta(c) + '</span></span><button class="btn btn-primary btn-sm" data-action="markDone" data-id="' + c.id + '">Done</button></li>';
       }, { empty: "No Chores to do.", icon: "chores", link: '<a href="#/chores">All Chores</a>', cls: "home-main" });
     }
     // Today (planned Calendar)
     if (U.viewerCan("calendar")) {
-      var today = db().calendar.events.filter(function (e) { return new Date(e.start).toDateString() === new Date().toDateString(); });
+      var today = U.byTime(db().calendar.events.filter(function (e) { return new Date(e.start).toDateString() === new Date().toDateString(); }), "start");
       out += '<div class="section home-side zone z-calendar"><div class="section-head"><h2>Today ' + U.planned(6) + '</h2><a href="#/calendar">Week</a></div><ul class="list">' +
         (today.length ? today.map(function (e) { return '<li><span class="row-main"><span class="row-title">' + esc(e.title) + '</span><span class="meta subline">' + U.time(e.start) + " to " + U.time(e.end) + "</span></span></li>"; }).join("") : U.empty("Nothing on the calendar today.", "calendar", "li")) + "</ul></div>";
     }
@@ -345,8 +345,8 @@
   R["/chores"] = { title: "Chores", layout: "columns", render: function () {
     if (!U.viewerCan("choresAndRewards")) return U.notAllowed("Chores", "A Parent turned Chores and Rewards off for you.");
     var v = U.viewer(), isP = U.isParent();
-    var waiting = db().chores.filter(function (c) { return c.status === "done"; });
-    var toDo = db().chores.filter(function (c) { return c.status === "open"; });
+    var waiting = U.byTime(db().chores.filter(function (c) { return c.status === "done"; }), "dueAt");
+    var toDo = U.byTime(db().chores.filter(function (c) { return c.status === "open"; }), "dueAt");
     var out = '<section class="page">' + U.pageHead("Chores") + choresNav("/chores");
     if (!isP && db().points[v.id] != null) out += U.yourPoints(db().points[v.id]);
     out += U.msg("chores");
@@ -461,7 +461,7 @@
     var kids = U.kids();
     var who = !isP ? v.id : (kids.some(function (k) { return k.id === FF.view.historyKid; }) ? FF.view.historyKid : (kids[0] || {}).id);
     if (who) {
-      var hist = db().pointsHistory[who] || [];
+      var hist = U.byTime(db().pointsHistory[who] || [], "at", true);
       out += '<div class="section"><h2>Points history</h2>' + (isP ? U.field("Child", U.select("kid", kids.map(function (k) { return [k.id, k.name]; }), who, 'data-change="historyKid"')) : "") +
         (hist.length === 0 ? U.empty("No Points yet.", "star") : '<ul class="list" aria-label="Points history">' + hist.map(function (h) {
           return '<li><span class="row-main"><span class="subline">' + esc(h.note) + '</span><span class="meta">' + U.when(h.at) + '</span></span><strong class="points-delta ' + (h.delta < 0 ? "points-minus" : "points-plus") + '">' + (h.delta > 0 ? "+" : "") + h.delta + "</strong></li>";
@@ -816,9 +816,9 @@
     var list = db().exercises.slice().sort(function (a, b) { return (b.own ? 1 : 0) - (a.own ? 1 : 0) || a.name.localeCompare(b.name); });
     return '<section class="page">' + U.pageHead("Training") + trainingNav("/training/exercises") +
       U.field("Find an Exercise", '<input class="input" type="search" placeholder="Squat" data-filter="exlist">') +
-      '<ul class="list" id="exlist" aria-label="Exercises">' + list.map(function (e) {
+      (list.length === 0 ? U.empty("No Exercises yet.") : '<ul class="list" id="exlist" aria-label="Exercises">' + list.map(function (e) {
         return '<li data-text="' + esc(e.name.toLowerCase()) + '"><span class="row-main"><span class="row-title">' + esc(e.name) + '</span><span class="meta subline">' + TYPE_NAMES[e.type] + (e.equipment ? " · " + esc(e.equipment) : "") + "</span></span>" + (e.own ? U.badge("Family's own", "highlight") : U.badge("Catalog")) + "</li>";
-      }).join("") + "</ul>" +
+      }).join("") + "</ul>") +
       '<form class="card form" data-submit="addExercise" aria-label="Add an Exercise"><h2>Add an Exercise</h2><p class="meta">For one the Catalog lacks. It is added for the whole Family.</p>' +
       U.field("Exercise", U.input("name", "", "required maxlength=100")) +
       U.field("Records", U.select("type", Object.keys(TYPE_NAMES).map(function (k) { return [k, TYPE_NAMES[k]]; }), "weightReps")) +

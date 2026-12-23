@@ -41,7 +41,7 @@
     var off = areaOff("health", "Health"); if (off) return off;
     var who = healthWho(), m = U.member(who), o = db().health.observations[who] || {};
     var drafts = db().health.documents.filter(function (d) { return d.status === "drafts" && healthPeople().some(function (p) { return p.id === d.memberId; }); });
-    var alerts = db().health.alerts.filter(function (a) { return a.memberId === who; });
+    var alerts = U.byTime(db().health.alerts.filter(function (a) { return a.memberId === who; }), "at", true);
     var out = '<section class="page">' + U.pageHead("Health", { slice: 5, lede: "Health records start Private: their Owner sees them, and Parents see their Children's." }) + healthNav("/health") + whoPicker();
     if (drafts.length) out += '<a class="link-row link-row-warn" href="#/health/reports/' + drafts[0].id + '"><span>' + U.plural(drafts.reduce(function (n, d) { return n + d.results.filter(function (r) { return r.approved === null; }).length; }, 0), "Draft") + " to check: " + esc(drafts[0].kind) + " of " + esc(U.first(U.member(drafts[0].memberId))) + '</span><span class="chev">›</span></a>';
     out += U.listSection("Alerts", alerts, function (a) { return '<li class="stack"><p class="row-title alert-text">' + esc(a.text) + '</p><p class="meta-minor">' + esc(a.source) + " · " + U.when(a.at) + "</p></li>"; }, { hideEmpty: true });
@@ -180,12 +180,12 @@
     var off = areaOff("health", "Health Connections"); if (off) return off;
     var v = U.viewer();
     return '<section class="page">' + U.pageHead("Health Connections", { slice: 5 }) + healthNav("/health/connections") +
-      '<ul class="cards">' + db().health.connectors.map(function (c) {
+      (db().health.connectors.length === 0 ? U.empty("Nothing to connect yet.", "link") : '<ul class="cards">' + db().health.connectors.map(function (c) {
         var mine = c.mine[v.id];
         return '<li class="card compact"><div class="section-head"><h2>' + esc(c.name) + "</h2>" + (mine ? U.badge("connected", "ok") : "") + '</div><p class="meta">' + esc(c.what) + "</p>" +
           (mine ? '<p class="meta">' + esc(mine.account) + " · last brought in " + U.ago(mine.last) + '</p><button class="btn btn-secondary btn-block" data-action="hDisconnect" data-id="' + c.id + '">Disconnect</button>'
             : '<button class="btn btn-primary btn-block" data-action="hConnect" data-id="' + c.id + '">Connect ' + esc(c.name) + "</button>") + "</li>";
-      }).join("") + "</ul>" +
+      }).join("") + "</ul>") +
       U.note(["Withings and Oura sign in through their own page (OAuth). Health Auto Export instead sends from the iPhone app to an address the Member copies here.", "Guess: the same card style as Training Connections."]) + "</section>";
   } };
   A.hConnect = function (el, d) { var c = find(db().health.connectors, d.id); c.mine[db().viewerId] = { account: U.viewer().email, last: Date.now() }; U.log(U.viewer().name + " connected " + c.name); U.toast(c.name + " is connected."); };
@@ -264,9 +264,9 @@
   R["/calendar/settings"] = { title: "Calendars", back: "/calendar", backLabel: "Calendar", render: function () {
     return '<section class="page">' + U.pageHead("Calendars and sync", { slice: 6 }) +
       '<div class="card"><div class="section-head"><h2>Google Calendar</h2>' + U.badge("connected", "ok") + '</div><p class="meta">dana@example.com · synced ' + U.ago(db().calendar.lastSync) + '</p><button class="btn btn-secondary" data-action="syncNow">Sync now</button></div>' +
-      '<div class="section"><h2>Calendars shown</h2><ul class="list">' + db().calendar.calendars.map(function (c) {
+      '<div class="section"><h2>Calendars shown</h2>' + (db().calendar.calendars.length === 0 ? U.empty("No calendars yet.") : '<ul class="list">' + db().calendar.calendars.map(function (c) {
         return '<li><span class="color-dot" style="--item-color:' + c.color + '" aria-hidden="true">●</span><span class="row-main"><span class="row-title">' + esc(c.name) + '</span><span class="meta subline">Seen by ' + esc(c.sharedWith) + '</span></span><label class="tap-box"><input type="checkbox" aria-label="Show ' + esc(c.name) + '" data-change="calToggle" data-id="' + c.id + '"' + (c.on ? " checked" : "") + "></label></li>";
-      }).join("") + "</ul></div>" + U.note(["Each Member connects their own Google account; a calendar shows here only if Google shares it with them."]) + "</section>";
+      }).join("") + "</ul>") + "</div>" + U.note(["Each Member connects their own Google account; a calendar shows here only if Google shares it with them."]) + "</section>";
   } };
   A.syncNow = function () { db().calendar.lastSync = Date.now(); U.toast("Synced with Google Calendar."); };
   C.calToggle = function (el, v, d) { find(db().calendar.calendars, d.id).on = el.checked; };
@@ -328,10 +328,10 @@
   R["/tasks/projects"] = { title: "Projects", layout: "columns", render: function () {
     var off = areaOff("tasks", "Projects"); if (off) return off;
     return '<section class="page">' + U.pageHead("Projects", { slice: 7 }) + tasksNav("/tasks/projects") +
-      '<ul class="list">' + db().tasks.projects.map(function (p) {
+      (db().tasks.projects.length === 0 ? U.empty("No Projects yet.") : '<ul class="list">' + db().tasks.projects.map(function (p) {
         var ts = db().tasks.items.filter(function (t) { return t.projectId === p.id; });
         return U.row("/tasks/board?id=" + p.id, p.name, ts.filter(function (t) { return t.state === "done"; }).length + " of " + ts.length + " done", '<span class="color-dot" style="--item-color:' + p.color + '" aria-hidden="true">■</span>');
-      }).join("") + "</ul>" +
+      }).join("") + "</ul>") +
       '<form class="card form" data-submit="addProject"><h2>New Project</h2>' + U.field("Name", U.input("name", "", "required")) + U.field("Start from a template", U.select("template", [["", "Blank"]].concat(db().tasks.templates.map(function (t) { return [t, t]; })), "")) + '<button class="btn btn-primary btn-lg" type="submit">Create</button></form></section>';
   } };
   S.addProject = function (v) {
@@ -426,9 +426,9 @@
     return '<section class="page">' + U.pageHead("Recipes", { slice: 8 }) + foodNav("/food/recipes") +
       '<a class="btn btn-primary btn-lg btn-block" href="#/food/import">' + U.icon("link", 18) + " Add from a link</a>" +
       '<input class="input" type="search" placeholder="Find a Recipe" data-filter="rclist" aria-label="Find a Recipe">' +
-      '<ul class="list" id="rclist">' + db().food.recipes.map(function (r) {
+      (db().food.recipes.length === 0 ? U.empty("No Recipes yet.") : '<ul class="list" id="rclist">' + db().food.recipes.map(function (r) {
         return '<li data-text="' + esc((r.title + " " + r.tags.join(" ")).toLowerCase()) + '"><a class="row" href="#/food/recipe?id=' + r.id + '"><span class="row-main"><span class="row-title">' + esc(r.title) + '</span><span class="meta subline">' + r.minutes + " min · serves " + r.serves + " · " + esc(r.tags.join(", ")) + '</span></span><span class="chev">›</span></a></li>';
-      }).join("") + "</ul></section>";
+      }).join("") + "</ul>") + "</section>";
   } };
   R["/food/recipe"] = { title: "Recipe", back: "/food/recipes", backLabel: "Recipes", layout: "columns", render: function (p) {
     var r = find(db().food.recipes, p.id);
@@ -483,6 +483,7 @@
         '<div class="btn-row"><button class="btn btn-primary" type="submit">Add to the Pantry</button><button class="btn btn-secondary" type="button" data-action="cancelScan">Cancel</button></div></form>';
     }
     if (soon.length) out += '<p class="notice inline">' + U.plural(soon.length, "Stock Item") + " expire within 3 days or already have: " + esc(soon.map(function (s) { return s.name; }).join(", ")) + ".</p>";
+    if (items.length === 0) out += U.empty("Nothing in the Pantry yet.");
     out += places.map(function (pl) {
       return U.listSection(pl, items.filter(function (i) { return i.place === pl; }), function (i) {
         var exp = i.expiresAt ? (i.expiresAt < now ? U.badge("expired", "alert") : i.expiresAt - now < 3 * D ? U.badge("expires " + U.date(i.expiresAt).split(",")[0], "warn") : '<span class="meta-minor">' + new Date(i.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) + "</span>") : "";
@@ -523,7 +524,7 @@
   function visibleMeetings() { return db().meetings.list.filter(function (m) { return m.kind === "family" || U.isParent(); }); }
   R["/meetings"] = { title: "Meetings", layout: "columns", render: function () {
     var off = areaOff("meetings", "Meetings"); if (off) return off;
-    var ms = visibleMeetings(), next = ms.filter(function (m) { return m.status === "upcoming"; }), past = ms.filter(function (m) { return m.status === "done"; });
+    var ms = visibleMeetings(), next = U.byTime(ms.filter(function (m) { return m.status === "upcoming"; }), "at"), past = U.byTime(ms.filter(function (m) { return m.status === "done"; }), "at", true);
     return '<section class="page">' + U.pageHead("Meetings", { slice: 9, lede: "The weekly Family Meeting, prepared and recorded by the Family Agent." + (U.isParent() ? " Parents' Meetings are Shared with the Parents only." : "") }) +
       next.map(function (m) { return '<div class="card highlight"><p class="meta">Next</p><h2>' + esc(m.title) + '</h2><p class="meta">' + U.when(m.at) + " · " + U.plural(m.agenda.length, "Agenda Item") + '</p><div class="btn-row"><a class="btn btn-primary" href="#/meetings/agenda?id=' + m.id + '">Agenda</a><a class="btn btn-secondary" href="#/meetings/record?id=' + m.id + '">' + U.icon("mic", 18) + " Start</a></div></div>"; }).join("") +
       U.listSection("Past Meetings", past, function (m) { return U.row("/meetings/minutes?id=" + m.id, m.title, U.date(m.at) + " · " + m.minutes + " min · " + U.plural(m.decisions.length, "Decision"), "", m.kind === "parents" ? U.badge("Parents only", "restricted") : ""); }) +
@@ -535,11 +536,11 @@
     var m = find(db().meetings.list, p.id);
     if (!m || m.status !== "upcoming") return R["/404"].render();
     return '<section class="page">' + U.pageHead("Agenda", { slice: 9, lede: esc(m.title) + " · " + U.when(m.at) }) +
-      '<ol class="list">' + m.agenda.map(function (a, i) {
+      (m.agenda.length === 0 ? U.empty("No Agenda Items yet.") : '<ol class="list">' + m.agenda.map(function (a, i) {
         return '<li><span class="meta-minor item-number">' + (i + 1) + '</span><span class="row-main"><span class="row-title">' + esc(a.text) + (a.conflict ? " " + U.badge("conflict", "warn") : "") + '</span><span class="meta subline">' + esc(a.by) + '</span></span><span class="btn-col btn-col-row">' +
           (i > 0 ? '<button class="btn btn-sm btn-quiet" data-action="agendaMove" data-id="' + m.id + '" data-i="' + i + '" data-d="-1" aria-label="Move up">↑</button>' : "") +
           '<button class="btn btn-sm btn-quiet btn-remove" data-action="agendaRemove" data-id="' + m.id + '" data-i="' + i + '" aria-label="Remove">×</button></span></li>';
-      }).join("") + "</ol>" +
+      }).join("") + "</ol>") +
       '<form class="card form" data-submit="agendaAdd" data-id="' + m.id + '"><h2>Add an Agenda Item</h2>' + U.field("What to discuss", U.input("text", "", "required")) + '<label class="check"><input type="checkbox" name="conflict"> It is a conflict</label><button class="btn btn-primary btn-lg" type="submit">Add</button></form>' +
       '<a class="btn btn-primary btn-lg btn-block" href="#/meetings/record?id=' + m.id + '">' + U.icon("mic", 18) + " Start the Meeting</a>" +
       U.note(["The Family Agent drafts the agenda from last week's Action Items, the Meal Plan and what Members add. Every Member can add."]) + "</section>";
@@ -593,7 +594,7 @@
     var items = (m.actionItems || []).map(function (id) { return find(db().tasks.items, id); }).filter(Boolean);
     return '<section class="page">' + U.pageHead(m.title, { slice: 9, lede: U.date(m.at) + " · " + m.minutes + " min" + (m.kind === "parents" ? " · Shared with the Parents only" : "") }) +
       U.listSection("Decisions", m.decisions, function (d) { return '<li class="stack"><p>' + esc(d) + "</p></li>"; }) +
-      '<div class="section"><div class="section-head"><h2>Action Items</h2><a href="#/tasks">Tasks</a></div><ul class="list">' + items.map(function (t) { return '<li><span class="row-main"><span class="row-title' + (t.state === "done" ? " done-text" : "") + '">' + esc(t.title) + '</span><span class="meta subline">' + esc(t.assigneeId ? U.nameOf(t.assigneeId) : "Anyone") + (t.dueAt ? " · due " + U.date(t.dueAt) : "") + "</span></span></li>"; }).join("") + "</ul></div>" +
+      '<div class="section"><div class="section-head"><h2>Action Items</h2><a href="#/tasks">Tasks</a></div>' + (items.length === 0 ? U.empty("No Action Items yet.") : '<ul class="list">' + items.map(function (t) { return '<li><span class="row-main"><span class="row-title' + (t.state === "done" ? " done-text" : "") + '">' + esc(t.title) + '</span><span class="meta subline">' + esc(t.assigneeId ? U.nameOf(t.assigneeId) : "Anyone") + (t.dueAt ? " · due " + U.date(t.dueAt) : "") + "</span></span></li>"; }).join("") + "</ul>") + "</div>" +
       '<details class="card"><summary class="row-title">Transcript</summary><div class="transcript">' + m.transcript.map(function (l) { return '<p><span class="meta-minor">' + l.t + "</span> <strong>" + esc(l.who) + ":</strong> " + esc(l.text) + "</p>"; }).join("") + "</div></details>" +
       U.note(["Action Items are Tasks (GLOSSARY): they show under Tasks with an Action Item mark.", "The Transcript is written by the Worker from the recording; Decisions and Action Items are drafted by the Family Agent for a Parent to confirm (guess)."]) + "</section>";
   } };
@@ -614,7 +615,7 @@
     var notes = db().notes.filter(canSeeNote).sort(function (a, b) { return b.updated - a.updated; });
     return '<section class="page">' + U.pageHead("Notes", { slice: 10, lede: "Family Notes. Personal notes stay where you already keep them." }) +
       '<a class="btn btn-primary btn-lg btn-block" href="#/notes/edit">New Note</a>' +
-      '<ul class="list">' + notes.map(function (n) { return U.row("/notes/edit?id=" + n.id, n.title, esc(U.first(U.member(n.ownerId))) + " · " + U.ago(n.updated), "", U.badge(n.shared === "Private" ? "Private" : n.shared === "Parents" ? "Parents" : "Shared", n.shared === "Private" ? "" : n.shared === "Parents" ? "restricted" : "highlight")); }).join("") + "</ul>" +
+      (notes.length === 0 ? U.empty("No Notes yet.") : '<ul class="list">' + notes.map(function (n) { return U.row("/notes/edit?id=" + n.id, n.title, esc(U.first(U.member(n.ownerId))) + " · " + U.ago(n.updated), "", U.badge(n.shared === "Private" ? "Private" : n.shared === "Parents" ? "Parents" : "Shared", n.shared === "Private" ? "" : n.shared === "Parents" ? "restricted" : "highlight")); }).join("") + "</ul>") +
       U.note(["Planned, slice 10. A Note is Private or Shared like any other record."]) + "</section>";
   } };
   R["/notes/edit"] = { title: "Note", back: "/notes", backLabel: "Notes", render: function (p) {

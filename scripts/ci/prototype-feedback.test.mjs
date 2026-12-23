@@ -91,6 +91,9 @@ describe("the prototype's feedback tool", () => {
     expect(worker.classList.contains("fb-float"), "pinned beside the heading the card starts with").toBe(true);
     expect(worker.parentElement.classList.contains("fb-host")).toBe(true);
     expect(worker.nextElementSibling.tagName).toBe("H2");
+    // Its room is kept by a class of its own: Safari misses a ".fb-float + *".
+    expect(worker.nextElementSibling.classList.contains("fb-beside")).toBe(true);
+    expect(source("css/feedback.css")).toMatch(/\.fb-host > \.fb-beside \{[^}]*padding-right/);
     expect(pillOf("Children").classList.contains("fb-above"), "a list's pill sits above it").toBe(true);
     const name = pillOf("Name");
     expect(name.className, "a block that starts with a field has its pill above it, like a list").toBe("fb-row fb-above");
@@ -183,6 +186,24 @@ describe("the prototype's feedback tool", () => {
     click(document.querySelector('.fb-pill[aria-label^="Feedback on Members"]'));
     click(document.querySelector('.fb-sheet [data-fb="delete"]'));
     expect(window.FF.feedback.list()).toEqual([]);
+  });
+
+  it("gives focus back to the block's pill when its sheet closes", () => {
+    const pillOf = (name) => document.querySelector(`.fb-pill[aria-label^="Feedback on ${name}"]`);
+    for (const close of [
+      () => click(document.querySelector('[data-fb="cancel"]')),
+      () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })),
+      () => { document.querySelector(".fb-text").value = "Nice"; click(document.querySelector('[data-fb="save"]')); },
+    ]) {
+      click(pillOf("Worker"));
+      expect(document.activeElement.closest(".fb-sheet"), "in the sheet while it is open").toBeTruthy();
+      close();
+      expect(document.querySelector(".fb-sheet")).toBeNull();
+      expect(document.activeElement).toBe(pillOf("Worker"));
+    }
+    // With feedback to read first, the sheet still takes focus.
+    click(pillOf("Worker"));
+    expect(document.activeElement.closest(".fb-sheet")).toBeTruthy();
   });
 
   it("puts no pill inside a link or a block that runs an app action", () => {

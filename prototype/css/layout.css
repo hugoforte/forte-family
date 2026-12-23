@@ -14,7 +14,7 @@
    - dashboard: Home. Its blocks say where they go: home-main, home-side,
      home-areas (js/screens-built.js).
    - columns: from laptop up, the screen's sections side by side in two
-     columns, in reading order.
+     columns, in reading order. app.js (layColumns) says where each goes.
    - wide: the content area's full width, for the Project board and the
      Calendar week, which lay their columns side by side.
    - single (the default): one readable column.
@@ -129,6 +129,8 @@ details > summary.row-title { display: flex; align-items: center; }
   /* A last tile alone on its row takes the whole row. */
   .grid-areas > .area-tile:last-child:nth-child(4n + 1) { grid-column: 1 / -1; }
   .stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* A Member's two buttons stand side by side, so the rows stay low. */
+  .list > li.member-row > .btn-col { flex-direction: row; align-items: center; }
 
   /* Home: Today and the next workout side by side when there are both. */
   .shell[data-layout="dashboard"] .page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
@@ -214,14 +216,20 @@ details > summary.row-title { display: flex; align-items: center; }
   .shell[data-layout="dashboard"] .page > .home-main:has(+ .home-side + .home-areas),
   .shell[data-layout="dashboard"] .page > .home-main + .home-side:has(+ .home-areas) { grid-column: auto; }
 
-  /* columns: the sections side by side, in reading order. What heads the
-     screen or speaks for all of it spans both columns. */
-  .shell[data-layout="columns"] main > .page { display: block; columns: 2; column-gap: var(--ff-col-gap, 32px); }
-  .shell[data-layout="columns"] main > .page > * { break-inside: avoid; margin-bottom: var(--ff-gap, 22px); }
-  .shell[data-layout="columns"] main > .page > :is(.page-head, h1, .seg, .chips, .form-msg, .notice, .callout, .proto-note, .fb-page, .inline-form) { column-span: all; }
-  .shell[data-layout="columns"] main > .page > .fb-above { break-after: avoid; margin-bottom: 0; }
-  /* The columns end before these, and keep their gap. */
-  .shell[data-layout="columns"] main > .page > :is(.proto-note, .callout, .notice):not(:first-child) { margin-top: var(--ff-gap, 22px); }
+  /* columns: the sections side by side, in reading order. A grid of two
+     columns and rows 1px tall: app.js (layColumns) measures each block and
+     gives it its column and its rows. Not CSS columns: Safari splits a block
+     there, or leaves the second column empty, once anything spans both. */
+  .shell[data-layout="columns"] main > .page {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1px;
+    gap: 0 var(--ff-col-gap, 32px); align-items: start;
+    /* Every block brings the gap under it, so the page ends in one too many. */
+    margin-bottom: calc(-1 * var(--ff-gap, 22px));
+  }
+  .shell[data-layout="columns"] main > .page > * { margin-bottom: var(--ff-gap, 22px); }
+  .shell[data-layout="columns"] main > .page > .fb-above { margin-bottom: 0; }
+  /* A link or button in the grid keeps its own width. */
+  .shell[data-layout="columns"] main > .page > :is(.btn, a:not([class])) { justify-self: start; }
 
   /* wide: the Project board and the Calendar week use the full width. */
   .board { overflow-x: visible; }
