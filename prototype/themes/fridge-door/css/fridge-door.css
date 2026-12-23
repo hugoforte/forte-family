@@ -844,7 +844,7 @@ main.arrived > .page > :nth-child(4) { animation-delay: 90ms; }
 main.arrived > .page > :nth-child(5) { animation-delay: 120ms; }
 main.arrived > .page > :nth-child(n + 6) { animation-delay: 150ms; }
 @media (prefers-reduced-motion: reduce) {
-  main.arrived > .page > *, main.arrived > .page > .page-head > *,
+  main.arrived > .page > :not(.page-head), main.arrived > .page > .page-head > *,
   .sheet-backdrop, .sheet, .rec-btn.on { animation: none; }
   .btn, .tick, .stat, .area-tile, .card-link, .toast, .seg a, .tabbar a, .rec-btn, .list a.row { transition: none; }
   .btn:active:not(:disabled), .tick:active, .stat:active, .area-tile:active, .card-link:active, .link-row:active, .rec-btn:active { transform: none; }

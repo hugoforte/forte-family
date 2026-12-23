@@ -131,6 +131,19 @@ describe("the prototype's shared layout", () => {
     expect(own.map((r) => [r.media, r.selectors])).toEqual([["@media (forced-colors: active)", ['html body .theme-pick[aria-pressed="true"] .theme-check']]]);
   });
 
+  it("stops every theme's animations for reduced motion, with a rule that outranks them", () => {
+    for (const css of T) {
+      const theme = rules(source(css));
+      const stops = theme.filter((r) => /prefers-reduced-motion:\s*reduce/.test(r.media) && /^none\b/.test(r.decls.animation ?? ""));
+      const all = stops.some((r) => r.selectors.includes("*") && r.decls.animation === "none !important");
+      // Without one rule over everything, a selector is stopped by the same selector.
+      const stopped = new Set(stops.flatMap((r) => r.selectors));
+      const animated = theme.filter((r) => !/reduced-motion/.test(r.media) && r.decls.animation && r.decls.animation !== "none").flatMap((r) => r.selectors);
+      expect(animated.length, css).toBeGreaterThan(0);
+      expect(all ? [] : animated.filter((s) => !stopped.has(s)), css).toEqual([]);
+    }
+  });
+
   it("makes the dark bar's controls and the app's small buttons 44 px tap targets", () => {
     const tall = (sel) => layout.some((r) => !r.media && r.selectors.includes(sel) && r.decls["min-height"] === "44px");
     for (const sel of [".proto-banner a", ".proto-banner button", ".btn-sm", ".seg a", ".level-pick button", ".topbar .back", ".section-head > a"]) expect(tall(sel), sel).toBe(true);
