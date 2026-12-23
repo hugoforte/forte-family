@@ -497,7 +497,9 @@ input[name="currency"] { text-transform: uppercase; }
 .field-row > .field, .inline-form > .input, .copy-row > .input { flex: 1; min-width: 0; }
 .field-row > .field.narrow { flex: 0 0 6.5rem; }
 .points-field { max-width: 8rem; }
-.inline-form { flex-wrap: nowrap; }
+/* One row even on a .form (the quick-add forms), which stacks its fields. */
+.inline-form { flex-direction: row; flex-wrap: nowrap; gap: 8px; }
+.inline-form > .btn { flex-shrink: 0; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .radios { gap: 4px 18px; }
 .radios label, .check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; }

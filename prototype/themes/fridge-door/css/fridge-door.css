@@ -426,7 +426,9 @@ input[type="radio"], input[type="checkbox"] { width: 22px; height: 22px; margin:
 .form-msg, .status-msg, .alert-msg { margin: 0; padding: 10px 14px; border-radius: 14px; font-size: 0.90625rem; font-weight: 650; }
 .status-msg { background: var(--ok-bg); color: var(--ok-ink); }
 .alert-msg { background: var(--alert-bg); color: var(--alert-ink); }
-.inline-form { flex-wrap: nowrap; }
+/* One row even on a .form (the quick-add forms), which stacks its fields. */
+.inline-form { flex-direction: row; flex-wrap: nowrap; gap: 8px; }
+.inline-form > .btn { flex-shrink: 0; }
 .copy-row { flex-wrap: nowrap; }
 .copy-row .input { font-family: var(--font-mono); font-size: 0.875rem; }
 .set-row { flex-wrap: nowrap; align-items: flex-end; gap: 6px; }

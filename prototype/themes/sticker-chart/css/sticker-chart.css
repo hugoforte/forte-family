@@ -516,6 +516,9 @@ input[type="datetime-local"].input { padding-top: 10px; padding-bottom: 10px; }
 input[name="currency"] { text-transform: uppercase; }
 .field-row > .field, .inline-form > .input, .copy-row > .input { flex: 1; min-width: 0; }
 .field-row > .field.narrow { flex: 0 0 6.5rem; }
+/* One row even on a .form (the quick-add forms), which stacks its fields. */
+.inline-form { flex-direction: row; flex-wrap: nowrap; gap: 8px; }
+.inline-form > .btn { flex-shrink: 0; }
 .points-field { max-width: 8rem; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .radios { gap: 4px 18px; }
