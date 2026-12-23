@@ -85,7 +85,7 @@ describe("the prototype's feedback tool", () => {
     const pillOf = (name) => document.querySelector(`.fb-pill[aria-label^="Feedback on ${name}"]`).closest(".fb-row");
     const members = pillOf("Members");
     expect(members.parentElement.classList.contains("section-head"), "in the heading row").toBe(true);
-    expect(members.previousElementSibling.tagName, "right after the heading").toBe("H2");
+    expect(members.parentElement.lastElementChild, "last in the heading row").toBe(members);
     expect(members.classList.contains("fb-in-head")).toBe(true);
     const worker = pillOf("Worker");
     expect(worker.classList.contains("fb-float"), "pinned beside the heading the card starts with").toBe(true);
@@ -98,6 +98,28 @@ describe("the prototype's feedback tool", () => {
     // Drawn again, the pills move, not pile up.
     window.FF.afterRender("/family", { title: "Family" });
     expect(document.querySelectorAll(".fb-row")).toHaveLength(4);
+  });
+
+  it("keeps a heading row's own link beside its heading, and pins a pill beside a heading only, never beside text", () => {
+    document.body.innerHTML =
+      '<div id="root"><div class="shell"><main><section class="page">' +
+      '<div class="section"><div class="section-head"><h2>Today</h2><a href="#/calendar">Week</a></div><ul class="cards"><li class="card">Swim practice</li></ul></div>' +
+      '<section class="card"><dl class="kv"><dt>When</dt><dd>Tomorrow 6:00 PM</dd></dl></section>' +
+      '<section class="card"><p class="meta">The Worker was last seen 3 min ago.</p></section>' +
+      "</section></main></div></div>";
+    window.FF.afterRender("/calendar/event", { title: "Event" });
+    const [today, list, text] = document.querySelectorAll(".fb-row");
+    // The pill comes after the link, so on a narrow screen it wraps alone.
+    const head = document.querySelector(".section-head");
+    expect([...head.children].map((el) => el.tagName)).toEqual(["H2", "A", "DIV"]);
+    expect(head.lastElementChild).toBe(today);
+    // A block that starts with a list of terms or with text keeps the pill on
+    // a row at its top, so no line of that text gives up width to it.
+    for (const row of [list, text]) {
+      expect(row.className).toBe("fb-row");
+      expect(row.parentElement.firstElementChild).toBe(row);
+      expect(row.parentElement.classList.contains("fb-host")).toBe(false);
+    }
   });
 
   it("copies the text format agreed with the work page mockup", () => {

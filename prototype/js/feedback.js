@@ -244,10 +244,11 @@
   }
 
   /* Where a block's pill goes, so it takes no row of its own where it can:
-     - in the block's heading row (.section-head), after the heading;
-     - beside a heading or text the block starts with (fb-float: feedback.css
-       pins it to the block's top right corner and keeps that text clear of
-       it);
+     - at the end of the block's heading row (.section-head), after the
+       heading's own link, so on a narrow screen only the pill wraps;
+     - beside a heading the block starts with (fb-float: feedback.css pins it
+       to the block's top right corner and keeps the heading clear of it and
+       tall enough that the pill's tap area ends above the next thing);
      - just above a list, which takes only list items;
      - else on a row of its own at the top of the block. */
   function place(host, row) {
@@ -259,10 +260,10 @@
     var first = host.firstElementChild;
     if (first && first.classList.contains("section-head") && first.querySelector(":scope > h2, :scope > h3")) {
       row.classList.add("fb-in-head");
-      first.insertBefore(row, first.querySelector(":scope > h2, :scope > h3").nextSibling);
+      first.appendChild(row);
       return;
     }
-    if (first && /^(H1|H2|H3|P|DL)$/.test(first.tagName)) {
+    if (first && /^H[1-3]$/.test(first.tagName)) {
       row.classList.add("fb-float");
       // In a block with padding (a card) the pill sits inside its corner.
       if (parseFloat(getComputedStyle(host).paddingTop) > 4) row.classList.add("fb-inset");

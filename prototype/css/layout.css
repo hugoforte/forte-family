@@ -187,7 +187,7 @@ details > summary.row-title { display: flex; align-items: center; }
   .shell[data-layout="columns"] main > .page { display: block; columns: 2; column-gap: var(--ff-col-gap, 32px); }
   .shell[data-layout="columns"] main > .page > * { break-inside: avoid; margin-bottom: var(--ff-gap, 22px); }
   .shell[data-layout="columns"] main > .page > :is(.page-head, h1, .seg, .chips, .form-msg, .notice, .callout, .proto-note, .fb-page, .inline-form) { column-span: all; }
-  .shell[data-layout="columns"] main > .page > .fb-above { break-after: avoid; margin-bottom: -10px; }
+  .shell[data-layout="columns"] main > .page > .fb-above { break-after: avoid; margin-bottom: 0; }
   /* The columns end before these, and keep their gap. */
   .shell[data-layout="columns"] main > .page > :is(.proto-note, .callout, .notice):not(:first-child) { margin-top: var(--ff-gap, 22px); }
 
