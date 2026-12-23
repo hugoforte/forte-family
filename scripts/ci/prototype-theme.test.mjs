@@ -208,10 +208,82 @@ describe("a Member's theme", () => {
     expect(drawn().theme).toBe("fridge-door");
   });
 
+  it("keeps a Member's own pick when an old design address names another", () => {
+    localStorage.setItem("ff-prototype-v1", JSON.stringify({ viewerId: "m1" }));
+    localStorage.setItem(KEY, JSON.stringify({ family: null, members: { m1: "rooms" } }));
+    history.replaceState(null, "", "/forte-family/app.html?theme=a#/chores");
+    loadThemes("app");
+    expect(saved().members).toEqual({ m1: "rooms" });
+    expect(drawn().theme).toBe("rooms");
+    expect(location.search).toBe("");
+    expect(location.hash).toBe("#/chores");
+  });
+
+  it("drops a malformed ?theme= and still paints the viewer's theme", () => {
+    history.replaceState(null, "", "/forte-family/app.html?theme=%E0#/chores");
+    loadThemes("app");
+    expect(drawn()).toEqual({ theme: "sticker-chart", css: "themes/sticker-chart/css/sticker-chart.css" });
+    expect(location.search).toBe("");
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("does not write over a choice made in another tab", () => {
+    loadApp("#/");
+    window.FF.themes.setMember("m1", "rooms");
+    // Another tab: a Parent sets the Family's theme and Theo picks his own.
+    localStorage.setItem(KEY, JSON.stringify({ family: "fridge-door", members: { m1: "rooms", m4: "family-binder" } }));
+    window.FF.themes.setMember("m1", "sticker-chart");
+    expect(saved()).toEqual({ family: "fridge-door", members: { m1: "sticker-chart", m4: "family-binder" } });
+  });
+
   it("refuses a theme that does not exist", () => {
     loadApp("#/");
     expect(() => window.FF.themes.setMember("m1", "neon")).toThrow(/No theme "neon"; the themes are sticker-chart, rooms, family-binder, fridge-door\./);
     expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});
+
+describe("the theme stylesheet", () => {
+  const sheets = () => [...document.querySelectorAll('link[rel="stylesheet"]')];
+  const hrefs = () => sheets().map((l) => l.getAttribute("href"));
+  const sheet = (id) => sheets().find((l) => l.getAttribute("href") === `themes/${id}/css/${id}.css`);
+  const fire = (id, type) => sheet(id).dispatchEvent(new Event(type));
+  function start() {
+    localStorage.setItem(KEY, JSON.stringify({ family: "family-binder", members: { m3: "rooms", m4: "fridge-door" } }));
+    loadThemes("list");
+  }
+
+  it("leaves one sheet when the newest loads before one it replaced", () => {
+    start();
+    window.FF.themes.sync("m3"); // Rooms, still loading
+    window.FF.themes.sync("m4"); // Fridge Door, cached: loads first
+    expect(hrefs(), "the old ones stay until the new one is in").toHaveLength(3);
+    fire("fridge-door", "load");
+    expect(hrefs()).toEqual(["themes/fridge-door/css/fridge-door.css"]);
+    expect(drawn().css).toBe("themes/fridge-door/css/fridge-door.css");
+  });
+
+  it("leaves one sheet when they load in order", () => {
+    start();
+    window.FF.themes.sync("m3");
+    window.FF.themes.sync("m4");
+    fire("rooms", "load");
+    expect(drawn().css).toBe("themes/fridge-door/css/fridge-door.css");
+    fire("fridge-door", "load");
+    expect(hrefs()).toEqual(["themes/fridge-door/css/fridge-door.css"]);
+  });
+
+  it("keeps the sheet before one that fails to load, and tries again on the next render", () => {
+    start();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    window.FF.themes.sync("m3");
+    fire("rooms", "error");
+    expect(hrefs()).toEqual(["themes/family-binder/css/family-binder.css"]);
+    expect(drawn().css).toBe("themes/family-binder/css/family-binder.css");
+    window.FF.themes.sync("m3");
+    expect(drawn().css, "tried again").toBe("themes/rooms/css/rooms.css");
+    fire("rooms", "load");
+    expect(hrefs()).toEqual(["themes/rooms/css/rooms.css"]);
   });
 });
 

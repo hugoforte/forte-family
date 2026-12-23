@@ -79,6 +79,18 @@ describe("the prototype site", () => {
     expect(read("index.html")).not.toMatch(/Reveal|blind test/i);
   });
 
+  it("preloads each theme's upright fonts and carries the font license beside them", () => {
+    for (const t of T.list) {
+      const dir = join(prototypeDir, "themes", t.id, "fonts");
+      const bundled = existsSync(dir) ? readdirSync(dir) : [];
+      const upright = bundled.filter((f) => f.endsWith(".woff2") && !/italic/i.test(f)).map((f) => `themes/${t.id}/fonts/${f}`);
+      expect([...t.fonts].sort(), t.id).toEqual(upright.sort());
+      if (bundled.some((f) => f.endsWith(".woff2"))) {
+        expect(bundled.filter((f) => /^OFL-.+\.txt$/.test(f)).sort(), t.id).toEqual(["OFL-AtkinsonHyperlegibleNext.txt", "OFL-Fraunces.txt"]);
+      }
+    }
+  });
+
   it("loads the theme in <head>, before the tools' styles, and the scripts once each", () => {
     const html = read("app.html");
     const head = html.slice(0, html.indexOf("</head>"));

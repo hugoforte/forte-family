@@ -51,7 +51,8 @@
     {
       id: "family-binder", letter: "c", name: "Family Binder",
       blurb: "One binder with a colored tab per Area.",
-      css: "themes/family-binder/css/family-binder.css", icon: "themes/family-binder/icon.svg", preview: "themes/family-binder/preview.png", fonts: [],
+      css: "themes/family-binder/css/family-binder.css", icon: "themes/family-binder/icon.svg", preview: "themes/family-binder/preview.png",
+      fonts: ["themes/family-binder/fonts/atkinson-next-latin-var.woff2", "themes/family-binder/fonts/fraunces-latin-var.woff2"],
       color: { light: "#251d17", dark: "#0c0907" },
       toggle: { cls: "theme-toggle", inner: function () {
         return '<svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6L6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>' +
@@ -80,7 +81,9 @@
   }
 
   /* ----- Who has which theme ----- */
-  var memo = null; // this page's choices, which win even when saving them failed
+  // This page's choices when saving them failed; otherwise storage is read
+  // each time, so a choice made in another tab is not written over.
+  var memo = null;
   function read() {
     if (memo) return memo;
     var s = null;
@@ -95,8 +98,13 @@
     return out;
   }
   function write(s) {
-    memo = s;
-    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { console.warn("Themes could not be saved; the choice lasts this page only.", e); }
+    try {
+      localStorage.setItem(KEY, JSON.stringify(s));
+      memo = null;
+    } catch (e) {
+      memo = s;
+      console.warn("Themes could not be saved; the choice lasts this page only.", e);
+    }
   }
   function familyDefault() { return byId(read().family || DEFAULT); }
   // The Member's own pick, or null when they have none.
@@ -169,32 +177,45 @@
 
   /* ----- The stylesheet on the page ----- */
   var applied = null;
-  // Swaps the theme's stylesheet in. The new one goes in beside the old,
-  // which leaves once the new has loaded, so the page never shows unstyled.
+  var SHEET = "data-ff-theme-css"; // on every theme stylesheet this file adds
+  function sheets() { return Array.prototype.slice.call(document.querySelectorAll("link[" + SHEET + "]")); }
+  /* Swaps the theme's stylesheet in. The current one (#ff-theme-css) goes in
+     after the others, which leave once it has loaded, so the page never shows
+     unstyled; a sheet swapped out before it loaded goes then too. If it fails
+     to load, the sheet before it stays current, so the next sync() tries
+     again. */
   function useStylesheet(t) {
     var old = document.getElementById("ff-theme-css");
     if (old && old.getAttribute("href") === t.css) return;
     var link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = t.css;
+    link.setAttribute(SHEET, "");
+    link.id = "ff-theme-css";
     if (!old) {
-      link.id = "ff-theme-css";
       var first = document.head.querySelector('link[rel="stylesheet"]');
       document.head.insertBefore(link, first);
       return;
     }
     old.removeAttribute("id");
-    link.id = "ff-theme-css";
-    var done = function () { if (old.parentNode) old.parentNode.removeChild(old); };
-    link.addEventListener("load", done);
-    link.addEventListener("error", function () { console.error("Theme stylesheet " + t.css + " did not load."); done(); });
+    link.addEventListener("load", function () {
+      if (link.id !== "ff-theme-css") return; // swapped out already: the newer sheet tidies up
+      sheets().forEach(function (s) { if (s !== link) s.parentNode.removeChild(s); });
+    });
+    link.addEventListener("error", function () {
+      console.error("Theme stylesheet " + t.css + " did not load; keeping the one before it.");
+      var wasCurrent = link.id === "ff-theme-css";
+      if (link.parentNode) link.parentNode.removeChild(link);
+      if (!wasCurrent) return;
+      var rest = sheets();
+      if (rest.length) rest[rest.length - 1].id = "ff-theme-css";
+    });
     old.parentNode.insertBefore(link, old.nextSibling);
   }
   function apply(t) {
-    var changed = !applied || applied.id !== t.id;
     applied = t;
     root.setAttribute("data-ff-theme", t.id);
-    if (changed) useStylesheet(t);
+    useStylesheet(t); // does nothing when t's sheet is already current
     applyMode();
     return t;
   }
@@ -212,14 +233,19 @@
       return db && typeof db.viewerId === "string" ? db.viewerId : "m1";
     } catch (e) { return "m1"; }
   }
-  // An old design's address sends ?theme=<letter or id>: it becomes the
-  // viewer's own theme, and the address loses the query, keeping the screen.
+  /* An old design's address sends ?theme=<letter or id>. It becomes the
+     viewer's own theme only when they have not picked one: a home-screen icon
+     saved from an old design opens that address on every launch, and must
+     not undo a pick made since. The address loses the query either way,
+     keeping the screen. */
   function takeThemeFromAddress(viewerId) {
     var m = /[?&]theme=([^&#]*)/.exec(location.search);
     if (!m) return;
-    var t = find(decodeURIComponent(m[1]));
-    if (t) setMember(viewerId, t.id);
-    else console.warn("No theme " + JSON.stringify(m[1]) + " in the address; keeping the viewer's.");
+    var word = m[1];
+    try { word = decodeURIComponent(word); } catch (e) { /* malformed: matched as written, so no theme */ }
+    var t = find(word);
+    if (!t) console.warn("No theme " + JSON.stringify(m[1]) + " in the address; keeping the viewer's.");
+    else if (!memberChoice(viewerId)) setMember(viewerId, t.id);
     if (history.replaceState) history.replaceState(null, "", location.pathname + location.hash);
   }
   function boot() {
@@ -238,7 +264,7 @@
     if (document.readyState === "loading" && script) {
       // Written while <head> is parsed, so the first paint has the theme.
       document.write(t.fonts.map(function (f) { return '<link rel="preload" href="' + f + '" as="font" type="font/woff2" crossorigin>'; }).join("") +
-        '<link rel="stylesheet" id="ff-theme-css" href="' + t.css + '">');
+        '<link rel="stylesheet" id="ff-theme-css" ' + SHEET + ' href="' + t.css + '">');
     } else {
       useStylesheet(t);
     }
