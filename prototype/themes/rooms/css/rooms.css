@@ -130,10 +130,15 @@ html[data-theme="dark"] {
   /* The room's sign: a solid board in its color, a little darker at the far
      corner. White text reads on every room's color (4.9:1 at the least). */
   --room-sign: linear-gradient(135deg, var(--room) 0%, color-mix(in srgb, var(--room) 80%, #000) 100%);
-  --focus: var(--room);
+  /* The room's mark: a focus ring, a checked radio's ring, the chosen
+     theme's check. 3:1 or more on the page in every room: the room's color
+     in light, its light shade in dark, with --on-room-mark on top. */
+  --room-mark: var(--room);
+  --on-room-mark: #fff;
 }
 html[data-theme="dark"], html[data-theme="dark"] [data-room] {
-  --focus: var(--room-ink);
+  --room-mark: var(--room-ink);
+  --on-room-mark: #15130f;
   /* In the dark the sign glows less: a deeper shade of the same color. */
   --room-sign: linear-gradient(135deg, color-mix(in srgb, var(--room) 86%, #000) 0%, color-mix(in srgb, var(--room) 64%, #000) 100%);
   --room-ink: color-mix(in srgb, var(--room) 42%, #fff);
@@ -144,7 +149,8 @@ html[data-theme="dark"], html[data-theme="dark"] [data-room] {
 }
 @media (prefers-color-scheme: dark) {
   html:not([data-theme="light"]), html:not([data-theme="light"]) [data-room] {
-    --focus: var(--room-ink);
+    --room-mark: var(--room-ink);
+    --on-room-mark: #15130f;
     --room-sign: linear-gradient(135deg, color-mix(in srgb, var(--room) 86%, #000) 0%, color-mix(in srgb, var(--room) 64%, #000) 100%);
     --room-ink: color-mix(in srgb, var(--room) 42%, #fff);
     --room-tint: color-mix(in srgb, var(--room) 20%, var(--surface));
@@ -181,15 +187,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
 /* iOS zooms into any input under 16px. */
 input, select, textarea { font-size: 16px; }
-input[type="radio"], input[type="checkbox"] { accent-color: var(--room-fill); width: 20px; height: 20px; margin: 0; flex-shrink: 0; }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--room-mark); width: 20px; height: 20px; margin: 0; flex-shrink: 0; }
 img, svg { display: block; }
 summary { cursor: pointer; }
 /* Rows hidden by a search box (data-filter) and other [hidden] items. */
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .boot-msg { padding: 24px 16px; color: var(--ink-2); }
-/* A solid ring in the room's color (its light shade in dark): 3:1 on the page. */
-:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 10px; }
+/* A solid ring in the room's mark: 3:1 on the page. */
+:focus-visible { outline: 3px solid var(--room-mark); outline-offset: 2px; border-radius: 10px; }
 .proto-banner :focus-visible { outline-color: #f8c46a; }
 
 /* ================= Prototype banner (always dark) ================= */
@@ -453,7 +459,7 @@ html body .list .theme-pick[aria-pressed="true"] .row-title { color: var(--room-
 .card .input, .card .select, .card .textarea { background: var(--surface-2); }
 .card.secondary .input, .card.secondary .select, .card.secondary .textarea { background: var(--surface); }
 .input::placeholder, .textarea::placeholder { color: var(--muted); opacity: 1; }
-.input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus), 0 0 0 5px color-mix(in srgb, var(--focus) 22%, transparent); }
+.input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--room-mark); box-shadow: 0 0 0 1px var(--room-mark), 0 0 0 5px color-mix(in srgb, var(--room-mark) 22%, transparent); }
 .input[readonly], .textarea[readonly], .select:disabled { background: var(--surface-2); color: var(--ink-2); }
 .select { appearance: none; -webkit-appearance: none; padding-right: 40px; background-image: var(--select-arrow); background-repeat: no-repeat; background-position: right 12px center; background-size: 18px; }
 .textarea { padding: 12px 14px; min-height: 96px; line-height: 1.5; resize: vertical; }
@@ -468,7 +474,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .radios { gap: 8px; }
 .radios label, .check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; }
 .radios label { padding: 0 16px 0 12px; border-radius: 999px; background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--field-line); font-weight: 600; cursor: pointer; }
-.radios label:has(input:checked) { background: var(--room-tint); box-shadow: inset 0 0 0 1.5px var(--room-fill); color: var(--room-ink); }
+.radios label:has(input:checked) { background: var(--room-tint); box-shadow: inset 0 0 0 2px var(--room-mark); color: var(--room-ink); }
 .check { cursor: pointer; }
 /* One row even on a .form (the quick-add forms), which stacks its fields. */
 .inline-form { flex-direction: row; flex-wrap: nowrap; gap: 8px; }
@@ -806,7 +812,7 @@ a.slot-meal:hover { text-decoration: underline; }
 }
 .composer > .input, .composer > .textarea { flex: 1; border: 0; background: transparent; border-radius: 999px; }
 .composer > .input:focus { box-shadow: none; }
-.composer:focus-within { box-shadow: var(--shadow-lg), inset 0 0 0 2px var(--focus); }
+.composer:focus-within { box-shadow: var(--shadow-lg), inset 0 0 0 2px var(--room-mark); }
 
 /* Sign-in */
 .signin-logo { width: 76px; height: 76px; border-radius: 22px; box-shadow: var(--shadow-lg); }
