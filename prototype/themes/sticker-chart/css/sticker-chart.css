@@ -405,10 +405,9 @@ details.card[open] > summary::after { content: "–"; }
 .link-row:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--shadow); }
 .link-row > span:first-child { flex: 1; }
 .link-row-warn { background: color-mix(in srgb, var(--t-tang) var(--soft-pct), var(--card)); }
-.member-pick { justify-content: flex-start; text-align: left; background: none; border: 0; padding: 4px 0; cursor: pointer; }
 /* View as: each Member is a row of the list, not a pill button. */
 .btn.member-pick {
-  min-height: 60px; padding: 8px 10px;
+  justify-content: flex-start; min-height: 60px; padding: 8px 10px;
   background: none; border: 0; border-radius: var(--r-sm); box-shadow: none;
   font-weight: 400; line-height: 1.35; text-align: left;
 }
@@ -429,9 +428,6 @@ details.card[open] > summary::after { content: "–"; }
 .meta { font-size: 0.875rem; color: var(--ink-2); }
 .meta-minor { font-size: 0.8125rem; color: var(--ink-3); }
 .empty { font-size: 0.9375rem; color: var(--ink-2); }
-.section > .empty {
-  padding: 14px 16px; border: 2px dashed var(--hair); border-radius: var(--r); text-align: center;
-}
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; }
 .kv dt { font-size: 0.8125rem; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; padding-top: 2px; }
 .kv dd { margin: 0; font-weight: 600; }
@@ -973,8 +969,11 @@ a.slot-meal { font-weight: 700; text-decoration-color: var(--tone); text-decorat
   .tabbar { padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
   /* The tabs spread as wide as the screen's column, not bunched in the middle. */
   .tabbar ul { max-width: var(--ff-shell-tablet, 48rem); }
-  /* A Member's Reset sign-in and Remove sit side by side, not at the row's
-     top and bottom corners. */
+}
+/* A Member's Reset sign-in and Remove sit side by side, not at the row's top
+   and bottom corners. Not from 1024 to 1199px, where Family's two columns are
+   too narrow for them beside a name. */
+@media (min-width: 700px) and (max-width: 1023.98px), (min-width: 1200px) {
   .list > li.member-row > .btn-col { flex-direction: row; align-items: center; gap: 4px; }
 }
 
@@ -999,7 +998,6 @@ html :is(.section, .page) > .empty-state {
   padding: 12px 16px; border: 2px dashed color-mix(in srgb, var(--ink) 30%, transparent); border-radius: var(--r);
   background: color-mix(in srgb, var(--card) 55%, transparent);
 }
-html .list > li.empty-state { justify-content: flex-start; }
 
 /* The Theme screens' picker (css/theme-picker.css): each theme a sticker.
    The one in use is stuck on in sun yellow, with a sun check. In dark a
