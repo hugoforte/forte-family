@@ -689,8 +689,9 @@ html[data-theme="dark"] .tabbar .dot { color: #15130f; }
   content: ""; position: absolute; top: 14px; right: 12px; width: 28px; height: 28px; border-radius: 9px;
   background: var(--room-icon, none) center / 16px no-repeat, var(--room-fill);
 }
-/* The smallest phones: a smaller sign, clear of a two-digit number. */
-@media (max-width: 359px) { .stat::after { top: 12px; right: 8px; width: 22px; height: 22px; border-radius: 7px; background-size: 13px; } }
+/* Small phones: a smaller sign, clear of a two-digit number, and of a
+   three-digit one from 360px. */
+@media (max-width: 379px) { .stat::after { top: 12px; right: 8px; width: 22px; height: 22px; border-radius: 7px; background-size: 13px; } }
 .stat:hover { box-shadow: var(--shadow), 0 0 0 2px var(--room-line); }
 .stat:active { transform: scale(0.97); }
 .stat .num { font-family: var(--font-display); font-size: 2.125rem; font-weight: 800; line-height: 1.05; color: var(--room-ink); font-variant-numeric: tabular-nums; }
@@ -861,6 +862,9 @@ a.slot-meal:hover { text-decoration: underline; }
    after this file. */
 html .seg { --ff-seg-bg: var(--bg-2); }
 @media (min-width: 1024px) {
+  /* The picker's check ring keeps the theme's field edge (css/theme-picker.css
+     draws its own from here up). */
+  html[data-ff-theme] body .theme-pick:not([aria-pressed="true"]) .theme-check { border-color: var(--field-line); }
   /* The side rail: the dock stood upright, with each room's sign beside its
      name; the room you are in lights up in its own tint. */
   html .shell > .tabbar {
