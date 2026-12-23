@@ -1009,8 +1009,9 @@ html .list a.row { min-height: 44px; }
   }
 }
 
-/* The narrowest tiles, on the smallest phones and laptops: a slimmer badge. */
-@media (max-width: 379.98px), (min-width: 1024px) and (max-width: 1199.98px) {
+/* The narrowest tiles, on the smallest phones, tablets and laptops: a slimmer
+   badge. */
+@media (max-width: 379.98px), (min-width: 700px) and (max-width: 799.98px), (min-width: 1024px) and (max-width: 1199.98px) {
   html .area-tile .badge { padding: 2px 6px; letter-spacing: 0; }
   html .area-tile .badge::before { content: none; }
 }
