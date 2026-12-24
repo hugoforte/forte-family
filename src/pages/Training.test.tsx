@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
   // Each Member's Workouts ("" for everyone's) and how many pages are loaded.
   workouts: new Map<string, unknown[]>(),
   loaded: 1,
+  // Whether the first page is still on its way.
+  loading: false,
   listArgs: [] as unknown[],
   calls: [] as [string, unknown][],
   result: { status: "applied" } as unknown,
@@ -48,6 +50,7 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: (query: Parameters<typeof getFunctionName>[0], args: { memberId?: string }) => {
     if (getFunctionName(query) !== "workouts:list") throw new Error(`Unexpected paginated query ${getFunctionName(query)}`);
     state.listArgs.push(args);
+    if (state.loading) return { results: [], status: "LoadingFirstPage", loadMore: () => {} };
     const all = state.workouts.get(args.memberId ?? "") ?? [];
     return {
       results: all.slice(0, state.loaded),
@@ -94,6 +97,10 @@ const enrollment = {
       },
     ],
   },
+  weights: [
+    { key: "squat", name: "Squat", weight: 60 },
+    { key: "bench", name: "Bench press", weight: 40 },
+  ],
   recent: [{ at: AT, workoutKey: "A", exercises: [{ key: "squat", equipment: "barbell", outcome: "failure", from: 60, to: 60 }] }],
 };
 
@@ -106,6 +113,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   state.workouts.clear();
   state.loaded = 1;
+  state.loading = false;
   state.failure = null;
   state.extra = [];
   state.program = null;
@@ -273,6 +281,46 @@ describe("Training", () => {
     expect(state.calls[0][1]).toMatchObject({ version: 1, exercises: [{ sets: [{ weightKg: 62.5 }, { weightKg: 60 }, { weightKg: 60 }] }] });
   });
 
+  it("says when someone else changed the Workout, and saves again once the current version is loaded", async () => {
+    state.workouts.set("sam", [workout()]);
+    const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = () => screen.getByRole("form", { name: "Change Leg day" });
+    fireEvent.change(within(form()).getAllByLabelText("Reps")[0], { target: { value: "4" } });
+    // An Agent adds the plank meanwhile.
+    const exercises = [...workout().exercises, { exerciseId: plank.id, name: plank.name, sets: [{ kind: "normal", durationS: 60, done: true }] }];
+    state.workouts.set("sam", [workout({ version: 2, durationMin: 50, exercises })]);
+    rerender(<Training viewer={sam} />);
+    expect(within(form()).getByRole("alert")).toHaveTextContent("This Workout was changed while you were editing it.");
+    const notice = within(form()).getByRole("group", { name: "The Workout as it is now" });
+    expect(notice).toHaveTextContent("50 min");
+    expect(notice).toHaveTextContent("Plank");
+    expect(within(form()).getAllByLabelText("Reps")[0]).toHaveValue("4");
+
+    fireEvent.click(within(form()).getByRole("button", { name: "Load the current version" }));
+    expect(within(form()).getAllByLabelText("Reps")[0]).toHaveValue("5");
+    expect(within(form()).getByLabelText("Minutes")).toHaveValue(50);
+    fireEvent.change(within(form()).getAllByLabelText("Reps")[0], { target: { value: "4" } });
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Leg day was saved.")).toBeInTheDocument();
+    expect(state.calls).toHaveLength(1);
+    expect(state.calls[0][1]).toMatchObject({ version: 2, durationMin: 50, exercises: [{ sets: [{ reps: 4 }, { reps: 5 }, { reps: 5 }] }, { exerciseId: plank.id, sets: [{ durationS: 60 }] }] });
+  });
+
+  it("says a Workout was saved when the save itself moves it past the Workouts loaded", async () => {
+    state.workouts.set("sam", [workout()]);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("form", { name: "Change Leg day" });
+    fireEvent.change(within(form).getByLabelText("When"), { target: { value: "2026-01-05T07:30" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    // The history and the save's answer arrive together.
+    state.workouts.set("sam", []);
+    expect(await screen.findByText("No Workouts yet.")).toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.getByRole("status")).toHaveTextContent("Leg day was saved.");
+  });
+
   it("puts the new Exercise's equipment in place of the last one's, but keeps what the Member typed", () => {
     state.extra = [{ id: "lib:Dumbbell_Squat", name: "Dumbbell Squat", type: "weightReps", equipment: "dumbbell", muscles: [] }];
     render(<Training viewer={sam} />, { wrapper: MemoryRouter });
@@ -380,13 +428,127 @@ describe("Training", () => {
     expect(state.calls[0]).toEqual(["programs:change", { memberId: "sam", version: 3, weights: [{ exercise: "squat", weight: 55 }] }]);
   });
 
-  it("closes an open change form when another Member's Program is shown", () => {
+  it("says when the Program was changed meanwhile, and saves again once the current version is loaded", async () => {
+    state.program = enrollment;
+    const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    const group = () => screen.getByRole("group", { name: "Change StrongLifts 5×5" });
+    fireEvent.change(within(group()).getByLabelText("Squat"), { target: { value: "55" } });
+    // Sam logs the next workout on another device.
+    const next = { workoutKey: "A", title: "StrongLift A", exercises: [{ ...enrollment.next.exercises[0], weight: 62.5 }] };
+    const weights = [{ ...enrollment.weights[0], weight: 62.5 }, enrollment.weights[1]];
+    state.program = { ...enrollment, version: 4, warmUps: false, next, weights };
+    rerender(<Training viewer={sam} />);
+    expect(within(group()).getByRole("alert")).toHaveTextContent("This Program was changed while you were editing it.");
+    const notice = within(group()).getByRole("group", { name: "The Program as it is now" });
+    expect(notice).toHaveTextContent("Next: StrongLift A");
+    expect(notice).toHaveTextContent("Squat 62.5 kg · Bench press 40 kg · no warm-up Sets");
+    expect(within(group()).getByLabelText("Squat")).toHaveValue("55");
+
+    fireEvent.click(within(group()).getByRole("button", { name: "Load the current version" }));
+    expect(within(group()).queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("This is the current version. Make your changes again, then save.")).toHaveFocus();
+    expect(within(group()).getByLabelText("Squat")).toHaveValue("");
+    expect(within(group()).getByLabelText("Next workout")).toHaveValue("A");
+    expect(within(group()).getByLabelText("Plan warm-up Sets")).not.toBeChecked();
+    fireEvent.change(within(group()).getByLabelText("Squat"), { target: { value: "55" } });
+    fireEvent.click(within(group()).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("StrongLifts 5×5 was changed.")).toBeInTheDocument();
+    expect(state.calls).toEqual([["programs:change", { memberId: "sam", version: 4, weights: [{ exercise: "squat", weight: 55 }] }]]);
+  });
+
+  it("says so when the Program is stopped while its change form is open, but not when the Member stops it there", async () => {
+    state.program = enrollment;
+    const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    state.program = null;
+    rerender(<Training viewer={sam} />);
+    expect(await screen.findByRole("status")).toHaveTextContent("The Program StrongLifts 5×5 was closed while you were editing it. Your changes are not saved.");
+    expect(screen.getByRole("status")).toHaveFocus();
+
+    state.program = enrollment;
+    rerender(<Training viewer={sam} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop StrongLifts 5×5" }));
+    // The card and the answer arrive together.
+    state.program = null;
+    expect(await screen.findByRole("button", { name: "Start StrongLifts 5×5" })).toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.getByRole("status")).toHaveTextContent("StrongLifts 5×5 was stopped.");
+  });
+
+  it("still says what came of a save when another Member's Program is shown before it answers", async () => {
+    let answer = (_: unknown) => {};
+    state.result = new Promise((resolve) => (answer = resolve));
     state.program = enrollment;
     render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
-    expect(screen.getByRole("group", { name: "Change StrongLifts 5×5" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     fireEvent.change(screen.getByLabelText("Whose Workouts"), { target: { value: "pat" } });
-    expect(screen.queryByRole("group", { name: "Change StrongLifts 5×5" })).not.toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await act(async () => answer({ status: "applied" }));
+    expect(screen.getByRole("status")).toHaveTextContent("StrongLifts 5×5 was changed.");
+  });
+
+  it("shows the weight changed meanwhile for an Exercise that is not in the next workout", () => {
+    state.program = enrollment;
+    const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    state.program = { ...enrollment, version: 4, weights: [enrollment.weights[0], { ...enrollment.weights[1], weight: 45 }] };
+    rerender(<Training viewer={sam} />);
+    const notice = screen.getByRole("group", { name: "The Program as it is now" });
+    expect(notice).toHaveTextContent("Next: StrongLift B");
+    expect(notice).toHaveTextContent("Squat 60 kg · Bench press 45 kg · with warm-up Sets");
+  });
+
+  it("closes an open change form without a word when another Member's Program is shown, or a Workout is logged", async () => {
+    state.program = enrollment;
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
+    const group = () => screen.queryByRole("group", { name: "Change StrongLifts 5×5" });
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(group()).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Whose Workouts"), { target: { value: "pat" } });
+    await act(async () => {});
+    expect(group()).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
+    await act(async () => {});
+    expect(group()).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => {});
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("says so when the Workout is deleted while its form is open, but not when other Workouts are shown", async () => {
+    state.workouts.set("sam", [workout()]);
+    state.workouts.set("pat", [workout({ _id: "w2", memberId: "pat", memberName: "Pat", title: "Long run" })]);
+    const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });
+    const whose = (value: string) => fireEvent.change(screen.getByLabelText("Whose Workouts"), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    whose("pat");
+    await act(async () => {});
+    expect(screen.getByText("Long run")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    // The history loads anew: nothing is listed until it comes.
+    whose("sam");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    state.loading = true;
+    rerender(<Training viewer={sam} />);
+    await act(async () => {});
+    expect(screen.queryByRole("form", { name: "Change Leg day" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    state.loading = false;
+    rerender(<Training viewer={sam} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    state.workouts.set("sam", []);
+    rerender(<Training viewer={sam} />);
+    expect(await screen.findByRole("status")).toHaveTextContent("The Workout Leg day left the list while you were editing it. Your changes are not saved.");
   });
 
   it("keeps a Program workout one when it is changed", async () => {

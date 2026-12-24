@@ -208,12 +208,11 @@ export function replay(
         if (equipment !== undefined) byEquipment.set(equipment, [...(byEquipment.get(equipment) ?? []), ...e.sets.filter((s) => s.done)]);
       }
       for (const [equipment, sets] of byEquipment) {
-        const k = stateKey(key, equipment);
-        const state = states[k] ?? { weight: startWeight(program, exercise, unit), failures: 0 };
+        const state = stateOf(program, exercise, unit, equipment, states);
         const outcome = judgeExercise(program, exercise, unit, state.weight, sets);
         if (outcome === "absent") continue;
         const next = advance(program, exercise, unit, state, outcome, workWeight(sets, unit));
-        states[k] = next;
+        states[stateKey(key, equipment)] = next;
         exercises.push({ key, equipment, outcome, from: state.weight, to: next.weight });
       }
     }
@@ -236,11 +235,19 @@ export type PlannedExercise = {
   plates?: string;
 };
 
+// Where an Exercise stands on the equipment: at its start when never set or done.
+const stateOf = (program: Program, exercise: ProgramExercise, unit: WeightUnit, equipment: string, states: ExerciseStates): ExerciseState =>
+  states[stateKey(exercise.key, equipment)] ?? { weight: startWeight(program, exercise, unit), failures: 0 };
+
+// The working weight of each of the Program's Exercises on the equipment.
+export const workingWeights = (program: Program, unit: WeightUnit, equipment: string, states: ExerciseStates): { key: string; name: string; weight: number }[] =>
+  program.exercises.map((e) => ({ key: e.key, name: e.name, weight: stateOf(program, e, unit, equipment, states).weight }));
+
 // The next workout's Exercises on the equipment, at their working weights.
 export function plan(program: Program, unit: WeightUnit, workoutKey: string, equipment: string, states: ExerciseStates, withWarmUps: boolean): PlannedExercise[] {
   return program.workouts[workoutKey].map((key) => {
     const exercise = exerciseByKey(program, key);
-    const state = states[stateKey(key, equipment)] ?? { weight: startWeight(program, exercise, unit), failures: 0 };
+    const state = stateOf(program, exercise, unit, equipment, states);
     return {
       key,
       name: exercise.name,

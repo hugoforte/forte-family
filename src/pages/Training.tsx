@@ -16,6 +16,7 @@ import {
   type SetKind,
   type WeightUnit,
 } from "../../convex/lib/trainingRules";
+import { LoadedCurrent, PageMessage, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Message, type Notify } from "../design/changedSince";
 import { input, primary, secondary } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { TrainingNav } from "../design/trainingUi";
@@ -56,7 +57,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
   const [whose, setWhose] = useState<string>(viewer._id);
   // Open with what to start from: nothing, or a Program's next workout.
   const [logging, setLogging] = useState<false | { prefill?: Prefill }>(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
   const unit: WeightUnit = viewer.weightUnit ?? "kg";
 
   if (!members || !catalog) return null;
@@ -64,7 +65,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
 
   return (
     <div className="space-y-6">
-      {message && <p role="status" className="text-sm text-brand-700">{message}</p>}
+      <PageMessage message={message} />
       {logging ? (
         <div className="space-y-2 rounded-lg bg-white p-4">
           <h2 className="text-lg font-semibold">Log a Workout</h2>
@@ -142,7 +143,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
 
       <div className="space-y-3">
         <h2 className="text-lg font-semibold">History</h2>
-        <History memberId={memberId} viewer={viewer} members={members} catalog={catalog.exercises} unit={unit} notify={setMessage} />
+        <History key={whose} memberId={memberId} viewer={viewer} members={members} catalog={catalog.exercises} unit={unit} notify={setMessage} />
       </div>
     </div>
   );
@@ -162,9 +163,10 @@ function History({
   members: Member[];
   catalog: Exercise[];
   unit: WeightUnit;
-  notify: (message: string) => void;
+  notify: Notify;
 }) {
   const { results, status, loadMore } = usePaginatedQuery(api.workouts.list, { memberId }, { initialNumItems: WORKOUTS_PAGE });
+  const notifyWhileShown = useNotifyWhileShown(notify, status !== "LoadingFirstPage");
   if (status === "LoadingFirstPage") return null;
   if (results.length === 0) return <p className="text-sm text-stone-600">No Workouts yet.</p>;
   return (
@@ -172,7 +174,7 @@ function History({
       <ul aria-label="Workouts" className="space-y-3">
         {results.map((w) => (
           <li key={w._id} className="space-y-3 rounded-lg bg-white p-4">
-            <WorkoutItem w={w} viewer={viewer} members={members} catalog={catalog} unit={unit} notify={notify} />
+            <WorkoutItem w={w} viewer={viewer} members={members} catalog={catalog} unit={unit} notify={notifyWhileShown} />
           </li>
         ))}
       </ul>
@@ -181,6 +183,27 @@ function History({
           Show older Workouts
         </button>
       )}
+    </>
+  );
+}
+
+function WorkoutText({ w, unit }: { w: Workout; unit: WeightUnit }) {
+  const meta = [w.memberName ?? "A removed Member", formatWhen(w.at), ...(w.durationMin ? [`${w.durationMin} min`] : [])];
+  return (
+    <>
+      <div className="min-w-0">
+        <p className="break-words font-medium">{w.title}</p>
+        <p className="text-sm text-stone-600">{meta.join(" · ")}</p>
+      </div>
+      <ul aria-label={`Exercises of ${w.title}`} className="space-y-1 text-sm">
+        {w.exercises.map((e, i) => (
+          <li key={i} className="break-words">
+            <span className="font-medium">{e.name}</span>
+            {e.equipment ? ` (${e.equipment})` : ""}: {setsText(e.sets, unit)}
+          </li>
+        ))}
+      </ul>
+      {w.notes && <p className="whitespace-pre-wrap break-words text-sm text-stone-600">{w.notes}</p>}
     </>
   );
 }
@@ -198,48 +221,36 @@ function WorkoutItem({
   members: Member[];
   catalog: Exercise[];
   unit: WeightUnit;
-  notify: (message: string) => void;
+  notify: Notify;
 }) {
   const remove = useMutation(api.workouts.remove);
-  const [editing, setEditing] = useState(false);
+  const { editing, edit, stop } = useEditing("Workout", w, notify);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (editing) {
     return (
       <WorkoutForm
+        key={editing.loads}
         viewer={viewer}
         members={members}
         catalog={catalog}
         unit={unit}
-        initial={w}
-        onCancel={() => setEditing(false)}
+        editing={editing}
+        onCancel={stop}
         onSaved={(text) => {
-          setEditing(false);
+          stop();
           notify(text);
         }}
       />
     );
   }
-  const meta = [w.memberName ?? "A removed Member", formatWhen(w.at), ...(w.durationMin ? [`${w.durationMin} min`] : [])];
   return (
     <>
-      <div className="min-w-0">
-        <p className="break-words font-medium">{w.title}</p>
-        <p className="text-sm text-stone-600">{meta.join(" · ")}</p>
-      </div>
-      <ul aria-label={`Exercises of ${w.title}`} className="space-y-1 text-sm">
-        {w.exercises.map((e, i) => (
-          <li key={i} className="break-words">
-            <span className="font-medium">{e.name}</span>
-            {e.equipment ? ` (${e.equipment})` : ""}: {setsText(e.sets, unit)}
-          </li>
-        ))}
-      </ul>
-      {w.notes && <p className="whitespace-pre-wrap break-words text-sm text-stone-600">{w.notes}</p>}
+      <WorkoutText w={w} unit={unit} />
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <div className="flex gap-3">
-        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={() => setEditing(true)}>
+        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={edit}>
           Edit
         </button>
         <button
@@ -347,7 +358,7 @@ function WorkoutForm({
   members,
   catalog,
   unit: unitNow,
-  initial,
+  editing,
   prefill,
   onSaved,
   onCancel,
@@ -356,17 +367,17 @@ function WorkoutForm({
   members: Member[];
   catalog: Exercise[];
   unit: WeightUnit;
-  initial?: Workout;
+  editing?: Editing<Workout>;
   prefill?: Prefill;
   onSaved: (message: string) => void;
   onCancel: () => void;
 }) {
   const add = useMutation(api.workouts.add);
   const edit = useMutation(api.workouts.edit);
-  // As they were when the form opened: the weights were typed in that unit,
-  // and a change made since by someone else must not be overwritten.
+  const initial = editing?.opened;
+  const changed = editing !== undefined && editing.now.version !== editing.opened.version;
+  // As it was when the form opened: the weights were typed in that unit.
   const [unit] = useState(unitNow);
-  const [version] = useState(initial?.version);
   const start = initial ?? prefill;
   const [memberId, setMemberId] = useState<string>(start?.memberId ?? viewer._id);
   const [title, setTitle] = useState(start?.title ?? "");
@@ -415,7 +426,9 @@ function WorkoutForm({
     }
     setPending(true);
     try {
-      const result: Outcome = initial ? await edit({ ...args, workoutId: initial._id, version: version! }) : await add(args);
+      // The version the form opened with, so a change made while it is open is
+      // refused rather than overwritten.
+      const result: Outcome = initial ? await edit({ ...args, workoutId: initial._id, version: initial.version }) : await add(args);
       onSaved(result.status === "proposed" ? PROPOSED : result.status === "unchanged" ? "Nothing changed." : `${title.trim()} was saved.`);
     } catch (err) {
       setError(userMessage(err));
@@ -426,6 +439,7 @@ function WorkoutForm({
 
   return (
     <form onSubmit={submit} aria-label={initial ? `Change ${initial.title}` : "Log a Workout"} className="space-y-4">
+      {editing && editing.loads > 0 && <LoadedCurrent changed={changed} />}
       <datalist id="exercise-names">
         {catalog.map((e) => (
           <option key={e.id} value={e.name} />
@@ -578,9 +592,11 @@ function WorkoutForm({
         <span className="text-sm font-medium">Notes (optional)</span>
         <textarea maxLength={1000} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} readOnly={pending} className={input} />
       </label>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <SaveProblem what="Workout" changed={changed} pending={pending} error={error} onLoad={editing?.load}>
+        {editing && <WorkoutText w={editing.now} unit={unitNow} />}
+      </SaveProblem>
       <div className="flex gap-3">
-        <button type="submit" disabled={pending} className={`${primary} min-h-12 flex-1`}>
+        <button type="submit" aria-disabled={pending} className={`${primary} min-h-12 flex-1`}>
           {pending ? "Saving…" : initial ? "Save" : "Log"}
         </button>
         <button type="button" disabled={pending} onClick={onCancel} className={`${secondary} min-h-12 flex-1`}>

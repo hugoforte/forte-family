@@ -6,6 +6,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import type { ExerciseFinder, OutsideExercise } from "./exercises";
+import { sha256Hex } from "./sha256";
 import { MAX_EXERCISES, MAX_SETS, MAX_WORKOUT_BYTES, parseWorkoutFields } from "./workouts";
 
 export type OutsideService = { id: string; name: string };
@@ -35,13 +36,15 @@ function checkSizes(exercises: unknown): asserts exercises is { exercise: unknow
 }
 
 // One Workout the Training rules refused, with its id where it came from and
-// the Workout as given, so it can be kept and brought in again.
-export type Refusal = { externalId: string; title: string; reason: string; workout: Record<string, unknown> };
+// the Workout as given, so it can be kept and brought in again. One with no
+// id goes by its title and time instead, so the same one is kept once; it,
+// and one too large to keep, never can be brought in, so has no `workout`.
+export type Refusal = { externalId: string; title: string; reason: string; workout?: Record<string, unknown> };
 
 // Writes the Workouts not brought in before. Each is checked alone: one the
-// Training rules refuse is skipped and named in `refused` (and, when it has
-// an id, in `refusals`), not written half, though an Exercise added for it
-// stays, ready for the next. `addedIds` are the ids of those written.
+// Training rules refuse is skipped and named in `refused` and `refusals`, not
+// written half, though an Exercise added for it stays, ready for the next.
+// `addedIds` are the ids of those written.
 export async function bringInWorkouts(
   ctx: MutationCtx,
   finder: ExerciseFinder,
@@ -56,8 +59,13 @@ export async function bringInWorkouts(
   for (const raw of workouts) {
     const w = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
     const title = typeof w.title === "string" ? w.title.slice(0, 60) : "A Workout";
+    const refuse = (externalId: string, reason: string, workout?: Record<string, unknown>) => {
+      refused.push(`${title}: ${reason}`);
+      refusals.push({ externalId, title, reason, workout });
+    };
     if (typeof w.externalId !== "string" || w.externalId.length === 0) {
-      refused.push(`${title}: it has no id at ${batch.from}`);
+      // Of the whole title, not the part shown, and short enough for an index.
+      refuse(`no id: ${await sha256Hex(JSON.stringify([w.title, w.at]))}`, `it has no id at ${batch.from}`);
       continue;
     }
     const source = { connectorId: batch.sourceId, externalId: w.externalId.slice(0, 200) };
@@ -66,12 +74,8 @@ export async function bringInWorkouts(
       .withIndex("by_source", (q) => q.eq("memberId", batch.member._id).eq("source.connectorId", source.connectorId).eq("source.externalId", source.externalId))
       .first();
     if (seen) continue;
-    const refuse = (reason: string) => {
-      refused.push(`${title}: ${reason}`);
-      refusals.push({ externalId: source.externalId, title, reason, workout: w });
-    };
     if (w.tooLarge) {
-      refuse(`it is more than ${MAX_WORKOUT_BYTES / 1024} KB`);
+      refuse(source.externalId, `it is more than ${MAX_WORKOUT_BYTES / 1024} KB`);
       continue;
     }
     try {
@@ -91,7 +95,7 @@ export async function bringInWorkouts(
       if (program !== undefined && batch.programTags === "drop") untagged += 1;
     } catch (err) {
       if (!(err instanceof ConvexError)) throw err;
-      refuse(String(err.data));
+      refuse(source.externalId, String(err.data), w);
     }
   }
   return { added, untagged, refused, refusals, addedIds };

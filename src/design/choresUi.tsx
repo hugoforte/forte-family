@@ -5,7 +5,10 @@ import { NavLink } from "react-router-dom";
 
 export const pointsText = (n: number) => `${n} ${n === 1 ? "Point" : "Points"}`;
 
-const button = "min-h-11 rounded-lg px-4 font-medium disabled:opacity-60";
+// A form's own submit button is aria-disabled while it saves, not disabled: a
+// browser takes the focus from a disabled button, and a refused save would
+// leave the keyboard at the top of the page.
+const button = "min-h-11 rounded-lg px-4 font-medium disabled:opacity-60 aria-disabled:opacity-60";
 export const primary = `${button} bg-brand-700 text-white`;
 export const secondary = `${button} border border-stone-300`;
 export const input = "mt-1 block min-h-11 w-full rounded-md border border-stone-300 px-3";

@@ -3,6 +3,7 @@
 // the key's SHA-256, in WORKER_TOKEN_SHA256; unset, no Worker can connect.
 import { env, httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { sha256Hex } from "./lib/sha256";
 
 const MAX_RESULT_BYTES = 64 * 1024;
 
@@ -11,11 +12,6 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 // Compares every character, so the time taken says nothing about the key.
 function sameText(a: string, b: string): boolean {

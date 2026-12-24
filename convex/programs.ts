@@ -4,6 +4,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller, requireAccess } from "./lib/access";
+import { workingWeights } from "./lib/programRules";
 import { enrollmentOf, nextWorkout, programState } from "./lib/programs";
 import { applyOrPropose } from "./lib/proposals";
 import { programIdValidator, weightUnitValidator } from "./schema";
@@ -39,6 +40,8 @@ export const programEntry = v.object({
   restSeconds: v.number(),
   version: v.number(),
   next: v.object({ workoutKey: v.string(), title: v.string(), exercises: v.array(plannedExercise) }),
+  // Every Exercise's working weight, in the Program's order.
+  weights: v.array(v.object({ key: v.string(), name: v.string(), weight: v.number() })),
   recent: v.array(
     v.object({
       at: v.number(),
@@ -66,6 +69,7 @@ export const get = query({
       restSeconds: state.program.restSeconds,
       version: enrollment.version,
       next: nextWorkout(enrollment, state),
+      weights: workingWeights(state.program, enrollment.unit, enrollment.equipment, state.states),
       recent: state.outcomes.slice(-RECENT).reverse(),
     };
   },

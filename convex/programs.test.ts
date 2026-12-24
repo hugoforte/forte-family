@@ -142,6 +142,14 @@ describe("Programs", () => {
     expect(after).toMatchObject({ version: v + 1, warmUps: true, next: { title: "StrongLift A" } });
     // The squat's step carried forward; the deadlift rounds to the Program's 2.5 kg.
     expect(weightsOf(after.next.exercises)).toEqual({ squat: 22.5, bench: 20, row: 20 });
+    // Every Exercise's, those of the other workout too.
+    expect(after.weights).toEqual([
+      { key: "squat", name: "Squat", weight: 22.5 },
+      { key: "bench", name: "Bench press", weight: 20 },
+      { key: "row", name: "Barbell row", weight: 20 },
+      { key: "press", name: "Overhead press", weight: 20 },
+      { key: "deadlift", name: "Deadlift", weight: 60 },
+    ]);
     await asChild.mutation(api.programs.change, { memberId: childId, version: v + 1, nextKey: "B" });
     expect(weightsOf((await asChild.query(api.programs.get, { memberId: childId }))!.next.exercises)).toEqual({ squat: 22.5, press: 20, deadlift: 60 });
 

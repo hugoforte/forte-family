@@ -372,8 +372,7 @@ export default defineSchema({
     // Where the Connector's next poll starts.
     cursor: v.optional(v.string()),
     lastPolledAt: v.optional(v.number()),
-    // The last poll's failure, or Workouts it could not bring in nor keep in
-    // refusedWorkouts.
+    // The last poll's failure.
     error: v.optional(v.string()),
     // Failed polls in a row, for the back-off.
     failures: v.number(),
@@ -390,19 +389,21 @@ export default defineSchema({
 
   // A Workout a Connection brought that the Training rules refused, kept
   // until its Member brings it in again or dismisses it, so none is lost when
-  // the cursor moves past it. Only the Member sees it.
+  // the cursor moves past it. A Parent sees that a Child's wait.
   refusedWorkouts: defineTable({
     connectionId: v.id("connections"),
     memberId: v.id("members"),
-    // Its id at the service.
+    // Its id at the service, or what names it when it has none there.
     externalId: v.string(),
     title: v.string(),
     reason: v.string(),
     // The Workout as the Connector gave it, as JSON, to bring in again.
-    // Absent when it was too large to keep.
+    // Absent when it never can be: too large to keep, or with no id.
     workout: v.optional(v.string()),
   })
     .index("by_connection", ["connectionId", "externalId"])
+    // In the order they were refused.
+    .index("by_connection_oldest", ["connectionId"])
     .index("by_member", ["memberId"]),
 
   // The Family's own Exercises (lib/exercises.ts), beside the bundled

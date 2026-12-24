@@ -94,13 +94,13 @@ describe("Connections", () => {
 
   it("shows a Connection's state and error, and disconnects it once confirmed", async () => {
     state.available = [gym];
-    state.mine = [{ ...shown, lastPolledAt: Date.now(), error: "1 Workout not brought in: Session 1: it has no id at Fake Gym", refused: [] }];
+    state.mine = [{ ...shown, lastPolledAt: Date.now(), error: "The Connector failed; it will try again later", refused: [] }];
     render(<Connections viewer={child} />, { wrapper: MemoryRouter });
     expect(screen.queryByRole("form", { name: "Connect Fake Gym" })).not.toBeInTheDocument();
     const item = within(screen.getByRole("list", { name: "Your Connections" })).getByRole("listitem");
     expect(item).toHaveTextContent("Fake Gym (sam@gym.example)");
     expect(item).toHaveTextContent("Last brought in");
-    expect(item).toHaveTextContent("1 Workout not brought in");
+    expect(item).toHaveTextContent("The Connector failed; it will try again later");
     fireEvent.click(within(item).getByRole("button", { name: "Disconnect" }));
     expect(window.confirm).toHaveBeenCalledWith("Disconnect Fake Gym? The Workouts it brought in stay.");
     expect(await screen.findByRole("status")).toHaveTextContent("Fake Gym was disconnected.");
@@ -149,6 +149,27 @@ describe("Connections", () => {
       ["connections:retryRefused", { refusedId: "r1" }],
       ["connections:dismissRefused", { refusedId: "r2" }],
     ]);
+  });
+
+  it("says when more Workouts wait than it lists", () => {
+    const refused = [{ _id: "r1", title: "Session 2", reason: "That is not when the Workout was", canRetry: true }];
+    state.mine = [{ ...shown, refused, moreRefused: false }];
+    const { rerender } = render(<Connections viewer={child} />, { wrapper: MemoryRouter });
+    expect(screen.queryByText(/More Workouts/)).not.toBeInTheDocument();
+    state.mine = [{ ...shown, refused, moreRefused: true }];
+    rerender(<Connections viewer={child} />);
+    expect(screen.getByText("More Workouts were not brought in. They show here as you bring in or dismiss these.")).toBeInTheDocument();
+  });
+
+  it("tells a Parent which Workouts of a Child's were not brought in", () => {
+    const notBroughtIn = { title: "Session 2", reason: "That is not when the Workout was", more: true };
+    state.children = [{ ...shown, memberId: "sam", memberName: "Sam", notBroughtIn }];
+    const { rerender } = render(<Connections viewer={parent} />, { wrapper: MemoryRouter });
+    const item = () => within(screen.getByRole("list", { name: "Children's Connections" })).getByRole("listitem");
+    expect(item()).toHaveTextContent("Some Workouts were not brought in. The first is Session 2: That is not when the Workout was. Sam finds them on their own Connections page.");
+    state.children = [{ ...shown, memberId: "sam", memberName: "Sam", notBroughtIn: { ...notBroughtIn, more: false } }];
+    rerender(<Connections viewer={parent} />);
+    expect(item()).toHaveTextContent("Session 2 was not brought in: That is not when the Workout was. Sam finds it on their own Connections page.");
   });
 
   it("shows a Parent each Child's Connections, to disconnect", async () => {

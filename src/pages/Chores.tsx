@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { REPEATS, REPEATS_NAMES, type Repeats } from "../../convex/lib/repeat";
+import { LoadedCurrent, PageMessage, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
 import { ChoresNav, Group, input, pointsText, primary, secondary, YourPoints } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
@@ -35,7 +36,7 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
   const isParent = viewer.role === "parent";
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
 
   async function run(action: () => Promise<unknown>, done?: string) {
     setError(null);
@@ -55,6 +56,12 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
     }
   }
 
+  // An older error must not hide what came of a form that has closed.
+  const notify: Notify = (message) => {
+    setError(null);
+    setMessage(message);
+  };
+
   if (!list || !members) return null;
   const kids = members.filter((m) => m.role === "child");
   const waiting = list.chores.filter((c) => c.status === "done");
@@ -65,7 +72,7 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
     <div className="space-y-6">
       {mine && <YourPoints points={mine.points} />}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {message && !error && <p role="status" className="text-sm text-brand-700">{message}</p>}
+      {!error && <PageMessage message={message} />}
 
       <Group title="Waiting for a Parent" empty={isParent ? "Nothing to confirm." : "Nothing is waiting."} items={waiting}>
         {(c) => (
@@ -86,7 +93,7 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
       </Group>
 
       <Group title="To do" empty="No Chores to do." items={toDo}>
-        {(c) => <OpenChore c={c} viewer={viewer} busy={busy} kids={kids} run={run} notify={setMessage} />}
+        {(c) => <OpenChore c={c} viewer={viewer} busy={busy} kids={kids} run={run} notify={notify} />}
       </Group>
 
       <AddChore kids={kids} isParent={isParent} />
@@ -155,7 +162,7 @@ function OpenChore({
   busy: boolean;
   kids: Kid[];
   run: (action: () => Promise<unknown>, done?: string) => Promise<void>;
-  notify: (message: string) => void;
+  notify: Notify;
 }) {
   const m = {
     edit: useMutation(api.chores.edit),
@@ -163,26 +170,28 @@ function OpenChore({
     markDone: useMutation(api.chores.markDone),
     confirm: useMutation(api.chores.confirm),
   };
-  // The version and assignee the form opened with, so a change made while it
-  // is open is refused rather than overwritten.
-  const [opened, setOpened] = useState<{ version: number; assigneeId: Id<"members"> | null } | null>(null);
+  const { editing, edit, stop } = useEditing("Chore", c, notify);
   const isParent = viewer.role === "parent";
   const mineToDo = !isParent && (c.assigneeId === undefined || c.assigneeId === viewer._id);
 
-  if (opened !== null) {
+  if (editing) {
+    const { opened } = editing;
     return (
       <ChoreForm
-        label={`Change ${c.title}`}
+        key={editing.loads}
+        label={`Change ${opened.title}`}
         kids={kids}
-        initial={c}
+        editing={editing}
         submitText="Save"
-        onCancel={() => setOpened(null)}
+        onCancel={stop}
         onSubmit={async (values) => {
-          const result = await m.edit({ ...values, choreId: c._id, version: opened.version, openedAssigneeId: opened.assigneeId });
+          // The version and assignee the form opened with, so a change made
+          // while it is open is refused rather than overwritten.
+          const result = await m.edit({ ...values, choreId: opened._id, version: opened.version, openedAssigneeId: opened.assigneeId ?? null });
           const proposed = result.edit?.status === "proposed" || result.assign?.status === "proposed";
           // The form closes, so the page says what came of it.
           notify(proposed ? "Sent to a Parent as a Proposal." : `${values.title.trim()} was saved.`);
-          setOpened(null);
+          stop();
           return proposed ? { status: "proposed" } : { status: "applied" };
         }}
       />
@@ -202,7 +211,7 @@ function OpenChore({
             Confirm
           </button>
         )}
-        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={() => setOpened({ version: c.version, assigneeId: c.assigneeId ?? null })}>
+        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={edit}>
           Edit
         </button>
         <button
@@ -236,7 +245,7 @@ type Values = { title: string; points: number; assigneeId?: Id<"members">; dueAt
 function ChoreForm({
   label,
   kids,
-  initial,
+  editing,
   submitText,
   onSubmit,
   onCancel,
@@ -244,12 +253,13 @@ function ChoreForm({
 }: {
   label: string;
   kids: Kid[];
-  initial?: Chore;
+  editing?: Editing<Chore>;
   submitText: string;
   onSubmit: (values: Values) => Promise<Outcome>;
   onCancel?: () => void;
   resetOnSuccess?: boolean;
 }) {
+  const initial = editing?.opened;
   const [title, setTitle] = useState(initial?.title ?? "");
   const [points, setPoints] = useState(String(initial?.points ?? 1));
   const [assigneeId, setAssigneeId] = useState<string>(initial?.assigneeId ?? "");
@@ -258,6 +268,10 @@ function ChoreForm({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // As chores.edit refuses it: a reassignment raises no version, and matters
+  // only to a form that changes the assignee too.
+  const now = editing?.now;
+  const changed = now !== undefined && (now.version !== initial?.version || (now.assigneeId !== initial.assigneeId && assigneeId !== (initial.assigneeId ?? "")));
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -295,6 +309,7 @@ function ChoreForm({
 
   return (
     <form onSubmit={submit} aria-label={label} className="space-y-3">
+      {editing && editing.loads > 0 && <LoadedCurrent changed={changed} />}
       <label className="block">
         <span className="text-sm font-medium">Chore</span>
         <input required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} readOnly={pending} className={input} />
@@ -330,10 +345,12 @@ function ChoreForm({
           ))}
         </select>
       </label>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <SaveProblem what="Chore" changed={changed} pending={pending} error={error} onLoad={editing?.load}>
+        {now && <ChoreText c={now} />}
+      </SaveProblem>
       {done && !error && <p role="status" className="text-sm text-brand-700">{done}</p>}
       <div className="flex gap-3">
-        <button type="submit" disabled={pending} className={`${primary} min-h-12 flex-1`}>
+        <button type="submit" aria-disabled={pending} className={`${primary} min-h-12 flex-1`}>
           {pending ? "Saving…" : submitText}
         </button>
         {onCancel && (

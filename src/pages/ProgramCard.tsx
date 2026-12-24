@@ -6,6 +6,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { exerciseByKey, PROGRAMS, programTitle, STRONGLIFTS } from "../../convex/lib/programRules";
 import type { WeightUnit } from "../../convex/lib/trainingRules";
+import { LoadedCurrent, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Notify } from "../design/changedSince";
 import { input, primary, secondary } from "../design/choresUi";
 import { userMessage } from "../lib/errors";
 import { toKg } from "../lib/training";
@@ -28,23 +29,25 @@ export function ProgramCard({
   memberId: Id<"members">;
   own: boolean;
   unit: WeightUnit;
-  notify: (message: string) => void;
+  notify: Notify;
   onLog: (prefill: Prefill) => void;
 }) {
   const enrollment = useQuery(api.programs.get, { memberId });
+  // The card goes when the Member logs a Workout or picks another Member's.
+  const notifyWhileShown = useNotifyWhileShown(notify);
   if (enrollment === undefined) return null;
   return (
     <section aria-label="Program" className="space-y-3 rounded-lg bg-white p-4">
       {enrollment === null ? (
         <StartProgram memberId={memberId} own={own} unit={unit} notify={notify} />
       ) : (
-        <NextWorkout memberId={memberId} enrollment={enrollment} notify={notify} onLog={onLog} />
+        <NextWorkout memberId={memberId} enrollment={enrollment} notify={notifyWhileShown} onLog={onLog} />
       )}
     </section>
   );
 }
 
-function StartProgram({ memberId, own, unit, notify }: { memberId: Id<"members">; own: boolean; unit: WeightUnit; notify: (message: string) => void }) {
+function StartProgram({ memberId, own, unit, notify }: { memberId: Id<"members">; own: boolean; unit: WeightUnit; notify: Notify }) {
   const start = useMutation(api.programs.start);
   const [open, setOpen] = useState(false);
   const [chosenUnit, setChosenUnit] = useState<WeightUnit>(unit);
@@ -153,11 +156,11 @@ function NextWorkout({
 }: {
   memberId: Id<"members">;
   enrollment: Enrollment;
-  notify: (message: string) => void;
+  notify: Notify;
   onLog: (prefill: Prefill) => void;
 }) {
-  const [changing, setChanging] = useState(false);
   const { next, unit, name } = enrollment;
+  const { editing, edit, stop } = useEditing("Program", { ...enrollment, title: name }, notify, "was closed");
   const last = enrollment.recent[0];
   return (
     <>
@@ -183,14 +186,14 @@ function NextWorkout({
         </p>
       )}
       <p className="text-xs text-stone-600">Rest {Math.round(enrollment.restSeconds / 60)} minutes between work Sets.</p>
-      {changing ? (
-        <ChangeProgram memberId={memberId} enrollment={enrollment} notify={notify} onDone={() => setChanging(false)} />
+      {editing ? (
+        <ChangeProgram key={editing.loads} memberId={memberId} editing={editing} notify={notify} onDone={stop} />
       ) : (
         <div className="flex gap-3">
           <button type="button" className={`${primary} flex-1`} onClick={() => onLog(prefillFor(memberId, enrollment))}>
             Log {next.title}
           </button>
-          <button type="button" className={`${secondary} flex-1`} onClick={() => setChanging(true)}>
+          <button type="button" className={`${secondary} flex-1`} onClick={edit}>
             Change
           </button>
         </div>
@@ -199,20 +202,32 @@ function NextWorkout({
   );
 }
 
-function ChangeProgram({ memberId, enrollment, notify, onDone }: { memberId: Id<"members">; enrollment: Enrollment; notify: (message: string) => void; onDone: () => void }) {
+// What the change form changes, as it stands.
+function ProgramText({ enrollment: e }: { enrollment: Enrollment }) {
+  return (
+    <div className="min-w-0">
+      <p className="break-words font-medium">Next: {e.next.title}</p>
+      <p className="text-sm text-stone-600">{[...e.weights.map((l) => `${l.name} ${l.weight} ${e.unit}`), e.warmUps ? "with warm-up Sets" : "no warm-up Sets"].join(" · ")}</p>
+    </div>
+  );
+}
+
+function ChangeProgram({ memberId, editing, notify, onDone }: { memberId: Id<"members">; editing: Editing<Enrollment>; notify: Notify; onDone: () => void }) {
   const change = useMutation(api.programs.change);
   const stop = useMutation(api.programs.stop);
-  const program = PROGRAMS[enrollment.programId];
   // As it was when the form opened, so a change made since is not overwritten.
-  const [version] = useState(enrollment.version);
+  const { opened, now } = editing;
+  const { version } = opened;
+  const changed = now.version !== version;
+  const program = PROGRAMS[opened.programId];
   const [weights, setWeights] = useState<Record<string, string>>({});
-  const [warmUps, setWarmUps] = useState(enrollment.warmUps);
-  const [shownNext] = useState(enrollment.next.workoutKey);
-  const [nextKey, setNextKey] = useState(shownNext);
+  const [warmUps, setWarmUps] = useState(opened.warmUps);
+  const [nextKey, setNextKey] = useState(opened.next.workoutKey);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   async function run(action: () => Promise<{ status: "applied" } | { status: "proposed" }>, done: string) {
+    if (pending) return;
     setError(null);
     setPending(true);
     try {
@@ -238,14 +253,15 @@ function ChangeProgram({ memberId, enrollment, notify, onDone }: { memberId: Id<
         memberId,
         version,
         ...(given.length > 0 ? { weights: given } : {}),
-        ...(warmUps !== enrollment.warmUps ? { warmUps } : {}),
-        ...(nextKey !== shownNext ? { nextKey } : {}),
+        ...(warmUps !== opened.warmUps ? { warmUps } : {}),
+        ...(nextKey !== opened.next.workoutKey ? { nextKey } : {}),
       });
     }, `${program.name} was changed.`);
   const keys = Object.keys(program.workouts);
   return (
     <div role="group" aria-label={`Change ${program.name}`} className="space-y-3 rounded-lg bg-stone-50 p-3">
-      <p className="text-sm text-stone-600">Give a new working weight only for what should change, in {enrollment.unit}.</p>
+      {editing.loads > 0 && <LoadedCurrent changed={changed} />}
+      <p className="text-sm text-stone-600">Give a new working weight only for what should change, in {opened.unit}.</p>
       <div className="grid grid-cols-2 gap-3">
         {program.exercises.map((l) => (
           <label key={l.key} className="block">
@@ -268,9 +284,11 @@ function ChangeProgram({ memberId, enrollment, notify, onDone }: { memberId: Id<
         <input type="checkbox" checked={warmUps} onChange={(e) => setWarmUps(e.target.checked)} disabled={pending} />
         Plan warm-up Sets
       </label>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <SaveProblem what="Program" changed={changed} pending={pending} error={error} onLoad={editing.load}>
+        <ProgramText enrollment={now} />
+      </SaveProblem>
       <div className="flex gap-3">
-        <button type="button" disabled={pending} className={`${primary} flex-1`} onClick={() => void save()}>
+        <button type="button" aria-disabled={pending} className={`${primary} flex-1`} onClick={() => void save()}>
           Save
         </button>
         <button type="button" disabled={pending} className={`${secondary} flex-1`} onClick={onDone}>
