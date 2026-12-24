@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { secondary } from "./choresUi";
 
 // What the forms that change a Chore, a Reward, a Workout or a Program share
@@ -56,6 +56,23 @@ export function useEditing<T extends { title: string }>(what: What, now: T, noti
       onLeave.current = null;
       setHeld(null);
     },
+  };
+}
+
+// For what holds the forms and can itself go from the page: a form closed
+// because all of it went (another Member's was picked, the list loads anew)
+// says nothing of its record, which is still there. A layout effect, since
+// those of one update all run before a form's own effect says it was lost.
+export function useNotifyWhileShown(notify: Notify, shown = true): Notify {
+  const isShown = useRef(shown);
+  useLayoutEffect(() => {
+    isShown.current = shown;
+    return () => {
+      isShown.current = false;
+    };
+  }, [shown]);
+  return (message) => {
+    if (isShown.current || typeof message === "string") notify(message);
   };
 }
 

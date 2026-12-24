@@ -16,7 +16,7 @@ import {
   type SetKind,
   type WeightUnit,
 } from "../../convex/lib/trainingRules";
-import { LoadedCurrent, PageMessage, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
+import { LoadedCurrent, PageMessage, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Message, type Notify } from "../design/changedSince";
 import { input, primary, secondary } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { TrainingNav } from "../design/trainingUi";
@@ -143,7 +143,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
 
       <div className="space-y-3">
         <h2 className="text-lg font-semibold">History</h2>
-        <History memberId={memberId} viewer={viewer} members={members} catalog={catalog.exercises} unit={unit} notify={setMessage} />
+        <History key={whose} memberId={memberId} viewer={viewer} members={members} catalog={catalog.exercises} unit={unit} notify={setMessage} />
       </div>
     </div>
   );
@@ -166,6 +166,7 @@ function History({
   notify: Notify;
 }) {
   const { results, status, loadMore } = usePaginatedQuery(api.workouts.list, { memberId }, { initialNumItems: WORKOUTS_PAGE });
+  const notifyWhileShown = useNotifyWhileShown(notify, status !== "LoadingFirstPage");
   if (status === "LoadingFirstPage") return null;
   if (results.length === 0) return <p className="text-sm text-stone-600">No Workouts yet.</p>;
   return (
@@ -173,7 +174,7 @@ function History({
       <ul aria-label="Workouts" className="space-y-3">
         {results.map((w) => (
           <li key={w._id} className="space-y-3 rounded-lg bg-white p-4">
-            <WorkoutItem w={w} viewer={viewer} members={members} catalog={catalog} unit={unit} notify={notify} />
+            <WorkoutItem w={w} viewer={viewer} members={members} catalog={catalog} unit={unit} notify={notifyWhileShown} />
           </li>
         ))}
       </ul>

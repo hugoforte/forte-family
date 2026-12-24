@@ -6,7 +6,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { exerciseByKey, PROGRAMS, programTitle, STRONGLIFTS } from "../../convex/lib/programRules";
 import type { WeightUnit } from "../../convex/lib/trainingRules";
-import { LoadedCurrent, SaveProblem, useEditing, type Editing, type Notify } from "../design/changedSince";
+import { LoadedCurrent, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Notify } from "../design/changedSince";
 import { input, primary, secondary } from "../design/choresUi";
 import { userMessage } from "../lib/errors";
 import { toKg } from "../lib/training";
@@ -33,13 +33,15 @@ export function ProgramCard({
   onLog: (prefill: Prefill) => void;
 }) {
   const enrollment = useQuery(api.programs.get, { memberId });
+  // The card goes when the Member logs a Workout or picks another Member's.
+  const notifyWhileShown = useNotifyWhileShown(notify);
   if (enrollment === undefined) return null;
   return (
     <section aria-label="Program" className="space-y-3 rounded-lg bg-white p-4">
       {enrollment === null ? (
         <StartProgram memberId={memberId} own={own} unit={unit} notify={notify} />
       ) : (
-        <NextWorkout memberId={memberId} enrollment={enrollment} notify={notify} onLog={onLog} />
+        <NextWorkout memberId={memberId} enrollment={enrollment} notify={notifyWhileShown} onLog={onLog} />
       )}
     </section>
   );
@@ -205,7 +207,7 @@ function ProgramText({ enrollment: e }: { enrollment: Enrollment }) {
   return (
     <div className="min-w-0">
       <p className="break-words font-medium">Next: {e.next.title}</p>
-      <p className="text-sm text-stone-600">{[...e.next.exercises.map((l) => `${l.name} ${l.weight} ${e.unit}`), e.warmUps ? "with warm-up Sets" : "no warm-up Sets"].join(" · ")}</p>
+      <p className="text-sm text-stone-600">{[...e.weights.map((l) => `${l.name} ${l.weight} ${e.unit}`), e.warmUps ? "with warm-up Sets" : "no warm-up Sets"].join(" · ")}</p>
     </div>
   );
 }
