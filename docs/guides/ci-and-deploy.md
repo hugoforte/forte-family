@@ -75,7 +75,7 @@ When a Parent adds a Member, the app makes sure the WorkOS user exists (`convex/
 
 The same button stands beside a Member who has not signed in and was added before the app made WorkOS users: tap it once for each. A Member who has signed in needs nothing.
 
-So AuthKit's sign-up can be off in the production environment, and then no one but the people Parents add can get a WorkOS user. Before you turn it off (the WorkOS dashboard, the production environment, _Authentication_, **Sign up**), open the Family page as a Parent: no Member may show **Set up sign-in** or a sign-in problem. Leave it on in staging, where previews make no WorkOS users.
+So AuthKit's sign-up can be off in the production environment, and then no one but the people Parents add can get a WorkOS user. Before you turn it off (the WorkOS dashboard, the production environment, _Authentication_, **Sign up**), open the Family page as a Parent: every Member who has not signed in must show "Their sign-in is set up." One who shows **Set up sign-in**, a sign-in problem or "Setting up their sign-in…" could not get in yet. Leave it on in staging, where previews make no WorkOS users.
 
 Removing a Member leaves their WorkOS user. With it they can still sign in to AuthKit, and see only "You're not a Member of this Family"; their outside AI clients are refused. Adding them again uses the same WorkOS user. Delete the user in the WorkOS dashboard if they should not be there at all.
 

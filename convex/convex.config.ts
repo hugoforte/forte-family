@@ -6,8 +6,8 @@ import { v } from "convex/values";
 // user's verified email address, which WorkOS access tokens do not carry, and
 // lets signInSetup.ts make the WorkOS user a new Member signs in as.
 // ALLOW_DEMO_SEED is "true" only on preview and dev deployments: seed:preview
-// refuses to run anywhere else, so production never gets the made-up Family,
-// and there the app makes no WorkOS users (lib/workosUsers.ts).
+// refuses to run anywhere else, so production never gets the made-up Family.
+// Preview and dev deployments make no WorkOS users (lib/workosUsers.ts).
 // WORKOS_AUTHKIT_DOMAIN (the AuthKit domain, such as example.authkit.app) lets
 // outside AI clients sign in to the MCP endpoint (mcp.ts); unset, it is off.
 // MCP_PUBLIC_ORIGIN (such as https://family.example.com) is the app's own

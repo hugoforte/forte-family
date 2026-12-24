@@ -337,7 +337,11 @@ describe("signInSetup.start", () => {
     // The app has no way to change an address yet; one that comes starts the set-up again.
     await t.run(async (ctx) => ctx.db.patch("members", id, { email: "robin.new@example.org" }));
     await asParent.mutation(api.signInSetup.start, { memberId: id });
-    // A try from before the change ends late.
+    // A try from before the change that runs only now asks WorkOS nothing.
+    const callsBefore = workos.calls.length;
+    await t.action(internal.signInSetup.run, { memberId: id, attempt: 1 });
+    expect(workos.calls).toHaveLength(callsBefore);
+    // Nor does one that ends late change what is kept.
     await t.mutation(internal.signInSetup.finish, { memberId: id, attempt: 1 });
     await t.mutation(internal.signInSetup.giveUp, { memberId: id, attempt: 1 });
     expect(await setupOf(asParent, id)).toEqual({ status: "running" });
