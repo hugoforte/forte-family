@@ -293,23 +293,37 @@
      for all of it spans both columns (SPANS). The blocks between two of those
      fill the left column, then the right, split where the taller side is as
      short as it can be. Once the viewer works on the screen that split holds,
-     until its width changes: a card that opens, a list that is filtered or
-     loses a row must not send the blocks around it to the other column. */
+     until its width changes: a card that opens, a list that is filtered,
+     loses a row or goes must not send the blocks around it to the other
+     column. */
   var SPANS = ".page-head, h1, .seg, .chips, .form-msg, .notice, .callout, .proto-note, .inline-form";
   var inUse = false; // the viewer clicked or typed since this screen came up
   ["click", "keydown", "input"].forEach(function (type) { document.addEventListener(type, function () { inUse = true; }, true); });
-  var laid = { on: "", tops: [] }; // the screen last laid out, and what headed its right columns
+  var laid = { on: "", runs: [] }; // the screen last laid out, and the names of each run's blocks, left and right
   function blockName(el) {
     var pill = el.classList.contains("fb-above") && el.querySelector(".fb-pill"), head = el.querySelector("h2, h3");
-    return pill ? "pill: " + pill.getAttribute("data-fb-section") : head ? head.textContent : el.getAttribute("aria-label") || el.tagName + "." + el.className;
+    return pill ? "pill: " + pill.getAttribute("data-fb-section") : head ? head.textContent : el.getAttribute("aria-label") || el.getAttribute("href") || el.tagName + "." + el.className;
+  }
+  // Where the right column starts so that each of these blocks keeps the
+  // column it had in `runs`, or -1 when none of them was there. A block
+  // between the two columns that is new, or has a new heading, goes by its
+  // place. Two runs become one when a notice between them goes.
+  function heldSplit(names, runs) {
+    function known(n) { return names.indexOf(n) >= 0; }
+    var was = runs.filter(function (r) { return r.left.some(known) || r.right.some(known); });
+    if (!was.length) return -1;
+    var left = [].concat.apply([], was.map(function (r) { return r.left; }));
+    var afterLeft = names.reduce(function (at, n, i) { return left.indexOf(n) >= 0 ? i + 1 : at; }, 0);
+    var right = names.findIndex(function (n) { return was.some(function (r) { return r.right.indexOf(n) >= 0; }); });
+    return Math.min(Math.max(left.length, afterLeft), right < 0 ? names.length : right);
   }
   function layColumns(page) {
     // Its width first: a block is measured below at the width it will have.
     Array.prototype.forEach.call(page.children, function (el) { if (el.matches(SPANS)) el.style.gridColumn = "1 / -1"; });
     if (getComputedStyle(page).display !== "grid") return; // one column: phone, tablet and paper
-    var row = 1, run = [], tops = [];
+    var row = 1, run = [], runs = [];
     var on = [location.hash, FF.db.viewerId, FF.themes.current().id, page.offsetWidth].join(" ");
-    var hold = inUse && laid.on === on ? laid.tops : [];
+    var hold = inUse && laid.on === on ? laid.runs : [];
     function place(b, column) {
       b.el.style.gridColumn = column;
       b.el.style.gridRow = b.row + " / span " + Math.max(1, b.rows);
@@ -320,7 +334,10 @@
       var split = run.length, shortest = total, left = 0;
       // A feedback pill above a block stays with the block under it.
       function maySplit(i) { return i > 0 && !run[i - 1].el.classList.contains("fb-above"); }
-      var held = run.findIndex(function (b, i) { return maySplit(i) && hold.indexOf(blockName(b.el)) >= 0; });
+      var names = run.map(function (b) { return blockName(b.el); });
+      var held = heldSplit(names, hold);
+      if (held > 0 && held < run.length && !maySplit(held)) held--;
+      if (held === 0) held = -1; // nothing left in the left column: balanced again
       run.forEach(function (b, i) {
         if (held < 0 ? maySplit(i) && Math.max(left, total - left) <= shortest : i === held) {
           shortest = Math.max(left, total - left);
@@ -328,7 +345,7 @@
         }
         left += b.rows;
       });
-      if (split < run.length) tops.push(blockName(run[split].el));
+      runs.push({ left: names.slice(0, split), right: names.slice(split) });
       [run.slice(0, split), run.slice(split)].forEach(function (blocks, i) {
         var at = row;
         blocks.forEach(function (b) { b.row = at; at += b.rows; place(b, String(i + 1)); });
@@ -348,7 +365,7 @@
       place(b, "1 / -1");
     });
     endRun();
-    laid = { on: on, tops: tops };
+    laid = { on: on, runs: runs };
   }
   // Laid again when a block grows or shrinks (a font arrives, a list is
   // filtered, the window changes) and when one comes or goes (a pill).

@@ -434,6 +434,69 @@ describe("each screen's layout", () => {
     expect(columns(), "a new visit").toEqual(["1", "1", "2"]);
   });
 
+  describe("the split between two columns in use", () => {
+    let blocks;
+    // Each block by its words, with its height; then the column each is in.
+    const card = (name, h) => `<div class="card" data-h="${h}"><h2>${name}</h2></div>`;
+    const link = (name, h) => `<a class="link-row" href="#/${name}" data-h="${h}">${name}</a>`;
+    const columns = () => Object.fromEntries([...document.querySelectorAll("main > .page > *")].map((el) => [el.textContent, el.style.gridColumn]));
+    const visit = (...list) => {
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function () { return Number(this.dataset.h || 0); });
+      blocks = list;
+      window.FF.routes["/two"] = { title: "Two", layout: "columns", render: () => `<section class="page">${blocks.join("")}</section>` };
+      dress(window.FF.themes.list[0], 1280);
+      show("#/two");
+      document.body.click();
+    };
+    const change = (...list) => { blocks = list; window.FF.rerender(); };
+
+    it("tells rows of links apart, which have no heading", () => {
+      visit(card("Members", 100), link("access", 50), link("theme", 50), card("Add", 100));
+      expect(columns()).toEqual({ Members: "1", access: "1", theme: "2", Add: "2" });
+      window.FF.rerender();
+      expect(columns()).toEqual({ Members: "1", access: "1", theme: "2", Add: "2" });
+    });
+
+    it("holds when the block that heads the right column goes, or is the only one there", () => {
+      visit(card("Fridge", 60), card("Freezer", 60), card("Pantry", 60), card("Add", 60));
+      expect(columns()).toEqual({ Fridge: "1", Freezer: "1", Pantry: "2", Add: "2" });
+      change(card("Fridge", 60), card("Freezer", 200), card("Add", 60));
+      expect(columns()).toEqual({ Fridge: "1", Freezer: "1", Add: "2" });
+      change(card("Fridge", 60), card("Freezer", 200));
+      expect(columns()).toEqual({ Fridge: "1", Freezer: "1" });
+      change(card("Fridge", 60), card("Freezer", 200), card("Pantry", 60));
+      expect(columns(), "one that comes back").toEqual({ Fridge: "1", Freezer: "1", Pantry: "2" });
+    });
+
+    it("holds when the block that heads the right column gets another heading, or a row goes before it", () => {
+      visit(card("Waiting", 100), card("To do", 100), card("Add a Chore", 200));
+      expect(columns()).toEqual({ Waiting: "1", "To do": "1", "Add a Chore": "2" });
+      change(card("Waiting", 20), card("To do", 20), card("Change a Chore", 200));
+      expect(columns()).toEqual({ Waiting: "1", "To do": "1", "Change a Chore": "2" });
+      change(card("To do", 20), card("Change a Chore", 200), card("Points", 200));
+      expect(columns()).toEqual({ "To do": "1", "Change a Chore": "2", Points: "2" });
+    });
+
+    it("holds when a notice across both columns goes or comes between the blocks", () => {
+      const all = [card("Scan", 50), card("Fridge", 60), card("Freezer", 60), card("Pantry", 60), card("Garage", 60)];
+      const notice = '<p class="notice" data-h="40">Expires soon</p>';
+      const held = { Scan: "1", Fridge: "1", Freezer: "1", Pantry: "2", Garage: "2" };
+      visit(all[0], notice, ...all.slice(1));
+      expect(columns()).toEqual({ ...held, "Expires soon": "1 / -1" });
+      change(...all);
+      expect(columns()).toEqual(held);
+      change(all[0], notice, ...all.slice(1));
+      expect(columns()).toEqual({ ...held, "Expires soon": "1 / -1" });
+    });
+
+    it("balances the blocks again when the left column has none left", () => {
+      visit(card("Waiting", 200), card("Add", 100), card("Points", 100));
+      expect(columns()).toEqual({ Waiting: "1", Add: "2", Points: "2" });
+      change(card("Add", 100), card("Points", 100));
+      expect(columns()).toEqual({ Add: "1", Points: "2" });
+    });
+  });
+
   it("prints a two-column screen as one column: its rows are measured for the window, not the paper", () => {
     const grid = rules(source("css/layout.css")).filter((r) => r.selectors.some((s) => s.startsWith('.shell[data-layout="columns"] main > .page')));
     expect(grid.length).toBeGreaterThan(0);
