@@ -413,6 +413,33 @@ describe("each screen's layout", () => {
     expect(document.querySelector("#b").style.gridRow).toBe("");
   });
 
+  it("keeps each block in its column while the viewer works, and balances them again on a new visit", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function () { return Number(this.dataset.h || 0); });
+    let first = 40;
+    window.FF.routes["/two"] = { title: "Two", layout: "columns", render: () => '<section class="page">' +
+      ["Search", "List", "Form"].map((n, i) => `<div class="card" data-h="${[first, 100, 90][i]}"><h2>${n}</h2></div>`).join("") + "</section>" };
+    dress(window.FF.themes.list[0], 1280);
+    const columns = () => [...document.querySelectorAll("main > .page > *")].map((el) => el.style.gridColumn);
+    show("#/two");
+    expect(columns()).toEqual(["1", "1", "2"]);
+    first = 300;
+    window.FF.rerender();
+    expect(columns(), "nobody has touched it yet: a late font may still move a block").toEqual(["1", "2", "2"]);
+    first = 40;
+    document.body.click();
+    window.FF.rerender();
+    expect(columns(), "in use").toEqual(["1", "2", "2"]);
+    show("#/chores");
+    show("#/two");
+    expect(columns(), "a new visit").toEqual(["1", "1", "2"]);
+  });
+
+  it("prints a two-column screen as one column: its rows are measured for the window, not the paper", () => {
+    const grid = rules(source("css/layout.css")).filter((r) => r.selectors.some((s) => s.startsWith('.shell[data-layout="columns"] main > .page')));
+    expect(grid.length).toBeGreaterThan(0);
+    for (const r of grid) expect(r.media, r.selectors.join(", ")).toContain("@media screen");
+  });
+
   it("sets Home in full rows on a laptop and wider, so no column ends before the other, in every theme", () => {
     const col = (el) => getComputedStyle(el).getPropertyValue("grid-column");
     const FULL = "1 / -1";

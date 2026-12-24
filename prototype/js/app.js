@@ -217,6 +217,7 @@
     }
     var entering = r.path !== lastShownPath;
     lastShownPath = r.path;
+    if (entering) inUse = false; // layColumns
     var body;
     try {
       body = route.render(r.params);
@@ -257,13 +258,24 @@
      place, the same in every browser. A block that heads the screen or speaks
      for all of it spans both columns (SPANS). The blocks between two of those
      fill the left column, then the right, split where the taller side is as
-     short as it can be. */
+     short as it can be. Once the viewer works on the screen that split holds,
+     until its width changes: a card that opens, a list that is filtered or
+     loses a row must not send the blocks around it to the other column. */
   var SPANS = ".page-head, h1, .seg, .chips, .form-msg, .notice, .callout, .proto-note, .inline-form";
+  var inUse = false; // the viewer clicked or typed since this screen came up
+  ["click", "keydown", "input"].forEach(function (type) { document.addEventListener(type, function () { inUse = true; }, true); });
+  var laid = { on: "", tops: [] }; // the screen last laid out, and what headed its right columns
+  function blockName(el) {
+    var pill = el.classList.contains("fb-above") && el.querySelector(".fb-pill"), head = el.querySelector("h2, h3");
+    return pill ? "pill: " + pill.getAttribute("data-fb-section") : head ? head.textContent : el.getAttribute("aria-label") || el.tagName + "." + el.className;
+  }
   function layColumns(page) {
-    if (getComputedStyle(page).display !== "grid") return; // one column: phone and tablet
-    var row = 1, run = [];
     // Its width first: a block is measured below at the width it will have.
     Array.prototype.forEach.call(page.children, function (el) { if (el.matches(SPANS)) el.style.gridColumn = "1 / -1"; });
+    if (getComputedStyle(page).display !== "grid") return; // one column: phone, tablet and paper
+    var row = 1, run = [], tops = [];
+    var on = [location.hash, FF.db.viewerId, FF.themes.current().id, page.offsetWidth].join(" ");
+    var hold = inUse && laid.on === on ? laid.tops : [];
     function place(b, column) {
       b.el.style.gridColumn = column;
       b.el.style.gridRow = b.row + " / span " + Math.max(1, b.rows);
@@ -272,14 +284,17 @@
       if (!run.length) return;
       var total = run.reduce(function (n, b) { return n + b.rows; }, 0);
       var split = run.length, shortest = total, left = 0;
+      // A feedback pill above a block stays with the block under it.
+      function maySplit(i) { return i > 0 && !run[i - 1].el.classList.contains("fb-above"); }
+      var held = run.findIndex(function (b, i) { return maySplit(i) && hold.indexOf(blockName(b.el)) >= 0; });
       run.forEach(function (b, i) {
-        // A feedback pill above a block stays with the block under it.
-        if (i > 0 && !run[i - 1].el.classList.contains("fb-above") && Math.max(left, total - left) <= shortest) {
+        if (held < 0 ? maySplit(i) && Math.max(left, total - left) <= shortest : i === held) {
           shortest = Math.max(left, total - left);
           split = i;
         }
         left += b.rows;
       });
+      if (split < run.length) tops.push(blockName(run[split].el));
       [run.slice(0, split), run.slice(split)].forEach(function (blocks, i) {
         var at = row;
         blocks.forEach(function (b) { b.row = at; at += b.rows; place(b, String(i + 1)); });
@@ -299,6 +314,7 @@
       place(b, "1 / -1");
     });
     endRun();
+    laid = { on: on, tops: tops };
   }
   // Laid again when a block grows or shrinks (a font arrives, a list is
   // filtered, the window changes) and when one comes or goes (a pill).

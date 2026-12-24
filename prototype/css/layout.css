@@ -219,17 +219,20 @@ details > summary.row-title { display: flex; align-items: center; }
   /* columns: the sections side by side, in reading order. A grid of two
      columns and rows 1px tall: app.js (layColumns) measures each block and
      gives it its column and its rows. Not CSS columns: Safari splits a block
-     there, or leaves the second column empty, once anything spans both. */
-  .shell[data-layout="columns"] main > .page {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1px;
-    gap: 0 var(--ff-col-gap, 32px); align-items: start;
-    /* Every block brings the gap under it, so the page ends in one too many. */
-    margin-bottom: calc(-1 * var(--ff-gap, 22px));
+     there, or leaves the second column empty, once anything spans both. Not
+     on paper, whose blocks nobody measures: there it is one column. */
+  @media screen {
+    .shell[data-layout="columns"] main > .page {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1px;
+      gap: 0 var(--ff-col-gap, 32px); align-items: start;
+      /* Every block brings the gap under it, so the page ends in one too many. */
+      margin-bottom: calc(-1 * var(--ff-gap, 22px));
+    }
+    .shell[data-layout="columns"] main > .page > * { margin-bottom: var(--ff-gap, 22px); }
+    .shell[data-layout="columns"] main > .page > .fb-above { margin-bottom: 0; }
+    /* A link or button in the grid keeps its own width. */
+    .shell[data-layout="columns"] main > .page > :is(.btn, a:not([class])) { justify-self: start; }
   }
-  .shell[data-layout="columns"] main > .page > * { margin-bottom: var(--ff-gap, 22px); }
-  .shell[data-layout="columns"] main > .page > .fb-above { margin-bottom: 0; }
-  /* A link or button in the grid keeps its own width. */
-  .shell[data-layout="columns"] main > .page > :is(.btn, a:not([class])) { justify-self: start; }
 
   /* wide: the Project board and the Calendar week use the full width. */
   .board { overflow-x: visible; }
