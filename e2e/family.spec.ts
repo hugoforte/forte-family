@@ -152,7 +152,7 @@ test("a Chore changed in another browser is not overwritten, and its form loads 
 
   // The first browser says so, keeps what was typed, and saves over nothing.
   const notice = form.getByRole("alert");
-  await expect(notice).toContainText("Someone else changed this Chore while you were editing it. Your changes are not saved.");
+  await expect(notice).toContainText("This Chore was changed while you were editing it. Your changes are not saved.");
   await expect(form.getByRole("group", { name: "The Chore as it is now" })).toContainText("4 Points");
   await expect(form.getByLabel("Chore", { exact: true })).toHaveValue(`Water every plant ${stamp}`);
   await expectPhoneLayout(parent);

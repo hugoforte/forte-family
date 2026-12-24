@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { REPEATS, REPEATS_NAMES, type Repeats } from "../../convex/lib/repeat";
-import { LoadedCurrent, SaveProblem, useEditing, type Editing } from "../design/changedSince";
+import { LoadedCurrent, PageMessage, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
 import { ChoresNav, Group, input, pointsText, primary, secondary, YourPoints } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
@@ -36,7 +36,7 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
   const isParent = viewer.role === "parent";
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
 
   async function run(action: () => Promise<unknown>, done?: string) {
     setError(null);
@@ -56,6 +56,12 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
     }
   }
 
+  // An older error must not hide what came of a form that has closed.
+  const notify: Notify = (message) => {
+    setError(null);
+    setMessage(message);
+  };
+
   if (!list || !members) return null;
   const kids = members.filter((m) => m.role === "child");
   const waiting = list.chores.filter((c) => c.status === "done");
@@ -66,7 +72,7 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
     <div className="space-y-6">
       {mine && <YourPoints points={mine.points} />}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {message && !error && <p role="status" className="text-sm text-brand-700">{message}</p>}
+      {!error && <PageMessage message={message} />}
 
       <Group title="Waiting for a Parent" empty={isParent ? "Nothing to confirm." : "Nothing is waiting."} items={waiting}>
         {(c) => (
@@ -87,7 +93,7 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
       </Group>
 
       <Group title="To do" empty="No Chores to do." items={toDo}>
-        {(c) => <OpenChore c={c} viewer={viewer} busy={busy} kids={kids} run={run} notify={setMessage} />}
+        {(c) => <OpenChore c={c} viewer={viewer} busy={busy} kids={kids} run={run} notify={notify} />}
       </Group>
 
       <AddChore kids={kids} isParent={isParent} />
@@ -156,7 +162,7 @@ function OpenChore({
   busy: boolean;
   kids: Kid[];
   run: (action: () => Promise<unknown>, done?: string) => Promise<void>;
-  notify: (message: string) => void;
+  notify: Notify;
 }) {
   const m = {
     edit: useMutation(api.chores.edit),
@@ -344,7 +350,7 @@ function ChoreForm({
       </SaveProblem>
       {done && !error && <p role="status" className="text-sm text-brand-700">{done}</p>}
       <div className="flex gap-3">
-        <button type="submit" disabled={pending} className={`${primary} min-h-12 flex-1`}>
+        <button type="submit" aria-disabled={pending} className={`${primary} min-h-12 flex-1`}>
           {pending ? "Saving…" : submitText}
         </button>
         {onCancel && (

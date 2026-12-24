@@ -16,7 +16,7 @@ import {
   type SetKind,
   type WeightUnit,
 } from "../../convex/lib/trainingRules";
-import { LoadedCurrent, SaveProblem, useEditing, type Editing } from "../design/changedSince";
+import { LoadedCurrent, PageMessage, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
 import { input, primary, secondary } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { TrainingNav } from "../design/trainingUi";
@@ -57,7 +57,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
   const [whose, setWhose] = useState<string>(viewer._id);
   // Open with what to start from: nothing, or a Program's next workout.
   const [logging, setLogging] = useState<false | { prefill?: Prefill }>(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
   const unit: WeightUnit = viewer.weightUnit ?? "kg";
 
   if (!members || !catalog) return null;
@@ -65,7 +65,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
 
   return (
     <div className="space-y-6">
-      {message && <p role="status" className="text-sm text-brand-700">{message}</p>}
+      <PageMessage message={message} />
       {logging ? (
         <div className="space-y-2 rounded-lg bg-white p-4">
           <h2 className="text-lg font-semibold">Log a Workout</h2>
@@ -163,7 +163,7 @@ function History({
   members: Member[];
   catalog: Exercise[];
   unit: WeightUnit;
-  notify: (message: string) => void;
+  notify: Notify;
 }) {
   const { results, status, loadMore } = usePaginatedQuery(api.workouts.list, { memberId }, { initialNumItems: WORKOUTS_PAGE });
   if (status === "LoadingFirstPage") return null;
@@ -220,7 +220,7 @@ function WorkoutItem({
   members: Member[];
   catalog: Exercise[];
   unit: WeightUnit;
-  notify: (message: string) => void;
+  notify: Notify;
 }) {
   const remove = useMutation(api.workouts.remove);
   const { editing, edit, stop } = useEditing("Workout", w, notify);
@@ -595,7 +595,7 @@ function WorkoutForm({
         {editing && <WorkoutText w={editing.now} unit={unitNow} />}
       </SaveProblem>
       <div className="flex gap-3">
-        <button type="submit" disabled={pending} className={`${primary} min-h-12 flex-1`}>
+        <button type="submit" aria-disabled={pending} className={`${primary} min-h-12 flex-1`}>
           {pending ? "Saving…" : initial ? "Save" : "Log"}
         </button>
         <button type="button" disabled={pending} onClick={onCancel} className={`${secondary} min-h-12 flex-1`}>

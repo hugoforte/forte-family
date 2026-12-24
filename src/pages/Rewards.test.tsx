@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { MemoryRouter } from "react-router-dom";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 
@@ -224,7 +225,7 @@ describe("Rewards", () => {
         <Rewards viewer={parent} />
       </MemoryRouter>,
     );
-    expect(within(form()).getByRole("alert")).toHaveTextContent("Someone else changed this Reward while you were editing it.");
+    expect(within(form()).getByRole("alert")).toHaveTextContent("This Reward was changed while you were editing it.");
     expect(within(form()).getByRole("group", { name: "The Reward as it is now" })).toHaveTextContent("30 Points · SEK 7.50 Allowance");
     expect(within(form()).getByLabelText("Reward")).toHaveValue("Movie evening");
 
@@ -235,6 +236,25 @@ describe("Rewards", () => {
     fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Movie evening was saved.")).toBeInTheDocument();
     expect(state.mutation).toHaveBeenCalledWith({ title: "Movie evening", points: 30, allowance: { amount: 750, currency: "SEK" }, rewardId: "r1", version: 2 });
+  });
+
+  it("says so when the Reward is deleted while its form is open, in place of an older error", async () => {
+    state.rewards = { rewards: [reward({}), reward({ _id: "r2", title: "Ice cream" })], waiting: [], recent: [] };
+    const { rerender } = show(parent);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    state.mutation.mockRejectedValueOnce(new ConvexError("The Reward Ice cream changed since; look at it again"));
+    fireEvent.click(within(screen.getByText("Ice cream").closest("li")!).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ice cream changed since");
+    fireEvent.click(within(screen.getByText("Movie night").closest("li")!).getByRole("button", { name: "Edit" }));
+    state.rewards = { rewards: [reward({ _id: "r2", title: "Ice cream" })], waiting: [], recent: [] };
+    rerender(
+      <MemoryRouter initialEntries={["/chores/rewards"]}>
+        <Rewards viewer={parent} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent("The Reward Movie night left the list while you were editing it. Your changes are not saved.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveFocus();
   });
 
   it("shows a Child their own Points history and a Parent the Child they pick", () => {

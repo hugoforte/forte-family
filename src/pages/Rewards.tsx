@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { formatMoney, toMajorUnits, toMinorUnits, type Money } from "../../convex/lib/money";
-import { LoadedCurrent, SaveProblem, useEditing, type Editing } from "../design/changedSince";
+import { LoadedCurrent, PageMessage, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
 import { ChoresNav, Group, input, pointsText, primary, secondary, YourPoints } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
@@ -47,7 +47,7 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
   const isParent = viewer.role === "parent";
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
 
   async function run(action: () => Promise<unknown>, done?: string) {
     setError(null);
@@ -67,6 +67,12 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
     }
   }
 
+  // An older error must not hide what came of a form that has closed.
+  const notify: Notify = (message) => {
+    setError(null);
+    setMessage(message);
+  };
+
   if (!list || !chores || !members) return null;
   const kids = members.filter((k) => k.role === "child");
   const currency = familyCurrency(
@@ -80,7 +86,7 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
     <div className="space-y-6">
       {mine && <YourPoints points={balance} />}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {message && !error && <p role="status" className="text-sm text-brand-700">{message}</p>}
+      {!error && <PageMessage message={message} />}
 
       <Group title="Waiting for a Parent" empty={isParent ? "Nothing to give." : "Nothing is waiting."} items={list.waiting}>
         {(p) => (
@@ -111,7 +117,7 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
 
       <Group title="Rewards" empty="No Rewards yet." items={list.rewards}>
         {(r) => (
-          <RewardItem r={r} canBuy={!isParent && mine !== undefined} balance={balance} busy={busy} run={run} notify={setMessage} currency={currency} />
+          <RewardItem r={r} canBuy={!isParent && mine !== undefined} balance={balance} busy={busy} run={run} notify={notify} currency={currency} />
         )}
       </Group>
 
@@ -173,7 +179,7 @@ function RewardItem({
   balance: number;
   busy: boolean;
   run: (action: () => Promise<unknown>, done?: string) => Promise<void>;
-  notify: (message: string) => void;
+  notify: Notify;
   currency: string;
 }) {
   const m = {
@@ -360,7 +366,7 @@ function RewardForm({
       </SaveProblem>
       {done && !error && <p role="status" className="text-sm text-brand-700">{done}</p>}
       <div className="flex gap-3">
-        <button type="submit" disabled={pending} className={`${primary} min-h-12 flex-1`}>
+        <button type="submit" aria-disabled={pending} className={`${primary} min-h-12 flex-1`}>
           {pending ? "Saving…" : submitText}
         </button>
         {onCancel && (

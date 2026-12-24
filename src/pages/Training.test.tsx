@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -283,7 +283,7 @@ describe("Training", () => {
     const exercises = [...workout().exercises, { exerciseId: plank.id, name: plank.name, sets: [{ kind: "normal", durationS: 60, done: true }] }];
     state.workouts.set("sam", [workout({ version: 2, durationMin: 50, exercises })]);
     rerender(<Training viewer={sam} />);
-    expect(within(form()).getByRole("alert")).toHaveTextContent("Someone else changed this Workout while you were editing it.");
+    expect(within(form()).getByRole("alert")).toHaveTextContent("This Workout was changed while you were editing it.");
     const notice = within(form()).getByRole("group", { name: "The Workout as it is now" });
     expect(notice).toHaveTextContent("50 min");
     expect(notice).toHaveTextContent("Plank");
@@ -297,6 +297,20 @@ describe("Training", () => {
     expect(await screen.findByText("Leg day was saved.")).toBeInTheDocument();
     expect(state.calls).toHaveLength(1);
     expect(state.calls[0][1]).toMatchObject({ version: 2, durationMin: 50, exercises: [{ sets: [{ reps: 4 }, { reps: 5 }, { reps: 5 }] }, { exerciseId: plank.id, sets: [{ durationS: 60 }] }] });
+  });
+
+  it("says a Workout was saved when the save itself moves it past the Workouts loaded", async () => {
+    state.workouts.set("sam", [workout()]);
+    render(<Training viewer={sam} />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("form", { name: "Change Leg day" });
+    fireEvent.change(within(form).getByLabelText("When"), { target: { value: "2026-01-05T07:30" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    // The history and the save's answer arrive together.
+    state.workouts.set("sam", []);
+    expect(await screen.findByText("No Workouts yet.")).toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.getByRole("status")).toHaveTextContent("Leg day was saved.");
   });
 
   it("puts the new Exercise's equipment in place of the last one's, but keeps what the Member typed", () => {

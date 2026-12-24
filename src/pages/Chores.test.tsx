@@ -178,7 +178,7 @@ describe("Chores", () => {
 
     // One notice, in plain words: what it is now, and what loading it does.
     expect(within(form()).getByRole("alert")).toHaveTextContent(
-      "Someone else changed this Chore while you were editing it. Your changes are not saved. Loading the current version replaces what you typed here.",
+      "This Chore was changed while you were editing it. Your changes are not saved. Loading the current version replaces what you typed here.",
     );
     const notice = within(form()).getByRole("group", { name: "The Chore as it is now" });
     expect(notice).toHaveTextContent("Feed both cats");
@@ -190,7 +190,7 @@ describe("Chores", () => {
     expect(within(form()).getByLabelText("Points")).toHaveValue(8);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     // The button is gone, so the focus goes to what says so.
-    expect(document.activeElement).toHaveTextContent("This is the current version. Make your changes again, then save.");
+    expect(screen.getByText("This is the current version. Make your changes again, then save.")).toHaveFocus();
 
     state.mutation.mockClear();
     fireEvent.change(within(form()).getByLabelText("Points"), { target: { value: "9" } });
@@ -218,9 +218,34 @@ describe("Chores", () => {
     expect(await screen.findByText("Feed the cat was saved.")).toBeInTheDocument();
   });
 
-  it("says so when the Chore leaves the list while its form is open", async () => {
+  it("keeps the focus on Save, and saves once, while a save runs and when it is refused", async () => {
+    state.list = { chores: [chore({})], confirmed: [], points: [] };
+    show(parent);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("form", { name: "Change Feed the cat" });
+    const save = within(form).getByRole("button", { name: "Save" });
+    save.focus();
+    let refuse: (err: Error) => void = () => {};
+    state.mutation.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    fireEvent.click(save);
+    expect(save).toHaveTextContent("Saving…");
+    // A browser takes the focus from a button that is disabled.
+    expect(save).toBeEnabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(save);
+    expect(state.mutation).toHaveBeenCalledTimes(1);
+    refuse(new ConvexError("The Chore Feed the cat changed since; look at it again"));
+    expect(await within(form).findByRole("alert")).toHaveTextContent("changed since");
+    expect(save).toHaveFocus();
+    expect(save).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("says so when the Chore leaves the list while its form is open, in place of an older error", async () => {
     state.list = { chores: [chore({ assigneeId: "sam", assigneeName: "Sam" })], confirmed: [], points: [] };
     const { rerender } = show(parent);
+    state.mutation.mockRejectedValueOnce(new ConvexError("The Chore Feed the cat is already confirmed"));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("already confirmed");
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     // Sam marks it done, so it waits for a Parent.
     state.list = { chores: [chore({ assigneeId: "sam", assigneeName: "Sam", status: "done", doneByName: "Sam" })], confirmed: [], points: [] };
@@ -231,6 +256,24 @@ describe("Chores", () => {
     );
     expect(screen.queryByRole("form", { name: "Change Feed the cat" })).not.toBeInTheDocument();
     expect(await screen.findByRole("status")).toHaveTextContent("The Chore Feed the cat left the list while you were editing it. Your changes are not saved.");
+    // The form had the focus and is gone: the message takes it, so it scrolls into view.
+    expect(screen.getByRole("status")).toHaveFocus();
+  });
+
+  it("does not take the focus from another field when a Chore leaves the list while its form is open", async () => {
+    state.list = { chores: [chore({})], confirmed: [], points: [] };
+    const { rerender } = show(parent);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const other = within(screen.getByRole("form", { name: "Add a Chore" })).getByLabelText("Chore");
+    other.focus();
+    state.list = { chores: [], confirmed: [], points: [] };
+    rerender(
+      <MemoryRouter initialEntries={["/chores"]}>
+        <Chores viewer={parent} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent("left the list");
+    expect(other).toHaveFocus();
   });
 
   it("minds a reassignment made meanwhile only when the Member changed who the Chore is for too", () => {
@@ -246,7 +289,7 @@ describe("Chores", () => {
     const form = () => screen.getByRole("form", { name: "Change Feed the cat" });
     expect(within(form()).queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.change(within(form()).getByLabelText("For"), { target: { value: "" } });
-    expect(within(form()).getByRole("alert")).toHaveTextContent("Someone else changed this Chore");
+    expect(within(form()).getByRole("alert")).toHaveTextContent("This Chore was changed while you were editing it.");
     fireEvent.click(within(form()).getByRole("button", { name: "Load the current version" }));
     expect(within(form()).getByLabelText("For")).toHaveValue("robin");
   });
