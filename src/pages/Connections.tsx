@@ -102,6 +102,7 @@ function ConnectionsContent({ isParent }: { isParent: boolean }) {
                     ))}
                   </ul>
                 )}
+                {c.moreRefused && <p className="text-sm text-stone-600">More Workouts were not brought in. They show here as you bring in or dismiss these.</p>}
               </ConnectionItem>
             ))}
           </ul>
@@ -114,6 +115,7 @@ function ConnectionsContent({ isParent }: { isParent: boolean }) {
             {children.map((c) => (
               <ConnectionItem key={c._id} connection={c} owner={c.memberName} notify={notify}>
                 {c.paused && <p className="text-sm text-stone-600">Paused until {c.memberName} resumes it.</p>}
+                {c.notBroughtIn && <p className="break-words text-sm">{notBroughtInText(c.notBroughtIn, c.memberName)}</p>}
               </ConnectionItem>
             ))}
           </ul>
@@ -126,6 +128,13 @@ function ConnectionsContent({ isParent }: { isParent: boolean }) {
       )}
     </div>
   );
+}
+
+// The Workouts a Child's Connection could not bring in, told to a Parent.
+function notBroughtInText({ title, reason, more }: NonNullable<Shown["notBroughtIn"]>, child: string): string {
+  return more
+    ? `Some Workouts were not brought in. The first is ${title}: ${reason}. ${child} finds them on their own Connections page.`
+    : `${title} was not brought in: ${reason}. ${child} finds it on their own Connections page.`;
 }
 
 // One Connection: its state, Disconnect, and what else its viewer may do

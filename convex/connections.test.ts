@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
-import { MAX_IMPORT } from "./connections";
+import { MAX_IMPORT, REFUSED_SHOWN } from "./connections";
 import { ALL_CONNECTORS, enabledConnectors } from "./connectors";
 import { ConnectorRefusal, type Connector, type ImportedWorkout, type Polled } from "./connectors/types";
 import { familyWithParentAndChild, newTest } from "./test.setup";
@@ -84,7 +84,7 @@ describe("Connections", () => {
     const { t, asChild, asParent } = await setup();
     expect(await asChild.query(api.connections.available, {})).toEqual([{ id: "fake", name: "Fake Gym", fields: connector.signIn.fields }]);
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
-    expect(await asChild.query(api.connections.mine, {})).toEqual([{ _id: expect.any(String), connectorId: "fake", name: "Fake Gym", account: "sam@gym.example", paused: false, refused: [] }]);
+    expect(await asChild.query(api.connections.mine, {})).toEqual([{ _id: expect.any(String), connectorId: "fake", name: "Fake Gym", account: "sam@gym.example", paused: false, refused: [], moreRefused: false }]);
     expect(await asParent.query(api.connections.mine, {})).toEqual([]);
     const [row] = await connections(t);
     expect(row.sealed).toMatch(/^v1:/);
@@ -241,6 +241,64 @@ describe("Connections", () => {
     expect(await t.run(async (ctx) => ctx.db.query("refusedWorkouts").collect())).toEqual([]);
   });
 
+  it("keep every refused Workout, however many, and show the next as the Member settles the oldest", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const ahead = NOW + 7 * 24 * 60 * 60 * 1000;
+    // Ids that count down, so the order shown is not the order of the ids.
+    const names = Array.from({ length: REFUSED_SHOWN + 3 }, (_, i) => String(900 - i));
+    fake.next = { workouts: names.map((n) => imported(n, { at: ahead })) };
+    await poll(t);
+    // A later poll that refuses nothing takes none of them away.
+    vi.setSystemTime(NOW + 31 * 60_000);
+    fake.next = { workouts: [] };
+    await poll(t);
+
+    const mine = async () => (await asChild.query(api.connections.mine, {}))[0];
+    const first = await mine();
+    expect(first.error).toBeUndefined();
+    expect(first.refused.map((r) => r.title)).toEqual(names.slice(0, REFUSED_SHOWN).map((n) => `Session ${n}`));
+    expect(first.moreRefused).toBe(true);
+    for (const r of first.refused) await asChild.mutation(api.connections.dismissRefused, { refusedId: r._id });
+
+    const rest = await mine();
+    expect(rest.refused.map((r) => [r.title, r.canRetry])).toEqual(names.slice(REFUSED_SHOWN).map((n) => [`Session ${n}`, true]));
+    expect(rest.moreRefused).toBe(false);
+    // Kept whole, so the last of them can still be brought in.
+    vi.setSystemTime(ahead);
+    expect(await asChild.mutation(api.connections.retryRefused, { refusedId: rest.refused[2]._id })).toEqual({ status: "added" });
+    expect((await workouts(t)).map((w) => w.title)).toEqual([`Session ${names.at(-1)}`]);
+  });
+
+  it("tell a Parent that a Child's Workouts wait, until the Child has settled them", async () => {
+    const { t, asChild, asParent } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const seen = async () => (await asParent.query(api.connections.children, {}))[0].notBroughtIn;
+    expect(await seen()).toBeUndefined();
+    fake.next = { workouts: ["2", "1"].map((n) => imported(n, { at: NOW + 7 * 24 * 60 * 60 * 1000 })) };
+    await poll(t);
+    expect(await seen()).toEqual({ title: "Session 2", reason: "That is not when the Workout was", more: true });
+    for (const [i, left] of [{ title: "Session 1", reason: "That is not when the Workout was", more: false }, undefined].entries()) {
+      const [c] = await asChild.query(api.connections.mine, {});
+      expect(c.refused).toHaveLength(2 - i);
+      await asChild.mutation(api.connections.dismissRefused, { refusedId: c.refused[0]._id });
+      expect(await seen()).toEqual(left);
+    }
+  });
+
+  it("forget every refused Workout on Disconnect, more than one mutation deletes at once", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    fake.next = { workouts: Array.from({ length: 2 * REFUSED_SHOWN + 1 }, (_, i) => imported(String(i), { at: NOW + 7 * 24 * 60 * 60 * 1000 })) };
+    await poll(t);
+    const left = () => t.run(async (ctx) => (await ctx.db.query("refusedWorkouts").collect()).length);
+    expect(await left()).toBe(2 * REFUSED_SHOWN + 1);
+    const [c] = await asChild.query(api.connections.mine, {});
+    await asChild.mutation(api.connections.disconnect, { connectionId: c._id });
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
+    expect(await left()).toBe(0);
+  });
+
   it("bring in an Exercise the catalog lacks as the Family's own, once, and reuse one of the same name", async () => {
     const { t, asChild, asParent } = await setup();
     await asParent.mutation(api.exercises.add, { name: "Sled push", type: "weightDistance" });
@@ -385,9 +443,20 @@ describe("Connections", () => {
     // A Connector's Workout never moves a Program.
     expect((await workouts(t))[1].program).toBeUndefined();
     const [c] = await asChild.query(api.connections.mine, {});
-    // One with no id cannot be kept to bring in later; one too large is kept, but not its content.
-    expect(c.error).toBe("1 Workout not brought in: Session x: it has no id at Fake Gym");
-    expect(c.refused).toEqual([{ _id: expect.any(String), title: "Session big", reason: "it is more than 64 KB", canRetry: false }]);
+    // Neither can be brought in later, so each is kept by name, to dismiss.
+    const refused = [
+      { _id: expect.any(String), title: "Session big", reason: "it is more than 64 KB", canRetry: false },
+      { _id: expect.any(String), title: "Session x", reason: "it has no id at Fake Gym", canRetry: false },
+    ];
+    expect(c.error).toBeUndefined();
+    expect(c.refused).toEqual(refused);
+    await expect(asChild.mutation(api.connections.retryRefused, { refusedId: c.refused[1]._id })).rejects.toMatchObject({ data: "Session x cannot be brought in again: it has no id at Fake Gym" });
+
+    // Given again by a later poll, the one with no id is still kept once.
+    vi.setSystemTime(NOW + 31 * 60_000);
+    fake.next = { workouts: [{ ...imported("x"), externalId: "" }] };
+    await poll(t);
+    expect((await asChild.query(api.connections.mine, {}))[0].refused).toEqual(refused);
   });
 
   it("ask the Member to connect again when the sealing key changed, without calling the service", async () => {
