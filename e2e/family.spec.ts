@@ -70,6 +70,8 @@ test("a Child buys a Reward with Points they earned, and a Parent gives it", asy
   const reward = `Ice cream ${stamp}`;
   cleanUps.push(async () => {
     await parent.goto("/chores/rewards");
+    // The lists have loaded once the form below them shows.
+    await expect(parent.getByRole("form", { name: "Add a Reward" })).toBeVisible();
     const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: reward });
     if (await waiting.count()) await waiting.getByRole("button", { name: "Refund" }).click();
     await expect(waiting).toHaveCount(0);
