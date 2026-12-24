@@ -6,6 +6,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import type { ExerciseFinder, OutsideExercise } from "./exercises";
+import { sha256Hex } from "./sha256";
 import { MAX_EXERCISES, MAX_SETS, MAX_WORKOUT_BYTES, parseWorkoutFields } from "./workouts";
 
 export type OutsideService = { id: string; name: string };
@@ -63,7 +64,8 @@ export async function bringInWorkouts(
       refusals.push({ externalId, title, reason, workout });
     };
     if (typeof w.externalId !== "string" || w.externalId.length === 0) {
-      refuse(`no id: ${title} at ${typeof w.at === "number" ? w.at : "no time"}`, `it has no id at ${batch.from}`);
+      // Of the whole title, not the part shown, and short enough for an index.
+      refuse(`no id: ${await sha256Hex(JSON.stringify([w.title, w.at]))}`, `it has no id at ${batch.from}`);
       continue;
     }
     const source = { connectorId: batch.sourceId, externalId: w.externalId.slice(0, 200) };

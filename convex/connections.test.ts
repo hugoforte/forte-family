@@ -459,6 +459,36 @@ describe("Connections", () => {
     expect((await asChild.query(api.connections.mine, {}))[0].refused).toEqual(refused);
   });
 
+  it("keep each Workout with no id apart by its whole title and its time, once however often it is given", async () => {
+    const { t, asChild } = await setup();
+    await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });
+    const noId = (over: Partial<ImportedWorkout>) => ({ ...imported("x", over), externalId: "" });
+    const title = "Upper body ".repeat(6);
+    const notes = "x".repeat(70 * 1024);
+    const given = [
+      // Titles alike for longer than is shown.
+      noId({ title: `${title}one` }),
+      noId({ title: `${title}two` }),
+      // Too large to keep, alike but for the day.
+      noId({ title: "Leg day", at: NOW - 24 * 60 * 60_000, notes }),
+      noId({ title: "Leg day", at: NOW - 48 * 60 * 60_000, notes }),
+      // A title too long for an index.
+      noId({ title: "Long ".repeat(20_000) }),
+    ];
+    const shown = async () => (await asChild.query(api.connections.mine, {}))[0].refused.map((r) => r.title);
+    const titles = [title.slice(0, 60), title.slice(0, 60), "Leg day", "Leg day", "Long ".repeat(12)];
+    fake.next = { workouts: given };
+    await poll(t);
+    expect(await shown()).toEqual(titles);
+
+    vi.setSystemTime(NOW + 31 * 60_000);
+    fake.next = { workouts: given };
+    await poll(t);
+    expect(await shown()).toEqual(titles);
+    const kept = await t.run(async (ctx) => await ctx.db.query("refusedWorkouts").collect());
+    expect(Math.max(...kept.map((r) => r.externalId.length))).toBeLessThan(200);
+  });
+
   it("ask the Member to connect again when the sealing key changed, without calling the service", async () => {
     const { t, asChild } = await setup();
     await asChild.action(api.connections.connect, { connectorId: "fake", fields: { email: "sam@gym.example", password: "right" } });

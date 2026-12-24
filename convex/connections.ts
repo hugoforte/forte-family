@@ -455,8 +455,9 @@ export const pollOne = internalAction({
       const polled = await connector.poll(secret, c.cursor, MAX_IMPORT, keep);
       // More would be dropped while the cursor moves past them.
       if (polled.workouts.length > MAX_IMPORT) throw new Error(`${connector.name} returned ${polled.workouts.length} Workouts; a poll returns at most ${MAX_IMPORT}`);
-      // One Workout too large to pass on is refused alone, not the whole poll.
-      const workouts = polled.workouts.map((w) => (bytes(w) > MAX_WORKOUT_BYTES ? { externalId: w.externalId, title: w.title, tooLarge: true } : w));
+      // One Workout too large to pass on is refused alone, not the whole poll;
+      // what tells it from another, with or without an id, is passed on.
+      const workouts = polled.workouts.map((w) => (bytes(w) > MAX_WORKOUT_BYTES ? { externalId: w.externalId, title: w.title, at: w.at, tooLarge: true } : w));
       await ctx.runMutation(internal.connections.bringIn, { connectionId, workouts, cursor: polled.cursor, more: polled.more === true });
     } catch (err) {
       // Shown on the Connection. A refusal is in the Member's words; anything
