@@ -873,6 +873,14 @@ a.slot-meal:hover { text-decoration: underline; }
    Rules here start with "html" to win over css/layout.css, which loads
    after this file. */
 html .seg { --ff-seg-bg: var(--bg-2); }
+/* The words of a Member's buttons line up with the name above them. */
+@media (max-width: 479px), (min-width: 1024px) and (max-width: 1279.98px) {
+  html .list > li.member-row > .btn-col { padding-left: 37px; }
+}
+/* Beside the name they leave it room for an email address on one line. */
+@media (min-width: 1280px) {
+  html .list > li.member-row > .btn-col > .btn { padding: 0 8px; }
+}
 /* The smallest phones: room for the Family's name beside the three buttons. */
 @media (max-width: 359.98px) {
   html .topbar { gap: 4px; padding-left: 12px; padding-right: 8px; }

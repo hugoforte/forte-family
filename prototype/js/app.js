@@ -138,8 +138,108 @@
     return '<nav class="tabbar" aria-label="Main"><ul>' + tabs + "</ul>" + rail + "</nav>";
   }
 
+  /* ----- Focus -----
+     Every action draws the whole screen again, so the control that had focus
+     is replaced. holdFocus() notes which one it was; giveFocus() finds it on
+     the screen drawn next, or the nearest one that makes sense if it is gone. */
+  var CONTROLS = "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary";
+  function controls() { return Array.prototype.slice.call(document.getElementById("root").querySelectorAll(CONTROLS)); }
+  function formOf(el) {
+    var form = el.closest("form");
+    return form ? form.getAttribute("data-submit") + " " + (form.dataset.id || "") : "";
+  }
+  // What a control is, however often it is drawn. Not its words: they change.
+  function signature(el) {
+    return JSON.stringify([el.tagName, el.id, el.name || "", el.getAttribute("href"), el.type === "radio" ? el.value : "", formOf(el), Object.keys(el.dataset).sort().map(function (k) { return [k, el.dataset[k]]; })]);
+  }
+  // The part of the screen a control is in, by its heading: a section, or one
+  // Exercise of the Workout form.
+  function headOf(block) {
+    var head = block && block.querySelector("h2, legend");
+    return head ? head.textContent : "";
+  }
+  function blockOf(el) { return headOf(el.closest(".section, fieldset")); }
+  // The same button in every row: Approve is one, Decline another.
+  function kindOf(el) {
+    return JSON.stringify(Object.keys(el.dataset).sort().filter(function (k) { return ["id", "item", "i", "j"].indexOf(k) < 0; }).map(function (k) { return [k, el.dataset[k]]; }));
+  }
+  // What a control acts on. A place in a list (data-i) is not a name: another
+  // row takes it when a row goes.
+  function thingOf(el) { return el.dataset.item || (el.dataset.i === undefined && el.dataset.id) || ""; }
+  // Actions that take something away. Focus never lands on such a button of
+  // another row, only on the row, so a second press takes nothing more away.
+  var REMOVES = /delete|remove|useUp|refund/i;
+  // A text field, which opens a phone's keyboard when it gets focus.
+  function typedIn(el) { return el.matches("textarea, input:not([type=checkbox]):not([type=radio])"); }
+  function holdFocus() {
+    var el = document.activeElement;
+    if (!el || !el.closest("#root")) return null;
+    var all = controls(), key = signature(el), at = all.indexOf(el), action = el.dataset.action;
+    var before = all.slice(0, Math.max(at, 0));
+    var form = el.closest("form");
+    return {
+      el: el, key: key, action: action, label: el.getAttribute("aria-label"), thing: thingOf(el), removes: REMOVES.test(action || ""),
+      block: blockOf(el), form: formOf(el), formId: form && form.dataset.id,
+      before: before.filter(function (b) { return !typedIn(b); }).map(signature),
+      forms: all.map(formOf),
+      nth: before.filter(function (b) { return signature(b) === key; }).length,
+      kind: kindOf(el),
+      sameKind: before.filter(function (b) { return kindOf(b) === kindOf(el); }).map(blockOf)
+    };
+  }
+  function giveFocus(was) {
+    var all = controls(), keys = all.map(signature);
+    function nth(list, n) { return list[Math.min(n, list.length - 1)]; }
+    // The row a control is in. Focus on the row itself reads it out and runs
+    // nothing on Enter.
+    function rowOf(el) { return el && (el.closest("li, .board-card, fieldset, .card") || el); }
+    // Its own block, unless that is gone or named anew: a Chore confirmed
+    // goes to another list, and focus stays in the list it was confirmed from.
+    var block = was.block && Array.prototype.find.call(document.querySelectorAll("#root main .section, #root main fieldset"), function (b) { return headOf(b) === was.block; });
+    function inBlock(el) { return !block || blockOf(el) === was.block; }
+    // The same control. One that removed the row at its place is another row's now.
+    var to = was.removes && !was.thing ? null : nth(all.filter(function (el, i) { return keys[i] === was.key && inBlock(el); }), was.nth);
+    // A form the action opened: the form itself, so a phone's keyboard stays down.
+    if (!to) {
+      var opened = all.find(function (el) { return el.closest("form") && was.forms.indexOf(formOf(el)) < 0; });
+      to = opened && opened.closest("form");
+    }
+    // The form it was in has closed: the button that opens it again.
+    if (!to && was.formId && !all.some(function (el) { return formOf(el) === was.form; })) {
+      to = all.find(function (el) { return el.dataset.id === was.formId && /^open/.test(el.dataset.action || ""); });
+    }
+    // What it acted on is still there (moved, connected, reset): the same
+    // button of it, else its row.
+    if (!to && was.thing) {
+      var same = all.filter(function (el) { return thingOf(el) === was.thing && inBlock(el); });
+      to = same.find(function (el) { return el.dataset.action === was.action && el.getAttribute("aria-label") === was.label; }) || rowOf(same[0]);
+    }
+    // Its row is gone: the same button of the row now in that place, or that row.
+    if (!to && was.action) {
+      to = nth(all.filter(function (el) { return kindOf(el) === was.kind && inBlock(el); }),
+        was.sameKind.filter(function (b) { return !block || b === was.block; }).length);
+      if (was.removes) to = rowOf(to);
+    }
+    // No row left: the block, with its empty note.
+    if (!to && was.action) to = block;
+    // Else the last control before it that is still there, or the screen.
+    for (var i = was.before.length - 1; !to && i >= 0; i--) to = all[keys.indexOf(was.before[i])];
+    to = to || document.querySelector("#root main");
+    if (!to) return;
+    if (all.indexOf(to) < 0) to.setAttribute("tabindex", "-1");
+    to.focus({ preventScroll: true });
+  }
+  // A held Enter presses a button again and again. With focus kept, it would
+  // go on to the next row, and the next.
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && e.repeat && !e.target.closest("textarea")) e.preventDefault();
+  });
+
   var lastPath = null, lastShownPath = null;
-  function render(keepFlash) {
+  // `was`: the control an action was started from, for giveFocus. A dialog
+  // takes focus in between, so it is noted before the action runs.
+  function render(keepFlash, was) {
+    was = was || holdFocus();
     var r = parse();
     var route = FF.routes[r.path] || (FF.dynamicRoute && FF.dynamicRoute(r.path)) || FF.routes["/404"];
     // The viewer's own theme; the Family's default on the signed-out screens.
@@ -151,6 +251,7 @@
     }
     var entering = r.path !== lastShownPath;
     lastShownPath = r.path;
+    if (entering) inUse = false; // layColumns
     var body;
     try {
       body = route.render(r.params);
@@ -181,7 +282,105 @@
     }
     if (route.after) route.after(r.params);
     if (FF.afterRender) FF.afterRender(r.path, route); // feedback.js
+    watchColumns(layout === "columns" ? root.querySelector("main > .page") : null);
     showCurrentTabs();
+    if (was && !entering) giveFocus(was); // another screen starts at its top, as a page does
+  }
+
+  /* A "columns" screen's two columns, from laptop up. css/layout.css makes
+     the page a grid of two columns and 1px rows; this gives each block its
+     place, the same in every browser. A block that heads the screen or speaks
+     for all of it spans both columns (SPANS). The blocks between two of those
+     fill the left column, then the right, split where the taller side is as
+     short as it can be. Once the viewer works on the screen that split holds,
+     until its width changes: a card that opens, a list that is filtered,
+     loses a row or goes must not send the blocks around it to the other
+     column. */
+  var SPANS = ".page-head, h1, .seg, .chips, .form-msg, .notice, .callout, .proto-note, .inline-form";
+  var inUse = false; // the viewer clicked or typed since this screen came up
+  ["click", "keydown", "input"].forEach(function (type) { document.addEventListener(type, function () { inUse = true; }, true); });
+  var laid = { on: "", runs: [] }; // the screen last laid out, and the names of each run's blocks, left and right
+  function blockName(el) {
+    var pill = el.classList.contains("fb-above") && el.querySelector(".fb-pill"), head = el.querySelector("h2, h3");
+    return pill ? "pill: " + pill.getAttribute("data-fb-section") : head ? head.textContent : el.getAttribute("aria-label") || el.getAttribute("href") || el.tagName + "." + el.className;
+  }
+  // Where the right column starts so that each of these blocks keeps the
+  // column it had in `runs`, or -1 when none of them was there. A block
+  // between the two columns that is new, or has a new heading, goes by its
+  // place. Two runs become one when a notice between them goes.
+  function heldSplit(names, runs) {
+    function known(n) { return names.indexOf(n) >= 0; }
+    var was = runs.filter(function (r) { return r.left.some(known) || r.right.some(known); });
+    if (!was.length) return -1;
+    var left = [].concat.apply([], was.map(function (r) { return r.left; }));
+    var afterLeft = names.reduce(function (at, n, i) { return left.indexOf(n) >= 0 ? i + 1 : at; }, 0);
+    var right = names.findIndex(function (n) { return was.some(function (r) { return r.right.indexOf(n) >= 0; }); });
+    return Math.min(Math.max(left.length, afterLeft), right < 0 ? names.length : right);
+  }
+  function layColumns(page) {
+    // Its width first: a block is measured below at the width it will have.
+    Array.prototype.forEach.call(page.children, function (el) { if (el.matches(SPANS)) el.style.gridColumn = "1 / -1"; });
+    if (getComputedStyle(page).display !== "grid") return; // one column: phone, tablet and paper
+    var row = 1, run = [], runs = [];
+    var on = [location.hash, FF.db.viewerId, FF.themes.current().id, page.offsetWidth].join(" ");
+    var hold = inUse && laid.on === on ? laid.runs : [];
+    function place(b, column) {
+      b.el.style.gridColumn = column;
+      b.el.style.gridRow = b.row + " / span " + Math.max(1, b.rows);
+    }
+    function endRun() {
+      if (!run.length) return;
+      var total = run.reduce(function (n, b) { return n + b.rows; }, 0);
+      var split = run.length, shortest = total, left = 0;
+      // A feedback pill above a block stays with the block under it.
+      function maySplit(i) { return i > 0 && !run[i - 1].el.classList.contains("fb-above"); }
+      var names = run.map(function (b) { return blockName(b.el); });
+      var held = heldSplit(names, hold);
+      if (held > 0 && held < run.length && !maySplit(held)) held--;
+      if (held === 0) held = -1; // nothing left in the left column: balanced again
+      run.forEach(function (b, i) {
+        if (held < 0 ? maySplit(i) && Math.max(left, total - left) <= shortest : i === held) {
+          shortest = Math.max(left, total - left);
+          split = i;
+        }
+        left += b.rows;
+      });
+      runs.push({ left: names.slice(0, split), right: names.slice(split) });
+      [run.slice(0, split), run.slice(split)].forEach(function (blocks, i) {
+        var at = row;
+        blocks.forEach(function (b) { b.row = at; at += b.rows; place(b, String(i + 1)); });
+      });
+      row += shortest;
+      run = [];
+    }
+    Array.prototype.forEach.call(page.children, function (el) {
+      var style = getComputedStyle(el);
+      if (style.display === "none") return;
+      // offsetHeight, not the box on screen, which moves as a block settles in.
+      var b = { el: el, rows: Math.ceil(el.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0)) };
+      if (!el.matches(SPANS)) { run.push(b); return; }
+      endRun();
+      b.row = row;
+      row += b.rows;
+      place(b, "1 / -1");
+    });
+    endRun();
+    laid = { on: on, runs: runs };
+  }
+  // Laid again when a block grows or shrinks (a font arrives, a list is
+  // filtered, the window changes) and when one comes or goes (a pill).
+  var columnWatchers = [];
+  function watchColumns(page) {
+    columnWatchers.forEach(function (w) { w.disconnect(); });
+    columnWatchers = [];
+    if (!page) return;
+    layColumns(page);
+    if (!window.ResizeObserver) return;
+    var sizes = new ResizeObserver(function () { layColumns(page); });
+    var blocks = new MutationObserver(function () { watchColumns(page); });
+    Array.prototype.forEach.call(page.children, function (el) { sizes.observe(el); });
+    blocks.observe(page, { childList: true });
+    columnWatchers = [sizes, blocks];
   }
 
   // Sub-tabs too wide for the screen scroll (css/layout.css): bring the
@@ -234,11 +433,15 @@
   }
   FF.formValues = formValues;
 
-  function after(result) {
+  function after(result, was) {
     Promise.resolve(result).then(function (res) {
-      if (res === false) return;
+      if (res === false) {
+        // Nothing drawn again, but a dialog closed on Cancel had the focus.
+        if (was && was.el.isConnected && document.activeElement === document.body) was.el.focus({ preventScroll: true });
+        return;
+      }
       FF.save();
-      render(true);
+      render(true, was);
     }).catch(function (e) { console.error(e); U.toast(e.message); });
   }
 
@@ -248,7 +451,8 @@
     var fn = FF.actions[el.getAttribute("data-action")];
     if (!fn) { console.error("No action " + el.getAttribute("data-action")); return; }
     e.preventDefault();
-    after(fn(el, el.dataset));
+    var was = holdFocus();
+    after(fn(el, el.dataset), was);
   });
   document.addEventListener("submit", function (e) {
     var form = e.target.closest("form[data-submit]");
@@ -256,14 +460,16 @@
     e.preventDefault();
     var fn = FF.submits[form.getAttribute("data-submit")];
     if (!fn) { console.error("No submit handler " + form.getAttribute("data-submit")); return; }
-    after(fn(formValues(form), form, form.dataset));
+    var was = holdFocus();
+    after(fn(formValues(form), form, form.dataset), was);
   });
   document.addEventListener("change", function (e) {
     var el = e.target.closest("[data-change]");
     if (!el) return;
     var fn = FF.changes[el.getAttribute("data-change")];
     if (!fn) return;
-    after(fn(el, el.value, el.dataset));
+    var was = holdFocus();
+    after(fn(el, el.value, el.dataset), was);
   });
 
   // A search box with data-filter="<list id>" hides the list's rows whose

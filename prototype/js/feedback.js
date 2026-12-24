@@ -267,6 +267,9 @@
       // In a block with padding (a card) the pill sits inside its corner.
       if (parseFloat(getComputedStyle(host).paddingTop) > 4) row.classList.add("fb-inset");
       host.classList.add("fb-host");
+      // A class of the heading's own: Safari does not restyle a ".fb-float + *"
+      // when the pill goes in before it.
+      first.classList.add("fb-beside");
     } else if (host.tagName !== "LI") {
       row.classList.add("fb-above");
       host.parentNode.insertBefore(row, host);
@@ -320,7 +323,8 @@
     sheet = { el: el, section: section, editing: null };
     drawSheet(editId);
   }
-  function drawSheet(editId) {
+  // `at`: the place of the item just changed or deleted, to go back to.
+  function drawSheet(editId, at) {
     var items = itemsFor(current.path, sheet.section);
     var editing = editId ? items.find(function (i) { return i.id === editId; }) : null;
     sheet.editing = editing ? editing.id : null;
@@ -336,10 +340,32 @@
       '<p class="fb-error" role="alert"></p>' +
       '<div class="fb-bar"><button type="button" class="fb-btn fb-primary" data-fb="save">' + (editing ? "Save changes" : "Save") + "</button>" +
       '<button type="button" class="fb-btn" data-fb="cancel">' + (editing ? "Stop editing" : "Close") + "</button></div></div>";
-    var ta = sheet.el.querySelector(".fb-text");
-    if (ta && (editing || !items.length)) ta.focus();
+    if (editing || (!items.length && at === undefined)) { sheet.el.querySelector(".fb-text").focus(); return; }
+    // With items to read, focus is on the heading, or on the item in that
+    // place, never on a field or a button below them: a phone's keyboard stays
+    // down, and the sheet does not scroll away from what there is to read.
+    var rows = sheet.el.querySelectorAll(".fb-item");
+    var to = (at !== undefined && rows[Math.min(at, rows.length - 1)]) || sheet.el.querySelector("h2");
+    to.setAttribute("tabindex", "-1");
+    to.focus();
+  }
+  // The place of an item in the open sheet's list.
+  function placeInSheet(id) {
+    return itemsFor(current.path, sheet.section).findIndex(function (i) { return i.id === id; });
   }
   function closeSheet() { if (sheet) { sheet.el.remove(); sheet = null; } }
+  // Focus goes back to the pill of the block the feedback is on.
+  function focusPill(section) {
+    var to = Array.prototype.find.call(document.querySelectorAll("#root .fb-pill"), function (p) {
+      return section === PAGE ? p.getAttribute("data-fb-page") : p.getAttribute("data-fb-section") === section;
+    });
+    if (to) to.focus({ preventScroll: true });
+  }
+  function leaveSheet() {
+    var section = sheet.section;
+    closeSheet();
+    focusPill(section);
+  }
 
   /* ----- Copy and share ----- */
   function fallbackCopy(value) {
@@ -385,7 +411,7 @@
   document.addEventListener("click", function (e) {
     var el = e.target.closest("[data-fb]");
     if (!el) {
-      if (sheet && e.target === sheet.el) closeSheet();
+      if (sheet && e.target === sheet.el) leaveSheet();
       return;
     }
     e.preventDefault();
@@ -403,19 +429,20 @@
         return;
       }
       toast(sheet.editing ? "Feedback changed." : "Feedback saved.");
-      closeSheet();
       decorate();
+      leaveSheet();
     } else if (what === "cancel") {
-      if (sheet && sheet.editing) drawSheet(null); else closeSheet();
+      if (sheet.editing) drawSheet(null, placeInSheet(sheet.editing)); else leaveSheet();
     } else if (what === "edit") {
       var item = load().find(function (i) { return i.id === el.getAttribute("data-fb-id"); });
       if (!item) return;
       if (!sheet) openSheet(item.section, item.id); else drawSheet(item.id);
     } else if (what === "delete") {
+      var at = sheet && placeInSheet(el.getAttribute("data-fb-id"));
       remove(el.getAttribute("data-fb-id"));
       toast("Feedback deleted.");
-      if (sheet) drawSheet(null);
       decorate();
+      if (sheet) drawSheet(null, at); else focusPill(PAGE);
     } else if (what === "copy") {
       copyAll();
     } else if (what === "share") {
@@ -426,10 +453,11 @@
         clear();
         toast("Feedback cleared.");
         decorate();
+        focusPill(PAGE);
       });
     }
   });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sheet) closeSheet(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sheet) leaveSheet(); });
 
   // app.js calls this after it draws a screen.
   FF.afterRender = function (path, route) {

@@ -44,6 +44,14 @@
     return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
   };
   U.fromLocalInput = function (s) { return s ? new Date(s).getTime() : null; };
+  /* A copy of a list in the order of the time in `key`, soonest first, or
+     newest first when asked. What has no time comes last, as it stands. */
+  U.byTime = function (list, key, newest) {
+    return list.slice().sort(function (a, b) {
+      if (!a[key] || !b[key]) return (a[key] ? 0 : 1) - (b[key] ? 0 : 1);
+      return newest ? b[key] - a[key] : a[key] - b[key];
+    });
+  };
   U.id = function (p) { return (p || "id") + Math.random().toString(36).slice(2, 8); };
 
   /* ---------- Members and Access ---------- */

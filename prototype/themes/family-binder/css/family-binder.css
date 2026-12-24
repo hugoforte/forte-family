@@ -236,9 +236,10 @@ strong { font-weight: 750; }
 .proto-banner .viewas:hover::before { background: rgba(255, 255, 255, 0.12); }
 .theme-toggle { display: inline-flex; align-items: center; justify-content: center; width: 44px; padding: 0 !important; }
 .theme-toggle svg { width: 18px; height: 18px; }
-.theme-toggle .moon { display: none; }
-html[data-theme="dark"] .theme-toggle .sun { display: none; }
-html[data-theme="dark"] .theme-toggle .moon { display: block; }
+/* As in every theme, the icon is the mode a press switches to. */
+.theme-toggle .sun { display: none; }
+html[data-theme="dark"] .theme-toggle .sun { display: block; }
+html[data-theme="dark"] .theme-toggle .moon { display: none; }
 
 /* ---------- Shell ---------- */
 .shell { max-width: 38rem; margin: 0 auto; min-height: calc(100dvh - 42px); display: flex; flex-direction: column; }
@@ -1058,6 +1059,8 @@ html .empty-state {
 }
 html .empty-state > .empty-icon { width: 40px; height: 40px; border-radius: 13px; background: var(--t); color: var(--a); }
 html .list > li.empty-state { padding: 12px 0; border: 0; border-radius: 0; font-style: normal; color: var(--ink-2); }
+/* A row with focus: its words touch its sides, so the ring stands around it. */
+html .list > li[tabindex="-1"]:focus-visible { outline-offset: 2px; }
 
 /* The theme picker: each theme is a page with a color tab at its top left;
    the chosen one's tab, edge and check are in full color. These rules start
@@ -1091,6 +1094,10 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check { backgro
 @media (max-width: 479px), (min-width: 1024px) and (max-width: 1279.98px) {
   html .list > li.member-row > .btn-col { padding-left: 42px; }
 }
+/* Beside the name they leave it room for an email address on one line. */
+@media (min-width: 1280px) {
+  html .list > li.member-row > .btn-col > .btn { padding: 0 6px; }
+}
 @media (min-width: 700px) {
   html .bare-main { max-width: 31rem; }
   /* The words under a title stop short of the emblem. */
@@ -1098,9 +1105,6 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check { backgro
   /* The week's name between its two buttons. */
   html .section-head:has(> [data-action="week"]) { grid-template-columns: auto 1fr auto; align-items: center; }
   html .section-head:has(> [data-action="week"]) > strong { grid-column: 2; font-size: 1.5rem; }
-}
-@media (min-width: 700px) and (max-width: 1023.98px), (min-width: 1600px) {
-  html .list > li.member-row > .btn-col { flex-direction: row; }
 }
 @media (min-width: 700px) and (max-width: 1023.98px) {
   /* Today's heading row, the longest, stays on one line. */
@@ -1112,8 +1116,8 @@ html[data-ff-theme] body .theme-pick[aria-pressed="true"] .theme-check { backgro
   html .shell[data-layout="dashboard"] .page { column-gap: 14px; }
 }
 @media (min-width: 1024px) {
-  /* What reaches above a column's top is drawn at the foot of the column
-     before it, so here the heading rows are not pulled up. */
+  /* The two columns' tops stay level, so here the heading rows are not
+     pulled up. */
   html .shell[data-layout="columns"] .page > .section > .section-head:first-child { margin-top: 0; }
   html .list > li.member-row > .btn-col { gap: 0; }
   /* Under the rail the page is the binder's gutter; the tabs reach over its

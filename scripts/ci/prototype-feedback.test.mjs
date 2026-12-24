@@ -91,6 +91,9 @@ describe("the prototype's feedback tool", () => {
     expect(worker.classList.contains("fb-float"), "pinned beside the heading the card starts with").toBe(true);
     expect(worker.parentElement.classList.contains("fb-host")).toBe(true);
     expect(worker.nextElementSibling.tagName).toBe("H2");
+    // Its room is kept by a class of its own: Safari misses a ".fb-float + *".
+    expect(worker.nextElementSibling.classList.contains("fb-beside")).toBe(true);
+    expect(source("css/feedback.css")).toMatch(/\.fb-host > \.fb-beside \{[^}]*padding-right/);
     expect(pillOf("Children").classList.contains("fb-above"), "a list's pill sits above it").toBe(true);
     const name = pillOf("Name");
     expect(name.className, "a block that starts with a field has its pill above it, like a list").toBe("fb-row fb-above");
@@ -183,6 +186,45 @@ describe("the prototype's feedback tool", () => {
     click(document.querySelector('.fb-pill[aria-label^="Feedback on Members"]'));
     click(document.querySelector('.fb-sheet [data-fb="delete"]'));
     expect(window.FF.feedback.list()).toEqual([]);
+  });
+
+  it("gives focus back to the block's pill when its sheet closes", () => {
+    const pillOf = (name) => document.querySelector(`.fb-pill[aria-label^="Feedback on ${name}"]`);
+    for (const close of [
+      () => click(document.querySelector('[data-fb="cancel"]')),
+      () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })),
+      () => { document.querySelector(".fb-text").value = "Nice"; click(document.querySelector('[data-fb="save"]')); },
+    ]) {
+      click(pillOf("Worker"));
+      expect(document.activeElement.closest(".fb-sheet"), "in the sheet while it is open").toBeTruthy();
+      close();
+      expect(document.querySelector(".fb-sheet")).toBeNull();
+      expect(document.activeElement).toBe(pillOf("Worker"));
+    }
+  });
+
+  it("opens a sheet with feedback in it at its start, and stays by the item that was changed or deleted", () => {
+    const open = () => click(document.querySelector('.fb-pill[aria-label^="Feedback on Worker"]'));
+    open();
+    expect(document.activeElement.className, "nothing to read: straight to the field").toBe("fb-text");
+    click(document.querySelector('[data-fb="cancel"]'));
+    for (const n of ["one", "two", "three"]) leave("Worker", [], n);
+    open();
+    expect(document.activeElement, "not Close, which is below all the items").toBe(document.querySelector(".fb-sheet h2"));
+
+    const press = (what, n) => click(document.querySelectorAll(`.fb-sheet [data-fb="${what}"]`)[n]);
+    const at = () => document.activeElement.closest(".fb-item")?.firstElementChild.textContent;
+    press("edit", 1);
+    expect(document.activeElement.value).toBe("two");
+    press("cancel", 0);
+    expect(at()).toBe("two");
+    press("delete", 1);
+    expect(at(), "the item now in its place").toBe("three");
+    expect(document.activeElement.className, "the item, not its Delete").toBe("fb-item");
+    press("delete", 1);
+    expect(at()).toBe("one");
+    press("delete", 0);
+    expect(document.activeElement, "no field: a phone's keyboard stays down").toBe(document.querySelector(".fb-sheet h2"));
   });
 
   it("puts no pill inside a link or a block that runs an app action", () => {
