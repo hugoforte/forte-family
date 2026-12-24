@@ -1,5 +1,5 @@
 import { defineSchema, defineTable } from "convex/server";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { accessLevelValidator, areaValidator, callerKindValidator, proposalStatusValidator } from "./lib/accessRules";
 import { exerciseTypeValidator } from "./lib/trainingRules";
 import { repeatsValidator } from "./lib/repeat";
@@ -7,6 +7,19 @@ import { PROGRAM_IDS } from "./lib/programRules";
 import { workoutExerciseValidator, workoutProgramValidator } from "./lib/workouts";
 
 export const roleValidator = v.union(v.literal("parent"), v.literal("child"));
+
+// Why setting up a Member's sign-in failed: WorkOS did not work just then,
+// refused the email address, or refused this deployment's API key.
+export const signInSetupReasonValidator = v.union(v.literal("unavailable"), v.literal("addressRefused"), v.literal("keyRefused"));
+export type SignInSetupReason = Infer<typeof signInSetupReasonValidator>;
+
+// How the newest try at setting up a Member's sign-in stands (signInSetup.ts).
+// giveUpJobId is the scheduled job that ends a try left running.
+const signInSetupValidator = v.union(
+  v.object({ status: v.literal("running"), attempt: v.number(), giveUpJobId: v.string() }),
+  v.object({ status: v.literal("done"), attempt: v.number() }),
+  v.object({ status: v.literal("failed"), attempt: v.number(), reason: signInSetupReasonValidator }),
+);
 
 // Whose Access a row sets: a Member, that Member's Agent, or the Family Agent.
 export const accessSubjectKindValidator = callerKindValidator;
@@ -119,6 +132,9 @@ export default defineSchema({
     // sign-in.
     workosUserId: v.optional(v.string()),
     firstSignedInAt: v.optional(v.number()),
+    // Whether WorkOS has a user they can sign in as. Absent when the app never
+    // tried, as for a Member added before it did.
+    signInSetup: v.optional(signInSetupValidator),
     // The unit the Member sees and types weights in; kilograms when absent.
     // Weights are stored in kilograms whatever it is.
     weightUnit: v.optional(weightUnitValidator),

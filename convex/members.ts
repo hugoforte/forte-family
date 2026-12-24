@@ -14,6 +14,7 @@ import { releaseChoresOf } from "./lib/chores";
 import { forgetDevicesOf } from "./lib/notify";
 import { dropEnrollmentOf } from "./lib/programs";
 import { closePurchasesOf } from "./lib/rewards";
+import { describeSignInSetup, signInSetupView, startSignInSetup } from "./signInSetup";
 import schema, { roleValidator } from "./schema";
 
 // A Family's Member list is small; this caps every read of it.
@@ -28,6 +29,7 @@ const memberEntry = v.object({
   email: v.optional(v.string()),
   signedIn: v.optional(v.boolean()),
   signedInBefore: v.optional(v.boolean()),
+  signInSetup: v.optional(signInSetupView),
 });
 
 // Parents first, then by name.
@@ -52,22 +54,29 @@ export const viewer = query({
   handler: async (ctx) => await getCurrentMember(ctx),
 });
 
-// Every Member sees who is in the Family; a Parent also sees email addresses
-// and who has signed in.
+// Every Member sees who is in the Family; a Parent also sees email addresses,
+// who has signed in and whose sign-in is set up.
 export const list = query({
   args: {},
   returns: v.array(memberEntry),
   handler: async (ctx) => {
     const viewer = await requireMember(ctx);
     const isParent = viewer.role === "parent";
-    return (await allMembers(ctx)).map((m) => ({
-      _id: m._id,
-      name: m.name,
-      role: m.role,
-      ...(isParent
-        ? { email: m.email, signedIn: m.workosUserId !== undefined, signedInBefore: m.firstSignedInAt !== undefined }
-        : {}),
-    }));
+    return await Promise.all(
+      (await allMembers(ctx)).map(async (m) => ({
+        _id: m._id,
+        name: m.name,
+        role: m.role,
+        ...(isParent
+          ? {
+              email: m.email,
+              signedIn: m.workosUserId !== undefined,
+              signedInBefore: m.firstSignedInAt !== undefined,
+              signInSetup: await describeSignInSetup(ctx, m),
+            }
+          : {}),
+      })),
+    );
   },
 });
 
@@ -85,8 +94,8 @@ export async function insertMember(
   return (await ctx.db.get("members", id))!;
 }
 
-// A Parent adds a Member by email address. The person signs in with that
-// address to become the Member.
+// A Parent adds a Member by email address, and their sign-in is set up right
+// after. The person signs in with that address to become the Member.
 export const add = mutation({
   args: { name: v.string(), email: v.string(), role: roleValidator },
   returns: v.id("members"),
@@ -94,10 +103,13 @@ export const add = mutation({
     const parent = await requireParent(ctx);
     const member = await insertMember(ctx, args);
     await recordActivity(ctx, "member.added", parent._id, member);
+    await startSignInSetup(ctx, member);
     return member._id;
   },
 });
 
+// The person's WorkOS user stays, and gets them nowhere: every function and the
+// MCP endpoint look for the Member of a sign-in, and find none.
 export const remove = mutation({
   args: { memberId: v.id("members") },
   returns: v.null(),
@@ -204,7 +216,8 @@ export const linkSignIn = internalMutation({
 // Clears a Member's link to their sign-in, so the next sign-in with their
 // email address links instead. It signs no one out: a session of the old
 // sign-in that still works can take the link again. The first sign-in's time
-// stays, so linking again records no second first sign-in.
+// stays, so linking again records no second first sign-in. The sign-in is set
+// up again too, in case its WorkOS user is gone.
 async function clearSignIn(ctx: MutationCtx, member: Doc<"members">, actorId: Id<"members"> | undefined) {
   if (member.workosUserId === undefined) {
     throw new ConvexError(
@@ -215,6 +228,7 @@ async function clearSignIn(ctx: MutationCtx, member: Doc<"members">, actorId: Id
   }
   await ctx.db.patch("members", member._id, { workosUserId: undefined });
   await recordActivity(ctx, "member.signInReset", actorId, member);
+  await startSignInSetup(ctx, member);
 }
 
 // A Parent resets the sign-in of a Member whose sign-in was recreated.

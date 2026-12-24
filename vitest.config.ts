@@ -12,6 +12,7 @@ export default defineConfig({
           name: "convex",
           include: ["convex/**/*.test.ts"],
           environment: "edge-runtime",
+          setupFiles: ["./convex/test.offline.ts"],
         },
       },
       {

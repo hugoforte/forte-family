@@ -30,6 +30,7 @@ import type * as lib_activity from "../lib/activity.js";
 import type * as lib_agentToken from "../lib/agentToken.js";
 import type * as lib_aiWorkRules from "../lib/aiWorkRules.js";
 import type * as lib_chores from "../lib/chores.js";
+import type * as lib_earlierVersions from "../lib/earlierVersions.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_exercises from "../lib/exercises.js";
 import type * as lib_mcp from "../lib/mcp.js";
@@ -47,6 +48,7 @@ import type * as lib_repeat from "../lib/repeat.js";
 import type * as lib_rewards from "../lib/rewards.js";
 import type * as lib_sealing from "../lib/sealing.js";
 import type * as lib_trainingRules from "../lib/trainingRules.js";
+import type * as lib_workosUsers from "../lib/workosUsers.js";
 import type * as lib_workouts from "../lib/workouts.js";
 import type * as mcp from "../mcp.js";
 import type * as mcpChores from "../mcpChores.js";
@@ -59,6 +61,7 @@ import type * as pushNode from "../pushNode.js";
 import type * as rewards from "../rewards.js";
 import type * as seed from "../seed.js";
 import type * as seedData from "../seedData.js";
+import type * as signInSetup from "../signInSetup.js";
 import type * as worker from "../worker.js";
 import type * as workouts from "../workouts.js";
 
@@ -91,6 +94,7 @@ declare const fullApi: ApiFromModules<{
   "lib/agentToken": typeof lib_agentToken;
   "lib/aiWorkRules": typeof lib_aiWorkRules;
   "lib/chores": typeof lib_chores;
+  "lib/earlierVersions": typeof lib_earlierVersions;
   "lib/email": typeof lib_email;
   "lib/exercises": typeof lib_exercises;
   "lib/mcp": typeof lib_mcp;
@@ -108,6 +112,7 @@ declare const fullApi: ApiFromModules<{
   "lib/rewards": typeof lib_rewards;
   "lib/sealing": typeof lib_sealing;
   "lib/trainingRules": typeof lib_trainingRules;
+  "lib/workosUsers": typeof lib_workosUsers;
   "lib/workouts": typeof lib_workouts;
   mcp: typeof mcp;
   mcpChores: typeof mcpChores;
@@ -120,6 +125,7 @@ declare const fullApi: ApiFromModules<{
   rewards: typeof rewards;
   seed: typeof seed;
   seedData: typeof seedData;
+  signInSetup: typeof signInSetup;
   worker: typeof worker;
   workouts: typeof workouts;
 }>;

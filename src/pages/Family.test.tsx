@@ -1,0 +1,135 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Doc } from "../../convex/_generated/dataModel";
+
+const state = vi.hoisted(() => ({
+  members: [] as unknown[],
+  calls: [] as [string, unknown][],
+  failure: null as Error | null,
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(query);
+    if (name === "members:list") return state.members;
+    if (name === "aiWork:status") return undefined;
+    throw new Error(`Unexpected query ${name}`);
+  },
+  useMutation: (fn: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
+    state.calls.push([getFunctionName(fn), args]);
+    if (state.failure) throw state.failure;
+    return "robin";
+  },
+}));
+
+import { SignInSetupWarning } from "../design/SignInSetupWarning";
+import { Family } from "./Family";
+
+const parent = { _id: "pat", name: "Pat", role: "parent" } as Doc<"members">;
+const pat = { _id: "pat", name: "Pat", role: "parent", email: "pat@example.org", signedIn: true, signedInBefore: true };
+const robin = { _id: "robin", name: "Robin", role: "child", email: "robin@example.org", signedIn: false, signedInBefore: false };
+const failed = (reason: string) => ({ ...robin, signInSetup: { status: "failed", reason } });
+
+const show = () => render(<Family viewer={parent} />, { wrapper: MemoryRouter });
+const rowOf = (name: string) => within(screen.getByRole("list", { name: "Members" })).getByText(name).closest("li")!;
+
+afterEach(() => {
+  cleanup();
+  state.members = [];
+  state.calls = [];
+  state.failure = null;
+});
+
+describe("the Family page", () => {
+  const UNAVAILABLE =
+    "Robin is in the Family, but the sign-in service did not work just now, so they may not be able to sign in yet. Tap Set up sign-in to try again. There is no need to add them again.";
+
+  it("follows a new Member's sign-in from added to ready, or to what went wrong", async () => {
+    state.members = [pat];
+    const { rerender } = show();
+    const again = (members: unknown[]) => {
+      state.members = members;
+      rerender(<Family viewer={parent} />);
+    };
+    const form = within(screen.getByRole("form", { name: "Add a Member" }));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: "Robin" } });
+    fireEvent.change(form.getByLabelText("Email address"), { target: { value: "robin@example.org" } });
+    fireEvent.click(form.getByRole("button", { name: "Add" }));
+    expect(await form.findByRole("status")).toHaveTextContent("Robin was added.");
+    expect(state.calls).toEqual([["members:add", { name: "Robin", email: "robin@example.org", role: "child" }]]);
+
+    again([pat, { ...robin, signInSetup: { status: "running" } }]);
+    expect(form.getByRole("status")).toHaveTextContent("Robin was added. Setting up their sign-in…");
+    again([pat, failed("unavailable")]);
+    expect(form.getByRole("alert")).toHaveTextContent(UNAVAILABLE);
+    expect(form.queryByRole("status")).toBeNull();
+    again([pat, { ...robin, signInSetup: { status: "done" } }]);
+    expect(form.getByRole("status")).toHaveTextContent("Robin was added and can sign in now.");
+  });
+
+  it.each([
+    ["unavailable", UNAVAILABLE],
+    [
+      "addressRefused",
+      "Robin is in the Family, but the sign-in service refused their email address, so they may not be able to sign in. If the address is wrong, remove Robin and add them again with the right one.",
+    ],
+    [
+      "keyRefused",
+      "Robin is in the Family, but the sign-in service refused the app itself, so they may not be able to sign in yet. Tell whoever looks after the Family's app, then tap Set up sign-in to try again.",
+    ],
+  ])("says what went wrong (%s) beside the Member, and tries again", (reason, words) => {
+    state.members = [pat, failed(reason)];
+    show();
+    const row = rowOf("Robin");
+    expect(row).toHaveTextContent(words);
+    fireEvent.click(within(row).getByRole("button", { name: "Set up sign-in" }));
+    expect(state.calls).toEqual([["signInSetup:start", { memberId: "robin" }]]);
+  });
+
+  it("offers to set up a Member the app never tried it for, and says nothing is wrong", () => {
+    state.members = [pat, robin];
+    show();
+    expect(within(rowOf("Robin")).getByRole("button", { name: "Set up sign-in" })).toBeInTheDocument();
+    expect(rowOf("Robin")).not.toHaveTextContent("sign-in service");
+  });
+
+  it.each([
+    ["whose sign-in is being set up", { ...robin, signInSetup: { status: "running" } }],
+    ["whose sign-in is set up", { ...robin, signInSetup: { status: "done" } }],
+    ["who signed in before the app set sign-ins up", { ...robin, signedIn: true }],
+    ["who signed in though the set-up failed", { ...failed("unavailable"), signedIn: true }],
+  ])("offers nothing for a Member %s", (_who, member) => {
+    state.members = [pat, member];
+    show();
+    expect(screen.queryByRole("button", { name: "Set up sign-in" })).toBeNull();
+    expect(rowOf("Robin")).not.toHaveTextContent("sign-in service");
+  });
+
+  it("shows why a retry was refused", async () => {
+    state.members = [pat, robin];
+    state.failure = new ConvexError("Robin has signed in already");
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Set up sign-in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Robin has signed in already");
+  });
+});
+
+describe("SignInSetupWarning", () => {
+  const warn = () => render(<SignInSetupWarning />, { wrapper: MemoryRouter });
+
+  it("names every Member whose sign-in is not set up, and leads to the Family page", () => {
+    state.members = [pat, failed("unavailable"), { ...failed("keyRefused"), _id: "lee", name: "Lee" }];
+    warn();
+    expect(screen.getByRole("alert")).toHaveTextContent("The sign-in of Robin and Lee is not set up yet. See the Family page");
+    expect(screen.getByRole("link", { name: "See the Family page" })).toHaveAttribute("href", "/family");
+  });
+
+  it("shows nothing while all is well", () => {
+    state.members = [pat, robin, { ...robin, _id: "lee", signInSetup: { status: "done" } }, { ...failed("unavailable"), signedIn: true }];
+    warn();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
