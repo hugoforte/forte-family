@@ -538,16 +538,16 @@
     return '<section class="page">' + U.pageHead("Agenda", { slice: 9, lede: esc(m.title) + " · " + U.when(m.at) }) +
       (m.agenda.length === 0 ? U.empty("No Agenda Items yet.") : '<ol class="list">' + m.agenda.map(function (a, i) {
         return '<li><span class="meta-minor item-number">' + (i + 1) + '</span><span class="row-main"><span class="row-title">' + esc(a.text) + (a.conflict ? " " + U.badge("conflict", "warn") : "") + '</span><span class="meta subline">' + esc(a.by) + '</span></span><span class="btn-col btn-col-row">' +
-          (i > 0 ? '<button class="btn btn-sm btn-quiet" data-action="agendaMove" data-id="' + m.id + '" data-i="' + i + '" data-d="-1" aria-label="Move up">↑</button>' : "") +
-          '<button class="btn btn-sm btn-quiet btn-remove" data-action="agendaRemove" data-id="' + m.id + '" data-i="' + i + '" aria-label="Remove">×</button></span></li>';
+          (i > 0 ? '<button class="btn btn-sm btn-quiet" data-action="agendaMove" data-id="' + m.id + '" data-item="' + a.id + '" data-d="-1" aria-label="Move up">↑</button>' : "") +
+          '<button class="btn btn-sm btn-quiet btn-remove" data-action="agendaRemove" data-id="' + m.id + '" data-item="' + a.id + '" aria-label="Remove">×</button></span></li>';
       }).join("") + "</ol>") +
       '<form class="card form" data-submit="agendaAdd" data-id="' + m.id + '"><h2>Add an Agenda Item</h2>' + U.field("What to discuss", U.input("text", "", "required")) + '<label class="check"><input type="checkbox" name="conflict"> It is a conflict</label><button class="btn btn-primary btn-lg" type="submit">Add</button></form>' +
       '<a class="btn btn-primary btn-lg btn-block" href="#/meetings/record?id=' + m.id + '">' + U.icon("mic", 18) + " Start the Meeting</a>" +
       U.note(["The Family Agent drafts the agenda from last week's Action Items, the Meal Plan and what Members add. Every Member can add."]) + "</section>";
   } };
   S.agendaAdd = function (v, f, d) { find(db().meetings.list, d.id).agenda.push({ id: U.id("ag"), text: v.text, by: U.viewer().name, conflict: !!v.conflict }); };
-  A.agendaMove = function (el, d) { var a = find(db().meetings.list, d.id).agenda, i = Number(d.i), j = i + Number(d.d); var t = a[i]; a[i] = a[j]; a[j] = t; };
-  A.agendaRemove = function (el, d) { find(db().meetings.list, d.id).agenda.splice(Number(d.i), 1); };
+  A.agendaMove = function (el, d) { var a = find(db().meetings.list, d.id).agenda, i = a.indexOf(find(a, d.item)), j = i + Number(d.d); var t = a[i]; a[i] = a[j]; a[j] = t; };
+  A.agendaRemove = function (el, d) { var m = find(db().meetings.list, d.id); m.agenda = m.agenda.filter(function (a) { return a.id !== d.item; }); };
   var recTimer = null;
   R["/meetings/record"] = { title: "Recording", back: "/meetings", backLabel: "Meetings", render: function (p) {
     var m = find(db().meetings.list, p.id);

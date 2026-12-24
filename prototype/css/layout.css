@@ -75,6 +75,9 @@ details > summary.row-title { display: flex; align-items: center; }
 }
 .skip-link:focus { transform: none; box-shadow: 0 0 0 2px #fff, 0 4px 14px rgba(0, 0, 0, 0.35); outline: 3px solid #f8c46a; outline-offset: 2px; }
 #root main[tabindex="-1"]:focus { outline: none; }
+/* A row that has focus (app.js: giveFocus): its ring inside it, where a
+   list's rounded edge does not cut it off. */
+.list > li[tabindex="-1"]:focus-visible { outline-offset: -3px; }
 
 /* The Areas behind More show only in the side rail (laptop and up). */
 .rail-areas { display: none; }

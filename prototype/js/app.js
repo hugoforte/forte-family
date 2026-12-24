@@ -152,10 +152,25 @@
   function signature(el) {
     return JSON.stringify([el.tagName, el.id, el.name || "", el.getAttribute("href"), el.type === "radio" ? el.value : "", formOf(el), Object.keys(el.dataset).sort().map(function (k) { return [k, el.dataset[k]]; })]);
   }
-  function blockOf(el) {
-    var head = el.closest(".section") && el.closest(".section").querySelector("h2");
+  // The part of the screen a control is in, by its heading: a section, or one
+  // Exercise of the Workout form.
+  function headOf(block) {
+    var head = block && block.querySelector("h2, legend");
     return head ? head.textContent : "";
   }
+  function blockOf(el) { return headOf(el.closest(".section, fieldset")); }
+  // The same button in every row: Approve is one, Decline another.
+  function kindOf(el) {
+    return JSON.stringify(Object.keys(el.dataset).sort().filter(function (k) { return ["id", "item", "i", "j"].indexOf(k) < 0; }).map(function (k) { return [k, el.dataset[k]]; }));
+  }
+  // What a control acts on. A place in a list (data-i) is not a name: another
+  // row takes it when a row goes.
+  function thingOf(el) { return el.dataset.item || (el.dataset.i === undefined && el.dataset.id) || ""; }
+  // Actions that take something away. Focus never lands on such a button of
+  // another row, only on the row, so a second press takes nothing more away.
+  var REMOVES = /delete|remove|useUp|refund/i;
+  // A text field, which opens a phone's keyboard when it gets focus.
+  function typedIn(el) { return el.matches("textarea, input:not([type=checkbox]):not([type=radio])"); }
   function holdFocus() {
     var el = document.activeElement;
     if (!el || !el.closest("#root")) return null;
@@ -163,43 +178,62 @@
     var before = all.slice(0, Math.max(at, 0));
     var form = el.closest("form");
     return {
-      el: el, key: key, action: action, block: blockOf(el), form: formOf(el), formId: form && form.dataset.id,
-      before: before.map(signature),
+      el: el, key: key, action: action, label: el.getAttribute("aria-label"), thing: thingOf(el), removes: REMOVES.test(action || ""),
+      block: blockOf(el), form: formOf(el), formId: form && form.dataset.id,
+      before: before.filter(function (b) { return !typedIn(b); }).map(signature),
       forms: all.map(formOf),
       nth: before.filter(function (b) { return signature(b) === key; }).length,
-      nthOfAction: before.filter(function (b) { return b.dataset.action === action && blockOf(b) === blockOf(el); }).length
+      kind: kindOf(el),
+      sameKind: before.filter(function (b) { return kindOf(b) === kindOf(el); }).map(blockOf)
     };
   }
   function giveFocus(was) {
     var all = controls(), keys = all.map(signature);
     function nth(list, n) { return list[Math.min(n, list.length - 1)]; }
-    // Its own section, unless that is gone or named anew: a Chore confirmed
+    // The row a control is in. Focus on the row itself reads it out and runs
+    // nothing on Enter.
+    function rowOf(el) { return el && (el.closest("li, .board-card, fieldset, .card") || el); }
+    // Its own block, unless that is gone or named anew: a Chore confirmed
     // goes to another list, and focus stays in the list it was confirmed from.
-    var stays = Array.prototype.some.call(document.querySelectorAll("#root .section h2"), function (h) { return h.textContent === was.block; });
-    function inBlock(el) { return !stays || blockOf(el) === was.block; }
-    // The same control.
-    var to = nth(all.filter(function (el, i) { return keys[i] === was.key && inBlock(el); }), was.nth);
+    var block = was.block && Array.prototype.find.call(document.querySelectorAll("#root main .section, #root main fieldset"), function (b) { return headOf(b) === was.block; });
+    function inBlock(el) { return !block || blockOf(el) === was.block; }
+    // The same control. One that removed the row at its place is another row's now.
+    var to = was.removes && !was.thing ? null : nth(all.filter(function (el, i) { return keys[i] === was.key && inBlock(el); }), was.nth);
     // A form the action opened: the form itself, so a phone's keyboard stays down.
     if (!to) {
       var opened = all.find(function (el) { return el.closest("form") && was.forms.indexOf(formOf(el)) < 0; });
-      if (opened) {
-        to = opened.closest("form");
-        to.setAttribute("tabindex", "-1");
-      }
+      to = opened && opened.closest("form");
     }
     // The form it was in has closed: the button that opens it again.
     if (!to && was.formId && !all.some(function (el) { return formOf(el) === was.form; })) {
       to = all.find(function (el) { return el.dataset.id === was.formId && /^open/.test(el.dataset.action || ""); });
     }
-    // Its row is gone: the same button of the row now in that place.
-    if (!to && was.action) {
-      to = nth(all.filter(function (el) { return el.dataset.action === was.action && inBlock(el); }), was.nthOfAction);
+    // What it acted on is still there (moved, connected, reset): the same
+    // button of it, else its row.
+    if (!to && was.thing) {
+      var same = all.filter(function (el) { return thingOf(el) === was.thing && inBlock(el); });
+      to = same.find(function (el) { return el.dataset.action === was.action && el.getAttribute("aria-label") === was.label; }) || rowOf(same[0]);
     }
+    // Its row is gone: the same button of the row now in that place, or that row.
+    if (!to && was.action) {
+      to = nth(all.filter(function (el) { return kindOf(el) === was.kind && inBlock(el); }),
+        was.sameKind.filter(function (b) { return !block || b === was.block; }).length);
+      if (was.removes) to = rowOf(to);
+    }
+    // No row left: the block, with its empty note.
+    if (!to && was.action) to = block;
     // Else the last control before it that is still there, or the screen.
     for (var i = was.before.length - 1; !to && i >= 0; i--) to = all[keys.indexOf(was.before[i])];
     to = to || document.querySelector("#root main");
-    if (to) to.focus({ preventScroll: true });
+    if (!to) return;
+    if (all.indexOf(to) < 0) to.setAttribute("tabindex", "-1");
+    to.focus({ preventScroll: true });
   }
+  // A held Enter presses a button again and again. With focus kept, it would
+  // go on to the next row, and the next.
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && e.repeat && !e.target.closest("textarea")) e.preventDefault();
+  });
 
   var lastPath = null, lastShownPath = null;
   // `was`: the control an action was started from, for giveFocus. A dialog

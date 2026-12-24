@@ -765,7 +765,69 @@ describe("each screen's layout", () => {
       document.querySelector(".sheet [data-ok]").click();
       await settled();
       expect(button("removeMember", "m4")).toBeNull();
-      expect(document.activeElement.dataset.action).toBe("removeMember");
+      expect(document.activeElement, "the next Member's row, not their Remove").toBe(button("removeMember", "m5").closest("li"));
+    });
+
+    const row = () => document.activeElement.closest("li, .board-card, fieldset").textContent;
+    it("lands on the row, never on another row's button that takes something away", async () => {
+      show("#/food/pantry");
+      const [first, second] = document.querySelectorAll('#root [data-action="useUp"]');
+      const next = second.closest("li").querySelector(".row-title").textContent;
+      await press(first);
+      expect([document.activeElement.tagName, row().startsWith(next)]).toEqual(["LI", true]);
+
+      show("#/training/log?program=1");
+      const removes = () => [...document.querySelectorAll("#root fieldset")].map((f) => [...f.querySelectorAll('[data-action="draftRemoveSet"]')]);
+      const last = removes()[0].length;
+      await press(removes()[0][last - 1]);
+      expect(document.activeElement, "the last Set of the same Exercise").toBe(removes()[0][last - 2].closest("li"));
+      await press(document.querySelectorAll('#root [data-action="draftRemoveEx"]')[2]);
+      expect(document.activeElement, "the Exercise now last").toBe(document.querySelectorAll("#root fieldset")[1]);
+    });
+
+    it("follows what the button moved or changed, not the row that took its place", async () => {
+      show("#/meetings/agenda?id=mt1");
+      const up = (item) => document.querySelector(`#root [data-action="agendaMove"][data-item="${item}"]`);
+      await press(up("ag3"));
+      expect(document.activeElement).toBe(up("ag3"));
+      await press(up("ag3"));
+      expect(up("ag3"), "at the top it cannot go up").toBeNull();
+      expect([document.activeElement.tagName, row()]).toEqual(["LI", expect.stringContaining("Screen time")]);
+      expect(window.FF.db.meetings.list[0].agenda.map((a) => a.id)).toEqual(["ag3", "ag1", "ag2", "ag4", "ag5"]);
+
+      show("#/tasks/board?id=pj1");
+      const right = document.querySelector('#root [aria-label="Move right"]');
+      const id = right.dataset.id;
+      await press(right);
+      expect([document.activeElement.getAttribute("aria-label"), document.activeElement.dataset.id]).toEqual(["Move right", id]);
+      await press(document.activeElement);
+      expect(document.activeElement, "in the last section, its card").toBe(button("moveTask", id).closest(".board-card"));
+
+      show("#/health/connections");
+      const connect = button("hConnect");
+      await press(connect);
+      expect(document.activeElement).toBe(button("hDisconnect", connect.dataset.id).closest("li"));
+    });
+
+    it("keeps to the same button of the rows left: Approve never becomes Decline", async () => {
+      show("#/proposals");
+      const approve = () => [...document.querySelectorAll('#root [data-action="decide"][data-approve="1"]')];
+      await press(approve().at(-1));
+      expect(document.activeElement).toBe(approve().at(-1));
+    });
+
+    it("goes to the block, with its empty note, when its last row is gone", async () => {
+      show("#/chores/rewards");
+      while (button("give")) await press(button("give"));
+      expect(document.activeElement.matches(".section")).toBe(true);
+      expect(document.activeElement.textContent).toContain("Nothing to give.");
+    });
+
+    it("runs an action once for an Enter held down, but leaves it to a text of many lines", () => {
+      show("#/notes/edit");
+      const held = (el) => { const e = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e.defaultPrevented; };
+      expect(held(document.querySelector('#root button[type="submit"]'))).toBe(true);
+      expect(held(document.querySelector("#root textarea"))).toBe(false);
     });
 
     it("takes no focus on another screen, or when nothing had it", async () => {

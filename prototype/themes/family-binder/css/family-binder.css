@@ -1059,6 +1059,8 @@ html .empty-state {
 }
 html .empty-state > .empty-icon { width: 40px; height: 40px; border-radius: 13px; background: var(--t); color: var(--a); }
 html .list > li.empty-state { padding: 12px 0; border: 0; border-radius: 0; font-style: normal; color: var(--ink-2); }
+/* A row with focus: its words touch its sides, so the ring stands around it. */
+html .list > li[tabindex="-1"]:focus-visible { outline-offset: 2px; }
 
 /* The theme picker: each theme is a page with a color tab at its top left;
    the chosen one's tab, edge and check are in full color. These rules start
