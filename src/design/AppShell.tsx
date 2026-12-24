@@ -7,6 +7,7 @@ import type { Doc } from "../../convex/_generated/dataModel";
 import { forgetDeviceOnSignOut } from "../lib/push";
 import { BackupWarning } from "./BackupWarning";
 import { DeviceSync } from "./DeviceSync";
+import { SignInSetupWarning } from "./SignInSetupWarning";
 import { WorkerWarning } from "./WorkerWarning";
 
 // Phone first: the Family's name on top, the content, and a tab bar at the
@@ -46,6 +47,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         <>
           <BackupWarning />
           <WorkerWarning />
+          <SignInSetupWarning />
         </>
       )}
       <DeviceSync memberId={viewer._id} />

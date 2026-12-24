@@ -21,12 +21,14 @@ test("a Parent adds a Child, sees it in Activity, and removes them", async ({ pa
   await form.getByLabel("Email address").fill(email);
   await form.getByLabel("Child").check();
   await form.getByRole("button", { name: "Add" }).click();
-  await expect(page.getByRole("status")).toHaveText(`${name} was added.`);
+  // Previews only pretend to make the WorkOS user (convex/lib/workosUsers.ts).
+  await expect(page.getByRole("status")).toHaveText(`${name} was added and can sign in now.`);
   await expect(page.getByRole("list", { name: "Members" }).getByText(name)).toBeVisible();
-  // Not signed in yet, so there is no sign-in to reset.
+  // Not signed in yet, so there is no sign-in to reset, and none left to set up.
   const row = page.getByRole("listitem").filter({ hasText: name });
   await expect(row.getByText("not signed in yet")).toBeVisible();
   await expect(row.getByRole("button", { name: "Reset sign-in" })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Set up sign-in" })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Activity" }).click();
   await expect(page.getByRole("list", { name: "Activity" }).getByText(`Pat Example added ${name}`)).toBeVisible();

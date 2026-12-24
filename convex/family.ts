@@ -4,6 +4,7 @@ import { requireMember } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { requireName } from "./lib/email";
 import { insertMember } from "./members";
+import { startSignInSetup } from "./signInSetup";
 
 // The Family's name, for every Member.
 export const get = query({
@@ -28,6 +29,7 @@ export const start = internalMutation({
     await ctx.db.insert("family", { name: requireName(args.familyName) });
     const parent = await insertMember(ctx, { name: args.parentName, email: args.parentEmail, role: "parent" });
     await recordActivity(ctx, "family.started", undefined, parent);
+    await startSignInSetup(ctx, parent);
     return null;
   },
 });
