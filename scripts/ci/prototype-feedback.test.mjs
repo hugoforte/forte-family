@@ -201,9 +201,30 @@ describe("the prototype's feedback tool", () => {
       expect(document.querySelector(".fb-sheet")).toBeNull();
       expect(document.activeElement).toBe(pillOf("Worker"));
     }
-    // With feedback to read first, the sheet still takes focus.
-    click(pillOf("Worker"));
-    expect(document.activeElement.closest(".fb-sheet")).toBeTruthy();
+  });
+
+  it("opens a sheet with feedback in it at its start, and stays by the item that was changed or deleted", () => {
+    const open = () => click(document.querySelector('.fb-pill[aria-label^="Feedback on Worker"]'));
+    open();
+    expect(document.activeElement.className, "nothing to read: straight to the field").toBe("fb-text");
+    click(document.querySelector('[data-fb="cancel"]'));
+    for (const n of ["one", "two", "three"]) leave("Worker", [], n);
+    open();
+    expect(document.activeElement, "not Close, which is below all the items").toBe(document.querySelector(".fb-sheet h2"));
+
+    const press = (what, n) => click(document.querySelectorAll(`.fb-sheet [data-fb="${what}"]`)[n]);
+    const at = () => document.activeElement.closest(".fb-item")?.firstElementChild.textContent;
+    press("edit", 1);
+    expect(document.activeElement.value).toBe("two");
+    press("cancel", 0);
+    expect(at()).toBe("two");
+    press("delete", 1);
+    expect(at(), "the item now in its place").toBe("three");
+    expect(document.activeElement.className, "the item, not its Delete").toBe("fb-item");
+    press("delete", 1);
+    expect(at()).toBe("one");
+    press("delete", 0);
+    expect(document.activeElement, "no field: a phone's keyboard stays down").toBe(document.querySelector(".fb-sheet h2"));
   });
 
   it("puts no pill inside a link or a block that runs an app action", () => {
