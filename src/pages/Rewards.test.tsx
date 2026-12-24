@@ -212,6 +212,31 @@ describe("Rewards", () => {
     expect(state.mutation).toHaveBeenCalledWith(expect.objectContaining({ title: "Movie evening", rewardId: "r1", version: 1 }));
   });
 
+  it("says when someone else changed the Reward, and saves again once the current version is loaded", async () => {
+    state.rewards = { rewards: [reward({ allowance: { amount: 500, currency: "USD" } })], waiting: [], recent: [] };
+    const { rerender } = show(parent);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = () => screen.getByRole("form", { name: "Change Movie night" });
+    fireEvent.change(within(form()).getByLabelText("Reward"), { target: { value: "Movie evening" } });
+    state.rewards = { rewards: [reward({ points: 30, version: 2, allowance: { amount: 750, currency: "SEK" } })], waiting: [], recent: [] };
+    rerender(
+      <MemoryRouter initialEntries={["/chores/rewards"]}>
+        <Rewards viewer={parent} />
+      </MemoryRouter>,
+    );
+    expect(within(form()).getByRole("alert")).toHaveTextContent("Someone else changed this Reward while you were editing it.");
+    expect(within(form()).getByRole("group", { name: "The Reward as it is now" })).toHaveTextContent("30 Points · SEK 7.50 Allowance");
+    expect(within(form()).getByLabelText("Reward")).toHaveValue("Movie evening");
+
+    fireEvent.click(within(form()).getByRole("button", { name: "Load the current version" }));
+    expect(within(form()).getByLabelText("Reward")).toHaveValue("Movie night");
+    expect(within(form()).getByLabelText("Costs Points")).toHaveValue(30);
+    fireEvent.change(within(form()).getByLabelText("Reward"), { target: { value: "Movie evening" } });
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Movie evening was saved.")).toBeInTheDocument();
+    expect(state.mutation).toHaveBeenCalledWith({ title: "Movie evening", points: 30, allowance: { amount: 750, currency: "SEK" }, rewardId: "r1", version: 2 });
+  });
+
   it("shows a Child their own Points history and a Parent the Child they pick", () => {
     state.rewards = { rewards: [], waiting: [], recent: [] };
     state.history = [{ _id: "e1", at: 0, amount: -20, balanceAfter: 10, note: "Bought Movie night" }];

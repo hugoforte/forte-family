@@ -273,6 +273,32 @@ describe("Training", () => {
     expect(state.calls[0][1]).toMatchObject({ version: 1, exercises: [{ sets: [{ weightKg: 62.5 }, { weightKg: 60 }, { weightKg: 60 }] }] });
   });
 
+  it("says when someone else changed the Workout, and saves again once the current version is loaded", async () => {
+    state.workouts.set("sam", [workout()]);
+    const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = () => screen.getByRole("form", { name: "Change Leg day" });
+    fireEvent.change(within(form()).getAllByLabelText("Reps")[0], { target: { value: "4" } });
+    // An Agent adds the plank meanwhile.
+    const exercises = [...workout().exercises, { exerciseId: plank.id, name: plank.name, sets: [{ kind: "normal", durationS: 60, done: true }] }];
+    state.workouts.set("sam", [workout({ version: 2, durationMin: 50, exercises })]);
+    rerender(<Training viewer={sam} />);
+    expect(within(form()).getByRole("alert")).toHaveTextContent("Someone else changed this Workout while you were editing it.");
+    const notice = within(form()).getByRole("group", { name: "The Workout as it is now" });
+    expect(notice).toHaveTextContent("50 min");
+    expect(notice).toHaveTextContent("Plank");
+    expect(within(form()).getAllByLabelText("Reps")[0]).toHaveValue("4");
+
+    fireEvent.click(within(form()).getByRole("button", { name: "Load the current version" }));
+    expect(within(form()).getAllByLabelText("Reps")[0]).toHaveValue("5");
+    expect(within(form()).getByLabelText("Minutes")).toHaveValue(50);
+    fireEvent.change(within(form()).getAllByLabelText("Reps")[0], { target: { value: "4" } });
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Leg day was saved.")).toBeInTheDocument();
+    expect(state.calls).toHaveLength(1);
+    expect(state.calls[0][1]).toMatchObject({ version: 2, durationMin: 50, exercises: [{ sets: [{ reps: 4 }, { reps: 5 }, { reps: 5 }] }, { exerciseId: plank.id, sets: [{ durationS: 60 }] }] });
+  });
+
   it("puts the new Exercise's equipment in place of the last one's, but keeps what the Member typed", () => {
     state.extra = [{ id: "lib:Dumbbell_Squat", name: "Dumbbell Squat", type: "weightReps", equipment: "dumbbell", muscles: [] }];
     render(<Training viewer={sam} />, { wrapper: MemoryRouter });

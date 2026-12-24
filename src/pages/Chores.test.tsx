@@ -157,6 +157,100 @@ describe("Chores", () => {
     expect(state.mutation).toHaveBeenCalledWith(expect.objectContaining({ version: 1, assigneeId: "sam", openedAssigneeId: "sam" }));
   });
 
+  it("says when someone else changed the Chore, and saves again once the current version is loaded", async () => {
+    state.list = { chores: [chore({})], confirmed: [], points: [] };
+    const { rerender } = show(parent);
+    const now = () =>
+      rerender(
+        <MemoryRouter initialEntries={["/chores"]}>
+          <Chores viewer={parent} />
+        </MemoryRouter>,
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = () => screen.getByRole("form", { name: /^Change / });
+    fireEvent.change(within(form()).getByLabelText("Chore"), { target: { value: "Feed the cats" } });
+    // The server refuses the save: another Parent changed the Chore meanwhile.
+    state.mutation.mockRejectedValueOnce(new ConvexError("The Chore Feed both cats changed since; look at it again"));
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    expect(await within(form()).findByRole("alert")).toHaveTextContent("changed since");
+    state.list = { chores: [chore({ title: "Feed both cats", points: 8, version: 2 })], confirmed: [], points: [] };
+    now();
+
+    // One notice, in plain words: what it is now, and what loading it does.
+    expect(within(form()).getByRole("alert")).toHaveTextContent(
+      "Someone else changed this Chore while you were editing it. Your changes are not saved. Loading the current version replaces what you typed here.",
+    );
+    const notice = within(form()).getByRole("group", { name: "The Chore as it is now" });
+    expect(notice).toHaveTextContent("Feed both cats");
+    expect(notice).toHaveTextContent("8 Points");
+    expect(within(form()).getByLabelText("Chore")).toHaveValue("Feed the cats");
+
+    fireEvent.click(within(form()).getByRole("button", { name: "Load the current version" }));
+    expect(within(form()).getByLabelText("Chore")).toHaveValue("Feed both cats");
+    expect(within(form()).getByLabelText("Points")).toHaveValue(8);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // The button is gone, so the focus goes to what says so.
+    expect(document.activeElement).toHaveTextContent("This is the current version. Make your changes again, then save.");
+
+    state.mutation.mockClear();
+    fireEvent.change(within(form()).getByLabelText("Points"), { target: { value: "9" } });
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Feed both cats was saved.")).toBeInTheDocument();
+    expect(state.mutation).toHaveBeenCalledWith(expect.objectContaining({ title: "Feed both cats", points: 9, version: 2, openedAssigneeId: null }));
+  });
+
+  it("does not take the Member's own save for someone else's change", async () => {
+    state.list = { chores: [chore({})], confirmed: [], points: [] };
+    const { rerender } = show(parent);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    let saved: (result: unknown) => void = () => {};
+    state.mutation.mockImplementationOnce(() => new Promise((resolve) => (saved = resolve)));
+    fireEvent.click(within(screen.getByRole("form", { name: "Change Feed the cat" })).getByRole("button", { name: "Save" }));
+    // The list shows the new version before the save answers.
+    state.list = { chores: [chore({ version: 2 })], confirmed: [], points: [] };
+    rerender(
+      <MemoryRouter initialEntries={["/chores"]}>
+        <Chores viewer={parent} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    saved({ edit: { status: "applied" } });
+    expect(await screen.findByText("Feed the cat was saved.")).toBeInTheDocument();
+  });
+
+  it("says so when the Chore leaves the list while its form is open", async () => {
+    state.list = { chores: [chore({ assigneeId: "sam", assigneeName: "Sam" })], confirmed: [], points: [] };
+    const { rerender } = show(parent);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    // Sam marks it done, so it waits for a Parent.
+    state.list = { chores: [chore({ assigneeId: "sam", assigneeName: "Sam", status: "done", doneByName: "Sam" })], confirmed: [], points: [] };
+    rerender(
+      <MemoryRouter initialEntries={["/chores"]}>
+        <Chores viewer={parent} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("form", { name: "Change Feed the cat" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent("The Chore Feed the cat left the list while you were editing it. Your changes are not saved.");
+  });
+
+  it("minds a reassignment made meanwhile only when the Member changed who the Chore is for too", () => {
+    state.list = { chores: [chore({ assigneeId: "sam", assigneeName: "Sam" })], confirmed: [], points: [] };
+    const { rerender } = show(parent);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    state.list = { chores: [chore({ assigneeId: "robin", assigneeName: "Robin" })], confirmed: [], points: [] };
+    rerender(
+      <MemoryRouter initialEntries={["/chores"]}>
+        <Chores viewer={parent} />
+      </MemoryRouter>,
+    );
+    const form = () => screen.getByRole("form", { name: "Change Feed the cat" });
+    expect(within(form()).queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.change(within(form()).getByLabelText("For"), { target: { value: "" } });
+    expect(within(form()).getByRole("alert")).toHaveTextContent("Someone else changed this Chore");
+    fireEvent.click(within(form()).getByRole("button", { name: "Load the current version" }));
+    expect(within(form()).getByLabelText("For")).toHaveValue("robin");
+  });
+
   it("gives a Chore this device's time zone with its first due time, and keeps the zone of one that had one", async () => {
     state.list = {
       chores: [chore({ _id: "nodue", title: "Trash" }), chore({ _id: "due", title: "Dishes", dueAt: Date.parse("2026-12-24T18:00:00Z"), timeZone: "Europe/Stockholm" })],

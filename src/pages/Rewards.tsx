@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { formatMoney, toMajorUnits, toMinorUnits, type Money } from "../../convex/lib/money";
+import { LoadedCurrent, SaveProblem, useEditing, type Editing } from "../design/changedSince";
 import { ChoresNav, Group, input, pointsText, primary, secondary, YourPoints } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
@@ -149,6 +150,15 @@ function PurchaseText({ p }: { p: Purchase }) {
   );
 }
 
+function RewardSummary({ r }: { r: Reward }) {
+  return (
+    <div className="min-w-0">
+      <p className="break-words font-medium">{r.title}</p>
+      <p className="text-sm text-stone-600">{rewardText(r)}</p>
+    </div>
+  );
+}
+
 function RewardItem({
   r,
   canBuy,
@@ -171,23 +181,25 @@ function RewardItem({
     edit: useMutation(api.rewards.edit),
     remove: useMutation(api.rewards.remove),
   };
-  // The version the form opened with, so a change made while it is open is
-  // refused rather than overwritten.
-  const [editingVersion, setEditingVersion] = useState<number | null>(null);
+  const { editing, edit, stop } = useEditing("Reward", r, notify);
 
-  if (editingVersion !== null) {
+  if (editing) {
+    const { opened } = editing;
     return (
       <RewardForm
-        label={`Change ${r.title}`}
-        initial={r}
+        key={editing.loads}
+        label={`Change ${opened.title}`}
+        editing={editing}
         defaultCurrency={currency}
         submitText="Save"
-        onCancel={() => setEditingVersion(null)}
+        onCancel={stop}
         onSubmit={async (values) => {
-          const result = await m.edit({ ...values, rewardId: r._id, version: editingVersion });
+          // The version the form opened with, so a change made while it is
+          // open is refused rather than overwritten.
+          const result = await m.edit({ ...values, rewardId: opened._id, version: opened.version });
           // The form closes, so the page says what came of it.
           notify(result.status === "proposed" ? PROPOSED : result.status === "unchanged" ? "Nothing changed." : `${values.title.trim()} was saved.`);
-          setEditingVersion(null);
+          stop();
           return result.status === "proposed" ? result : { status: "applied" };
         }}
       />
@@ -196,10 +208,7 @@ function RewardItem({
   const short = r.points - balance;
   return (
     <>
-      <div className="min-w-0">
-        <p className="break-words font-medium">{r.title}</p>
-        <p className="text-sm text-stone-600">{rewardText(r)}</p>
-      </div>
+      <RewardSummary r={r} />
       {canBuy && short > 0 && <p className="text-sm text-stone-600">{pointsText(short)} to go.</p>}
       <div className="flex flex-wrap gap-3">
         {canBuy && (
@@ -216,7 +225,7 @@ function RewardItem({
             Buy
           </button>
         )}
-        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={() => setEditingVersion(r.version)}>
+        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={edit}>
           Edit
         </button>
         <button
@@ -267,7 +276,7 @@ type Values = { title: string; points: number; allowance?: Money };
 
 function RewardForm({
   label,
-  initial,
+  editing,
   defaultCurrency,
   submitText,
   onSubmit,
@@ -275,13 +284,15 @@ function RewardForm({
   resetOnSuccess,
 }: {
   label: string;
-  initial?: Reward;
+  editing?: Editing<Reward>;
   defaultCurrency: string;
   submitText: string;
   onSubmit: (values: Values) => Promise<Outcome>;
   onCancel?: () => void;
   resetOnSuccess?: boolean;
 }) {
+  const initial = editing?.opened;
+  const changed = editing !== undefined && editing.now.version !== editing.opened.version;
   const [title, setTitle] = useState(initial?.title ?? "");
   const [points, setPoints] = useState(String(initial?.points ?? 10));
   const [amount, setAmount] = useState(initial?.allowance ? toMajorUnits(initial.allowance) : "");
@@ -325,6 +336,7 @@ function RewardForm({
 
   return (
     <form onSubmit={submit} aria-label={label} className="space-y-3">
+      {editing && editing.loads > 0 && <LoadedCurrent changed={changed} />}
       <label className="block">
         <span className="text-sm font-medium">Reward</span>
         <input required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} readOnly={pending} className={input} />
@@ -343,7 +355,9 @@ function RewardForm({
           <input required={amount.trim() !== ""} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} readOnly={pending} className={`${input} uppercase`} />
         </label>
       </div>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <SaveProblem what="Reward" changed={changed} pending={pending} error={error} onLoad={editing?.load}>
+        {editing && <RewardSummary r={editing.now} />}
+      </SaveProblem>
       {done && !error && <p role="status" className="text-sm text-brand-700">{done}</p>}
       <div className="flex gap-3">
         <button type="submit" disabled={pending} className={`${primary} min-h-12 flex-1`}>

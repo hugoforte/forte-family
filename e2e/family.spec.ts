@@ -117,6 +117,59 @@ test("a Child buys a Reward with Points they earned, and a Parent gives it", asy
   await expect(child.getByRole("list", { name: "Given or refunded lately" }).getByText(reward)).toBeVisible();
 });
 
+test("a Chore changed in another browser is not overwritten, and its form loads the current version", async ({ browser, baseURL }) => {
+  const parent = await signedIn(browser, baseURL, "parent");
+  const other = await signedIn(browser, baseURL, "parent");
+  const stamp = String(Date.now());
+  const title = `Water the plants ${stamp}`;
+  const choreOn = (page: Page) => page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: stamp });
+  cleanUps.push(async () => {
+    await parent.goto("/chores");
+    // The list has loaded once the form below it shows.
+    await expect(parent.getByRole("form", { name: "Add a Chore" })).toBeVisible();
+    parent.once("dialog", (dialog) => void dialog.accept());
+    if (await choreOn(parent).count()) await choreOn(parent).getByRole("button", { name: "Delete" }).click();
+    await expect(choreOn(parent)).toHaveCount(0);
+  });
+
+  await parent.goto("/chores");
+  const addForm = parent.getByRole("form", { name: "Add a Chore" });
+  await addForm.getByLabel("Chore").fill(title);
+  await addForm.getByLabel("Points").fill("2");
+  await addForm.getByRole("button", { name: "Add" }).click();
+  await expect(addForm.getByRole("status")).toHaveText(`${title} was saved.`);
+
+  await choreOn(parent).getByRole("button", { name: "Edit" }).click();
+  const form = parent.getByRole("form", { name: /^Change / });
+  await form.getByLabel("Chore").fill(`Water every plant ${stamp}`);
+
+  await other.goto("/chores");
+  await choreOn(other).getByRole("button", { name: "Edit" }).click();
+  const otherForm = other.getByRole("form", { name: /^Change / });
+  await otherForm.getByLabel("Points").fill("4");
+  await otherForm.getByRole("button", { name: "Save" }).click();
+  await expect(choreOn(other)).toContainText("4 Points");
+
+  // The first browser says so, keeps what was typed, and saves over nothing.
+  const notice = form.getByRole("alert");
+  await expect(notice).toContainText("Someone else changed this Chore while you were editing it. Your changes are not saved.");
+  await expect(form.getByRole("group", { name: "The Chore as it is now" })).toContainText("4 Points");
+  await expect(form.getByLabel("Chore", { exact: true })).toHaveValue(`Water every plant ${stamp}`);
+  await expectPhoneLayout(parent);
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(notice).toBeVisible();
+  await expect(choreOn(other)).toContainText(title);
+
+  await form.getByRole("button", { name: "Load the current version" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(form.getByText("This is the current version. Make your changes again, then save.")).toBeFocused();
+  await expect(form.getByLabel("Points")).toHaveValue("4");
+  await form.getByLabel("Chore").fill(`Water every plant ${stamp}`);
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(choreOn(other)).toContainText(`Water every plant ${stamp}`);
+  await expect(choreOn(other)).toContainText("4 Points");
+});
+
 test("a Child's new Chore waits as a Proposal for a Parent", async ({ browser, baseURL }) => {
   const parent = await signedIn(browser, baseURL, "parent");
   const child = await signedIn(browser, baseURL, "child");

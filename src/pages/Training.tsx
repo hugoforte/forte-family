@@ -16,6 +16,7 @@ import {
   type SetKind,
   type WeightUnit,
 } from "../../convex/lib/trainingRules";
+import { LoadedCurrent, SaveProblem, useEditing, type Editing } from "../design/changedSince";
 import { input, primary, secondary } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { TrainingNav } from "../design/trainingUi";
@@ -185,42 +186,7 @@ function History({
   );
 }
 
-function WorkoutItem({
-  w,
-  viewer,
-  members,
-  catalog,
-  unit,
-  notify,
-}: {
-  w: Workout;
-  viewer: Doc<"members">;
-  members: Member[];
-  catalog: Exercise[];
-  unit: WeightUnit;
-  notify: (message: string) => void;
-}) {
-  const remove = useMutation(api.workouts.remove);
-  const [editing, setEditing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  if (editing) {
-    return (
-      <WorkoutForm
-        viewer={viewer}
-        members={members}
-        catalog={catalog}
-        unit={unit}
-        initial={w}
-        onCancel={() => setEditing(false)}
-        onSaved={(text) => {
-          setEditing(false);
-          notify(text);
-        }}
-      />
-    );
-  }
+function WorkoutText({ w, unit }: { w: Workout; unit: WeightUnit }) {
   const meta = [w.memberName ?? "A removed Member", formatWhen(w.at), ...(w.durationMin ? [`${w.durationMin} min`] : [])];
   return (
     <>
@@ -237,9 +203,53 @@ function WorkoutItem({
         ))}
       </ul>
       {w.notes && <p className="whitespace-pre-wrap break-words text-sm text-stone-600">{w.notes}</p>}
+    </>
+  );
+}
+
+function WorkoutItem({
+  w,
+  viewer,
+  members,
+  catalog,
+  unit,
+  notify,
+}: {
+  w: Workout;
+  viewer: Doc<"members">;
+  members: Member[];
+  catalog: Exercise[];
+  unit: WeightUnit;
+  notify: (message: string) => void;
+}) {
+  const remove = useMutation(api.workouts.remove);
+  const { editing, edit, stop } = useEditing("Workout", w, notify);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (editing) {
+    return (
+      <WorkoutForm
+        key={editing.loads}
+        viewer={viewer}
+        members={members}
+        catalog={catalog}
+        unit={unit}
+        editing={editing}
+        onCancel={stop}
+        onSaved={(text) => {
+          stop();
+          notify(text);
+        }}
+      />
+    );
+  }
+  return (
+    <>
+      <WorkoutText w={w} unit={unit} />
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <div className="flex gap-3">
-        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={() => setEditing(true)}>
+        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={edit}>
           Edit
         </button>
         <button
@@ -347,7 +357,7 @@ function WorkoutForm({
   members,
   catalog,
   unit: unitNow,
-  initial,
+  editing,
   prefill,
   onSaved,
   onCancel,
@@ -356,17 +366,17 @@ function WorkoutForm({
   members: Member[];
   catalog: Exercise[];
   unit: WeightUnit;
-  initial?: Workout;
+  editing?: Editing<Workout>;
   prefill?: Prefill;
   onSaved: (message: string) => void;
   onCancel: () => void;
 }) {
   const add = useMutation(api.workouts.add);
   const edit = useMutation(api.workouts.edit);
-  // As they were when the form opened: the weights were typed in that unit,
-  // and a change made since by someone else must not be overwritten.
+  const initial = editing?.opened;
+  const changed = editing !== undefined && editing.now.version !== editing.opened.version;
+  // As it was when the form opened: the weights were typed in that unit.
   const [unit] = useState(unitNow);
-  const [version] = useState(initial?.version);
   const start = initial ?? prefill;
   const [memberId, setMemberId] = useState<string>(start?.memberId ?? viewer._id);
   const [title, setTitle] = useState(start?.title ?? "");
@@ -415,7 +425,9 @@ function WorkoutForm({
     }
     setPending(true);
     try {
-      const result: Outcome = initial ? await edit({ ...args, workoutId: initial._id, version: version! }) : await add(args);
+      // The version the form opened with, so a change made while it is open is
+      // refused rather than overwritten.
+      const result: Outcome = initial ? await edit({ ...args, workoutId: initial._id, version: initial.version }) : await add(args);
       onSaved(result.status === "proposed" ? PROPOSED : result.status === "unchanged" ? "Nothing changed." : `${title.trim()} was saved.`);
     } catch (err) {
       setError(userMessage(err));
@@ -426,6 +438,7 @@ function WorkoutForm({
 
   return (
     <form onSubmit={submit} aria-label={initial ? `Change ${initial.title}` : "Log a Workout"} className="space-y-4">
+      {editing && editing.loads > 0 && <LoadedCurrent changed={changed} />}
       <datalist id="exercise-names">
         {catalog.map((e) => (
           <option key={e.id} value={e.name} />
@@ -578,7 +591,9 @@ function WorkoutForm({
         <span className="text-sm font-medium">Notes (optional)</span>
         <textarea maxLength={1000} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} readOnly={pending} className={input} />
       </label>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <SaveProblem what="Workout" changed={changed} pending={pending} error={error} onLoad={editing?.load}>
+        {editing && <WorkoutText w={editing.now} unit={unitNow} />}
+      </SaveProblem>
       <div className="flex gap-3">
         <button type="submit" disabled={pending} className={`${primary} min-h-12 flex-1`}>
           {pending ? "Saving…" : initial ? "Save" : "Log"}
