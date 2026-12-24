@@ -9,11 +9,23 @@ export function signInSetupProblem(m: Pick<Member, "name" | "signedIn" | "signIn
   if (m.signedIn || m.signInSetup?.status !== "failed") return null;
   switch (m.signInSetup.reason) {
     case "unavailable":
-      return `${m.name} is in the Family, but the sign-in service did not work just now, so they may not be able to sign in yet. Tap Set up sign-in to try again. There is no need to add them again.`;
+      return `${m.name} is in the Family, but the sign-in service did not work, so they may not be able to sign in yet. Tap Set up sign-in to try again. There is no need to add them again.`;
     case "addressRefused":
       return `${m.name} is in the Family, but the sign-in service refused their email address, so they may not be able to sign in. If the address is wrong, remove ${m.name} and add them again with the right one.`;
     case "keyRefused":
       return `${m.name} is in the Family, but the sign-in service refused the app itself, so they may not be able to sign in yet. Tell whoever looks after the Family's app, then tap Set up sign-in to try again.`;
+  }
+}
+
+// How a try that has not failed stands, in a few words; empty when there is none.
+export function signInSetupProgress(m: Pick<Member, "signInSetup">): string {
+  switch (m.signInSetup?.status) {
+    case "running":
+      return "Setting up their sign-in…";
+    case "done":
+      return "Their sign-in is set up.";
+    default:
+      return "";
   }
 }
 

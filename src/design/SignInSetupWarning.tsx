@@ -10,7 +10,7 @@ function Warning() {
   return (
     <p role="alert" className="mx-4 mb-2 break-words rounded-lg bg-amber-100 px-4 py-3 text-sm text-amber-900">
       The sign-in of {new Intl.ListFormat("en").format(names)} is not set up yet.{" "}
-      <Link to="/family" className="font-medium underline">
+      <Link to="/family" className="inline-flex min-h-11 items-center font-medium underline">
         See the Family page
       </Link>
     </p>

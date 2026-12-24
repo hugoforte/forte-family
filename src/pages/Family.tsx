@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { userMessage } from "../lib/errors";
-import { offersSignInSetup, signInSetupProblem } from "../lib/signInSetup";
+import { offersSignInSetup, signInSetupProblem, signInSetupProgress } from "../lib/signInSetup";
 import { WorkerCheck } from "./WorkerCheck";
 
 export function Family({ viewer }: { viewer: Doc<"members"> }) {
@@ -80,6 +80,10 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
                 </div>
               )}
             </div>
+            {isParent && m.signedIn === false && (
+              // The button goes away while a try runs, so this line says how it goes.
+              <p aria-live="polite" className="text-sm text-stone-600">{signInSetupProgress(m)}</p>
+            )}
             {signInSetupProblem(m) && <p className="break-words text-sm text-red-700">{signInSetupProblem(m)}</p>}
           </li>
         ))}

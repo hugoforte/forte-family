@@ -45,7 +45,7 @@ afterEach(() => {
 
 describe("the Family page", () => {
   const UNAVAILABLE =
-    "Robin is in the Family, but the sign-in service did not work just now, so they may not be able to sign in yet. Tap Set up sign-in to try again. There is no need to add them again.";
+    "Robin is in the Family, but the sign-in service did not work, so they may not be able to sign in yet. Tap Set up sign-in to try again. There is no need to add them again.";
 
   it("follows a new Member's sign-in from added to ready, or to what went wrong", async () => {
     state.members = [pat];
@@ -108,6 +108,25 @@ describe("the Family page", () => {
     expect(rowOf("Robin")).not.toHaveTextContent("sign-in service");
   });
 
+  it("says beside the Member how a try goes, in a line that a screen reader follows", () => {
+    state.members = [pat, robin];
+    const { rerender } = show();
+    // There before the try, so a screen reader hears it change.
+    const line = rowOf("Robin").querySelector("[aria-live=polite]")!;
+    expect(line).toBeEmptyDOMElement();
+    const now = (signInSetup: unknown) => {
+      state.members = [pat, { ...robin, signInSetup }];
+      rerender(<Family viewer={parent} />);
+      expect(rowOf("Robin").querySelector("[aria-live=polite]")).toBe(line);
+      return line;
+    };
+    expect(now({ status: "running" })).toHaveTextContent("Setting up their sign-in…");
+    expect(now({ status: "failed", reason: "unavailable" })).toBeEmptyDOMElement();
+    expect(now({ status: "done" })).toHaveTextContent("Their sign-in is set up.");
+    // Nothing of it for one who has signed in.
+    expect(rowOf("Pat").querySelector("[aria-live]")).toBeNull();
+  });
+
   it("shows why a retry was refused", async () => {
     state.members = [pat, robin];
     state.failure = new ConvexError("Robin has signed in already");
@@ -124,7 +143,10 @@ describe("SignInSetupWarning", () => {
     state.members = [pat, failed("unavailable"), { ...failed("keyRefused"), _id: "lee", name: "Lee" }];
     warn();
     expect(screen.getByRole("alert")).toHaveTextContent("The sign-in of Robin and Lee is not set up yet. See the Family page");
-    expect(screen.getByRole("link", { name: "See the Family page" })).toHaveAttribute("href", "/family");
+    const link = screen.getByRole("link", { name: "See the Family page" });
+    expect(link).toHaveAttribute("href", "/family");
+    // 44px tall. No preview shows the notice, so the phone layout check cannot see it.
+    expect(link).toHaveClass("inline-flex", "min-h-11");
   });
 
   it("shows nothing while all is well", () => {
