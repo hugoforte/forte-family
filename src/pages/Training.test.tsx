@@ -420,6 +420,54 @@ describe("Training", () => {
     expect(state.calls[0]).toEqual(["programs:change", { memberId: "sam", version: 3, weights: [{ exercise: "squat", weight: 55 }] }]);
   });
 
+  it("says when the Program was changed meanwhile, and saves again once the current version is loaded", async () => {
+    state.program = enrollment;
+    const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    const group = () => screen.getByRole("group", { name: "Change StrongLifts 5×5" });
+    fireEvent.change(within(group()).getByLabelText("Squat"), { target: { value: "55" } });
+    // Sam logs the next workout on another device.
+    const next = { workoutKey: "A", title: "StrongLift A", exercises: [{ ...enrollment.next.exercises[0], weight: 62.5 }] };
+    state.program = { ...enrollment, version: 4, warmUps: false, next };
+    rerender(<Training viewer={sam} />);
+    expect(within(group()).getByRole("alert")).toHaveTextContent("This Program was changed while you were editing it.");
+    const notice = within(group()).getByRole("group", { name: "The Program as it is now" });
+    expect(notice).toHaveTextContent("Next: StrongLift A");
+    expect(notice).toHaveTextContent("Squat 62.5 kg · no warm-up Sets");
+    expect(within(group()).getByLabelText("Squat")).toHaveValue("55");
+
+    fireEvent.click(within(group()).getByRole("button", { name: "Load the current version" }));
+    expect(within(group()).queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("This is the current version. Make your changes again, then save.")).toHaveFocus();
+    expect(within(group()).getByLabelText("Squat")).toHaveValue("");
+    expect(within(group()).getByLabelText("Next workout")).toHaveValue("A");
+    expect(within(group()).getByLabelText("Plan warm-up Sets")).not.toBeChecked();
+    fireEvent.change(within(group()).getByLabelText("Squat"), { target: { value: "55" } });
+    fireEvent.click(within(group()).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("StrongLifts 5×5 was changed.")).toBeInTheDocument();
+    expect(state.calls).toEqual([["programs:change", { memberId: "sam", version: 4, weights: [{ exercise: "squat", weight: 55 }] }]]);
+  });
+
+  it("says so when the Program is stopped while its change form is open, but not when the Member stops it there", async () => {
+    state.program = enrollment;
+    const { rerender } = render(<Training viewer={sam} />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    state.program = null;
+    rerender(<Training viewer={sam} />);
+    expect(await screen.findByRole("status")).toHaveTextContent("The Program StrongLifts 5×5 was closed while you were editing it. Your changes are not saved.");
+    expect(screen.getByRole("status")).toHaveFocus();
+
+    state.program = enrollment;
+    rerender(<Training viewer={sam} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop StrongLifts 5×5" }));
+    // The card and the answer arrive together.
+    state.program = null;
+    expect(await screen.findByRole("button", { name: "Start StrongLifts 5×5" })).toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.getByRole("status")).toHaveTextContent("StrongLifts 5×5 was stopped.");
+  });
+
   it("closes an open change form when another Member's Program is shown", () => {
     state.program = enrollment;
     render(<Training viewer={sam} />, { wrapper: MemoryRouter });
