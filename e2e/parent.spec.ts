@@ -4,13 +4,23 @@ import { expectPhoneLayout } from "./phone-layout";
 
 test("a Parent reaches every page without a tab from More, and comes back", async ({ page }) => {
   await page.goto("/");
-  for (const name of ["Family", "Access", "Activity", "Notifications"]) {
+  for (const [name, back] of [
+    ["Family", "More"],
+    ["Access", "Family"],
+    ["Activity", "More"],
+    ["Notifications", "More"],
+  ]) {
     await openFromMore(page, name);
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
     await expectPhoneLayout(page);
+    await page.getByRole("link", { name: `Back to ${back}` }).click();
+    await expect(page.getByRole("heading", { level: 1, name: back })).toBeVisible();
+    await expectPhoneLayout(page);
   }
-  await page.getByRole("link", { name: "Back to More" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "More" })).toBeVisible();
+  // Connections is a page of the Training tab, which is its way back.
+  await openFromMore(page, "Connections");
+  const training = page.getByRole("navigation", { name: "Workouts and Connections" });
+  await expect(training.getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
   await expectPhoneLayout(page);
 });
 

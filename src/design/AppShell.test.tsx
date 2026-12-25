@@ -78,6 +78,9 @@ describe("the main navigation", () => {
     ["/access", "More"],
     ["/activity", "More"],
     ["/notifications", "More"],
+    // The router opens these spellings too.
+    ["/Chores/Rewards", "Chores"],
+    ["/Family/", "More"],
   ])("at %s marks only %s", (path, tab) => {
     showAt(path);
     expect(currentTabs()).toEqual([tab]);
@@ -143,6 +146,7 @@ describe("the way back", () => {
     ["/notifications", "More", "/more"],
     ["/access", "Family", "/family"],
     ["/training/import", "Training", "/training"],
+    ["/Family/", "More", "/more"],
   ])("from %s goes to %s", (path, label, to) => {
     showAt(path);
     expect(screen.getByRole("link", { name: `Back to ${label}` })).toHaveAttribute("href", to);

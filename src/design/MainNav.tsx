@@ -1,4 +1,4 @@
-import { Link, useLocation } from "react-router-dom";
+import { Link, matchPath, useLocation } from "react-router-dom";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -17,7 +17,7 @@ const TABS: Tab[] = [
 ];
 
 const holds = (tab: Tab, path: string) =>
-  [tab.to, ...(tab.also ?? [])].some((page) => path === page || (page !== "/" && path.startsWith(`${page}/`)));
+  [tab.to, ...(tab.also ?? [])].some((page) => matchPath({ path: page, end: page === "/" }, path) !== null);
 
 // One nav for every width. Below 1024px it is the tab bar at the bottom,
 // within thumb reach; from there up it is the side rail beside the page, and

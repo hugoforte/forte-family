@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, matchPath, useLocation } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../../convex/_generated/api";
@@ -12,13 +12,13 @@ import { SignInSetupWarning } from "./SignInSetupWarning";
 import { WorkerWarning } from "./WorkerWarning";
 
 // The page a page without a tab was reached from.
-const BACK: Record<string, { to: string; label: string }> = {
-  "/family": { to: "/more", label: "More" },
-  "/activity": { to: "/more", label: "More" },
-  "/notifications": { to: "/more", label: "More" },
-  "/access": { to: "/family", label: "Family" },
-  "/training/import": { to: "/training", label: "Training" },
-};
+const BACK = [
+  { from: "/family", to: "/more", label: "More" },
+  { from: "/activity", to: "/more", label: "More" },
+  { from: "/notifications", to: "/more", label: "More" },
+  { from: "/access", to: "/family", label: "Family" },
+  { from: "/training/import", to: "/training", label: "Training" },
+];
 
 // Phone first: one column, with the navigation as a tab bar at the bottom.
 // From 1024px the navigation is a rail beside the column (MainNav). It comes
@@ -28,7 +28,8 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   const family = useQuery(api.family.get, {});
   const { signOut } = useAuth();
   const forgetDevice = useMutation(api.push.unsubscribe);
-  const back = BACK[useLocation().pathname];
+  const { pathname } = useLocation();
+  const back = BACK.find((page) => matchPath(page.from, pathname));
   const main = useRef<HTMLElement>(null);
 
   return (
