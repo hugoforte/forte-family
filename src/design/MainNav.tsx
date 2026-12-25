@@ -28,7 +28,7 @@ export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-10 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)] lg:sticky lg:inset-x-auto lg:bottom-auto lg:top-0 lg:max-h-dvh lg:w-56 lg:shrink-0 lg:self-start lg:overflow-y-auto lg:border-0 lg:bg-transparent lg:p-4"
+      className="fixed inset-x-0 bottom-0 z-10 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)] print:hidden lg:sticky lg:inset-x-auto lg:bottom-auto lg:top-0 lg:max-h-dvh lg:w-56 lg:shrink-0 lg:self-start lg:overflow-y-auto lg:border-0 lg:bg-transparent lg:p-4"
     >
       <ul className="mx-auto flex max-w-xl min-[700px]:max-w-3xl lg:max-w-none lg:flex-col lg:gap-1">
         {TABS.map((tab) => (
@@ -43,7 +43,8 @@ export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
               <span className="rounded-full px-3 py-0.5 group-aria-[current=page]:bg-brand-50 lg:p-0 lg:group-aria-[current=page]:bg-transparent">
                 <Icon name={tab.icon} />
               </span>
-              {tab.label}
+              {/* Large text breaks a long name over two lines, clear of the next tab's. */}
+              <span className="max-w-full break-words text-center">{tab.label}</span>
               {tab.to === "/proposals" && viewer.role === "parent" && (
                 <ShowNothingOnError what="count of waiting Proposals">
                   <WaitingCount />

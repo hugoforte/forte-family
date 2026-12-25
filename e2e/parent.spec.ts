@@ -24,6 +24,54 @@ test("on a laptop the navigation is a rail beside the page", async ({ page }) =>
   await expectPhoneLayout(page);
 });
 
+test("the names on the tab bar stay apart when text is twice as large", async ({ page }) => {
+  await page.goto("/more");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav).toBeVisible();
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  const names = await nav.getByRole("link").evaluateAll((links, wanted) =>
+    links.map((link) => {
+      const texts = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) if (wanted.includes(texts.currentNode.textContent ?? "")) break;
+      const range = document.createRange();
+      range.selectNodeContents(texts.currentNode);
+      const { left, right } = range.getBoundingClientRect();
+      return { left, right };
+    }),
+    ["Home", "Chores", "Training", "Proposals", "More"],
+  );
+  expect(names).toHaveLength(5);
+  for (let i = 1; i < names.length; i++) expect(names[i].left).toBeGreaterThanOrEqual(names[i - 1].right);
+});
+
+test("on a phone on its side the page stays clear of the notch", async ({ page }) => {
+  await page.setViewportSize({ width: 812, height: 375 });
+  await page.goto("/more");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { left: 50, right: 50, bottom: 21 } });
+  const row = page.getByRole("main").getByRole("link", { name: /^Family/ });
+  await expect.poll(async () => (await row.boundingBox())!.x).toBeGreaterThanOrEqual(50);
+  const box = (await row.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(812 - 50);
+});
+
+test("the tab bar covers neither what the keyboard is on nor a printed page", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  await page.goto("/family");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const add = page.getByRole("form", { name: "Add a Member" }).getByRole("button", { name: "Add" });
+  await page.getByRole("form", { name: "Add a Member" }).getByLabel("Name").focus();
+  const barTop = (await nav.boundingBox())!.y;
+  for (let i = 0; i < 10 && !(await add.evaluate((el) => el === document.activeElement)); i++) {
+    await page.keyboard.press("Tab");
+    const bottom = await page.evaluate(() => document.activeElement!.getBoundingClientRect().bottom);
+    expect(bottom).toBeLessThanOrEqual(barTop);
+  }
+  await expect(add).toBeFocused();
+  await page.emulateMedia({ media: "print" });
+  await expect(nav).toBeHidden();
+});
+
 test("a Parent sees every Member with their email address", async ({ page }) => {
   await page.goto("/family");
   const members = page.getByRole("list", { name: "Members" });
