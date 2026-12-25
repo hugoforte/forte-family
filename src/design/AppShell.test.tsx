@@ -83,6 +83,11 @@ describe("the main navigation", () => {
     expect(currentTabs()).toEqual([tab]);
   });
 
+  it("marks no tab on a page that does not exist", () => {
+    showAt("/no-such-page");
+    expect(currentTabs()).toEqual([]);
+  });
+
   it("comes before the page, after a link that skips to it", () => {
     showAt("/chores");
     const skip = screen.getByRole("link", { name: "Skip to content" });

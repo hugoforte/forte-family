@@ -5,32 +5,33 @@ import type { Doc } from "../../convex/_generated/dataModel";
 import { Icon, type IconName } from "./Icon";
 import { ShowNothingOnError } from "./notices";
 
-type Tab = { to: string; label: string; icon: IconName };
+// A tab also stands for the pages under its own, and for those in `also`.
+type Tab = { to: string; label: string; icon: IconName; also?: string[] };
 
 const TABS: Tab[] = [
   { to: "/", label: "Home", icon: "home" },
   { to: "/chores", label: "Chores", icon: "chores" },
   { to: "/training", label: "Training", icon: "training" },
   { to: "/proposals", label: "Proposals", icon: "proposals" },
+  { to: "/more", label: "More", icon: "more", also: ["/family", "/access", "/activity", "/notifications"] },
 ];
-// Every page that is on no other tab.
-const MORE: Tab = { to: "/more", label: "More", icon: "more" };
 
-const holds = (tab: Tab, path: string) => path === tab.to || (tab.to !== "/" && path.startsWith(`${tab.to}/`));
+const holds = (tab: Tab, path: string) =>
+  [tab.to, ...(tab.also ?? [])].some((page) => path === page || (page !== "/" && path.startsWith(`${page}/`)));
 
 // One nav for every width. Below 1024px it is the tab bar at the bottom,
 // within thumb reach; from there up it is the side rail beside the page, and
 // stays in view as the page scrolls. Every link is at least 44px tall.
 export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
   const { pathname } = useLocation();
-  const current = TABS.find((tab) => holds(tab, pathname)) ?? MORE;
+  const current = TABS.find((tab) => holds(tab, pathname));
   return (
     <nav
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-10 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)] lg:sticky lg:inset-x-auto lg:bottom-auto lg:top-0 lg:max-h-dvh lg:w-56 lg:shrink-0 lg:self-start lg:overflow-y-auto lg:border-0 lg:bg-transparent lg:p-4"
     >
       <ul className="mx-auto flex max-w-xl min-[700px]:max-w-3xl lg:max-w-none lg:flex-col lg:gap-1">
-        {[...TABS, MORE].map((tab) => (
+        {TABS.map((tab) => (
           <li key={tab.to} className="min-w-0 flex-1 lg:flex-none">
             <Link
               to={tab.to}
