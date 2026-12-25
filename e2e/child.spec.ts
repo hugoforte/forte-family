@@ -72,8 +72,10 @@ test("a Child logs a Workout, sees it in their history and deletes it", async ({
 });
 
 test("a Child has no Activity", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("link", { name: "Activity" })).toHaveCount(0);
+  await page.goto("/more");
+  await expect(page.getByRole("main").getByRole("link", { name: /^Family/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^(Activity|Access)/ })).toHaveCount(0);
+  await expectPhoneLayout(page);
   await page.goto("/activity");
   await expect(page.getByText("Only Parents see the Family's Activity.")).toBeVisible();
 });

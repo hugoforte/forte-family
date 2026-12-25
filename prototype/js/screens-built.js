@@ -86,7 +86,7 @@
     out += U.note([
       "The real Home today says only \"Chores are here. Calendar, Tasks and more arrive slice by slice.\" and links to Notifications. This Home is a proposal: what waits for you, today, the next workout, then every Area.",
       "Tiles for an Area the viewer has Off in are hidden (try viewing as Wren: no Health, Training or Notes).",
-      "Tab bar guess: Home, Chores, Training, Proposals, More. The real app has Home, Chores, Training, Family, Proposals and (Parents) Activity; with 6 more Areas coming that no longer fits, so Family and Activity moved under More."
+      "The tab bar is the real app's: Home, Chores, Training, Proposals and More, with Family and Activity under More to leave room for the 6 Areas still to come."
     ]);
     return out + "</section>";
   } };

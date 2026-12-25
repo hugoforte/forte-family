@@ -9,6 +9,17 @@ textarea {
   font-size: 16px;
 }
 
+/* The sides count on a phone on its side, where the notch takes one. */
 body {
   padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+
+/* While the navigation is a bar at the bottom (MainNav), what the keyboard
+   moves to scrolls clear of it. */
+@media (max-width: 1023.98px) {
+  html {
+    scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
 }
