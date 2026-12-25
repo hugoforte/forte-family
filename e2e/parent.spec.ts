@@ -1,5 +1,28 @@
+import { openFromMore } from "./navigate";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
+
+test("a Parent reaches every page without a tab from More, and comes back", async ({ page }) => {
+  await page.goto("/");
+  for (const name of ["Family", "Access", "Activity", "Notifications"]) {
+    await openFromMore(page, name);
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expectPhoneLayout(page);
+  }
+  await page.getByRole("link", { name: "Back to More" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "More" })).toBeVisible();
+  await expectPhoneLayout(page);
+});
+
+test("on a laptop the navigation is a rail beside the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/chores");
+  const nav = (await page.getByRole("navigation", { name: "Main" }).boundingBox())!;
+  const main = (await page.getByRole("main").boundingBox())!;
+  expect(nav.x + nav.width).toBeLessThanOrEqual(main.x);
+  expect(nav.y).toBeLessThan(main.y);
+  await expectPhoneLayout(page);
+});
 
 test("a Parent sees every Member with their email address", async ({ page }) => {
   await page.goto("/family");
@@ -30,11 +53,11 @@ test("a Parent adds a Child, sees it in Activity, and removes them", async ({ pa
   await expect(row.getByRole("button", { name: "Reset sign-in" })).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Set up sign-in" })).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Activity" }).click();
+  await openFromMore(page, "Activity");
   await expect(page.getByRole("list", { name: "Activity" }).getByText(`Pat Example added ${name}`)).toBeVisible();
   await expectPhoneLayout(page);
 
-  await page.getByRole("link", { name: "Family" }).click();
+  await openFromMore(page, "Family");
   page.once("dialog", (d) => d.accept());
   await page.getByRole("listitem").filter({ hasText: name }).getByRole("button", { name: "Remove" }).click();
   await expect(page.getByRole("list", { name: "Members" }).getByText(name)).toHaveCount(0);
@@ -55,7 +78,7 @@ test("a Parent sets an Agent's Access and sees it in Activity", async ({ page })
   await expect(health).toHaveValue("see");
   await expectPhoneLayout(page);
 
-  await page.getByRole("link", { name: "Activity" }).click();
+  await openFromMore(page, "Activity");
   await expect(
     page.getByRole("list", { name: "Activity" }).getByText("Pat Example set the Access of Robin Example's Agent in Health to See").first(),
   ).toBeVisible();
