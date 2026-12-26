@@ -1,0 +1,28 @@
+/* The text font that more than one theme uses. README.md says where it comes
+   from. A browser asks for it only while something on the page uses it. */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("./atkinson-hyperlegible-next.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+/* The device's own font until that is here, set as wide and as high, so no
+   line moves when it comes. */
+@font-face {
+  font-family: "Atkinson Stand-in";
+  src: local("Arial"), local("ArialMT");
+  font-weight: 400 599;
+  size-adjust: 98.2%;
+  ascent-override: 100.2%;
+  descent-override: 32.2%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Atkinson Stand-in";
+  src: local("Arial Bold"), local("Arial-BoldMT");
+  font-weight: 600 800;
+  size-adjust: 98.9%;
+  ascent-override: 99.5%;
+  descent-override: 32%;
+  line-gap-override: 0%;
+}

@@ -1,0 +1,454 @@
+/* The Family Binder theme: the household as one binder. Each Area has a tab of
+   its own color (--tone) and its paper (--tone-soft), and a page opens on its
+   Area's divider. From a tablet up the page lies on a table, held by rings.
+
+   It restyles the parts in parts.css and keeps their widths and columns
+   (themes.test.ts). Every selector starts with the theme's name on <html>. */
+
+/* ---------- Fonts: fonts/README.md says where it comes from ----------
+   The text font is one that themes share (src/design/fonts). */
+@font-face {
+  font-family: "Binder Display";
+  src: url("./fonts/fraunces.woff2") format("woff2");
+  font-weight: 620;
+  font-display: swap;
+}
+/* The device's own font until that is here, set as wide and as high, so no
+   line moves when it comes. */
+@font-face {
+  font-family: "Binder Stand-in";
+  src: local("Georgia Bold"), local("Georgia-Bold");
+  font-weight: 620;
+  size-adjust: 93.5%;
+  ascent-override: 104.6%;
+  descent-override: 27.3%;
+  line-gap-override: 0%;
+}
+
+/* ---------- Tokens ---------- */
+html[data-ff-theme="family-binder"] {
+  color-scheme: light;
+
+  --ff-page: #f5efe4;
+  --ff-card: #fffdf8;
+  --ff-field: #fffefb;
+  --ff-sunken: #f6eedf;
+  --ff-line: #8f7d67;
+  --ff-hair: #e6dac7;
+  --ff-ink: #2a211b;
+  --ff-ink-term: #2a211b;
+  --ff-ink-soft: #4a3d33;
+  --ff-ink-2: #665849;
+  --ff-ink-3: #665849;
+  --ff-alert: #b42318;
+  --ff-on-alert: #ffffff;
+  --ff-warn: #fbebc9;
+  --ff-warn-ink: #2a211b;
+  --ff-skip: #2a211b;
+  --ff-on-skip: #f5efe4;
+  --ff-shadow: 0 1px 0 rgb(80 55 30 / 0.05), 0 10px 22px -16px rgb(80 55 30 / 0.45);
+  --ff-r: 1.25rem;
+  --ff-r-sm: 0.75rem;
+  --ff-medium: 700;
+  --ff-bold: 750;
+  --ff-gap: 1.375rem;
+  --ff-display: "Binder Display", "Binder Stand-in", "Iowan Old Style", Georgia, serif;
+  --ff-font: "Atkinson Hyperlegible Next", "Atkinson Stand-in", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ff-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23665849' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 0.75rem center / 18px no-repeat;
+
+  /* The tabs' colors, each with its paper. */
+  --clay: #a3410f; --clay-paper: #fbe4d3;
+  --tomato: #b42318; --tomato-paper: #fde2dd;
+  --teal: #0b6b61; --teal-paper: #d3eee9;
+  --amber: #8a5300; --amber-paper: #fbebc9;
+  --walnut: #3b2f27; --walnut-paper: #ece3d5;
+  --on-tone: #ffffff;
+
+  --field-line: #8f7d67;
+  --edge: #c6b59c; /* around what its words mark already */
+  --dots: rgb(120 88 56 / 0.11);
+  --lift: 0 2px 0 rgb(80 55 30 / 0.05), 0 16px 28px -16px rgb(80 55 30 / 0.55);
+  --good: #2c5a12;
+  --good-soft: #dff0d3;
+  --bad: #8f1c13;
+  --alert-soft: #fde2dd;
+
+  /* The dock, dark in both. The open page's tab in it is a light shade. */
+  --dock: #2a221c;
+  --dock-ink: #d6cbbb;
+  --dock-edge: transparent;
+  --on-lit: #1a140f;
+
+  /* From a tablet up: the page, its gutter behind the rail, and the table. */
+  --sheet: #f9f3e8;
+  --gutter: #f0e6d5;
+  --table: #e3d5be;
+  --binder: 0 0 0 1px rgb(60 40 20 / 0.05), 0 2px 4px rgb(60 40 20 / 0.08), 0 30px 60px -24px rgb(60 40 20 / 0.5);
+  --ring-light: none;
+}
+/* Paper is light. */
+@media not print {
+  html[data-ff-theme="family-binder"][data-theme="dark"] {
+    color-scheme: dark;
+
+    --ff-page: #15110d;
+    --ff-card: #2a231c;
+    --ff-field: #18130f;
+    --ff-sunken: #352c24;
+    --ff-line: #9a8877;
+    --ff-hair: #42372d;
+    --ff-ink: #f2eadf;
+    --ff-ink-term: #f2eadf;
+    --ff-ink-soft: #ddd1c1;
+    --ff-ink-2: #b5a796;
+    --ff-ink-3: #b5a796;
+    --ff-alert: #ff9787;
+    --ff-on-alert: #1a140f;
+    --ff-warn: #3a2c12;
+    --ff-warn-ink: #f2eadf;
+    --ff-skip: #f2eadf;
+    --ff-on-skip: #15110d;
+    --ff-shadow: inset 0 1px 0 rgb(255 236 210 / 0.07), 0 1px 0 rgb(0 0 0 / 0.3), 0 12px 24px -16px rgb(0 0 0 / 0.9);
+    --ff-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b5a796' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 0.75rem center / 18px no-repeat;
+
+    --clay: #ffab7a; --clay-paper: #3a2216;
+    --tomato: #ff9787; --tomato-paper: #3d1c18;
+    --teal: #5fd3c3; --teal-paper: #14302c;
+    --amber: #f5bd55; --amber-paper: #352915;
+    --walnut: #e8dccb; --walnut-paper: #3e342b;
+    --on-tone: #1a140f;
+
+    --field-line: #9a8877;
+    --edge: #67584a;
+    --dots: rgb(255 236 210 / 0.05);
+    --lift: inset 0 1px 0 rgb(255 236 210 / 0.07), 0 2px 0 rgb(0 0 0 / 0.3), 0 18px 30px -14px rgb(0 0 0 / 0.95);
+    --good: #b5e397;
+    --good-soft: #1f3317;
+    --bad: #ffb1a5;
+    --alert-soft: #3d1c18;
+
+    --dock: #322920;
+    --dock-ink: #ddd2c2;
+    --dock-edge: #54473a;
+
+    /* Each layer up is lighter: table, page, card. */
+    --sheet: #1e1914;
+    --gutter: #17130f;
+    --table: #0b0806;
+    --binder: inset 0 1px 0 rgb(255 236 210 / 0.07), 0 30px 60px -20px #000000;
+    --ring-light: brightness(0.62) contrast(1.15);
+  }
+}
+
+/* ---------- Areas: a tab, its paper, and its light shade in the dock ---------- */
+html[data-ff-theme="family-binder"],
+html[data-ff-theme="family-binder"] [data-area="home"] { --tone: var(--clay); --tone-soft: var(--clay-paper); --tone-lit: #ffab7a; }
+html[data-ff-theme="family-binder"] :is([data-area="chores"], [data-area="rewards"]) { --tone: var(--tomato); --tone-soft: var(--tomato-paper); --tone-lit: #ff9787; }
+html[data-ff-theme="family-binder"] [data-area="training"] { --tone: var(--teal); --tone-soft: var(--teal-paper); --tone-lit: #5fd3c3; }
+html[data-ff-theme="family-binder"] [data-area="proposals"] { --tone: var(--amber); --tone-soft: var(--amber-paper); --tone-lit: #f5bd55; }
+html[data-ff-theme="family-binder"] :is([data-area="more"], [data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="theme"]) { --tone: var(--walnut); --tone-soft: var(--walnut-paper); --tone-lit: #e8dccb; }
+html[data-ff-theme="family-binder"],
+html[data-ff-theme="family-binder"] [data-area] {
+  --ff-accent: var(--tone);
+  --ff-accent-ink: var(--tone);
+  --ff-accent-soft: var(--tone-soft);
+  --ff-on-accent: var(--on-tone);
+  --ff-focus: var(--tone);
+}
+
+/* ---------- Base: dotted paper ---------- */
+html[data-ff-theme="family-binder"] { background: radial-gradient(var(--dots) 1px, transparent 1.3px) 0 0 / 22px 22px, var(--ff-page); }
+html[data-ff-theme="family-binder"] body { line-height: 1.45; }
+html[data-ff-theme="family-binder"] :is(h1, .topbar .family, .stat .num, .callout strong) { font-weight: 620; }
+/* Large text stops where the longest one-word title fills a phone's divider. */
+html[data-ff-theme="family-binder"] h1 { font-size: min(2rem, 10vw); line-height: 1.08; letter-spacing: -0.015em; text-wrap: balance; }
+html[data-ff-theme="family-binder"] h2 { font-family: var(--ff-font); font-size: 1.0625rem; line-height: 1.25; letter-spacing: 0; }
+/* A small tab before each heading. */
+html[data-ff-theme="family-binder"] main h2::before {
+  content: ""; display: inline-block; flex: none; width: 10px; height: 14px; margin-right: 9px;
+  border-radius: 3px; background: var(--tone); vertical-align: -1px;
+}
+html[data-ff-theme="family-binder"] ::selection { background: color-mix(in srgb, var(--tone) 28%, transparent); }
+html[data-ff-theme="family-binder"] :is(main a:not([class]), .text-link) { color: var(--tone); }
+html[data-ff-theme="family-binder"] :is(main a:not([class]), .text-link, .notice a) { text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+
+/* ---------- The divider a page opens on ----------
+   Its tab stands out above it. Its sign is printed at its far edge, large and
+   faint, under the words. */
+html[data-ff-theme="family-binder"] .page-head {
+  position: relative; isolation: isolate; gap: 0.375rem; margin-top: 14px; padding: 20px 20px 18px;
+  border-radius: 0 22px 22px 22px; background: var(--tone-soft);
+}
+html[data-ff-theme="family-binder"] .page-head::before {
+  content: ""; position: absolute; left: 0; top: -14px; width: min(38%, 148px); height: 14px;
+  border-radius: 10px 14px 0 0; background: var(--tone);
+}
+html[data-ff-theme="family-binder"] .page-head::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0.15; background: var(--tone); pointer-events: none;
+  -webkit-mask: var(--ff-sign) right 14px center / auto min(84%, 92px) no-repeat;
+  mask: var(--ff-sign) right 14px center / auto min(84%, 92px) no-repeat;
+}
+/* Over words that fill the lines it stands beside the title, small. */
+html[data-ff-theme="family-binder"] .page:not(.page-home) > .page-head:has(.lede)::after { -webkit-mask-position: right 14px top 14px; mask-position: right 14px top 14px; -webkit-mask-size: 40px; mask-size: 40px; }
+html[data-ff-theme="family-binder"] .page-head > * { overflow-wrap: anywhere; }
+html[data-ff-theme="family-binder"] .page-head h1 { color: var(--tone); }
+html[data-ff-theme="family-binder"] .lede { color: var(--ff-ink-soft); }
+
+/* ---------- Shell ---------- */
+html[data-ff-theme="family-binder"] .topbar { padding: 8px 8px 4px 16px; }
+html[data-ff-theme="family-binder"] .topbar .family { padding-right: 0.15em; font-size: 1.1875rem; font-style: italic; color: var(--ff-ink); }
+/* The binder itself. */
+html[data-ff-theme="family-binder"] .family-mark {
+  width: 32px; height: 32px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='21' y='5' width='8' height='6' rx='2' fill='%23c4372b'/%3E%3Crect x='21' y='13' width='8' height='6' rx='2' fill='%2312867a'/%3E%3Crect x='21' y='21' width='8' height='6' rx='2' fill='%232f74c4'/%3E%3Crect x='3' y='2' width='22' height='28' rx='5' fill='%23fffcf6' stroke='%23cbbda7' stroke-width='1.2'/%3E%3Cpath d='M14 9.5 7 15.3h2V22h3.6v-4h2.8v4H19v-6.7h2z' fill='%23a3410f'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* A small link is a slim pill in its 44px of tap area. */
+html[data-ff-theme="family-binder"] .topbar .back { position: relative; isolation: isolate; padding: 0 14px 0 10px; }
+html[data-ff-theme="family-binder"] .section-head > a:not([class]) { position: relative; isolation: isolate; padding: 0 0.625rem; font-size: 0.875rem; text-decoration: none; }
+html[data-ff-theme="family-binder"] :is(.topbar .back, .section-head > a:not([class]))::before {
+  content: ""; position: absolute; inset: 5px 0; z-index: -1; border-radius: 999px; background: var(--tone-soft); transition: box-shadow 0.15s;
+}
+html[data-ff-theme="family-binder"] .notice { border-left: 5px solid var(--ff-alert); border-radius: 6px 14px 14px 6px; background: var(--alert-soft); }
+html[data-ff-theme="family-binder"] .notice a { color: var(--bad); }
+
+/* ---------- Tab bar: a dark dock of tabs near the thumb ---------- */
+html[data-ff-theme="family-binder"] .tabbar { padding: 0 10px calc(10px + env(safe-area-inset-bottom)); border: 0; background: none; pointer-events: none; }
+html[data-ff-theme="family-binder"] .tabbar ul {
+  gap: 2px; padding: 6px; border: 1px solid var(--dock-edge); border-radius: 24px; background: var(--dock);
+  box-shadow: 0 14px 30px -12px rgb(30 20 10 / 0.6); pointer-events: auto;
+}
+html[data-ff-theme="family-binder"] .tabbar a {
+  --ff-focus: var(--tone-lit);
+  min-height: 3.375rem; border-radius: 18px; color: var(--dock-ink); font-size: min(0.71875rem, 3.4vw);
+  transition: background-color 0.2s, color 0.2s, transform 0.2s;
+}
+html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] { --ff-focus: var(--on-lit); background: var(--tone-lit); color: var(--on-lit); font-weight: 800; }
+html[data-ff-theme="family-binder"] .tabbar .tab-icon { padding: 0; }
+html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] .tab-icon { background: none; }
+/* Large text stops where five icons fill the dock. */
+html[data-ff-theme="family-binder"] .tab-icon svg { width: min(1.4375rem, 7vw); height: min(1.4375rem, 7vw); }
+html[data-ff-theme="family-binder"] .tabbar .dot { background: #f5bd55; color: #2a1a00; box-shadow: 0 0 0 2px var(--dock); }
+html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] .dot { background: #2a1a00; color: #f5bd55; box-shadow: 0 0 0 2px var(--tone-lit); }
+
+/* ---------- Cards and lists: sheets of paper ---------- */
+html[data-ff-theme="family-binder"] :is(.card, .link-row, .stat, .area-tile),
+html[data-ff-theme="family-binder"] .list:not(.card *) { border: 1px solid var(--ff-hair); box-shadow: var(--ff-shadow); }
+html[data-ff-theme="family-binder"] .card.compact { border-radius: 1rem; }
+html[data-ff-theme="family-binder"] .card.secondary { border-radius: 1rem; background: var(--ff-sunken); box-shadow: none; }
+html[data-ff-theme="family-binder"] .card.warn { border: 1.5px solid var(--amber); box-shadow: none; }
+html[data-ff-theme="family-binder"] .row-icon { width: 42px; height: 42px; border-radius: 13px; background: var(--tone-soft); color: var(--tone); }
+html[data-ff-theme="family-binder"] .row-icon svg { width: 22px; height: 22px; }
+html[data-ff-theme="family-binder"] .link-row { min-height: 3.375rem; border-radius: 1rem; color: var(--ff-ink); }
+html[data-ff-theme="family-binder"] .chev { font-size: 1.5rem; line-height: 1; color: var(--ff-ink-3); }
+
+/* ---------- Home: each count and each Area has its tab ---------- */
+/* A count is as large as its card lets "50+" stay in one piece, and the card's
+   sides give way where it is narrow. */
+html[data-ff-theme="family-binder"] .stat { container-type: inline-size; position: relative; overflow: hidden; gap: 0.25rem; padding: 1rem clamp(6px, 12.5vw - 33px, 0.75rem) 0.75rem; border-radius: 18px; }
+html[data-ff-theme="family-binder"] .stat::before { content: ""; position: absolute; left: 12px; top: 0; width: 30px; height: 7px; border-radius: 0 0 5px 5px; background: var(--tone); }
+html[data-ff-theme="family-binder"] .stat .num { font-size: min(2.5rem, 53cqi); line-height: 1; font-variant-numeric: lining-nums; }
+html[data-ff-theme="family-binder"] .stat .lbl { font-size: 0.8125rem; line-height: 1.2; color: var(--ff-ink-soft); }
+html[data-ff-theme="family-binder"] .area-tile { position: relative; overflow: hidden; padding: 0.875rem; }
+/* Clear of the round corner, which grows with the text. */
+html[data-ff-theme="family-binder"] .area-tile::after { content: ""; position: absolute; right: max(16px, var(--ff-r) - 4px); top: 0; width: 30px; height: 7px; border-radius: 0 0 5px 5px; background: var(--tone); }
+html[data-ff-theme="family-binder"] .area-tile > svg { width: 42px; height: 42px; padding: 9px; border-radius: 13px; background: var(--tone-soft); color: var(--tone); }
+html[data-ff-theme="family-binder"] .area-tile .name { font-family: var(--ff-font); font-weight: 800; line-height: 1.2; letter-spacing: 0; }
+
+/* ---------- Text ---------- */
+/* A Child's Points: a ticket, with a notch at each side. */
+html[data-ff-theme="family-binder"] .callout {
+  --tone: var(--tomato);
+  position: relative; padding: 16px 68px 16px 22px; border-radius: 14px; background: var(--tomato-paper);
+  font-size: 1.0625rem; line-height: 1.5rem;
+  -webkit-mask: radial-gradient(circle 10px at 0 50%, transparent 97%, black) left / 51% 100% no-repeat, radial-gradient(circle 10px at 100% 50%, transparent 97%, black) right / 51% 100% no-repeat;
+  mask: radial-gradient(circle 10px at 0 50%, transparent 97%, black) left / 51% 100% no-repeat, radial-gradient(circle 10px at 100% 50%, transparent 97%, black) right / 51% 100% no-repeat;
+}
+html[data-ff-theme="family-binder"] .callout strong { font-size: 1.75rem; line-height: 1.1; color: var(--tone); }
+html[data-ff-theme="family-binder"] .callout-star { position: absolute; right: 20px; top: 50%; color: #b26a00; transform: translateY(-50%); }
+html[data-ff-theme="family-binder"] .callout-star svg { width: 34px; height: 34px; fill: #f2b33d; }
+html[data-ff-theme="family-binder"] .points-plus { color: var(--good); }
+html[data-ff-theme="family-binder"] .levels-help { gap: 0.5rem; border: 1px solid var(--ff-hair); }
+html[data-ff-theme="family-binder"] .exercise-lines > li { position: relative; padding-left: 0.9375rem; }
+html[data-ff-theme="family-binder"] .exercise-lines > li::before { content: ""; position: absolute; left: 1px; top: 0.4375rem; width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
+html[data-ff-theme="family-binder"] .bullets li::marker { color: var(--tone); }
+
+/* What is not there yet: a blank page of the binder. */
+html[data-ff-theme="family-binder"] .empty { font-size: 0.9375rem; line-height: 1.35; color: var(--ff-ink-soft); }
+html[data-ff-theme="family-binder"] .empty-icon { width: 40px; height: 40px; border-radius: 13px; background: var(--tone-soft); color: var(--tone); }
+html[data-ff-theme="family-binder"] .empty-icon svg { width: 22px; height: 22px; }
+html[data-ff-theme="family-binder"] :is(.section, .page, .col) > :is(.empty:has(.empty-icon), .refusal) { border-width: 1.5px; border-color: var(--edge); border-radius: 18px; }
+
+/* What came of an action. */
+html[data-ff-theme="family-binder"] .form-msg { padding: 0.625rem 0.875rem; }
+html[data-ff-theme="family-binder"] .form-msg:not(.status-msg, .alert-msg) { background: var(--ff-sunken); }
+html[data-ff-theme="family-binder"] .status-msg { background: var(--good-soft); color: var(--good); }
+html[data-ff-theme="family-binder"] .lost-msg { background: var(--ff-warn); color: var(--ff-warn-ink); }
+html[data-ff-theme="family-binder"] .alert-msg { background: var(--alert-soft); color: var(--bad); }
+
+/* ---------- Buttons ---------- */
+html[data-ff-theme="family-binder"] .btn { border: 1.5px solid transparent; border-radius: 12px; transition: transform 0.12s, background-color 0.15s, border-color 0.15s; }
+html[data-ff-theme="family-binder"] .btn-lg { min-height: 3.25rem; border-radius: 14px; }
+html[data-ff-theme="family-binder"] .btn-primary { box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.18), 0 6px 14px -10px var(--tone); }
+html[data-ff-theme="family-binder"] .btn-secondary { border-color: var(--edge); background: var(--ff-card); color: var(--ff-ink); }
+html[data-ff-theme="family-binder"] .btn-quiet { color: var(--tone); }
+html[data-ff-theme="family-binder"] .btn-neutral { color: var(--ff-ink-2); }
+html[data-ff-theme="family-binder"] .btn-danger { color: var(--ff-alert); }
+html[data-ff-theme="family-binder"] .btn-inline:is(.btn-quiet, .btn-danger) { text-decoration: underline; text-underline-offset: 3px; }
+html[data-ff-theme="family-binder"] .btn:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; box-shadow: none; }
+
+/* ---------- Forms ---------- */
+html[data-ff-theme="family-binder"] :is(.field > span, .legend) { color: var(--ff-ink-soft); }
+html[data-ff-theme="family-binder"] .field > .set-label { color: var(--ff-ink-2); }
+html[data-ff-theme="family-binder"] :is(.input, .select, .textarea) { border: 1.5px solid var(--field-line); transition: border-color 0.15s, box-shadow 0.15s; }
+html[data-ff-theme="family-binder"] .textarea { padding: 0.75rem 0.875rem; }
+html[data-ff-theme="family-binder"] .input::file-selector-button { border: 1.5px solid var(--edge); background: var(--ff-sunken); color: var(--ff-ink); font-weight: 700; }
+html[data-ff-theme="family-binder"] :is(.input, .select, .textarea):focus {
+  outline: 2px solid var(--tone); outline-offset: -1px; border-color: var(--tone); box-shadow: 0 0 0 5px color-mix(in srgb, var(--tone) 24%, transparent);
+}
+html[data-ff-theme="family-binder"] .set-row .select { background-position-x: right 0.25rem; background-size: 16px; }
+html[data-ff-theme="family-binder"] :is(input[type="radio"], input[type="checkbox"]) { flex: none; width: 22px; height: 22px; accent-color: var(--tone); }
+/* The label on the edge of a group of fields: its tab. */
+html[data-ff-theme="family-binder"] fieldset.card > .legend { padding: 0.125rem 0.75rem; border-radius: 8px; background: var(--tone); color: var(--on-tone); }
+
+/* A theme to pick: a page, and the picked one's tab in full color. */
+html[data-ff-theme="family-binder"] .theme-picks { row-gap: 1.625rem; padding-top: 12px; }
+html[data-ff-theme="family-binder"] .theme-pick { position: relative; border: 1px solid var(--ff-hair); border-radius: 0 1.25rem 1.25rem 1.25rem; box-shadow: var(--ff-shadow); transition: transform 0.18s, box-shadow 0.18s; }
+html[data-ff-theme="family-binder"] .theme-pick::before { content: ""; position: absolute; left: -1px; top: -12px; width: min(50%, 92px); height: 12px; border-radius: 9px 12px 0 0; background: var(--edge); }
+html[data-ff-theme="family-binder"] .theme-pick:has(input:checked) { outline: none; border-color: var(--tone); box-shadow: 0 0 0 1px var(--tone), var(--ff-shadow); }
+html[data-ff-theme="family-binder"] .theme-pick:has(input:checked)::before { left: -2px; background: var(--tone); }
+html[data-ff-theme="family-binder"] .theme-pick:has(input:checked) .row-title { color: var(--tone); }
+html[data-ff-theme="family-binder"] .theme-picture { box-shadow: 0 0 0 1px var(--edge); }
+
+/* ---------- Sub-tabs ---------- */
+html[data-ff-theme="family-binder"] .seg { border: 1px solid var(--ff-hair); border-radius: 1rem; background: var(--ff-card); }
+html[data-ff-theme="family-binder"] .seg a[aria-current="page"] { --ff-focus: var(--ff-ink); background: var(--tone); color: var(--on-tone); box-shadow: 0 2px 6px -3px rgb(0 0 0 / 0.4); }
+
+/* ---------- Signed out: the binder's first page, with a tab of each color ---------- */
+html[data-ff-theme="family-binder"] .bare-main {
+  --tabs: #b42318 0 18.4%, transparent 0 20.4%, #0b6b61 0 38.8%, transparent 0 40.8%, #1f5ca3 0 59.2%, transparent 0 61.2%, #3b7417 0 79.6%, transparent 0 81.6%, #8a5300 0;
+}
+html[data-ff-theme="family-binder"] .bare-main::before { content: ""; display: block; flex: none; width: 148px; height: 10px; border-radius: 6px; background: linear-gradient(90deg, var(--tabs)); }
+html[data-ff-theme="family-binder"] .signin-title { font-size: min(2.75rem, (100vw - 3rem) / 6.1); line-height: 1.1; color: var(--ff-ink); }
+html[data-ff-theme="family-binder"] .signin-logo { content: url("./icon.svg"); width: 84px; height: 84px; border-radius: 24px; box-shadow: var(--lift); }
+
+/* ---------- Under a pointer, and pressed ---------- */
+@media screen and (hover: hover) {
+  html[data-ff-theme="family-binder"] :is(.topbar .back, .section-head > a:not([class])):hover::before { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tone) 55%, transparent); }
+  html[data-ff-theme="family-binder"] .tabbar a:not([aria-current="page"]):hover { background: color-mix(in srgb, var(--dock-ink) 14%, transparent); }
+  html[data-ff-theme="family-binder"] :is(.stat, .area-tile, .theme-pick:not(:has(input:checked))):hover { transform: translateY(-2px); box-shadow: var(--lift); }
+  html[data-ff-theme="family-binder"] .link-row:hover { border-color: var(--edge); }
+  html[data-ff-theme="family-binder"] .btn-primary:not(:disabled, [aria-disabled="true"]):hover { background: color-mix(in srgb, var(--tone) 90%, var(--ff-ink)); }
+  html[data-ff-theme="family-binder"] .btn-secondary:not(:disabled, [aria-disabled="true"]):hover { border-color: var(--ff-ink-2); }
+  html[data-ff-theme="family-binder"] .btn-quiet:not(:disabled, [aria-disabled="true"]):hover { background: var(--tone-soft); }
+  html[data-ff-theme="family-binder"] .btn-neutral:not(:disabled, [aria-disabled="true"]):hover { background: var(--ff-sunken); }
+  html[data-ff-theme="family-binder"] .btn-danger:not(:disabled, [aria-disabled="true"]):hover { background: var(--alert-soft); }
+  html[data-ff-theme="family-binder"] .seg a:not([aria-current="page"]):hover { background: var(--ff-sunken); color: var(--ff-ink); }
+}
+html[data-ff-theme="family-binder"] :is(.stat, .area-tile) { transition: transform 0.18s, box-shadow 0.18s; }
+html[data-ff-theme="family-binder"] :is(.stat, .area-tile, .tabbar a):active,
+html[data-ff-theme="family-binder"] .btn:not(:disabled, [aria-disabled="true"], .btn-quiet, .btn-danger):active { transform: scale(0.97); }
+
+/* ---------- Tablet and up: the page lies on the table, held by rings ---------- */
+@media screen and (min-width: 700px) {
+  html[data-ff-theme="family-binder"][data-theme] { --ff-page: var(--sheet); background: var(--table); }
+  html[data-ff-theme="family-binder"] body {
+    padding: calc(28px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) 0 calc(28px + env(safe-area-inset-left));
+  }
+  html[data-ff-theme="family-binder"] :is(.shell, .bare-main) {
+    position: relative; border: 1px solid var(--ff-hair); border-radius: 26px;
+    background: linear-gradient(90deg, rgb(60 40 20 / 0.1), transparent 22px), var(--ff-page); box-shadow: var(--binder);
+  }
+  html[data-ff-theme="family-binder"] .shell { border-bottom: 0; border-radius: 26px 26px 0 0; }
+  html[data-ff-theme="family-binder"] .shell-page { min-height: calc(100dvh - 29px - env(safe-area-inset-top)); }
+  html[data-ff-theme="family-binder"] .shell::before,
+  html[data-ff-theme="family-binder"] .bare-main::after {
+    content: ""; position: absolute; z-index: 1; inset: 28px calc(100% - 32px) 28px -16px; pointer-events: none;
+    background: url("./ring.svg") left top / 48px 132px no-repeat space; filter: var(--ring-light);
+  }
+  html[data-ff-theme="family-binder"] .topbar { padding: 14px 16px 4px 52px; }
+  html[data-ff-theme="family-binder"] .shell-page > main { padding-right: 28px; padding-left: 52px; }
+  html[data-ff-theme="family-binder"] .notice { margin-right: 28px; margin-left: 52px; }
+  html[data-ff-theme="family-binder"] .tabbar { padding-bottom: 18px; }
+  html[data-ff-theme="family-binder"] .page:not(.page-home) > .page-head:has(.lede)::after {
+    -webkit-mask-position: right 14px center; mask-position: right 14px center; -webkit-mask-size: auto min(84%, 92px); mask-size: auto min(84%, 92px);
+  }
+  html[data-ff-theme="family-binder"] .page-head > .lede { padding-right: 104px; }
+
+  html[data-ff-theme="family-binder"] body:has(.bare-main) { display: grid; place-items: center; min-height: 100dvh; padding-bottom: 28px; }
+  html[data-ff-theme="family-binder"] body:has(.bare-main) > #root { width: 100%; }
+  html[data-ff-theme="family-binder"] .bare-main { min-height: 0; padding: 48px 44px 44px 60px; }
+  html[data-ff-theme="family-binder"] .bare-main::before {
+    position: absolute; right: -15px; top: 44px; width: 14px; height: 210px; border-radius: 0 7px 7px 0; background: linear-gradient(180deg, var(--tabs));
+  }
+}
+
+/* ---------- Laptop and up: the rail is the binder's tabs ----------
+   They lie on the gutter, each with an edge in its color. The open one is
+   pulled out over the page, in full color. */
+@media screen and (min-width: 1024px) {
+  html[data-ff-theme="family-binder"] {
+    --rail-edge: calc(var(--ff-rail) - 6px);
+    --ff-col-gap: 1.75rem;
+  }
+  html[data-ff-theme="family-binder"] .shell {
+    background:
+      linear-gradient(90deg, rgb(60 40 20 / 0.1), transparent 22px),
+      linear-gradient(90deg, var(--gutter) calc(var(--rail-edge) - 1px), var(--ff-hair) 0 var(--rail-edge), transparent 0),
+      var(--ff-page);
+  }
+  html[data-ff-theme="family-binder"] .topbar { padding-left: 16px; }
+  html[data-ff-theme="family-binder"] .shell-page > main { padding-left: 16px; }
+  html[data-ff-theme="family-binder"] .notice { margin-left: 16px; }
+  html[data-ff-theme="family-binder"] .tabbar { padding: 18px 12px 24px 38px; pointer-events: auto; }
+  html[data-ff-theme="family-binder"] .tabbar ul { gap: 6px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  html[data-ff-theme="family-binder"] .tabbar a {
+    --ff-focus: var(--ff-ink);
+    min-height: 2.875rem; padding: 0.25rem 0.75rem; border: 1px solid var(--ff-hair); border-left: 6px solid var(--tone);
+    border-radius: 4px 14px 14px 4px; background: var(--ff-card); color: var(--ff-ink); font-size: 0.9375rem;
+  }
+  html[data-ff-theme="family-binder"] .tab-icon svg { width: 21px; height: 21px; color: var(--tone); }
+  html[data-ff-theme="family-binder"] .tabbar a:not([aria-current="page"]):hover { background: var(--ff-card); transform: translateX(3px); }
+  html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] {
+    --ff-focus: var(--on-tone);
+    border-color: var(--tone); background: var(--tone); color: var(--on-tone); transform: translateX(8px); box-shadow: 0 6px 14px -8px rgb(30 20 10 / 0.55);
+  }
+  html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] svg { color: inherit; }
+  html[data-ff-theme="family-binder"] .tabbar .dot { box-shadow: none; }
+  html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] .dot { background: var(--on-tone); color: var(--tone); box-shadow: none; }
+
+  html[data-ff-theme="family-binder"] h1 { font-size: 2.375rem; }
+  html[data-ff-theme="family-binder"] .page-head { padding: 22px 24px 20px; }
+  html[data-ff-theme="family-binder"] .page-home .stat { --side: clamp(12px, 1.41vw, 18px); gap: 0.5rem; padding: 22px var(--side) 14px; }
+  html[data-ff-theme="family-binder"] .page-home .stat::before { left: var(--side); width: 36px; }
+  html[data-ff-theme="family-binder"] .page-home .stat .num { font-size: min(3.5rem, 53cqi); }
+  html[data-ff-theme="family-binder"] .page-home .stat .lbl { font-size: 0.9375rem; }
+}
+
+/* ---------- Forced colors, and paper ---------- */
+/* The device sets the colors, and draws no shadows and no tabs: a place is
+   marked with its highlight color, and what the paper marked gets an edge. */
+@media (forced-colors: active) {
+  html[data-ff-theme="family-binder"] :is(.page-head, .callout, .form-msg, .seg, .tabbar ul, .tabbar a, .btn-primary, .theme-pick) { border: 1px solid; }
+  html[data-ff-theme="family-binder"],
+  html[data-ff-theme="family-binder"] :is(.shell, .bare-main) { background-image: none; }
+  html[data-ff-theme="family-binder"] .shell::before { content: none; }
+  html[data-ff-theme="family-binder"] :is(.page-head, .stat, .bare-main, .theme-pick, h2)::before,
+  html[data-ff-theme="family-binder"] :is(.page-head, .area-tile, .bare-main)::after { display: none; }
+  html[data-ff-theme="family-binder"] .tabbar a { border-color: Canvas; }
+  /* It stays within the edge that the rail has here. */
+  html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] { transform: none; }
+  html[data-ff-theme="family-binder"] :is(.tabbar, .seg) a[aria-current="page"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="family-binder"] .theme-pick:has(input:checked) { outline: 2px solid Highlight; }
+}
+/* A printer leaves out backgrounds, and white words with them. */
+@media print {
+  html[data-ff-theme="family-binder"] .page-head { margin: 0; padding: 0; background: none; }
+  html[data-ff-theme="family-binder"] :is(.family-mark, .row-icon, .empty-icon, .area-tile > svg) { background: none; }
+  html[data-ff-theme="family-binder"] :is(.page-head, .stat, h2, .theme-pick)::before,
+  html[data-ff-theme="family-binder"] :is(.page-head, .area-tile)::after { display: none; }
+  html[data-ff-theme="family-binder"] .callout-star { color: var(--amber); }
+  html[data-ff-theme="family-binder"] :is(.btn-primary, .seg a[aria-current="page"], fieldset.card > .legend) { border-color: var(--tone); background: none; color: var(--tone); }
+}
+@media not print {
+  html[data-ff-theme="family-binder"] .family-mark svg { display: none; }
+}

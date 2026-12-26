@@ -7,9 +7,10 @@ import { THEME_IDS } from "../../convex/lib/themes";
 import { THEMES } from "./themes";
 
 // A theme is the folder themes/<name>, with <name>.css over the parts in
-// parts.css, and its fonts.
+// parts.css, and its fonts. A font that more than one uses is in fonts/.
 
 const FOLDER = path.resolve("src/design/themes");
+const SHARED_FONTS = path.resolve("src/design/fonts");
 const INDEX_CSS = readFileSync("src/index.css", "utf8");
 const themes = readdirSync(FOLDER).map((name) => {
   const file = path.join(FOLDER, name, `${name}.css`);
@@ -100,6 +101,32 @@ it("is each theme that the backend takes, and no other", () => {
   expect(Object.keys(THEMES)).toEqual([...THEME_IDS]);
 });
 
+function expectLicenses(folder: string, files: string[]) {
+  const licenses = files.filter((f) => f.startsWith("OFL-"));
+  for (const font of files.filter((f) => f.endsWith(".woff2"))) {
+    const words = font.replace(".woff2", "").replaceAll("-", "");
+    const license = licenses.find((f) => f.replace(/^OFL-|\.txt$/g, "").toLowerCase() === words);
+    expect(license, `the license of ${font}`).toBeDefined();
+    expect(readFileSync(path.join(folder, license!), "utf8")).toContain("SIL OPEN FONT LICENSE Version 1.1");
+  }
+}
+
+describe("the fonts that themes share", () => {
+  const files = readdirSync(SHARED_FONTS);
+  const css = readFileSync(path.join(SHARED_FONTS, "fonts.css"), "utf8");
+
+  it("are in the app's one stylesheet, each from this folder, with its license", () => {
+    expect(INDEX_CSS).toContain('@import "./design/fonts/fonts.css";');
+    const urls = [...css.matchAll(/url\("?([^")]+)"?\)/g)].map(([, url]) => url);
+    expect(urls).toEqual(files.filter((f) => f.endsWith(".woff2")).map((f) => `./${f}`));
+    expectLicenses(SHARED_FONTS, files);
+  });
+
+  it("are each used by a theme", () => {
+    for (const [, family] of css.matchAll(/font-family: ("[^"]+")/g)) expect(themes.filter((theme) => theme.css.includes(family)), family).not.toEqual([]);
+  });
+});
+
 describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
   const html = `html[data-ff-theme="${name}"]`;
   const rules = rulesOf(root);
@@ -136,15 +163,7 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
   });
 
   it("carries the license of each font", () => {
-    const fonts = path.join(FOLDER, name, "fonts");
-    const files = fontsOf(name);
-    const licenses = files.filter((f) => f.startsWith("OFL-"));
-    for (const font of files.filter((f) => f.endsWith(".woff2"))) {
-      const words = font.replace(".woff2", "").replaceAll("-", "");
-      const license = licenses.find((f) => f.replace(/^OFL-|\.txt$/g, "").toLowerCase() === words);
-      expect(license, `the license of ${font}`).toBeDefined();
-      expect(readFileSync(path.join(fonts, license!), "utf8")).toContain("SIL OPEN FONT LICENSE Version 1.1");
-    }
+    expectLicenses(path.join(FOLDER, name, "fonts"), fontsOf(name));
   });
 
   it("does not mark what was lost as done", () => {
@@ -192,7 +211,8 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
   describe.each(["light", "dark"])("in %s", (mode) => {
     const light = tokensOf(rules, html);
     const tokens = new Map([...light, ...(mode === "dark" ? tokensOf(rules, `${html}[data-theme="dark"]`) : [])]);
-    const tones = rules.flatMap((rule) => (rule.selector.includes("[data-area=") ? rule.nodes : [])).flatMap((d) => (d.type === "decl" && d.prop === "--tone" ? [d.value] : []));
+    // What each Area sets: its color, and what goes with it.
+    const areas = rules.filter((rule) => rule.selector.includes("[data-area=")).map((rule) => new Map(rule.nodes.flatMap((d) => (d.type === "decl" && d.variable ? [[d.prop, d.value] as const] : [])))).filter((area) => area.has("--tone"));
 
     it("sets every color of parts.css", () => {
       const colors: string[] = [];
@@ -215,11 +235,16 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
     });
 
     it("writes at 4.5:1 or more on each Area's color", () => {
-      expect(tones.length).toBeGreaterThan(3);
-      for (const tone of tones) {
-        const here = new Map([...tokens, ["--tone", tone]]);
+      expect(areas.length).toBeGreaterThan(3);
+      for (const area of areas) {
+        const tone = area.get("--tone")!;
+        const here = new Map([...tokensOf(rulesOf(parts), ":root"), ...tokens, ...area]);
         const ratio = (ink: string, back: string) => contrast(colorOf(ink, here), colorOf(back, here));
         expect(ratio("var(--on-tone)", "var(--tone)"), `on ${tone}`).toBeGreaterThanOrEqual(4.5);
+        for (const back of ["--ff-page", "--ff-card", "--ff-sunken", "--tone-soft"]) {
+          expect(ratio("var(--ff-accent)", `var(${back})`), `a link in ${tone} on ${back}`).toBeGreaterThanOrEqual(4.5);
+          expect(ratio("var(--ff-focus)", `var(${back})`), `a ring of ${tone} on ${back}`).toBeGreaterThanOrEqual(3);
+        }
         for (const ink of ["--ff-ink", "--ff-ink-2", "--ff-ink-3"]) expect(ratio(`var(${ink})`, "var(--tone-soft)"), `${ink} on soft ${tone}`).toBeGreaterThanOrEqual(4.5);
         // What only some themes have: a page's title on a swipe of the color,
         // large and heavy, for which 3:1 is enough; words in a shade of the
@@ -229,17 +254,33 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
         if (has("--tone-ink")) for (const back of ["--ff-page", "--ff-card", "--ff-sunken", "--tone-soft", "--tone-soft-2", "--tone-wash"]) expect(ratio("var(--tone-ink)", `var(${back})`), `words in ${tone} on ${back}`).toBeGreaterThanOrEqual(4.5);
         if (has("--tone-wash")) for (const ink of ["--ff-ink", "--ff-ink-2", "--ff-ink-3"]) expect(ratio(`var(${ink})`, "var(--tone-wash)"), `${ink} in the light of ${tone}`).toBeGreaterThanOrEqual(4.5);
         if (has("--tone-mark")) for (const back of ["--ff-page", "--ff-card", "--ff-sunken", "--tone-wash"]) expect(ratio("var(--tone-mark)", `var(${back})`), `a ring of ${tone} on ${back}`).toBeGreaterThanOrEqual(3);
+        // The open page's tab in a dock that is dark in both.
+        if (has("--tone-lit")) {
+          expect(ratio("var(--on-lit)", "var(--tone-lit)"), `the open tab of ${tone}`).toBeGreaterThanOrEqual(4.5);
+          expect(ratio("var(--tone-lit)", "var(--dock)"), `a ring in the dock of ${tone}`).toBeGreaterThanOrEqual(3);
+        }
       }
+      if (tokens.has("--dock")) expect(contrast(colorOf("var(--dock-ink)", tokens), colorOf("var(--dock)", tokens))).toBeGreaterThanOrEqual(4.5);
     });
 
     it("draws and writes on what came of an action", () => {
       // Sticker Chart says it on its Areas' colors, checked above.
-      if (!tokens.has("--good-mark")) return;
+      if (!tokens.has("--good-soft")) return;
       const ratio = (ink: string, back: string) => contrast(colorOf(`var(${ink})`, tokens), colorOf(`var(${back})`, tokens));
       for (const back of ["--good-soft", "--alert-soft"]) expect(ratio("--ff-ink", back), back).toBeGreaterThanOrEqual(4.5);
-      expect(ratio("--good", "--ff-card")).toBeGreaterThanOrEqual(4.5);
+      for (const back of ["--ff-card", "--good-soft"]) expect(ratio("--good", back), back).toBeGreaterThanOrEqual(4.5);
       expect(ratio("--ff-alert", "--alert-soft")).toBeGreaterThanOrEqual(4.5);
-      for (const mark of ["--good-mark", "--alert-mark", "--warn-mark"]) expect(ratio("--on-state", mark), mark).toBeGreaterThanOrEqual(4.5);
+      if (tokens.has("--bad")) expect(ratio("--bad", "--alert-soft")).toBeGreaterThanOrEqual(4.5);
+      for (const mark of ["--good-mark", "--alert-mark", "--warn-mark"].filter((token) => tokens.has(token))) expect(ratio("--on-state", mark), mark).toBeGreaterThanOrEqual(4.5);
+    });
+
+    // The page of a binder on a table: --ff-page from a tablet up.
+    it("writes at 4.5:1 or more on the page of a wide screen", () => {
+      if (!tokens.has("--sheet")) return;
+      const inks = ["--ff-ink", "--ff-ink-soft", "--ff-ink-2", "--ff-ink-3", "--ff-alert"].map((ink) => [ink, tokens] as const);
+      const accents = areas.map((area) => ["--ff-accent", new Map([...tokens, ...area])] as const);
+      for (const [ink, here] of [...inks, ...accents]) expect(contrast(colorOf(`var(${ink})`, here), colorOf("var(--sheet)", tokens)), `${ink} ${here.get("--tone")}`).toBeGreaterThanOrEqual(4.5);
+      for (const line of ["--ff-line", "--field-line"]) expect(contrast(colorOf(`var(${line})`, tokens), colorOf("var(--sheet)", tokens)), line).toBeGreaterThanOrEqual(3);
     });
 
     it("draws the edge of a field, a button and a card at 3:1 or more", () => {
