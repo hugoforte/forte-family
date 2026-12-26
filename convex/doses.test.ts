@@ -338,6 +338,56 @@ describe("a Medication", () => {
     expect((await read(f.pat, f.samId))[0]).toBe("08:00 taken by Pat at 07:00");
   });
 
+  it("never says another amount of a Dose that was marked before the change", async () => {
+    const t = newTest();
+    const f = await family(t);
+    const medicationId = await added(f);
+    vi.setSystemTime(at(13));
+    await f.pat.mutation(api.health.markDose, { medicationId, dueAt: at(20), status: "taken" });
+    vi.setSystemTime(at(14));
+    await edit(f, medicationId, { amount: "20 mg" }, "now");
+    expect(await amounts(f)).toEqual(["08:00 10 mg", "20:00 10 mg"]);
+    // Nor once its time is gone from the schedule.
+    await edit(f, medicationId, { amount: "20 mg", times: [21 * 60] }, "now", 2);
+    expect(await amounts(f)).toEqual(["08:00 10 mg", "20:00 10 mg", "21:00 20 mg"]);
+    // Taken back, one that is still due is due as it is now.
+    await edit(f, medicationId, { amount: "20 mg" }, "now", 3);
+    const { dose } = (await day(f.pat, f.samId)).scheduled[1];
+    await f.pat.mutation(api.health.takeBackDose, { doseId: dose!._id, at: dose!.at });
+    expect(await amounts(f)).toEqual(["08:00 10 mg", "20:00 20 mg"]);
+  });
+
+  it.each([
+    { end: "change", left: ["08:00 not marked", "21:00 not marked"] },
+    { end: "stop", left: ["08:00 not marked"] },
+  ])("asks for no Dose that a $end took away, also when its mark is taken back", async ({ end, left }) => {
+    const f = await family(newTest());
+    const medicationId = await added(f);
+    vi.setSystemTime(at(13));
+    await f.pat.mutation(api.health.markDose, { medicationId, dueAt: at(20), status: "taken" });
+    if (end === "change") await edit(f, medicationId, { times: [8 * 60, 21 * 60] }, "now");
+    else await f.pat.mutation(api.health.stopMedication, { medicationId, version: 1 });
+    const { dose } = (await day(f.pat, f.samId)).scheduled.find((d) => d.dueAt === at(20))!;
+    await f.sam.mutation(api.health.takeBackDose, { doseId: dose!._id, at: dose!.at });
+    expect(await read(f.pat, f.samId)).toEqual(left);
+    expect(await refusal(f.pat.mutation(api.health.markDose, { medicationId, dueAt: at(20), status: "taken" }))).toBe("That Dose is no longer due; look at the list again");
+  });
+
+  it("goes over to another clock tomorrow without losing a Dose of today", async () => {
+    const t = newTest();
+    const f = await family(t);
+    const medicationId = await added(f);
+    // In Tokyo it is midnight at 10:00 in New York.
+    vi.setSystemTime(at(9));
+    await edit(f, medicationId, { timeZone: "Asia/Tokyo" }, "tomorrow");
+    expect(await read(f.pat, f.samId)).toEqual(["08:00 not marked", "20:00 not marked"]);
+    // And one that waits is gone when another takes its place, wherever its midnight was.
+    await edit(f, medicationId, { amount: "20 mg" }, "tomorrow", 2);
+    await edit(f, medicationId, { amount: "30 mg", times: [3 * 60], timeZone: "America/Los_Angeles" }, "tomorrow", 3);
+    expect(await amounts(f)).toEqual(["08:00 10 mg", "20:00 10 mg"]);
+    expect(await amounts(f, at(0, 0, 1))).toEqual(["06:00 30 mg"]);
+  });
+
   it("that waits for tomorrow can be changed again, and be made to start now", async () => {
     const t = newTest();
     const f = await family(t);

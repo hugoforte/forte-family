@@ -343,8 +343,8 @@ export async function openDose(ctx: QueryCtx | MutationCtx, caller: Caller, dose
 }
 
 // Marks a Dose, in the row it has or in a new one.
-export async function putDose(ctx: MutationCtx, by: Id<"members">, medication: Doc<"medications">, dose: Doc<"doses"> | undefined, mark: { dueAt?: number; status: string }): Promise<void> {
-  const marked = { status: mark.status, at: Date.now(), byId: by };
+export async function putDose(ctx: MutationCtx, by: Id<"members">, medication: Doc<"medications">, dose: Doc<"doses"> | undefined, mark: { dueAt?: number; amount?: string; status: string }): Promise<void> {
+  const marked = { status: mark.status, amount: mark.amount, at: Date.now(), byId: by };
   if (dose) await ctx.db.patch("doses", dose._id, marked);
   else await ctx.db.insert("doses", { memberId: medication.memberId, medicationId: medication._id, dueAt: mark.dueAt, ...marked });
 }

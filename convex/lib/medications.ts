@@ -29,7 +29,7 @@ import {
   waitingAbout,
   whoMarked,
 } from "./healthAccess";
-import { dueIn, endedAt, isAsNeeded, nextDayIn, parseMedication, sameMedication, sameTiming, startedAt, timingOf, type MedicationFields, type Schedule } from "./medicationRules";
+import { dueIn, endedAt, isAsNeeded, nextDayIn, parseMedication, sameMedication, sameTiming, startedAt, timingOf, withoutWaiting, type MedicationFields, type Schedule } from "./medicationRules";
 import { idOf, openProposal, recordHealthChange } from "./observations";
 import { asObject, parseVersion } from "./parse";
 import { applyOrPropose, EMPTIED_ARGS, type ProposalKind } from "./proposals";
@@ -40,6 +40,8 @@ const DAY = 24 * 60 * MINUTE;
 // A Dose taken back keeps its row, with who took it back and when: whoever saw
 // "Taken" before can see why it is gone.
 export const DOSE_STATUSES = { taken: "Taken", missed: "Missed", takenBack: "Taken back" } as const;
+
+const isMarked = ({ status }: Pick<Dose, "status">): boolean => status !== "takenBack";
 
 // How long after it was due, and before, a Dose can still be marked.
 const LATE = 3 * DAY;
@@ -123,8 +125,11 @@ const edit: ProposalKind<EditMedication> = {
   apply: async (ctx, { medicationId, version, starts, name, ...timing }, proposer) => {
     const medication = await openTaken(ctx, { medicationId, version }, proposer);
     const now = Date.now();
-    const from = starts === "now" ? now : nextDayIn(now, timing.timeZone);
-    const schedules = restarts(medication, timing, starts, now) ? startedAt(medication.schedules, timing, from) : medication.schedules;
+    const before = withoutWaiting(medication.schedules, now);
+    // Tomorrow on both clocks, where it goes over to another one: the midnight
+    // of a place far to the east is in the middle of today.
+    const tomorrow = Math.max(...[timing, before[before.length - 1]].map(({ timeZone }) => nextDayIn(now, timeZone)));
+    const schedules = restarts(medication, timing, starts, now) ? startedAt(before, timing, starts === "now" ? now : tomorrow) : medication.schedules;
     await recordHealthChange(ctx, proposer, await changeMedication(ctx, proposer, medicationId, version, { name, schedules }), "changed a Medication");
   },
 };
@@ -203,10 +208,14 @@ export async function dosesOf(ctx: QueryCtx, caller: Caller, { memberId, from, u
       const { _id: medicationId, name, schedules } = medication;
       const doses = new Map((await readDosesDue(ctx, medication, from, until)).map((dose) => [dose.dueAt!, dose]));
       const due = dueIn(schedules, from, until);
-      // One that was marked, and that a later change took from the schedule.
-      const others = [...doses.keys()].filter((dueAt) => !due.some((d) => d.dueAt === dueAt)).map((dueAt) => ({ dueAt, amount: undefined, timeZone: newest(medication).timeZone }));
+      // One that was marked, and that a later change took from the schedule. Its
+      // mark taken back, nothing is left of it: it is not due.
+      const others = [...doses.values()].filter((dose) => isMarked(dose) && !due.some((d) => d.dueAt === dose.dueAt)).map((dose) => ({ dueAt: dose.dueAt!, amount: dose.amount, timeZone: newest(medication).timeZone }));
       const scheduled = await Promise.all(
-        [...due, ...others].map(async (d) => ({ medicationId, name, ...d, dose: doses.has(d.dueAt) ? await marked(doses.get(d.dueAt)!) : undefined })),
+        [...due, ...others].map(async (d) => {
+          const dose = doses.get(d.dueAt);
+          return { medicationId, name, ...d, amount: dose && isMarked(dose) ? dose.amount : d.amount, dose: dose && (await marked(dose)) };
+        }),
       );
       const asNeeded = schedules.filter((s) => isAsNeeded(s) && s.from < until && (s.until === undefined || s.until > from));
       const last = asNeeded.length === 0 ? [] : await Promise.all((await readDosesAsNeeded(ctx, medication, from, MAX_AS_NEEDED)).map(marked));
@@ -298,22 +307,24 @@ export async function markDose(ctx: MutationCtx, caller: Caller, args: unknown):
   const { medication } = await openMedication(ctx, caller, medicationId);
   const now = Date.now();
   if (dueAt === undefined) {
-    if (status !== "taken" || !medication.schedules.some((s) => isAsNeeded(s) && s.from <= now && (s.until === undefined || s.until > now))) {
+    const schedule = medication.schedules.find((s) => isAsNeeded(s) && s.from <= now && (s.until === undefined || s.until > now));
+    if (status !== "taken" || !schedule) {
       throw new ConvexError("That Medication is not taken as needed now; look at it again");
     }
     // Nothing names this Dose, so what the caller saw does: with another one
     // marked since, theirs may be the same.
     const [before] = await readDosesAsNeeded(ctx, medication, now, 1);
     if (before?._id !== (last ?? undefined)) return { status: "already" };
-    await putDose(ctx, by, medication, undefined, { status });
+    await putDose(ctx, by, medication, undefined, { status, amount: schedule.amount });
     return { status: "marked" };
   }
   const at = dueAt as number;
   const [dose] = await readDosesDue(ctx, medication, at, at + 1);
-  if (dose && dose.status !== "takenBack") return { status: "already" };
-  if (!dose && dueIn(medication.schedules, at, at + 1).length === 0) throw new ConvexError("That Dose is no longer due; look at the list again");
+  if (dose && isMarked(dose)) return { status: "already" };
+  const [due] = dueIn(medication.schedules, at, at + 1);
+  if (!due) throw new ConvexError("That Dose is no longer due; look at the list again");
   if (at < now - LATE || at > now + EARLY) throw new ConvexError("Only the Doses of these days can be marked");
-  await putDose(ctx, by, medication, dose, { dueAt: at, status });
+  await putDose(ctx, by, medication, dose, { dueAt: at, status, amount: due.amount });
   return { status: "marked" };
 }
 
@@ -323,7 +334,7 @@ export async function takeBackDose(ctx: MutationCtx, caller: Caller, args: unkno
   const doseId = idOf(o.doseId);
   const by = await requireMarking(ctx, caller, () => openDose(ctx, caller, doseId));
   const dose = await openDose(ctx, caller, doseId);
-  if (dose.status !== "takenBack") {
+  if (isMarked(dose)) {
     // Marked again since the caller looked: that is another mark.
     if (dose.at !== o.at) throw new ConvexError("That Dose changed since; look at it again");
     const { medication } = await openMedication(ctx, caller, dose.medicationId);

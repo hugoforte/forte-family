@@ -510,6 +510,9 @@ export default defineSchema({
     medicationId: v.id("medications"),
     // When it was due. Absent for one taken as needed.
     dueAt: v.optional(v.number()),
+    // How much it was when it was marked: a change of the Medication since then
+    // says nothing else of it. Absent where the Medication says no amount.
+    amount: v.optional(v.string()),
     // A key of DOSE_STATUSES (lib/medications.ts); a string, as a Visit's kind.
     status: v.string(),
     // When and by whom that was marked, or taken back.

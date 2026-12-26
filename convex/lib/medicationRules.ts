@@ -81,6 +81,13 @@ export function startedAt(schedules: Schedule[], next: Timing, at: number): Sche
   return [...endedAt(schedules, at), { ...timingOf(next), from: at }].slice(-MAX_SCHEDULES);
 }
 
+// The schedules without one that has not started by now, as if it had never
+// been asked for: another one takes its place.
+export function withoutWaiting(schedules: Schedule[], now: number): Schedule[] {
+  const started = schedules.filter((s) => s.from <= now);
+  return started.length === schedules.length ? schedules : started.map((s, i) => (i === started.length - 1 ? { ...s, until: undefined } : s));
+}
+
 // The midnight that ends this day, on the clock of a time zone.
 export const nextDayIn = (at: number, timeZone: string): number => atMinutes(dayOf(at, timeZone) + 1, 0, timeZone);
 
