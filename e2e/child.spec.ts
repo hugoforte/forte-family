@@ -46,7 +46,7 @@ test("a Child's Home shows their Chores and Points, and nothing only a Parent de
   const main = page.getByRole("main");
   await expect(main.getByText(/^You have \d+ Points?\.$/)).toBeVisible();
   await expect(main.getByRole("heading", { name: "Your Chores" })).toBeVisible();
-  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(3);
+  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(4);
   await expect(main.getByRole("heading", { name: "Waiting for you" })).toHaveCount(0);
   await expect(main.getByText(/to confirm|to give/)).toHaveCount(0);
   await expectPhoneLayout(page);
@@ -130,6 +130,20 @@ test("a Child sees their own Health, no one else's, and only asks to delete", as
   await expect(page.getByRole("heading", { level: 1, name: "Trends" })).toBeVisible();
   await expect(page.getByRole("img", { name: /^Height: \d+ Observations / })).toBeVisible();
   await expect(page.getByRole("group", { name: "Whose Health" })).toHaveCount(0);
+  await expectPhoneLayout(page);
+});
+
+test("a Child sees the Family's Events, and nothing of the Parents' calendar or of Robin's", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("main").getByRole("list", { name: "Areas" }).getByRole("link", { name: /^Calendar/ }).click();
+  await page.getByRole("link", { name: "Next week" }).click();
+  await expect(page).toHaveURL(/\?week=/);
+  const week = page.getByRole("list", { name: /^The week, / });
+  // On the Parents' calendar too, which they are not told.
+  await expect(week.getByRole("link", { name: /^Dinner at the neighbors' .*Calendar: Family$/ })).toBeVisible();
+  await expect(week.getByRole("link", { name: /^Recycling goes out/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "What is shown" }).getByRole("listitem")).toHaveText(["Family", "Chores"]);
+  await expect(page.getByRole("main").getByText(/Parents|Budget evening|Busy|band/i)).toHaveCount(0);
   await expectPhoneLayout(page);
 });
 
