@@ -5,13 +5,13 @@
 import { makeFunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
 import { addDocument, askedDocuments, documentOf, editDocument, fileOf, listDocuments, proposedDocument, removeDocument, takeBackDocument } from "./lib/documents";
-import { healthPeople, NO_SUCH_RECORD, readSince } from "./lib/healthAccess";
+import { healthPeople, NO_SUCH_RECORD, readSince, SHARES_THEIR_OWN } from "./lib/healthAccess";
 import {
   addObservation,
   editObservation,
@@ -44,6 +44,7 @@ import {
 import { OBSERVATION_KINDS } from "./lib/observationRules";
 import { MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
 import { memberValuesOf, proposedValuesOf, saveValues, valuesOf } from "./lib/reportValues";
+import { addShare, proposedShareOf, sharesOf, stopShare, toShareOf } from "./lib/shares";
 import { addVisit, askedVisits, editVisit, listVisits, MAX_VISITS_SINCE, proposedVisit, removeVisit, visitOf, VISITS_PAGE, visitsSince } from "./lib/visits";
 import { describeActivity } from "../src/lib/activity";
 import { familyWithParentAndChild, newTest } from "./test.setup";
@@ -53,8 +54,10 @@ type As = Pick<T, "query" | "mutation" | "action">;
 // proposalId, visitProposalId, medicationProposalId, documentProposalId and
 // valuesProposalId: a waiting Proposal to delete the Observation, the Visit, the
 // Medication, the Health Document and its value, in the tests that ask for them,
-// and doseProposalId one to correct the old Dose. waitingId: a Health Document
-// that waits, in the test that asks for it.
+// doseProposalId one to correct the old Dose, and shareProposalId one to share
+// the Visit. waitingId: a Health Document that waits, in the test that asks for
+// it. shareId: a share of the Member's Weight, in the tests that ask for it, and
+// shareWithId who a record of theirs can be shared with.
 type Target = {
   memberId: string;
   observationId: string;
@@ -65,14 +68,17 @@ type Target = {
   documentId: string;
   waitingId: string;
   valueId: string;
+  shareId: string;
+  shareWithId: string;
   proposalId: string;
   visitProposalId: string;
   medicationProposalId: string;
   doseProposalId: string;
   documentProposalId: string;
   valuesProposalId: string;
+  shareProposalId: string;
 };
-const NO_PROPOSALS = { proposalId: "", visitProposalId: "", medicationProposalId: "", doseProposalId: "", documentProposalId: "", valuesProposalId: "" };
+const NO_PROPOSALS = { shareProposalId: "", proposalId: "", visitProposalId: "", medicationProposalId: "", doseProposalId: "", documentProposalId: "", valuesProposalId: "" };
 
 const AT = Date.UTC(2026, 0, 15, 8, 0);
 // Values no other text in the database holds, so a leak is found by its digits.
@@ -105,17 +111,23 @@ type HealthFunction = {
   core: (ctx: MutationCtx, caller: Caller, target: Target) => Promise<unknown>;
   // What a Parent, and a Child at Act, get for a record they may open.
   // "refused" with the words of `refused`.
-  parent: "read" | "applied" | "marked" | "takenBack" | "refused";
+  parent: "read" | "applied" | "marked" | "takenBack" | "refused" | "stopped";
   refused?: string;
-  child: "read" | "applied" | "proposed" | "marked" | "takenBack";
-  // What a Child at Suggest gets for a change, where it is no Proposal.
+  child: "read" | "applied" | "proposed" | "marked" | "takenBack" | "stopped";
+  // What a Child at Suggest gets for a change, where it is no Proposal, and
+  // what one at See gets, where it is no refusal.
   suggested?: string;
+  atSee?: string;
+  // What a Parent hears about a Child's, where only the Owner does it.
+  ofChild?: string;
   // What one that reads shows of the record.
   shows?: (target: Target) => object;
   // Asks about a waiting Proposal, so each record needs one.
   ofProposals?: true;
   // Asks about a Health Document that waits.
   ofWaiting?: true;
+  // Asks about a share.
+  ofShares?: true;
 };
 
 const add = ({ memberId }: Target) => ({ memberId, kind: "weight", at: AT, value: TYPED });
@@ -135,6 +147,7 @@ const addDoc = ({ memberId }: Target) => ({ memberId, ...TYPED_DOCUMENT, file: a
 const editDoc = ({ documentId }: Target) => ({ documentId, version: 1, ...TYPED_DOCUMENT });
 const aboutDoc = ({ documentId }: Target) => ({ documentId, version: 1 });
 const saveAll = ({ documentId, valueId }: Target) => ({ documentId, seen: [{ id: valueId, version: 1 }], lines: [{ id: valueId, ...TYPED_LINE }, LINE] });
+const shareOne = ({ memberId, visitId, shareWithId }: Target) => ({ memberId, what: "visit" as const, of: visitId, version: 1, withIds: [shareWithId] });
 const MARKS_NONE = "Your changes to Health wait for a Parent, so a Parent marks your Doses";
 
 const FUNCTIONS: Record<string, HealthFunction> = {
@@ -439,17 +452,71 @@ const FUNCTIONS: Record<string, HealthFunction> = {
     parent: "applied",
     child: "proposed",
   },
+  "health:shares": {
+    call: (as, { memberId }) => as.query(api.health.shares, { memberId }),
+    core: (ctx, caller, { memberId }) => sharesOf(ctx, caller, memberId),
+    parent: "read",
+    child: "read",
+    shows: ({ shareId, shareProposalId }) => ({
+      shares: [{ of: "weight", seen: { what: "kind", kind: "weight" }, with: [{ shareId, state: "seen" }] }],
+      asked: [{ proposalId: shareProposalId, seen: { what: "visit", with: VISIT.with }, with: [expect.any(String)] }],
+    }),
+    ofProposals: true,
+    ofShares: true,
+  },
+  "health:toShare": {
+    call: (as, { memberId, visitId }) => as.query(api.health.toShare, { memberId, what: "visit", of: visitId }),
+    core: (ctx, caller, { memberId, visitId }) => toShareOf(ctx, caller, { memberId, what: "visit", of: visitId }),
+    parent: "read",
+    ofChild: SHARES_THEIR_OWN,
+    child: "read",
+    shows: ({ shareWithId }) => ({ seen: { what: "visit", with: VISIT.with }, version: 1, people: expect.arrayContaining([expect.objectContaining({ _id: shareWithId, isSharedWith: false })]), isAsked: false }),
+  },
+  "health:proposedShare": {
+    call: (as, { shareProposalId: proposalId }) => as.query(api.health.proposedShare, { proposalId }),
+    core: (ctx, caller, { shareProposalId }) => proposedShareOf(ctx, caller, shareProposalId),
+    parent: "read",
+    child: "read",
+    shows: () => ({ seen: { what: "visit", with: VISIT.with, at: AT }, with: [expect.any(String)] }),
+    ofProposals: true,
+  },
+  "health:addShare": {
+    call: (as, target) => as.mutation(api.health.addShare, shareOne(target)),
+    core: (ctx, caller, target) => addShare(ctx, caller, shareOne(target)),
+    parent: "applied",
+    ofChild: SHARES_THEIR_OWN,
+    child: "proposed",
+  },
+  "health:stopShare": {
+    call: (as, { shareId }) => as.mutation(api.health.stopShare, { shareId }),
+    core: (ctx, caller, { shareId }) => stopShare(ctx, caller, { shareId }),
+    parent: "stopped",
+    child: "stopped",
+    // What takes something back is never refused to whoever may see it.
+    suggested: "stopped",
+    atSee: "stopped",
+    ofShares: true,
+  },
 };
 
 // Those that take no Member and no record. They have tests of their own.
-const ABOUT_NO_RECORD = ["health:people", "health:hasReminders"];
+const ABOUT_NO_RECORD = ["health:people", "health:hasReminders", "health:sharedWithMe"];
 
-// Those that run by themselves, for the Member that a Reminder is for. No
-// caller reaches them, and doseReminders.test.ts says what they give out.
-const INTERNAL = ["doseReminders:mend", "doseReminders:remind", "doseReminders:sendUntil"];
+// Those that open a share, to the Member it is shared with and to nobody who may
+// open the record anyway. healthShares.test.ts calls each as every kind of caller.
+const BY_SHARE = ["health:shared", "health:sharedObservations", "health:sharedFile"];
 
-// Run by a public one of the table above, as that one's own caller.
-const ASKED_BY_PUBLIC = ["health:whereFile"];
+// Those that run by themselves, for a Reminder or a share. No
+// caller reaches them, and doseReminders.test.ts and healthShares.test.ts say
+// what they give out.
+const INTERNAL = ["doseReminders:mend", "doseReminders:remind", "doseReminders:sendUntil", "healthShares:hold"];
+
+// Run by a public one, as that one's own caller.
+const ASKED_BY_PUBLIC: Record<string, (target: Target) => Record<string, string>> = {
+  "health:whereFile": ({ documentId }) => ({ documentId }),
+  // This share is of a Weight, with somebody else, and is no way to a file.
+  "health:whereSharedFile": ({ shareId }) => ({ shareId }),
+};
 
 // Whose Health each caller may open: a Parent their own and each Child's, a
 // Child their own. Everyone else, nobody's.
@@ -466,7 +533,7 @@ const NOBODY = ["removedParent", "removedChild", "stranger", "signedOut"] as con
 // removed. Each has one Weight and one Visit, and the last three targets have
 // none. With proposals, a deletion of each waits too, a Parent's and a removed
 // Member's among them, which no function makes: whose they are must not matter.
-async function family(t: T, { proposals = false, waiting = false } = {}) {
+async function family(t: T, { proposals = false, waiting = false, shares = false } = {}) {
   const { parentId: pat, childId: sam, asParent, asChild, asStranger } = await familyWithParentAndChild(t);
   const ids = await t.run(async (ctx) => {
     const member = async (name: string, role: "parent" | "child") =>
@@ -492,7 +559,7 @@ async function family(t: T, { proposals = false, waiting = false } = {}) {
     const medicationId = await medication(memberId);
     const documentId = await document(memberId);
     await t.run(async (ctx) => ctx.db.insert("doseReminders", { memberId, medicationId, at: DUE + 2 * DAY }));
-    return { memberId, observationId: await weight(memberId), visitId: await visit(memberId), medicationId, doseId: await dose(memberId, medicationId), oldDoseId: await dose(memberId, medicationId, OLD_DUE), documentId, waitingId: waiting ? await document(memberId, "%PDF-1.4 waits", "waiting") : "", valueId: await value(memberId, documentId), ...NO_PROPOSALS };
+    return { memberId, observationId: await weight(memberId), visitId: await visit(memberId), medicationId, doseId: await dose(memberId, medicationId), oldDoseId: await dose(memberId, medicationId, OLD_DUE), documentId, waitingId: waiting ? await document(memberId, "%PDF-1.4 waits", "waiting") : "", valueId: await value(memberId, documentId), shareId: "", shareWithId: { [pat]: ids.alex, [ids.alex]: pat, [sam]: ids.robin, [ids.robin]: sam }[memberId] ?? pat, ...NO_PROPOSALS };
   };
   const targets = {
     pat: await target(pat),
@@ -519,6 +586,9 @@ async function family(t: T, { proposals = false, waiting = false } = {}) {
   });
   await asParent.mutation(api.members.remove, { memberId: ids.max });
   await asParent.mutation(api.members.remove, { memberId: ids.kim });
+  // Of the removed ones too, whose shares went with them: whose they are must
+  // not matter.
+  if (shares) for (const target of Object.values(targets)) target.shareId = await share(t, target.memberId, "kind", "weight", target.shareWithId);
   if (proposals) {
     for (const target of Object.values(targets)) {
       const { memberId, observationId, visitId, medicationId, oldDoseId, documentId, valueId } = target;
@@ -532,6 +602,7 @@ async function family(t: T, { proposals = false, waiting = false } = {}) {
       target.doseProposalId = await waiting("dose.correct", { doseId: oldDoseId, at: AT, status: "missed" }, "Correct the mark of a Dose");
       target.documentProposalId = await waiting("document.delete", { documentId, version: 1 }, "Delete a Health Document");
       target.valuesProposalId = await waiting("values.save", { documentId, seen: [{ id: valueId, version: 1 }], lines: [] }, "Change the values of a Health Document");
+      target.shareProposalId = await waiting("share.add", shareOne(target), "Share a part of Health");
     }
   }
   const as = {
@@ -548,7 +619,7 @@ async function family(t: T, { proposals = false, waiting = false } = {}) {
     as,
     targets: {
       ...targets,
-      gone: { memberId: ids.kim, observationId: gone, visitId: goneVisit, medicationId: goneMedication, doseId: goneDose, oldDoseId: goneOldDose, documentId: goneDocument, waitingId: goneDocument, valueId: gone, ...NO_PROPOSALS },
+      gone: { memberId: ids.kim, observationId: gone, visitId: goneVisit, medicationId: goneMedication, doseId: goneDose, oldDoseId: goneOldDose, documentId: goneDocument, waitingId: goneDocument, valueId: gone, shareId: gone, shareWithId: pat, ...NO_PROPOSALS },
       // An id of another Health table among them.
       anotherTable: {
         memberId: targets.pat.observationId,
@@ -560,6 +631,9 @@ async function family(t: T, { proposals = false, waiting = false } = {}) {
         documentId: targets.pat.visitId,
         waitingId: targets.pat.visitId,
         valueId: targets.pat.valueId,
+        shareId: targets.pat.visitId,
+        shareWithId: targets.pat.visitId,
+        shareProposalId: pat,
         proposalId: pat,
         visitProposalId: pat,
         medicationProposalId: pat,
@@ -577,6 +651,9 @@ async function family(t: T, { proposals = false, waiting = false } = {}) {
         documentId: "",
         waitingId: "",
         valueId: "",
+        shareId: "",
+        shareWithId: "",
+        shareProposalId: "no such id",
         proposalId: "no such id",
         visitProposalId: "no such id",
         medicationProposalId: "no such id",
@@ -586,6 +663,17 @@ async function family(t: T, { proposals = false, waiting = false } = {}) {
       },
     } as Record<string, Target>,
   };
+}
+
+// A share as it stands once it was made, of anything and with anyone.
+async function share(t: T, ownerId: string, what: string, of: string, withId: string) {
+  return await t.run(async (ctx) => {
+    const owner = ownerId as Id<"members">;
+    const shareId = await ctx.db.insert("healthShares", { ownerId: owner, what, of, withId: withId as Id<"members">, ...(what === "kind" && { from: AT }), byId: owner });
+    const jobId = await ctx.scheduler.runAfter(20 * DAY, internal.healthShares.hold, { shareId, due: Date.now() + 20 * DAY });
+    await ctx.db.patch("healthShares", shareId, { jobId });
+    return shareId;
+  });
 }
 
 async function refusal(run: Promise<unknown>): Promise<unknown> {
@@ -606,6 +694,7 @@ const everything = async (t: T) =>
     doseCorrections: await ctx.db.query("doseCorrections").collect(),
     doseReminders: await ctx.db.query("doseReminders").collect(),
     healthDocuments: await ctx.db.query("healthDocuments").collect(),
+    healthShares: await ctx.db.query("healthShares").collect(),
     files: await ctx.db.system.query("_storage").collect(),
     proposals: await ctx.db.query("proposals").collect(),
     activity: await ctx.db.query("activity").collect(),
@@ -614,10 +703,12 @@ const everything = async (t: T) =>
     jobs: await ctx.db.system.query("_scheduled_functions").collect(),
   }));
 
+const needs = (fn: HealthFunction) => ({ proposals: fn.ofProposals, waiting: fn.ofWaiting, shares: fn.ofShares });
+
 // The Convex functions of every file about Health, in a folder too: Convex
 // makes one of any file's export, those in lib/ included.
 // lib/healthAccess.test.ts keeps any other file from reaching Health.
-const modules = import.meta.glob<Record<string, unknown>>(["./**/health*.ts", "./**/health/**/*.ts", "./**/observation*.ts", "./**/visit*.ts", "./**/medication*.ts", "./**/dose*.ts", "./**/document*.ts", "./**/report*.ts", "!./**/*.test.ts"], { eager: true });
+const modules = import.meta.glob<Record<string, unknown>>(["./**/health*.ts", "./**/health/**/*.ts", "./**/observation*.ts", "./**/visit*.ts", "./**/medication*.ts", "./**/dose*.ts", "./**/document*.ts", "./**/report*.ts", "./**/share*.ts", "!./**/*.test.ts"], { eager: true });
 type Registered = { isPublic?: boolean; isInternal?: boolean; isMutation?: boolean; exportArgs: () => string; exportReturns: () => string };
 const functions = Object.entries(modules).flatMap(([path, exports]) =>
   Object.entries(exports)
@@ -646,21 +737,25 @@ const BROKEN: unknown[] = [
   { documentId: "62.519", seen: "62.519", lines: [{ ...TYPED_LINE, id: 62.519 }] },
   { documentId: "62.519", seen: [], lines: [{ ...TYPED_LINE, result: 62.519 }] },
   { documentId: "62.519", seen: ["62.519"], lines: ["62.519"] },
+  { memberId: 62.519, what: "visit", of: "62.519".repeat(1000), version: 1, withIds: [62.519], shareId: 62.519 },
+  { memberId: "62.519", what: "62.519", of: "62.519", withIds: ["62.519"], shareId: { id: "62.519" } },
+  { memberId: "62.519", what: "kind", of: "62.519", withIds: "62.519", shareId: "62.519".repeat(1000) },
+  { memberId: "62.519", what: "document", of: "62.519", version: "62.519", withIds: ["62.519"], shareId: "62.519" },
 ];
 
 describe("every Health function", () => {
   // An internal one takes its caller from whichever code runs it, so none of
   // the tests below can say who gets in: each is named on its own.
   it("is public, and in the table above", () => {
-    expect(functions.map((p) => p.name).sort()).toEqual([...Object.keys(FUNCTIONS), ...ABOUT_NO_RECORD, ...INTERNAL, ...ASKED_BY_PUBLIC].sort());
-    expect(functions.filter((f) => !publicFunctions.includes(f)).map((f) => f.name).sort()).toEqual([...INTERNAL, ...ASKED_BY_PUBLIC].sort());
+    expect(functions.map((p) => p.name).sort()).toEqual([...Object.keys(FUNCTIONS), ...ABOUT_NO_RECORD, ...BY_SHARE, ...INTERNAL, ...Object.keys(ASKED_BY_PUBLIC)].sort());
+    expect(functions.filter((f) => !publicFunctions.includes(f)).map((f) => f.name).sort()).toEqual([...INTERNAL, ...Object.keys(ASKED_BY_PUBLIC)].sort());
   });
 
   it("that a public one runs opens nothing to anyone who may not open the record", async () => {
     const t = newTest();
-    const { as, targets } = await family(t);
-    for (const name of ASKED_BY_PUBLIC) {
-      const ask = async (who: As, whose: string) => await refusal(who.query(makeFunctionReference<"query">(name), { documentId: targets[whose].documentId }));
+    const { as, targets } = await family(t, { shares: true });
+    for (const [name, argsOf] of Object.entries(ASKED_BY_PUBLIC)) {
+      const ask = async (who: As, whose: string) => await refusal(who.query(makeFunctionReference<"query">(name), argsOf(targets[whose])));
       for (const [person, whose] of [["alex", "pat"], ["sam", "robin"], ["sam", "pat"], ["pat", "gone"]] as const) expect(await ask(as[person], whose)).toBe(NO_SUCH_RECORD);
       expect(await ask(as.signedOut, "pat")).toMatch(/^Not signed in/);
     }
@@ -702,7 +797,7 @@ describe("every Health function", () => {
       } else {
         expect([name, f.exportReturns()]).toEqual([name, "null"]);
         const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
-        expect([name, args.filter((arg) => !["memberId", "visitId", "medicationId", "documentId", "kind", "since", "before", "from", "until", "paginationOpts", "proposalId", "knowsEvery"].includes(arg))]).toEqual([name, []]);
+        expect([name, args.filter((arg) => !["memberId", "visitId", "medicationId", "documentId", "kind", "since", "before", "from", "until", "paginationOpts", "proposalId", "knowsEvery", "shareId", "what", "of", "asked"].includes(arg))]).toEqual([name, []]);
       }
     }
   });
@@ -713,7 +808,7 @@ describe("every Health function", () => {
         it(`opens ${MAY_OPEN[person].join(", ")} to ${person}, and gives one answer for everyone and everything else`, async () => {
           const role = person === "pat" || person === "alex" ? "parent" : "child";
           const t = newTest();
-          const { as, targets } = await family(t, { proposals: fn.ofProposals, waiting: fn.ofWaiting });
+          const { as, targets } = await family(t, needs(fn));
           const start = await everything(t);
           for (const [whose, target] of Object.entries(targets)) {
             if (MAY_OPEN[person].includes(whose)) continue;
@@ -722,8 +817,9 @@ describe("every Health function", () => {
           // A refusal leaves nothing behind either: no Proposal, no Activity.
           expect(await everything(t)).toEqual(start);
           for (const whose of MAY_OPEN[person]) {
-            const result = await (fn[role] === "refused" ? refusal(fn.call(as[person], targets[whose])) : fn.call(as[person], targets[whose]));
-            if (fn[role] === "refused") expect([whose, result]).toEqual([whose, fn.refused]);
+            const refused = whose !== person && fn.ofChild !== undefined ? fn.ofChild : fn[role] === "refused" ? fn.refused : undefined;
+            const result = await (refused !== undefined ? refusal(fn.call(as[person], targets[whose])) : fn.call(as[person], targets[whose]));
+            if (refused !== undefined) expect([whose, result]).toEqual([whose, refused]);
             else if (fn[role] === "read") expect(result).toMatchObject(fn.shows!(targets[whose]));
             else expect([whose, result]).toEqual([whose, expect.objectContaining({ status: fn[role] })]);
           }
@@ -732,7 +828,7 @@ describe("every Health function", () => {
 
       it("opens nothing to a removed Member, a stranger or someone signed out, their own old record included", async () => {
         const t = newTest();
-        const { as, targets } = await family(t, { proposals: fn.ofProposals, waiting: fn.ofWaiting });
+        const { as, targets } = await family(t, needs(fn));
         const start = await everything(t);
         for (const who of NOBODY) {
           for (const [whose, target] of Object.entries(targets)) {
@@ -744,7 +840,7 @@ describe("every Health function", () => {
 
       it("opens nothing to any Agent, whatever its Access", async () => {
         const t = newTest();
-        const { as, targets } = await family(t, { proposals: fn.ofProposals, waiting: fn.ofWaiting });
+        const { as, targets } = await family(t, needs(fn));
         for (const level of ACCESS_LEVELS) {
           for (const kind of ["parentsAgent", "childsAgent", "familyAgent"] as const) {
             const memberId = (kind === "parentsAgent" ? targets.pat : targets.sam).memberId as Id<"members">;
@@ -772,13 +868,13 @@ describe("every Health function", () => {
         const reads = fn.parent === "read";
         const expected = {
           off: "No Access to Health",
-          see: reads ? "read" : "Access to Health is See: no changes",
+          see: reads ? "read" : (fn.atSee ?? "Access to Health is See: no changes"),
           suggest: reads ? "read" : (fn.suggested ?? "proposed"),
           act: fn.child,
         };
         for (const level of ACCESS_LEVELS) {
           const t = newTest();
-          const { as, targets } = await family(t, { proposals: fn.ofProposals, waiting: fn.ofWaiting });
+          const { as, targets } = await family(t, needs(fn));
           await as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: targets.sam.memberId as Id<"members"> }, area: "health", level });
           for (const [whose, target] of Object.entries(targets)) {
             const others = level === "off" || (level === "see" && !reads);
@@ -796,6 +892,36 @@ describe("every Health function", () => {
           expect([level, own]).toEqual([level, expected[level]]);
         }
       });
+    });
+  }
+});
+
+// All that every Member has, shared with every other one. It opens by a share
+// alone (healthShares.test.ts), and never by whose it is.
+describe("a record that is Shared", () => {
+  for (const [name, fn] of Object.entries(FUNCTIONS)) {
+    it(`opens to nobody else through ${name}, nor to an Agent`, async () => {
+      const t = newTest();
+      const { as, targets } = await family(t, needs(fn));
+      for (const owner of PEOPLE) {
+        for (const other of PEOPLE) {
+          if (owner === other) continue;
+          const { memberId, visitId, medicationId, documentId } = targets[owner];
+          for (const [what, of] of [["kind", "weight"], ["visit", visitId], ["medication", medicationId], ["document", documentId]]) await share(t, memberId, what, of, targets[other].memberId);
+        }
+      }
+      await as.pat.mutation(api.access.set, { subject: { kind: "familyAgent" }, area: "health", level: "act" });
+      const start = await everything(t);
+      for (const person of PEOPLE) {
+        for (const [whose, target] of Object.entries(targets)) {
+          if (MAY_OPEN[person].includes(whose)) continue;
+          expect([person, whose, await refusal(fn.call(as[person], target))]).toEqual([person, whose, NO_SUCH_RECORD]);
+        }
+      }
+      for (const target of Object.values(targets)) {
+        expect(await refusal(t.run(async (ctx) => await fn.core(ctx, { kind: "familyAgent" }, target)))).toBe("No Agent has Access to Health yet");
+      }
+      expect(await everything(t)).toEqual(start);
     });
   }
 });

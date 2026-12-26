@@ -64,17 +64,20 @@ describe("the way to a Health table", () => {
   });
 
   it("is asked for by these files only, so that each new one is looked at", () => {
-    const importers = Object.keys(sources).filter((path) => /from "(\.\/|\.\.\/)*(lib\/)?(healthAccess|observations|visits|medications|documents|reportValues|doseReminders)"/.test(sources[path]));
+    const importers = Object.keys(sources).filter((path) => /from "(\.\/|\.\.\/)*(lib\/)?(healthAccess|observations|visits|medications|documents|reportValues|shares|doseReminders)"/.test(sources[path]));
     expect(importers.sort()).toEqual([
       "doseReminders.ts",
       "health.ts",
+      "healthShares.ts",
       "lib/documents.ts",
       "lib/doseReminders.ts",
       "lib/medications.ts",
       "lib/observations.ts",
       "lib/proposals.ts",
       "lib/reportValues.ts",
+      "lib/shares.ts",
       "lib/visits.ts",
+      "members.ts",
       "push.ts",
       "seed.ts",
     ]);

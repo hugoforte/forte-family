@@ -589,6 +589,30 @@ export default defineSchema({
     .index("by_medication", ["medicationId"])
     .index("by_member_at", ["memberId", "at"]),
 
+  // What a Member shares of their Health: one row for one kind of Observation,
+  // or one record, and one Member it is shared with. "The Family" is a row for
+  // each Member of that day. Read and written only through lib/healthAccess.ts
+  // (ADR-0012), which opens nothing by a row alone.
+  healthShares: defineTable({
+    ownerId: v.id("members"),
+    // One of SHARED_WHATS (lib/shareRules.ts); a string, as a Visit's kind.
+    what: v.string(),
+    // A key of OBSERVATION_KINDS, or the id of the Visit, the Medication or the
+    // Health Document.
+    of: v.string(),
+    withId: v.id("members"),
+    // For a kind: what was measured before this stays private, as does what was
+    // added before the share was made.
+    from: v.optional(v.number()),
+    // Who said yes: the Owner, or for a Child's the Parent who approved it.
+    byId: v.id("members"),
+    // The scheduled job that the share holds by. It is not in a Backup, and a
+    // stop cancels it: a row that a restore brings back opens nothing.
+    jobId: v.optional(v.string()),
+  })
+    .index("by_owner", ["ownerId", "what", "of"])
+    .index("by_with", ["withId"]),
+
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no
   // row.

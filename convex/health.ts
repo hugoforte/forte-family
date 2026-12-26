@@ -5,12 +5,13 @@
 // Convex logs the whole value when a validator refuses it (ADR-0012), so no
 // validator here ever gets a health value: a change takes its arguments
 // unchecked and lib/observations.ts, lib/visits.ts, lib/medications.ts,
-// lib/documents.ts or lib/reportValues.ts parses them, with refusals that never repeat what was sent; a
+// lib/documents.ts, lib/reportValues.ts or lib/shares.ts parses them, with refusals that never repeat what was sent; a
 // read declares no `returns`.
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v, type Validator } from "convex/values";
 import { internal } from "./_generated/api";
-import { action, internalQuery, mutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { action, internalQuery, mutation, query, type ActionCtx } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import {
   addDocument as addOneDocument,
@@ -64,6 +65,19 @@ import {
   type RemoveObservation,
 } from "./lib/observations";
 import { memberValuesOf, proposedValuesOf, saveValues as saveAllValues, valuesOf, type SaveValues } from "./lib/reportValues";
+import type { AddShare } from "./lib/shareRules";
+import {
+  addShare as addOneShare,
+  proposedShareOf,
+  sharedFileOf,
+  sharedObservationsOf,
+  sharedOf,
+  sharedWith,
+  sharesOf,
+  stopShare as stopOneShare,
+  toShareOf,
+  type StopShare,
+} from "./lib/shares";
 import {
   addVisit as addOneVisit,
   askedVisits,
@@ -229,14 +243,15 @@ export const proposedDocument = query({
 // request sent again, and a query cannot read a file.
 export const file = action({
   args: { documentId: v.string() },
-  handler: async (ctx, { documentId }): Promise<{ contentType: string; bytes: ArrayBuffer }> => {
-    const { storageId, contentType } = await ctx.runQuery(internal.health.whereFile, { documentId });
-    const stored = await ctx.storage.get(storageId);
-    // Deleted in this very moment.
-    if (!stored) throw new ConvexError(NO_SUCH_RECORD);
-    return { contentType, bytes: await stored.arrayBuffer() };
-  },
+  handler: async (ctx, { documentId }): Promise<{ contentType: string; bytes: ArrayBuffer }> => await bytesOf(ctx, await ctx.runQuery(internal.health.whereFile, { documentId })),
 });
+
+async function bytesOf(ctx: ActionCtx, { storageId, contentType }: { storageId: Id<"_storage">; contentType: string }): Promise<{ contentType: string; bytes: ArrayBuffer }> {
+  const stored = await ctx.storage.get(storageId);
+  // Deleted in this very moment.
+  if (!stored) throw new ConvexError(NO_SUCH_RECORD);
+  return { contentType, bytes: await stored.arrayBuffer() };
+}
 
 // For `file` alone, which asks as its own caller.
 export const whereFile = internalQuery({
@@ -394,4 +409,69 @@ export const correctDose = mutation({
 export const proposedDose = query({
   args: { proposalId: v.string() },
   handler: async (ctx, { proposalId }) => await proposedDoseChange(ctx, await getCaller(ctx), proposalId),
+});
+
+// --- Sharing (lib/shares.ts). None of the functions above opens anything
+// because it is shared.
+
+// What one Member shares, with whom and since when, and what a Child asked to.
+export const shares = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await sharesOf(ctx, await getCaller(ctx), memberId),
+});
+
+// What sharing one kind or one record would show, and to whom it can be shown.
+// `of`: the kind of Observation, or the record's id.
+export const toShare = query({
+  args: { memberId: v.string(), what: v.string(), of: v.string() },
+  handler: async (ctx, args) => await toShareOf(ctx, await getCaller(ctx), args),
+});
+
+export const proposedShare = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await proposedShareOf(ctx, await getCaller(ctx), proposalId),
+});
+
+export const addShare = mutation({
+  args: unchecked<AddShare>(),
+  returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
+  handler: async (ctx, args: unknown) => await addOneShare(ctx, await getCaller(ctx), args),
+});
+
+export const stopShare = mutation({
+  args: unchecked<StopShare>(),
+  returns: v.object({ status: v.literal("stopped") }),
+  handler: async (ctx, args: unknown) => await stopOneShare(ctx, await getCaller(ctx), args),
+});
+
+// All that others share with the caller. `asked`, here and below: any number, so
+// that the page asks a new question. To one it asked before, its Convex client
+// gives the answer it kept, for a moment after a lost connection too.
+export const sharedWithMe = query({
+  args: { asked: v.optional(v.number()) },
+  handler: async (ctx) => await sharedWith(ctx, await getCaller(ctx)),
+});
+
+// The one record of a share, for the Member it is shared with and nobody else.
+export const shared = query({
+  args: { shareId: v.string(), asked: v.optional(v.number()) },
+  handler: async (ctx, { shareId }) => await sharedOf(ctx, await getCaller(ctx), shareId),
+});
+
+// The values of a kind that is shared, newest first.
+export const sharedObservations = query({
+  args: { shareId: v.string(), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args) => await sharedObservationsOf(ctx, await getCaller(ctx), args),
+});
+
+// The file of a report that is shared, as `file` gives it to its Owner.
+export const sharedFile = action({
+  args: { shareId: v.string() },
+  handler: async (ctx, { shareId }): Promise<{ contentType: string; bytes: ArrayBuffer }> => await bytesOf(ctx, await ctx.runQuery(internal.health.whereSharedFile, { shareId })),
+});
+
+// For `sharedFile` alone, which asks as its own caller.
+export const whereSharedFile = internalQuery({
+  args: { shareId: v.string() },
+  handler: async (ctx, { shareId }) => await sharedFileOf(ctx, await getCaller(ctx), shareId),
 });
