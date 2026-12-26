@@ -30,9 +30,10 @@ export function seenName(seen: Seen): string {
 }
 
 // What goes along, what does not, and what will. healthAccess.ts decides it
-// (partOf, readShared), and healthShares.test.ts holds it to these words.
+// (partOf, readShared), and healthShares.test.ts holds it to these words. What a
+// Child asks to share is shared when a Parent says yes, not when they ask.
 const GOES_ALONG: Record<SharedWhat, string[]> = {
-  kind: ["They see each value from now on, also one added next week or next year, until it is stopped.", "They see no value from before now, and none from a report."],
+  kind: ["They see each value added once it is shared, also next week or next year, until it is stopped.", "They see no value from before that, and none from a report."],
   visit: ["They do not see its note, nor that there is one.", "If the Visit changes, they see the change."],
   medication: ["They do not see which Doses were taken, nor its Reminder.", "If the Medication changes or is stopped, they see that too."],
   document: ["They can open the whole file, with every name, date and value in it.", "They do not see the list of values typed in from it.", "If its title or its date changes, they see that too."],

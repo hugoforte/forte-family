@@ -136,7 +136,7 @@ function ShareForm({ viewer, about: { whose, what, of }, shown }: { viewer: Doc<
         <p className="notice m-0">There is nobody to share it with. {isChild ? "Your Parents see your Health anyway, and no other Child has Access to Health." : "No other Member has Access to Health."}</p>
       ) : (
         <form onSubmit={submit} aria-label="Share" className="card gap-4">
-          <fieldset disabled={pending} className="stack gap-1">
+          <fieldset disabled={pending} className="stack min-w-0 gap-1">
             <legend className="row-title">Share it with</legend>
             {people.map(({ _id, name, isSharedWith }) => (
               <label key={_id} className="check">
@@ -152,7 +152,7 @@ function ShareForm({ viewer, about: { whose, what, of }, shown }: { viewer: Doc<
                     setPicked(next);
                   }}
                 />
-                <span>
+                <span className="min-w-0">
                   {name} {isSharedWith && <span className="meta">sees it already</span>}
                 </span>
               </label>

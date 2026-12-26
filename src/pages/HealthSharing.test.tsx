@@ -182,7 +182,7 @@ describe("the form to share", () => {
   });
 
   it.each([
-    ["kind", KIND, /Pulse.*They see each value from now on, also one added next week.*They see no value from before now, and none from a report\./],
+    ["kind", KIND, /Pulse.*They see each value added once it is shared, also next week or next year, until it is stopped\.They see no value from before that, and none from a report\./],
     ["medication", { what: "medication", name: "White tablet", schedules: [daily("10 mg", day(12, 1), day(12, 27, 0, 0)), daily("20 mg", day(12, 27, 0, 0))] }, /White tablet 10 mgEvery day at 8:00 AMFrom tomorrow: 20 mg, every day at 8:00 AM.*They do not see which Doses were taken, nor its Reminder\./],
     ["medication", { what: "medication", name: "Old tablet", schedules: [daily("5 mg", day(1, 1), day(6, 1))], stoppedAt: day(6, 1) }, /Old tablet 5 mgStopped Jun 1/],
     ["document", DOCUMENT, /CholesterolLab Report · Dec 1 · Northside Lab.*They can open the whole file, with every name, date and value in it\.They do not see the list of values typed in from it\./],
