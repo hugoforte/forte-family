@@ -35,6 +35,8 @@ const refused = (...lines) => ["- Preparing Convex functions...", "", "\x1b[31m�
 const VALIDATOR = "Validator: v.object({at: v.float64(), kind: v.string()})";
 const LEFT_OUT =
   '(scripts/ci/deploy.mjs left out what the row holds, because that can be a Member\'s health. Look the row up by its ID in the Convex dashboard, and read "Taking a change back" in docs/guides/ci-and-deploy.md.)';
+const LEFT_OUT_NO_ID =
+  '(scripts/ci/deploy.mjs left out what the row holds, because that can be a Member\'s health. Convex gave no ID, so look for the row in the Convex dashboard by the table and the field, where they are named here, and read "Taking a change back" in docs/guides/ci-and-deploy.md.)';
 const shown = (lines) => {
   const show = withoutRows();
   return lines.map(show).filter((line) => line !== null).map((line) => line.replaceAll(/\x1b\[\d+m/g, ""));
@@ -51,9 +53,9 @@ describe("a deploy that Convex refuses, because a row does not fit", () => {
     expect(shown(refused(sentence, "Path: .schedules[0].amount", 'Value: "1 tablet"', "Validator: v.float64()")).slice(3)).toEqual([sentence, "Path: .schedules[0].amount", LEFT_OUT, "Validator: v.float64()", ""]);
   });
 
-  it("names the table of a row that was written while the deploy ran", () => {
+  it("sends nobody to an ID that is not there, for a row that was written while the deploy ran", () => {
     const sentence = 'New document in table "visits" does not match the schema: Object is missing the required field `at`. Consider wrapping the field validator in `v.optional(...)` if this is expected.';
-    expect(shown(refused(sentence, "", 'Object: {note: "All well."}', VALIDATOR)).slice(3)).toEqual([sentence, "", LEFT_OUT, VALIDATOR, ""]);
+    expect(shown(refused(sentence, "", 'Object: {note: "All well."}', VALIDATOR)).slice(3)).toEqual([sentence, "", LEFT_OUT_NO_ID, VALIDATOR, ""]);
   });
 
   it("leaves the value out of the sentence that starts with it", () => {
@@ -68,14 +70,14 @@ describe("a deploy that Convex refuses, because a row does not fit", () => {
   });
 
   it("leaves out words that it does not know, and says so once", () => {
-    expect(shown(refused("The row {note: 'All well.'}", "is not as it should be")).slice(3)).toEqual([LEFT_OUT, ""]);
+    expect(shown(refused("The row {note: 'All well.'}", "is not as it should be")).slice(3)).toEqual([LEFT_OUT_NO_ID, ""]);
     const sentence = 'Document with ID "mn74a0" in table "visits" does not match the schema: ';
     expect(shown(refused(`${sentence}note is "All well."`, VALIDATOR)).slice(3)).toEqual([`${sentence}…\n${LEFT_OUT}`, VALIDATOR, ""]);
     expect(shown([`✖ Schema validation failed: ${sentence}{note: "All well."}`])).toEqual([`✖ Schema validation failed: ${sentence}…\n${LEFT_OUT}`]);
   });
 
   it("leaves out a row that comes after what it has to be", () => {
-    expect(shown(refused(VALIDATOR, 'Object: {note: "All well."}')).slice(3)).toEqual([VALIDATOR, LEFT_OUT, ""]);
+    expect(shown(refused(VALIDATOR, 'Object: {note: "All well."}')).slice(3)).toEqual([VALIDATOR, LEFT_OUT_NO_ID, ""]);
   });
 });
 
@@ -113,7 +115,7 @@ describe("the command it runs", () => {
   });
 
   it("leaves out the row of a refused one", async () => {
-    expect((await run('console.error("✖ Schema validation failed.\\nObject: {note: 1}\\nValidator: v.any()"); process.exit(1)')).lines).toEqual(["✖ Schema validation failed.", LEFT_OUT, "Validator: v.any()"]);
+    expect((await run('console.error("✖ Schema validation failed.\\nObject: {note: 1}\\nValidator: v.any()"); process.exit(1)')).lines).toEqual(["✖ Schema validation failed.", LEFT_OUT_NO_ID, "Validator: v.any()"]);
   });
 
   it("does not pass for done when it was stopped, or never ran", async () => {
@@ -124,7 +126,11 @@ describe("the command it runs", () => {
   it("is done when the command is, also when something that it started is not", async () => {
     const start = Date.now();
     const holdsStderr = 'spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }).unref()';
-    expect(await run(`const { spawn } = require("node:child_process"); ${holdsStderr}; console.error("done")`)).toEqual({ code: 0, lines: ["done"] });
+    const runHeld = (script) => run(`const { spawn } = require("node:child_process"); ${holdsStderr}; ${script}`);
+    // The last line has no end, and goes through the filter like any other.
+    const [done, refusal] = await Promise.all([runHeld('process.stderr.write("one\\ndone ✖"); process.exitCode = 3'), runHeld('process.stderr.write("✖ Schema validation failed.\\nObject: {note: 1}")')]);
+    expect(done).toEqual({ code: 3, lines: ["one", "done ✖"] });
+    expect(refusal).toEqual({ code: 0, lines: ["✖ Schema validation failed.", LEFT_OUT_NO_ID] });
     expect(Date.now() - start).toBeLessThan(12_000);
   }, 20_000);
 });

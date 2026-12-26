@@ -13,7 +13,7 @@ How ForteFamily is built, tested and deployed, and how another family deploys it
 
 Revert its pull request, and the push to `main` deploys the older code. **Look at `convex/schema.ts` first.** Convex refuses a schema that some row in the table does not fit. The app then stays as it was. Convex writes that whole row into the refusal: of a Health table, that is a Member's health value with its name. Everyone in the Vercel team can read the build log, so `scripts/ci/deploy.mjs` leaves the row out and shows the table, the row's id, the field and what it has to be. A deploy that does not go through that script prints the row: one by hand, and a build of a commit from before the script did this.
 
-- **When a deploy is refused**, look the row up by its ID in the Convex dashboard. Then change the schema so that the row fits, or change the row, and deploy again.
+- **When a deploy is refused**, look the row up by its ID in the Convex dashboard. A row that was written while the deploy ran is refused without an ID: look at the newest rows of the table for the field that the log names. Then change the schema so that the row fits, or change the row, and deploy again.
 - **Never take back what makes room for rows that are there.** In the table `observations` that is the field `text` and that `value` is optional: once a value from a report is saved, both stay. Revert only the pull request that writes such values. The older code leaves the rows alone, and they go with their report.
 - **When a revert changes the schema of a Health table**, keep the lines of the schema that the rows need, and revert the rest.
 

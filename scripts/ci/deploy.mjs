@@ -9,7 +9,9 @@
 // Convex refuses a schema that a row does not fit, and writes the whole row.
 // Everyone in the Vercel team can read the build log, so the row is left out.
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createInterface } from "node:readline";
+import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
 
 /**
@@ -38,8 +40,11 @@ const REASON =
 const LINE = /^(\W*Schema validation failed( in component "[^"]*")?\.|Path: [^"{]*|Validator: .*|)$/;
 // This reason starts with the value.
 const LITERAL = /^`.*(` does not match literal validator `v\.literal\(.*\)`\.(Path: [^\s"{]*)?( \(fix [\w ]+\))?)$/;
-const LEFT_OUT =
-  '(scripts/ci/deploy.mjs left out what the row holds, because that can be a Member\'s health. Look the row up by its ID in the Convex dashboard, and read "Taking a change back" in docs/guides/ci-and-deploy.md.)';
+/** @param {boolean} hasId */
+const leftOut = (hasId) =>
+  `(scripts/ci/deploy.mjs left out what the row holds, because that can be a Member's health. ${
+    hasId ? "Look the row up by its ID in the Convex dashboard" : "Convex gave no ID, so look for the row in the Convex dashboard by the table and the field, where they are named here"
+  }, and read "Taking a change back" in docs/guides/ci-and-deploy.md.)`;
 
 /**
  * What the log shows for each line that Convex writes, one after the other:
@@ -50,9 +55,10 @@ export function withoutRows() {
   let isEnd = false;
   let isRefusal = false;
   let isSaid = false;
+  let hasId = false;
   /** @param {string[]} shown */
   const leaveOut = (...shown) => {
-    if (!isSaid) shown.push(LEFT_OUT);
+    if (!isSaid) shown.push(leftOut(hasId));
     isSaid = true;
     return shown.length ? shown.join("\n") : null;
   };
@@ -66,6 +72,7 @@ export function withoutRows() {
       const literal = LITERAL.exec(reason);
       isRefusal = !literal && !reason.startsWith("Found ID ");
       isSaid = false;
+      hasId = sentence[0].startsWith("Document with ID ");
       if (BEFORE.test(before) && REASON.test(reason)) return line;
       return leaveOut(`${BEFORE.test(before) ? before : ""}${sentence[0]}${literal ? `\`…${literal[1]}` : "…"}`);
     }
@@ -90,12 +97,20 @@ const REST_MS = 2_000;
 export async function runWithoutRows(command, args, write) {
   const child = spawn(command, args, { stdio: ["inherit", "inherit", "pipe"] });
   const show = withoutRows();
-  createInterface({ input: child.stderr, crlfDelay: Infinity }).on("line", (line) => {
+  // A stream of its own, because one that is destroyed never gives its last line
+  // when that has no end.
+  const text = child.stderr.pipe(new PassThrough());
+  const lines = createInterface({ input: text, crlfDelay: Infinity }).on("line", (line) => {
     const shown = show(line);
     if (shown !== null) write(shown);
   });
+  const isRead = once(lines, "close");
   child.on("exit", () => setTimeout(() => child.stderr.destroy(), REST_MS).unref());
-  return await new Promise((resolve, reject) => child.on("error", reject).on("close", (code) => resolve(code ?? 1)));
+  /** @type {number | null} */
+  const code = await new Promise((resolve, reject) => child.on("error", reject).on("close", resolve));
+  text.end();
+  await isRead;
+  return code ?? 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
