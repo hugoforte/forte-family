@@ -11,6 +11,7 @@ const page = new DOMParser().parseFromString(readFileSync("index.html", "utf8"),
 const manifest = JSON.parse(readFileSync("public/manifest.webmanifest", "utf8")) as { background_color: string; theme_color: string; icons: { src: string; sizes: string }[] };
 const theme = page.documentElement.dataset.ffTheme!;
 const cssOf = (id: string) => readFileSync(`src/design/themes/${id}/${id}.css`, "utf8");
+const sharedFonts = readFileSync("src/design/fonts/fonts.css", "utf8");
 // Light, then dark.
 const pageColorsOf = (id: string) => [...cssOf(id).matchAll(/--ff-page: (#[0-9a-f]{6});/g)].map(([, color]) => color);
 const pageColors = pageColorsOf(theme);
@@ -117,7 +118,9 @@ describe("the first paint", () => {
   });
 
   it.each(THEME_IDS)("asks at once for the fonts of the theme it shows, and for no other's: %s", (id) => {
-    const fonts = [...cssOf(id).matchAll(/url\("\.\/(fonts\/[^"]+)"\)/g)].map(([, file]) => `/src/design/themes/${id}/${file}`);
+    const own = [...cssOf(id).matchAll(/url\("\.\/(fonts\/[^"]+)"\)/g)].map(([, file]) => `/src/design/themes/${id}/${file}`);
+    const shared = [...sharedFonts.matchAll(/font-family: ("[^"]+");\s+src: url\("\.\/([^"]+)"\)/g)].flatMap(([, family, file]) => (cssOf(id).includes(family) ? [`/src/design/fonts/${file}`] : []));
+    const fonts = [...own, ...shared];
     const device = runOn({ dark: false, kept: { [THEME_KEY]: id } });
     // What is in a <template> is not in the page, and no browser asks for it.
     const preloads = [...device.doc.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]')];

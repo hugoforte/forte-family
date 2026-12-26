@@ -7,9 +7,10 @@ import { THEME_IDS } from "../../convex/lib/themes";
 import { THEMES } from "./themes";
 
 // A theme is the folder themes/<name>, with <name>.css over the parts in
-// parts.css, and its fonts.
+// parts.css, and its fonts. A font that more than one uses is in fonts/.
 
 const FOLDER = path.resolve("src/design/themes");
+const SHARED_FONTS = path.resolve("src/design/fonts");
 const INDEX_CSS = readFileSync("src/index.css", "utf8");
 const themes = readdirSync(FOLDER).map((name) => {
   const file = path.join(FOLDER, name, `${name}.css`);
@@ -100,7 +101,33 @@ it("is each theme that the backend takes, and no other", () => {
   expect(Object.keys(THEMES)).toEqual([...THEME_IDS]);
 });
 
-describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
+function expectLicenses(folder: string, files: string[]) {
+  const licenses = files.filter((f) => f.startsWith("OFL-"));
+  for (const font of files.filter((f) => f.endsWith(".woff2"))) {
+    const words = font.replace(".woff2", "").replaceAll("-", "");
+    const license = licenses.find((f) => f.replace(/^OFL-|\.txt$/g, "").toLowerCase() === words);
+    expect(license, `the license of ${font}`).toBeDefined();
+    expect(readFileSync(path.join(folder, license!), "utf8")).toContain("SIL OPEN FONT LICENSE Version 1.1");
+  }
+}
+
+describe("the fonts that themes share", () => {
+  const files = readdirSync(SHARED_FONTS);
+  const css = readFileSync(path.join(SHARED_FONTS, "fonts.css"), "utf8");
+
+  it("are in the app's one stylesheet, each from this folder, with its license", () => {
+    expect(INDEX_CSS).toContain('@import "./design/fonts/fonts.css";');
+    const urls = [...css.matchAll(/url\("?([^")]+)"?\)/g)].map(([, url]) => url);
+    expect(urls).toEqual(files.filter((f) => f.endsWith(".woff2")).map((f) => `./${f}`));
+    expectLicenses(SHARED_FONTS, files);
+  });
+
+  it("are each used by a theme", () => {
+    for (const [, family] of css.matchAll(/font-family: ("[^"]+")/g)) expect(themes.filter((theme) => theme.css.includes(family)), family).not.toEqual([]);
+  });
+});
+
+describe.each(themes)("the theme $name",({ name, file, css, root }) => {
   const html = `html[data-ff-theme="${name}"]`;
   const rules = rulesOf(root);
 
@@ -136,15 +163,7 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
   });
 
   it("carries the license of each font", () => {
-    const fonts = path.join(FOLDER, name, "fonts");
-    const files = fontsOf(name);
-    const licenses = files.filter((f) => f.startsWith("OFL-"));
-    for (const font of files.filter((f) => f.endsWith(".woff2"))) {
-      const words = font.replace(".woff2", "").replaceAll("-", "");
-      const license = licenses.find((f) => f.replace(/^OFL-|\.txt$/g, "").toLowerCase() === words);
-      expect(license, `the license of ${font}`).toBeDefined();
-      expect(readFileSync(path.join(fonts, license!), "utf8")).toContain("SIL OPEN FONT LICENSE Version 1.1");
-    }
+    expectLicenses(path.join(FOLDER, name, "fonts"), fontsOf(name));
   });
 
   it("does not mark what was lost as done", () => {
