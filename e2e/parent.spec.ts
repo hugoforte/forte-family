@@ -77,7 +77,11 @@ test("no page scrolls sideways when text is twice as large", async ({ page }) =>
     // Every one of these has a second heading once its content is in, but Access.
     await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).first()).toBeVisible();
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-    await expectPhoneLayout(page);
+    // A phone, and a small laptop, which has no room for two columns then.
+    for (const width of [375, 1024]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expectPhoneLayout(page);
+    }
   }
 });
 

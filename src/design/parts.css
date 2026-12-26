@@ -56,6 +56,7 @@
   --ff-read: 46rem; /* a page of one column, from laptop up */
   --ff-gap: 1.5rem; /* between a page's blocks */
   --ff-col-gap: 2rem;
+  --ff-col-min: 20rem; /* the narrowest a column gets beside another */
 }
 
 @layer base {
@@ -299,10 +300,11 @@
     .tabbar .dot { position: static; margin-left: auto; }
 
     /* One readable column, or two columns that fill the page. The columns
-       end where they end: no block moves to the other one as it grows. */
+       end where they end: no block moves to the other one as it grows. Large
+       text leaves no room for two, so they go one under the other again. */
     .page { width: 100%; max-width: var(--ff-read); margin: 0 auto; }
     .page.page-columns { max-width: none; }
-    .page-columns .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; column-gap: var(--ff-col-gap); }
+    .page-columns .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ff-col-min)), 1fr)); align-items: start; gap: var(--ff-gap) var(--ff-col-gap); }
     .page-columns .col { display: flex; flex-direction: column; gap: var(--ff-gap); min-width: 0; }
   }
 
