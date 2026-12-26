@@ -415,6 +415,8 @@
   /* ---------- Tablet and up ---------- */
   @media (min-width: 700px) {
     .shell, .tabbar ul { max-width: var(--ff-shell-tablet); }
+    /* Each wide enough for a blood pressure and its unit on one line. */
+    .obs-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); }
   }
 
   /* ---------- Laptop and up ---------- */
@@ -450,7 +452,8 @@
     .page.page-columns { max-width: none; }
     .page-columns .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ff-col-min)), 1fr)); align-items: start; gap: var(--ff-gap) var(--ff-col-gap); }
     .page-columns .col { display: flex; flex-direction: column; gap: var(--ff-gap); min-width: 0; }
-    /* Each wide enough for a blood pressure and its unit on one line. */
+    /* A little narrower still fits that line, and keeps two cards beside each
+       other in the narrowest of these columns. */
     .obs-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
 
     /* Home: what waits shares its row with the next workout when there is
