@@ -160,9 +160,7 @@ export function signOutHere(signOut: () => void): void {
   keepIt();
 }
 
-async function tellWorkos(): Promise<void> {
-  const id = read(TO_END_KEY);
-  if (id === null) return;
+async function tellWorkos(id: string): Promise<void> {
   const url = new URL("https://api.workos.com/user_management/sessions/logout");
   url.searchParams.set("session_id", id);
   try {
@@ -178,15 +176,20 @@ async function tellWorkos(): Promise<void> {
 
 // How long "Sign in" waits at most for the old session to end.
 const END_WAIT_MS = 3000;
-let ending: Promise<void> | null = null;
+// The request that is on its way, and the session it is about.
+let ending: { id: string; told: Promise<void> } | null = null;
 
 // Ends the old session at WorkOS, if there is one to end. To be waited for
 // before going to AuthKit: while that session is open, max_age=0 asks its
 // Member to sign in again, and not whoever is next, and the new sign-in keeps
 // the session's id, so a request that comes late would end it.
-export function endOldSession(): Promise<void> {
-  ending ??= tellWorkos().finally(() => (ending = null));
-  return ending;
+export async function endOldSession(): Promise<void> {
+  const id = read(TO_END_KEY);
+  if (id === null) return;
+  if (ending?.id !== id) ending = { id, told: tellWorkos(id) };
+  const mine = ending;
+  await mine.told;
+  if (ending === mine) ending = null;
 }
 
 // For the sign-in page. WorkOS heard of most sign-outs already, and then this

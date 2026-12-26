@@ -196,6 +196,25 @@ describe("after a sign-out without a connection", () => {
     expect(timeout).toHaveBeenCalledWith(3000);
   });
 
+  it("the next Member gets a form of their own, also when someone else came and went while the first request was on its way", async () => {
+    await samSignsOutOffline();
+    workos.offline = false;
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(new AbortController().signal);
+    let letGo = () => {};
+    workos.logoutsHeld = new Promise((resolve) => (letGo = resolve));
+    const tab = await openTab();
+    workos.logoutsHeld = null;
+    const robin = await signInAs("robin");
+    workos.offline = true;
+    robin.signOut();
+    robin.close();
+    workos.offline = false;
+    const tapped = tab.tapSignIn();
+    letGo();
+    expect(workos.authorize(await tapped)).toEqual({ form: true });
+    isIn(await comeBack(went.to.at(-1)!, workos.fillInForm("kim")), "kim");
+  });
+
   it("the same Member's session goes on under its id, and the app does not end it", async () => {
     await samSignsOutOffline();
     const sams = workos.cookie!;
