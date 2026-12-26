@@ -1,9 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-// What the forms that change a Chore, a Reward, a Workout or a Program share
-// when the record is changed elsewhere (by another Member, an Agent, or the
-// same Member on another device) while one is open. The backend refuses a
-// save of a version that is no longer the record's. So the form holds the
+// What the forms that change a Chore, a Reward, a Workout, a Program or an
+// Observation share when the record is changed elsewhere (by another Member, an
+// Agent, or the same Member on another device) while one is open. The backend
+// refuses a save of a version that is no longer the record's. So the form holds the
 // record as it opened, says when the live one is no longer that, and starts
 // again from the live one when the Member asks.
 
@@ -11,7 +11,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 // and how often the form was started again from that (loads). Key the form by
 // loads, so each load starts it afresh.
 export type Editing<T> = { opened: T; now: T; loads: number; load: () => void };
-type What = "Chore" | "Reward" | "Workout" | "Program";
+type What = "Chore" | "Reward" | "Workout" | "Program" | "Observation";
 
 // What came of a form that has closed, or of a field that saves at once: saved,
 // or lost with what was typed.
@@ -21,13 +21,14 @@ export type Notify = (message: Message) => void;
 // The message at the top of the page. A lost form can be far below it, where
 // the message would go unseen, and took the focus with it; so the message
 // takes the focus, which brings it into view, unless the Member is in another
-// field.
-export function PageMessage({ message }: { message: Message | null }) {
+// field. With takesFocus every message does, for a page on which what was
+// pressed may go with any of them.
+export function PageMessage({ message, takesFocus = false }: { message: Message | null; takesFocus?: boolean }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const lost = typeof message === "object" && message !== null;
   useEffect(() => {
-    if (lost && (document.activeElement === null || document.activeElement === document.body)) ref.current?.focus();
-  }, [message, lost]);
+    if ((lost || takesFocus) && (document.activeElement === null || document.activeElement === document.body)) ref.current?.focus();
+  }, [message, lost, takesFocus]);
   if (!message) return null;
   return (
     <p ref={ref} role="status" tabIndex={-1} className={`form-msg status-msg ${lost ? "lost-msg" : ""}`}>

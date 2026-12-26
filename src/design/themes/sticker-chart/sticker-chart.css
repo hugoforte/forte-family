@@ -60,6 +60,7 @@ html[data-ff-theme="sticker-chart"] {
   --coral: #ff8e6e;
   --sky: #8dbbff;
   --mint: #62d5b9;
+  --pink: #ffa3c4;
   --kraft: #e6cfa6;
   --on-tone: #211b14;
 
@@ -120,6 +121,7 @@ html[data-ff-theme="sticker-chart"] :is([data-area="home"], [data-area="proposal
 html[data-ff-theme="sticker-chart"] [data-area="chores"] { --tone: var(--coral); }
 html[data-ff-theme="sticker-chart"] [data-area="training"] { --tone: var(--sky); }
 html[data-ff-theme="sticker-chart"] [data-area="rewards"] { --tone: var(--mint); }
+html[data-ff-theme="sticker-chart"] [data-area="health"] { --tone: var(--pink); }
 html[data-ff-theme="sticker-chart"] :is([data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="theme"], [data-area="more"]) { --tone: var(--kraft); }
 html[data-ff-theme="sticker-chart"],
 html[data-ff-theme="sticker-chart"] [data-area] {
@@ -133,7 +135,7 @@ html[data-ff-theme="sticker-chart"] {
   background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 24px 24px;
 }
-html[data-ff-theme="sticker-chart"] :is(h1, h2, .topbar .family, .area-tile .name, .stat .num, .callout strong) { font-weight: 800; line-height: 1.15; }
+html[data-ff-theme="sticker-chart"] :is(h1, h2, .topbar .family, .area-tile .name, .stat .num, .callout strong, .obs-value) { font-weight: 800; line-height: 1.15; }
 /* Large text stops where the longest one-word title fills a phone's line. */
 html[data-ff-theme="sticker-chart"] h1 { font-size: min(2rem, 11vw); }
 html[data-ff-theme="sticker-chart"] h2 { font-size: 1.25rem; }
@@ -343,6 +345,7 @@ html[data-ff-theme="sticker-chart"] .btn:not(:disabled, [aria-disabled="true"], 
   html[data-ff-theme="sticker-chart"] .tabbar a:hover .tab-icon { transform: rotate(-4deg); }
   html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] { border-color: var(--ff-line); background: var(--ff-card); box-shadow: 3px 3px 0 var(--shadow); }
   html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] .tab-icon { transform: rotate(-6deg); }
+  html[data-ff-theme="sticker-chart"] .rail-head { font: 800 1.0625rem/1.2 var(--ff-display); color: var(--ff-ink); }
 }
 
 /* ---------- Forced colors ---------- */
@@ -353,7 +356,7 @@ html[data-ff-theme="sticker-chart"] .btn:not(:disabled, [aria-disabled="true"], 
   html[data-ff-theme="sticker-chart"] :is(.tabbar a, .tabbar .tab-icon, .btn-quiet, .btn-danger) { border-color: Canvas; }
   html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] { border-color: Highlight; }
   html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] .tab-icon,
-  html[data-ff-theme="sticker-chart"] .seg a[aria-current="page"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="sticker-chart"] :is(.seg a[aria-current="page"], .chips [aria-pressed="true"]) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   html[data-ff-theme="sticker-chart"] .theme-pick:has(input:checked) { outline: 2px solid Highlight; }
 }
 /* A printer leaves out backgrounds, and pale words with them. */

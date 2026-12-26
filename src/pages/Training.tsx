@@ -22,6 +22,7 @@ import { Empty } from "../design/Empty";
 import { ShowErrorMessage } from "../design/notices";
 import { TrainingNav } from "../design/trainingUi";
 import { userMessage } from "../lib/errors";
+import { typedNumber } from "../lib/numbers";
 import { deviceTimeZone, formatWhen, fromLocalInput, toLocalInput } from "../lib/time";
 import { setsText, toKg, weightInput } from "../lib/training";
 import { ProgramCard } from "./ProgramCard";
@@ -319,16 +320,6 @@ function toDraft(e: Workout["exercises"][number], unit: WeightUnit): ExerciseDra
       stored: s,
     })),
   };
-}
-
-// A number the Member typed, a comma read as a decimal point, or undefined
-// when the field is empty.
-function typedNumber(raw: string, what: string): number | undefined {
-  const text = raw.trim().replace(",", ".");
-  if (text === "") return undefined;
-  const n = Number(text);
-  if (!Number.isFinite(n)) throw new ConvexError(`${what} is not a number`);
-  return n;
 }
 
 function fromDraft(e: ExerciseDraft, type: ExerciseType, unit: WeightUnit) {

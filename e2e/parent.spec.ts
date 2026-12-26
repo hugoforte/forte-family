@@ -6,6 +6,7 @@ import { expectPhoneLayout } from "./phone-layout";
 test("a Parent reaches every page without a tab from More, and comes back", async ({ page }) => {
   await page.goto("/");
   for (const [name, back] of [
+    ["Health", "More"],
     ["Family", "More"],
     ["Access", "Family"],
     ["Activity", "More"],
@@ -100,10 +101,12 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
-    // Every one of these has a second heading once its content is in, but Access.
-    await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).first()).toBeVisible();
+    // Every one of these has a second heading once its content is in, but
+    // Access and the form to add an Observation.
+    const form = page.getByRole("form", { name: "Add an Observation" });
+    await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).or(form).first()).toBeVisible();
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     // A small phone, a phone, and a small laptop, which has no room for two
     // columns then.
@@ -224,6 +227,48 @@ test("a Parent sets an Agent's Access and sees it in Activity", async ({ page })
   await page.goto("/access");
   await page.getByLabel("Whose Access").selectOption({ label: "Robin Example's Agent" });
   await page.getByRole("list", { name: "Access of Robin Example's Agent" }).getByLabel("Health").selectOption("off");
+});
+
+test("a Parent adds an Observation of their own, changes it and deletes it, and sees a Child's", async ({ page }) => {
+  await openHealth();
+  await expect(page.getByText("Only you see your Health.")).toBeVisible();
+  await page.getByRole("link", { name: "Add an Observation" }).click();
+  const add = page.getByRole("form", { name: "Add an Observation" });
+  await expect(add.getByLabel("Whose")).toHaveValue(/.+/);
+  await add.getByLabel("What").selectOption({ label: "Pulse" });
+  await add.getByLabel("Beats a minute").fill("61");
+  await expectPhoneLayout(page);
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Pulse added.");
+
+  // The newest is first, also when an earlier run left one.
+  const history = page.getByRole("list", { name: "History" });
+  await history.getByRole("button", { name: /^Edit Pulse/ }).first().click();
+  const edit = page.getByRole("form", { name: "Edit Pulse" });
+  await expect(edit.getByLabel("Beats a minute")).toHaveValue("61");
+  await edit.getByLabel("Beats a minute").fill("63");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status")).toHaveText("Pulse saved.");
+  await expect(page.getByRole("list", { name: "Latest" }).getByText(/^63/)).toBeVisible();
+
+  await history.getByRole("button", { name: /^Edit Pulse/ }).first().click();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await edit.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("status")).toHaveText("Pulse deleted.");
+
+  await page.getByRole("group", { name: "Whose Health" }).getByRole("button", { name: "Robin" }).click();
+  await expect(page.getByRole("list", { name: "Latest for Robin" }).getByText("Height")).toBeVisible();
+  await expect(page.getByText("Robin and the Parents see Robin's Health.")).toBeVisible();
+  await expectPhoneLayout(page);
+
+  // On a laptop the Areas are in the rail.
+  async function openHealth() {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+    await page.getByRole("list", { name: "Areas" }).getByRole("link", { name: "Health", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Health" })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

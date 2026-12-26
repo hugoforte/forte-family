@@ -18,7 +18,11 @@ vi.mock("@workos-inc/authkit-react", () => ({
 // The signed-in pages are not under test here.
 vi.mock("./design/AppShell", () => ({ AppShell: () => <p>The app</p> }));
 
+const loadAnew = vi.fn();
+vi.mock("./lib/signedOut", async (original) => ({ ...(await original<object>()), loadAnew: () => loadAnew() }));
+
 const { default: App } = await import("./App");
+const { rememberSignOut, SIGNED_OUT_KEY } = await import("./lib/signedOut");
 
 function renderApp() {
   return render(
@@ -75,5 +79,16 @@ describe("the gate after sign-in", () => {
     );
     expect(await screen.findByRole("heading", { name: "Your sign-in needs a reset" })).toBeInTheDocument();
     expect(link).toHaveBeenCalledTimes(2);
+  });
+
+  // The last test here: from then on this page stays signed out.
+  it("shows nothing more, and loads anew, once the Member signs out in another tab", async () => {
+    viewer = { _id: "m1", name: "Sam", role: "child" };
+    renderApp();
+    expect(screen.getByText("The app")).toBeInTheDocument();
+    rememberSignOut();
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: SIGNED_OUT_KEY })));
+    expect(screen.queryByText("The app")).not.toBeInTheDocument();
+    expect(loadAnew).toHaveBeenCalledOnce();
   });
 });

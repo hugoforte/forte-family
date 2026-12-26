@@ -59,6 +59,7 @@ html[data-ff-theme="family-binder"] {
   --tomato: #b42318; --tomato-paper: #fde2dd;
   --teal: #0b6b61; --teal-paper: #d3eee9;
   --amber: #8a5300; --amber-paper: #fbebc9;
+  --rose: #a3154c; --rose-paper: #fbdfe9;
   --walnut: #3b2f27; --walnut-paper: #ece3d5;
   --on-tone: #ffffff;
 
@@ -111,6 +112,7 @@ html[data-ff-theme="family-binder"] {
     --tomato: #ff9787; --tomato-paper: #3d1c18;
     --teal: #5fd3c3; --teal-paper: #14302c;
     --amber: #f5bd55; --amber-paper: #352915;
+    --rose: #ff8db5; --rose-paper: #3a1825;
     --walnut: #e8dccb; --walnut-paper: #3e342b;
     --on-tone: #1a140f;
 
@@ -142,6 +144,7 @@ html[data-ff-theme="family-binder"] [data-area="home"] { --tone: var(--clay); --
 html[data-ff-theme="family-binder"] :is([data-area="chores"], [data-area="rewards"]) { --tone: var(--tomato); --tone-soft: var(--tomato-paper); --tone-lit: #ff9787; }
 html[data-ff-theme="family-binder"] [data-area="training"] { --tone: var(--teal); --tone-soft: var(--teal-paper); --tone-lit: #5fd3c3; }
 html[data-ff-theme="family-binder"] [data-area="proposals"] { --tone: var(--amber); --tone-soft: var(--amber-paper); --tone-lit: #f5bd55; }
+html[data-ff-theme="family-binder"] [data-area="health"] { --tone: var(--rose); --tone-soft: var(--rose-paper); --tone-lit: #ff8db5; }
 html[data-ff-theme="family-binder"] :is([data-area="more"], [data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="theme"]) { --tone: var(--walnut); --tone-soft: var(--walnut-paper); --tone-lit: #e8dccb; }
 html[data-ff-theme="family-binder"],
 html[data-ff-theme="family-binder"] [data-area] {
@@ -155,7 +158,7 @@ html[data-ff-theme="family-binder"] [data-area] {
 /* ---------- Base: dotted paper ---------- */
 html[data-ff-theme="family-binder"] { background: radial-gradient(var(--dots) 1px, transparent 1.3px) 0 0 / 22px 22px, var(--ff-page); }
 html[data-ff-theme="family-binder"] body { line-height: 1.45; }
-html[data-ff-theme="family-binder"] :is(h1, .topbar .family, .stat .num, .callout strong) { font-weight: 620; }
+html[data-ff-theme="family-binder"] :is(h1, .topbar .family, .stat .num, .callout strong, .obs-value) { font-weight: 620; }
 /* Large text stops where the longest one-word title fills a phone's divider. */
 html[data-ff-theme="family-binder"] h1 { font-size: min(2rem, 10vw); line-height: 1.08; letter-spacing: -0.015em; text-wrap: balance; }
 html[data-ff-theme="family-binder"] h2 { font-family: var(--ff-font); font-size: 1.0625rem; line-height: 1.25; letter-spacing: 0; }
@@ -235,6 +238,8 @@ html[data-ff-theme="family-binder"] .row-icon { width: 42px; height: 42px; borde
 html[data-ff-theme="family-binder"] .row-icon svg { width: 22px; height: 22px; }
 html[data-ff-theme="family-binder"] .link-row { min-height: 3.375rem; border-radius: 1rem; color: var(--ff-ink); }
 html[data-ff-theme="family-binder"] .chev { font-size: 1.5rem; line-height: 1; color: var(--ff-ink-3); }
+
+html[data-ff-theme="family-binder"] .obs-value { line-height: 1.05; font-variant-numeric: lining-nums; letter-spacing: -0.01em; color: var(--tone); }
 
 /* ---------- Home: each count and each Area has its tab ---------- */
 /* A count is as large as its card lets "50+" stay in one piece, and the card's
@@ -408,9 +413,11 @@ html[data-ff-theme="family-binder"] .btn:not(:disabled, [aria-disabled="true"], 
   }
   html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] svg { color: inherit; }
   html[data-ff-theme="family-binder"] .tabbar .dot { box-shadow: none; }
+  html[data-ff-theme="family-binder"] .rail-head { font: 620 1.0625rem/1.25rem var(--ff-display); }
   html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] .dot { background: var(--on-tone); color: var(--tone); box-shadow: none; }
 
   html[data-ff-theme="family-binder"] h1 { font-size: 2.375rem; }
+  html[data-ff-theme="family-binder"] .obs-value { font-size: 2.125rem; }
   html[data-ff-theme="family-binder"] .page-head { padding: 22px 24px 20px; }
   html[data-ff-theme="family-binder"] .page-home .stat { --side: clamp(12px, 1.41vw, 18px); gap: 0.5rem; padding: 22px var(--side) 14px; }
   html[data-ff-theme="family-binder"] .page-home .stat::before { left: var(--side); width: 36px; }
@@ -430,7 +437,7 @@ html[data-ff-theme="family-binder"] .btn:not(:disabled, [aria-disabled="true"], 
   html[data-ff-theme="family-binder"] .tabbar a { border-color: Canvas; }
   /* It stays within the edge that the rail has here. */
   html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] { transform: none; }
-  html[data-ff-theme="family-binder"] :is(.tabbar, .seg) a[aria-current="page"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="family-binder"] :is(:is(.tabbar, .seg) a[aria-current="page"], .chips [aria-pressed="true"]) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   html[data-ff-theme="family-binder"] .theme-pick:has(input:checked) { outline: 2px solid Highlight; }
 }
 /* A printer leaves out backgrounds, and white words with them. */

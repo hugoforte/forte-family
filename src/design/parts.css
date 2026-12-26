@@ -83,6 +83,9 @@
 [data-area="more"] {
   --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Ccircle cx='5' cy='12' r='1.9'/%3E%3Ccircle cx='12' cy='12' r='1.9'/%3E%3Ccircle cx='19' cy='12' r='1.9'/%3E%3C/svg%3E");
 }
+[data-area="health"] {
+  --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z'/%3E%3Cpath d='M8 11h2l1-2 2 4 1-2h2'/%3E%3C/svg%3E");
+}
 [data-area="family"] {
   --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='3'/%3E%3Cpath d='M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6'/%3E%3Ccircle cx='17' cy='9' r='2.4'/%3E%3Cpath d='M15.5 14.2c3 .2 5.5 2.6 5.5 5.8'/%3E%3C/svg%3E");
 }
@@ -270,6 +273,19 @@
   /* A Member with Access to no built Area. */
   .home-areas:not(:has(.area-tile)) { display: none; }
 
+  /* ---------- Health ---------- */
+  /* Whose records the page shows: a button for each, the pressed one on. */
+  .chips { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+  /* The latest value of each kind, with its age on one line across a row of them. */
+  .obs-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); gap: 0.75rem; }
+  .obs-cards > .card { gap: 0.25rem; }
+  .obs-cards > .card > :last-child { margin-top: auto; }
+  .obs-value { font-family: var(--ff-display); font-size: 1.875rem; line-height: 1.1; font-weight: var(--ff-bold); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .obs-value .meta { font-family: var(--ff-font); font-weight: var(--ff-medium); letter-spacing: 0; }
+  /* Of two numbers each stays with its unit; the unit of one alone may go under it. */
+  .obs-part:not(:only-child) { white-space: nowrap; }
+  .obs-part + .obs-part { margin-left: 0.1em; }
+
   /* ---------- Text ---------- */
   .meta { font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
   .meta-minor { font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-3); }
@@ -423,6 +439,9 @@
     .tabbar .tab-icon { padding: 0; }
     .tabbar a[aria-current="page"] .tab-icon { background: none; }
     .tabbar .dot { position: static; margin-left: auto; font-size: 0.75rem; }
+    /* The Areas that have no tab, under the places that have one. */
+    .rail-areas { margin-top: 1.125rem; }
+    .rail-head { margin-bottom: 0.375rem; padding: 0 0.75rem; font-size: 0.8125rem; line-height: 1.25rem; font-weight: var(--ff-bold); color: var(--ff-ink-2); }
 
     /* One readable column, or two columns that fill the page. The columns
        end where they end: no block moves to the other one as it grows. Large
@@ -431,6 +450,8 @@
     .page.page-columns { max-width: none; }
     .page-columns .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ff-col-min)), 1fr)); align-items: start; gap: var(--ff-gap) var(--ff-col-gap); }
     .page-columns .col { display: flex; flex-direction: column; gap: var(--ff-gap); min-width: 0; }
+    /* Each wide enough for a blood pressure and its unit on one line. */
+    .obs-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
 
     /* Home: what waits shares its row with the next workout when there is
        one, each as high as the other, and there is room. Everything else

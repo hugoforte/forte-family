@@ -2,7 +2,9 @@ import { Link } from "react-router-dom";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { knownTheme } from "../../convex/lib/themes";
 import { areaOf } from "../design/area";
+import { HEALTH, useHasHealth } from "../design/healthUi";
 import { Icon, type IconName } from "../design/Icon";
+import { ShowNothingOnError } from "../design/notices";
 import { THEMES } from "../design/themes";
 
 type Entry = { to: string; icon: IconName; title: string; about: string };
@@ -32,6 +34,9 @@ export function More({ viewer }: { viewer: Doc<"members"> }) {
       </div>
       <div className="columns">
         <div className="col">
+          <ShowNothingOnError what="list of Areas">
+            <Areas />
+          </ShowNothingOnError>
           <Entries title="Family" entries={family} />
         </div>
         <div className="col">
@@ -40,6 +45,12 @@ export function More({ viewer }: { viewer: Doc<"members"> }) {
       </div>
     </section>
   );
+}
+
+// The Areas that have no tab, but for one a Parent turned Off for this Member.
+function Areas() {
+  if (!useHasHealth()) return null;
+  return <Entries title="Areas" entries={[{ to: HEALTH.to, icon: HEALTH.icon, title: HEALTH.name, about: HEALTH.about }]} />;
 }
 
 function Entries({ title, entries }: { title: string; entries: Entry[] }) {

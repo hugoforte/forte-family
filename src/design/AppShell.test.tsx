@@ -1,17 +1,21 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { MemoryRouter, useNavigate } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
+import { RAIL_QUERY } from "../lib/wide";
 
 const state = vi.hoisted(() => ({
   order: [] as string[],
   forget: vi.fn(),
+  signOut: () => {},
   // What proposals:pending answers, or throws.
   pending: undefined as { entries: unknown[]; more: boolean } | Error | undefined,
   asked: [] as string[],
   // What family:get answers.
   family: undefined as { name: string; theme?: string } | undefined,
+  // What health:people answers: nobody for a Member with Health Off.
+  people: undefined as unknown[] | undefined,
 }));
 
 vi.mock("convex/react", () => ({
@@ -19,13 +23,22 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(query);
     state.asked.push(name);
     if (name === "family:get") return state.family;
+    if (name === "health:people") return state.people;
     if (name !== "proposals:pending") return undefined;
     if (state.pending instanceof Error) throw state.pending;
     return state.pending;
   },
   useMutation: () => state.forget,
 }));
-vi.mock("@workos-inc/authkit-react", () => ({ useAuth: () => ({ signOut: () => state.order.push("signOut") }) }));
+vi.mock("@workos-inc/authkit-react", () => ({
+  useAuth: () => ({
+    signOut: () => {
+      state.order.push("signOut");
+      state.signOut();
+    },
+  }),
+}));
+vi.mock("../lib/signedOut", async (original) => ({ ...(await original<object>()), loadAnew: () => state.order.push("loadAnew") }));
 vi.mock("../lib/push", () => ({
   forgetDeviceOnSignOut: async (forget: (args: { endpoint: string }) => Promise<boolean>) => {
     state.order.push("forget");
@@ -33,6 +46,7 @@ vi.mock("../lib/push", () => ({
   },
 }));
 
+import { SIGNED_OUT_KEY } from "../lib/signedOut";
 import { AppShell } from "./AppShell";
 
 const sam = { _id: "sam" as Id<"members">, name: "Sam", role: "child" } as Doc<"members">;
@@ -60,6 +74,8 @@ afterEach(() => {
   state.pending = undefined;
   state.asked = [];
   state.family = undefined;
+  state.people = undefined;
+  state.signOut = () => {};
   localStorage.clear();
   state.forget.mockReset();
 });
@@ -113,12 +129,51 @@ describe("the main navigation", () => {
     ["/activity", "More"],
     ["/notifications", "More"],
     ["/theme", "More"],
+    ["/health", "More"],
+    ["/health/add", "More"],
     // The router opens these spellings too.
     ["/Chores/Rewards", "Chores"],
     ["/Family/", "More"],
   ])("at %s marks only %s", (path, tab) => {
     showAt(path);
     expect(currentTabs()).toEqual([tab]);
+  });
+
+  describe("on a laptop", () => {
+    const phone = window.matchMedia;
+    beforeEach(() => {
+      window.matchMedia = ((media: string) => ({ ...phone(media), matches: media === RAIL_QUERY })) as typeof window.matchMedia;
+      state.people = [{ _id: "sam", name: "Sam", isMe: true }];
+    });
+    afterEach(() => {
+      window.matchMedia = phone;
+    });
+    const areas = () => within(mainNav()).queryByRole("list", { name: "Areas" });
+
+    it("lists the Areas without a tab under the places", () => {
+      showAt("/");
+      expect(within(areas()!).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Health", "/health"]]);
+      expect(currentTabs()).toEqual(["Home"]);
+    });
+
+    it.each(["/health", "/health/add"])("marks Health, and not More, at %s", (path) => {
+      showAt(path);
+      expect(currentTabs()).toEqual(["Health"]);
+    });
+
+    it.each([["Off", []], ["not known yet", undefined]])("has no list, nor its heading, while Health is %s", (_, people) => {
+      state.people = people;
+      showAt("/");
+      expect(areas()).toBeNull();
+      expect(within(mainNav()).queryByText("Areas")).toBeNull();
+    });
+  });
+
+  it("asks nothing for the list of Areas on a phone, where More has it", () => {
+    state.people = [{ _id: "sam", name: "Sam", isMe: true }];
+    showAt("/");
+    expect(within(mainNav()).getAllByRole("link")).toHaveLength(5);
+    expect(state.asked).not.toContain("health:people");
   });
 
   it("marks no tab on a page that does not exist", () => {
@@ -225,6 +280,34 @@ describe("the theme", () => {
 });
 
 describe("signing out", () => {
+  it("takes the Member's page away at once, before the device or the session is dealt with", async () => {
+    let answer = (_: boolean) => {};
+    state.forget.mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
+    showAt("/health");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(document.body.textContent).toBe("Signing out…");
+    expect(state.order).toEqual(["forget"]);
+    // Not yet: a tab that loads anew now would sign the Member in again.
+    expect(localStorage.getItem(SIGNED_OUT_KEY)).toBeNull();
+    answer(true);
+    await waitFor(() => expect(state.order).toEqual(["forget", "signOut"]));
+    expect(localStorage.getItem(SIGNED_OUT_KEY)).not.toBeNull();
+    expect(document.body.textContent).toBe("Signing out…");
+  });
+
+  it("loads the app anew when there is no session left to end", async () => {
+    state.forget.mockResolvedValue(true);
+    state.signOut = () => {
+      throw new Error("NoSessionError");
+    };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    showAt("/");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(state.order).toEqual(["forget", "signOut", "loadAnew"]));
+    expect(localStorage.getItem(SIGNED_OUT_KEY)).not.toBeNull();
+    logged.mockRestore();
+  });
+
   it("turns this device's notifications off before signing out", async () => {
     state.forget.mockResolvedValue(true);
     showAt("/");

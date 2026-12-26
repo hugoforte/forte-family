@@ -2,11 +2,14 @@ import { Link, matchPath, useLocation } from "react-router-dom";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { useRail } from "../lib/wide";
 import { areaOf } from "./area";
+import { HEALTH, useHasHealth } from "./healthUi";
 import { Icon, type IconName } from "./Icon";
 import { ShowNothingOnError } from "./notices";
 
-// A tab also stands for the pages under its own, and for those in `also`.
+// A tab also stands for the pages under its own, for those in `also`, and for
+// an Area without a tab.
 type Tab = { to: string; label: string; icon: IconName; also?: string[] };
 
 const TABS: Tab[] = [
@@ -17,15 +20,18 @@ const TABS: Tab[] = [
   { to: "/more", label: "More", icon: "more", also: ["/family", "/access", "/activity", "/notifications", "/theme"] },
 ];
 
-const holds = (tab: Tab, path: string) =>
-  [tab.to, ...(tab.also ?? [])].some((page) => matchPath({ path: page, end: page === "/" }, path) !== null);
+const isUnder = (page: string, path: string) => matchPath({ path: page, end: page === "/" }, path) !== null;
+const holds = (tab: Tab, path: string) => [tab.to, ...(tab.also ?? [])].some((page) => isUnder(page, path));
 
 // One nav for every width. Below 1024px it is the tab bar at the bottom,
 // within thumb reach; from there up it is the side rail beside the page, and
-// stays in view as the page scrolls. Every link is at least 44px tall.
+// stays in view as the page scrolls. Every link is at least 44px tall. The
+// rail also lists the Areas that have no tab; on a phone they are under More.
 export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
   const { pathname } = useLocation();
-  const current = TABS.find((tab) => holds(tab, pathname));
+  const rail = useRail();
+  const more = !rail && isUnder(HEALTH.to, pathname);
+  const current = TABS.find((tab) => holds(tab, pathname) || (more && tab.to === "/more"));
   return (
     <nav aria-label="Main" className="tabbar">
       <ul>
@@ -45,7 +51,33 @@ export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
           </li>
         ))}
       </ul>
+      {rail && (
+        <ShowNothingOnError what="list of Areas">
+          <RailAreas path={pathname} />
+        </ShowNothingOnError>
+      )}
     </nav>
+  );
+}
+
+function RailAreas({ path }: { path: string }) {
+  if (!useHasHealth()) return null;
+  return (
+    <div className="rail-areas">
+      <p id="rail-areas" className="rail-head">
+        Areas
+      </p>
+      <ul aria-labelledby="rail-areas">
+        <li>
+          <Link to={HEALTH.to} data-area={areaOf(HEALTH.to)} aria-current={isUnder(HEALTH.to, path) ? "page" : undefined}>
+            <span className="tab-icon">
+              <Icon name={HEALTH.icon} />
+            </span>
+            <span className="tab-label">{HEALTH.name}</span>
+          </Link>
+        </li>
+      </ul>
+    </div>
   );
 }
 

@@ -1,0 +1,432 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect, useReducer } from "react";
+import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Doc, Id } from "../../convex/_generated/dataModel";
+import { toLocalInput } from "../lib/time";
+
+// Each answer: undefined while it loads, an Error when it fails.
+const state = vi.hoisted(() => ({
+  people: undefined as unknown,
+  latest: {} as Record<string, unknown>,
+  history: {} as Record<string, unknown>,
+  loaded: 20,
+  calls: [] as [string, unknown][],
+  result: { status: "applied" } as unknown,
+  failure: null as Error | null,
+  // A change waits for this, when a test sets it.
+  answer: null as Promise<void> | null,
+  connection: { isWebSocketConnected: true, connectionRetries: 0 },
+}));
+
+// Asked again by every query on the page, as live ones are.
+const listeners = vi.hoisted(() => new Set<() => void>());
+const answer = (value: unknown) => {
+  const [, again] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    listeners.add(again);
+    return () => void listeners.delete(again);
+  }, []);
+  if (value instanceof Error) throw value;
+  return value;
+};
+const refresh = () => act(() => listeners.forEach((again) => again()));
+vi.mock("convex/react", () => ({
+  useQuery: (query: Parameters<typeof getFunctionName>[0], args: { memberId?: string }) => {
+    const name = getFunctionName(query);
+    if (name === "health:people") return answer(state.people);
+    if (name === "health:latest") return answer(state.latest[args.memberId!]);
+    throw new Error(`Unexpected query ${name}`);
+  },
+  usePaginatedQuery: (_: unknown, args: { memberId: string }) => {
+    const all = answer(state.history[args.memberId]) as unknown[] | undefined;
+    if (!all) return { results: [], status: "LoadingFirstPage", loadMore: () => {} };
+    return { results: all.slice(0, state.loaded), status: all.length > state.loaded ? "CanLoadMore" : "Exhausted", loadMore: (n: number) => (state.loaded += n) };
+  },
+  useMutation: (mutation: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
+    state.calls.push([getFunctionName(mutation), args]);
+    await state.answer;
+    if (state.failure) throw state.failure;
+    return state.result;
+  },
+  useConvexConnectionState: () => state.connection,
+}));
+
+import { Health } from "./Health";
+import { HealthAdd } from "./HealthAdd";
+
+const NOW = new Date(2026, 11, 25, 20, 0).getTime();
+const H = 60 * 60_000;
+const dana = { _id: "dana" as Id<"members">, name: "Dana Marlowe", role: "parent" } as Doc<"members">;
+const theo = { _id: "theo" as Id<"members">, name: "Theo Marlowe", role: "child" } as Doc<"members">;
+const FAMILY = [
+  { _id: "dana", name: "Dana Marlowe", isMe: true },
+  { _id: "theo", name: "Theo Marlowe", isMe: false },
+  { _id: "wren", name: "Wren Marlowe", isMe: false },
+];
+const obs = (id: string, kind: string, value: number, over: object = {}) => ({ _id: id, kind, at: NOW - 2 * H, value, version: 1, ...over });
+const weight = obs("w1", "weight", 61.2);
+const pressure = obs("bp1", "bloodPressure", 118, { second: 76, at: NOW - 26 * H });
+
+function show(viewer: Doc<"members">, at: string | { pathname: string; state: unknown } = "/health") {
+  const router = createMemoryRouter(
+    [
+      { path: "/health", element: <Health viewer={viewer} /> },
+      { path: "/health/add", element: <HealthAdd viewer={viewer} /> },
+    ],
+    { initialEntries: [at] },
+  );
+  render(<RouterProvider router={router} />);
+  return router;
+}
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const history = () => screen.getByRole("list", { name: "History" });
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+let logged: ReturnType<typeof vi.spyOn>;
+let confirmed: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  confirmed = vi.spyOn(window, "confirm").mockReturnValue(true);
+  Object.assign(state, {
+    people: FAMILY,
+    latest: { dana: [weight, pressure], theo: [obs("t1", "sleep", 450)], wren: [] },
+    history: { dana: [weight, pressure], theo: [obs("t1", "sleep", 450)], wren: [] },
+    loaded: 20,
+    calls: [],
+    result: { status: "applied" },
+    failure: null,
+    answer: null,
+    connection: { isWebSocketConnected: true, connectionRetries: 0 },
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("Health", () => {
+  it("shows the latest of each kind, how old it is, and all of them below", () => {
+    show(dana);
+    const cards = within(screen.getByRole("list", { name: "Latest" })).getAllByRole("listitem");
+    expect(cards.map((card) => card.textContent)).toEqual(["Weight61.2 kg2 h ago", "Blood pressure118/76 mmHgyesterday"]);
+    expect(within(history()).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(history()).getByText("Blood pressure 118/76 mmHg")).toBeInTheDocument();
+  });
+
+  it("shows a Parent their own first, and each Child's behind a button", () => {
+    show(dana);
+    const chips = within(screen.getByRole("group", { name: "Whose Health" })).getAllByRole("button");
+    expect(chips.map((chip) => [chip.textContent, chip.getAttribute("aria-pressed")])).toEqual([["Mine", "true"], ["Theo", "false"], ["Wren", "false"]]);
+    fireEvent.click(button("Theo"));
+    expect(button("Theo")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("heading", { name: "Latest for Theo" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "History for Theo" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Latest for Theo" })).getByText(/^7/)).toBeInTheDocument();
+    expect(screen.queryByText(/61\.2/)).toBeNull();
+  });
+
+  it("tells two Members with one first name apart", () => {
+    state.people = [...FAMILY, { _id: "theo2", name: "Theo Junior", isMe: false }];
+    show(dana);
+    expect(button("Theo Marlowe")).toBeInTheDocument();
+    expect(button("Theo Junior")).toBeInTheDocument();
+  });
+
+  it("shows a Child their own, with nobody to pick", () => {
+    state.people = [{ ...FAMILY[1], isMe: true }];
+    show(theo);
+    expect(screen.queryByRole("group", { name: "Whose Health" })).toBeNull();
+    expect(screen.getByRole("list", { name: "Latest" })).toHaveTextContent("Sleep7 h 30 min2 h ago");
+  });
+
+  it.each([
+    ["a Parent of their own", dana, null, "Only you see your Health. The other Parent does not, nor does a Child or an Agent."],
+    ["a Parent of a Child's", dana, "Wren", "Wren and the Parents see Wren's Health. No other Child does, and no Agent."],
+    ["a Child", theo, null, "You and your Parents see your Health. No other Child does, and no Agent."],
+  ])("tells %s who sees it, and that whoever runs the app can read everything", (_, viewer, pick, who) => {
+    if (viewer === theo) state.people = [{ ...FAMILY[1], isMe: true }];
+    show(viewer);
+    if (pick) fireEvent.click(button(pick));
+    expect(screen.getByText(who)).toBeInTheDocument();
+    expect(screen.getByText(/Whoever runs this app for the Family can read everything in it, these records too\./)).toBeInTheDocument();
+  });
+
+  it("says so when there is nothing yet", () => {
+    state.latest = { dana: [] };
+    state.history = { dana: [] };
+    show(dana);
+    expect(screen.getByText("Nothing added yet.")).toBeInTheDocument();
+    expect(screen.getByText("What you add is listed here, to look at again, change or delete.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add an Observation" })).toHaveAttribute("href", "/health/add");
+  });
+
+  it("says that it loads, each part on its own", () => {
+    state.latest = {};
+    show(dana);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+    expect(history()).toBeInTheDocument();
+  });
+
+  it("keeps the rest when one part fails, and names the part", () => {
+    state.latest = { dana: new Error("Server Error"), theo: [] };
+    show(dana);
+    expect(screen.getByRole("alert")).toHaveTextContent("The latest values could not load.");
+    expect(within(history()).getByText("Weight 61.2 kg")).toBeInTheDocument();
+    // The next Member's part starts afresh.
+    fireEvent.click(button("Theo"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["Off when the page opens", () => (state.people = [])],
+    ["refused by the backend", () => (state.people = new ConvexError("No Access to Health"))],
+  ])("says that there is no Access: %s", (_, refuse) => {
+    refuse();
+    show(theo);
+    expect(screen.getByRole("alert")).toHaveTextContent("No Access to Health");
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("says when what it shows may be out of date, but not while it first connects", () => {
+    state.connection = { isWebSocketConnected: false, connectionRetries: 0 };
+    show(dana);
+    expect(screen.queryByText(/No connection/)).toBeNull();
+    state.connection = { isWebSocketConnected: false, connectionRetries: 2 };
+    refresh();
+    expect(screen.getByText("No connection. What you see here may be out of date.")).toBeInTheDocument();
+  });
+
+  it("shows older ones when asked", () => {
+    state.history = { dana: Array.from({ length: 25 }, (_, i) => obs(`w${i}`, "weight", 60 + i / 10)) };
+    show(dana);
+    expect(within(history()).getAllByRole("listitem")).toHaveLength(20);
+    fireEvent.click(button("Show older Observations"));
+    refresh();
+    expect(within(history()).getAllByRole("listitem")).toHaveLength(25);
+    expect(screen.queryByRole("button", { name: "Show older Observations" })).toBeNull();
+  });
+
+  it("shows pounds and inches to a Member who picked them, and lets them pick", async () => {
+    state.latest = { dana: [weight, obs("h1", "height", 170)] };
+    show({ ...dana, weightUnit: "lb" });
+    expect(screen.getByRole("list", { name: "Latest" })).toHaveTextContent("134.92 lb");
+    expect(screen.getByRole("list", { name: "Latest" })).toHaveTextContent("66.93 in");
+    fireEvent.change(screen.getByLabelText("Units"), { target: { value: "kg" } });
+    await waitFor(() => expect(state.calls).toEqual([["workouts:setWeightUnit", { unit: "kg" }]]));
+  });
+
+  it("shows a kind that this version of the app does not know, without a way to change it", () => {
+    state.history = { dana: [obs("x1", "glucose", 5)] };
+    show(dana);
+    expect(within(history()).getByText("Observation 5")).toBeInTheDocument();
+    expect(within(history()).queryByRole("button")).toBeNull();
+  });
+});
+
+describe("changing an Observation", () => {
+  const edit = () => fireEvent.click(button(/^Edit Weight/));
+  const form = () => screen.getByRole("form", { name: "Edit Weight" });
+
+  it("saves what was typed with the version it was opened with, and gives the focus back", async () => {
+    show(dana);
+    edit();
+    expect(screen.getByRole("heading", { name: "Weight" })).toHaveFocus();
+    expect(screen.getByLabelText("Weight in kg")).toHaveValue("61.2");
+    type("Weight in kg", "60,8");
+    fireEvent.click(button("Save"));
+    expect(await screen.findByText("Weight saved.")).toBeInTheDocument();
+    expect(state.calls).toEqual([["health:editObservation", { observationId: "w1", version: 1, at: weight.at, value: 60.8 }]]);
+    expect(button(/^Edit Weight/)).toHaveFocus();
+  });
+
+  it("keeps what was typed when the save is refused", async () => {
+    state.failure = new ConvexError("Weight is a number from 0.2 to 700 kg");
+    show(dana);
+    edit();
+    type("Weight in kg", "62");
+    fireEvent.click(button("Save"));
+    expect(await within(form()).findByRole("alert")).toHaveTextContent("Weight is a number from 0.2 to 700 kg");
+    expect(screen.getByLabelText("Weight in kg")).toHaveValue("62");
+  });
+
+  it("says when the record was changed elsewhere, shows it as it is now, and overwrites nothing", () => {
+    show(dana);
+    edit();
+    type("Weight in kg", "62");
+    state.history = { dana: [{ ...weight, value: 59.5, version: 2 }] };
+    refresh();
+    expect(within(form()).getByRole("alert")).toHaveTextContent("This Observation was changed while you were editing it.");
+    expect(within(form()).getByText("Weight 59.5 kg")).toBeInTheDocument();
+    // Saved all the same, it goes with the version it opened with, which the
+    // backend refuses.
+    fireEvent.click(button("Save"));
+    expect(state.calls).toMatchObject([["health:editObservation", { version: 1, value: 62 }]]);
+  });
+
+  it("starts a form again from the record as it is now", () => {
+    show(dana);
+    edit();
+    type("Weight in kg", "62");
+    state.history = { dana: [{ ...weight, value: 59.5, version: 2 }] };
+    refresh();
+    fireEvent.click(button("Load the current version"));
+    expect(screen.getByLabelText("Weight in kg")).toHaveValue("59.5");
+    expect(screen.getByText("This is the current version. Make your changes again, then save.")).toHaveFocus();
+  });
+
+  it("says when the record went while its form was open", () => {
+    show(dana);
+    edit();
+    state.history = { dana: [pressure] };
+    refresh();
+    expect(screen.getByText("The Observation Weight left the list while you were editing it. Your changes are not saved.")).toHaveFocus();
+  });
+
+  it("says nothing of a form that closed because another Member's was picked", () => {
+    show(dana);
+    edit();
+    fireEvent.click(button("Theo"));
+    expect(screen.queryByText(/not saved/)).toBeNull();
+  });
+
+  it("says that a save waits for a connection", async () => {
+    state.answer = new Promise(() => {});
+    state.connection = { isWebSocketConnected: false, connectionRetries: 1 };
+    show(dana);
+    edit();
+    fireEvent.click(button("Save"));
+    expect(await within(form()).findByText("No connection. This is saved as soon as there is one: keep this page open.")).toBeInTheDocument();
+    expect(button("Saving…")).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button("Saving…"));
+    expect(state.calls).toHaveLength(1);
+  });
+
+  it("deletes at once for a Parent, after asking, and says so", async () => {
+    show(dana);
+    edit();
+    confirmed.mockReturnValueOnce(false);
+    fireEvent.click(button("Delete"));
+    expect(state.calls).toEqual([]);
+    expect(form()).toBeInTheDocument();
+    fireEvent.click(button("Delete"));
+    expect(confirmed).toHaveBeenLastCalledWith("Delete this Weight?");
+    expect(state.calls).toEqual([["health:removeObservation", { observationId: "w1", version: 1 }]]);
+    state.history = { dana: [pressure] };
+    refresh();
+    expect(await screen.findByText("Weight deleted.")).toBeInTheDocument();
+    expect(screen.queryByText(/while you were editing/)).toBeNull();
+  });
+
+  it("says on the row when a delete is refused", async () => {
+    state.failure = new ConvexError("This was changed since. Look at it again first.");
+    show(dana);
+    edit();
+    fireEvent.click(button("Delete"));
+    expect(await within(history()).findByRole("alert")).toHaveTextContent("This was changed since.");
+    expect(within(history()).getByText("Weight 61.2 kg")).toBeInTheDocument();
+  });
+
+  it("tells a Child that a delete waits for a Parent, before and after", async () => {
+    state.people = [{ ...FAMILY[1], isMe: true }];
+    state.result = { status: "proposed", proposalId: "p1" };
+    state.history = { theo: [weight] };
+    show(theo);
+    edit();
+    expect(screen.getByText("A Parent looks at it first. It stays here until a Parent says yes.")).toBeInTheDocument();
+    fireEvent.click(button("Ask a Parent to delete it"));
+    expect(confirmed).toHaveBeenCalledWith("Ask a Parent to delete this Weight?");
+    expect(await screen.findByText("You asked a Parent to delete the Weight. It stays here until a Parent says yes.")).toBeInTheDocument();
+    expect(within(history()).getByText("Weight 61.2 kg")).toBeInTheDocument();
+  });
+});
+
+describe("adding an Observation", () => {
+  const add = (viewer = dana, carried: unknown = null) => show(viewer, { pathname: "/health/add", state: carried });
+
+  it("is for whom the Health page showed, and comes back to them with what was done", async () => {
+    show(dana);
+    fireEvent.click(button("Theo"));
+    fireEvent.click(screen.getByRole("link", { name: "Add an Observation" }));
+    expect(screen.getByLabelText("Whose")).toHaveValue("theo");
+    expect(screen.getByText("Theo and the Parents see Theo's Health. No other Child does, and no Agent.")).toBeInTheDocument();
+    type("Weight in kg", "41.5");
+    fireEvent.click(button("Add"));
+    expect(await screen.findByText("Weight added for Theo.")).toBeInTheDocument();
+    expect(state.calls).toEqual([["health:addObservation", { memberId: "theo", kind: "weight", at: NOW, value: 41.5 }]]);
+    expect(button("Theo")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("asks for what each kind needs, and forgets the number typed for another", async () => {
+    add();
+    type("Weight in kg", "61");
+    fireEvent.change(screen.getByLabelText("What"), { target: { value: "bloodPressure" } });
+    expect(screen.getByLabelText("Upper (systolic)")).toHaveValue("");
+    type("Upper (systolic)", "118");
+    type("Lower (diastolic)", "76");
+    type("When", toLocalInput(NOW - H));
+    fireEvent.click(button("Add"));
+    await waitFor(() => expect(state.calls).toEqual([["health:addObservation", { memberId: "dana", kind: "bloodPressure", at: NOW - H, value: 118, second: 76 }]]));
+  });
+
+  it("stores kilograms for a Member who types pounds", async () => {
+    add({ ...dana, weightUnit: "lb" } as Doc<"members">);
+    type("Weight in lb", "150");
+    fireEvent.click(button("Add"));
+    await waitFor(() => expect(state.calls).toHaveLength(1));
+    expect((state.calls[0][1] as { value: number }).value).toBeCloseTo(68.0389, 4);
+  });
+
+  it("says what is missing without asking the backend, and never repeats what was typed", () => {
+    add();
+    fireEvent.click(button("Add"));
+    expect(screen.getByRole("alert")).toHaveTextContent("Type the weight first");
+    type("Weight in kg", "98765");
+    fireEvent.click(button("Add"));
+    expect(screen.getByRole("alert").textContent).not.toContain("98765");
+    expect(state.calls).toEqual([]);
+  });
+
+  it("says that a Child who may only suggest sent it to a Parent", async () => {
+    state.people = [{ ...FAMILY[1], isMe: true }];
+    state.result = { status: "proposed", proposalId: "p1" };
+    add(theo);
+    expect(screen.queryByLabelText("Whose")).toBeNull();
+    type("Weight in kg", "41.5");
+    fireEvent.click(button("Add"));
+    expect(await screen.findByText("Sent to a Parent as a Proposal.")).toBeInTheDocument();
+  });
+
+  it("never moves what is typed to another Member when a Parent loses sight of the one picked", () => {
+    add(dana, { whose: "theo" });
+    type("Weight in kg", "41.5");
+    state.people = [FAMILY[0]];
+    refresh();
+    expect(screen.getByRole("alert")).toHaveTextContent("You no longer have Access to this Health");
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+  });
+});
+
+// A tablet that two Members share. The browser keeps the address, the title
+// and what a page hands to the next one, also after a sign-out.
+it("leaves no value where the browser keeps one", async () => {
+  const title = document.title;
+  const kept: string[] = [];
+  const router = show(dana, "/health/add");
+  router.subscribe(({ location }) => kept.push(JSON.stringify(location)));
+  type("Weight in kg", "87.654");
+  fireEvent.click(button("Add"));
+  await screen.findByText("Weight added.");
+  await waitFor(() => expect(router.state.location.state).toBeNull());
+  expect(kept.length).toBeGreaterThan(0);
+  expect(kept.join()).not.toMatch(/87[.,]?654/);
+  expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.title])).not.toMatch(/87[.,]?654|61\.2/);
+  expect(document.title).toBe(title);
+  fireEvent.click(button(/^Edit Weight/));
+  for (const field of screen.getAllByRole("textbox")) expect(field).toHaveAttribute("autocomplete", "off");
+  expect(logged).not.toHaveBeenCalled();
+});

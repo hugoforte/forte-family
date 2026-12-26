@@ -6,6 +6,7 @@ import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { AREA_NAMES, PROPOSAL_STATUS_NAMES } from "../../convex/lib/accessRules";
 import { Empty } from "../design/Empty";
 import { userMessage } from "../lib/errors";
+import { HealthProposal } from "./HealthProposal";
 
 type Entry = FunctionReturnType<typeof api.proposals.mine>[number];
 
@@ -47,14 +48,18 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                 {pending?.entries.map((p) => (
                   <li key={p._id} className="card">
                     <ProposalText p={p} />
-                    <div className="btn-row">
-                      <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, true)} className="btn btn-primary">
-                        Approve
-                      </button>
-                      <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, false)} className="btn btn-secondary">
-                        Decline
-                      </button>
-                    </div>
+                    {p.area === "health" ? (
+                      <HealthProposal proposalId={p._id} unit={viewer.weightUnit ?? "kg"} disabled={deciding !== null} onDecide={(approve) => void run(p._id, approve)} />
+                    ) : (
+                      <div className="btn-row">
+                        <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, true)} className="btn btn-primary">
+                          Approve
+                        </button>
+                        <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, false)} className="btn btn-secondary">
+                          Decline
+                        </button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

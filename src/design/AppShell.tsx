@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, matchPath, useLocation, useNavigationType } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { useAuth } from "@workos-inc/authkit-react";
@@ -7,10 +7,12 @@ import type { Doc } from "../../convex/_generated/dataModel";
 import { themeFor } from "../../convex/lib/themes";
 import { showThemeFromNowOn } from "../lib/look";
 import { forgetDeviceOnSignOut } from "../lib/push";
+import { loadAnew, rememberSignOut } from "../lib/signedOut";
 import { areaOf } from "./area";
 import { BackupWarning } from "./BackupWarning";
 import { DeviceSync } from "./DeviceSync";
 import { Icon } from "./Icon";
+import { Loading } from "./Loading";
 import { MainNav } from "./MainNav";
 import { SignInSetupWarning } from "./SignInSetupWarning";
 import { ThemeSync } from "./ThemeSync";
@@ -22,6 +24,8 @@ const BACK = [
   { from: "/activity", to: "/more", label: "More" },
   { from: "/notifications", to: "/more", label: "More" },
   { from: "/theme", to: "/more", label: "More" },
+  { from: "/health", to: "/more", label: "More" },
+  { from: "/health/add", to: "/health", label: "Health" },
   { from: "/access", to: "/family", label: "Family" },
   { from: "/training/import", to: "/training", label: "Training" },
 ];
@@ -44,6 +48,30 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   useLayoutEffect(() => {
     if (arrived !== "POP") window.scrollTo(0, 0);
   }, [pathname]);
+
+  // From the tap on, nothing of this Member is on the page: the next one may
+  // already be looking, and the back button could bring the page back as it was.
+  const [leaving, setLeaving] = useState(false);
+  function leave() {
+    setLeaving(true);
+    // Sign out even when the device cannot be forgotten, say offline:
+    // forgetDeviceOnSignOut then gives up after a few seconds.
+    void forgetDeviceOnSignOut(forgetDevice)
+      .catch((err: unknown) => console.error("Could not turn this device's notifications off before signing out", err))
+      .finally(() => {
+        // The next to use this device finds the Family's theme, not this Member's.
+        showThemeFromNowOn(themeFor(undefined, family?.theme));
+        try {
+          void signOut();
+        } catch (err) {
+          // Without a session there is nowhere to go: the sign-in page is here.
+          console.error("Could not end the session, so the app loads anew", err);
+          loadAnew();
+        }
+        rememberSignOut();
+      });
+  }
+  if (leaving) return <Loading doing="Signing out…" />;
 
   return (
     <div className="shell" data-area={areaOf(pathname)}>
@@ -77,21 +105,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
               <span className="family">{family?.name ?? "ForteFamily"}</span>
             </span>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              // Sign out even when the device cannot be forgotten, say offline:
-              // forgetDeviceOnSignOut then gives up after a few seconds.
-              void forgetDeviceOnSignOut(forgetDevice)
-                .catch((err: unknown) => console.error("Could not turn this device's notifications off before signing out", err))
-                .finally(() => {
-                  // The next to use this device finds the Family's theme, not this Member's.
-                  showThemeFromNowOn(themeFor(undefined, family?.theme));
-                  void signOut();
-                });
-            }}
-            className="btn btn-quiet btn-neutral shrink-0"
-          >
+          <button type="button" onClick={leave} className="btn btn-quiet btn-neutral shrink-0">
             Sign out
           </button>
         </header>

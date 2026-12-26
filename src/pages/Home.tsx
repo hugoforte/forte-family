@@ -7,7 +7,8 @@ import { areaOf, type AreaMark } from "../design/area";
 import { ChoreText, pointsText, YourPoints } from "../design/choresUi";
 import { Empty } from "../design/Empty";
 import { Icon, type IconName } from "../design/Icon";
-import { PagePart, useNow } from "../design/notices";
+import { HEALTH, useHasHealth } from "../design/healthUi";
+import { PagePart, ShowNothingOnError, useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { formatDay } from "../lib/time";
 import { prefillFor } from "./ProgramCard";
@@ -43,6 +44,9 @@ export function Home({ viewer }: { viewer: Doc<"members"> }) {
           <PagePart what="Training" failed={() => <AreaTile {...TRAINING} />}>
             <TrainingTile memberId={viewer._id} />
           </PagePart>
+          <ShowNothingOnError what="way to Health">
+            <HealthTile />
+          </ShowNothingOnError>
         </ul>
       </div>
       <Link to="/notifications" className="link-row short">
@@ -261,6 +265,12 @@ function ChoresTile({ viewer }: { viewer: Doc<"members"> }) {
 function TrainingTile({ memberId }: { memberId: Id<"members"> }) {
   useQuery(api.programs.get, { memberId });
   return <AreaTile {...TRAINING} />;
+}
+
+// The same words for everyone, always: a count here could be read over
+// someone's shoulder.
+function HealthTile() {
+  return useHasHealth() ? <AreaTile {...HEALTH} /> : null;
 }
 
 function AreaTile({ to, icon, name, about }: Area) {

@@ -1,0 +1,339 @@
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
+import type { ObservationKind } from "../../convex/lib/observationRules";
+import type { WeightUnit } from "../../convex/lib/trainingRules";
+import { LoadedCurrent, PageMessage, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Message, type Notify } from "../design/changedSince";
+import { Empty } from "../design/Empty";
+import { NoConnection, ObservationValue, type Person } from "../design/healthUi";
+import { PagePart, ShowErrorMessage, useNow } from "../design/notices";
+import { userMessage } from "../lib/errors";
+import { fromTyped, kindName, KINDS, toTyped, valueText, type Typed } from "../lib/health";
+import { agoText, formatWhenInYears, toLocalInput } from "../lib/time";
+import { nameOf, ObservationFields, timeOf, WhoSees } from "./ObservationFields";
+
+type Observation = FunctionReturnType<typeof api.health.latest>[number];
+
+// What the form to add one hands over when it closes. The browser keeps it
+// with the address, so it says whose it was and what was done, and no value.
+export type FromAdd = { whose: string; message?: string };
+
+const PAGE = 20;
+const PROPOSED = "Sent to a Parent as a Proposal.";
+
+// Each Member's own Health and, for a Parent, each Child's. The backend says
+// whose (health.people), and refuses the rest.
+export function Health({ viewer }: { viewer: Doc<"members"> }) {
+  return (
+    <section className="page page-columns">
+      <div className="page-head">
+        <h1>Health</h1>
+      </div>
+      <ShowErrorMessage>
+        <HealthContent viewer={viewer} />
+      </ShowErrorMessage>
+    </section>
+  );
+}
+
+function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
+  const people = useQuery(api.health.people, {});
+  const setUnit = useMutation(api.workouts.setWeightUnit);
+  const carried = useLocation().state as FromAdd | null;
+  // Kept by this page only: not in the address, nor on the device.
+  const [whose, setWhose] = useState(carried?.whose);
+  const [message, setMessage] = useState<Message | null>(carried?.message ?? null);
+  const unit: WeightUnit = viewer.weightUnit ?? "kg";
+
+  // Taken over once, or a reload would say it again.
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (carried) void navigate(".", { replace: true, state: null });
+  }, [carried, navigate]);
+
+  if (!people) {
+    return (
+      <>
+        <NoConnection />
+        <p role="status" className="meta">Loading…</p>
+      </>
+    );
+  }
+  if (people.length === 0) return <p role="alert" className="refusal">No Access to Health</p>;
+
+  const person = people.find((p) => p._id === whose) ?? people[0];
+  const of = person.isMe ? "" : ` for ${nameOf(person, people)}`;
+  return (
+    <>
+      {people.length > 1 && (
+        <div role="group" aria-label="Whose Health" className="chips">
+          {people.map((p) => (
+            <button
+              key={p._id}
+              type="button"
+              aria-pressed={p === person}
+              onClick={() => {
+                setWhose(p._id);
+                setMessage(null);
+              }}
+              className={`btn ${p === person ? "btn-primary" : "btn-secondary"}`}
+            >
+              {nameOf(p, people)}
+            </button>
+          ))}
+        </div>
+      )}
+      <PageMessage message={message} takesFocus />
+      <NoConnection />
+      <div className="columns">
+        <div className="col">
+          <PagePart key={person._id} what="The latest values" failed={(text) => <Latest title={`Latest${of}`}>{text}</Latest>}>
+            <LatestValues title={`Latest${of}`} person={person} unit={unit} />
+          </PagePart>
+          <Link to="/health/add" state={{ whose: person._id }} className="btn btn-primary btn-block">
+            Add an Observation
+          </Link>
+          <WhoSees viewer={viewer} person={person} people={people} />
+        </div>
+        <div className="col">
+          <div className="section gap-3">
+            <div className="section-head">
+              <h2>{`History${of}`}</h2>
+              <select
+                aria-label="Units"
+                value={unit}
+                onChange={(e) => {
+                  setMessage(null);
+                  setUnit({ unit: e.target.value as WeightUnit }).catch((err: unknown) => setMessage({ lost: userMessage(err) }));
+                }}
+                className="select level-select max-w-full"
+              >
+                <option value="kg">kg and cm</option>
+                <option value="lb">lb and inches</option>
+              </select>
+            </div>
+            <PagePart key={person._id} what="The history" failed={(text) => text}>
+              <History viewer={viewer} person={person} unit={unit} notify={setMessage} />
+            </PagePart>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Latest({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="section gap-3">
+      {/* As high as the head of the History beside it. */}
+      <div className="section-head">
+        <h2>{title}</h2>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function LatestValues({ title, person, unit }: { title: string; person: Person; unit: WeightUnit }) {
+  const now = useNow();
+  const latest = useQuery(api.health.latest, { memberId: person._id });
+  return (
+    <Latest title={title}>
+      {!latest ? (
+        <p role="status" className="meta">Loading…</p>
+      ) : latest.length === 0 ? (
+        <Empty icon="health">Nothing added yet.</Empty>
+      ) : (
+        <ul aria-label={title} className="obs-cards">
+          {latest.map((o) => (
+            <li key={o._id} className="card compact">
+              <p className="meta">{kindName(o.kind)}</p>
+              <ObservationValue o={o} unit={unit} />
+              <p className="meta">{agoText(o.at, now)}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Latest>
+  );
+}
+
+// Every Observation, newest first, a page more each time the Member asks.
+function History({ viewer, person, unit, notify }: { viewer: Doc<"members">; person: Person; unit: WeightUnit; notify: Notify }) {
+  const now = useNow();
+  const { results, status, loadMore } = usePaginatedQuery(api.health.observations, { memberId: person._id }, { initialNumItems: PAGE });
+  const notifyWhileShown = useNotifyWhileShown(notify, status !== "LoadingFirstPage");
+  if (status === "LoadingFirstPage") return <p role="status" className="meta">Loading…</p>;
+  if (results.length === 0) return <Empty icon="health">What you add is listed here, to look at again, change or delete.</Empty>;
+  return (
+    <>
+      <ul aria-label="History" className="list">
+        {results.map((o) => (
+          <ObservationRow key={o._id} o={o} viewer={viewer} unit={unit} now={now} notify={notifyWhileShown} />
+        ))}
+      </ul>
+      {(status === "CanLoadMore" || status === "LoadingMore") && (
+        <button type="button" aria-disabled={status === "LoadingMore"} className="btn btn-secondary btn-block" onClick={() => loadMore(PAGE)}>
+          {status === "LoadingMore" ? "Loading…" : "Show older Observations"}
+        </button>
+      )}
+    </>
+  );
+}
+
+function ObservationText({ o, unit, now }: { o: Observation; unit: WeightUnit; now: number }) {
+  return (
+    <div className="row-main">
+      <p className="row-title">
+        {kindName(o.kind)} {valueText(o, unit)}
+      </p>
+      <p className="meta">{formatWhenInYears(o.at, now)}</p>
+    </div>
+  );
+}
+
+function ObservationRow({ o, viewer, unit, now, notify }: { o: Observation; viewer: Doc<"members">; unit: WeightUnit; now: number; notify: Notify }) {
+  const name = kindName(o.kind);
+  const isChild = viewer.role === "child";
+  const { editing, edit, stop } = useEditing("Observation", { ...o, title: name }, notify);
+  const remove = useMutation(api.health.removeObservation);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The form that closes had the focus: it goes back to what opened it, before
+  // the page's message would take it.
+  const button = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (wasEditing.current && !editing && document.activeElement === document.body) button.current?.focus();
+    wasEditing.current = editing !== null;
+  }, [editing]);
+
+  // Closes the form first: the record leaves the list before the answer comes,
+  // and a form open then would say that it was lost.
+  function deleteAsSeen(seen: Observation) {
+    if (!window.confirm(isChild ? `Ask a Parent to delete this ${name}?` : `Delete this ${name}?`)) return;
+    stop();
+    setError(null);
+    setDeleting(true);
+    remove({ observationId: seen._id, version: seen.version })
+      .then(({ status }) => notify(status === "proposed" ? `You asked a Parent to delete the ${name}. It stays here until a Parent says yes.` : `${name} deleted.`))
+      .catch((err: unknown) => setError(userMessage(err)))
+      .finally(() => setDeleting(false));
+  }
+
+  if (editing) {
+    return (
+      <li className="stack">
+        <EditForm key={editing.loads} editing={editing} isChild={isChild} unit={unit} now={now} onClose={stop} onDelete={() => deleteAsSeen(editing.opened)} notify={notify} />
+      </li>
+    );
+  }
+  return (
+    <li>
+      <ObservationText o={o} unit={unit} now={now} />
+      {KINDS.includes(o.kind as ObservationKind) && (
+        <button
+          ref={button}
+          type="button"
+          aria-disabled={deleting}
+          aria-label={`Edit ${name}, ${formatWhenInYears(o.at, now)}`}
+          className="btn btn-quiet btn-accent"
+          onClick={() => {
+            if (deleting) return;
+            setError(null);
+            edit();
+          }}
+        >
+          {deleting ? (isChild ? "Asking…" : "Deleting…") : "Edit"}
+        </button>
+      )}
+      {deleting && <NoConnection saving />}
+      {error && <p role="alert" className="form-msg alert-msg w-full">{error}</p>}
+    </li>
+  );
+}
+
+function EditForm({
+  editing,
+  isChild,
+  unit: unitNow,
+  now,
+  onClose,
+  onDelete,
+  notify,
+}: {
+  editing: Editing<Observation & { title: string }>;
+  isChild: boolean;
+  unit: WeightUnit;
+  now: number;
+  onClose: () => void;
+  onDelete: () => void;
+  notify: Notify;
+}) {
+  const save = useMutation(api.health.editObservation);
+  const { opened } = editing;
+  const kind = opened.kind as ObservationKind;
+  const name = kindName(kind);
+  const changed = editing.now.version !== opened.version;
+  const loaded = editing.loads > 0;
+  // As it was when the form opened: the value was typed in that unit.
+  const [unit] = useState(unitNow);
+  const [typed, setTyped] = useState<Typed>(() => toTyped(opened, unit));
+  const [when, setWhen] = useState(toLocalInput(opened.at));
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  // The button that opened the form is gone. Its heading takes the focus, not
+  // its first field, which would bring up a phone's keyboard over the form.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!loaded) heading.current?.focus();
+  }, [loaded]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (pending) return;
+    setError(null);
+    setPending(true);
+    try {
+      const args = { at: timeOf(when, opened.at), ...fromTyped(kind, typed, unit, opened) };
+      // The version the form opened with, so a change made while it is open is
+      // refused rather than overwritten.
+      const { status } = await save({ observationId: opened._id, version: opened.version, ...args });
+      onClose();
+      notify(status === "proposed" ? PROPOSED : status === "unchanged" ? "Nothing changed." : `${name} saved.`);
+    } catch (err) {
+      setError(userMessage(err));
+      setPending(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} autoComplete="off" aria-label={`Edit ${name}`} className="form">
+      {loaded && <LoadedCurrent changed={changed} />}
+      <h3 ref={heading} tabIndex={-1} className="row-title">{name}</h3>
+      <ObservationFields kind={kind} unit={unit} typed={typed} onTyped={setTyped} when={when} onWhen={setWhen} pending={pending} />
+      <SaveProblem what="Observation" changed={changed} pending={pending} error={error} onLoad={editing.load}>
+        <ObservationText o={editing.now} unit={unitNow} now={now} />
+      </SaveProblem>
+      {pending && <NoConnection saving />}
+      <div className="btn-row">
+        <button type="submit" aria-disabled={pending} className="btn btn-primary">
+          {pending ? "Saving…" : "Save"}
+        </button>
+        <button type="button" disabled={pending} onClick={onClose} className="btn btn-secondary">
+          Cancel
+        </button>
+      </div>
+      <div>
+        <button type="button" disabled={pending} onClick={onDelete} className="btn btn-danger btn-inline">
+          {isChild ? "Ask a Parent to delete it" : "Delete"}
+        </button>
+        {isChild && <p className="meta">A Parent looks at it first. It stays here until a Parent says yes.</p>}
+      </div>
+    </form>
+  );
+}
