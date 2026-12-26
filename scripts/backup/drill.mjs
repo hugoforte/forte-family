@@ -8,9 +8,10 @@
 // See docs/guides/backup-and-restore.md.
 //
 // Usage: node scripts/backup/drill.mjs --repo <owner/name> --identity <key file> --deployment <name> [--tag <backup tag>]
-//   --deployment  a dev or preview deployment, never production: the drill
-//                 refuses a deployment whose ALLOW_DEMO_SEED is not "true",
-//                 which production never has
+//   --deployment  the dev deployment, while it runs a commit of main: a
+//                 branch's code could read the Family's real data. The drill
+//                 cannot tell which code runs; it refuses only a deployment
+//                 whose ALLOW_DEMO_SEED is not "true", as production's never is
 // Uses the machine's Convex login; CONVEX_DEPLOY_KEY must not be set.
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
