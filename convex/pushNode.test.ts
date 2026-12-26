@@ -51,6 +51,15 @@ describe("sending a push", () => {
     expect(sent.calls[0].options).toMatchObject({ vapidDetails: { subject: "https://family.example.org", publicKey: "public-key", privateKey: "private-key" } });
   });
 
+  it("sends no empty push: one with nothing to say fails", async () => {
+    pushOn();
+    const t = newTest();
+    const { asChild, childId } = await familyWithParentAndChild(t);
+    await asChild.mutation(api.push.subscribe, device(1));
+    await expect(t.action(internal.pushNode.send, { memberIds: [childId] })).rejects.toThrow("A push needs a message");
+    expect(sent.calls).toEqual([]);
+  });
+
   it("forgets a device the push service says is gone, and fails without naming any device", async () => {
     pushOn();
     const t = newTest();

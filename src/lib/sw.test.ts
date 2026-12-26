@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 // Runs public/sw.js against a stand-in for the worker's global scope.
 type Handler = (event: Record<string, unknown>) => void;
@@ -65,6 +65,41 @@ describe("the service worker", () => {
       body: "Dishes is due now.",
       icon: "/apple-touch-icon.png",
       data: { url: "https://family.example.org/chores" },
+    });
+  });
+
+  describe("a Reminder before an Event", () => {
+    const zone = process.env.TZ;
+    afterEach(() => {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    });
+    const shown = async (message: object) => {
+      const { self, fire } = loadWorker([]);
+      await fire("push", { data: { json: () => message } });
+      const [title, { body, tag }] = self.registration.showNotification.mock.calls[0] as unknown as [string, { body: string; tag?: string }];
+      return { title, body: body.replace(/\s/g, " "), tag };
+    };
+    const push = (at: unknown, body: unknown = "Something on the Calendar at {time}") => ({ title: "ForteFamily", body: "Something on the Calendar soon.", url: "/calendar/event/e1", timed: { body, at }, tag: "r1" });
+
+    it.each([
+      ["America/Chicago", Date.UTC(2027, 0, 4, 22, 30), "4:30 PM"],
+      // Where the Member is, whatever the zone of the calendar.
+      ["Europe/Stockholm", Date.UTC(2027, 0, 4, 22, 30), "11:30 PM"],
+      ["Asia/Kolkata", Date.UTC(2027, 0, 4, 22, 30), "4:00 AM"],
+      // The clocks go forward on March 14, 2027, and back on November 7.
+      ["America/Chicago", Date.UTC(2027, 2, 14, 7, 30), "1:30 AM"],
+      ["America/Chicago", Date.UTC(2027, 2, 14, 8, 30), "3:30 AM"],
+      ["America/Chicago", Date.UTC(2027, 10, 7, 6, 30), "1:30 AM"],
+      ["America/Chicago", Date.UTC(2027, 10, 7, 7, 30), "1:30 AM"],
+      ["America/Chicago", Date.UTC(2027, 10, 7, 8, 30), "2:30 AM"],
+    ])("in %s says the time by the clock there", async (there, at, time) => {
+      process.env.TZ = there;
+      expect(await shown(push(at))).toEqual({ title: "ForteFamily", body: `Something on the Calendar at ${time}`, tag: "r1" });
+    });
+
+    it("says no time where it has none that it can read", async () => {
+      for (const message of [push("soon"), push(undefined), push(1, null), { ...push(1), timed: null }]) expect((await shown(message)).body).toBe("Something on the Calendar soon.");
     });
   });
 

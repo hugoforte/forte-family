@@ -2,14 +2,15 @@ import { useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
-import { ShowErrorMessage } from "../design/notices";
+import { ShowErrorMessage, ShowNothingOnError } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { BLOCKED, forgetDeviceOwner, PushProblem, rememberDeviceOwner, subscribeDevice, unsubscribeDevice } from "../lib/push";
 import { useThisDevice } from "../lib/thisDevice";
+import { EventReminders } from "./EventReminders";
 
 // Push notifications are turned on per device: a Reminder, a Chore done, Points
 // earned and a Reward bought. A device can be shared, so the page does not say
-// that a Reminder can be about a Dose.
+// that a Reminder can be about a Dose. The one before an Event is chosen here too.
 export function Notifications({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <section className="page">
@@ -20,6 +21,9 @@ export function Notifications({ viewer }: { viewer: Doc<"members"> }) {
       <ShowErrorMessage>
         <NotificationsContent memberId={viewer._id} />
       </ShowErrorMessage>
+      <ShowNothingOnError what="Reminder before an Event">
+        <EventReminders />
+      </ShowNothingOnError>
     </section>
   );
 }

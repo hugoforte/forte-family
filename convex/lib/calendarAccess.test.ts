@@ -15,9 +15,20 @@ const sources = Object.fromEntries(
 const namesCalendar = (text: string) => CALENDAR_TABLES.some((table) => new RegExp(`["'\`]${table}["'\`]`).test(text));
 
 describe("the way to a table of the Calendar", () => {
-  it("is lib/calendarAccess.ts to read, lib/calendarCopy.ts to write the copy, lib/calendarChanges.ts for what is asked and lib/calendarHistory.ts to show that: no other file names one, but the schema", () => {
+  it("is lib/calendarAccess.ts to read, lib/calendarCopy.ts to write the copy, lib/calendarChanges.ts for what is asked and lib/calendarHistory.ts to show that, and lib/eventReminders.ts for who is reminded: no other file names one, but the schema", () => {
     expect(Object.keys(sources)).toEqual(expect.arrayContaining(["calendar.ts", "mcp.ts", "worker.ts", "lib/calendarRules.ts", "connectors/index.ts"]));
-    expect(Object.keys(sources).filter((path) => namesCalendar(sources[path])).sort()).toEqual(["lib/calendarAccess.ts", "lib/calendarChanges.ts", "lib/calendarCopy.ts", "lib/calendarHistory.ts", "schema.ts"]);
+    const naming = Object.keys(sources).filter((path) => namesCalendar(sources[path])).sort();
+    expect(naming).toEqual(["eventReminders.ts", "lib/calendarAccess.ts", "lib/calendarChanges.ts", "lib/calendarCopy.ts", "lib/calendarHistory.ts", "lib/eventReminders.ts", "pushNode.ts", "schema.ts"]);
+    // These take the id of a Reminder, and open nothing by it.
+    for (const path of ["eventReminders.ts", "pushNode.ts"]) expect([path, namesCalendar(sources[path].replace('v.id("eventReminders")', "")), /\bdb\b/.test(sources[path])]).toEqual([path, false, false]);
+  });
+
+  it("gives a Reminder no Event that lib/calendarAccess.ts did not give", () => {
+    const reminders = sources["lib/eventReminders.ts"];
+    expect([...new Set(reminders.match(/["'`](calendars|calendarReads|events|eventChanges|calendarSettings|eventReminders)["'`]/g))].sort()).toEqual(['"calendarSettings"', '"eventReminders"']);
+    // The words are asked for in one place, at each try, and never handed to a job.
+    expect(Object.keys(sources).flatMap((path) => sources[path].match(/internal\.eventReminders\.toTell\b/g) ?? [])).toHaveLength(1);
+    expect(reminders.match(/runA(fter|t)\([^;]*;/g)).toEqual(["runAfter(0, internal.pushNode.send, { memberIds: [member._id], eventReminderId });"]);
   });
 
   it("changes nothing where it reads", () => {
@@ -36,7 +47,8 @@ describe("the way to a table of the Calendar", () => {
   // an Event. A new file here is looked at.
   it("is asked for by these files only", () => {
     const importers = (name: string) => Object.keys(sources).filter((path) => new RegExp(`from "(\\./|\\.\\./)*(lib/)?${name}"`).test(sources[path]));
-    expect(importers("calendarAccess").sort()).toEqual(["calendar.ts", "lib/calendarChanges.ts", "lib/calendarHistory.ts", "lib/calendarWishes.ts"]);
+    expect(importers("calendarAccess").sort()).toEqual(["calendar.ts", "lib/calendarChanges.ts", "lib/calendarHistory.ts", "lib/calendarWishes.ts", "lib/eventReminders.ts"]);
+    expect(importers("eventReminders").sort()).toEqual(["calendar.ts", "eventReminders.ts", "members.ts"]);
     expect(importers("calendarHistory").sort()).toEqual(["calendar.ts", "lib/calendarWishes.ts"]);
     // Who hears of a Proposal about a calendar, and the copy, which empties one.
     expect(importers("calendarWishes").sort()).toEqual(["calendar.ts", "lib/calendarCopy.ts", "lib/proposals.ts", "proposals.ts"]);

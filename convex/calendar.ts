@@ -14,6 +14,7 @@ import { hasCalendar, openEvent, readAddTo, readCopies, readWeek } from "./lib/c
 import { askAgain, readChange } from "./lib/calendarChanges";
 import { readChanges, takeBack as takeItBack } from "./lib/calendarHistory";
 import { addEvent, changeEvent, deleteEvent, readProposed, readWishes, takeWishBack, type AddArgs, type ChangeArgs } from "./lib/calendarWishes";
+import { chooseReminder, readReminder } from "./lib/eventReminders";
 
 // Whether the caller has a calendar to see. The app shows the Calendar only then.
 export const isShown = query({
@@ -37,6 +38,17 @@ export const copies = query({
 export const event = query({
   args: { eventId: v.string() },
   handler: async (ctx, { eventId }) => await openEvent(ctx, await getCaller(ctx), eventId),
+});
+
+// The Reminder that the caller has before an Event, if any.
+export const reminder = query({
+  args: {},
+  handler: async (ctx) => await readReminder(ctx, await getCaller(ctx)),
+});
+
+export const setReminder = mutation({
+  args: { minutes: v.optional(v.union(v.number(), v.null())), titles: v.optional(v.boolean()) },
+  handler: async (ctx, choice) => await chooseReminder(ctx, await getCaller(ctx), choice),
 });
 
 // The calendars that the caller may add an Event to, or ask for one on, with what of it

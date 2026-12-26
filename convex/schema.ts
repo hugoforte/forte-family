@@ -743,7 +743,30 @@ export default defineSchema({
     .index("by_calendar_long_first", ["calendarId", "isLong", "firstDay"])
     .index("by_calendar_long_last", ["calendarId", "isLong", "lastDay"])
     // The same Event on another calendar: by its moment, or its day without one.
-    .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"]),
+    .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"])
+    // What starts soon, on any calendar (lib/eventReminders.ts).
+    .index("by_startAt", ["startAt"]),
+
+  // A Member who wants a Reminder before an Event, and none for one who does not.
+  // Read and written only in lib/eventReminders.ts.
+  calendarSettings: defineTable({
+    memberId: v.id("members"),
+    // One of REMIND_MINUTES.
+    remindMinutes: v.number(),
+    // Whether the Reminder shows the title of the Event, also on a locked screen.
+    titlesOnLockScreen: v.boolean(),
+  }).index("by_member", ["memberId"]),
+
+  // A Reminder that a Member was given: one row for each Event and start, so that
+  // there is no second one. Kept until the Event has begun and the Member gets the
+  // next Reminder.
+  eventReminders: defineTable({
+    memberId: v.id("members"),
+    startAt: v.number(),
+    // Stands for the Event with this start (markOf in lib/calendarAccess.ts), and says
+    // nothing of it: not the row of the copy, which a read can make anew.
+    mark: v.string(),
+  }).index("by_member_start", ["memberId", "startAt"]),
 
   // What the app was asked to write to a calendar, one row for each time, with the
   // Event as it was before, kept for KEPT_FOR_DAYS. lib/calendarChanges.ts writes it,

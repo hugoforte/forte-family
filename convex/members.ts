@@ -13,6 +13,7 @@ import { dropAiWorkOf } from "./aiWork";
 import { dropConnectionsOf } from "./connections";
 import { dropCalendarsOf } from "./lib/calendarCopy";
 import { releaseChoresOf } from "./lib/chores";
+import { dropEventRemindersOf } from "./lib/eventReminders";
 import { dropSharesOfMember } from "./lib/healthAccess";
 import { forgetDevicesOf } from "./lib/notify";
 import { dropEnrollmentOf } from "./lib/programs";
@@ -161,6 +162,7 @@ export const remove = mutation({
     await forgetDevicesOf(ctx, member._id);
     await dropSharesOfMember(ctx, member._id);
     await dropCalendarsOf(ctx, member._id);
+    await dropEventRemindersOf(ctx, member._id);
     await ctx.db.delete("members", memberId);
     await recordActivity(ctx, "member.removed", parent._id, member);
     return null;

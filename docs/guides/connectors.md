@@ -86,7 +86,17 @@ What the app writes to a calendar goes through [`convex/lib/calendarChanges.ts`]
 - "Add an Event" is under the week, only for whoever may add to a calendar. What is typed stays, in the memory of the app alone, until the Event is on the calendar, a Parent is asked for it, or whoever typed it leaves it: also when it fails, and on another page meanwhile. A Child's form says before the tap whether a Parent has to say yes, and its button is then "Ask a Parent". The backend refuses to make a Proposal of what an app did not ask for as one. What a Child asked for, and what came of it, is on `/calendar/asked`.
 - Times go as those of the clocks in a named time zone, never as a number of hours from UTC alone. A time that the clocks skip is refused. Of the two times in the hour that comes twice the app takes the first.
 
-To write one, export a `CalendarConnector` ([`types.ts`](../../convex/connectors/types.ts)) from a folder of its own and add it to `CALENDAR_CONNECTORS`:
+A Member can have a Reminder before an Event, 10 or 30 minutes or 1 or 2 hours ahead. It is off until they turn it on under **More**, **Notifications**, each for themselves and for all of their devices. [`convex/lib/eventReminders.ts`](../../convex/lib/eventReminders.ts) decides:
+
+- It says "Something on the Calendar at 4:30 PM" and no more. A Member can have the title shown instead, and the page says who can then read it. The device writes the time by its own clock (`public/sw.js`), so it is right wherever the Member is and after a change of the clocks.
+- No Event has a job of its own. One look every 5 minutes, on the clock, finds the Events that start within the next 2 hours. One that starts at another minute than 0, 5, 10 and so on is told up to 5 minutes earlier than chosen, never later.
+- It goes for an Event that the Member may open and that is for them or for nobody by name, which is the whole Family. That is asked again right before each try to send it. An Event that lasts all day, one that is Busy, and one on a calendar whose Connector is off here have none.
+- There is one for each Event and start, also with the Event on two calendars or a row that was read anew: a row in `eventReminders` says that the Member was told, by a mark that names nothing. An Event that moved gets another. One that the app hears of late is told with the next look, unless it has begun.
+- The app hears of a change at the service within some 20 minutes, and tells it within 5 more. Until then the old time can go out. Once the last read failed or the copy is old, the Reminder says that the time may have changed.
+- It costs 8,640 function calls in 30 days, whether anyone has it on or not, and 3 for each Reminder. For a Family with 450 Reminders a month that is 1% of the 1,000,000 calls of Convex's free plan, and by estimate 50 MB of the 1 GB that it may read and write.
+- The app has no quiet hours: a Reminder of an early Event comes early, and the phone's own quiet hours hold it back. Nothing here reads or changes the reminders that the service itself sends.
+
+To write a Connector for a calendar service, export a `CalendarConnector` ([`types.ts`](../../convex/connectors/types.ts)) from a folder of its own and add it to `CALENDAR_CONNECTORS`:
 
 - `read(calendar, from, page)` returns one page, for a time from `startAt` to before `endAt` or since a `token`. An Event that repeats comes as its occurrences, each with its own id.
 - An Event that lasts all day has a first and a last day by their numbers, and the last one is a day of the Event. A service that gives the day after it needs one taken off.

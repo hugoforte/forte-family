@@ -10,6 +10,9 @@ export const MAX_EVENTS = 2000;
 // How long the app keeps what it was asked to write, and what became of it.
 export const KEPT_FOR_DAYS = 30;
 
+// How long before an Event a Member can have the Reminder.
+export const REMIND_MINUTES = [10, 30, 60, 120] as const;
+
 // What the service lets the app do with a calendar. "busy": see the times only.
 export const CALENDAR_RIGHTS = ["busy", "read", "write"] as const;
 export type CalendarRight = (typeof CALENDAR_RIGHTS)[number];

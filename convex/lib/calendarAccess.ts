@@ -2,7 +2,8 @@
 // Area is half the question: every function here also asks which calendars this
 // Member may see, before it reads an Event. lib/calendarCopy.ts writes the copy
 // and gives nothing out; lib/calendarChanges.ts keeps what people ask the app to
-// write, and lib/calendarHistory.ts shows that to the Parents that this file lets.
+// write, and lib/calendarHistory.ts shows that to the Parents that this file lets;
+// lib/eventReminders.ts keeps who wants a Reminder and who was given one.
 // calendarAccess.test.ts fails when any other file names one of its tables.
 //
 // One answer for no: an Event on a calendar that the caller may not see, that is
@@ -17,9 +18,10 @@ import { MAX_MEMBERS } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
 import { decide } from "./accessRules";
 import { askAs, daysOfWeek, groupSameEvents, isDay, LONG_EVENT_DAYS, MAX_CALENDARS, mayAddEvent, mayChangeEvent, maySeeCalendar, type EventAsk, type Viewer, type Waits } from "./calendarRules";
+import { sha256Hex } from "./sha256";
 
 // The tables of the Calendar. A new one is added here, or its test fails.
-export const CALENDAR_TABLES = ["calendars", "calendarReads", "events", "eventChanges"] as const;
+export const CALENDAR_TABLES = ["calendars", "calendarReads", "events", "eventChanges", "calendarSettings", "eventReminders"] as const;
 
 export const NO_SUCH_EVENT = "There is no such Event, or you may not open it";
 
@@ -71,23 +73,23 @@ function freshUntil(connectorId: string, lastReadAt: number | undefined): number
   return lastReadAt && lastReadAt + Math.max(OLD_AFTER_MS, OLD_AFTER_READS * every * 60_000);
 }
 
-// How far the copy of each calendar can be trusted that the caller may see: how
-// old it is, and why its Events are old or missing, in one of two words: the
-// service no longer shares it with the app, or the last read failed. Apart from
-// the week, because this changes with every read of a calendar, and the week with
-// its Events.
+// How far the copy of a calendar can be trusted: how old it is, and why its Events
+// are old or missing, in one of two words: the service no longer shares it with the
+// app, or the last read failed.
+async function copyOf(ctx: QueryCtx, { _id, connectorId, notSharedSince }: Doc<"calendars">) {
+  const reads = await ctx.db
+    .query("calendarReads")
+    .withIndex("by_calendar", (q) => q.eq("calendarId", _id))
+    .unique();
+  const trouble = notSharedSince !== undefined ? ("notShared" as const) : reads?.error !== undefined ? ("notRead" as const) : undefined;
+  return { _id, lastReadAt: reads?.lastReadAt, freshUntil: freshUntil(connectorId, reads?.lastReadAt), trouble };
+}
+
+// The same for each that the caller may see. Apart from the week, because this
+// changes with every read of a calendar, and the week with its Events.
 export async function readCopies(ctx: QueryCtx, asking: Caller) {
   const calendars = await calendarsSeenBy(ctx, await requireViewer(ctx, asking));
-  return await Promise.all(
-    calendars.map(async ({ _id, connectorId, notSharedSince }) => {
-      const reads = await ctx.db
-        .query("calendarReads")
-        .withIndex("by_calendar", (q) => q.eq("calendarId", _id))
-        .unique();
-      const trouble = notSharedSince !== undefined ? ("notShared" as const) : reads?.error !== undefined ? ("notRead" as const) : undefined;
-      return { _id, lastReadAt: reads?.lastReadAt, freshUntil: freshUntil(connectorId, reads?.lastReadAt), trouble };
-    }),
-  );
+  return await Promise.all(calendars.map(async (c) => await copyOf(ctx, c)));
 }
 
 const shownCalendar = (c: Doc<"calendars">) => ({ _id: c._id, name: c.name, color: c.color });
@@ -160,6 +162,53 @@ export async function readWeek(ctx: QueryCtx, asking: Caller, first: number) {
     events,
     more,
   };
+}
+
+// --- What starts soon, for a Reminder. --------------------------------------
+
+export type StartingEvent = {
+  // A row of it in the copy as that is now.
+  eventId: Id<"events">;
+  mark: string;
+  startAt: number;
+  title?: string;
+  // No calendar that has it was read lately, so it may be at another time by now.
+  isOld: boolean;
+};
+
+// The same for one Event with one start, on whichever calendar it is and whenever its
+// row was made, and for no other. It names nothing.
+const markOf = async ({ calendarId, externalId, uid, originalStart, startAt }: Doc<"events">): Promise<string> =>
+  await sha256Hex(JSON.stringify([...(uid === undefined ? [calendarId, externalId] : [uid, originalStart ?? null]), startAt]));
+
+// The Events that start after one moment and until another, for each of these Members,
+// the nearest first: those that they may open, and that are for them or for nobody by
+// name, which is the whole Family. Whom one is for is what the week says to them. A
+// Busy one is none of these, nor is one that lasts all day, which has no moment, nor
+// one of a calendar that this deployment does not read.
+export async function startingFor(ctx: QueryCtx | MutationCtx, members: readonly Doc<"members">[], { after, until }: { after: number; until: number }): Promise<{ member: Doc<"members">; events: StartingEvent[] }[]> {
+  const inTime = await ctx.db
+    .query("events")
+    .withIndex("by_startAt", (q) => q.gt("startAt", after).lte("startAt", until))
+    .take(MAX_WEEK_ROWS);
+  const rows = await Promise.all(inTime.filter((e) => !e.isBusy).map(async (e) => ({ e, mark: await markOf(e) })));
+  if (rows.length === 0) return [];
+  const isRead = (c: Doc<"calendars">) => c.notSharedSince === undefined && enabledCalendarConnectors(env).some(({ id }) => id === c.connectorId);
+  const calendars = (await ctx.db.query("calendars").take(MAX_CALENDARS)).filter(isRead);
+  const now = Date.now();
+  const copies = await Promise.all(calendars.map(async (c) => await copyOf(ctx, c)));
+  const fresh = new Set(copies.filter((copy) => copy.trouble === undefined && copy.freshUntil !== undefined && copy.freshUntil >= now).map((copy) => copy._id));
+  return await Promise.all(
+    members.map(async (member) => {
+      const viewer = await viewerOf(ctx, { kind: "member", member });
+      const seen = new Set(calendars.filter((c) => maySeeCalendar(viewer, c.shownTo)).map((c) => c._id));
+      const alike = new Map<string, Doc<"events">[]>();
+      for (const { e, mark } of rows) if (seen.has(e.calendarId)) alike.set(mark, [...(alike.get(mark) ?? []), e]);
+      const isForThem = (same: Doc<"events">[]) => same.every((e) => e.memberIds.length === 0) || same.some((e) => e.memberIds.includes(member._id));
+      const events = [...alike].filter(([, same]) => isForThem(same)).map(([mark, same]) => ({ eventId: same[0]._id, mark, startAt: same[0].startAt!, title: same[0].title, isOld: !same.some((e) => fresh.has(e.calendarId)) }));
+      return { member, events };
+    }),
+  );
 }
 
 // --- Calendars that the app may write to. -----------------------------------

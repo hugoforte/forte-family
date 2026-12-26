@@ -11,11 +11,12 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { CALENDAR_CONNECTORS } from "./connectors";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
-import { hasCalendar, MAX_WEEK_ROWS, NO_SUCH_CALENDAR, NO_SUCH_EVENT, NOT_TO_CHANGE, openEvent, readAddTo, readCopies, readWeek } from "./lib/calendarAccess";
+import { hasCalendar, MAX_WEEK_ROWS, NO_SUCH_CALENDAR, NO_SUCH_EVENT, NOT_TO_CHANGE, openEvent, readAddTo, readCopies, readWeek, startingFor } from "./lib/calendarAccess";
 import { askAgain, NO_SUCH_CHANGE, readChange } from "./lib/calendarChanges";
 import { FORGOTTEN_AT_ONCE } from "./lib/calendarCopy";
 import { readChanges, takeBack } from "./lib/calendarHistory";
 import { addEvent, ASKED_ALREADY, changeEvent, deleteEvent, NO_SUCH_WISH, NOBODY_TO_ASK, readProposed, readWishes, takeWishBack } from "./lib/calendarWishes";
+import { chooseReminder, readReminder } from "./lib/eventReminders";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
 type T = ReturnType<typeof newTest>;
@@ -174,8 +175,9 @@ type CalendarFunction = {
   // nothing else. One lists the calendars to add to, one adds, two change an Event,
   // two are about what the caller asked for before, and two about what any Parent did.
   // Of the three about what a Child asks a Parent for, one lists the caller's own, one
-  // takes one of them back, and one shows it to the Parent who decides.
-  opens: "one" | "all" | "ids" | "yes" | "addTo" | "adds" | "edits" | "own" | "ownAdds" | "history" | "takesBack" | "wishes" | "takesWish" | "proposed";
+  // takes one of them back, and one shows it to the Parent who decides. Two are about
+  // the Reminder that the caller chose, and of no calendar.
+  opens: "one" | "all" | "ids" | "yes" | "chosen" | "addTo" | "adds" | "edits" | "own" | "ownAdds" | "history" | "takesBack" | "wishes" | "takesWish" | "proposed";
 };
 // Those that put a write on its way, or refuse, with the refusal of each.
 const WRITES: Partial<Record<CalendarFunction["opens"], (person: Person) => string>> = {
@@ -210,6 +212,16 @@ const FUNCTIONS: Record<string, CalendarFunction> = {
     call: (as) => as.query(api.calendar.addTo, {}),
     core: (ctx, caller) => readAddTo(ctx, caller),
     opens: "addTo",
+  },
+  "calendar:reminder": {
+    call: (as) => as.query(api.calendar.reminder, {}),
+    core: (ctx, caller) => readReminder(ctx, caller),
+    opens: "chosen",
+  },
+  "calendar:setReminder": {
+    call: (as) => as.mutation(api.calendar.setReminder, { minutes: 30, titles: true }),
+    core: (ctx, caller) => chooseReminder(ctx, caller, { minutes: 30, titles: true }),
+    opens: "chosen",
   },
   "calendar:add": {
     call: (as, { calendarId }) => as.mutation(api.calendar.add, { calendarId, event: EVENT, ask: true }),
@@ -267,6 +279,7 @@ const FUNCTIONS: Record<string, CalendarFunction> = {
 const INTERNAL = [
   ...["begin", "believe", "drop", "fail", "finish", "forget", "keep", "read"].map((name) => `calendarSync:${name}`),
   ...["begin", "forgetOld", "renewSwitch", "send", "settle"].map((name) => `calendarWrites:${name}`),
+  ...["remind", "toTell"].map((name) => `eventReminders:${name}`),
 ];
 
 const refusedOr = (run: Promise<unknown>) => run.catch((err: ConvexError<string>) => ({ refused: err.data }));
@@ -319,7 +332,7 @@ describe("every Calendar function", () => {
         continue;
       }
       const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
-      expect([name, args.filter((arg) => !["first", "eventId", "changeId", "proposalId", "version", "before", "ask"].includes(arg))]).toEqual([name, []]);
+      expect([name, args.filter((arg) => !["first", "eventId", "changeId", "proposalId", "version", "before", "ask", "minutes", "titles"].includes(arg))]).toEqual([name, []]);
     }
     for (const { name, f } of functions.filter(({ f }) => !f.isPublic)) {
       expect([name, f.exportArgs()]).toEqual([name, expect.not.stringMatching(/"type":"(string|record|bytes)"/)]);
@@ -342,6 +355,10 @@ describe("every Calendar function", () => {
             const result = JSON.stringify(await refusedOr(fn.call(as[person], made[key])));
             if (fn.opens === "yes") {
               expect(result).toBe("true");
+              continue;
+            }
+            if (fn.opens === "chosen") {
+              expect(JSON.parse(result)).toEqual(name === "calendar:reminder" ? { isSetUp: false, hasDevice: false, minutes: null, titles: false } : null);
               continue;
             }
             if (fn.opens === "addTo") {
@@ -470,6 +487,20 @@ describe("every Calendar function", () => {
       });
     });
   }
+});
+
+// Asked by no caller, but by the look for what starts soon (lib/eventReminders.ts).
+describe("what starts soon", () => {
+  it("is for each Member what they may open, and nothing of the rest", async () => {
+    const t = newTest();
+    const { ids } = await family(t);
+    const found = await t.run(async (ctx) => {
+      const members = await Promise.all(PEOPLE.map(async (person) => (await ctx.db.get("members", ids[person]))!));
+      return await startingFor(ctx, members, { after: at(1, 14), until: at(1, 15) });
+    });
+    const titles = found.map(({ events }) => events.map((e) => e.title).sort());
+    expect(titles).toEqual(PEOPLE.map((person) => KEYS.filter((key) => mayOpen(person, key)).map((key) => words(key).title).sort()));
+  });
 });
 
 describe("one answer for no", () => {

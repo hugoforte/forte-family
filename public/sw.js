@@ -13,6 +13,14 @@ function appUrl(url) {
   return new URL("/", self.location.origin).href;
 }
 
+// The words of a push. Those of a Reminder before an Event have {time} where the start
+// goes, by the clock of this device: the server knows the moment, and not where the
+// Member is.
+function bodyOf({ body, timed }) {
+  if (!timed || typeof timed.body !== "string" || !Number.isFinite(timed.at)) return body || "";
+  return timed.body.replace("{time}", () => new Date(timed.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+}
+
 // Open pages come under this worker at once, so a click can move them.
 self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
@@ -27,9 +35,11 @@ self.addEventListener("push", (event) => {
   }
   event.waitUntil(
     self.registration.showNotification(message.title || "ForteFamily", {
-      body: message.body || "",
+      body: bodyOf(message),
       icon: "/apple-touch-icon.png",
       data: { url: appUrl(message.url) },
+      // A push that comes twice takes its own place.
+      ...(message.tag ? { tag: message.tag } : {}),
     }),
   );
 });
