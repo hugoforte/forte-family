@@ -1,0 +1,114 @@
+import { vi } from "vitest";
+
+export const CLIENT_ID = "client_test";
+export const REFRESH_TOKEN_KEY = `workos:refresh-token:${CLIENT_ID}`;
+
+type Session = { user: string; authTime: number; live: boolean };
+type Claims = Record<string, unknown>;
+
+const base64url = (value: Claims) => btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+// WorkOS as the app's AuthKit library meets it, with a clock of its own. What
+// it does with max_age and auth_time is what WorkOS documents;
+// e2e/sign-out.spec.ts checks the same against the real one.
+export class FakeWorkos {
+  now = 1_800_000_000;
+  offline = false;
+  // Leaves auth_time out of the access tokens.
+  withoutAuthTime = false;
+  // Takes no notice of max_age.
+  ignoresMaxAge = false;
+  // Fails every request to end a session.
+  refusesLogouts = false;
+  sessions = new Map<string, Session>();
+  // The session AuthKit's own pages know this browser by.
+  cookie: string | null = null;
+  logouts: string[] = [];
+  #refreshTokens = new Map<string, string>();
+  #codes = new Map<string, string>();
+  #count = 0;
+  #held: Promise<void> | null = null;
+
+  #next(kind: string): string {
+    return `${kind}_${++this.#count}`;
+  }
+
+  // The answer to the next renewal is on its way until the caller lets it in.
+  holdNextAnswer(): () => void {
+    let letIn = () => {};
+    this.#held = new Promise<void>((resolve) => (letIn = resolve));
+    return letIn;
+  }
+
+  isLive(sid: string): boolean {
+    return this.sessions.get(sid)?.live ?? false;
+  }
+
+  // The browser itself comes to the sign-out address.
+  signOutPage(): void {
+    if (this.cookie) this.sessions.get(this.cookie)!.live = false;
+    this.cookie = null;
+  }
+
+  // Someone fills AuthKit's form in.
+  fillInForm(user: string): string {
+    this.now += 10;
+    const sid = this.#next("session");
+    this.sessions.set(sid, { user, authTime: this.now, live: true });
+    this.cookie = sid;
+    return this.#codeFor(sid);
+  }
+
+  #codeFor(sid: string): string {
+    const code = this.#next("code");
+    this.#codes.set(code, sid);
+    return code;
+  }
+
+  // Where the browser ends up when it goes to a sign-in address: AuthKit's
+  // form, or straight back with a code because AuthKit still knows the browser.
+  authorize(address: string): { form: true } | { form: false; code: string } {
+    const url = new URL(address);
+    if (url.pathname !== "/user_management/authorize") throw new Error(`Not a sign-in address: ${address}`);
+    const askAnew = url.searchParams.get("max_age") === "0" && !this.ignoresMaxAge;
+    if (this.cookie === null || !this.isLive(this.cookie) || askAnew) return { form: true };
+    this.now += 10;
+    return { form: false, code: this.#codeFor(this.cookie) };
+  }
+
+  #answer(sid: string): Response {
+    const session = this.sessions.get(sid)!;
+    const refreshToken = this.#next("refresh");
+    this.#refreshTokens.set(refreshToken, sid);
+    const claims: Claims = { sid, sub: session.user, iat: this.now, exp: this.now + 300 };
+    if (!this.withoutAuthTime) claims.auth_time = session.authTime;
+    return Response.json({
+      user: { object: "user", id: session.user, email: `${session.user}@example.com`, updated_at: session.user },
+      access_token: `${base64url({ alg: "none" })}.${base64url(claims)}.x`,
+      refresh_token: refreshToken,
+    });
+  }
+
+  fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input));
+    if (this.offline) throw new TypeError("Failed to fetch");
+    if (url.pathname === "/user_management/sessions/logout") {
+      if (this.refusesLogouts) throw new TypeError("Failed to fetch");
+      const sid = url.searchParams.get("session_id")!;
+      this.logouts.push(sid);
+      const session = this.sessions.get(sid);
+      if (session) session.live = false;
+      return new Response();
+    }
+    if (url.pathname !== "/user_management/authenticate") throw new Error(`Unexpected request: ${url}`);
+    this.now += 1;
+    const body = JSON.parse(String(init?.body)) as Record<string, string>;
+    const sid = body.grant_type === "authorization_code" ? this.#codes.get(body.code) : this.#refreshTokens.get(body.refresh_token);
+    if (!sid || !this.isLive(sid)) return Response.json({ error: "invalid_grant" }, { status: 400 });
+    const answer = this.#answer(sid);
+    const held = this.#held;
+    this.#held = null;
+    await held;
+    return answer;
+  });
+}

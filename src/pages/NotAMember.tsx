@@ -1,4 +1,5 @@
 import { useAuth } from "@workos-inc/authkit-react";
+import { signOutHere } from "../lib/endedSession";
 
 // Shown to a sign-in that is linked to no Member: either its email address is
 // no Member's, or it is a Member's that is linked to another sign-in.
@@ -23,7 +24,7 @@ export function NotAMember({ reason }: { reason: "notMember" | "linkedToAnotherS
           </p>
         </>
       )}
-      <button type="button" onClick={() => signOut()} className="btn btn-secondary btn-lg">
+      <button type="button" onClick={() => signOutHere(signOut)} className="btn btn-secondary btn-lg">
         Sign out
       </button>
     </main>

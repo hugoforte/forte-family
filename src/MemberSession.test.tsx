@@ -1,0 +1,367 @@
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CLIENT_ID, FakeWorkos, REFRESH_TOKEN_KEY } from "./test/fakeWorkos";
+
+// The real AuthKit library in several tabs of one browser, which share its
+// storage, against a WorkOS that is faked at the network.
+
+const went = vi.hoisted(() => ({ to: [] as string[], anew: 0 }));
+vi.mock("./lib/goTo", () => ({ goTo: (url: string) => void went.to.push(url) }));
+vi.mock("./lib/signedOut", async (original) => ({ ...(await original<object>()), loadAnew: () => void went.anew++ }));
+
+let workos: FakeWorkos;
+
+// Loads the app in a tab, with modules of its own as a page has.
+async function openTab() {
+  vi.resetModules();
+  const { MemberSession } = await import("./MemberSession");
+  const { useSession, signOutHere } = await import("./lib/endedSession");
+  const { SignIn } = await import("./pages/SignIn");
+  let session!: ReturnType<typeof useSession>;
+  function Page() {
+    session = useSession();
+    if (session.isLoading) return <p>Loading</p>;
+    if (!session.user) return <SignIn />;
+    return (
+      <>
+        <p>{session.user.id} is in</p>
+        <button type="button" onClick={() => signOutHere(session.signOut)}>
+          Sign out
+        </button>
+      </>
+    );
+  }
+  const view = render(
+    <MemberSession clientId={CLIENT_ID}>
+      <Page />
+    </MemberSession>,
+  );
+  const page = within(view.container);
+  await waitFor(() => expect(page.queryByText("Loading")).toBeNull());
+  return {
+    page,
+    close: view.unmount,
+    // As AuthKit does by itself shortly before the access token expires.
+    renew: () => act(async () => void (await session.getAccessToken({ forceRefresh: true }).catch(() => {}))),
+    startRenewing: () => void session.getAccessToken({ forceRefresh: true }).catch(() => {}),
+    signOut: () => {
+      fireEvent.click(page.getByRole("button", { name: "Sign out" }));
+      // With a connection the browser goes to WorkOS, which jsdom cannot.
+      if (!workos.offline) workos.signOutPage();
+    },
+    // Where the tap on "Sign in" goes.
+    tapSignIn: async () => {
+      const before = went.to.length;
+      fireEvent.click(page.getByRole("button", { name: "Sign in" }));
+      await waitFor(() => expect(went.to).toHaveLength(before + 1));
+      return went.to[before];
+    },
+  };
+}
+type Tab = Awaited<ReturnType<typeof openTab>>;
+
+// WorkOS sends the browser back to the app, in the tab that left for it.
+async function comeBack(address: string, code: string): Promise<Tab> {
+  const state = new URL(address).searchParams.get("state")!;
+  // Each tab has its own, and jsdom has one tab.
+  sessionStorage.setItem("workos:code-verifier", "this tab's");
+  window.history.pushState({}, "", `/callback?code=${code}&state=${encodeURIComponent(state)}`);
+  return await openTab();
+}
+
+// A person signs in, filling in the form when AuthKit shows it.
+async function signInAs(user: string, from?: Tab): Promise<Tab> {
+  const tab = from ?? (await openTab());
+  const address = await tab.tapSignIn();
+  tab.close();
+  const answer = workos.authorize(address);
+  return await comeBack(address, answer.form ? workos.fillInForm(user) : answer.code);
+}
+
+const isIn = (tab: Tab, user: string) => expect(tab.page.getByText(`${user} is in`)).toBeInTheDocument();
+const isOut = (tab: Tab) => expect(tab.page.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+const maxAge = (address: string) => new URL(address).searchParams.get("max_age");
+
+beforeEach(() => {
+  went.to = [];
+  went.anew = 0;
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState({}, "", "/");
+  workos = new FakeWorkos();
+  vi.stubGlobal("fetch", workos.fetch);
+  // jsdom has no locks: one at a time, as the browser gives them to all tabs.
+  let last: Promise<unknown> = Promise.resolve();
+  const request = (_: string, __: unknown, work: () => Promise<unknown>) => {
+    const mine = last.then(work);
+    last = mine.catch(() => {});
+    return mine;
+  };
+  Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+  // AuthKit looks every second whether to renew, and goes on after a tab is
+  // closed here. The tests renew by hand.
+  const setTimer = globalThis.setTimeout;
+  vi.stubGlobal("setTimeout", ((work: () => void, ms?: number, ...args: []) =>
+    ms === 1000 && String(work).includes("onBeforeAutoRefresh") ? undefined : setTimer(work, ms, ...args)) as typeof setTimeout);
+  // jsdom says it cannot navigate when AuthKit leaves for its sign-out page.
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "debug").mockImplementation(() => {});
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("after a sign-out without a connection", () => {
+  async function samSignsOutOffline() {
+    const tab = await signInAs("sam");
+    workos.offline = true;
+    tab.signOut();
+    tab.close();
+    expect(workos.isLive(workos.cookie!)).toBe(true);
+  }
+
+  it("Sign in leads to AuthKit's form, and not back in as the same Member", async () => {
+    await samSignsOutOffline();
+    // The connection is back only for the way to AuthKit.
+    const tab = await openTab();
+    const address = await tab.tapSignIn();
+    workos.offline = false;
+    expect(workos.authorize(address)).toEqual({ form: true });
+  });
+
+  it("the old session ends at WorkOS as soon as the app is open with a connection", async () => {
+    await samSignsOutOffline();
+    const sams = workos.cookie!;
+    const tab = await openTab();
+    isOut(tab);
+    expect(workos.isLive(sams)).toBe(true);
+    workos.offline = false;
+    window.dispatchEvent(new Event("online"));
+    await waitFor(() => expect(workos.isLive(sams)).toBe(false));
+    // Once is enough.
+    await waitFor(() => expect(localStorage.getItem("forteFamily.sessionToEnd")).toBeNull());
+    window.dispatchEvent(new Event("online"));
+    (await openTab()).close();
+    expect(workos.logouts).toEqual([sams]);
+  });
+
+  it("the next Member signs in as usual and stays signed in", async () => {
+    await samSignsOutOffline();
+    workos.offline = false;
+    const robin = await signInAs("robin");
+    isIn(robin, "robin");
+    await robin.renew();
+    isIn(robin, "robin");
+    robin.close();
+    isIn(await openTab(), "robin");
+    expect(went.anew).toBe(0);
+  });
+
+  it("the same Member gets back in with a new sign-in, and is not asked again after that", async () => {
+    await samSignsOutOffline();
+    workos.offline = false;
+    const sam = await signInAs("sam");
+    isIn(sam, "sam");
+    sam.close();
+    isIn(await openTab(), "sam");
+    // Their session on the device goes without a sign-out.
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+    expect(maxAge(await (await openTab()).tapSignIn())).toBeNull();
+  });
+
+  it("a sign-in that was under way in another tab does not bring the same Member back", async () => {
+    const other = await openTab();
+    const address = await other.tapSignIn();
+    await samSignsOutOffline();
+    workos.offline = false;
+    const answer = workos.authorize(address);
+    if (answer.form) throw new Error("AuthKit should still know this browser");
+    const tab = await comeBack(address, answer.code);
+    isOut(tab);
+    await waitFor(() => expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull());
+    expect(maxAge(await tab.tapSignIn())).toBe("0");
+  });
+
+  it("a new sign-in from before the sign-out does not bring its Member back either", async () => {
+    await samSignsOutOffline();
+    workos.offline = false;
+    // Sam fills the form in, and the way back to the app is slow.
+    const slow = await openTab();
+    const address = await slow.tapSignIn();
+    slow.close();
+    expect(maxAge(address)).toBe("0");
+    const code = workos.fillInForm("sam");
+    const robin = await signInAs("robin");
+    workos.offline = true;
+    robin.signOut();
+    robin.close();
+    workos.offline = false;
+    isOut(await comeBack(address, code));
+  });
+});
+
+describe("after a sign-out while another tab renews the session", () => {
+  // The renewal's answer comes in after the sign-out, and writes the session
+  // back to the device.
+  async function samSignsOutDuringRenewal() {
+    const tab = await signInAs("sam");
+    const other = await openTab();
+    const letIn = workos.holdNextAnswer();
+    const sams = workos.cookie!;
+    other.startRenewing();
+    await waitFor(() => expect(workos.fetch.mock.lastCall?.[1]?.body).toContain("refresh_token"));
+    workos.offline = true;
+    tab.signOut();
+    tab.close();
+    workos.offline = false;
+    await act(async () => letIn());
+    return { other, sams };
+  }
+
+  it("neither that tab nor one opened later has the Member", async () => {
+    const { other, sams } = await samSignsOutDuringRenewal();
+    isOut(other);
+    other.close();
+    const later = await openTab();
+    isOut(later);
+    await waitFor(() => expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull());
+    await waitFor(() => expect(workos.isLive(sams)).toBe(false));
+  });
+
+  it("a session that another tab wrote back unseen is refused when the app loads", async () => {
+    const tab = await signInAs("sam");
+    const written = localStorage.getItem(REFRESH_TOKEN_KEY)!;
+    workos.offline = true;
+    tab.signOut();
+    tab.close();
+    workos.offline = false;
+    localStorage.setItem(REFRESH_TOKEN_KEY, written);
+    went.to = [];
+    const later = await openTab();
+    isOut(later);
+    await waitFor(() => expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull());
+    // It waits for a tap: nothing loads anew or goes to AuthKit by itself.
+    expect(went).toEqual({ to: [], anew: 0 });
+    // One tap and one form later the Member is in.
+    isIn(await signInAs("sam", later), "sam");
+  });
+
+  it("the next Member signs in and stays, with the first one's tab still open", async () => {
+    const { other } = await samSignsOutDuringRenewal();
+    const robin = await signInAs("robin");
+    isIn(robin, "robin");
+    // The first Member's tab wakes up: whatever it does, Robin stays.
+    await other.renew();
+    await robin.renew();
+    isIn(robin, "robin");
+    robin.close();
+    isIn(await openTab(), "robin");
+  });
+});
+
+describe("a Member who did not sign out", () => {
+  it("is never refused nor asked anew, also with a session from before this rule", async () => {
+    const tab = await signInAs("sam");
+    localStorage.setItem("forteFamily.signedOut", "1700000000000");
+    await tab.renew();
+    isIn(tab, "sam");
+    tab.close();
+    isIn(await openTab(), "sam");
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+    const address = await (await openTab()).tapSignIn();
+    expect(maxAge(address)).toBeNull();
+    expect(workos.authorize(address).form).toBe(false);
+    expect(workos.logouts).toEqual([]);
+  });
+
+  it("keeps their session through a time without a connection", async () => {
+    const tab = await signInAs("sam");
+    workos.offline = true;
+    await tab.renew();
+    isIn(tab, "sam");
+    workos.offline = false;
+    await tab.renew();
+    isIn(tab, "sam");
+    expect(workos.logouts).toEqual([]);
+  });
+});
+
+describe("a sign-in is never locked out", () => {
+  it.each([
+    ["years behind", 0],
+    ["years ahead", Date.UTC(2060, 0, 1)],
+  ])("by a device clock that is %s, and set right later", async (_, clock) => {
+    vi.useFakeTimers({ now: clock, toFake: ["Date"] });
+    (await signInAs("sam")).signOut();
+    vi.setSystemTime(Date.UTC(2026, 0, 15));
+    cleanup();
+    const robin = await signInAs("robin");
+    isIn(robin, "robin");
+    robin.signOut();
+    vi.setSystemTime(clock);
+    cleanup();
+    const sam = await signInAs("sam");
+    await sam.renew();
+    isIn(sam, "sam");
+  });
+
+  it("when WorkOS does not say when the Member signed in", async () => {
+    workos.withoutAuthTime = true;
+    (await signInAs("sam")).signOut();
+    cleanup();
+    const address = await (await openTab()).tapSignIn();
+    expect(maxAge(address)).toBe("0");
+    cleanup();
+    const sam = await signInAs("sam");
+    await sam.renew();
+    isIn(sam, "sam");
+  });
+
+  it("when WorkOS stops saying when Members signed in", async () => {
+    (await signInAs("sam")).signOut();
+    cleanup();
+    const sam = await signInAs("sam");
+    workos.withoutAuthTime = true;
+    await sam.renew();
+    isIn(sam, "sam");
+  });
+
+  it("when a new sign-in comes back with an old time", async () => {
+    const first = await signInAs("sam");
+    workos.offline = true;
+    first.signOut();
+    first.close();
+    workos.offline = false;
+    workos.ignoresMaxAge = true;
+    workos.refusesLogouts = true;
+    const start = await openTab();
+    const address = await start.tapSignIn();
+    start.close();
+    const answer = workos.authorize(address);
+    if (answer.form) throw new Error("AuthKit should still know this browser");
+    // The app asked for a new sign-in, so it takes the answer.
+    const sam = await comeBack(address, answer.code);
+    await sam.renew();
+    isIn(sam, "sam");
+    sam.close();
+    isIn(await openTab(), "sam");
+  });
+
+  it("when the device cannot keep anything new", async () => {
+    const tab = await signInAs("sam");
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key.startsWith("forteFamily.")) throw new DOMException("Full", "QuotaExceededError");
+      setItem.call(this, key, value);
+    });
+    tab.signOut();
+    tab.close();
+    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+    // It went on to the end, where the other tabs are told.
+    expect(console.error).toHaveBeenCalledWith("Could not keep the time of the sign-out", expect.any(DOMException));
+    isIn(await signInAs("robin"), "robin");
+  });
+});

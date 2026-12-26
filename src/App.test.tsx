@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +22,7 @@ const loadAnew = vi.fn();
 vi.mock("./lib/signedOut", async (original) => ({ ...(await original<object>()), loadAnew: () => loadAnew() }));
 
 const { default: App } = await import("./App");
+const { mustSignInAnew } = await import("./lib/endedSession");
 const { rememberSignOut, SIGNED_OUT_KEY } = await import("./lib/signedOut");
 
 function renderApp() {
@@ -53,6 +54,21 @@ describe("the gate after sign-in", () => {
     renderApp();
     expect(await screen.findByRole("heading", { name: "Your sign-in needs a reset" })).toBeInTheDocument();
     expect(screen.queryByText(/Ask a Parent to add you/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["not-a-Member page", () => link.mockResolvedValue({ status: "notMember" })],
+    ["page that says linking failed", () => link.mockRejectedValue(new Error("offline"))],
+  ])("asks for a new sign-in after a sign-out on the %s", async (_, answer) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    localStorage.clear();
+    answer();
+    renderApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(mustSignInAnew()).toBe(true);
+    expect(localStorage.getItem(SIGNED_OUT_KEY)).not.toBeNull();
+    localStorage.clear();
+    logged.mockRestore();
   });
 
   it("links again, rather than waiting forever, when a reset unlinks an open app", async () => {

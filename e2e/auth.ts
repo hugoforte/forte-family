@@ -2,10 +2,30 @@ import type { Page } from "@playwright/test";
 
 // The AuthKit application the deployment under test signs in to: the one
 // the previews and dev use. From .env.local locally, a repo variable in CI.
-function workosClientId(): string {
+export function workosClientId(): string {
   const id = process.env.VITE_WORKOS_CLIENT_ID;
   if (!id) throw new Error("Signing in needs VITE_WORKOS_CLIENT_ID (.env.local, or the repo variable in CI)");
   return id;
+}
+
+// Runs a test with an account of its own in the staging environment, for one
+// that fills in AuthKit's form: a failed test's report shows what was typed, and
+// anyone can download it. Then deletes the account.
+export async function withOwnAccount(run: (account: { email: string; password: string }) => Promise<void>): Promise<void> {
+  const apiKey = process.env.WORKOS_API_KEY;
+  if (!apiKey) throw new Error("An account of its own needs WORKOS_API_KEY");
+  const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" };
+  const users = "https://api.workos.com/user_management/users";
+  const account = { email: `e2e-form-${crypto.randomUUID()}@example.org`, password: `${crypto.randomUUID()}-Aa1!` };
+  const made = await fetch(users, { method: "POST", headers, body: JSON.stringify({ ...account, email_verified: true }) });
+  if (!made.ok) throw new Error(`WorkOS made no account for the test: ${made.status}`);
+  const { id } = (await made.json()) as { id: string };
+  try {
+    await run(account);
+  } finally {
+    const gone = await fetch(`${users}/${id}`, { method: "DELETE", headers });
+    if (!gone.ok) console.error(`The test's account ${id} is still in staging: WorkOS answered ${gone.status}`);
+  }
 }
 
 // Signs in without the AuthKit pages: trades the test account's password for

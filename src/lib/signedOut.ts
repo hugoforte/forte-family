@@ -4,7 +4,8 @@ import { useSyncExternalStore } from "react";
 // in sight. The page they sign out on goes away (AppShell). Two kinds can
 // stay: another tab, and a page the browser kept whole and brings back with
 // the back button. Each finds here that someone signed out since it loaded,
-// and App.tsx then hides everything and loads the app anew.
+// and App.tsx then hides everything and loads the app anew. What keeps the
+// Member from being signed in again after that is in endedSession.ts.
 
 // When the last Member signed out on this device: a time, and not who.
 export const SIGNED_OUT_KEY = "forteFamily.signedOut";
@@ -14,7 +15,7 @@ export const SIGNED_OUT_KEY = "forteFamily.signedOut";
 const tabs = new BroadcastChannel(SIGNED_OUT_KEY);
 
 // Undefined when the browser does not let the page look.
-function lastSignOut(): string | null | undefined {
+export function lastSignOut(): string | null | undefined {
   try {
     return localStorage.getItem(SIGNED_OUT_KEY);
   } catch {

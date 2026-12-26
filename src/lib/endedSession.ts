@@ -1,0 +1,147 @@
+import { useEffect, useSyncExternalStore } from "react";
+import { useAuth } from "@workos-inc/authkit-react";
+import { decodeJwt } from "jose";
+import { lastSignOut, loadAnew, rememberSignOut } from "./signedOut";
+
+// A sign-out holds. A session can outlive it in two ways: WorkOS never heard
+// of the sign-out, so AuthKit would let the browser in again without asking,
+// or another tab was renewing the session and wrote it back to the device.
+// So after a sign-out:
+//
+// - "Sign in" asks AuthKit for a new sign-in (max_age=0), until one is done;
+// - a session that is not newer than the one that ended is refused;
+// - the sign-in page ends the old session at WorkOS, once it can be reached.
+//
+// "Newer" compares two times of sign-in, both from WorkOS, so the device's
+// clock has no say. In doubt a session is let in: a Member locked out is worse.
+// Nothing here loads the app anew or goes to AuthKit by itself, so there is no
+// loop: a refused session leaves the sign-in page, which waits for a tap.
+
+// When the Member of the ended session had signed in, in WorkOS's seconds.
+const ENDED_KEY = "forteFamily.endedSignIn";
+// There while the next sign-in must be a new one.
+const ANEW_KEY = "forteFamily.signInAnew";
+// The id of the session WorkOS may still hold open.
+const TO_END_KEY = "forteFamily.sessionToEnd";
+
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null; // The browser blocks storage, and AuthKit keeps no session.
+  }
+}
+
+// Null removes it.
+function keep(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch (err) {
+    console.error(`Could not keep ${key}`, err);
+  }
+}
+
+type Session = { id?: string; signedInAt?: number };
+
+// This page's session, and whether it is one that ended.
+let session: Session = {};
+let refused = false;
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+function setRefused(value: boolean): void {
+  if (refused === value) return;
+  refused = value;
+  listeners.forEach((listener) => listener());
+}
+
+function isOver({ signedInAt }: Session): boolean {
+  const ended = read(ENDED_KEY);
+  return ended !== null && signedInAt !== undefined && signedInAt <= Number(ended);
+}
+
+// To be called with every access token AuthKit gets.
+export function onSession(accessToken: string): void {
+  // WorkOS puts the time of the sign-in in auth_time, and a renewal keeps it.
+  const { sid, auth_time: signedInAt } = decodeJwt<{ sid?: string; auth_time?: number }>(accessToken);
+  session = { id: sid, signedInAt };
+  setRefused(isOver(session));
+}
+
+// To be called when AuthKit sends someone back signed in, after onSession,
+// with what signInState gave when they left.
+export function onSignedIn(askedAnewAfter: unknown): void {
+  if (refused) {
+    // Under way since before the sign-out: AuthKit did not ask for anything.
+    if (typeof askedAnewAfter !== "string" || askedAnewAfter !== lastSignOut()) return;
+    // AuthKit was told to ask, so this one counts, whatever its time says.
+    keep(ENDED_KEY, null);
+    setRefused(false);
+  }
+  keep(ANEW_KEY, null);
+  if (session.id === read(TO_END_KEY)) keep(TO_END_KEY, null);
+}
+
+export function mustSignInAnew(): boolean {
+  return read(ANEW_KEY) !== null;
+}
+
+// AuthKit's session, or none when it ended with a sign-out on this device.
+export function useSession() {
+  const auth = useAuth();
+  const over = useSyncExternalStore(subscribe, () => refused);
+  const { isLoading, signOut } = auth;
+  useEffect(() => {
+    if (!over || isLoading) return;
+    // Takes it off the device, and ends it at WorkOS.
+    Promise.resolve(signOut({ navigate: false })).catch((err: unknown) => console.error("Could not drop a session that ended", err));
+  }, [over, isLoading, signOut]);
+  return over ? { ...auth, user: null } : auth;
+}
+
+// Signs out on this device, with AuthKit's signOut, which takes the session
+// off it and then leaves for WorkOS.
+export function signOutHere(signOut: () => void): void {
+  try {
+    signOut();
+  } catch (err) {
+    // Without a session there is nowhere to go: the sign-in page is here.
+    console.error("Could not end the session, so the app loads anew", err);
+    loadAnew();
+  }
+  // Before the other tabs hear of it and load anew.
+  keep(ANEW_KEY, "1");
+  if (session.signedInAt !== undefined) keep(ENDED_KEY, String(session.signedInAt));
+  if (session.id !== undefined) keep(TO_END_KEY, session.id);
+  rememberSignOut();
+}
+
+async function endOldSession(): Promise<void> {
+  const id = read(TO_END_KEY);
+  if (id === null) return;
+  const url = new URL("https://api.workos.com/user_management/sessions/logout");
+  url.searchParams.set("session_id", id);
+  try {
+    // Without the browser's cookies: it is about this one session only.
+    await fetch(url, { mode: "no-cors", credentials: "omit" });
+  } catch {
+    return; // No connection. It stays for the next time.
+  }
+  if (read(TO_END_KEY) === id) keep(TO_END_KEY, null);
+}
+
+// For the sign-in page. WorkOS heard of most sign-outs already, and then this
+// changes nothing there.
+export function useEndOldSession(): void {
+  useEffect(() => {
+    const end = () => void endOldSession();
+    end();
+    window.addEventListener("online", end);
+    return () => window.removeEventListener("online", end);
+  }, []);
+}
