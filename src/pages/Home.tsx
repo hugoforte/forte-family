@@ -146,12 +146,15 @@ function YourChores({ memberId }: { memberId: Id<"members"> }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  // The button pressed goes with its Chore. The keyboard and a screen reader
-  // then go on from what came of it, and the page stays where it is.
+  // The button pressed goes with its Chore, before or after the answer comes.
+  // The keyboard and a screen reader then go on from what came of it, and the
+  // page stays where it is.
+  const [pressed, setPressed] = useState<Id<"chores"> | null>(null);
+  const gone = !list?.chores.some((c) => c._id === pressed && c.status === "open");
   const outcome = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (message && (document.activeElement === null || document.activeElement === document.body)) outcome.current?.focus({ preventScroll: true });
-  }, [message]);
+    if (gone && (document.activeElement === null || document.activeElement === document.body)) outcome.current?.focus({ preventScroll: true });
+  }, [message, error, gone]);
 
   if (!list) {
     return (
@@ -165,6 +168,7 @@ function YourChores({ memberId }: { memberId: Id<"members"> }) {
 
   async function done(choreId: Id<"chores">) {
     if (busy) return;
+    setPressed(choreId);
     setError(null);
     setMessage(null);
     setBusy(true);
@@ -182,7 +186,7 @@ function YourChores({ memberId }: { memberId: Id<"members"> }) {
     <>
       {mine && <YourPoints points={mine.points} />}
       <ChoresSection>
-        {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
+        {error && <p ref={outcome} role="alert" tabIndex={-1} className="form-msg alert-msg">{error}</p>}
         {message && <p ref={outcome} role="status" tabIndex={-1} className="form-msg status-msg">{message}</p>}
         {toDo.length === 0 ? (
           <Empty>No Chores to do.</Empty>

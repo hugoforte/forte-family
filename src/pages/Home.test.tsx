@@ -220,6 +220,30 @@ describe("a Child's Chores", () => {
     expect(stays).toHaveFocus();
   });
 
+  it.each(["before", "after"])("hand the focus to the refusal when another Child did the Chore first and it leaves the list %s that", async (order) => {
+    let refuse = (_: unknown) => {};
+    state.mutation.mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+    const home = () => (
+      <MemoryRouter>
+        <Home viewer={theo} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(home());
+    const button = within(list()).getByRole("button", { name: "Done: Feed the fish" });
+    button.focus();
+    fireEvent.click(button);
+    const leaves = () => {
+      state.answers["chores:list"] = { ...chores, chores: chores.chores.filter((c) => c._id !== "anyone") };
+      rerender(home());
+    };
+    if (order === "before") leaves();
+    refuse(new ConvexError("The Chore Feed the fish is already done"));
+    const refusal = await screen.findByRole("alert");
+    if (order === "after") leaves();
+    expect(button).not.toBeInTheDocument();
+    expect(refusal).toHaveFocus();
+  });
+
   it("say when there are none", () => {
     state.answers["chores:list"] = { ...chores, chores: [] };
     show(theo);
