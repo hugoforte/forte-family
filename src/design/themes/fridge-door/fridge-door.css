@@ -41,6 +41,8 @@ html[data-ff-theme="fridge-door"] {
   --blue-ink: #1e40af;
   --pink: #be185d;
   --pink-ink: #9d174d;
+  --red: #b91c1c;
+  --red-ink: #991b1b;
   --on-tone: #ffffff;
   --gloss: rgb(255 255 255 / 0.34);
 
@@ -92,6 +94,8 @@ html[data-ff-theme="fridge-door"] {
     --blue-ink: #93c5fd;
     --pink: #f472b6;
     --pink-ink: #f9a8d4;
+    --red: #f87171;
+    --red-ink: #fca5a5;
     --on-tone: #1a1612;
     --gloss: rgb(255 255 255 / 0.42);
 
@@ -116,6 +120,8 @@ html[data-ff-theme="fridge-door"]:has(.shell[data-area="training"]),
 html[data-ff-theme="fridge-door"] [data-area="training"] { --tone: var(--blue); --tone-ink: var(--blue-ink); }
 html[data-ff-theme="fridge-door"]:has(.shell[data-area="health"]),
 html[data-ff-theme="fridge-door"] [data-area="health"] { --tone: var(--pink); --tone-ink: var(--pink-ink); }
+html[data-ff-theme="fridge-door"]:has(.shell[data-area="calendar"]),
+html[data-ff-theme="fridge-door"] [data-area="calendar"] { --tone: var(--red); --tone-ink: var(--red-ink); }
 /* What is no Area of its own has Home's. */
 html[data-ff-theme="fridge-door"] :is([data-area="more"], [data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="theme"]) { --tone: var(--orange); --tone-ink: var(--orange-ink); }
 /* Points are the Chores'. */
@@ -226,7 +232,7 @@ html[data-ff-theme="fridge-door"] .card.warn { border-color: var(--warn-line); b
 html[data-ff-theme="fridge-door"] .row:is(:hover, :active) { background: var(--tone-wash); }
 /* An Area's own link wears its magnet. */
 html[data-ff-theme="fridge-door"] .row-icon { width: 40px; height: 40px; border-radius: 13px; background: var(--tone-soft); color: var(--tone-ink); }
-html[data-ff-theme="fridge-door"] :is([data-area="chores"], [data-area="training"], [data-area="health"]) > .row-icon { background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
+html[data-ff-theme="fridge-door"] :is([data-area="chores"], [data-area="training"], [data-area="health"], [data-area="calendar"]) > .row-icon { background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
 html[data-ff-theme="fridge-door"] .row-icon svg { width: 22px; height: 22px; }
 html[data-ff-theme="fridge-door"] .link-row { gap: 12px; min-height: 3.5rem; padding: 0.5rem 16px; border-radius: 1.125rem; color: var(--ff-ink); }
 html[data-ff-theme="fridge-door"] .chev,
@@ -250,6 +256,18 @@ html[data-ff-theme="fridge-door"] .stat .lbl { font-size: 0.8125rem; line-height
 html[data-ff-theme="fridge-door"] .area-tile { padding: 0.875rem; border-radius: 1.375rem; }
 html[data-ff-theme="fridge-door"] .area-tile > svg { width: 44px; height: 44px; margin-bottom: 0.625rem; padding: 9px; border-radius: 14px; background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
 html[data-ff-theme="fridge-door"] .area-tile .name { font-size: 1.0625rem; font-weight: 800; line-height: 1.2; }
+
+/* ---------- Calendar: a paper for each day, and a magnet on today's date ---------- */
+html[data-ff-theme="fridge-door"] .day { border: 1px solid var(--ff-hair); box-shadow: var(--ff-shadow); }
+html[data-ff-theme="fridge-door"] .dow { font-size: 0.6875rem; letter-spacing: 0.08em; text-transform: uppercase; }
+/* A day with nothing on it steps back. */
+html[data-ff-theme="fridge-door"] .day:not([aria-current="date"], :has(.ev)) { background: color-mix(in srgb, var(--ff-card) 45%, transparent); box-shadow: none; }
+@media not print {
+  html[data-ff-theme="fridge-door"] .day[aria-current="date"] { outline-color: transparent; border-color: var(--tone-line); box-shadow: 0 0 0 3px var(--tone-soft-2), var(--ff-shadow); }
+  html[data-ff-theme="fridge-door"] .day[aria-current="date"] .dow { color: var(--tone-ink); }
+  html[data-ff-theme="fridge-door"] .day[aria-current="date"] .dnum { background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
+}
+html[data-ff-theme="fridge-door"] .ev { border-radius: 12px; }
 
 /* ---------- Text ---------- */
 html[data-ff-theme="fridge-door"] .callout { border: 1px solid var(--tone-line); border-radius: 1.375rem; font-size: 1.0625rem; line-height: 1.4; }
@@ -396,7 +414,7 @@ html[data-ff-theme="fridge-door"] .btn:not(:disabled, [aria-disabled="true"], .b
   html[data-ff-theme="fridge-door"] .page-home .stat .num::after { width: 16px; height: 16px; }
   html[data-ff-theme="fridge-door"] .page-home .stat .lbl { font-size: 0.9375rem; }
   /* The way back starts where the page's one column does. */
-  html[data-ff-theme="fridge-door"] .shell-page:has(.page:not(.page-columns):not(.page-home)) .topbar { padding-left: max(1rem, (100cqw - var(--ff-read)) / 2); }
+  html[data-ff-theme="fridge-door"] .shell-page:has(.page:not(.page-columns):not(.page-wide):not(.page-home)) .topbar { padding-left: max(1rem, (100cqw - var(--ff-read)) / 2); }
 }
 
 /* ---------- Forced colors, and paper ---------- */
@@ -421,5 +439,5 @@ html[data-ff-theme="fridge-door"] .btn:not(:disabled, [aria-disabled="true"], .b
   html[data-ff-theme="fridge-door"] :is(.page-head, .page-head:has(+ .seg), .page-home > .page-head) { min-height: 0; margin-top: 0; padding: 0; }
   html[data-ff-theme="fridge-door"] .page-head + .seg { margin-top: 0; }
   html[data-ff-theme="fridge-door"] :is(.btn-primary, .seg :is([aria-current="page"], [aria-pressed="true"])) { border-color: var(--tone); background: none; color: var(--tone-ink); box-shadow: none; }
-  html[data-ff-theme="fridge-door"] :is(.family-mark, .callout-star, .area-tile > svg, .row-icon, [data-area="chores"] > .row-icon, [data-area="training"] > .row-icon, [data-area="health"] > .row-icon) { background: none; color: var(--tone-ink); box-shadow: none; }
+  html[data-ff-theme="fridge-door"] :is(.family-mark, .callout-star, .area-tile > svg, .row-icon, [data-area="chores"] > .row-icon, [data-area="training"] > .row-icon, [data-area="health"] > .row-icon, [data-area="calendar"] > .row-icon) { background: none; color: var(--tone-ink); box-shadow: none; }
 }

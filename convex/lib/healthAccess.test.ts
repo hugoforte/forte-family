@@ -15,6 +15,7 @@ const OTHER_TABLES = [
   "access",
   "activity",
   "aiWork",
+  "calendarReads",
   "calendars",
   "chores",
   "connections",

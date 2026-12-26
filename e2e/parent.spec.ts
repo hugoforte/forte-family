@@ -1,3 +1,4 @@
+import { DEMO_CALENDAR_ZONE } from "../convex/seedData";
 import { expectOneLook, watchLook } from "./look";
 import { openFromMore } from "./navigate";
 import { expect, test } from "./test";
@@ -7,6 +8,7 @@ test("a Parent reaches every page without a tab from More, and comes back", asyn
   await page.goto("/");
   for (const [name, back] of [
     ["Health", "More"],
+    ["Calendar", "More"],
     ["Family", "More"],
     ["Access", "Family"],
     ["Activity", "More"],
@@ -101,7 +103,7 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
     // Access and the form to add an Observation.
@@ -401,6 +403,52 @@ test("a Parent looks back at past Doses, and changes nothing there", async ({ pa
   await expectPhoneLayout(page);
   await page.getByRole("link", { name: "Back to Medications" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Medications" })).toBeVisible();
+});
+
+test.describe("the Calendar", () => {
+  // The made-up Events are by the clock of this place.
+  test.use({ timezoneId: DEMO_CALENDAR_ZONE });
+
+  test("a Parent goes through the weeks, and comes back from an Event to the week it is in", async ({ page }) => {
+    await page.goto("/calendar");
+    const name = page.getByRole("heading", { level: 2 });
+    const week = page.getByRole("list", { name: /^The week, / });
+    const key = page.getByRole("list", { name: "What is shown" });
+    await expect(name).toHaveText(/^This week, /);
+    await expect(key.getByRole("listitem")).toHaveText(["Family", "Parents", "Robin's band", "Chores"]);
+    await expect(week.locator("[aria-current=date]")).toHaveCount(1);
+
+    await page.getByRole("link", { name: "Next week" }).click();
+    await expect(page).toHaveURL(/\/calendar\?week=\d{4}-\d\d-\d\d$/);
+    await expect(name).not.toHaveText(/This week/);
+    await expect(week.getByRole("link", { name: /^Budget evening 8:30 to 9:15\sPM Calendar: Parents$/ })).toBeVisible();
+    await expect(week.getByRole("link", { name: /^Busy 12:00 to 1:00\sPM/ })).toBeVisible();
+    await expect(page.getByText("Nobody may read this")).toHaveCount(0);
+    await expectPhoneLayout(page);
+    const [there, address] = [(await name.textContent())!, page.url()];
+
+    // On two calendars, and in the week once.
+    await week.getByRole("link", { name: /^Dinner at the neighbors'/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Dinner at the neighbors'" })).toBeVisible();
+    await expect(page.getByRole("definition").filter({ hasText: "Seen by" })).toHaveText([/Family\s+Seen by everyone/, /Parents\s+Seen by Parents only/]);
+    expect(`${page.url()} ${await page.title()}`).not.toMatch(/dinner|neighbor/i);
+    await expectPhoneLayout(page);
+    await page.getByRole("link", { name: "Back to Calendar" }).click();
+    await expect(name).toHaveText(there);
+    await page.reload();
+    await expect(name).toHaveText(there);
+    expect(page.url()).toBe(address);
+
+    // On a laptop the seven days are side by side.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const tops = await week.locator(".day").evaluateAll((days) => days.map((day) => day.getBoundingClientRect().top));
+    expect([tops.length, new Set(tops).size]).toEqual([7, 1]);
+    await expectPhoneLayout(page);
+
+    await page.getByRole("link", { name: "Back to today" }).click();
+    await expect(name).toHaveText(/^This week, /);
+    await expect(name).toBeFocused();
+  });
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

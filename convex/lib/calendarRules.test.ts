@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { ACCESS_LEVELS, CALLER_KINDS, decide, type AccessLevel } from "./accessRules";
 import { askAs, daysOfWeek, groupSameEvents, isDay, isLongEvent, isPlainEvent, LONG_EVENT_DAYS, mayChangeEvent, maySeeCalendar, NEW_CALENDAR_SHOWN_TO, type EventAsk, type ShownTo, type Viewer } from "./calendarRules";
+import { atMinutes, dayOf } from "./repeat";
 
 const PEOPLE = { dana: "parent", sam: "parent", juniper: "child", theo: "child" } as const;
 type Person = keyof typeof PEOPLE;
@@ -118,8 +119,18 @@ describe("what may be done with an Event", () => {
 });
 
 describe("the days of a week", () => {
-  it("are its seven and one more on each side", () => {
-    expect(daysOfWeek(20_822)).toEqual({ from: 20_821, to: 20_829 });
+  it("are its seven and two more on each side", () => {
+    expect(daysOfWeek(20_822)).toEqual({ from: 20_820, to: 20_830 });
+  });
+
+  it("have every moment of the week in them, however far the device's time zone is from the calendar's", () => {
+    const { from, to } = daysOfWeek(20_822);
+    for (const here of ["Pacific/Kiritimati", "Pacific/Pago_Pago", "Etc/GMT+12"]) {
+      for (const there of ["Pacific/Kiritimati", "Pacific/Pago_Pago", "Etc/GMT+12"]) {
+        expect(dayOf(atMinutes(20_822, 0, here), there)).toBeGreaterThanOrEqual(from);
+        expect(dayOf(atMinutes(20_829, 0, here) - 1, there)).toBeLessThanOrEqual(to);
+      }
+    }
   });
 
   it("start on a whole day that a calendar has", () => {
@@ -146,7 +157,15 @@ describe("the same Event on two calendars", () => {
 
   it("is two for two occurrences of a series, and while one calendar still has it at the old time", () => {
     expect(sizes([{ ...event, originalStart: "1" }, { ...event, originalStart: "2" }])).toEqual([1, 1]);
-    for (const moved of [{ startAt: 1500 }, { endAt: 2500 }, { firstDay: 9 }, { lastDay: 11 }]) expect(sizes([event, { ...event, ...moved }])).toEqual([1, 1]);
+    for (const moved of [{ startAt: 1500 }, { endAt: 2500 }]) expect(sizes([event, { ...event, ...moved }])).toEqual([1, 1]);
+    const allDay = { ...event, startAt: undefined, endAt: undefined };
+    for (const moved of [{ firstDay: 9 }, { lastDay: 11 }]) expect(sizes([allDay, { ...allDay, ...moved }])).toEqual([1, 1]);
+    expect(sizes([allDay, { ...allDay }])).toEqual([2]);
+  });
+
+  // The days of one with times are those of its calendar's time zone.
+  it("is one where the calendars are in different time zones, and so have it on different days", () => {
+    expect(sizes([event, { ...event, firstDay: 11, lastDay: 11 }])).toEqual([2]);
   });
 
   it("is never found for one that is Busy, or that names no uid", () => {

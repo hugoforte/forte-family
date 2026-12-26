@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo } from "react";
 import { Link, NavLink } from "react-router-dom";
-import { useConvexConnectionState, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { useConvexConnectionState, useQueries, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
@@ -41,12 +41,6 @@ export function HealthNav({ whose }: { whose: string }) {
       </NavLink>
     </nav>
   );
-}
-
-// Whether the way to Health is shown: not to a Member whose Access to it is
-// Off, and not until that is known.
-export function useHasHealth(): boolean {
-  return (useQuery(api.health.people, {}) ?? []).length > 0;
 }
 
 // A value as large as what matters on its card.

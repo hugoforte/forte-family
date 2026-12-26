@@ -22,6 +22,12 @@ const ICONS = {
       <path d="M8 11h2l1-2 2 4 1-2h2" />
     </>
   ),
+  calendar: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15" rx="2" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+    </>
+  ),
   proposals: (
     <>
       <path d="M4 13l2-8h12l2 8" />

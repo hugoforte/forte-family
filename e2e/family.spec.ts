@@ -195,6 +195,19 @@ test("a Child's new Chore waits as a Proposal for a Parent", async ({ signedIn }
   await expect(proposal).toHaveCount(0);
 });
 
+test("the address of an Event on the Parents' calendar opens nothing for a Child", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  await parent.goto("/calendar");
+  await parent.getByRole("link", { name: "Next week" }).click();
+  await parent.getByRole("link", { name: /^Budget evening/ }).click();
+  await expect(parent.getByRole("heading", { level: 1, name: "Budget evening" })).toBeVisible();
+
+  const child = await signedIn("child");
+  await child.goto(new URL(parent.url()).pathname);
+  await expect(child.getByRole("alert")).toHaveText("There is no such Event, or you may not open it");
+  await expect(child.getByText("Budget evening")).toHaveCount(0);
+});
+
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {
   const { held } = await holdHealthChanges(page);
   // Playwright presses "Leave" when the browser asks before a page goes.

@@ -84,7 +84,8 @@ export type ImportedEvent = {
   updatedAt: number;
   // The same on every calendar this Event is on.
   uid?: string;
-  // For an occurrence, its series, and when it was to start before anyone moved it.
+  // For an occurrence, its series, and when it was to start before anyone moved
+  // it. That is the same text on every calendar too, whatever its time zone.
   seriesId?: string;
   originalStart?: string;
   // One that lasts all day has days, by their number (lib/repeat.ts), the last

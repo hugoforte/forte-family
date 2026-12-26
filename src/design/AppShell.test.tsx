@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { getFunctionName, type FunctionReference } from "convex/server";
+import { getFunctionName } from "convex/server";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
@@ -16,20 +16,23 @@ const state = vi.hoisted(() => ({
   family: undefined as { name: string; theme?: string } | undefined,
   // What health:people answers: nobody for a Member with Health Off.
   people: undefined as unknown[] | undefined,
+  // What calendar:isShown answers, or throws.
+  hasCalendar: undefined as boolean | Error | undefined,
 }));
 
-vi.mock("convex/react", () => ({
-  useQuery: (query: FunctionReference<"query">) => {
+vi.mock("convex/react", async () => {
+  const { queriesFrom } = await import("../test/queriesFrom");
+  const useQuery = (query: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(query);
     state.asked.push(name);
     if (name === "family:get") return state.family;
     if (name === "health:people") return state.people;
-    if (name !== "proposals:pending") return undefined;
-    if (state.pending instanceof Error) throw state.pending;
-    return state.pending;
-  },
-  useMutation: () => state.forget,
-}));
+    const answer = name === "proposals:pending" ? state.pending : name === "calendar:isShown" ? state.hasCalendar : undefined;
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  return { useQuery, useQueries: queriesFrom(useQuery), useMutation: () => state.forget };
+});
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({
     signOut: () => {
@@ -75,6 +78,7 @@ afterEach(() => {
   state.asked = [];
   state.family = undefined;
   state.people = undefined;
+  state.hasCalendar = undefined;
   state.signOut = () => {};
   localStorage.clear();
   state.forget.mockReset();
@@ -131,6 +135,8 @@ describe("the main navigation", () => {
     ["/theme", "More"],
     ["/health", "More"],
     ["/health/add", "More"],
+    ["/calendar", "More"],
+    ["/calendar/event/e1", "More"],
     // The router opens these spellings too.
     ["/Chores/Rewards", "Chores"],
     ["/Family/", "More"],
@@ -161,6 +167,25 @@ describe("the main navigation", () => {
       expect(currentTabs()).toEqual(["Health"]);
     });
 
+    it.each(["/calendar", "/calendar/event/e1"])("has the Calendar for a Member who may see one, and marks it at %s", (path) => {
+      state.hasCalendar = true;
+      showAt(path);
+      expect(within(areas()!).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/health", "/calendar"]);
+      expect(currentTabs()).toEqual(["Calendar"]);
+    });
+
+    it.each([
+      ["none is connected", false],
+      ["it is not known yet", undefined],
+      ["the backend does not know the Calendar", new Error("Could not find public function for 'calendar:isShown'")],
+    ])("says nothing of the Calendar while %s, and keeps the others", (_, hasCalendar) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      state.hasCalendar = hasCalendar;
+      showAt("/");
+      expect(within(areas()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["Health"]);
+      logged.mockRestore();
+    });
+
     it.each([["Off", []], ["not known yet", undefined]])("has no list, nor its heading, while Health is %s", (_, people) => {
       state.people = people;
       showAt("/");
@@ -174,6 +199,7 @@ describe("the main navigation", () => {
     showAt("/");
     expect(within(mainNav()).getAllByRole("link")).toHaveLength(5);
     expect(state.asked).not.toContain("health:people");
+    expect(state.asked).not.toContain("calendar:isShown");
   });
 
   it("marks no tab on a page that does not exist", () => {
@@ -241,10 +267,29 @@ describe("the way back", () => {
     ["/health/trends", "Health", "/health"],
     ["/health/visits", "Health", "/health"],
     ["/health/medications", "Health", "/health"],
+    ["/calendar", "More", "/more"],
+    ["/calendar/event/e1", "Calendar", "/calendar"],
     ["/Family/", "More", "/more"],
   ])("from %s goes to %s", (path, label, to) => {
     showAt(path);
     expect(screen.getByRole("link", { name: `Back to ${label}` })).toHaveAttribute("href", to);
+  });
+
+  it.each([
+    [{ week: "2027-01-11" }, "/calendar?week=2027-01-11"],
+    [{ week: "last week" }, "/calendar"],
+    [{ week: "&whose=theo" }, "/calendar"],
+    [{ week: 11 }, "/calendar"],
+    [null, "/calendar"],
+  ])("from an Event is to the week it was opened from: %j", (carried, to) => {
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/calendar/event/e1", state: carried }]}>
+        <AppShell viewer={dana}>
+          <p>Page</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Back to Calendar" })).toHaveAttribute("href", to);
   });
 
   it("from a page of Health is to the same Member's, and hands on nothing elsewhere", () => {

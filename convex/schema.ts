@@ -616,9 +616,13 @@ export default defineSchema({
     .index("by_with", ["withId"]),
 
   // The Family's calendars that the app shows (lib/calendarRules.ts), at most
-  // MAX_CALENDARS, and how far the copy of each is read. Read for a Member only
-  // through lib/calendarAccess.ts, and written only through lib/calendarCopy.ts
-  // (ADR-0013). Words the code knows are strings here, as a Visit's kind is.
+  // MAX_CALENDARS. Read for a Member only through lib/calendarAccess.ts, and
+  // written only through lib/calendarCopy.ts (ADR-0013). Words the code knows are
+  // strings here, as a Visit's kind is.
+  //
+  // Convex runs a query again when a row it read is written, and an open week
+  // reads these with their Events. So a read that brings nothing new writes none:
+  // what every read writes is in calendarReads.
   calendars: defineTable({
     connectorId: v.string(),
     // Its id at the service, which can be an address: never in a log, an error,
@@ -643,6 +647,17 @@ export default defineSchema({
     // was read whole.
     readFrom: v.optional(v.number()),
     readTo: v.optional(v.number()),
+    // Since when the service refuses the calendar to the app. Its Events are
+    // shown to nobody from then on.
+    notSharedSince: v.optional(v.number()),
+  }).index("by_connector_external", ["connectorId", "externalId"]),
+
+  // How far the reading of each calendar is: one row for each, made and deleted
+  // with it, and read and written where it is.
+  calendarReads: defineTable({
+    calendarId: v.id("calendars"),
+    // The calendar's, to find those that are due.
+    connectorId: v.string(),
     // How many Events the copy holds.
     held: v.number(),
     // What the next read starts from, as the service gave it; absent when the
@@ -655,14 +670,11 @@ export default defineSchema({
     // Failed reads in a row, for the back-off, and why the last one failed.
     failures: v.number(),
     error: v.optional(v.string()),
-    // Since when the service refuses the calendar to the app. Its Events are
-    // shown to nobody from then on.
-    notSharedSince: v.optional(v.number()),
     // The last whole read said there is no Event, which the next has to repeat.
     wasEmpty: v.optional(v.boolean()),
   })
-    .index("by_connector_next_read", ["connectorId", "nextReadAt"])
-    .index("by_connector_external", ["connectorId", "externalId"]),
+    .index("by_calendar", ["calendarId"])
+    .index("by_connector_next_read", ["connectorId", "nextReadAt"]),
 
   // The app's copy of a calendar's Events (glossary) in a window of days, to be
   // thrown away and read again. An occurrence of a series is a row of its own.
@@ -707,7 +719,9 @@ export default defineSchema({
   })
     .index("by_calendar_external", ["calendarId", "externalId"])
     .index("by_calendar_long_first", ["calendarId", "isLong", "firstDay"])
-    .index("by_calendar_long_last", ["calendarId", "isLong", "lastDay"]),
+    .index("by_calendar_long_last", ["calendarId", "isLong", "lastDay"])
+    // The same Event on another calendar: by its moment, or its day without one.
+    .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

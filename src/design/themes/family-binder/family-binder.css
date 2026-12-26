@@ -60,6 +60,7 @@ html[data-ff-theme="family-binder"] {
   --teal: #0b6b61; --teal-paper: #d3eee9;
   --amber: #8a5300; --amber-paper: #fbebc9;
   --rose: #a3154c; --rose-paper: #fbdfe9;
+  --blue: #1f5ca3; --blue-paper: #dbe7f7;
   --walnut: #3b2f27; --walnut-paper: #ece3d5;
   --on-tone: #ffffff;
 
@@ -113,6 +114,7 @@ html[data-ff-theme="family-binder"] {
     --teal: #5fd3c3; --teal-paper: #14302c;
     --amber: #f5bd55; --amber-paper: #352915;
     --rose: #ff8db5; --rose-paper: #3a1825;
+    --blue: #8ab8ff; --blue-paper: #18263a;
     --walnut: #e8dccb; --walnut-paper: #3e342b;
     --on-tone: #1a140f;
 
@@ -145,6 +147,7 @@ html[data-ff-theme="family-binder"] :is([data-area="chores"], [data-area="reward
 html[data-ff-theme="family-binder"] [data-area="training"] { --tone: var(--teal); --tone-soft: var(--teal-paper); --tone-lit: #5fd3c3; }
 html[data-ff-theme="family-binder"] [data-area="proposals"] { --tone: var(--amber); --tone-soft: var(--amber-paper); --tone-lit: #f5bd55; }
 html[data-ff-theme="family-binder"] [data-area="health"] { --tone: var(--rose); --tone-soft: var(--rose-paper); --tone-lit: #ff8db5; }
+html[data-ff-theme="family-binder"] [data-area="calendar"] { --tone: var(--blue); --tone-soft: var(--blue-paper); --tone-lit: #8ab8ff; }
 html[data-ff-theme="family-binder"] :is([data-area="more"], [data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="theme"]) { --tone: var(--walnut); --tone-soft: var(--walnut-paper); --tone-lit: #e8dccb; }
 html[data-ff-theme="family-binder"],
 html[data-ff-theme="family-binder"] [data-area] {
@@ -253,6 +256,20 @@ html[data-ff-theme="family-binder"] .area-tile { position: relative; overflow: h
 html[data-ff-theme="family-binder"] .area-tile::after { content: ""; position: absolute; right: max(16px, var(--ff-r) - 4px); top: 0; width: 30px; height: 7px; border-radius: 0 0 5px 5px; background: var(--tone); }
 html[data-ff-theme="family-binder"] .area-tile > svg { width: 42px; height: 42px; padding: 9px; border-radius: 13px; background: var(--tone-soft); color: var(--tone); }
 html[data-ff-theme="family-binder"] .area-tile .name { font-family: var(--ff-font); font-weight: 800; line-height: 1.2; letter-spacing: 0; }
+
+/* ---------- Calendar: a sheet for each day, dated like a tear-off calendar ---------- */
+html[data-ff-theme="family-binder"] .day { border: 1px solid var(--ff-hair); border-radius: 18px; box-shadow: var(--ff-shadow); }
+html[data-ff-theme="family-binder"] .day-label { padding: 0.375rem 0 0.25rem; border-radius: 13px; background: var(--ff-sunken); }
+html[data-ff-theme="family-binder"] .dow { font-size: 0.6875rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+html[data-ff-theme="family-binder"] .dnum { padding: 0; font-size: 1.5rem; font-weight: 620; line-height: 1.75rem; }
+/* A day with nothing on it steps back. */
+html[data-ff-theme="family-binder"] .day:not([aria-current="date"], :has(.ev)) { background: none; box-shadow: none; }
+@media not print {
+  html[data-ff-theme="family-binder"] .day[aria-current="date"] { outline-color: transparent; border-color: var(--tone); box-shadow: 0 0 0 1px var(--tone), var(--ff-shadow); }
+  html[data-ff-theme="family-binder"] .day[aria-current="date"] .day-label { background: var(--tone); color: var(--on-tone); }
+  html[data-ff-theme="family-binder"] .day[aria-current="date"] .dow { color: inherit; }
+}
+html[data-ff-theme="family-binder"] .ev { border-radius: 10px; }
 
 /* ---------- Text ---------- */
 /* A Child's Points: a ticket, with a notch at each side. */

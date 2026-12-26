@@ -41,7 +41,8 @@ async function seeded() {
 describe("the made-up Family's calendars", () => {
   it("are three, each shown in another way, and once however often the seed runs", async () => {
     const { t, ids } = await seeded();
-    const calendars = async () => await t.run(async (ctx) => (await ctx.db.query("calendars").collect()).map(({ name, shownTo, ownerId, mayWrite, error }) => ({ name, shownTo, ownerId, mayWrite, error })));
+    const calendars = async () => await t.run(async (ctx) => (await ctx.db.query("calendars").collect()).map(({ name, shownTo, ownerId, mayWrite }) => ({ name, shownTo, ownerId, mayWrite })));
+    const troubles = async () => (await t.run(async (ctx) => await ctx.db.query("calendarReads").collect())).map((r) => r.error);
     const expected = [
       { name: "Family", shownTo: "everyone", mayWrite: false },
       { name: "Parents", shownTo: "parents", mayWrite: false },
@@ -49,7 +50,7 @@ describe("the made-up Family's calendars", () => {
     ];
     expect(await calendars()).toEqual(expected);
     await t.mutation(internal.seed.preview, {});
-    expect(await calendars()).toEqual(expected);
+    expect([await calendars(), await troubles()]).toEqual([expected, [undefined, undefined, undefined]]);
   });
 
   it("have something of every kind within four weeks, whichever week it is", async () => {
@@ -67,7 +68,8 @@ describe("the made-up Family's calendars", () => {
         otherZone: seen.some((e) => e.startZone !== e.endZone),
         forSomeone: seen.some((e) => e.who.length === 2),
         moved: seen.some((e) => e.title === "Soccer practice" && (e.firstDay - MONDAY) % 7 === 2),
-        weekWithout: new Set(seen.filter((e) => e.title === "Soccer practice").map((e) => Math.floor((e.firstDay - MONDAY) / 7))).size < 4,
+        // A week is given with some days around it, which are those of others.
+        weekWithout: new Set(seen.filter((e) => e.title === "Soccer practice").map((e) => Math.floor((e.firstDay - MONDAY) / 7)).filter((week) => week < start + 4)).size < 4,
       };
       expect([start, has]).toEqual([start, Object.fromEntries(Object.keys(has).map((key) => [key, true]))]);
     }

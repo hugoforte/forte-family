@@ -9,6 +9,7 @@ import { themeFor } from "../../convex/lib/themes";
 import { showThemeFromNowOn } from "../lib/look";
 import { forgetDeviceOnSignOut } from "../lib/push";
 import { leaveUnasked, loadAnew, rememberSignOut } from "../lib/signedOut";
+import { fromDateInput } from "../lib/time";
 import { areaOf } from "./area";
 import { BackupWarning } from "./BackupWarning";
 import { DeviceSync } from "./DeviceSync";
@@ -29,6 +30,8 @@ const BACK = [
   { from: "/notifications", to: "/more", label: "More" },
   { from: "/theme", to: "/more", label: "More" },
   { from: "/health", to: "/more", label: "More" },
+  { from: "/calendar", to: "/more", label: "More" },
+  { from: "/calendar/event/:id", to: "/calendar", label: "Calendar" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },
@@ -45,6 +48,12 @@ const BACK = [
 
 // The Member whose Health a page shows, from the state of its address.
 const whoseOf = (state: unknown): unknown => (state as { whose?: string } | null | undefined)?.whose;
+
+// The week an Event was opened from, for the way back to it (EventLink).
+function weekSearch(state: unknown): string {
+  const week = (state as { week?: unknown } | null | undefined)?.week;
+  return typeof week === "string" && fromDateInput(week) !== undefined ? `?week=${week}` : "";
+}
 
 // Phone first: one column, with the navigation as a tab bar at the bottom.
 // From 1024px the navigation is a rail beside the page (MainNav). It comes
@@ -128,7 +137,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         <header className="topbar">
           {back ? (
             // Back to the same Member's Health, whose id the pages of Health hand on.
-            <Link to={back.to} state={back.to.startsWith("/health") ? state : undefined} className="back">
+            <Link to={`${back.to}${back.to === "/calendar" ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : undefined} className="back">
               <span aria-hidden="true">‹</span>
               <span>
                 <span className="sr-only">Back to</span> {back.label}

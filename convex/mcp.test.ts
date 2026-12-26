@@ -339,7 +339,8 @@ describe("the Calendar over MCP", () => {
     for (const memberId of [parentId, childId]) for (const area of AREAS) await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId }, area, level: "act" });
     const day = Date.UTC(2027, 0, 4) / 86_400_000;
     const eventId = await t.run(async (ctx) => {
-      const calendarId = await ctx.db.insert("calendars", { connectorId: "fake", externalId: "secret-address@example.com", name: "Secret name", color: "teal", timeZone: "UTC", right: "write", shownTo: "everyone", mayWrite: true, held: 1, nextReadAt: 0, failures: 0 });
+      const calendarId = await ctx.db.insert("calendars", { connectorId: "fake", externalId: "secret-address@example.com", name: "Secret name", color: "teal", timeZone: "UTC", right: "write", shownTo: "everyone", mayWrite: true });
+      await ctx.db.insert("calendarReads", { calendarId, connectorId: "fake", held: 1, nextReadAt: 0, failures: 0 });
       return await ctx.db.insert("events", { calendarId, externalId: "secret-id", version: "1", updatedAt: 1, isBusy: false, allDay: true, firstDay: day, lastDay: day, isLong: false, title: "Secret title", place: "Secret place", notes: "Secret notes", memberIds: [parentId, childId], changeable: true });
     });
     // What the Members see for themselves, their Agents do not.

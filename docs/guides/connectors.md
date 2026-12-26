@@ -64,6 +64,9 @@ A Connector for a calendar service is of another kind: it brings in the Family's
 - The 5-minute run that polls Connections also starts a read of each calendar that is due. A read asks what changed since the last one, and once a week for everything, so a change that was missed does not stay. It writes nothing before every page has come, and keeps the token for the next read last, so one that breaks off is done again.
 - An older answer never replaces a newer one, except where it shows less. A calendar with more than 20 Events that suddenly has none is emptied only when two reads in a row say so.
 - When the service is down, the copy stays and the next read waits twice as long each time, up to a day. When it does not let the app in, the app tries once a day. When it no longer shares the calendar, its Events are shown to nobody from that moment, and the copy goes after 7 days.
+- What every read writes (when it was, its token, its failures) is in a table of its own, `calendarReads`. An open week reads the calendar and its Events, not that table, so a read that brings nothing new does not send the week again. `calendar.copies` tells the page how old each copy is.
+- A copy counts as old after three missed reads, and after an hour at the earliest. The week says so. A day says "Nothing" only when every calendar was read for all of that day, no copy is old, and the app has its connection.
+- The Calendar is on Home, in More and in the laptop's rail once the Member has Access and a calendar is shown to them. Before that, the address says that no calendar is connected yet.
 - `pretend-calendar` is on wherever `ALLOW_DEMO_SEED` is `true` (previews and dev), and nowhere else: naming it in `CONNECTORS` does nothing but a line in the log.
 
 To write one, export a `CalendarConnector` ([`types.ts`](../../convex/connectors/types.ts)) from a folder of its own and add it to `CALENDAR_CONNECTORS`:

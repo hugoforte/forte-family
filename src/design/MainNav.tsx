@@ -4,7 +4,7 @@ import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useRail } from "../lib/wide";
 import { areaOf } from "./area";
-import { HEALTH, useHasHealth } from "./healthUi";
+import { AREA_WAYS, useAreas } from "./areas";
 import { Icon, type IconName } from "./Icon";
 import { ShowNothingOnError } from "./notices";
 
@@ -30,7 +30,7 @@ const holds = (tab: Tab, path: string) => [tab.to, ...(tab.also ?? [])].some((pa
 export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
   const { pathname } = useLocation();
   const rail = useRail();
-  const more = !rail && isUnder(HEALTH.to, pathname);
+  const more = !rail && AREA_WAYS.some(({ to }) => isUnder(to, pathname));
   const current = TABS.find((tab) => holds(tab, pathname) || (more && tab.to === "/more"));
   return (
     <nav aria-label="Main" className="tabbar">
@@ -61,21 +61,24 @@ export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 function RailAreas({ path }: { path: string }) {
-  if (!useHasHealth()) return null;
+  const areas = useAreas();
+  if (areas.length === 0) return null;
   return (
     <div className="rail-areas">
       <p id="rail-areas" className="rail-head">
         Areas
       </p>
       <ul aria-labelledby="rail-areas">
-        <li>
-          <Link to={HEALTH.to} data-area={areaOf(HEALTH.to)} aria-current={isUnder(HEALTH.to, path) ? "page" : undefined}>
-            <span className="tab-icon">
-              <Icon name={HEALTH.icon} />
-            </span>
-            <span className="tab-label">{HEALTH.name}</span>
-          </Link>
-        </li>
+        {areas.map((area) => (
+          <li key={area.to}>
+            <Link to={area.to} data-area={areaOf(area.to)} aria-current={isUnder(area.to, path) ? "page" : undefined}>
+              <span className="tab-icon">
+                <Icon name={area.icon} />
+              </span>
+              <span className="tab-label">{area.name}</span>
+            </Link>
+          </li>
+        ))}
       </ul>
     </div>
   );
