@@ -100,7 +100,11 @@
 }
 
 @layer base {
-  html { background: var(--ff-page); }
+  html { color-scheme: light; background: var(--ff-page); }
+  /* Paper is light. */
+  @media not print {
+    html[data-theme="dark"] { color-scheme: dark; }
+  }
   body {
     color: var(--ff-ink); font-family: var(--ff-font); -webkit-font-smoothing: antialiased;
     overflow-wrap: break-word;
@@ -113,7 +117,7 @@
 @layer components {
   h1, h2, .topbar .family, .area-tile .name, .stat .num, .callout strong { font-family: var(--ff-display); letter-spacing: -0.01em; }
   /* A link in the text. */
-  main a:not([class]), .text-link, .notice a { font-weight: var(--ff-medium); text-decoration-line: underline; }
+  main a:not([class]), .text-link, .notice a { font-weight: var(--ff-medium); text-decoration-line: underline; text-underline-offset: 3px; }
 
   /* ---------- Shell: the nav, then the page beside or above it ---------- */
   .shell { margin: 0 auto; max-width: var(--ff-shell); }
@@ -141,9 +145,12 @@
     font-size: 1.125rem; line-height: 1.75rem; font-weight: var(--ff-bold); color: var(--ff-accent-ink);
   }
   .topbar .back {
-    display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.75rem; padding-right: 0.5rem;
+    display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.75rem; padding-right: 8px;
     font-weight: var(--ff-medium); color: var(--ff-accent-ink);
   }
+  /* On a small phone with large text the two do not fit beside each other.
+     Each has space of its own around it, so no gap has to fit between them. */
+  .topbar:has(.back) { flex-wrap: wrap; gap: 0; }
   .topbar .back > [aria-hidden] { font-size: 1.5rem; line-height: 1; }
 
   /* One nav for every width: the tab bar at the bottom, within thumb reach. */
@@ -175,7 +182,7 @@
   /* ---------- Page: a heading and blocks, one under the other ---------- */
   .page { display: flex; flex-direction: column; gap: var(--ff-gap); padding-top: 1rem; }
   .page-head { display: flex; flex-direction: column; gap: 0.5rem; }
-  .page-head > h1 { max-width: 100%; }
+  .page-head > * { max-width: 100%; overflow-wrap: anywhere; }
   .section { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
   /* The two columns of a page, side by side from laptop up. Until then their
      blocks are the page's own, one under the other in the same order. */
@@ -215,7 +222,7 @@
      text puts what is at a row's end under its .row-main. */
   :where(.list > li) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 2.75rem; padding: 0.5rem 1rem; }
   .list > li + li { border-top: 1px solid var(--ff-hair); }
-  :where(.list) > .stack { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; padding: 0.75rem 1rem; }
+  :where(.list) > .stack { flex-flow: column nowrap; align-items: stretch; justify-content: flex-start; gap: 0; padding: 0.75rem 1rem; }
   .list > li:has(> .row) { display: block; min-height: 0; padding: 0; }
   /* An empty one takes no room, and leaves no gap under what says so. */
   .cards:empty, .list:empty, .btn-row:empty { display: none; }
@@ -242,8 +249,10 @@
   .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.75rem; min-height: 2.75rem; }
   .section-head > a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--ff-accent); text-decoration: underline; }
   .stat-row { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+  /* A theme limits its count by the width of this card (cqi), so that "50+"
+     stays in one piece. */
   .stat {
-    display: flex; flex: 1 1 5.5rem; flex-direction: column; min-width: 0; padding: 0.75rem;
+    container-type: inline-size; display: flex; flex: 1 1 5.5rem; flex-direction: column; min-width: 0; padding: 0.75rem;
     border-radius: var(--ff-r); background: var(--ff-card);
   }
   /* It wraps for a theme that lays a picture beside the count. */
@@ -317,7 +326,7 @@
   .btn-quiet.btn-neutral { color: var(--ff-ink-2); }
   .btn-quiet.btn-accent { color: var(--ff-accent); }
   .btn-danger { color: var(--ff-alert); }
-  .btn-inline:is(.btn-quiet, .btn-danger) { padding: 0; }
+  .btn-inline:is(.btn-quiet, .btn-danger) { padding: 0; text-decoration: underline; text-underline-offset: 3px; }
   /* The × at the end of a row, reaching into the space beside it. */
   .btn-remove { flex: none; width: 2.75rem; margin: 0 -0.75rem 0 auto; padding: 0; font-size: 1.375rem; line-height: 1; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 0.75rem; }
@@ -325,7 +334,7 @@
 
   /* ---------- Forms ---------- */
   .form { display: flex; flex-direction: column; gap: 0.75rem; }
-  .field { display: block; min-width: 0; }
+  .field { display: block; min-width: 0; max-width: 100%; }
   .field > span, .legend { font-size: 0.875rem; line-height: 1.25rem; font-weight: var(--ff-medium); }
   .field > .set-label { font-size: 0.75rem; line-height: 1rem; }
   /* A field whose value is set as its label is. */
@@ -443,8 +452,9 @@
   @media (prefers-reduced-motion: reduce) {
     *, ::before, ::after { transition: none !important; }
   }
-  /* The device draws its own arrow, in its own colors. */
+  /* The device draws its own page and its own arrow, in its own colors. */
   @media (forced-colors: active) {
+    html { background-image: none !important; }
     .select { -webkit-appearance: auto; appearance: auto; background-image: none; }
   }
   /* Paper is the page. */

@@ -27,8 +27,6 @@
 
 /* ---------- Tokens ---------- */
 html[data-ff-theme="sticker-chart"] {
-  color-scheme: light;
-
   --ff-page: #fbf5ea;
   --ff-card: #fffdf8;
   --ff-field: #fffdf8;
@@ -83,8 +81,6 @@ html[data-ff-theme="sticker-chart"] {
 /* Paper is light. */
 @media not print {
   html[data-ff-theme="sticker-chart"][data-theme="dark"] {
-    color-scheme: dark;
-
     --ff-page: #16130f;
     --ff-card: #25201a;
     --ff-field: #25201a;
@@ -210,7 +206,7 @@ html[data-ff-theme="sticker-chart"] .chev { font: 800 1.5rem/1 var(--ff-display)
 
 /* ---------- Home ---------- */
 html[data-ff-theme="sticker-chart"] .stat { padding: 0.75rem 0.625rem; background: var(--tone); color: var(--on-tone); }
-html[data-ff-theme="sticker-chart"] .stat .num { font-size: 2.5rem; line-height: 1; letter-spacing: -0.03em; color: inherit; }
+html[data-ff-theme="sticker-chart"] .stat .num { font-size: min(2.5rem, 54cqi); line-height: 1; letter-spacing: -0.03em; color: inherit; }
 html[data-ff-theme="sticker-chart"] .stat .lbl { font-size: 0.8125rem; font-weight: 700; }
 html[data-ff-theme="sticker-chart"] .area-tile > svg {
   width: 46px; height: 46px; margin-bottom: 0.625rem; padding: 9px;
@@ -353,7 +349,6 @@ html[data-ff-theme="sticker-chart"] .btn:not(:disabled, [aria-disabled="true"], 
 /* The device sets the colors, so a place is marked with its highlight color
    and nothing is drawn behind the words. */
 @media (forced-colors: active) {
-  html[data-ff-theme="sticker-chart"],
   html[data-ff-theme="sticker-chart"] .page-head h1 { background-image: none; }
   html[data-ff-theme="sticker-chart"] :is(.tabbar a, .tabbar .tab-icon, .btn-quiet, .btn-danger) { border-color: Canvas; }
   html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] { border-color: Highlight; }

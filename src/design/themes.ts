@@ -1,6 +1,8 @@
 import type { ThemeId } from "../../convex/lib/themes";
 import familyBinderDark from "./themes/family-binder/preview-dark.webp";
 import familyBinderLight from "./themes/family-binder/preview-light.webp";
+import fridgeDoorDark from "./themes/fridge-door/preview-dark.webp";
+import fridgeDoorLight from "./themes/fridge-door/preview-light.webp";
 import roomsDark from "./themes/rooms/preview-dark.webp";
 import roomsLight from "./themes/rooms/preview-light.webp";
 import stickerChartDark from "./themes/sticker-chart/preview-dark.webp";
@@ -27,5 +29,11 @@ export const THEMES: Record<ThemeId, { name: string; about: string; light: strin
     about: "One binder for the household: warm paper, and a colored tab for each Area.",
     light: familyBinderLight,
     dark: familyBinderDark,
+  },
+  "fridge-door": {
+    name: "Fridge Door",
+    about: "Your fridge door: each Area is a magnet in its own color.",
+    light: fridgeDoorLight,
+    dark: fridgeDoorDark,
   },
 };

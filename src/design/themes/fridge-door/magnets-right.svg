@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 320">
+  <g fill-opacity=".13"><ellipse cx="178" cy="62.4" rx="19.2" ry="14.4"/><ellipse cx="76" cy="121.3" rx="14.4" ry="10.8"/><ellipse cx="184" cy="202.7" rx="25.9" ry="19.4"/><ellipse cx="94" cy="272.5" rx="16.3" ry="12.2"/></g>
+  <circle cx="176" cy="50" r="20" fill="#93134a"/><circle cx="176" cy="48.5" r="18" fill="#be185d"/>
+  <circle cx="74" cy="112" r="15" fill="#0f5f2d"/><circle cx="74" cy="110.5" r="13" fill="#15803d"/>
+  <circle cx="182" cy="186" r="27" fill="#983209"/><circle cx="182" cy="184.5" r="25" fill="#c2410c"/>
+  <circle cx="92" cy="262" r="17" fill="#5c3520"/><circle cx="92" cy="260.5" r="15" fill="#7c4a2d"/>
+  <g fill="#fff" fill-opacity=".5">
+    <ellipse cx="170" cy="41.6" rx="6.4" ry="4" transform="rotate(-28 170 41.6)"/>
+    <ellipse cx="69.5" cy="105.7" rx="4.8" ry="3" transform="rotate(-28 69.5 105.7)"/>
+    <ellipse cx="173.9" cy="174.7" rx="8.6" ry="5.4" transform="rotate(-28 173.9 174.7)"/>
+    <ellipse cx="86.9" cy="254.9" rx="5.4" ry="3.4" transform="rotate(-28 86.9 254.9)"/>
+  </g>
+</svg>

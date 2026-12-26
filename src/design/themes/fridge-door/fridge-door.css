@@ -1,0 +1,414 @@
+/* The Fridge Door theme: the Family's fridge, with each Area a magnet in a
+   color of its own (--tone). A page takes the color of the Area it is in: a
+   band of it lies behind its title and thins out down the page, and papers
+   hang under it. It has no fonts of its own: each device shows it in its own.
+
+   It restyles the parts in parts.css and keeps their widths and columns
+   (themes.test.ts). Every selector starts with the theme's name on <html>. */
+
+/* ---------- Tokens ---------- */
+html[data-ff-theme="fridge-door"] {
+  --ff-page: #f6f1ea;
+  --ff-card: #fffdfa;
+  --ff-field: #ffffff;
+  --ff-sunken: #ece4d8;
+  --ff-line: #7e6f5e;
+  --ff-hair: #e8dfd3;
+  --ff-ink: #1f1a14;
+  --ff-ink-term: #1f1a14;
+  --ff-ink-soft: #5c5348;
+  --ff-ink-2: #5c5348;
+  --ff-ink-3: #6b6156;
+  --ff-alert: #b91c1c;
+  --ff-on-alert: #ffffff;
+  --ff-warn: #fef3c7;
+  --ff-warn-ink: #854d0e;
+  --ff-skip: #1f1a14;
+  --ff-on-skip: #ffffff;
+  --ff-shadow: 0 1px 2px rgb(70 45 20 / 0.06), 0 2px 8px -2px rgb(70 45 20 / 0.08);
+  --ff-r: 1.25rem;
+  --ff-r-sm: 0.875rem;
+  --ff-medium: 650;
+  --ff-bold: 800;
+  --ff-gap: 1.375rem;
+
+  /* The magnets, and words in a shade of each. */
+  --orange: #c2410c;
+  --orange-ink: #9a3412;
+  --yellow: #a16207;
+  --yellow-ink: #854d0e;
+  --blue: #1d4ed8;
+  --blue-ink: #1e40af;
+  --on-tone: #ffffff;
+  --gloss: rgb(255 255 255 / 0.34);
+
+  --field-line: #7e6f5e;
+  --good: #166534;
+  --good-soft: #dcfce7;
+  --bad: #991b1b;
+  --alert-soft: #fee2e2;
+  --warn-line: #f2cf74;
+  --lift: 0 2px 6px rgb(70 45 20 / 0.08), 0 12px 32px -8px rgb(70 45 20 / 0.22);
+  /* No wider than 8px at the sides, where .tabbar and .shell-page cut it off. */
+  --lift-slim: 0 2px 6px rgb(70 45 20 / 0.1), 0 14px 24px -16px rgb(70 45 20 / 0.36);
+  --ff-font: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --ff-display: ui-rounded, "SF Pro Rounded", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --ff-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%235c5348' stroke='%235c5348' stroke-width='1.6' stroke-linejoin='round'%3E%3Cpath d='M7 10h10l-5 5z'/%3E%3C/svg%3E") right 0.625rem center / 20px no-repeat;
+
+  --tone: var(--orange);
+  --tone-ink: var(--orange-ink);
+}
+/* Paper is light. */
+@media not print {
+  html[data-ff-theme="fridge-door"][data-theme="dark"] {
+    /* One color for every Area: the browser's own bars have it too. */
+    --ff-page: #1d1610;
+    --ff-card: color-mix(in srgb, var(--tone) 4%, #231e19);
+    --ff-field: #15120f;
+    --ff-sunken: color-mix(in srgb, var(--tone) 4%, #1a1612);
+    --ff-line: #8d8174;
+    --ff-hair: #3b342c;
+    --ff-ink: #f3ede5;
+    --ff-ink-term: #f3ede5;
+    --ff-ink-soft: #c8beb1;
+    --ff-ink-2: #c8beb1;
+    --ff-ink-3: #b8ad9f;
+    --ff-alert: #f87171;
+    --ff-on-alert: #1a1612;
+    --ff-warn: #3a2a0c;
+    --ff-warn-ink: #fcd34d;
+    --ff-skip: #f3ede5;
+    --ff-on-skip: #1a1612;
+    --ff-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045), 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 14px -8px rgb(0 0 0 / 0.55);
+    --ff-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23c8beb1' stroke='%23c8beb1' stroke-width='1.6' stroke-linejoin='round'%3E%3Cpath d='M7 10h10l-5 5z'/%3E%3C/svg%3E") right 0.625rem center / 20px no-repeat;
+
+    --orange: #fb8a4a;
+    --orange-ink: #fdb487;
+    --yellow: #f2b632;
+    --yellow-ink: #f9cf6b;
+    --blue: #60a5fa;
+    --blue-ink: #93c5fd;
+    --on-tone: #1a1612;
+    --gloss: rgb(255 255 255 / 0.42);
+
+    --field-line: #8d8174;
+    --good: #86efac;
+    --good-soft: #14341f;
+    --bad: #fca5a5;
+    --alert-soft: #3f1515;
+    --warn-line: #6b5113;
+    --lift: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 2px 6px rgb(0 0 0 / 0.4), 0 14px 36px -8px rgb(0 0 0 / 0.7);
+    --lift-slim: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 2px 6px rgb(0 0 0 / 0.4), 0 14px 24px -16px rgb(0 0 0 / 0.8);
+  }
+}
+
+/* ---------- Magnets: one color for each Area ----------
+   On the whole page for the Area it is in, and on whatever leads to another. */
+html[data-ff-theme="fridge-door"] [data-area="home"],
+html[data-ff-theme="fridge-door"] [data-area="proposals"] { --tone: var(--orange); --tone-ink: var(--orange-ink); }
+html[data-ff-theme="fridge-door"]:has(.shell[data-area="chores"]),
+html[data-ff-theme="fridge-door"] :is([data-area="chores"], [data-area="rewards"]) { --tone: var(--yellow); --tone-ink: var(--yellow-ink); }
+html[data-ff-theme="fridge-door"]:has(.shell[data-area="training"]),
+html[data-ff-theme="fridge-door"] [data-area="training"] { --tone: var(--blue); --tone-ink: var(--blue-ink); }
+/* What is no Area of its own has Home's. */
+html[data-ff-theme="fridge-door"] :is([data-area="more"], [data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="theme"]) { --tone: var(--orange); --tone-ink: var(--orange-ink); }
+/* Points are the Chores'. */
+html[data-ff-theme="fridge-door"] .callout { --tone: var(--yellow); --tone-ink: var(--yellow-ink); }
+
+/* Each magnet's shades, worked out where its --tone is set. */
+html[data-ff-theme="fridge-door"],
+html[data-ff-theme="fridge-door"] [data-area],
+html[data-ff-theme="fridge-door"] .callout {
+  --tone-soft: color-mix(in srgb, var(--tone) 13%, var(--ff-card));
+  --tone-soft-2: color-mix(in srgb, var(--tone) 20%, var(--ff-card));
+  --tone-line: color-mix(in srgb, var(--tone) 34%, var(--ff-hair));
+  --tone-wash: color-mix(in srgb, var(--tone) 7%, var(--ff-page));
+  --band: color-mix(in srgb, var(--tone) 19%, var(--ff-page));
+  /* The shine and the shadow of a magnet, and a small round one. */
+  --magnet: inset 0 1.5px 0 var(--gloss), inset 0 -2px 0 rgb(0 0 0 / 0.16), 0 1px 2px rgb(0 0 0 / 0.24), 0 6px 9px -5px rgb(0 0 0 / 0.42);
+  --pin: radial-gradient(circle at 36% 30%, color-mix(in srgb, var(--tone) 40%, #ffffff) 0 9%, var(--tone) 42%, color-mix(in srgb, var(--tone) 76%, #000000) 100%);
+  --pin-shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 4px 6px -2px rgb(0 0 0 / 0.4);
+
+  --ff-focus: var(--tone-ink);
+  --ff-accent: var(--tone-ink);
+  --ff-accent-ink: var(--tone-ink);
+  --ff-accent-soft: var(--tone-soft);
+  --ff-on-accent: var(--ff-card);
+}
+@media not print {
+  html[data-ff-theme="fridge-door"][data-theme="dark"],
+  html[data-ff-theme="fridge-door"][data-theme="dark"] [data-area],
+  html[data-ff-theme="fridge-door"][data-theme="dark"] .callout {
+    --tone-soft: color-mix(in srgb, var(--tone) 17%, var(--ff-card));
+    --tone-soft-2: color-mix(in srgb, var(--tone) 24%, var(--ff-card));
+    --tone-wash: color-mix(in srgb, var(--tone) 11%, var(--ff-page));
+    --band: color-mix(in srgb, var(--tone) 24%, var(--ff-page));
+  }
+}
+
+/* ---------- Base ---------- */
+html[data-ff-theme="fridge-door"] {
+  background: linear-gradient(180deg, var(--tone-wash) 0, var(--ff-page) 44rem) no-repeat, var(--ff-page);
+}
+html[data-ff-theme="fridge-door"] body { line-height: 1.45; }
+/* Large text stops where the longest one-word title fills a phone. */
+html[data-ff-theme="fridge-door"] h1 { font-size: min(1.875rem, 12vw); line-height: 1.2; letter-spacing: -0.02em; }
+html[data-ff-theme="fridge-door"] h2 { font-size: 1.1875rem; line-height: 1.25; }
+html[data-ff-theme="fridge-door"] ::selection { background: var(--tone); color: var(--on-tone); }
+
+/* ---------- The band behind a page's title ----------
+   As wide as .shell-page, and up over the top bar to the window's edge. A
+   page without a title has it behind the top bar alone. */
+html[data-ff-theme="fridge-door"] .shell-page { container-type: inline-size; }
+html[data-ff-theme="fridge-door"] :is(.page-head, .topbar) { position: relative; }
+html[data-ff-theme="fridge-door"] .page-head::before,
+html[data-ff-theme="fridge-door"] .shell-page:not(:has(.page-head)) .topbar::before {
+  content: ""; position: absolute; z-index: -1; inset: -60rem calc((100% - 100cqw) / 2) 0;
+  border-radius: 0 0 28px 28px; background: var(--band); pointer-events: none;
+}
+html[data-ff-theme="fridge-door"] .page-head { margin-top: -0.625rem; padding: 0 0.25rem 1.5rem; }
+html[data-ff-theme="fridge-door"] .lede { line-height: 1.4; }
+/* The sub-tabs hang half on it. */
+html[data-ff-theme="fridge-door"] .page-head:has(+ .seg) { padding-bottom: 2.625rem; }
+html[data-ff-theme="fridge-door"] .page-head + .seg { position: relative; margin-top: calc(-1.5rem - var(--ff-gap)); }
+
+/* Home says hello with the magnet that every fridge has. */
+html[data-ff-theme="fridge-door"] .page-home > .page-head { justify-content: center; gap: 0.125rem; min-height: 90px; padding-left: 78px; }
+html[data-ff-theme="fridge-door"] .page-home > .page-head h1 { font-size: min(2.125rem, 12vw); line-height: 1.15; }
+html[data-ff-theme="fridge-door"] .page-home > .page-head::after {
+  content: ""; position: absolute; left: 4px; top: 4px; width: 58px; height: 58px; border-radius: 50%; transform: rotate(-6deg);
+  background: url("./smile.svg") center / contain no-repeat; box-shadow: var(--magnet);
+}
+
+/* ---------- Shell ---------- */
+html[data-ff-theme="fridge-door"] .topbar { padding: 0.5rem 0.5rem 0.25rem 1rem; }
+html[data-ff-theme="fridge-door"] .topbar .family { font-size: 1.0625rem; color: var(--ff-ink); }
+html[data-ff-theme="fridge-door"] .family-mark { width: 30px; height: 30px; border-radius: 10px; background: var(--orange); color: var(--on-tone); box-shadow: var(--magnet); }
+html[data-ff-theme="fridge-door"] .family-mark svg { width: 19px; height: 19px; stroke-width: 2.4; }
+html[data-ff-theme="fridge-door"] .topbar .back { margin-left: -0.5rem; padding: 0 0.875rem 0 0.5rem; border-radius: 999px; font-weight: 700; }
+html[data-ff-theme="fridge-door"] .topbar .back > [aria-hidden] { margin-top: -3px; font-size: 1.6rem; }
+html[data-ff-theme="fridge-door"] .notice { padding-left: 2.75rem; border: 1px solid var(--warn-line); }
+html[data-ff-theme="fridge-door"] .notice::before {
+  content: ""; position: absolute; left: 0.8125rem; top: 0.8125rem; width: 1.1875rem; height: 1.1875rem; background: currentColor;
+  -webkit-mask: url("./warn.svg") center / contain no-repeat; mask: url("./warn.svg") center / contain no-repeat;
+}
+html[data-ff-theme="fridge-door"] .notice a { font-weight: 750; }
+
+/* ---------- Tab bar: a floating dock near the thumb ----------
+   The open place is the magnet on it, a little askew. */
+html[data-ff-theme="fridge-door"] .tabbar { padding: 0 10px calc(8px + env(safe-area-inset-bottom)); border: 0; background: none; pointer-events: none; }
+html[data-ff-theme="fridge-door"] .tabbar ul {
+  gap: 2px; padding: 5px; border: 1px solid var(--ff-hair); border-radius: 26px; background: color-mix(in srgb, var(--ff-card) 92%, transparent); pointer-events: auto;
+  -webkit-backdrop-filter: saturate(1.5) blur(16px); backdrop-filter: saturate(1.5) blur(16px); box-shadow: var(--lift);
+}
+html[data-ff-theme="fridge-door"] .tabbar a { min-height: 3.375rem; border-radius: 20px; font-size: min(0.71875rem, 3.5vw); transition: background-color 0.18s, color 0.18s; }
+html[data-ff-theme="fridge-door"] .tabbar a[aria-current="page"] { background: var(--tone-soft); font-weight: 800; }
+html[data-ff-theme="fridge-door"] .tabbar .tab-icon { padding: min(0.25rem, 1.2vw); border-radius: 11px; }
+/* Large text stops where five icons fill the dock. */
+html[data-ff-theme="fridge-door"] .tab-icon svg { width: min(1.5rem, 7.5vw); height: min(1.5rem, 7.5vw); }
+html[data-ff-theme="fridge-door"] .tabbar a[aria-current="page"] .tab-icon { background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); transform: rotate(-6deg); }
+html[data-ff-theme="fridge-door"] .tabbar .dot { background: #dc2626; color: #ffffff; box-shadow: 0 0 0 2px var(--ff-card); }
+
+/* ---------- Papers: cards and lists ---------- */
+html[data-ff-theme="fridge-door"] :is(.card, .link-row, .stat, .area-tile, .theme-pick),
+html[data-ff-theme="fridge-door"] .list:not(.card *) { border: 1px solid var(--ff-hair); box-shadow: var(--ff-shadow); }
+html[data-ff-theme="fridge-door"] .card { border-radius: 1.375rem; }
+html[data-ff-theme="fridge-door"] .card.compact { border-radius: 1.25rem; }
+html[data-ff-theme="fridge-door"] .card h2 { font-size: 1.125rem; }
+html[data-ff-theme="fridge-door"] .card.secondary { border-color: transparent; border-radius: 1.125rem; background: var(--ff-sunken); box-shadow: none; }
+html[data-ff-theme="fridge-door"] .card.warn { border-color: var(--warn-line); border-radius: 1.125rem; }
+html[data-ff-theme="fridge-door"] .row:is(:hover, :active) { background: var(--tone-wash); }
+/* An Area's own link wears its magnet. */
+html[data-ff-theme="fridge-door"] .row-icon { width: 40px; height: 40px; border-radius: 13px; background: var(--tone-soft); color: var(--tone-ink); }
+html[data-ff-theme="fridge-door"] :is([data-area="chores"], [data-area="training"]) > .row-icon { background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
+html[data-ff-theme="fridge-door"] .row-icon svg { width: 22px; height: 22px; }
+html[data-ff-theme="fridge-door"] .link-row { gap: 12px; min-height: 3.5rem; padding: 0.5rem 16px; border-radius: 1.125rem; color: var(--ff-ink); }
+html[data-ff-theme="fridge-door"] .chev,
+html[data-ff-theme="fridge-door"] .link-row > .chev { font-size: 1.5rem; line-height: 1; color: var(--ff-ink-3); }
+
+/* ---------- Home: what waits, and a tile for each Area ---------- */
+html[data-ff-theme="fridge-door"] .section-head > a:not([class]) { font-size: 0.9375rem; font-weight: 700; text-decoration: none; }
+html[data-ff-theme="fridge-door"] .section-head > a:not([class])::after { content: "›"; content: "›" / ""; margin-left: 0.25rem; font-size: 1.2em; line-height: 1; }
+html[data-ff-theme="fridge-door"] .stat { gap: 0.375rem; min-height: 6.75rem; }
+html[data-ff-theme="fridge-door"] .stat:not(.is-zero),
+html[data-ff-theme="fridge-door"] .area-tile { border-color: var(--tone-line); background: var(--tone-soft); }
+/* One line high: a count too wide for the pin beside it pushes the pin to a
+   second line, which is not shown. */
+html[data-ff-theme="fridge-door"] .stat .num {
+  display: flex; align-items: flex-start; align-content: flex-start; justify-content: space-between; gap: 0 4px; height: 1.1em; overflow-y: clip; overflow-clip-margin: 6px;
+  font-size: min(2.25rem, 50cqi); line-height: 1.1; font-variant-numeric: tabular-nums;
+}
+/* Something waits: a magnet holds the note up. */
+html[data-ff-theme="fridge-door"] .stat:not(.is-zero) .num::after { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--pin); box-shadow: var(--pin-shadow); }
+html[data-ff-theme="fridge-door"] .stat .lbl { font-size: 0.8125rem; line-height: 1.25; font-weight: 700; color: var(--ff-ink-2); }
+html[data-ff-theme="fridge-door"] .area-tile { padding: 0.875rem; border-radius: 1.375rem; }
+html[data-ff-theme="fridge-door"] .area-tile > svg { width: 44px; height: 44px; margin-bottom: 0.625rem; padding: 9px; border-radius: 14px; background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
+html[data-ff-theme="fridge-door"] .area-tile .name { font-size: 1.0625rem; font-weight: 800; line-height: 1.2; }
+
+/* ---------- Text ---------- */
+html[data-ff-theme="fridge-door"] .callout { border: 1px solid var(--tone-line); border-radius: 1.375rem; font-size: 1.0625rem; line-height: 1.4; }
+html[data-ff-theme="fridge-door"] .callout strong { font-size: 1.375rem; font-weight: 800; color: var(--tone-ink); }
+html[data-ff-theme="fridge-door"] .callout-star { width: 48px; height: 48px; border-radius: 16px; background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
+html[data-ff-theme="fridge-door"] .callout-star svg { width: 26px; height: 26px; fill: currentColor; }
+html[data-ff-theme="fridge-door"] .points-plus { color: var(--good); }
+html[data-ff-theme="fridge-door"] .number { font-weight: 750; font-variant-numeric: tabular-nums; }
+html[data-ff-theme="fridge-door"] .bullets li::marker { color: var(--tone); }
+html[data-ff-theme="fridge-door"] .exercise-lines { gap: 0.5rem; }
+html[data-ff-theme="fridge-door"] .exercise-lines > li { padding-left: 0.75rem; border-left: 3px solid var(--tone-line); }
+
+/* What is not there yet: a note on the door, held by a magnet. Its sides are
+   in px: large text needs the room for its words. */
+html[data-ff-theme="fridge-door"] .empty-icon { color: var(--tone-ink); }
+html[data-ff-theme="fridge-door"] :is(.section, .page, .col) > :is(.empty:has(.empty-icon), .refusal) {
+  position: relative; align-self: flex-start; margin: 10px 0 4px; padding: 20px 22px 18px 18px;
+  border: 1px solid var(--tone-line); border-radius: 4px 4px 18px 4px; background: color-mix(in srgb, var(--tone) 7%, var(--ff-card)); color: var(--ff-ink);
+  font-size: 0.9375rem; box-shadow: var(--lift-slim); transform: rotate(-0.8deg);
+}
+html[data-ff-theme="fridge-door"] :is(.section, .page, .col) > :is(.empty:has(.empty-icon), .refusal)::before,
+html[data-ff-theme="fridge-door"] .theme-pick:has(input:checked)::before {
+  content: ""; position: absolute; top: -9px; left: calc(50% - 10px); width: 20px; height: 20px;
+  border-radius: 50%; background: var(--pin); box-shadow: var(--pin-shadow);
+}
+
+/* What came of an action. */
+html[data-ff-theme="fridge-door"] .form-msg { padding: 0.625rem 0.875rem; background: var(--ff-sunken); color: var(--ff-ink-2); }
+html[data-ff-theme="fridge-door"] .status-msg { background: var(--good-soft); color: var(--good); }
+html[data-ff-theme="fridge-door"] .lost-msg { background: var(--ff-warn); color: var(--ff-warn-ink); }
+html[data-ff-theme="fridge-door"] .alert-msg { background: var(--alert-soft); color: var(--bad); }
+
+/* ---------- Buttons ---------- */
+html[data-ff-theme="fridge-door"] .btn { border: 1.5px solid transparent; font-weight: 700; transition: transform 0.12s, background-color 0.15s, box-shadow 0.15s; }
+html[data-ff-theme="fridge-door"] .btn-lg { min-height: 3.25rem; }
+html[data-ff-theme="fridge-door"] .btn-primary {
+  background: var(--tone); color: var(--on-tone);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 6px 14px -8px color-mix(in srgb, var(--tone) 80%, transparent);
+}
+html[data-ff-theme="fridge-door"] .btn-secondary { border-color: var(--tone-line); background: var(--ff-card); color: var(--tone-ink); }
+html[data-ff-theme="fridge-door"] .btn-quiet { color: var(--tone-ink); }
+html[data-ff-theme="fridge-door"] .btn-neutral { color: var(--ff-ink-2); }
+html[data-ff-theme="fridge-door"] .btn:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; box-shadow: none; }
+
+/* ---------- Forms ---------- */
+html[data-ff-theme="fridge-door"] :is(.field > span, .legend) { color: var(--ff-ink-2); }
+html[data-ff-theme="fridge-door"] .field > .set-label { color: var(--ff-ink-3); }
+html[data-ff-theme="fridge-door"] :is(.input, .select, .textarea) { border: 1.5px solid var(--field-line); transition: border-color 0.15s, box-shadow 0.15s; }
+html[data-ff-theme="fridge-door"] .textarea { padding: 0.75rem 0.875rem; }
+html[data-ff-theme="fridge-door"] .input::file-selector-button { border: 1.5px solid var(--tone-line); background: var(--ff-card); color: var(--tone-ink); font-weight: 700; }
+html[data-ff-theme="fridge-door"] :is(.input, .select, .textarea):focus {
+  outline: 2px solid var(--tone-ink); outline-offset: -1px; border-color: var(--tone-ink); box-shadow: 0 0 0 5px color-mix(in srgb, var(--tone) 22%, transparent);
+}
+html[data-ff-theme="fridge-door"] .set-row .select { background-position-x: right 0.125rem; }
+html[data-ff-theme="fridge-door"] :is(input[type="radio"], input[type="checkbox"]) { width: 22px; height: 22px; accent-color: var(--tone); }
+html[data-ff-theme="fridge-door"] .radios { gap: 0 1.25rem; }
+/* The label on the edge of a group of fields: a strip of paper. */
+html[data-ff-theme="fridge-door"] fieldset.card > .legend { padding: 0.125rem 0.75rem; border: 1px solid var(--tone-line); border-radius: 999px; background: var(--ff-card); color: var(--tone-ink); font-weight: 750; }
+/* A theme to pick: a paper too, and the picked one hangs by a magnet. */
+html[data-ff-theme="fridge-door"] .theme-pick { position: relative; transition: box-shadow 0.15s; }
+html[data-ff-theme="fridge-door"] .theme-pick:has(input:checked) { outline: none; border-color: var(--tone-ink); background: var(--tone-soft); box-shadow: var(--ff-shadow), inset 0 0 0 1px var(--tone-ink); }
+html[data-ff-theme="fridge-door"] .theme-pick:has(input:checked) .row-title { color: var(--tone-ink); }
+html[data-ff-theme="fridge-door"] .theme-picture { box-shadow: 0 0 0 1px var(--ff-hair); }
+
+/* ---------- Sub-tabs ---------- */
+html[data-ff-theme="fridge-door"] .seg { border: 1px solid var(--ff-hair); border-radius: 1.625rem; background: var(--ff-card); box-shadow: var(--ff-shadow); }
+html[data-ff-theme="fridge-door"] .seg a { padding: 0 0.625rem; border-radius: 1.375rem; font-weight: 700; }
+html[data-ff-theme="fridge-door"] .seg a[aria-current="page"] { background: var(--tone); color: var(--on-tone); box-shadow: none; }
+
+/* ---------- Signed out: the door itself ----------
+   Home's color comes down from the top, and magnets in the Areas' colors
+   wait beside the words: on a phone only where the logo leaves them room. */
+html[data-ff-theme="fridge-door"]:has(.bare-main) { background: linear-gradient(180deg, var(--band) 0, var(--ff-page) 34rem) no-repeat, var(--ff-page); }
+html[data-ff-theme="fridge-door"] body:has(.signin-logo)::before {
+  content: ""; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: 100dvh; pointer-events: none;
+  background: url("./magnets-right.svg") right 6px top 24px / 129px 172px no-repeat;
+}
+html[data-ff-theme="fridge-door"] .signin-title { font-size: min(2.25rem, (100vw - 3rem) / 6.1); line-height: 1.15; color: var(--ff-ink); }
+html[data-ff-theme="fridge-door"] .signin-logo { content: url("./icon.svg"); width: 88px; height: 88px; border-radius: 20px; box-shadow: var(--lift); }
+
+/* ---------- Under a pointer, and pressed ---------- */
+@media screen and (hover: hover) {
+  html[data-ff-theme="fridge-door"] .topbar .back:hover,
+  html[data-ff-theme="fridge-door"] .topbar .btn-quiet:hover { background: color-mix(in srgb, var(--tone) 12%, transparent); }
+  html[data-ff-theme="fridge-door"] .section-head > a:not([class]):hover { text-decoration: underline; text-underline-offset: 3px; }
+  html[data-ff-theme="fridge-door"] .tabbar a:not([aria-current="page"]):hover { background: var(--tone-soft); color: var(--ff-ink); }
+  html[data-ff-theme="fridge-door"] :is(.link-row, .area-tile, .stat, .theme-pick:not(:has(input:checked))):hover { box-shadow: var(--lift); }
+  html[data-ff-theme="fridge-door"] .btn-primary:not(:disabled, [aria-disabled="true"]):hover { background: color-mix(in srgb, var(--tone) 88%, var(--ff-ink)); }
+  html[data-ff-theme="fridge-door"] :is(.btn-secondary, main .btn-quiet):not(:disabled, [aria-disabled="true"]):hover { background: var(--tone-soft); }
+  html[data-ff-theme="fridge-door"] .btn-danger:not(:disabled, [aria-disabled="true"]):hover { background: var(--alert-soft); }
+  html[data-ff-theme="fridge-door"] .seg a:not([aria-current="page"]):hover { background: var(--tone-soft); color: var(--ff-ink); }
+}
+html[data-ff-theme="fridge-door"] :is(.area-tile, .stat) { transition: transform 0.12s, box-shadow 0.15s; }
+html[data-ff-theme="fridge-door"] :is(.area-tile, .stat):active,
+html[data-ff-theme="fridge-door"] .btn:not(:disabled, [aria-disabled="true"], .btn-quiet, .btn-danger):active { transform: scale(0.97); }
+
+/* ---------- Wider than a phone: the page is a door with round corners, and
+   the signed-out screens one paper on it ---------- */
+@media (min-width: 600px) {
+  html[data-ff-theme="fridge-door"] body:has(.topbar) { padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left)); }
+  html[data-ff-theme="fridge-door"] .shell-page { min-height: calc(100dvh - 12px - env(safe-area-inset-top)); overflow: clip; border-radius: 28px 28px 0 0; }
+
+  html[data-ff-theme="fridge-door"] body:has(.bare-main) { display: grid; align-items: center; min-height: 100dvh; padding-top: 28px; padding-bottom: 28px; }
+  html[data-ff-theme="fridge-door"] .bare-main {
+    position: relative; min-height: 0; padding: 44px 36px 36px; border: 1px solid var(--ff-hair); border-radius: 28px; background: var(--ff-card); box-shadow: var(--lift);
+  }
+  html[data-ff-theme="fridge-door"] .bare-main::before {
+    content: ""; position: absolute; top: -13px; left: calc(50% - 14px); width: 28px; height: 28px;
+    border-radius: 50%; background: var(--pin); box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 9px -3px rgb(0 0 0 / 0.45);
+  }
+  /* A group at each side, as large as there is room for beside the paper. */
+  html[data-ff-theme="fridge-door"] body:has(.bare-main)::before {
+    --side: min(270px, (100vw - 26rem) / 2);
+    --off: min(410px, (100vw - var(--side)) / 2);
+    content: ""; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: 100dvh; pointer-events: none;
+    background: url("./magnets-left.svg") calc(50% - var(--off)) 46% / var(--side) auto no-repeat, url("./magnets-right.svg") calc(50% + var(--off)) 46% / var(--side) auto no-repeat;
+  }
+}
+
+/* ---------- Laptop and up: the dock stands upright, with each place's
+   magnet beside its name ---------- */
+@media (min-width: 1024px) {
+  html[data-ff-theme="fridge-door"] body:has(.topbar) { padding-left: env(safe-area-inset-left); }
+  /* Its top is level with the page's. */
+  html[data-ff-theme="fridge-door"] .tabbar { margin-top: -12px; padding: 12px 0.5rem 2.5rem 0.75rem; pointer-events: auto; }
+  html[data-ff-theme="fridge-door"] .tabbar ul { padding: 0.625rem; border-radius: 28px; box-shadow: var(--lift-slim); }
+  html[data-ff-theme="fridge-door"] .tabbar a { min-height: 3.125rem; padding: 0.25rem 0.75rem 0.25rem 0.4375rem; border-radius: 18px; font-size: 0.9375rem; }
+  html[data-ff-theme="fridge-door"] .tabbar a[aria-current="page"] { box-shadow: none; }
+  html[data-ff-theme="fridge-door"] .tabbar .tab-icon { padding: 8px; border-radius: 12px; background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
+  html[data-ff-theme="fridge-door"] .tabbar a[aria-current="page"] .tab-icon { transform: none; }
+  html[data-ff-theme="fridge-door"] .tab-icon svg { width: 20px; height: 20px; }
+  /* More is no place of its own until it is open. */
+  html[data-ff-theme="fridge-door"] .tabbar a[data-area="more"]:not([aria-current="page"]) .tab-icon { background: var(--ff-sunken); color: var(--ff-ink-2); box-shadow: inset 0 0 0 1px var(--ff-hair); }
+  html[data-ff-theme="fridge-door"] .tabbar .dot { box-shadow: none; }
+
+  html[data-ff-theme="fridge-door"] h1 { font-size: 2.125rem; }
+  html[data-ff-theme="fridge-door"] .page-home > .page-head h1 { font-size: 2.375rem; }
+  html[data-ff-theme="fridge-door"] .page-home .stat { padding: 1rem; }
+  html[data-ff-theme="fridge-door"] .page-home .stat .num { font-size: min(2.75rem, 50cqi); }
+  html[data-ff-theme="fridge-door"] .page-home .stat .num::after { width: 16px; height: 16px; }
+  html[data-ff-theme="fridge-door"] .page-home .stat .lbl { font-size: 0.9375rem; }
+  /* The way back starts where the page's one column does. */
+  html[data-ff-theme="fridge-door"] .shell-page:has(.page:not(.page-columns):not(.page-home)) .topbar { padding-left: max(1rem, (100cqw - var(--ff-read)) / 2); }
+}
+
+/* ---------- Forced colors, and paper ---------- */
+/* The device sets the colors, and draws no shadows and no magnets: a place
+   is marked with its highlight color. */
+@media (forced-colors: active) {
+  html[data-ff-theme="fridge-door"] :is(body, .page-head, .topbar, .bare-main, .empty, .refusal, .theme-pick)::before,
+  html[data-ff-theme="fridge-door"] :is(.page-home > .page-head, .stat .num)::after { display: none; }
+  html[data-ff-theme="fridge-door"] .page-home > .page-head { padding-left: 0.25rem; }
+  html[data-ff-theme="fridge-door"] :is(.form-msg, .levels-help, .area-tile > svg, .row-icon, .btn-primary) { border: 1px solid; }
+  html[data-ff-theme="fridge-door"] :is(.tabbar .tab-icon, .area-tile > svg, .row-icon) { background: none; color: inherit; }
+  html[data-ff-theme="fridge-door"][data-theme] .tabbar a[aria-current="page"] .tab-icon,
+  html[data-ff-theme="fridge-door"][data-theme] .seg a[aria-current="page"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="fridge-door"] :is(.btn-quiet, .btn-danger) { border-color: Canvas; }
+  html[data-ff-theme="fridge-door"] .theme-pick:has(input:checked) { outline: 2px solid Highlight; }
+}
+/* A printer leaves out backgrounds, and white words with them. */
+@media print {
+  html[data-ff-theme="fridge-door"] :is(.page-head, .topbar, .empty, .refusal, .theme-pick)::before,
+  html[data-ff-theme="fridge-door"] :is(.page-home > .page-head, .stat .num)::after { display: none; }
+  html[data-ff-theme="fridge-door"] :is(.page-head, .page-head:has(+ .seg), .page-home > .page-head) { min-height: 0; margin-top: 0; padding: 0; }
+  html[data-ff-theme="fridge-door"] .page-head + .seg { margin-top: 0; }
+  html[data-ff-theme="fridge-door"] :is(.btn-primary, .seg a[aria-current="page"]) { border-color: var(--tone); background: none; color: var(--tone-ink); box-shadow: none; }
+  html[data-ff-theme="fridge-door"] :is(.family-mark, .callout-star, .area-tile > svg, .row-icon, [data-area="chores"] > .row-icon, [data-area="training"] > .row-icon) { background: none; color: var(--tone-ink); box-shadow: none; }
+}
