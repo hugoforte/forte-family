@@ -10,8 +10,8 @@ import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
 import { DEMO_FAMILY_NAME, DEMO_MEMBERS, demoMedications, demoObservations, demoVisits } from "./seedData";
 
-// Run by `convex deploy --preview-run seed:preview` when Vercel builds a
-// branch's preview (see vercel.json): a made-up Family, with made-up
+// Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
+// branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
 // Observations, Visits and Medications, whose test accounts the end-to-end
 // tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is
 // "true", which only previews and dev have. On a deployment whose Family has
