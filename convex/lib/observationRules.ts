@@ -56,7 +56,8 @@ function numberIn(raw: unknown, what: string, range: Range, k: Kind): number {
     throw new ConvexError(`${what} is a ${whole ? "whole number" : "number"} from ${range.min} to ${range.max} ${k.unit}`);
   }
   const scale = 10 ** k.decimals;
-  return Math.round(raw * scale) / scale;
+  // Adding 0 turns a negative zero into 0.
+  return Math.round(raw * scale) / scale + 0;
 }
 
 // The fields of an Observation of this kind, as they are stored.

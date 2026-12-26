@@ -44,6 +44,10 @@ describe("parseObservation", () => {
     expect(refusal("pulse", { value: 61.5 })).toBe("Pulse is a whole number from 20 to 300 bpm");
   });
 
+  it("keeps a negative zero as zero, which Convex stores apart and a page shows as -0", () => {
+    expect(Object.is(parseObservation("sleep", { at, value: -0 }, NOW).value, 0)).toBe(true);
+  });
+
   it("takes a time from 2000 to a day from now, to the minute", () => {
     expect(parseObservation("pulse", { at, value: 60 }, NOW).at).toBe(Date.UTC(2026, 5, 1, 12, 0));
     expect(parseObservation("pulse", { at: EARLIEST, value: 60 }, NOW).at).toBe(EARLIEST);
