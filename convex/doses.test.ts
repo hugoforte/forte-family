@@ -347,6 +347,25 @@ describe("a Medication", () => {
     expect(schedules).toMatchObject([{ amount: "10 mg", until: at(0, 0, 1) }, { amount: "20 mg", from: at(0, 0, 1) }]);
   });
 
+  it("gives every schedule of the last weeks, and of those before only what it is now and the one before", async () => {
+    const t = newTest();
+    const f = await family(t);
+    const medicationId = await added(f);
+    const given = async () => (await medicationsOf(f.pat, f.samId)).taken[0].schedules.map(({ amount }) => amount);
+    for (const [i, amount] of ["20 mg", "30 mg", "40 mg"].entries()) {
+      vi.setSystemTime(at(12, 0, i + 1));
+      await edit(f, medicationId, { amount }, "now", i + 1);
+    }
+    expect(await given()).toEqual(["10 mg", "20 mg", "30 mg", "40 mg"]);
+    // The first one ended on day 1: just under 22 days ago, then 22 days.
+    vi.setSystemTime(at(12, 0, 23) - 1);
+    expect(await given()).toEqual(["10 mg", "20 mg", "30 mg", "40 mg"]);
+    vi.setSystemTime(at(12, 0, 23));
+    expect(await given()).toEqual(["20 mg", "30 mg", "40 mg"]);
+    vi.setSystemTime(at(12, 0, 400));
+    expect(await given()).toEqual(["30 mg", "40 mg"]);
+  });
+
   it("changes from now on: what was due before stays, with the amount it had", async () => {
     const t = newTest();
     const f = await family(t);

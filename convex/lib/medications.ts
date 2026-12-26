@@ -261,13 +261,14 @@ function forApp<T extends Pick<MedicationFields, "amount" | "every">>(timing: T,
   return { ...timing, amount: timing.amount === undefined ? often : `${timing.amount}, ${often}` };
 }
 
-// What the app gets of a Medication: the schedule it has, and the one before
-// it, which is still in force when the last one starts later.
+// What the app gets of a Medication: the schedule it has, the one before it,
+// which is still in force when the last one starts later, and every other one of
+// the weeks that Doses are counted for, so that none is missing beside them.
 const shown = async (ctx: QueryCtx, medication: Medication, knowsEvery: boolean) => ({
   _id: medication._id,
   name: medication.name,
   // A stopped one shows no times, and its amount is what "Add again" starts with.
-  schedules: medication.schedules.slice(-2).map((schedule) => forApp(schedule, knowsEvery || medication.stoppedAt !== undefined)),
+  schedules: medication.schedules.filter(({ until }, i, all) => i >= all.length - 2 || until! > Date.now() - MAX_PAST_DAYS * DAY).map((schedule) => forApp(schedule, knowsEvery || medication.stoppedAt !== undefined)),
   remind: await remindsOf(ctx, medication),
   stoppedAt: medication.stoppedAt,
   version: medication.version,

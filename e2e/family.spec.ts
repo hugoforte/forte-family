@@ -361,6 +361,30 @@ test("a Child takes back a report that waits, and the Parent is asked nothing", 
   await expect(asks).toHaveCount(before);
 });
 
+test("a doctor's summary is printed without the page around it, and is forgotten with the page", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  await parent.goto("/health");
+  await parent.getByRole("link", { name: "Doctor's summary" }).click();
+  const questions = parent.getByLabel("Questions for the doctor");
+  await questions.fill("Is this made up?");
+  // The sheets are there twice, on the page and for the printer: one is hidden.
+  const first = parent.getByRole("region", { name: /^Page 1 of [1-3]$/ });
+  await expect(first).toContainText("Nobody checked it.");
+  await expect(first).toContainText("Example drops");
+  await expectPhoneLayout(parent);
+
+  await parent.emulateMedia({ media: "print" });
+  await expect(parent.getByRole("button", { name: "Print or save as PDF" })).toBeHidden();
+  await expect(first).toBeVisible();
+  await expect(parent.getByRole("region", { name: /^Page \d of/ }).filter({ hasText: "Is this made up?" })).toHaveCount(1);
+  expect(await parent.title()).toBe("ForteFamily");
+  await parent.emulateMedia({ media: "screen" });
+
+  await parent.getByRole("link", { name: "Back to Health" }).click();
+  await parent.getByRole("link", { name: "Doctor's summary" }).click();
+  await expect(questions).toHaveValue("");
+});
+
 test("a photo is kept without the place and the time it was taken, and a file that is neither is refused", async ({ signedIn }) => {
   const page = await signedIn("parent");
   page.on("dialog", (dialog) => dialog.accept());

@@ -106,6 +106,9 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
           <Link to="/health/add" state={{ whose: person._id }} className="btn btn-primary btn-block">
             Add an Observation
           </Link>
+          <Link to="/health/summary" state={{ whose: person._id }} className="btn btn-secondary btn-block">
+            Doctor's summary
+          </Link>
           <WhoSees viewer={viewer} person={person} people={people} />
         </div>
         <div className="col">

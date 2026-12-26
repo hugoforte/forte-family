@@ -91,6 +91,7 @@ function show(viewer: Doc<"members">, at: string | { pathname: string; state: un
       { path: "/health", element: <Health viewer={viewer} /> },
       { path: "/health/add", element: <HealthAdd viewer={viewer} /> },
       { path: "/health/trends", element: null },
+      { path: "/health/summary", element: null },
       { path: "/chores", element: null },
     ],
     { initialEntries: [at] },
@@ -187,6 +188,13 @@ describe("Health", () => {
     expect(screen.getByText("Nothing added yet.")).toBeInTheDocument();
     expect(screen.getByText("What you add is listed here, to look at again, change or delete.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add an Observation" })).toHaveAttribute("href", "/health/add");
+  });
+
+  it("leads to the summary of the Member that it shows", () => {
+    const router = show(dana);
+    fireEvent.click(button("Theo"));
+    fireEvent.click(screen.getByRole("link", { name: "Doctor's summary" }));
+    expect(router.state.location).toMatchObject({ pathname: "/health/summary", search: "", state: { whose: "theo" } });
   });
 
   it("says that it loads, each part on its own", () => {

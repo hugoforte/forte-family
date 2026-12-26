@@ -188,6 +188,10 @@ _Avoid_: Edit, overwrite, fix
 A Member's time with a doctor or dentist, and what came of it.
 _Avoid_: Appointment, consultation
 
+**Doctor's Summary**:
+One Member's Health on paper for a Visit, chosen for that one print and stored nowhere.
+_Avoid_: Report, export, record
+
 ## Training
 
 **Workout**:
