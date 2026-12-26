@@ -24,7 +24,10 @@ export type Timing = {
   days: number[];
   timeZone: string;
 };
-export type MedicationFields = Timing & { name: string };
+// remind: whether each Dose has a Reminder. Absent from what an app from before
+// Reminders sends, and then a new Medication has none and another one stays as
+// it is.
+export type MedicationFields = Timing & { name: string; remind?: boolean };
 // A Timing from one instant to another. A Medication has one after the other,
 // so that a change never says something else of a Dose that was already due.
 export type Schedule = Timing & { from: number; until?: number };
@@ -43,7 +46,8 @@ export function parseMedication(raw: Record<string, unknown>): MedicationFields 
   if (typeof raw.timeZone !== "string" || raw.timeZone.length > 64 || !isTimeZone(raw.timeZone)) {
     throw new ConvexError("A Medication's times need a time zone");
   }
-  return { name, amount, times, days, timeZone: raw.timeZone };
+  if (raw.remind !== undefined && typeof raw.remind !== "boolean") throw new ConvexError("A Medication's Reminder is on or off");
+  return { name, amount, times, days, timeZone: raw.timeZone, remind: raw.remind };
 }
 
 const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
@@ -68,7 +72,9 @@ export function sameTiming(a: Timing, b: Timing): boolean {
   return a.amount === b.amount && a.timeZone === b.timeZone && a.times.join() === b.times.join() && a.days.join() === b.days.join();
 }
 
-export const sameMedication = (a: MedicationFields, b: MedicationFields): boolean => a.name === b.name && sameTiming(a, b);
+// Whether a Medication stays the same with what was sent for it.
+export const sameMedication = (now: MedicationFields, sent: MedicationFields): boolean =>
+  now.name === sent.name && sameTiming(now, sent) && (sent.remind === undefined || now.remind === sent.remind);
 
 // The schedules with the last one ended at an instant, and without any that
 // had not started by then.

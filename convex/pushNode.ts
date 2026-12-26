@@ -23,11 +23,20 @@ export const send = internalAction({
     // On a retry: only these devices, and how many tries came before.
     deviceIds: v.optional(v.array(v.id("pushSubscriptions"))),
     attempt: v.optional(v.number()),
+    // For a Reminder of Doses: the Doses of the one Member that it is about,
+    // by when they were due. It goes out only while one is still to be taken.
+    doses: v.optional(v.object({ from: v.number(), until: v.number() })),
   },
   returns: v.null(),
-  handler: async (ctx, { memberIds, message, deviceIds, attempt = 1 }) => {
+  handler: async (ctx, { memberIds, message, deviceIds, attempt = 1, doses }) => {
     const keys = vapid();
     if (!keys) return null;
+    let ttl = TTL_SECONDS;
+    if (doses) {
+      const until = await ctx.runQuery(internal.doseReminders.sendUntil, { memberId: memberIds[0], ...doses });
+      ttl = until === null ? 0 : Math.floor((until - Date.now()) / 1000);
+      if (ttl <= 0) return null;
+    }
     const devices = (await ctx.runQuery(internal.push.subscriptionsFor, { memberIds })).filter((d) => !deviceIds || deviceIds.includes(d._id));
     const gone: (typeof devices)[number]["_id"][] = [];
     const again: (typeof devices)[number]["_id"][] = [];
@@ -43,7 +52,9 @@ export const send = internalAction({
         try {
           await webpush.sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, JSON.stringify(message), {
             vapidDetails: { subject: keys.subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
-            TTL: TTL_SECONDS,
+            TTL: ttl,
+            // A phone that sleeps gets it now, not with its next look.
+            ...(doses ? { urgency: "high" as const } : {}),
           });
         } catch (err) {
           // 404 and 410: the device dropped the subscription for good.
@@ -57,7 +68,7 @@ export const send = internalAction({
     );
     if (gone.length > 0) await ctx.runMutation(internal.push.forget, { ids: gone });
     if (again.length > 0) {
-      await ctx.scheduler.runAfter(RETRY_AFTER_MS * 2 ** (attempt - 1), internal.pushNode.send, { memberIds, message, deviceIds: again, attempt: attempt + 1 });
+      await ctx.scheduler.runAfter(RETRY_AFTER_MS * 2 ** (attempt - 1), internal.pushNode.send, { memberIds, message, deviceIds: again, attempt: attempt + 1, doses });
     }
     if (failures.length > 0) {
       throw new Error(`A push failed for ${failures.length} of ${devices.length} devices on try ${attempt}: ${failures.join(", ")}`);

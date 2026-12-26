@@ -520,6 +520,20 @@ export default defineSchema({
     byId: v.id("members"),
   }).index("by_medication_due", ["medicationId", "dueAt"]),
 
+  // Reminders (glossary) of Doses: one row for a Medication whose Reminders are
+  // on, and none for one whose are off. Apart from the Medication, whose rows
+  // then stay as an app from before Reminders knows them.
+  doseReminders: defineTable({
+    memberId: v.id("members"),
+    medicationId: v.id("medications"),
+    // The next Dose, and the scheduled job for it (lib/doseReminders.ts); both
+    // absent while no Dose is ahead, as for a Medication that was stopped.
+    at: v.optional(v.number()),
+    jobId: v.optional(v.string()),
+  })
+    .index("by_medication", ["medicationId"])
+    .index("by_member_at", ["memberId", "at"]),
+
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no
   // row.

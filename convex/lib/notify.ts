@@ -1,7 +1,7 @@
 // Push notifications and Reminders (glossary) for Chores and Rewards. A
 // mutation decides who hears of what; the Node action pushNode.send does the
 // sending after the mutation commits, so a refused change notifies no one.
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { MAX_MEMBERS } from "../members";
@@ -44,8 +44,8 @@ export async function choreRecipients(ctx: MutationCtx, chore: Doc<"chores">): P
 
 // A Reminder's job while it is still waiting to run. After a restore the row
 // is back but its job is not, so the row alone proves nothing.
-async function waitingJob(ctx: MutationCtx, reminder: Doc<"reminders">): Promise<Id<"_scheduled_functions"> | null> {
-  const id = ctx.db.system.normalizeId("_scheduled_functions", reminder.jobId);
+export async function waitingJob(ctx: MutationCtx, reminder: { jobId?: string }): Promise<Id<"_scheduled_functions"> | null> {
+  const id = ctx.db.system.normalizeId("_scheduled_functions", reminder.jobId ?? "");
   const job = id ? await ctx.db.system.get(id) : null;
   return job && job.state.kind === "pending" ? job._id : null;
 }
@@ -74,6 +74,15 @@ export async function syncReminder(ctx: MutationCtx, choreId: Id<"chores">): Pro
     const jobId = await ctx.scheduler.runAt(at, internal.push.remind, { choreId, at });
     await ctx.db.insert("reminders", { kind: "choreDue", choreId, at, jobId });
   }
+}
+
+// Whether any device of a Member has notifications on.
+export async function hasDevice(ctx: QueryCtx, memberId: Id<"members">): Promise<boolean> {
+  const first = await ctx.db
+    .query("pushSubscriptions")
+    .withIndex("by_member", (q) => q.eq("memberId", memberId))
+    .first();
+  return first !== null;
 }
 
 // A removed Member's devices go with them.

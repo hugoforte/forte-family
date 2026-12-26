@@ -11,6 +11,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
+import { hasDoseReminders } from "./lib/doseReminders";
 import { healthPeople } from "./lib/healthAccess";
 import {
   addMedication as addOneMedication,
@@ -176,6 +177,13 @@ export const removeVisit = mutation({
   args: unchecked<RemoveVisit>(),
   returns: outcome,
   handler: async (ctx, args: unknown) => await removeOneVisit(ctx, await getCaller(ctx), args),
+});
+
+// Whether the caller themselves has Reminders of Doses, for the page that a
+// Reminder opens.
+export const hasReminders = query({
+  args: {},
+  handler: async (ctx) => await hasDoseReminders(ctx, await getCaller(ctx)),
 });
 
 // One Member's Medications: those they take, and those they stopped.

@@ -483,6 +483,8 @@ describe("a Medication", () => {
 
 describe("a Child's Medication", () => {
   const TYPED = { ...TABLET, name: "Oval tablet", amount: "20 mg" };
+  // Its Reminders are off, as nobody turned them on.
+  const AS_IT_IS = { ...TABLET, remind: false };
   type Ask = { ask: string; make: (f: Family, medicationId: string) => Promise<{ status: string; proposalId?: Id<"proposals"> }>; summary: string; shows: object; asked: object; after: string[] };
   const ASKS: Ask[] = [
     { ask: "add", make: (f) => f.sam.mutation(api.health.addMedication, { memberId: f.samId, ...TYPED }), summary: "Add a Medication for Sam", shows: { then: TYPED }, asked: { ask: "add", then: TYPED }, after: ["White tablet", "Oval tablet"] },
@@ -490,12 +492,12 @@ describe("a Child's Medication", () => {
       ask: "change",
       make: (f, medicationId) => f.sam.mutation(api.health.editMedication, { medicationId, version: 1, starts: "now", ...TYPED }),
       summary: "Change a Medication for Sam",
-      shows: { now: TABLET, then: TYPED, starts: "now" },
+      shows: { now: AS_IT_IS, then: TYPED, starts: "now" },
       asked: { ask: "change", then: TYPED, starts: "now" },
       after: ["Oval tablet"],
     },
-    { ask: "stop", make: (f, medicationId) => f.sam.mutation(api.health.stopMedication, { medicationId, version: 1 }), summary: "Stop a Medication for Sam", shows: { now: TABLET }, asked: { ask: "stop" }, after: [] },
-    { ask: "delete", make: (f, medicationId) => f.sam.mutation(api.health.removeMedication, { medicationId, version: 1 }), summary: "Delete a Medication for Sam", shows: { now: TABLET }, asked: { ask: "delete" }, after: [] },
+    { ask: "stop", make: (f, medicationId) => f.sam.mutation(api.health.stopMedication, { medicationId, version: 1 }), summary: "Stop a Medication for Sam", shows: { now: AS_IT_IS }, asked: { ask: "stop" }, after: [] },
+    { ask: "delete", make: (f, medicationId) => f.sam.mutation(api.health.removeMedication, { medicationId, version: 1 }), summary: "Delete a Medication for Sam", shows: { now: AS_IT_IS }, asked: { ask: "delete" }, after: [] },
   ];
   const approve = (as: As, proposalId: Id<"proposals">) => as.mutation(api.proposals.decide, { proposalId, approve: true, recordSeen: true });
   const names = async (f: Family) => (await medicationsOf(f.pat, f.samId)).taken.map((m) => m.name);
