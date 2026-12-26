@@ -88,6 +88,7 @@ export function demoMedications(email: (typeof DEMO_MEMBERS)[number]["email"]): 
     times: hours.map((hour) => hour * 60),
     days: hours.length === 0 ? [] : EVERY_DAY,
     timeZone: DEMO_TIME_ZONE,
+    remind: hours.length > 0,
   }));
 }
 

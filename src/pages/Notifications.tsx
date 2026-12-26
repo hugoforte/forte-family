@@ -1,19 +1,21 @@
-import { useEffect, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useState } from "react";
+import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { BLOCKED, currentSubscription, forgetDeviceOwner, PushProblem, pushUnsupported, rememberDeviceOwner, subscribeDevice, unsubscribeDevice } from "../lib/push";
+import { BLOCKED, forgetDeviceOwner, PushProblem, rememberDeviceOwner, subscribeDevice, unsubscribeDevice } from "../lib/push";
+import { useThisDevice } from "../lib/thisDevice";
 
-// Push notifications are turned on per device: a Chore due, a Chore done, Points
-// earned and a Reward bought.
+// Push notifications are turned on per device: a Reminder, a Chore done, Points
+// earned and a Reward bought. A device can be shared, so the page does not say
+// that a Reminder can be about a Dose.
 export function Notifications({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <section className="page">
       <div className="page-head gap-6">
         <h1>Notifications</h1>
-        <p className="lede">On this device: a Reminder when a Chore is due, and word when a Chore is done, Points are earned or a Reward is bought.</p>
+        <p className="lede">On this device: your Reminders, such as a Chore that is due, and word when a Chore is done, Points are earned or a Reward is bought.</p>
       </div>
       <ShowErrorMessage>
         <NotificationsContent memberId={viewer._id} />
@@ -27,28 +29,13 @@ function problemText(err: unknown): string {
 }
 
 function NotificationsContent({ memberId }: { memberId: Id<"members"> }) {
-  const config = useQuery(api.push.config, {});
-  const unsupported = pushUnsupported();
-  const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
-  const isOn = useQuery(api.push.isOn, endpoint ? { endpoint } : "skip");
+  const { device, setEndpoint } = useThisDevice();
   const subscribe = useMutation(api.push.subscribe);
   const unsubscribe = useMutation(api.push.unsubscribe);
   const sendTest = useMutation(api.push.sendTest);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (unsupported) return;
-    let live = true;
-    currentSubscription().then(
-      (s) => live && setEndpoint(s?.endpoint ?? null),
-      () => live && setEndpoint(null),
-    );
-    return () => {
-      live = false;
-    };
-  }, [unsupported]);
 
   async function run(action: () => Promise<unknown>, done: string) {
     setError(null);
@@ -64,13 +51,11 @@ function NotificationsContent({ memberId }: { memberId: Id<"members"> }) {
     }
   }
 
-  if (unsupported) return <p className="card">{unsupported}</p>;
-  if (config === undefined || endpoint === undefined || (endpoint && isOn === undefined)) return null;
-  if (config.publicKey === null) return <p className="card">Notifications are not set up for this Family yet.</p>;
-  const publicKey = config.publicKey;
-  const on = Boolean(endpoint && isOn);
-  // Once the Member said no, only the device's settings can turn it back on.
-  const blocked = !on && Notification.permission === "denied";
+  if (!device) return null;
+  const { publicKey, endpoint, isOn: on, problem } = device;
+  if (problem && problem !== BLOCKED) return <p className="card">{problem}</p>;
+  if (publicKey === null) return <p className="card">Notifications are not set up for this Family yet.</p>;
+  const blocked = problem === BLOCKED;
 
   return (
     <div className="card gap-4">

@@ -7,6 +7,7 @@ import { internalMutation, internalQuery, mutation, query, type MutationCtx } fr
 import type { Id } from "./_generated/dataModel";
 import { requireMember } from "./lib/access";
 import { MAX_OPEN_CHORES } from "./lib/chores";
+import { resyncDoseReminders } from "./lib/doseReminders";
 import { choreRecipients, MAX_DEVICES, MAX_REMINDERS_PER_CHORE, notify, sendTo, syncReminder } from "./lib/notify";
 import { isPushEndpoint, vapid } from "./lib/pushConfig";
 
@@ -179,8 +180,9 @@ export const forget = internalMutation({
   },
 });
 
-// Sets every open Chore's Reminder again: after a restore, whose Backup has
-// the Reminders but not their scheduled jobs.
+// Sets every open Chore's Reminder again, and every Dose's: after a restore,
+// whose Backup has the Reminders but not their scheduled jobs. Says how many
+// open Chores there were.
 export const resyncReminders = internalMutation({
   args: {},
   returns: v.number(),
@@ -190,6 +192,7 @@ export const resyncReminders = internalMutation({
       .withIndex("by_status", (q) => q.eq("status", "open"))
       .take(MAX_OPEN_CHORES);
     for (const chore of open) await syncReminder(ctx, chore._id);
+    await resyncDoseReminders(ctx);
     return open.length;
   },
 });

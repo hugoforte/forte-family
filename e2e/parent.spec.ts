@@ -337,6 +337,9 @@ test("a Parent adds a Visit, does not lose what they wrote about it on another p
 test("a Parent adds a Medication, marks a Dose, takes the mark back, and stops and deletes it", async ({ page }) => {
   const said = (what: string) => page.getByRole("status").filter({ hasText: what });
   const name = `Example ${Date.now()}`;
+  // Where the Reminder of a Dose leads: the made-up ones have Reminders.
+  await page.goto("/reminder");
+  await expect(page).toHaveURL("/health/medications");
   await page.goto("/health");
   await page.getByRole("navigation", { name: "Pages of Health" }).getByRole("link", { name: "Medications" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Medications" })).toBeVisible();
@@ -349,6 +352,8 @@ test("a Parent adds a Medication, marks a Dose, takes the mark back, and stops a
   const add = page.getByRole("form", { name: "Add a Medication" });
   await add.getByLabel("Name").fill(name);
   await add.getByLabel("How much").fill("1 drop");
+  await expect(add.getByLabel("Send a Reminder at each time")).toBeChecked();
+  await expect(add.getByText("It can fail to arrive, so do not rely on it alone.")).toBeVisible();
   await expectPhoneLayout(page);
   await add.getByLabel("As needed").check();
   await add.getByRole("button", { name: "Add", exact: true }).click();

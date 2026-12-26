@@ -9,6 +9,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { levelFor, requireAccess, type Caller } from "./access";
+import { reachOf, syncDoseReminder } from "./doseReminders";
 import {
   changeMedication,
   deleteMedication,
@@ -24,6 +25,7 @@ import {
   readDosesAsNeeded,
   readDosesDue,
   readMedications,
+  readReminder,
   readWaiting,
   roomForMedication,
   waitingAbout,
@@ -66,7 +68,12 @@ export type TakeBackDose = { doseId: string; at: number };
 
 // The schedule of a Medication that was changed last, which may start later.
 const newest = ({ schedules }: Medication): Schedule => schedules[schedules.length - 1];
-const fieldsOf = (medication: Medication): MedicationFields => ({ name: medication.name, ...timingOf(newest(medication)) });
+const remindsOf = async (ctx: QueryCtx | MutationCtx, medication: Medication): Promise<boolean> => (await readReminder(ctx, medication._id)) !== null;
+const fieldsOf = async (ctx: QueryCtx | MutationCtx, medication: Medication): Promise<MedicationFields> => ({
+  name: medication.name,
+  ...timingOf(newest(medication)),
+  remind: await remindsOf(ctx, medication),
+});
 
 // Opens a Medication that is still taken. A Child asks about each of theirs
 // once at a time, as about a Visit.
@@ -100,11 +107,12 @@ const add: ProposalKind<AddMedication> = {
     await roomForMedication(ctx, caller, args.memberId);
   },
   summarize: async (args, ctx, caller) => `Add a Medication for ${(await openHealthOf(ctx, caller, args.memberId)).name}`,
-  apply: async (ctx, { memberId, name, ...timing }, proposer) => {
+  apply: async (ctx, { memberId, name, remind = false, ...timing }, proposer) => {
     // From the minute it is added, or approved: what was due before is not. A
     // Dose at this very minute is still ahead.
     const from = Math.ceil(Date.now() / MINUTE) * MINUTE - MINUTE;
-    const member = await insertMedication(ctx, proposer, memberId, { name, schedules: startedAt([], timing, from) });
+    const { medicationId, member } = await insertMedication(ctx, proposer, memberId, { name, schedules: startedAt([], timing, from) });
+    await syncDoseReminder(ctx, medicationId, remind);
     await recordHealthChange(ctx, proposer, member, "added a Medication");
   },
 };
@@ -122,7 +130,7 @@ const edit: ProposalKind<EditMedication> = {
     await askedOnce(ctx, args, caller);
   },
   summarize: async (args, ctx, caller) => `Change a Medication for ${await forWhom(ctx, caller, args.medicationId)}`,
-  apply: async (ctx, { medicationId, version, starts, name, ...timing }, proposer) => {
+  apply: async (ctx, { medicationId, version, starts, name, remind, ...timing }, proposer) => {
     const medication = await openTaken(ctx, { medicationId, version }, proposer);
     const now = Date.now();
     const before = withoutWaiting(medication.schedules, now);
@@ -130,12 +138,15 @@ const edit: ProposalKind<EditMedication> = {
     // of a place far to the east is in the middle of today.
     const tomorrow = Math.max(...[timing, before[before.length - 1]].map(({ timeZone }) => nextDayIn(now, timeZone)));
     const schedules = restarts(medication, timing, starts, now) ? startedAt(before, timing, starts === "now" ? now : tomorrow) : medication.schedules;
-    await recordHealthChange(ctx, proposer, await changeMedication(ctx, proposer, medicationId, version, { name, schedules }), "changed a Medication");
+    const member = await changeMedication(ctx, proposer, medicationId, version, { name, schedules });
+    await syncDoseReminder(ctx, medication._id, remind);
+    await recordHealthChange(ctx, proposer, member, "changed a Medication");
   },
 };
 
-// Whether an edit changes when it is taken or how much: a new name alone does
-// not. One that waits for tomorrow can also be made to start now.
+// Whether an edit changes when it is taken or how much: a new name, or a
+// Reminder turned on or off, does not, and counts at once. One that waits for
+// tomorrow can also be made to start now.
 const restarts = (medication: Medication, timing: Omit<MedicationFields, "name">, starts: Starts, now: number) =>
   !sameTiming(newest(medication), timing) || (starts === "now" && newest(medication).from > now);
 
@@ -152,7 +163,9 @@ const stop: ProposalKind<AboutMedication> = {
     const medication = await openTaken(ctx, { medicationId, version }, proposer);
     const now = Date.now();
     const change = { stoppedAt: now, schedules: endedAt(medication.schedules, now) };
-    await recordHealthChange(ctx, proposer, await changeMedication(ctx, proposer, medicationId, version, change), "stopped a Medication");
+    const member = await changeMedication(ctx, proposer, medicationId, version, change);
+    await syncDoseReminder(ctx, medication._id);
+    await recordHealthChange(ctx, proposer, member, "stopped a Medication");
   },
 };
 
@@ -163,6 +176,8 @@ const remove: ProposalKind<AboutMedication> = {
   check: askedOnce,
   summarize: async (args, ctx, caller) => `Delete a Medication for ${await forWhom(ctx, caller, args.medicationId)}`,
   apply: async (ctx, { medicationId, version }, proposer) => {
+    const { medication } = await openMedication(ctx, proposer, medicationId, version);
+    await syncDoseReminder(ctx, medication._id, false);
     await recordHealthChange(ctx, proposer, await deleteMedication(ctx, proposer, medicationId, version), "deleted a Medication");
   },
 };
@@ -178,21 +193,29 @@ export const MEDICATION_CHANGES = {
 
 // What the app gets of a Medication: the schedule it has, and the one before
 // it, which is still in force when the last one starts later.
-const shown = (medication: Medication) => ({
+const shown = async (ctx: QueryCtx, medication: Medication) => ({
   _id: medication._id,
   name: medication.name,
   schedules: medication.schedules.slice(-2),
+  remind: await remindsOf(ctx, medication),
   stoppedAt: medication.stoppedAt,
   version: medication.version,
 });
 
 export async function listMedications(ctx: QueryCtx, caller: Caller, memberId: string) {
+  const member = await openHealthOf(ctx, caller, memberId);
   const { taken, stopped } = await readMedications(ctx, caller, memberId, 0);
-  return { taken: taken.map(shown), stopped: stopped.slice(0, MAX_MEDICATIONS).map(shown), moreStopped: stopped.length > MAX_MEDICATIONS };
+  const all = async (medications: Medication[]) => await Promise.all(medications.map((medication) => shown(ctx, medication)));
+  return {
+    taken: await all(taken),
+    stopped: await all(stopped.slice(0, MAX_MEDICATIONS)),
+    moreStopped: stopped.length > MAX_MEDICATIONS,
+    reach: await reachOf(ctx, member._id),
+  };
 }
 
 export async function medicationOf(ctx: QueryCtx, caller: Caller, medicationId: string) {
-  return shown((await openMedication(ctx, caller, medicationId)).medication);
+  return await shown(ctx, (await openMedication(ctx, caller, medicationId)).medication);
 }
 
 // One Member's Doses from one instant on and before another: each one that is
@@ -268,7 +291,7 @@ export async function proposedMedication(ctx: QueryCtx, caller: Caller, proposal
   }
   const { medicationId, version } = about(raw);
   const { medication } = await openMedication(ctx, caller, medicationId, version);
-  const now = fieldsOf(medication);
+  const now = await fieldsOf(ctx, medication);
   if (proposal.kind !== "medication.edit") return { now };
   const { medicationId: _, version: __, starts, ...then } = edit.parse(raw);
   return restarts(medication, then, starts, Date.now()) ? { now, then, starts } : { now, then };
@@ -282,7 +305,7 @@ export async function addMedication(ctx: MutationCtx, caller: Caller, args: unkn
 export async function editMedication(ctx: MutationCtx, caller: Caller, args: unknown) {
   const { medicationId, version, starts, name, ...timing } = edit.parse(args);
   const { medication } = await openMedication(ctx, caller, medicationId, version);
-  if (sameMedication(fieldsOf(medication), { name, ...timing }) && !restarts(medication, timing, starts, Date.now())) return { status: "unchanged" as const };
+  if (sameMedication(await fieldsOf(ctx, medication), { name, ...timing }) && !restarts(medication, timing, starts, Date.now())) return { status: "unchanged" as const };
   return await applyOrPropose(ctx, caller, "medication.edit", args);
 }
 
@@ -333,6 +356,9 @@ export async function markDose(ctx: MutationCtx, caller: Caller, args: unknown):
   if (!due) throw new ConvexError("That Dose is no longer due; look at the list again");
   if (at < now - LATE || at > now + EARLY) throw new ConvexError("Only the Doses of these days can be marked");
   await putDose(ctx, by, medication, dose, { dueAt: at, status, amount: due.amount });
+  // The Reminder asks for itself whether its Dose is marked. This finds one
+  // whose job is gone, were it not set again after a restore.
+  await syncDoseReminder(ctx, medication._id);
   return { status: "marked" };
 }
 

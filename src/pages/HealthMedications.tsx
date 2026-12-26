@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { isAsNeeded } from "../../convex/lib/medicationRules";
 import type { MedicationAsk } from "../../convex/lib/medications";
 import type { Notify } from "../design/changedSince";
 import { Empty } from "../design/Empty";
@@ -18,6 +19,7 @@ import { MedicationForm } from "./MedicationForm";
 import { MedicationText } from "./MedicationText";
 import { nameOf, WhoSees } from "./ObservationFields";
 import { lastSchedule, typedOf, useOpenMedication, type Medication } from "./openMedication";
+import { RemindersArrive } from "./RemindersArrive";
 
 // A Member's Medications: today's Doses first, then the list of what they
 // take, and what they stopped.
@@ -73,7 +75,7 @@ function Lists({
   const asked = useQuery(api.health.medicationsAsked, { memberId: person._id });
   if (!lists || !asked) return <p role="status" className="meta">Loading…</p>;
 
-  const { taken, stopped, moreStopped } = lists;
+  const { taken, stopped, moreStopped, reach } = lists;
   const of = person.isMe ? "" : ` for ${nameOf(person, people)}`;
   const news = asked.filter((ask) => ask.ask === "add");
   const row = { viewer, person, people, now, notify };
@@ -108,6 +110,12 @@ function Lists({
               ))}
             </ul>
           )}
+          {taken.some((medication) => medication.remind && !isAsNeeded(lastSchedule(medication))) && (
+            <>
+              <p className="meta">A Reminder can fail to arrive, so do not rely on it alone.</p>
+              <RemindersArrive person={person} people={people} reach={reach} />
+            </>
+          )}
         </Section>
         <button type="button" data-opens="new" onClick={() => onOpen(null)} className="btn btn-secondary btn-block">
           Add a Medication
@@ -136,13 +144,13 @@ function Lists({
 type RowProps = { viewer: Doc<"members">; person: Person; people: Person[]; now: number; notify: Notify; medication: Medication; ask: MedicationAsk | undefined };
 
 function TakenRow({ viewer, person, people, now, medication, ask, onOpen }: RowProps & { onOpen: (medication: Medication) => void }) {
-  const { name } = medication;
+  const { name, remind } = medication;
   const { current, next } = schedulesAt(medication, now);
   // A Child's ask waits for its answer before the next one about it.
   const canEdit = !(viewer.role === "child" && ask);
   return (
     <li>
-      <MedicationText medication={{ name, ...(current ?? next!) }} now={now} />
+      <MedicationText medication={{ name, ...(current ?? next!), remind }} now={now} />
       {canEdit && (
         <button type="button" data-opens={medication._id} aria-label={`Edit ${name}`} onClick={() => onOpen(medication)} className="btn btn-quiet btn-accent">
           Edit
@@ -211,7 +219,7 @@ function Asked({ viewer, person, people, now, ask }: { viewer: Doc<"members">; p
   return (
     <div className="visit-asked">
       <p className="meta">{ask.ask === "stop" ? `${who} to stop it.` : ask.ask === "delete" ? `${who} to delete it.` : `${who} to change it to this:`}</p>
-      {ask.then && <MedicationText medication={ask.then} now={now} />}
+      {ask.then && <MedicationText medication={ask.then} now={now} isChoice />}
       {viewer.role === "parent" && <ToProposals />}
     </div>
   );
