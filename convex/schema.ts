@@ -491,9 +491,13 @@ export default defineSchema({
         until: v.optional(v.number()),
         amount: v.optional(v.string()),
         // Minutes past midnight in the time zone, and none when it is taken as
-        // needed. Days of the week from 0, Sunday.
+        // needed. Days of the week from 0, Sunday; none for one that is taken
+        // every few days, from a first day by its number (lib/repeat.ts).
         times: v.array(v.number()),
         days: v.array(v.number()),
+        // Stays here, also when the code that reads it goes: a deploy refuses a
+        // schema that does not know a field some row has.
+        every: v.optional(v.object({ days: v.number(), first: v.number() })),
         timeZone: v.string(),
       }),
     ),
@@ -519,6 +523,20 @@ export default defineSchema({
     at: v.number(),
     byId: v.id("members"),
   }).index("by_medication_due", ["medicationId", "dueAt"]),
+
+  // Reminders (glossary) of Doses: one row for a Medication whose Reminders are
+  // on, and none for one whose are off. Apart from the Medication, whose rows
+  // then stay as an app from before Reminders knows them.
+  doseReminders: defineTable({
+    memberId: v.id("members"),
+    medicationId: v.id("medications"),
+    // The next Dose, and the scheduled job for it (lib/doseReminders.ts); both
+    // absent while no Dose is ahead, as for a Medication that was stopped.
+    at: v.optional(v.number()),
+    jobId: v.optional(v.string()),
+  })
+    .index("by_medication", ["medicationId"])
+    .index("by_member_at", ["memberId", "at"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

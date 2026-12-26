@@ -11,6 +11,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
+import { hasDoseReminders } from "./lib/doseReminders";
 import { healthPeople } from "./lib/healthAccess";
 import {
   addMedication as addOneMedication,
@@ -20,6 +21,7 @@ import {
   listMedications,
   markDose as markOneDose,
   medicationOf,
+  pastDosesOf,
   proposedMedication as proposedMedicationChange,
   removeMedication as removeOneMedication,
   stopMedication as stopOneMedication,
@@ -178,16 +180,27 @@ export const removeVisit = mutation({
   handler: async (ctx, args: unknown) => await removeOneVisit(ctx, await getCaller(ctx), args),
 });
 
+// Whether the caller themselves has Reminders of Doses, for the page that a
+// Reminder opens.
+export const hasReminders = query({
+  args: {},
+  handler: async (ctx) => await hasDoseReminders(ctx, await getCaller(ctx)),
+});
+
+// What an app says that shows the days of a Medication taken every few days. One
+// from before that says nothing, and reads them as words (lib/medications.ts).
+const knowsEvery = v.optional(v.boolean());
+
 // One Member's Medications: those they take, and those they stopped.
 export const medications = query({
-  args: { memberId: v.string() },
-  handler: async (ctx, { memberId }) => await listMedications(ctx, await getCaller(ctx), memberId),
+  args: { memberId: v.string(), knowsEvery },
+  handler: async (ctx, { memberId, knowsEvery }) => await listMedications(ctx, await getCaller(ctx), memberId, knowsEvery),
 });
 
 // One Medication as it is now, for the form that changes it.
 export const medication = query({
-  args: { medicationId: v.string() },
-  handler: async (ctx, { medicationId }) => await medicationOf(ctx, await getCaller(ctx), medicationId),
+  args: { medicationId: v.string(), knowsEvery },
+  handler: async (ctx, { medicationId, knowsEvery }) => await medicationOf(ctx, await getCaller(ctx), medicationId, knowsEvery),
 });
 
 // One Member's Doses of a few days, with who marked each. The app picks the
@@ -197,16 +210,23 @@ export const doses = query({
   handler: async (ctx, args) => await dosesOf(ctx, await getCaller(ctx), args),
 });
 
+// The same for the weeks before, a stopped Medication's too. The app asks for a
+// few weeks at a time, and for those before them when the Member does.
+export const pastDoses = query({
+  args: { memberId: v.string(), from: v.number(), until: v.number() },
+  handler: async (ctx, args) => await pastDosesOf(ctx, await getCaller(ctx), args),
+});
+
 // What a Child asked for about their Medications that still waits for a Parent.
 export const medicationsAsked = query({
-  args: { memberId: v.string() },
-  handler: async (ctx, { memberId }) => await askedMedications(ctx, await getCaller(ctx), memberId),
+  args: { memberId: v.string(), knowsEvery },
+  handler: async (ctx, { memberId, knowsEvery }) => await askedMedications(ctx, await getCaller(ctx), memberId, knowsEvery),
 });
 
 // What a waiting Proposal about a Medication is about.
 export const proposedMedication = query({
-  args: { proposalId: v.string() },
-  handler: async (ctx, { proposalId }) => await proposedMedicationChange(ctx, await getCaller(ctx), proposalId),
+  args: { proposalId: v.string(), knowsEvery },
+  handler: async (ctx, { proposalId, knowsEvery }) => await proposedMedicationChange(ctx, await getCaller(ctx), proposalId, knowsEvery),
 });
 
 // Each of these four waits as a Proposal when a Child asks for it.

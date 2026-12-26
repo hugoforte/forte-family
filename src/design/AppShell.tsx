@@ -9,6 +9,7 @@ import { themeFor } from "../../convex/lib/themes";
 import { signOutHere } from "../lib/endedSession";
 import { showThemeFromNowOn } from "../lib/look";
 import { forgetDeviceOnSignOut } from "../lib/push";
+import { leaveUnasked } from "../lib/signedOut";
 import { areaOf } from "./area";
 import { BackupWarning } from "./BackupWarning";
 import { DeviceSync } from "./DeviceSync";
@@ -18,6 +19,7 @@ import { MainNav } from "./MainNav";
 import { SignInSetupWarning } from "./SignInSetupWarning";
 import { ThemeSync } from "./ThemeSync";
 import { WorkerWarning } from "./WorkerWarning";
+import type { Place } from "../pages/doseChanges";
 import { useUnsavedForms } from "../pages/openForms";
 import { UnsavedForms } from "../pages/UnsavedForms";
 
@@ -32,9 +34,13 @@ const BACK = [
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },
   { from: "/health/medications", to: "/health", label: "Health" },
+  { from: "/health/medications/past", to: "/health/medications", label: "Medications" },
   { from: "/access", to: "/family", label: "Family" },
   { from: "/training/import", to: "/training", label: "Training" },
 ];
+
+// The Member whose Health a page shows, from the state of its address.
+const whoseOf = (state: unknown): unknown => (state as { whose?: string } | null | undefined)?.whose;
 
 // Phone first: one column, with the navigation as a tab bar at the bottom.
 // From 1024px the navigation is a rail beside the page (MainNav). It comes
@@ -67,19 +73,28 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
       .finally(() => {
         // The next to use this device finds the Family's theme, not this Member's.
         showThemeFromNowOn(themeFor(undefined, family?.theme));
+        if (asking) leaveUnasked();
         signOutHere(signOut);
       });
   }
 
   // A sign-out that would lose something asks first, with the page hidden.
-  const { unsaved, what, paths, close } = useUnsavedForms();
+  const { unsaved, what, places, close } = useUnsavedForms();
   const [asking, setAsking] = useState(false);
   const signOutButton = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
   function goBack() {
     flushSync(() => setAsking(false));
     signOutButton.current?.focus();
-    if (!paths.some((path) => matchPath(path, pathname))) void navigate(paths[0]);
+    // A form waits on its page whoever that shows, and a Dose on that of its Member.
+    const isHere = (place: Place) => matchPath(place.pathname, pathname) !== null && (!("state" in place) || whoseOf(place.state) === whoseOf(state));
+    const [{ pathname: to, state: at }] = places;
+    if (!places.some(isHere)) void navigate(to, { state: at });
+  }
+  // Leaves whatever comes: a mark that fails at this moment is unsaved again.
+  function lose() {
+    close();
+    leave();
   }
   if (leaving) return <Loading doing="Signing out…" />;
 
@@ -102,7 +117,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         <header className="topbar">
           {back ? (
             // Back to the same Member's Health, whose id the pages of Health hand on.
-            <Link to={back.to} state={back.to === "/health" ? state : undefined} className="back">
+            <Link to={back.to} state={back.to.startsWith("/health") ? state : undefined} className="back">
               <span aria-hidden="true">‹</span>
               <span>
                 <span className="sr-only">Back to</span> {back.label}
@@ -137,7 +152,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   );
   return (
     <>
-      {asking && <UnsavedForms unsaved={unsaved} what={what} onBack={goBack} onLose={close} onSignOut={leave} />}
+      {asking && <UnsavedForms unsaved={unsaved} what={what} onBack={goBack} onLose={lose} onSignOut={leave} />}
       {/* Around .shell, which has a display of its own on a laptop. */}
       <div hidden={asking}>{page}</div>
     </>

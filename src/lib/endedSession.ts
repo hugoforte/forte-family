@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useAuth } from "@workos-inc/authkit-react";
 import { decodeJwt } from "jose";
-import { endPage, lastSignOut, leaveUnasked, loadAnew, rememberSignOut } from "./signedOut";
+import { endPage, lastSignOut, loadAnew, rememberSignOut } from "./signedOut";
 
 // A sign-out holds. A session can outlive it in two ways: WorkOS never heard
 // of the sign-out, so AuthKit would let the browser in again without asking,
@@ -136,7 +136,6 @@ export function useSession() {
 // Signs out on this device, with AuthKit's signOut, which takes the session
 // off it and then leaves for WorkOS.
 export function signOutHere(signOut: () => void): void {
-  leaveUnasked();
   try {
     signOut();
   } catch (err) {

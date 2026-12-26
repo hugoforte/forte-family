@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { env, internalMutation, type MutationCtx } from "./_generated/server";
 import { recordActivity } from "./lib/activity";
+import { syncDoseReminder } from "./lib/doseReminders";
 import { healthPeople, insertMedication, insertObservation, insertVisit, readMedications, readObservations, readVisitsSince } from "./lib/healthAccess";
 import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
@@ -62,9 +63,10 @@ async function seedHealth(ctx: MutationCtx, member: Doc<"members">, email: (type
   }
   const { taken, stopped } = await readMedications(ctx, caller, member._id, 0);
   if (taken.length + stopped.length === 0) {
-    for (const typed of demoMedications(email)) {
-      const { name, ...timing } = parseMedication(typed);
-      await insertMedication(ctx, caller, member._id, { name, schedules: startedAt([], timing, now - TAKEN_FOR) });
+    for (const typed of demoMedications(email, now)) {
+      const { name, remind, ...timing } = parseMedication(typed);
+      const { medicationId } = await insertMedication(ctx, caller, member._id, { name, schedules: startedAt([], timing, now - TAKEN_FOR) });
+      await syncDoseReminder(ctx, medicationId, remind);
     }
   }
 }

@@ -101,7 +101,7 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
     // Access and the form to add an Observation.
@@ -337,11 +337,16 @@ test("a Parent adds a Visit, does not lose what they wrote about it on another p
 test("a Parent adds a Medication, marks a Dose, takes the mark back, and stops and deletes it", async ({ page }) => {
   const said = (what: string) => page.getByRole("status").filter({ hasText: what });
   const name = `Example ${Date.now()}`;
+  // Where the Reminder of a Dose leads: the made-up ones have Reminders.
+  await page.goto("/reminder");
+  await expect(page).toHaveURL("/health/medications");
   await page.goto("/health");
   await page.getByRole("navigation", { name: "Pages of Health" }).getByRole("link", { name: "Medications" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Medications" })).toBeVisible();
   // The made-up Medications of the seed (convex/seedData.ts), due at some time of today.
   await expect(page.getByRole("list", { name: "Medications" }).getByText("Example tablet")).toBeVisible();
+  // One of them is taken every other day.
+  await expect(page.getByRole("list", { name: "Medications" }).getByText(/^Every other day \(.+, …\) at/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Doses today" })).toBeVisible();
   await expectPhoneLayout(page);
 
@@ -349,6 +354,11 @@ test("a Parent adds a Medication, marks a Dose, takes the mark back, and stops a
   const add = page.getByRole("form", { name: "Add a Medication" });
   await add.getByLabel("Name").fill(name);
   await add.getByLabel("How much").fill("1 drop");
+  await expect(add.getByLabel("Send a Reminder at each time")).toBeChecked();
+  await expect(add.getByText("It can fail to arrive, so do not rely on it alone.")).toBeVisible();
+  await add.getByLabel("Every other day").check();
+  await expect(add.getByLabel("First day")).toHaveValue(/^\d{4}-\d\d-\d\d$/);
+  await expect(add.getByText(/^Next Doses: today, then /)).toBeVisible();
   await expectPhoneLayout(page);
   await add.getByLabel("As needed").check();
   await add.getByRole("button", { name: "Add", exact: true }).click();
@@ -374,6 +384,23 @@ test("a Parent adds a Medication, marks a Dose, takes the mark back, and stops a
   await page.getByRole("button", { name: `Delete ${name}` }).click();
   await expect(said("Medication deleted.")).toBeVisible();
   await expect(page.getByText(name)).toHaveCount(0);
+});
+
+test("a Parent looks back at past Doses, and changes nothing there", async ({ page }) => {
+  await page.goto("/health/medications");
+  await page.getByRole("link", { name: "Past Doses" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Past Doses" })).toBeVisible();
+  // The made-up Medications of the seed were taken for a month before it.
+  const days = page.getByRole("list", { name: /^Doses, / });
+  await expect(days.first()).toBeVisible();
+  const before = await days.count();
+  await expectPhoneLayout(page);
+  await page.getByRole("button", { name: "Show older Doses" }).click();
+  await expect(days.nth(before)).toBeVisible();
+  await expect(days.last().getByRole("button")).toHaveCount(0);
+  await expectPhoneLayout(page);
+  await page.getByRole("link", { name: "Back to Medications" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Medications" })).toBeVisible();
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
-import { dueIn, endedAt, MAX_TIMES, nextDayIn, parseMedication, sameMedication, startedAt, withoutWaiting, type Schedule } from "./medicationRules";
+import { changedAt, dayInTurn, dueIn, endedAt, MAX_TIMES, nextDayIn, nextDueAt, parseMedication, sameMedication, startedAt, withoutWaiting, type Schedule } from "./medicationRules";
 
 const NY = "America/New_York";
 const HOUR = 60 * 60_000;
@@ -152,6 +152,110 @@ describe("dueIn", () => {
     // 8:00 in New York is 14:00 in Stockholm, whatever the device's zone is.
     expect(due([schedule()], monday, monday + DAY)).toEqual(["2026-01-05T13:00"]);
     expect(due([schedule({ timeZone: "Europe/Stockholm" })], monday, monday + DAY)).toEqual(["2026-01-05T07:00"]);
+  });
+});
+
+describe("every few days", () => {
+  const monday = Date.UTC(2026, 0, 5, 5);
+  const day = (iso: string) => Date.parse(iso) / DAY;
+  const every = (days: number, first: string) => ({ days, first: day(first) });
+  const few = (days: number, first: string, over: Partial<Schedule> = {}) => schedule({ days: [], every: every(days, first), ...over });
+  // The days of the Doses, on the clock of their own time zone.
+  const daysOf = (schedules: Schedule[], from: string, until: string) =>
+    dueIn(schedules, Date.parse(from), Date.parse(until)).map((d) => new Date(d.dueAt).toLocaleString("sv-SE", { timeZone: d.timeZone }).slice(0, 16));
+
+  it("is kept with its first day, and with no day of the week", () => {
+    const { every: kept, days } = parseMedication({ ...typed, every: { ...every(2, "2026-01-05"), more: "left out" } });
+    expect([kept, days]).toEqual([every(2, "2026-01-05"), []]);
+    expect(parseMedication({ ...typed, days: undefined, every: every(31, "2026-01-05") }).every).toEqual(every(31, "2026-01-05"));
+  });
+
+  it("tells one that is not from an app that does not know of it", () => {
+    expect(parseMedication({ ...typed, every: null }).every).toBeNull();
+    expect(parseMedication(typed).every).toBeUndefined();
+    // Taken as needed has no days at all.
+    expect(parseMedication({ ...typed, times: [], every: every(2, "2026-01-05") }).every).toBeNull();
+    expect(parseMedication({ ...typed, times: [] }).every).toBeUndefined();
+  });
+
+  it("is from 2 to 31 days, from a day of the calendar", () => {
+    for (const days of [1, 32, 0, -2, 2.5, "2", undefined, NaN]) expect([days, refusal({ every: { days, first: day("2026-01-05") } })]).toEqual([days, "Pick from every 2 to every 31 days"]);
+    for (const first of [NaN, null, undefined, 1.5, -1, "2026-01-05", 1e9]) expect([first, refusal({ every: { days: 2, first } })]).toEqual([first, "Every few days needs its first day"]);
+    for (const other of ["62.519", 62.519, [], true]) expect(refusal({ every: other })).toMatch(/^Pick from every 2/);
+  });
+
+  it("is another one with other days or another first day", () => {
+    const one = parseMedication({ ...typed, every: every(2, "2026-01-05") });
+    expect(sameMedication(one, { ...one })).toBe(true);
+    for (const other of [every(3, "2026-01-05"), every(2, "2026-01-06"), null, undefined]) expect(sameMedication(one, { ...one, every: other })).toBe(false);
+    expect(sameMedication(parseMedication(typed), parseMedication({ ...typed, every: null }))).toBe(true);
+  });
+
+  it("counts the days of the calendar from its first day, and gives none before it", () => {
+    expect(daysOf([few(2, "2026-01-07")], "2026-01-05T05:00Z", "2026-01-12T05:00Z")).toEqual(["2026-01-07 08:00", "2026-01-09 08:00", "2026-01-11 08:00"]);
+    expect(daysOf([few(31, "2026-01-07", { times: [EIGHT, TWENTY] })], "2026-01-05T05:00Z", "2026-02-12T05:00Z")).toEqual(["2026-01-07 08:00", "2026-01-07 20:00", "2026-02-07 08:00", "2026-02-07 20:00"]);
+    // Years later it still counts from the same day.
+    expect(daysOf([few(3, "2016-02-29")], "2026-01-05T05:00Z", "2026-01-12T05:00Z")).toEqual(["2026-01-07 08:00", "2026-01-10 08:00"]);
+  });
+
+  it("goes over the turn of a year and a leap day", () => {
+    expect(daysOf([few(2, "2027-12-30")], "2027-12-30T05:00Z", "2028-01-04T05:00Z")).toEqual(["2027-12-30 08:00", "2028-01-01 08:00", "2028-01-03 08:00"]);
+    expect(daysOf([few(2, "2028-02-27")], "2028-02-27T05:00Z", "2028-03-04T05:00Z")).toEqual(["2028-02-27 08:00", "2028-02-29 08:00", "2028-03-02 08:00"]);
+  });
+
+  it("does not move when the clocks change: it counts days, not hours", () => {
+    // Forward on March 8, back on November 1. At 0:00 and at 23:59, an hour
+    // more or less would be another day.
+    const times = [0, 1439];
+    expect(daysOf([few(2, "2026-03-05", { times })], "2026-03-07T05:00Z", "2026-03-12T04:00Z")).toEqual(["2026-03-07 00:00", "2026-03-07 23:59", "2026-03-09 00:00", "2026-03-09 23:59", "2026-03-11 00:00", "2026-03-11 23:59"]);
+    expect(daysOf([few(2, "2026-10-31", { times })], "2026-10-31T04:00Z", "2026-11-03T05:00Z")).toEqual(["2026-10-31 00:00", "2026-10-31 23:59", "2026-11-02 00:00", "2026-11-02 23:59"]);
+    // 2:30 does not exist on March 8: that Dose is an hour later, on its day.
+    expect(daysOf([few(2, "2026-03-06", { times: [150] })], "2026-03-08T05:00Z", "2026-03-11T04:00Z")).toEqual(["2026-03-08 03:30", "2026-03-10 02:30"]);
+  });
+
+  it("keeps to the days of its own time zone on a trip", () => {
+    // 8:00 on Wednesday in Tokyo is 18:00 on Tuesday in New York.
+    expect(due([few(2, "2026-01-07", { timeZone: "Asia/Tokyo" })], monday, monday + 5 * DAY)).toEqual(["2026-01-06T23:00", "2026-01-08T23:00"]);
+  });
+
+  it("says the same of one Dose whatever the times that are asked about", () => {
+    const schedules = [few(3, "2026-03-05", { times: [0, 150, 1439] })];
+    const found = dueIn(schedules, Date.UTC(2026, 2, 1), Date.UTC(2026, 2, 20));
+    expect(found).toHaveLength(15);
+    for (const { dueAt } of found) expect(dueIn(schedules, dueAt, dueAt + 1).map((d) => d.dueAt)).toEqual([dueAt]);
+  });
+
+  it("has a next Dose however far it is, and none after its end", () => {
+    const next = (schedules: Schedule[], from = monday) => {
+      const at = nextDueAt(schedules, from);
+      return at === undefined ? undefined : new Date(at).toISOString().slice(0, 16);
+    };
+    expect(next([schedule()])).toBe("2026-01-05T13:00");
+    expect(next([schedule({ days: [0] })], monday + 9 * HOUR)).toBe("2026-01-11T13:00");
+    expect(next([few(31, "2026-01-05")], monday + 9 * HOUR)).toBe("2026-02-05T13:00");
+    // The first day is years ahead.
+    expect(next([few(2, "2031-01-06")])).toBe("2031-01-06T13:00");
+    // The one in force ends before its next day, so the one after it counts.
+    expect(next(startedAt([few(31, "2026-01-05")], { ...typed, times: [TWENTY] }, monday + 3 * DAY), monday + 9 * HOUR)).toBe("2026-01-09T01:00");
+    expect(next(endedAt([few(31, "2026-01-05")], monday + 3 * DAY), monday + 9 * HOUR)).toBeUndefined();
+    expect(next([schedule({ times: [], days: [] })])).toBeUndefined();
+  });
+
+  it("goes on counting through a change, from now or from tomorrow", () => {
+    const at = monday + 9 * HOUR;
+    const other = { amount: "20 mg", times: [TWENTY], days: [], every: every(2, "2026-01-05"), timeZone: NY };
+    const days = (schedules: Schedule[]) => daysOf(schedules, "2026-01-05T05:00Z", "2026-01-10T05:00Z");
+    // This morning's is as it was. From now on, this evening's comes too.
+    expect(days(changedAt([few(2, "2026-01-05")], other, "now", at))).toEqual(["2026-01-05 08:00", "2026-01-05 20:00", "2026-01-07 20:00", "2026-01-09 20:00"]);
+    expect(days(changedAt([few(2, "2026-01-05")], other, "tomorrow", at))).toEqual(["2026-01-05 08:00", "2026-01-07 20:00", "2026-01-09 20:00"]);
+    // From every day to every other day: a day that both have counts once.
+    expect(days(changedAt([schedule()], { ...other, times: [EIGHT] }, "tomorrow", at))).toEqual(["2026-01-05 08:00", "2026-01-07 08:00", "2026-01-09 08:00"]);
+  });
+
+  it("finds the first of its days from a day on", () => {
+    const from = (first: string, on: string) => dayInTurn(every(3, first), day(on)) - day("2026-01-01");
+    expect(["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08"].map((on) => from("2026-01-05", on))).toEqual([4, 7, 7, 7]);
+    expect(from("2026-02-01", "2026-01-05")).toBe(31);
   });
 });
 

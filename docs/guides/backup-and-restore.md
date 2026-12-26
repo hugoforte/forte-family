@@ -89,7 +89,7 @@ Restoring takes two steps on purpose: the restore script fetches, checks and dec
 
    `--replace-all` deletes every table the Backup does not hold. Anything written since the Backup is lost.
 4. Run a Backup by hand, so the deployment records a fresh time and Parents are not warned about the one the restored data holds.
-5. Set the Chores' Reminders again: a Backup holds the Reminders but not the scheduled jobs that send them. It prints how many open Chores it went through.
+5. Set the Reminders of Chores and of Doses again: a Backup holds the Reminders but not the scheduled jobs that send them. It prints how many open Chores it went through. Those of Doses are also set again by themselves, within an hour. Until then, or until this has run, none of them arrives.
 
    ```sh
    npx convex run --prod push:resyncReminders

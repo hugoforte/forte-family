@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 import type { Unsaved } from "./openForm";
 
 // The changes of Doses that are not saved: on their way, or failed and not made
@@ -6,12 +7,15 @@ import type { Unsaved } from "./openForm";
 // way, or fail, while the Member looks at another page. Without them a sign-out
 // would lose a mark without a word, and the Dose might be given twice.
 
-// `stands` is what the row of the Dose said then.
-type Change = { stands: string; isRunning: boolean };
+// Where the Member made it. The state of the address says whose Health it was.
+export type Place = { pathname: string; state?: unknown };
+// `undoes` is the mark that it takes back, by its name, and nothing for a new
+// mark.
+type Change = { undoes?: string; isRunning: boolean };
 type DoseChanges = Unsaved & {
-  changes: ReadonlyMap<string, Change>;
+  changes: ReadonlyMap<string, Change & { place: Place }>;
   // One change for each Dose, by its name (medicationId, and when it was due).
-  put: (dose: string, change: Change | null) => void;
+  put: (dose: string, change: (Change & { place: Place }) | null) => void;
 };
 
 const none: DoseChanges = { changes: new Map(), unsaved: false, put: () => {}, close: () => {} };
@@ -36,14 +40,18 @@ export function DoseChangesProvider({ children }: { children: ReactNode }) {
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
-// For the row of a Dose. A change that failed is about what the row said then:
-// once it says something else, there is nothing left to do again.
-export function useChangeOf(dose: string, stands: string): (change: Change | null) => void {
+// For the row of a Dose. `marks` are those that stand now, by their names. A
+// change that failed is past once they say what it would have: the mark to take
+// back is gone, or the Dose is marked. With `takesMore`, a mark says nothing of
+// another one that failed: a Dose taken as needed is one of many.
+export function useChangeOf(dose: string, marks: string[], takesMore: boolean): (change: Change | null) => void {
   const { changes, put } = useDoseChanges();
+  const { pathname, state } = useLocation();
   const change = changes.get(dose);
-  const isPast = change !== undefined && !change.isRunning && change.stands !== stands;
+  const isMade = change?.undoes === undefined ? !takesMore && marks.length > 0 : !marks.includes(change.undoes);
+  const isPast = change !== undefined && !change.isRunning && isMade;
   useEffect(() => {
     if (isPast) put(dose, null);
   }, [isPast, put, dose]);
-  return (next) => put(dose, next);
+  return (next) => put(dose, next && { ...next, place: { pathname, state } });
 }

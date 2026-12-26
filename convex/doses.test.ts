@@ -7,6 +7,7 @@ import type { Id } from "./_generated/dataModel";
 import { MAX_DOSES_DELETED, MAX_MEDICATIONS, NO_SUCH_RECORD } from "./lib/healthAccess";
 import { MAX_AS_NEEDED } from "./lib/medications";
 import { EVERY_DAY, type MedicationFields } from "./lib/medicationRules";
+import { dayOf } from "./lib/repeat";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
 const NY = "America/New_York";
@@ -483,6 +484,9 @@ describe("a Medication", () => {
 
 describe("a Child's Medication", () => {
   const TYPED = { ...TABLET, name: "Oval tablet", amount: "20 mg" };
+  // Since the minute that it was added in, and its Reminders are off, as nobody
+  // turned them on.
+  const AS_IT_IS = { now: { ...TABLET, remind: false }, from: at(7) };
   type Ask = { ask: string; make: (f: Family, medicationId: string) => Promise<{ status: string; proposalId?: Id<"proposals"> }>; summary: string; shows: object; asked: object; after: string[] };
   const ASKS: Ask[] = [
     { ask: "add", make: (f) => f.sam.mutation(api.health.addMedication, { memberId: f.samId, ...TYPED }), summary: "Add a Medication for Sam", shows: { then: TYPED }, asked: { ask: "add", then: TYPED }, after: ["White tablet", "Oval tablet"] },
@@ -490,12 +494,12 @@ describe("a Child's Medication", () => {
       ask: "change",
       make: (f, medicationId) => f.sam.mutation(api.health.editMedication, { medicationId, version: 1, starts: "now", ...TYPED }),
       summary: "Change a Medication for Sam",
-      shows: { now: TABLET, then: TYPED, starts: "now" },
+      shows: { ...AS_IT_IS, then: TYPED, starts: "now" },
       asked: { ask: "change", then: TYPED, starts: "now" },
       after: ["Oval tablet"],
     },
-    { ask: "stop", make: (f, medicationId) => f.sam.mutation(api.health.stopMedication, { medicationId, version: 1 }), summary: "Stop a Medication for Sam", shows: { now: TABLET }, asked: { ask: "stop" }, after: [] },
-    { ask: "delete", make: (f, medicationId) => f.sam.mutation(api.health.removeMedication, { medicationId, version: 1 }), summary: "Delete a Medication for Sam", shows: { now: TABLET }, asked: { ask: "delete" }, after: [] },
+    { ask: "stop", make: (f, medicationId) => f.sam.mutation(api.health.stopMedication, { medicationId, version: 1 }), summary: "Stop a Medication for Sam", shows: AS_IT_IS, asked: { ask: "stop" }, after: [] },
+    { ask: "delete", make: (f, medicationId) => f.sam.mutation(api.health.removeMedication, { medicationId, version: 1 }), summary: "Delete a Medication for Sam", shows: AS_IT_IS, asked: { ask: "delete" }, after: [] },
   ];
   const approve = (as: As, proposalId: Id<"proposals">) => as.mutation(api.proposals.decide, { proposalId, approve: true, recordSeen: true });
   const names = async (f: Family) => (await medicationsOf(f.pat, f.samId)).taken.map((m) => m.name);
@@ -594,4 +598,282 @@ describe("a Child's Medication", () => {
     expect(lines).toEqual(["deleted a Medication for Sam", "stopped a Medication for Sam", "changed a Medication for Sam", "added a Medication for Sam"]);
   });
   const edit2 = (f: Family, medicationId: string) => f.pat.mutation(api.health.editMedication, { medicationId, version: 1, starts: "now", ...TYPED });
+});
+
+// "Mon 5 8:00", on the clock of New York.
+const date = (time: number) => `${new Date(time).toLocaleDateString("en-US", { timeZone: NY, weekday: "short" })} ${new Date(time).toLocaleDateString("en-US", { timeZone: NY, day: "numeric" })} ${clock(time)}`;
+
+describe("a Medication taken every few days", () => {
+  const FIRST = dayOf(at(0), NY);
+  // Every other day at 8:00, from Monday on.
+  const EVERY_OTHER: MedicationFields = { ...TABLET, times: [8 * 60], days: [], every: { days: 2, first: FIRST } };
+  const edit = async (as: As, medicationId: string, fields: MedicationFields, starts: "now" | "tomorrow") => {
+    const { version } = await as.query(api.health.medication, { medicationId });
+    return await as.mutation(api.health.editMedication, { medicationId, version, starts, ...fields });
+  };
+  const DAILY: MedicationFields = { ...TABLET, times: [8 * 60], every: null };
+  // What is due in the ten days from a day on.
+  const due = async (f: Family, from = 0) => {
+    const all = [];
+    for (let d = from; d < from + 10; d += 2) all.push(...(await day(f.pat, f.samId, at(0, 0, d), at(0, 0, d + 2))).scheduled.map((x) => date(x.dueAt)));
+    return all;
+  };
+
+  it("is due on its days and on none between, and is marked like any other", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, EVERY_OTHER);
+    expect(await due(f)).toEqual(["Mon 5 08:00", "Wed 7 08:00", "Fri 9 08:00", "Sun 11 08:00", "Tue 13 08:00"]);
+    vi.setSystemTime(at(8, 5));
+    expect(await f.sam.mutation(api.health.markDose, { medicationId, dueAt: at(8), status: "taken" })).toEqual({ status: "marked" });
+    vi.setSystemTime(at(8, 5, 1));
+    expect(await refusal(f.sam.mutation(api.health.markDose, { medicationId, dueAt: at(8, 0, 1), status: "taken" }))).toBe("That Dose is no longer due; look at the list again");
+    expect(await f.sam.mutation(api.health.markDose, { medicationId, dueAt: at(8, 0, 2), status: "taken" })).toEqual({ status: "marked" });
+  });
+
+  it("begins on a first day that is still to come", async () => {
+    const f = await family(newTest());
+    await added(f, { ...EVERY_OTHER, every: { days: 3, first: FIRST + 4 } });
+    expect(await due(f)).toEqual(["Fri 9 08:00", "Mon 12 08:00"]);
+  });
+
+  it("takes the place of every day from now or from tomorrow, and changes no Dose before", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, DAILY);
+    vi.setSystemTime(at(12, 0, 2));
+    // From tomorrow, Thursday, with today as the day that it is counted from.
+    await edit(f.pat, medicationId, { ...EVERY_OTHER, every: { days: 2, first: FIRST + 2 } }, "tomorrow");
+    expect(await due(f)).toEqual(["Mon 5 08:00", "Tue 6 08:00", "Wed 7 08:00", "Fri 9 08:00", "Sun 11 08:00", "Tue 13 08:00"]);
+    // And another count from now on, while that one waits.
+    await edit(f.pat, medicationId, { ...EVERY_OTHER, every: { days: 5, first: FIRST + 3 } }, "now");
+    expect(await due(f)).toEqual(["Mon 5 08:00", "Tue 6 08:00", "Wed 7 08:00", "Thu 8 08:00", "Tue 13 08:00"]);
+    // Back to every day.
+    vi.setSystemTime(at(12, 0, 3));
+    await edit(f.pat, medicationId, DAILY, "tomorrow");
+    expect(await due(f)).toEqual(["Mon 5 08:00", "Tue 6 08:00", "Wed 7 08:00", "Thu 8 08:00", "Fri 9 08:00", "Sat 10 08:00", "Sun 11 08:00", "Mon 12 08:00", "Tue 13 08:00", "Wed 14 08:00"]);
+  });
+
+  it("keeps its days with another amount, another time and another clock", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, EVERY_OTHER);
+    vi.setSystemTime(at(12));
+    await edit(f.pat, medicationId, { ...EVERY_OTHER, amount: "20 mg", times: [9 * 60] }, "now");
+    expect(await due(f)).toEqual(["Mon 5 08:00", "Wed 7 09:00", "Fri 9 09:00", "Sun 11 09:00", "Tue 13 09:00"]);
+    // 9:00 in Los Angeles is noon in New York, on the same dates.
+    await edit(f.pat, medicationId, { ...EVERY_OTHER, times: [9 * 60], timeZone: "America/Los_Angeles" }, "tomorrow");
+    expect(await due(f)).toEqual(["Mon 5 08:00", "Wed 7 12:00", "Fri 9 12:00", "Sun 11 12:00", "Tue 13 12:00"]);
+    // The same thing again changes nothing.
+    expect(await edit(f.pat, medicationId, { ...EVERY_OTHER, times: [9 * 60], timeZone: "America/Los_Angeles" }, "tomorrow")).toEqual({ status: "unchanged" });
+  });
+
+  it("that was stopped keeps its Doses, and one added again counts from its own first day", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, EVERY_OTHER);
+    vi.setSystemTime(at(12, 0, 2));
+    await f.pat.mutation(api.health.stopMedication, { medicationId, version: 1 });
+    vi.setSystemTime(at(7, 0, 5));
+    await added(f, { ...EVERY_OTHER, every: { days: 2, first: FIRST + 5 } });
+    expect(await due(f)).toEqual(["Mon 5 08:00", "Wed 7 08:00", "Sat 10 08:00", "Mon 12 08:00", "Wed 14 08:00"]);
+  });
+
+  it("is refused with a first day more than a year ahead, from a Parent and from a Child", async () => {
+    const f = await family(newTest());
+    const far = { ...EVERY_OTHER, every: { days: 2, first: FIRST + 367 } };
+    const medicationId = await added(f, { ...EVERY_OTHER, every: { days: 2, first: FIRST + 366 } });
+    for (const who of [f.pat, f.sam]) {
+      expect(await refusal(who.mutation(api.health.addMedication, { memberId: f.samId, ...far }))).toBe("The first day is more than a year ahead");
+      expect(await refusal(edit(who, medicationId, far, "now"))).toBe("The first day is more than a year ahead");
+    }
+  });
+
+  it("is not changed by an app that was open before there was such a thing, not even by its new name", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, EVERY_OTHER);
+    // It reads no day of the week, so it shows none, and it knows no `every`.
+    const { schedules: [{ days }] } = await f.pat.query(api.health.medication, { medicationId });
+    expect(days).toEqual([]);
+    const { every: _, ...known } = EVERY_OTHER;
+    // With no day, as it opens the form, that app cannot save.
+    expect(await refusal(edit(f.pat, medicationId, { ...known, name: "Oval tablet" }, "tomorrow"))).toBe("Pick at least one day of the week");
+    for (const who of [f.pat, f.sam]) {
+      expect(await refusal(edit(who, medicationId, { ...known, days: EVERY_DAY }, "tomorrow"))).toBe(
+        "This Medication is taken every few days, which this open app does not know yet. Close the app and open it again to change it.",
+      );
+    }
+    expect(await due(f)).toHaveLength(5);
+    // What it knows of still works there: a mark, and a stop.
+    vi.setSystemTime(at(8));
+    expect(await f.pat.mutation(api.health.markDose, { medicationId, dueAt: at(8), status: "taken" })).toEqual({ status: "marked" });
+    expect(await f.pat.mutation(api.health.stopMedication, { medicationId, version: 1 })).toEqual({ status: "applied" });
+  });
+
+  it("reads with its days in an app that was open before there was such a thing, also where a Parent decides", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, EVERY_OTHER);
+    // That app shows the amount beside the name, and "at 8:00 AM" with no day
+    // before it, which reads like every day.
+    const often = `${EVERY_OTHER.amount}, every other day`;
+    const { amount: _, ...plain } = EVERY_OTHER;
+    const { proposalId } = (await f.sam.mutation(api.health.addMedication, { memberId: f.samId, ...plain, every: { days: 3, first: FIRST } })) as { proposalId: Id<"proposals"> };
+    const { proposalId: change } = (await edit(f.sam, medicationId, { ...EVERY_OTHER, amount: "20 mg" }, "tomorrow")) as { proposalId: Id<"proposals"> };
+    const seen = async (knows: { knowsEvery?: boolean }) => {
+      const { taken: [{ schedules }] } = await f.pat.query(api.health.medications, { memberId: f.samId, ...knows });
+      const one = await f.pat.query(api.health.medication, { medicationId, ...knows });
+      const asked = await f.pat.query(api.health.medicationsAsked, { memberId: f.samId, ...knows });
+      const [added, changed] = [await f.pat.query(api.health.proposedMedication, { proposalId, ...knows }), await f.pat.query(api.health.proposedMedication, { proposalId: change, ...knows })];
+      return [schedules[0], one.schedules[0], ...asked.map(({ then }) => then), added!.then, changed!.now, changed!.then].map((x) => x!.amount);
+    };
+    expect(await seen({})).toEqual([often, often, "every 3 days", "20 mg, every other day", "every 3 days", often, "20 mg, every other day"]);
+    expect(await seen({ knowsEvery: true })).toEqual([EVERY_OTHER.amount, EVERY_OTHER.amount, undefined, "20 mg", undefined, EVERY_OTHER.amount, "20 mg"]);
+    // Only what is read, and only for one of every few days.
+    await f.pat.mutation(api.proposals.decide, { proposalId, approve: true, recordSeen: true });
+    const { taken } = await f.pat.query(api.health.medications, { memberId: f.samId, knowsEvery: true });
+    expect(taken.map(({ schedules: [{ amount }] }) => amount)).toEqual([EVERY_OTHER.amount, undefined]);
+    await added(f, { ...DAILY, name: "Red tablet" });
+    expect((await f.pat.query(api.health.medications, { memberId: f.samId })).taken[2].schedules[0].amount).toBe(DAILY.amount);
+    // Stopped, it shows no times, and "Add again" starts with what was typed.
+    await f.pat.mutation(api.health.stopMedication, { medicationId, version: 1 });
+    expect((await f.pat.query(api.health.medications, { memberId: f.samId })).stopped[0].schedules[0].amount).toBe(EVERY_OTHER.amount);
+  });
+
+  it("waits for a Parent when a Child asks for it, who sees its days, however long the yes takes", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, DAILY);
+    const { proposalId } = (await edit(f.sam, medicationId, EVERY_OTHER, "tomorrow")) as { proposalId: Id<"proposals"> };
+    const then = { days: [], every: { days: 2, first: FIRST } };
+    expect(await f.pat.query(api.health.proposedMedication, { proposalId })).toMatchObject({ now: { days: EVERY_DAY }, then, starts: "tomorrow" });
+    expect(await f.sam.query(api.health.medicationsAsked, { memberId: f.samId })).toMatchObject([{ then }]);
+    vi.setSystemTime(at(12, 0, 3));
+    await f.pat.mutation(api.proposals.decide, { proposalId, approve: true, recordSeen: true });
+    expect(await due(f, 2)).toEqual(["Wed 7 08:00", "Thu 8 08:00", "Fri 9 08:00", "Sun 11 08:00", "Tue 13 08:00", "Thu 15 08:00"]);
+  });
+});
+
+describe("past Doses", () => {
+  const past = async (as: As, memberId: string, from: number, until: number) => await as.query(api.health.pastDoses, { memberId, from, until });
+  // The first three weeks: these are the days 0 to 20.
+  const weeks = async (f: Family, who: As = f.pat) => await past(who, f.samId, at(0), at(0, 0, 21));
+  const said = ({ dueAt, amount, dose }: { dueAt: number; amount?: string; dose?: { status: string; at: number; by: { name?: string } } }) =>
+    `${date(dueAt)} ${amount}: ${dose ? `${dose.status} by ${dose.by.name} at ${date(dose.at)}` : "not marked"}`;
+
+  it("say what was taken, missed and not marked, by whom and when, with the amount of that moment", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, { ...TABLET, times: [8 * 60] });
+    const mark = async (as: As, d: number, status: "taken" | "missed") => {
+      vi.setSystemTime(at(8, 5, d));
+      await as.mutation(api.health.markDose, { medicationId, dueAt: at(8, 0, d), status });
+    };
+    await mark(f.sam, 0, "taken");
+    await mark(f.pat, 1, "missed");
+    await mark(f.alex, 3, "taken");
+    await f.pat.mutation(api.health.editMedication, { medicationId, version: 1, starts: "now", ...TABLET, times: [8 * 60], amount: "20 mg" });
+    vi.setSystemTime(at(12, 0, 30));
+    for (const who of [f.pat, f.sam, f.alex]) {
+      const { scheduled, asNeeded } = await weeks(f, who);
+      expect(scheduled.slice(0, 5).map(said)).toEqual([
+        "Mon 5 08:00 10 mg: taken by Sam at Mon 5 08:05",
+        "Tue 6 08:00 10 mg: missed by Pat at Tue 6 08:05",
+        "Wed 7 08:00 10 mg: not marked",
+        "Thu 8 08:00 10 mg: taken by Alex at Thu 8 08:05",
+        "Fri 9 08:00 20 mg: not marked",
+      ]);
+      expect([scheduled.length, asNeeded]).toEqual([21, []]);
+    }
+  });
+
+  it("keep those of a Medication that was stopped long ago, and none of one that was deleted", async () => {
+    const f = await family(newTest());
+    const [stopped, deleted] = [await added(f, { ...TABLET, times: [8 * 60] }), await added(f, { ...TABLET, name: "Red tablet", times: [9 * 60] })];
+    vi.setSystemTime(at(9));
+    await f.pat.mutation(api.health.markDose, { medicationId: stopped, dueAt: at(8), status: "taken" });
+    await f.pat.mutation(api.health.markDose, { medicationId: deleted, dueAt: at(9), status: "taken" });
+    vi.setSystemTime(at(12, 0, 2));
+    await f.pat.mutation(api.health.stopMedication, { medicationId: stopped, version: 1 });
+    vi.setSystemTime(at(12, 0, 400));
+    expect((await weeks(f)).scheduled.filter((d) => d.medicationId === stopped).map((d) => date(d.dueAt))).toEqual(["Mon 5 08:00", "Tue 6 08:00", "Wed 7 08:00"]);
+    expect((await weeks(f)).scheduled).toHaveLength(3 + 21);
+    await f.pat.mutation(api.health.removeMedication, { medicationId: deleted, version: 1 });
+    expect((await weeks(f)).scheduled).toHaveLength(3);
+  });
+
+  it("have a Dose marked the day before its Medication was stopped", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, { ...TABLET, times: [8 * 60] });
+    vi.setSystemTime(at(12));
+    await f.pat.mutation(api.health.markDose, { medicationId, dueAt: at(8, 0, 1), status: "taken" });
+    await f.pat.mutation(api.health.stopMedication, { medicationId, version: 1 });
+    vi.setSystemTime(at(12, 0, 9));
+    expect((await past(f.pat, f.samId, at(0, 0, 1), at(0, 0, 9))).scheduled.map(said)).toEqual(["Tue 6 08:00 10 mg: taken by Pat at Mon 5 12:00"]);
+  });
+
+  it("have each Dose taken as needed at the time that it was taken, and none whose mark was taken back", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, DROPS);
+    let last: string | undefined;
+    const take = async (as: As, time: number) => {
+      vi.setSystemTime(time);
+      await as.mutation(api.health.markDose, { medicationId, status: "taken", last });
+      const [dose] = (await day(f.pat, f.samId, time - HOUR, time + HOUR)).asNeeded[0].last;
+      last = dose._id;
+      return dose;
+    };
+    await take(f.sam, at(9));
+    await take(f.pat, at(23, 59));
+    const back = await take(f.pat, at(9, 0, 2));
+    await f.pat.mutation(api.health.takeBackDose, { doseId: back._id, at: back.at });
+    await f.pat.mutation(api.health.stopMedication, { medicationId, version: 1 });
+    vi.setSystemTime(at(12, 0, 60));
+    const { scheduled, asNeeded } = await weeks(f, f.sam);
+    expect(scheduled).toEqual([]);
+    expect(asNeeded.map(({ name, amount, dose }) => `${name}, ${amount}: ${dose.by.name} at ${date(dose.at)}`)).toEqual(["Blue drops, 2 drops: Sam at Mon 5 09:00", "Blue drops, 2 drops: Pat at Mon 5 23:59"]);
+    // The window ends before its last instant.
+    expect((await past(f.pat, f.samId, at(0), at(23, 59))).asNeeded).toHaveLength(1);
+    expect((await past(f.pat, f.samId, at(23, 59), at(0, 0, 9))).asNeeded).toHaveLength(1);
+  });
+
+  it("come a few weeks at a time, and say whether there are any before", async () => {
+    const f = await family(newTest());
+    await added(f, { ...TABLET, times: [8 * 60] });
+    vi.setSystemTime(at(12, 0, 60));
+    const [last, first] = [await past(f.pat, f.samId, at(0, 0, 21), at(0, 0, 42)), await weeks(f)];
+    expect([last.scheduled.length, last.olderUntil]).toEqual([21, at(0, 0, 21)]);
+    expect([first.scheduled.length, first.olderUntil]).toEqual([21, undefined]);
+    // Nothing in these weeks is not the same as nothing before them.
+    const { taken: [{ _id: medicationId }] } = await medicationsOf(f.pat, f.samId);
+    await f.pat.mutation(api.health.stopMedication, { medicationId, version: 1 });
+    // The way back goes to where they end, and passes over the time between.
+    expect(await past(f.pat, f.samId, at(0, 0, 380), at(0, 0, 401))).toMatchObject({ scheduled: [], olderUntil: at(12, 0, 61) });
+    expect((await past(f.pat, f.samId, at(0, 0, 41), at(0, 0, 62))).scheduled).toHaveLength(20);
+    // A Member without any Medication has none.
+    expect(await past(f.pat, f.patId, at(0), at(0, 0, 21))).toEqual({ scheduled: [], asNeeded: [], mayMark: true });
+    // Three weeks with a longer day are given, and years are not.
+    await past(f.pat, f.samId, at(0), at(1, 0, 21));
+    for (const until of [at(0, 0, 366), Infinity, NaN]) expect(await refusal(past(f.pat, f.samId, at(0), until))).toBe("Past Doses are given for at most 22 days");
+  });
+
+  it("can be marked, and a mark be taken back, for three days, and stay as they are after that", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, { ...TABLET, times: [8 * 60] });
+    const mark = (d: number) => f.pat.mutation(api.health.markDose, { medicationId, dueAt: at(8, 0, d), status: "taken" });
+    const back = (dose: { _id: string; at: number }) => f.sam.mutation(api.health.takeBackDose, { doseId: dose._id, at: dose.at });
+    vi.setSystemTime(at(8, 0, 3));
+    expect(await mark(0)).toEqual({ status: "marked" });
+    expect(await mark(1)).toEqual({ status: "marked" });
+    const [one, two] = (await weeks(f)).scheduled.map((d) => d.dose!);
+    vi.setSystemTime(at(8, 1, 3));
+    expect(await refusal(back(one))).toBe("A Dose of more than three days ago stays as it is");
+    expect(await back(two)).toEqual({ status: "takenBack" });
+    expect((await weeks(f)).scheduled.slice(0, 2).map((d) => d.dose!.status)).toEqual(["taken", "takenBack"]);
+    expect(await refusal(mark(0))).toBe("no refusal");
+    vi.setSystemTime(at(8, 1, 4));
+    expect(await refusal(mark(1))).toBe("Only the Doses of these days can be marked");
+  });
+
+  it("stay as they are also for one taken as needed, three days after it was taken", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, DROPS);
+    await f.pat.mutation(api.health.markDose, { medicationId, status: "taken" });
+    const [{ dose }] = (await past(f.pat, f.samId, at(0), at(0, 0, 21))).asNeeded;
+    vi.setSystemTime(at(7, 1, 3));
+    expect(await refusal(f.pat.mutation(api.health.takeBackDose, { doseId: dose._id, at: dose.at }))).toBe("A Dose of more than three days ago stays as it is");
+  });
 });

@@ -4,18 +4,22 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { EVERY_DAY, MAX_TIMES, parseMedication, sameTiming, type MedicationFields } from "../../convex/lib/medicationRules";
+import { addedFrom, changedAt, dayInTurn, EVERY_DAY, MAX_EVERY, MAX_TIMES, parseMedication, sameTiming, startedAt, type MedicationFields } from "../../convex/lib/medicationRules";
 import type { MedicationAsk } from "../../convex/lib/medications";
+import { dayOf } from "../../convex/lib/repeat";
 import { LoadedCurrent, SaveProblem, type Notify } from "../design/changedSince";
 import { NoConnection, type Person } from "../design/healthUi";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { weekdayName, zoneName, zonesToPick } from "../lib/medications";
+import { nextDaysText, weekdayName, zoneName, zonesToPick } from "../lib/medications";
+import { fromDateInput, toDateInput } from "../lib/time";
 import { MedicationText } from "./MedicationText";
 import { nameOf, WhoSees } from "./ObservationFields";
-import { lastSchedule, useOpenMedication, type Medication, type TypedMedication } from "./openMedication";
+import { lastSchedule, useOpenMedication, type Medication, type Pattern, type TypedMedication } from "./openMedication";
+import { RemindersArrive } from "./RemindersArrive";
 
 const PROPOSED = "Sent to a Parent as a Proposal.";
+const PATTERNS: Record<Pattern, string> = { daily: "Every day", weekly: "Days of the week", other: "Every other day", few: "Every few days" };
 
 // The one form of a Medication: to add it, to change it, and to stop it. What
 // is typed lives above the page (openForm.tsx).
@@ -36,9 +40,10 @@ export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc
   // in sight when any of them fails.
   const medicationId = opened?._id;
   const queries = useMemo((): RequestForQueries => {
-    const all = { query: api.health.medications, args: { memberId: person._id } };
+    const ofPerson = { memberId: person._id, knowsEvery: true };
+    const all = { query: api.health.medications, args: ofPerson };
     if (!medicationId) return { all };
-    return { all, live: { query: api.health.medication, args: { medicationId } }, asked: { query: api.health.medicationsAsked, args: { memberId: person._id } } };
+    return { all, live: { query: api.health.medication, args: { medicationId, knowsEvery: true } }, asked: { query: api.health.medicationsAsked, args: ofPerson } };
   }, [medicationId, person._id]);
   const { all, live, asked } = useQueries(queries) as { all?: FunctionReturnType<typeof api.health.medications> | Error; live?: Medication | Error; asked?: MedicationAsk[] | Error };
   const current = live && !(live instanceof Error) ? live : opened;
@@ -90,7 +95,7 @@ export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc
     if (saving) return;
     let fields: MedicationFields;
     try {
-      fields = parseMedication({ ...typed, times: timesOf(typed) });
+      fields = parseMedication(sentFrom(typed));
     } catch (err) {
       change({ error: userMessage(err) });
       return;
@@ -118,8 +123,10 @@ export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc
   }
 
   const title = `${opened ? "Edit a Medication" : "Add a Medication"}${opened && !person.isMe ? ` for ${nameOf(person, people)}` : ""}`;
-  // A new name alone starts at once.
+  // A new name or another choice of the Reminder alone starts at once.
   const isRescheduled = opened !== null && (lastSchedule(opened).from > now || changesTiming(typed, opened));
+  const isEveryFew = typed.pattern === "other" || typed.pattern === "few";
+  const nextDays = nextDaysOf(typed, opened, now);
   return (
     <>
       <div className="page-head">
@@ -192,25 +199,60 @@ export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc
                   </button>
                 )}
               </fieldset>
-              <fieldset disabled={saving}>
+              <fieldset disabled={saving} aria-describedby={nextDays ? `${hints}-next` : undefined} className="flex min-w-0 flex-col gap-2">
                 <legend className="legend">Days</legend>
-                <div className="day-chips mt-1">
-                  {EVERY_DAY.map((day) => {
-                    const isOn = typed.days.includes(day);
-                    return (
-                      <button
-                        key={day}
-                        type="button"
-                        aria-pressed={isOn}
-                        aria-label={weekdayName(day, "long")}
-                        onClick={() => type({ days: isOn ? typed.days.filter((d) => d !== day) : [...typed.days, day].sort() })}
-                        className={`btn ${isOn ? "btn-primary" : "btn-secondary"}`}
-                      >
-                        {weekdayName(day)}
-                      </button>
-                    );
-                  })}
+                <div className="radios">
+                  {(Object.keys(PATTERNS) as Pattern[]).map((pattern) => (
+                    <label key={pattern}>
+                      <input type="radio" name="days" checked={typed.pattern === pattern} onChange={() => type(inTurn(typed, { pattern }, now))} />
+                      {PATTERNS[pattern]}
+                    </label>
+                  ))}
                 </div>
+                {typed.pattern === "weekly" && (
+                  <div role="group" aria-label="Days of the week" className="day-chips">
+                    {EVERY_DAY.map((day) => {
+                      const isOn = typed.days.includes(day);
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          aria-pressed={isOn}
+                          aria-label={weekdayName(day, "long")}
+                          onClick={() => type({ days: isOn ? typed.days.filter((d) => d !== day) : [...typed.days, day].sort() })}
+                          className={`btn ${isOn ? "btn-primary" : "btn-secondary"}`}
+                        >
+                          {weekdayName(day)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {isEveryFew && (
+                  <div className="field-row">
+                    {typed.pattern === "few" && (
+                      <label className="field">
+                        <span>Every</span>
+                        <select value={typed.few} onChange={(e) => type(inTurn(typed, { few: Number(e.target.value) }, now))} className="select">
+                          {Array.from({ length: MAX_EVERY - 2 }, (_, i) => i + 3).map((few) => (
+                            <option key={few} value={few}>
+                              {few} days
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <label className="field">
+                      <span>First day</span>
+                      <input type="date" autoComplete="off" value={typed.first} onChange={(e) => type({ first: e.target.value })} className="input" />
+                    </label>
+                  </div>
+                )}
+                {nextDays && (
+                  <p id={`${hints}-next`} role="status" className="next-days">
+                    Next Doses{isChild && ", if a Parent says yes today"}: {nextDays}.
+                  </p>
+                )}
               </fieldset>
               {zones.length > 1 && (
                 <label className="field">
@@ -225,6 +267,16 @@ export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc
                   <span className="meta subline">The times stay on this clock wherever you are.</span>
                 </label>
               )}
+              <div className="flex flex-col gap-1">
+                <label className="check">
+                  <input type="checkbox" checked={typed.remind} onChange={(e) => type({ remind: e.target.checked })} disabled={saving} aria-describedby={`${hints}-remind`} />
+                  Send a Reminder at each time
+                </label>
+                <p id={`${hints}-remind`} className="meta">
+                  It says only “You have a Reminder”. It can fail to arrive, so do not rely on it alone.
+                </p>
+              </div>
+              {typed.remind && all && !(all instanceof Error) && <RemindersArrive person={person} people={people} reach={all.reach} />}
             </>
           )}
           {isRescheduled && !gone && (
@@ -263,7 +315,7 @@ export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc
             </div>
           ) : (
             <SaveProblem what="Medication" changed={changed} pending={saving} error={error} onLoad={() => current && load(current)}>
-              {current && <MedicationText medication={{ name: current.name, ...lastSchedule(current) }} now={now} />}
+              {current && <MedicationText medication={{ name: current.name, ...lastSchedule(current), remind: current.remind }} now={now} span={lastSchedule(current)} isChoice />}
             </SaveProblem>
           )}
           <NoConnection saving={saving} />
@@ -305,10 +357,54 @@ function timesOf({ asNeeded, times }: TypedMedication): number[] {
   return minutes;
 }
 
+// The days as they are sent. An app from before "every few days" does not say
+// `every`, so this one always does.
+function daysOf({ pattern, days, few, first }: TypedMedication): Pick<MedicationFields, "days" | "every"> {
+  if (pattern === "daily") return { days: EVERY_DAY, every: null };
+  if (pattern === "weekly") return { days, every: null };
+  const day = fromDateInput(first);
+  if (day === undefined) throw new ConvexError("Say the first day");
+  return { days: [], every: { days: pattern === "other" ? 2 : few, first: day } };
+}
+const sentFrom = (typed: TypedMedication) => ({ ...typed, times: timesOf(typed), ...(typed.asNeeded ? { days: [], every: null } : daysOf(typed)) });
+
+// Another number of days counts on from the next day there is, not from a
+// first day long ago, which would move it.
+function inTurn(typed: TypedMedication, what: Partial<TypedMedication>, now: number): Partial<TypedMedication> {
+  const next = { ...typed, ...what };
+  const { every } = attempt(() => daysOf(typed)) ?? {};
+  const { every: then } = attempt(() => daysOf(next)) ?? {};
+  if (!every || !then || every.days === then.days) return what;
+  return { ...what, first: toDateInput(dayInTurn(every, dayOf(now, typed.timeZone))) };
+}
+
+// The next days that come of what is typed, where it is or was every few days:
+// so a wrong first day is seen before the save. A Child reads them as of now.
+function nextDaysOf(typed: TypedMedication, opened: Medication | null, now: number): string | undefined {
+  if (typed.asNeeded || !(typed.pattern === "other" || typed.pattern === "few" || (opened && lastSchedule(opened).every))) return undefined;
+  return attempt(() => {
+    // The days are known before the times are: the last minute stands in.
+    const times = attempt(() => timesOf(typed)) ?? [24 * 60 - 1];
+    const sent = parseMedication({ ...typed, name: "a name", times, ...daysOf(typed) });
+    const from = opened ? now : addedFrom(now);
+    return nextDaysText(opened ? changedAt(opened.schedules, sent, typed.starts, now) : startedAt([], sent, from), typed.timeZone, now, from);
+  });
+}
+
+// What is typed in part gives nothing yet.
+function attempt<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch (err) {
+    if (err instanceof ConvexError) return undefined;
+    throw err;
+  }
+}
+
 // Whether what is typed says something else of when it is taken, or how much.
 function changesTiming(typed: TypedMedication, opened: Medication): boolean {
   try {
-    return !sameTiming(parseMedication({ ...typed, name: "a name", times: timesOf(typed) }), lastSchedule(opened));
+    return !sameTiming(parseMedication({ ...sentFrom(typed), name: "a name" }), lastSchedule(opened));
   } catch {
     // Not filled in yet, so it is another one.
     return true;

@@ -7,6 +7,7 @@ import { Loading } from "./design/Loading";
 import { loadAnew, useSignedOutSince } from "./lib/signedOut";
 import { SignIn } from "./pages/SignIn";
 import { NotAMember } from "./pages/NotAMember";
+import { PastDoses } from "./pages/PastDoses";
 import { LinkFailed } from "./pages/LinkFailed";
 import { Home } from "./pages/Home";
 import { Family } from "./pages/Family";
@@ -27,6 +28,7 @@ import { More } from "./pages/More";
 import { Activity } from "./pages/Activity";
 import { Access } from "./pages/Access";
 import { Proposals } from "./pages/Proposals";
+import { Reminder } from "./pages/Reminder";
 import { Theme } from "./pages/Theme";
 import { NotFound } from "./pages/NotFound";
 
@@ -108,6 +110,8 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/health/trends" element={<HealthTrends viewer={viewer} />} />
           <Route path="/health/visits" element={<HealthVisits viewer={viewer} />} />
           <Route path="/health/medications" element={<HealthMedications viewer={viewer} />} />
+          <Route path="/health/medications/past" element={<PastDoses viewer={viewer} />} />
+          <Route path="/reminder" element={<Reminder />} />
           <Route path="/notifications" element={<Notifications viewer={viewer} />} />
           <Route path="/theme" element={<Theme viewer={viewer} />} />
           <Route path="/more" element={<More viewer={viewer} />} />

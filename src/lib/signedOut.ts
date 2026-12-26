@@ -88,10 +88,10 @@ export function confirmHere(question: string): boolean {
   return isYes && !signedOut && (last === undefined || last === atLoad);
 }
 
-// From here on this page is left without the browser asking. The app asked
-// before, where something would be lost, and the browser's own question would
-// hold up a sign-out until somebody answers it. The Convex client has it asked
-// while a change is on its way.
+// From here on this page is left without the browser asking: the app asked
+// before, or it hides everything and loads anew. The browser's own question
+// would hold that up until somebody answers it. The Convex client has it asked
+// while any change is on its way, also one that the app does not ask about.
 export function leaveUnasked(): void {
   isUnasked = true;
 }

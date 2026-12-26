@@ -32,6 +32,7 @@ import {
   listMedications,
   markDose,
   medicationOf,
+  pastDosesOf,
   proposedMedication,
   removeMedication,
   stopMedication,
@@ -219,7 +220,7 @@ const FUNCTIONS: Record<string, HealthFunction> = {
     core: (ctx, caller, { memberId }) => listMedications(ctx, caller, memberId),
     parent: "read",
     child: "read",
-    shows: ({ medicationId }) => ({ taken: [{ _id: medicationId, name: MEDICATION.name, version: 1 }], stopped: [] }),
+    shows: ({ medicationId }) => ({ taken: [{ _id: medicationId, name: MEDICATION.name, remind: true, version: 1 }], stopped: [], reach: { isSetUp: false, hasDevice: false } }),
   },
   "health:medication": {
     call: (as, { medicationId }) => as.query(api.health.medication, { medicationId }),
@@ -234,6 +235,13 @@ const FUNCTIONS: Record<string, HealthFunction> = {
     parent: "read",
     child: "read",
     shows: ({ medicationId, doseId }) => ({ scheduled: [{ medicationId, name: MEDICATION.name, dueAt: DUE, dose: { _id: doseId } }], mayMark: true }),
+  },
+  "health:pastDoses": {
+    call: (as, { memberId }) => as.query(api.health.pastDoses, { memberId, from: DUE, until: DUE + 1 }),
+    core: (ctx, caller, { memberId }) => pastDosesOf(ctx, caller, { memberId, from: DUE, until: DUE + 1 }),
+    parent: "read",
+    child: "read",
+    shows: ({ medicationId, doseId }) => ({ scheduled: [{ medicationId, name: MEDICATION.name, dueAt: DUE, dose: { _id: doseId } }], olderUntil: DUE, mayMark: true }),
   },
   "health:medicationsAsked": {
     call: (as, { memberId }) => as.query(api.health.medicationsAsked, { memberId }),
@@ -292,7 +300,11 @@ const FUNCTIONS: Record<string, HealthFunction> = {
 };
 
 // Those that take no Member and no record. They have tests of their own.
-const ABOUT_NO_RECORD = ["health:people"];
+const ABOUT_NO_RECORD = ["health:people", "health:hasReminders"];
+
+// Those that run by themselves, for the Member that a Reminder is for. No
+// caller reaches them, and doseReminders.test.ts says what they give out.
+const INTERNAL = ["doseReminders:mend", "doseReminders:remind", "doseReminders:sendUntil"];
 
 // Whose Health each caller may open: a Parent their own and each Child's, a
 // Child their own. Everyone else, nobody's.
@@ -324,6 +336,7 @@ async function family(t: T, { proposals = false } = {}) {
     await t.run(async (ctx) => ctx.db.insert("doses", { memberId, medicationId, dueAt: DUE, status: "taken", at: AT, byId: memberId }));
   const target = async (memberId: Id<"members">) => {
     const medicationId = await medication(memberId);
+    await t.run(async (ctx) => ctx.db.insert("doseReminders", { memberId, medicationId, at: DUE + 2 * DAY }));
     return { memberId, observationId: await weight(memberId), visitId: await visit(memberId), medicationId, doseId: await dose(memberId, medicationId), ...NO_PROPOSALS };
   };
   const targets = {
@@ -404,6 +417,7 @@ const everything = async (t: T) =>
     visits: await ctx.db.query("visits").collect(),
     medications: await ctx.db.query("medications").collect(),
     doses: await ctx.db.query("doses").collect(),
+    doseReminders: await ctx.db.query("doseReminders").collect(),
     proposals: await ctx.db.query("proposals").collect(),
     activity: await ctx.db.query("activity").collect(),
     earlierVersions: await ctx.db.query("earlierVersions").collect(),
@@ -436,15 +450,25 @@ const BROKEN: unknown[] = [
   { visitId: 62.519, version: 1, ...TYPED_VISIT },
   { memberId: { id: "62.519" }, visitId: "62.519".repeat(1000), version: 1, ...TYPED_VISIT },
   { medicationId: 62.519, doseId: 62.519, version: 1, starts: "now", dueAt: DUE, status: "taken", at: AT, ...TYPED_MEDICATION },
+  { memberId: 62.519, medicationId: 62.519, version: 1, starts: "now", ...TYPED_MEDICATION, days: [], every: { days: 62.519, first: "62.519" } },
   { memberId: { id: "62.519" }, medicationId: "62.519".repeat(1000), doseId: "62.519".repeat(1000), version: 1, starts: "62.519", dueAt: "62.519", status: "62.519", at: "62.519", ...TYPED_MEDICATION },
 ];
 
 describe("every Health function", () => {
-  // An internal one would take its caller from whichever code runs it, so
-  // none of the tests below could say who gets in.
+  // An internal one takes its caller from whichever code runs it, so none of
+  // the tests below can say who gets in: each is named on its own.
   it("is public, and in the table above", () => {
-    expect(functions.map((p) => p.name).sort()).toEqual([...Object.keys(FUNCTIONS), ...ABOUT_NO_RECORD].sort());
-    expect(publicFunctions).toEqual(functions);
+    expect(functions.map((p) => p.name).sort()).toEqual([...Object.keys(FUNCTIONS), ...ABOUT_NO_RECORD, ...INTERNAL].sort());
+    expect(functions.filter((f) => !publicFunctions.includes(f)).map((f) => f.name).sort()).toEqual(INTERNAL);
+  });
+
+  // Convex keeps a job's arguments, and logs them when it refuses them.
+  it("that is internal takes and gives ids and times, and no text", () => {
+    for (const { name, f } of functions) {
+      if (!INTERNAL.includes(name)) continue;
+      expect([name, f.exportArgs()]).toEqual([name, expect.not.stringMatching(/"type":"(string|any|record|bytes)"/)]);
+      expect([name, f.exportReturns()]).toEqual([name, expect.not.stringMatching(/"type":"(string|any|record|bytes|object)"/)]);
+    }
   });
 
   it("that makes a change refuses arguments it cannot read, in words that never repeat them", async () => {
@@ -474,7 +498,7 @@ describe("every Health function", () => {
       } else {
         expect([name, f.exportReturns()]).toEqual([name, "null"]);
         const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
-        expect([name, args.filter((arg) => !["memberId", "visitId", "medicationId", "kind", "since", "before", "from", "until", "paginationOpts", "proposalId"].includes(arg))]).toEqual([name, []]);
+        expect([name, args.filter((arg) => !["memberId", "visitId", "medicationId", "kind", "since", "before", "from", "until", "paginationOpts", "proposalId", "knowsEvery"].includes(arg))]).toEqual([name, []]);
       }
     }
   });

@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { PageMessage, type Message, type Notify } from "../design/changedSince";
 import { HealthNav, NoConnection, type Person } from "../design/healthUi";
 import { PagePart, ShowErrorMessage } from "../design/notices";
 import type { During } from "./DosesToday";
-import { WhoseHealth } from "./ObservationFields";
+import { useWhose, WhoseHealth } from "./ObservationFields";
 import type { OpenForm } from "./openForm";
 
 type Shown = { person: Person; people: Person[] };
@@ -39,14 +38,7 @@ export function HealthFormPage<Opened extends { _id: string }, Typed>(props: Pro
 
 function Content<Opened extends { _id: string }, Typed>({ title, what, lost, open: { form, unsaved, close }, form: showForm, lists: showLists }: Props<Opened, Typed>) {
   const people = useQuery(api.health.people, {});
-  // Whose stays with the address, for the way back to the same Health: an id
-  // says nothing of it.
-  const carried = useLocation().state as { whose?: string } | null;
-  const [whose, setWhose] = useState(carried?.whose);
-  const navigate = useNavigate();
-  useEffect(() => {
-    if (carried?.whose !== whose) void navigate(".", { replace: true, state: { whose } });
-  }, [carried, whose, navigate]);
+  const [whose, setWhose] = useWhose();
   const [message, setMessage] = useState<Message | null>(null);
   const [running, setRunning] = useState(0);
   const during: During = async (change) => {

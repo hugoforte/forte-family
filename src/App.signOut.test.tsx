@@ -13,6 +13,7 @@ import { CLIENT_ID, FakeWorkos, freshBrowser, REFRESH_TOKEN_KEY, sendBack } from
 
 const NOTE = "The knee needs rest.";
 const LATER = Date.now() + 5 * 24 * 60 * 60_000;
+const NOON = new Date().setHours(12, 0, 0, 0);
 // Each has a Visit and a Medication of their own, by which a page shows whose it is.
 const MEMBERS = {
   dana: { name: "Dana Marlowe", role: "parent", sees: "Dr. Chen", takes: "White drops" },
@@ -37,7 +38,13 @@ type Query = Parameters<typeof getFunctionName>[0];
 vi.mock("convex/react", () => ({
   useConvexAuth: () => {
     const { user, isLoading, getAccessToken } = page.useSession();
-    page.renew = () => getAccessToken({ forceRefresh: true });
+    // Without a token the Member is signed out for Convex, whatever AuthKit says.
+    const [ended, setEnded] = useState(false);
+    page.renew = () =>
+      getAccessToken({ forceRefresh: true }).catch((err: unknown) => {
+        setEnded(true);
+        throw err;
+      });
     // Convex has to accept the session first, which takes a moment.
     const [accepted, setAccepted] = useState(false);
     useEffect(() => {
@@ -45,7 +52,7 @@ vi.mock("convex/react", () => ({
       const timer = setTimeout(() => setAccepted(true));
       return () => clearTimeout(timer);
     }, [user]);
-    return { isLoading: isLoading || (!!user && !accepted), isAuthenticated: !!user && accepted };
+    return { isLoading: isLoading || (!!user && !accepted), isAuthenticated: !!user && accepted && !ended };
   },
   useQuery: (query: Query) => {
     const me = page.useSession().user?.id as Who | undefined;
@@ -60,10 +67,16 @@ vi.mock("convex/react", () => ({
       "health:medications": { taken: [{ _id: `${me}s`, name: takes, schedules: [{ times: [], days: [], timeZone: "UTC", from: 0 }], version: 1 }], stopped: [], moreStopped: false },
       // Taken as needed, so that the time of day the tests run at does not matter.
       "health:doses": { scheduled: [], asNeeded: [{ medicationId: `${me}s`, name: takes, from: 0, last: [] }], mayMark: true },
+      "health:hasReminders": me === "dana",
     };
     return answers[getFunctionName(query)];
   },
-  useQueries: () => ({}),
+  // The past Doses: one from two days ago.
+  useQueries: (queries: Record<string, { query: Query }>) => {
+    const me = page.useSession().user?.id as Who | undefined;
+    const past = me && { scheduled: [{ medicationId: `${me}s`, name: MEMBERS[me].takes, dueAt: NOON - 2 * 24 * 60 * 60_000, timeZone: "UTC" }], asNeeded: [], mayMark: true };
+    return Object.fromEntries(Object.entries(queries).map(([key, { query }]) => [key, getFunctionName(query) === "health:pastDoses" ? past : undefined]));
+  },
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: () => {} }),
   useAction: () => vi.fn(),
   useMutation: (mutation: Query) => async (args: unknown) => {
@@ -114,13 +127,16 @@ async function load(): Promise<void> {
 }
 
 // One tap on "Sign in", and AuthKit's form when it shows it.
-async function signIn(who: Who): Promise<void> {
+async function comeBack(who: Who): Promise<void> {
   const before = page.went.length;
   fireEvent.click(await isOut());
   await waitFor(() => expect(page.went).toHaveLength(before + 1));
   const answer = workos.authorize(page.went[before]);
   sendBack(page.went[before], answer.form ? workos.fillInForm(who) : answer.code);
   await load();
+}
+async function signIn(who: Who): Promise<void> {
+  await comeBack(who);
   await isIn(who);
 }
 
@@ -288,6 +304,117 @@ describe("Medications and Doses that are not saved", () => {
     await load();
     await isIn("theo");
     expect(page.marks).toHaveLength(1);
+  });
+});
+
+it("a sign-out that the app does not ask about leaves the question to the browser, and holds whatever the answer", async () => {
+  await danaOpens("/health/medications");
+  // The Convex client has it asked, say about a Chore on its way.
+  window.addEventListener("beforeunload", (e) => e.preventDefault());
+  fireEvent.click(button("Sign out"));
+  await waitFor(() => expect(localStorage.getItem("forteFamily.sessionToEnd")).not.toBeNull());
+  expect(leaves()).toBe(false);
+  // "Stay", and then a reload.
+  expect(screen.getByText("Signing out…")).toBeInTheDocument();
+  await load();
+  await signIn("theo");
+});
+
+describe.each([
+  ["today's Doses", "/health/medications"],
+  ["the past Doses", "/health/medications/past"],
+])("a mark that is on its way from the page of %s", (_, path) => {
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    await danaOpens(path);
+    vi.advanceTimersByTime(1000);
+    page.answer = () => new Promise(() => {});
+    fireEvent.click(button(/^Mark as taken: White drops/));
+    expect(page.marks).toHaveLength(1);
+  });
+
+  const isNotMadeFor = async (next: Who) => {
+    expect(everything()).not.toContain("White drops");
+    await signIn(next);
+    expect(window.location.pathname).toBe(path);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await load();
+    await isIn(next);
+    expect(page.marks).toHaveLength(1);
+  };
+
+  it.each(["theo", "dana"] as const)("is let go at a sign-out, and %s is in next with one tap", async (next) => {
+    workos.offline = true;
+    fireEvent.click(button("Sign out"));
+    expect(screen.getByText(/^A change to a Dose is not saved\./)).toBeInTheDocument();
+    fireEvent.click(button("Sign out and lose it"));
+    await waitFor(() => expect(localStorage.getItem("forteFamily.sessionToEnd")).not.toBeNull());
+    await load();
+    await isOut();
+    workos.offline = false;
+    await isNotMadeFor(next);
+  });
+
+  it.each(["theo", "dana"] as const)("is said to be gone when the session ends by itself, and %s is in next with one tap", async (next) => {
+    workos.signOutPage();
+    await act(async () => await expect(page.renew()).rejects.toThrow());
+    await isOut();
+    expect(screen.getByRole("alert")).toHaveTextContent("Your session ended before what you wrote or marked was saved, so it is gone.");
+    await isNotMadeFor(next);
+  });
+});
+
+describe("a tap on a Reminder of Dana's on a shared tablet", () => {
+  const tap = async () => {
+    window.history.replaceState({}, "", "/reminder");
+    await load();
+  };
+  const signsOutOffline = async (who: Who) => {
+    window.history.replaceState({}, "", "/health/medications");
+    await load();
+    await signIn(who);
+    workos.offline = true;
+    fireEvent.click(button("Sign out"));
+    await waitFor(() => expect(localStorage.getItem("forteFamily.sessionToEnd")).not.toBeNull());
+    workos.offline = false;
+  };
+  const before = {
+    "that nobody used": async () => {},
+    "that Dana signed out on": async () => await signsOutOffline("dana"),
+    "that Theo signed out on": async () => await signsOutOffline("theo"),
+  };
+
+  describe.each(Object.entries(before))("%s", (_, happened) => {
+    beforeEach(async () => {
+      await happened();
+      await tap();
+      await isOut();
+      expect(document.body.textContent).not.toMatch(/Reminder|White drops|Cough syrup/);
+    });
+
+    it("leads Dana to their Medications, after one tap to sign in", async () => {
+      await comeBack("dana");
+      await isIn("dana");
+      expect(window.location.pathname).toBe("/health/medications");
+    });
+
+    it("tells Theo that there is nothing for them, after one tap to sign in", async () => {
+      await comeBack("theo");
+      expect(await screen.findByText(/^There is nothing here for you now\./)).toBeInTheDocument();
+      expect(everything()).not.toMatch(/White drops|Dana|dana/);
+    });
+  });
+
+  it("tells Theo, who is signed in, that there is nothing for them, and leaves them signed in", async () => {
+    window.history.replaceState({}, "", "/health/medications");
+    await load();
+    await signIn("theo");
+    await tap();
+    expect(await screen.findByText(/^There is nothing here for you now\./)).toBeInTheDocument();
+    expect(everything()).not.toMatch(/White drops|Dana|dana/);
+    window.history.replaceState({}, "", "/health/medications");
+    await load();
+    await isIn("theo");
   });
 });
 

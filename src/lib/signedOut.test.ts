@@ -83,6 +83,19 @@ describe("a page after someone signed out on this device", () => {
     expect(logged).toHaveBeenCalledOnce();
   });
 
+  it("loads anew without the browser asking first", async () => {
+    // jsdom says that it cannot load a page.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { loadAnew } = await load();
+    const ask = (event: Event) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(leaves()).toBe(false);
+    loadAnew();
+    expect(leaves()).toBe(true);
+    window.removeEventListener("beforeunload", ask);
+  });
+
   it("loads anew when brought back whole, if the device does not let it look", async () => {
     const { page } = await load();
     block("getItem");

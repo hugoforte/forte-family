@@ -57,6 +57,13 @@ export function formatDayNumber(day: number): string {
   return new Date(day * 24 * 60 * 60_000).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+// A date input holds a calendar day as "YYYY-MM-DD".
+export const toDateInput = (day: number): string => new Date(day * 24 * 60 * 60_000).toISOString().slice(0, 10);
+export function fromDateInput(value: string): number | undefined {
+  const day = Date.parse(`${value}T00:00Z`) / (24 * 60 * 60_000);
+  return Number.isNaN(day) ? undefined : day;
+}
+
 // How many midnights are between a time and now, on this device: 1 for any time
 // yesterday, -1 for any time tomorrow.
 function daysSince(at: number, now: number): number {

@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { addedFrom, changedAt, isAsNeeded } from "../../convex/lib/medicationRules";
 import type { MedicationAsk } from "../../convex/lib/medications";
 import type { Notify } from "../design/changedSince";
 import { Empty } from "../design/Empty";
@@ -17,7 +19,8 @@ import { ToProposals } from "./HealthVisits";
 import { MedicationForm } from "./MedicationForm";
 import { MedicationText } from "./MedicationText";
 import { nameOf, WhoSees } from "./ObservationFields";
-import { lastSchedule, typedOf, useOpenMedication, type Medication } from "./openMedication";
+import { lastSchedule, typedAgain, useOpenMedication, type Medication } from "./openMedication";
+import { RemindersArrive } from "./RemindersArrive";
 
 // A Member's Medications: today's Doses first, then the list of what they
 // take, and what they stopped.
@@ -43,7 +46,7 @@ export function HealthMedications({ viewer }: { viewer: Doc<"members"> }) {
           }}
           onAddAgain={(stopped) => {
             clear();
-            medication.open(person._id, null, { start: typedOf(stopped), opener: stopped._id });
+            medication.open(person._id, null, { start: typedAgain(stopped), opener: stopped._id });
           }}
         />
       )}
@@ -68,12 +71,12 @@ function Lists({
   onOpen: (medication: Medication | null) => void;
   onAddAgain: (stopped: Medication) => void;
 }) {
-  const lists: FunctionReturnType<typeof api.health.medications> | undefined = useQuery(api.health.medications, { memberId: person._id });
+  const lists: FunctionReturnType<typeof api.health.medications> | undefined = useQuery(api.health.medications, { memberId: person._id, knowsEvery: true });
   const now = useNow(lists?.taken.map(({ schedules }) => schedules[schedules.length - 1].from).join());
-  const asked = useQuery(api.health.medicationsAsked, { memberId: person._id });
+  const asked = useQuery(api.health.medicationsAsked, { memberId: person._id, knowsEvery: true });
   if (!lists || !asked) return <p role="status" className="meta">Loading…</p>;
 
-  const { taken, stopped, moreStopped } = lists;
+  const { taken, stopped, moreStopped, reach } = lists;
   const of = person.isMe ? "" : ` for ${nameOf(person, people)}`;
   const news = asked.filter((ask) => ask.ask === "add");
   const row = { viewer, person, people, now, notify };
@@ -84,6 +87,11 @@ function Lists({
         <PagePart what="The Doses" failed={(text) => text}>
           <DosesToday of={of} person={person} hasMedications={taken.length > 0} during={during} />
         </PagePart>
+        {taken.length + stopped.length > 0 && (
+          <Link to="/health/medications/past" state={{ whose: person._id }} className="btn btn-secondary btn-block">
+            Past Doses
+          </Link>
+        )}
       </div>
       <div className="col">
         {news.length > 0 && (
@@ -91,7 +99,7 @@ function Lists({
             <ul aria-label="Asked for" className="list">
               {news.map((ask) => (
                 <li key={ask.proposalId}>
-                  <MedicationText medication={ask.then!} now={now} />
+                  <MedicationText medication={ask.then!} now={now} span={{ from: addedFrom(now) }} />
                   {viewer.role === "parent" && <ToProposals />}
                 </li>
               ))}
@@ -107,6 +115,12 @@ function Lists({
                 <TakenRow key={medication._id} {...row} medication={medication} ask={askAbout(medication)} onOpen={onOpen} />
               ))}
             </ul>
+          )}
+          {taken.some((medication) => medication.remind && !isAsNeeded(lastSchedule(medication))) && (
+            <>
+              <p className="meta">A Reminder can fail to arrive, so do not rely on it alone.</p>
+              <RemindersArrive person={person} people={people} reach={reach} />
+            </>
           )}
         </Section>
         <button type="button" data-opens="new" onClick={() => onOpen(null)} className="btn btn-secondary btn-block">
@@ -136,13 +150,14 @@ function Lists({
 type RowProps = { viewer: Doc<"members">; person: Person; people: Person[]; now: number; notify: Notify; medication: Medication; ask: MedicationAsk | undefined };
 
 function TakenRow({ viewer, person, people, now, medication, ask, onOpen }: RowProps & { onOpen: (medication: Medication) => void }) {
-  const { name } = medication;
+  const { name, remind } = medication;
   const { current, next } = schedulesAt(medication, now);
+  const shown = current ?? next!;
   // A Child's ask waits for its answer before the next one about it.
   const canEdit = !(viewer.role === "child" && ask);
   return (
     <li>
-      <MedicationText medication={{ name, ...(current ?? next!) }} now={now} />
+      <MedicationText medication={{ name, ...shown, remind }} now={now} span={shown} />
       {canEdit && (
         <button type="button" data-opens={medication._id} aria-label={`Edit ${name}`} onClick={() => onOpen(medication)} className="btn btn-quiet btn-accent">
           Edit
@@ -151,10 +166,10 @@ function TakenRow({ viewer, person, people, now, medication, ask, onOpen }: RowP
       {next && (
         <p className="note w-full">
           From {startOfDay(next.from, 0) === startOfDay(now, -1) ? "tomorrow" : formatDate(next.from, now)}: {next.amount !== undefined && `${next.amount}, `}
-          {timingText(next, now).replace(/^(Every|As)/, (word) => word.toLowerCase())}
+          {timingText(next, now, next).replace(/^(Every|As)/, (word) => word.toLowerCase())}
         </p>
       )}
-      <Asked viewer={viewer} person={person} people={people} now={now} ask={ask} />
+      <Asked viewer={viewer} person={person} people={people} now={now} medication={medication} ask={ask} />
     </li>
   );
 }
@@ -197,7 +212,7 @@ function StoppedRow({ viewer, person, people, now, notify, medication, ask, onAd
           </button>
         </div>
       )}
-      <Asked viewer={viewer} person={person} people={people} now={now} ask={ask} />
+      <Asked viewer={viewer} person={person} people={people} now={now} medication={medication} ask={ask} />
       {deleting && <NoConnection saving />}
       {error && <p role="alert" className="form-msg alert-msg w-full">{error}</p>}
     </li>
@@ -205,13 +220,15 @@ function StoppedRow({ viewer, person, people, now, notify, medication, ask, onAd
 }
 
 // What a Child asked for about it, which waits.
-function Asked({ viewer, person, people, now, ask }: { viewer: Doc<"members">; person: Person; people: Person[]; now: number; ask: MedicationAsk | undefined }) {
+function Asked({ viewer, person, people, now, medication, ask }: Omit<RowProps, "notify">) {
   if (!ask) return null;
+  // The schedule that would come of it, were the answer yes now.
+  const then = ask.then && changedAt(medication.schedules, ask.then, ask.starts!, now).at(-1);
   const who = viewer.role === "child" ? "You asked a Parent" : `${nameOf(person, people)} asked`;
   return (
     <div className="visit-asked">
       <p className="meta">{ask.ask === "stop" ? `${who} to stop it.` : ask.ask === "delete" ? `${who} to delete it.` : `${who} to change it to this:`}</p>
-      {ask.then && <MedicationText medication={ask.then} now={now} />}
+      {ask.then && <MedicationText medication={ask.then} now={now} span={then} isChoice />}
       {viewer.role === "parent" && <ToProposals />}
     </div>
   );

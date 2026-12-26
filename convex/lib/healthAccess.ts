@@ -6,7 +6,7 @@
 // One answer for no: a record that is someone else's, is gone or never was
 // gives the same refusal, so nobody learns that it exists. So does the Health
 // of a removed Member, which stays in the database and opens for nobody.
-import { ConvexError } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { PaginationOptions, PaginationResult } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -17,7 +17,7 @@ import { EMPTIED_ARGS, MAX_WAITING_PER_PROPOSER } from "./proposals";
 import type { VisitFields } from "./visitRules";
 
 // Every table that holds Health. A new one is added here, or its test fails.
-export const HEALTH_TABLES = ["observations", "visits", "medications", "doses"] as const;
+export const HEALTH_TABLES = ["observations", "visits", "medications", "doses", "doseReminders"] as const;
 
 export const NO_SUCH_RECORD = "There is no such Health record, or you may not open it";
 
@@ -252,6 +252,16 @@ export async function readMedications(ctx: QueryCtx, caller: Caller, memberId: s
   return { taken, stopped };
 }
 
+// Every Medication of one Member, also each that was stopped, however long ago:
+// a few for each year. For what was due then, so all of them count.
+export async function readAllMedications(ctx: QueryCtx, caller: Caller, memberId: string): Promise<Doc<"medications">[]> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  return await ctx.db
+    .query("medications")
+    .withIndex("by_member_stopped", (q) => q.eq("memberId", member._id))
+    .collect();
+}
+
 // One Medication and whose it is, as openObservation does it.
 export async function openMedication(ctx: QueryCtx | MutationCtx, caller: Caller, medicationId: string, version?: number): Promise<{ medication: Doc<"medications">; member: Doc<"members"> }> {
   const id = ctx.db.normalizeId("medications", medicationId);
@@ -273,10 +283,14 @@ export async function roomForMedication(ctx: QueryCtx | MutationCtx, caller: Cal
   return member;
 }
 
-export async function insertMedication(ctx: MutationCtx, caller: Caller, memberId: string, fields: Pick<Doc<"medications">, "name" | "schedules">): Promise<Doc<"members">> {
+export async function insertMedication(
+  ctx: MutationCtx,
+  caller: Caller,
+  memberId: string,
+  fields: Pick<Doc<"medications">, "name" | "schedules">,
+): Promise<{ medicationId: Id<"medications">; member: Doc<"members"> }> {
   const member = await roomForMedication(ctx, caller, memberId);
-  await ctx.db.insert("medications", { ...fields, memberId: member._id, version: 1 });
-  return member;
+  return { medicationId: await ctx.db.insert("medications", { ...fields, memberId: member._id, version: 1 }), member };
 }
 
 export async function changeMedication(
@@ -337,6 +351,17 @@ export async function readDosesAsNeeded(ctx: QueryCtx | MutationCtx, medication:
   return { found, takenBack };
 }
 
+// The Doses of one Medication that were taken as needed from one instant on and
+// before another. Such a row is made when the Dose is marked, and changes only
+// when that is taken back, so when it was made finds it in the index.
+export async function readDosesTaken(ctx: QueryCtx, medication: Doc<"medications">, from: number, until: number): Promise<Doc<"doses">[]> {
+  const rows = await ctx.db
+    .query("doses")
+    .withIndex("by_medication_due", (q) => q.eq("medicationId", medication._id).eq("dueAt", undefined).gte("_creationTime", from).lt("_creationTime", until))
+    .collect();
+  return rows.filter((dose) => dose.status === "taken");
+}
+
 // One marked Dose, and whose it is.
 export async function openDose(ctx: QueryCtx | MutationCtx, caller: Caller, doseId: string): Promise<Doc<"doses">> {
   const id = ctx.db.normalizeId("doses", doseId);
@@ -357,6 +382,53 @@ export async function putDose(ctx: MutationCtx, by: Id<"members">, medication: D
 export async function whoMarked(ctx: QueryCtx, caller: Caller, { byId }: Doc<"doses">): Promise<{ name?: string; isMe: boolean }> {
   const member = await ctx.db.get("members", byId);
   return { name: member?.name, isMe: caller.kind === "member" && caller.member._id === byId };
+}
+
+// --- Reminders of Doses. No caller asks for these: a job does, or a change to
+// a Medication that was opened above. They give out no more than ids and times
+// (lib/doseReminders.ts), and a Medication only to work out its next Dose.
+
+export type DoseReminder = Doc<"doseReminders">;
+// For the arguments of a job, which names no Health table itself.
+export const medicationIdValidator = v.id("medications");
+type NextDose = Pick<DoseReminder, "at" | "jobId">;
+
+// The Reminder of one Medication, or null while its Reminders are off.
+export async function readReminder(ctx: QueryCtx | MutationCtx, medicationId: Id<"medications">): Promise<DoseReminder | null> {
+  return await ctx.db
+    .query("doseReminders")
+    .withIndex("by_medication", (q) => q.eq("medicationId", medicationId))
+    .first();
+}
+
+// One Member's Reminders that are set for a time before this one.
+export async function readRemindersUntil(ctx: MutationCtx, memberId: Id<"members">, until: number): Promise<DoseReminder[]> {
+  return await ctx.db
+    .query("doseReminders")
+    .withIndex("by_member_at", (q) => q.eq("memberId", memberId).gte("at", 0).lt("at", until))
+    .collect();
+}
+
+export async function readAllReminders(ctx: MutationCtx): Promise<DoseReminder[]> {
+  return await ctx.db.query("doseReminders").collect();
+}
+
+// The Medication that a Reminder is about.
+export async function reminded(ctx: MutationCtx, medicationId: Id<"medications">): Promise<Medication | null> {
+  return await ctx.db.get("medications", medicationId);
+}
+
+export async function putReminder(ctx: MutationCtx, medication: Medication, reminder: DoseReminder | null, next: NextDose): Promise<void> {
+  if (reminder) await moveReminder(ctx, reminder, next);
+  else await ctx.db.insert("doseReminders", { memberId: medication.memberId, medicationId: medication._id, ...next });
+}
+
+export async function moveReminder(ctx: MutationCtx, reminder: DoseReminder, next: NextDose): Promise<void> {
+  await ctx.db.patch("doseReminders", reminder._id, next);
+}
+
+export async function dropReminder(ctx: MutationCtx, reminder: DoseReminder): Promise<void> {
+  await ctx.db.delete("doseReminders", reminder._id);
 }
 
 type RecordOf = { _id: Id<"observations"> | Id<"visits"> | Id<"medications">; memberId: Id<"members"> };
