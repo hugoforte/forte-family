@@ -39,9 +39,12 @@ export function Theme({ viewer }: { viewer: Doc<"members"> }) {
 // A choice the backend keeps. What is picked shows at once, with word that it
 // is being saved, and goes back to what is saved when the backend refuses it.
 // Offline the change waits: Convex sends it once the device is online again.
+// The word that it is saved stays only while it is so: another device, or the
+// other Parent, may change it while this page is open.
 function useSavedChoice<T>(saved: T, save: (value: T) => Promise<unknown>, what: string, done: (value: T) => string) {
   const [pick, setPick] = useState<{ value: T } | null>(null);
   const [message, setMessage] = useState<ReactNode>(null);
+  const [kept, setKept] = useState<{ value: T } | null>(null);
   const newest = useRef(0);
 
   useEffect(() => {
@@ -57,20 +60,21 @@ function useSavedChoice<T>(saved: T, save: (value: T) => Promise<unknown>, what:
     const turn = ++newest.current;
     setPick({ value });
     setMessage(<p role="status" className="form-msg">Saving…</p>);
-    let outcome;
+    let refused: ReactNode = null;
     try {
       await save(value);
-      outcome = <p role="status" className="form-msg status-msg">{done(value)}</p>;
     } catch (err) {
-      outcome = <p role="alert" className="form-msg alert-msg">{`${what} was not saved. ${userMessage(err)}`}</p>;
+      refused = <p role="alert" className="form-msg alert-msg">{`${what} was not saved. ${userMessage(err)}`}</p>;
     }
     // A later pick has its own answer coming.
     if (turn !== newest.current) return;
     setPick(null);
-    setMessage(outcome);
+    setMessage(refused);
+    setKept(refused ? null : { value });
   }
 
-  return { value: pick ? pick.value : saved, choose, message };
+  const word = kept && kept.value === saved ? <p role="status" className="form-msg status-msg">{done(saved)}</p> : null;
+  return { value: pick ? pick.value : saved, choose, message: message ?? word };
 }
 
 function OwnTheme({ own, familyTheme }: { own: string | undefined; familyTheme: string | undefined }) {

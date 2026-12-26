@@ -238,6 +238,21 @@ describe("the Family's theme", () => {
     expect(look.theme).toBe("rooms");
   });
 
+  it("is named as it is now in what the page said before", async () => {
+    backend.set({ own: "rooms" });
+    show(dana);
+    const said = () => screen.queryAllByRole("status").map((status) => status.textContent);
+    fireEvent.click(choice("The Family's theme"));
+    await waitFor(() => expect(said()).toEqual(["You have the Family's theme, Sticker Chart."]));
+    fireEvent.click(choice("Rooms", "The Family's theme"));
+    await waitFor(() => expect(said()).toEqual(["You have the Family's theme, Rooms.", "The Family's theme is Rooms."]));
+    // The other Parent sets it back, and this Member picks one on their phone.
+    act(() => backend.set({ family: "sticker-chart" }));
+    expect(said()).toEqual(["You have the Family's theme, Sticker Chart."]);
+    act(() => backend.set({ own: "rooms" }));
+    expect(said()).toEqual([]);
+  });
+
   it("stays as it was when the backend refuses", async () => {
     show(dana);
     backend.answer = async () => {
