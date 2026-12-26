@@ -17,6 +17,7 @@ import { Section } from "./HealthFormPage";
 import { ToProposals } from "./HealthVisits";
 import { nameOf, useWhose, WhoseHealth, WhoSees } from "./ObservationFields";
 import { SeenText } from "./SeenText";
+import { TakeBackAsk } from "./TakeBackAsk";
 
 // What the form to share hands over when it closes: whose it was, and with whom
 // it is shared, but not what. The browser keeps it with the address.
@@ -115,7 +116,7 @@ function SharedBy({ viewer, person, people, notify }: { viewer: Doc<"members">; 
               <li key={ask.proposalId}>
                 <SeenText seen={ask.seen} now={now} />
                 <p className="note w-full">With {namesText(ask.with)}</p>
-                {!isChild && <ToProposals />}
+                {isChild ? <TakeBackAsk proposalId={ask.proposalId} name={`${seenName(ask.seen)} with ${namesText(ask.with)}`} onTakenBack={notify} /> : <ToProposals />}
               </li>
             ))}
           </ul>

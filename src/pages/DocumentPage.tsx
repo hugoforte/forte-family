@@ -16,6 +16,7 @@ import { fromDateInput, noonOf, toLocalInput } from "../lib/time";
 import { DocumentText, documentLine } from "./DocumentText";
 import { FileView, useKeptFile, usePickedFile, type ShownFile } from "./FileView";
 import { ToProposals } from "./HealthVisits";
+import { TakeBackAsk } from "./TakeBackAsk";
 import { nameOf, WhoSees } from "./ObservationFields";
 import { typedFrom, typedOf, useOpenDocument, type HealthDocument, type TypedDocument } from "./openDocument";
 import { ReportValueText, ValuesChange } from "./ReportValueText";
@@ -323,7 +324,7 @@ function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit
             <EditDocument viewer={viewer} person={person} people={people} onDone={onDone} opened={opened} current={current} values={known?.values.length} theirs={!isChild && ask !== undefined} />
           ) : (
             <div className="card gap-4">
-              {ask && <Asked ask={ask} viewer={viewer} name={nameOf(person, people)} now={now} />}
+              {ask && <Asked ask={ask} viewer={viewer} name={nameOf(person, people)} title={current.title} now={now} onTakenBack={setMessage} />}
               {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
               <NoConnection saving={saving} />
               <div className="btn-row">
@@ -359,7 +360,7 @@ function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit
               )}
             </div>
           )}
-          {!isTyping && !isEditing && <ValuesCard values={values} viewer={viewer} name={nameOf(person, people)} isWaiting={current.isWaiting} disabled={saving} now={now} onType={typeValues} />}
+          {!isTyping && !isEditing && <ValuesCard values={values} viewer={viewer} name={nameOf(person, people)} title={current.title} isWaiting={current.isWaiting} disabled={saving} now={now} onType={typeValues} onTakenBack={setMessage} />}
           <WhoSees viewer={viewer} person={person} people={people} />
       </Beside>
     </>
@@ -414,7 +415,19 @@ function Beside({ isTyping, file, children }: { isTyping: boolean; file: (isShow
   );
 }
 
-function ValuesCard({ values, viewer, name, isWaiting, disabled, now, onType }: { values: Values | undefined | Error; viewer: Doc<"members">; name: string; isWaiting: boolean; disabled: boolean; now: number; onType: () => void }) {
+type ValuesCardProps = {
+  values: Values | undefined | Error;
+  viewer: Doc<"members">;
+  name: string;
+  title: string;
+  isWaiting: boolean;
+  disabled: boolean;
+  now: number;
+  onType: () => void;
+  onTakenBack: (message: string) => void;
+};
+
+function ValuesCard({ values, viewer, name, title, isWaiting, disabled, now, onType, onTakenBack }: ValuesCardProps) {
   const isChild = viewer.role === "child";
   const known = values instanceof Error ? undefined : values;
   const asked = known?.asked;
@@ -438,7 +451,14 @@ function ValuesCard({ values, viewer, name, isWaiting, disabled, now, onType }: 
             <div className="visit-asked">
               <p className="meta">{isChild ? "You asked a Parent for this:" : `${name} asked for this:`}</p>
               <ValuesChange now={known.values} then={asked.lines} today={now} />
-              {isChild ? <p className="meta">It waits for their answer.</p> : <ToProposals />}
+              {isChild ? (
+                <>
+                  <p className="meta">It waits for their answer.</p>
+                  <TakeBackAsk proposalId={asked.proposalId} name={`the values of ${title}`} onTakenBack={onTakenBack} />
+                </>
+              ) : (
+                <ToProposals />
+              )}
             </div>
           )}
           {!(isChild && asked) && (
@@ -473,7 +493,7 @@ function SaveACopy({ file: { bytes } }: { file: ShownFile }) {
   );
 }
 
-function Asked({ ask, viewer, name, now }: { ask: DocumentAsk; viewer: Doc<"members">; name: string; now: number }) {
+function Asked({ ask, viewer, name, title, now, onTakenBack }: { ask: DocumentAsk; viewer: Doc<"members">; name: string; title: string; now: number; onTakenBack: (message: string) => void }) {
   const isChild = viewer.role === "child";
   const who = isChild ? "You asked a Parent" : `${name} asked`;
   const what = { add: " to add it.", delete: " to delete it.", change: " to change it to this:" }[ask.ask];
@@ -482,6 +502,8 @@ function Asked({ ask, viewer, name, now }: { ask: DocumentAsk; viewer: Doc<"memb
       <p className="meta">{who + what}</p>
       {ask.then && <DocumentText document={ask.then} now={now} />}
       {isChild ? <p className="meta">It waits for their answer.</p> : <ToProposals />}
+      {/* One that waits itself has its own button, which deletes the file too. */}
+      {isChild && ask.ask !== "add" && <TakeBackAsk proposalId={ask.proposalId} name={title} onTakenBack={onTakenBack} />}
     </div>
   );
 }

@@ -1296,7 +1296,7 @@ describe("a Child's Medications", () => {
     await act(async () => {});
   });
 
-  it("show what waits, to the Child and to a Parent", () => {
+  it("show what waits, to a Parent, and to the Child, who can take it back", async () => {
     const fields = { name: "Green tablet", amount: "1 tablet", times: [1260], days: EVERY_DAY, timeZone: zone };
     state.medications.theo = ["a", "b", "c"].map((id) => medication(id, `Tablet ${id}`));
     state.asked.theo = [
@@ -1312,11 +1312,17 @@ describe("a Child's Medications", () => {
       "EditTheo asked to stop it.Decide in Proposals",
       "EditTheo asked to delete it.Decide in Proposals",
     ]);
+    noButton(/^Take it back/);
     cleanup();
     show(undefined, theo);
     expect(screen.getByRole("heading", { name: "Waiting for a Parent" })).toBeInTheDocument();
-    expect(rows("Medications")[1]).toMatch(/You asked a Parent to stop it\.$/);
+    expect(rows("Medications")[1]).toMatch(/You asked a Parent to stop it\.Take it back$/);
     noButton(/^Edit/);
+    for (const name of ["Green tablet", "Tablet a", "Tablet b", "Tablet c"]) {
+      fireEvent.click(button(`Take it back: ${name}`));
+      await said(`Taken back: ${name}.`);
+    }
+    expect(state.calls).toEqual(["p1", "p2", "p3", "p4"].map((proposalId) => ["health:takeBackAsk", { proposalId }]));
   });
 });
 
@@ -1936,7 +1942,7 @@ describe("past Doses", () => {
 
   it("are for a Child to ask a Parent to correct, and say so to both until the answer", async () => {
     state.result = { status: "proposed", proposalId: "p1" };
-    const asked = { ...mark(day(22, 8, 5), me), asked: "missed" } as unknown as Mark;
+    const asked = { ...mark(day(22, 8, 5), me), asked: "missed", askedIn: "p1" } as unknown as Mark;
     state.scheduled.theo = [due("syrup", "Cough syrup", day(22, 8), mark(day(22, 8, 5), me))];
     state.effect = () => (state.scheduled.theo = [due("syrup", "Cough syrup", day(22, 8), asked)]);
     show(PAST, theo);
@@ -1946,9 +1952,20 @@ describe("past Doses", () => {
     expect(confirmed).toHaveBeenCalledExactlyOnceWith("You marked this as taken at 8:05 AM. Ask a Parent to correct it to missed? The first mark stays in sight.");
     await act(async () => {});
     expect(state.calls).toMatchObject([["health:correctDose", { status: "missed" }]]);
-    expect(rows("Doses, Tue, Dec 22")).toEqual(["Cough syrup 10 mg8:00 AMMarked at 8:05 AM by youYou asked a Parent to correct this to missed. Taken"]);
+    expect(rows("Doses, Tue, Dec 22")).toEqual(["Cough syrup 10 mg8:00 AMMarked at 8:05 AM by youYou asked a Parent to correct this to missed. Take it backTaken"]);
     noButton(/^Ask to correct/);
+    // The button goes with the ask: the mark takes the focus.
+    state.effect = () => (state.scheduled.theo = [due("syrup", "Cough syrup", day(22, 8), mark(day(22, 8, 5), me))]);
+    const back = button("Take it back: Cough syrup 10 mg, Tue, Dec 22, 8:00 AM");
+    back.focus();
+    fireEvent.click(back);
+    await act(async () => {});
+    expect(state.calls.at(-1)).toEqual(["health:takeBackAsk", { proposalId: "p1" }]);
+    expect(rows("Doses, Tue, Dec 22")[0]).not.toContain("You asked");
+    expect(screen.getByText("Marked at 8:05 AM by you")).toHaveFocus();
+    expect(button(/^Ask to correct to missed/)).toBeInTheDocument();
     cleanup();
+    state.scheduled.theo = [due("syrup", "Cough syrup", day(22, 8), asked)];
     state.people = FAMILY;
     show({ pathname: PAST, state: { whose: "theo" } });
     expect(rows("Doses for Theo, Tue, Dec 22")).toEqual(["Cough syrup 10 mg8:00 AMMarked at 8:05 AM by youTheo asked to correct this to missed. Decide in ProposalsTaken"]);

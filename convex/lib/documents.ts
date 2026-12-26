@@ -8,7 +8,7 @@
 import { ConvexError } from "convex/values";
 import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { requireAccess, type Caller } from "./access";
+import type { Caller } from "./access";
 import { keptFile, MAX_FILE, MB, parseDocument, sameDocument, type DocumentFields } from "./documentRules";
 import {
   changeDocument,
@@ -57,7 +57,7 @@ const parseAbout = (raw: unknown): AboutDocument => {
 const forWhom = async (ctx: MutationCtx, caller: Caller, { documentId }: AboutDocument) => (await openDocument(ctx, caller, documentId)).member.name;
 
 // The file is stored already, and waits (addDocument below). Approved, or made
-// by a Parent, it is kept; declined, it is gone (forgetDeclined).
+// by a Parent, it is kept; declined or taken back, it is gone (dropFileOf).
 const add: ProposalKind<AboutDocument> = {
   area: "health",
   operation: "add",
@@ -92,8 +92,9 @@ const remove: ProposalKind<AboutDocument> = {
 
 export const DOCUMENT_CHANGES = { "document.add": add, "document.edit": edit, "document.delete": remove } satisfies Record<string, ProposalKind<any>>;
 
-// Takes away the file that a declined Proposal asked to add (proposals.ts).
-export async function forgetDeclined(ctx: MutationCtx, proposal: Doc<"proposals">): Promise<void> {
+// Takes away the file that a Proposal asked to add, once a Parent declined it
+// (proposals.ts) or the Child took it back (healthAsks.ts).
+export async function dropFileOf(ctx: MutationCtx, proposal: Doc<"proposals">): Promise<void> {
   if (proposal.kind !== "document.add" || proposal.args === EMPTIED_ARGS) return;
   await dropWaitingDocument(ctx, parseAbout(JSON.parse(proposal.args)).documentId);
 }
@@ -188,11 +189,10 @@ export async function editDocument(ctx: MutationCtx, caller: Caller, args: unkno
   return await applyOrPropose(ctx, caller, "document.edit", args);
 }
 
-// A Child takes back a report that still waits, as if it had not been sent.
-// Whoever may ask may also take back what they asked.
+// A Child takes back a report that still waits, as if it had not been sent: the
+// same as healthAsks.ts, for one that is open on the page.
 export async function takeBackDocument(ctx: MutationCtx, caller: Caller, args: unknown): Promise<{ status: "takenBack" }> {
   const { documentId, version } = parseAbout(args);
-  await requireAccess(ctx, caller, "health", "doOwn");
   await recordHealthChange(ctx, caller, await takeBackWaiting(ctx, caller, documentId, version), "took back a Health Document that waited");
   return { status: "takenBack" };
 }

@@ -297,6 +297,7 @@ describe("the form to share", () => {
     state.toShare = { ...(state.toShare as object), isAsked: true };
     show(about("visit", "v1", "theo"), theo);
     expect(main()).toHaveTextContent("You already asked a Parent about sharing this. It waits for their answer.");
+    expect(screen.getByRole("link", { name: "Take it back under Sharing" })).toHaveAttribute("href", "/health/sharing");
     expect(screen.queryByRole("checkbox")).toBeNull();
     state.toShare = { ...(state.toShare as object), isAsked: false, people: [] };
     refresh();
@@ -443,6 +444,61 @@ describe("the page of Sharing", () => {
     show(sharing("theo"), theo);
     expect(screen.getByRole("heading", { name: "Waiting for a Parent" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Decide in Proposals" })).toBeNull();
+  });
+
+  describe("lets a Child take back what they asked for", () => {
+    const asks = [
+      { proposalId: "p1", seen: KIND, with: ["Wren Marlowe"] },
+      { proposalId: "p2", seen: VISIT, with: ["Wren Marlowe"] },
+    ];
+    const taken = "Take it back: Dentist, Dr. Alvarez with Wren Marlowe";
+    beforeEach(() => {
+      state.shares.theo = { shares: [], asked: asks };
+      state.result = { status: "takenBack" };
+    });
+
+    it("after a question, once, and says so when it is gone", async () => {
+      show(sharing("theo"), theo);
+      confirmed.mockReturnValueOnce(false);
+      click(taken);
+      expect(confirmed).toHaveBeenCalledWith("Take this back: Dentist, Dr. Alvarez with Wren Marlowe? No Parent sees it any more. You can ask again.");
+      expect(state.calls).toEqual([]);
+
+      let answer = () => {};
+      state.answer = new Promise((resolve) => (answer = resolve));
+      screen.getByRole("button", { name: taken }).focus();
+      click(taken);
+      click("Taking it back…");
+      expect(state.calls).toEqual([["health:takeBackAsk", { proposalId: "p2" }]]);
+      expect(screen.queryByRole("status")).toBeNull();
+      // The other one stays, with a button of its own.
+      state.shares.theo = { shares: [], asked: asks.slice(0, 1) };
+      refresh();
+      await act(async () => answer());
+      expect(screen.getByRole("status")).toHaveTextContent("Taken back: Dentist, Dr. Alvarez with Wren Marlowe.");
+      expect(screen.getByRole("status")).toHaveFocus();
+      expect(screen.getAllByRole("button", { name: /^Take it back/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Take it back: Pulse with Wren Marlowe"]);
+    });
+
+    it("and says why when a Parent was faster, or that it waits for a connection", async () => {
+      show(sharing("theo"), theo);
+      state.failure = new ConvexError("A Parent has answered this by now.");
+      click(taken);
+      expect(await screen.findByRole("alert")).toHaveTextContent("A Parent has answered this by now.");
+      state.failure = null;
+      state.answer = new Promise(() => {});
+      click(taken);
+      expect(screen.queryByRole("alert")).toBeNull();
+      state.connection = lost;
+      refresh();
+      expect(list("Asked for").getAllByRole("listitem")[1]).toHaveTextContent("No connection, so it still waits for a Parent. It is taken back as soon as there is one: keep this page open.");
+    });
+
+    it("and offers it to no Parent", () => {
+      show(sharing("theo"));
+      expect(screen.getAllByRole("link", { name: "Decide in Proposals" })).toHaveLength(2);
+      expect(screen.queryByRole("button", { name: /^Take it back/ })).toBeNull();
+    });
   });
 
   it("lists what others share, whose it is, and opens what is more than its row", () => {

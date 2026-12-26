@@ -5,8 +5,8 @@
 // Convex logs the whole value when a validator refuses it (ADR-0012), so no
 // validator here ever gets a health value: a change takes its arguments
 // unchecked and lib/observations.ts, lib/visits.ts, lib/medications.ts,
-// lib/documents.ts, lib/reportValues.ts or lib/shares.ts parses them, with refusals that never repeat what was sent; a
-// read declares no `returns`.
+// lib/documents.ts, lib/reportValues.ts, lib/shares.ts or lib/healthAsks.ts parses them,
+// with refusals that never repeat what was sent; a read declares no `returns`.
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v, type Validator } from "convex/values";
 import { internal } from "./_generated/api";
@@ -29,6 +29,7 @@ import {
 } from "./lib/documents";
 import { hasDoseReminders } from "./lib/doseReminders";
 import { healthPeople, NO_SUCH_RECORD } from "./lib/healthAccess";
+import { takeBackAsk as takeBackOneAsk, type TakeBackAsk } from "./lib/healthAsks";
 import {
   addMedication as addOneMedication,
   askedMedications,
@@ -122,6 +123,13 @@ export const latest = query({
 export const proposed = query({
   args: { proposalId: v.string() },
   handler: async (ctx, { proposalId }) => await proposedChange(ctx, await getCaller(ctx), proposalId),
+});
+
+// Takes back what a Child asked for here, of any kind, that still waits.
+export const takeBackAsk = mutation({
+  args: unchecked<TakeBackAsk>(),
+  returns: v.object({ status: v.literal("takenBack") }),
+  handler: async (ctx, args: unknown) => await takeBackOneAsk(ctx, await getCaller(ctx), args),
 });
 
 // One Member's Observations, newest first, of one kind or of all.

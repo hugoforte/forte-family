@@ -10,6 +10,7 @@ import { formatDate, formatDay, startOfDay } from "../lib/time";
 import { Back, DueRow, Name, ParentMarks, Standing, usePress, type During } from "./DosesToday";
 import { ToProposals } from "./HealthVisits";
 import { nameOf, useWhose, WhoSees, WhoseHealth } from "./ObservationFields";
+import { TakeBackAsk } from "./TakeBackAsk";
 
 // How many days are read at a time.
 const DAYS = 21;
@@ -209,7 +210,7 @@ function PastRow({ d, day, dayName, now, mayMark, corrects, whose, isChild, onGo
   const { row, line, press, saving, said } = usePress(isDue ? `${d.medicationId} ${d.dueAt}` : d.dose._id, always, last?._id ?? "", during, last ? [last] : []);
   const what = `${name}${amount === undefined ? "" : ` ${amount}`}, ${dayName}, ${isDue ? dueText(d) : markedText(whenOf(d), day, now)}`;
   const to = last && correctedTo(last.status, isDue);
-  const asked = dose?.asked;
+  const { asked, askedIn } = dose ?? {};
 
   function correctIt() {
     if (!dose || !last || !to) return;
@@ -225,6 +226,15 @@ function PastRow({ d, day, dayName, now, mayMark, corrects, whose, isChild, onGo
     await press(() => takeBack({ doseId: dose._id, at: dose.at }), question, dose);
     onGone(heading);
   }
+
+  // What the Child asked for is gone, and its button with it: the mark that
+  // stands takes the focus.
+  const [isTakenBack, setTakenBack] = useState(false);
+  useLayoutEffect(() => {
+    if (!isTakenBack || asked) return;
+    setTakenBack(false);
+    if (document.activeElement === document.body) line.current?.focus({ preventScroll: true });
+  }, [isTakenBack, asked, line]);
 
   return (
     <li ref={row} className="dose">
@@ -247,6 +257,7 @@ function PastRow({ d, day, dayName, now, mayMark, corrects, whose, isChild, onGo
             {isChild ? "You asked a Parent" : `${whose} asked`} to correct this to {statusWord(asked)}. {!isChild && <ToProposals />}
           </p>
         )}
+        {isChild && askedIn && <TakeBackAsk proposalId={askedIn} name={what} onTakenBack={() => setTakenBack(true)} />}
         {corrects && isToCorrect(d, now) && to && !(isChild && asked) && (
           <button type="button" aria-disabled={saving} aria-label={saving ? undefined : `${isChild ? "Ask to correct" : "Correct"} to ${STATUS_WORDS[to]}: ${what}`} onClick={correctIt} className="btn btn-quiet btn-inline">
             {saving ? "Saving…" : `${isChild ? "Ask to correct" : "Correct"} to ${STATUS_WORDS[to]}`}

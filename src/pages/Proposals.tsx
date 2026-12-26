@@ -4,9 +4,11 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { AREA_NAMES, PROPOSAL_STATUS_NAMES } from "../../convex/lib/accessRules";
+import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { userMessage } from "../lib/errors";
 import { HealthProposal } from "./HealthProposal";
+import { TakeBackAsk } from "./TakeBackAsk";
 
 type Entry = FunctionReturnType<typeof api.proposals.mine>[number];
 
@@ -18,6 +20,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
   const mine = useQuery(api.proposals.mine, {});
   const decide = useMutation(api.proposals.decide);
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<Id<"proposals"> | null>(null);
 
   async function run(proposalId: Id<"proposals">, approve: boolean, recordSeen?: true) {
@@ -38,6 +41,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
         <h1>Proposals</h1>
       </div>
       {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
+      <PageMessage message={message} takesFocus />
       <div className="columns">
         {isParent && (
           <div className="col">
@@ -88,6 +92,8 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                     {PROPOSAL_STATUS_NAMES[p.status]}
                     {p.decidedByName ? ` by ${p.decidedByName}` : ""}
                   </p>
+                  {/* Two alike are told apart by when they were asked. */}
+                  {!isParent && p.area === "health" && p.status === "pending" && <TakeBackAsk proposalId={p._id} name={`${p.summary}, ${new Date(p.at).toLocaleString()}`} onTakenBack={setMessage} />}
                 </li>
               ))}
             </ul>

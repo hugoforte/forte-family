@@ -292,14 +292,16 @@ export async function medicationOf(ctx: QueryCtx, caller: Caller, medicationId: 
 
 // A mark as the caller reads it, with the name of whoever made it, read once
 // for all of them, and with what a Parent corrected later, the oldest first.
-// `asked`: what a Child asked a Parent to correct it to.
-function markReader(ctx: QueryCtx, caller: Caller, asked = new Map<string, CorrectedStatus>()) {
+// `asked`: what a Child asked a Parent to correct it to, and `askedIn` in which
+// Proposal.
+type AskedCorrection = { asked: CorrectedStatus; askedIn: Id<"proposals"> };
+function markReader(ctx: QueryCtx, caller: Caller, asked = new Map<string, AskedCorrection>()) {
   const names = new Map<string, ReturnType<typeof whoMarked>>();
   const signed = async <T extends Pick<Dose, "status" | "at" | "byId"> & { _id: string }>({ _id, status, at, byId }: T) => {
     if (!names.has(byId)) names.set(byId, whoMarked(ctx, caller, { byId }));
     return { _id: _id as T["_id"], status, at, by: await names.get(byId)! };
   };
-  return async (dose: Dose, corrections: DoseCorrection[] = []) => ({ ...(await signed(dose)), corrections: await Promise.all(corrections.map(signed)), asked: asked.get(dose._id) });
+  return async (dose: Dose, corrections: DoseCorrection[] = []) => ({ ...(await signed(dose)), corrections: await Promise.all(corrections.map(signed)), asked: asked.get(dose._id)?.asked, askedIn: asked.get(dose._id)?.askedIn });
 }
 type MarkReader = ReturnType<typeof markReader>;
 type Corrections = Awaited<ReturnType<typeof readCorrections>>;
@@ -437,9 +439,14 @@ export async function proposedMedication(ctx: QueryCtx, caller: Caller, proposal
 }
 
 // What one Member asked a Parent to correct, by Dose.
-async function askedCorrections(ctx: QueryCtx, caller: Caller, memberId: string): Promise<Map<string, CorrectedStatus>> {
+async function askedCorrections(ctx: QueryCtx, caller: Caller, memberId: string): Promise<Map<string, AskedCorrection>> {
   const asks = (await readWaiting(ctx, caller, memberId)).filter(({ kind }) => kind === "dose.correct");
-  return new Map(asks.map(({ args }) => correct.parse(JSON.parse(args))).map(({ doseId, status }) => [doseId, status]));
+  return new Map(
+    asks.map(({ _id: askedIn, args }) => {
+      const { doseId, status: asked } = correct.parse(JSON.parse(args));
+      return [doseId, { asked, askedIn }];
+    }),
+  );
 }
 
 // What a waiting Proposal about the mark of a Dose is about: the Dose as it is

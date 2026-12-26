@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
@@ -131,7 +131,12 @@ function ShareForm({ viewer, about: { whose, what, of }, shown }: { viewer: Doc<
         <GoesAlong seen={seen} />
       </Section>
       {isAsked ? (
-        <p className="notice m-0">You already asked a Parent about sharing this. It waits for their answer.</p>
+        <p className="notice m-0">
+          You already asked a Parent about sharing this. It waits for their answer.{" "}
+          <Link to="/health/sharing" replace state={{ whose } satisfies FromShare} className="text-link">
+            Take it back under Sharing
+          </Link>
+        </p>
       ) : people.length === 0 ? (
         <p className="notice m-0">There is nobody to share it with. {isChild ? "Your Parents see your Health anyway, and no other Child has Access to Health." : "No other Member has Access to Health."}</p>
       ) : (

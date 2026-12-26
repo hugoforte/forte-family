@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   // an Error when it is refused.
   proposed: {} as Record<string, unknown>,
   decide: vi.fn(async () => null),
+  takeBack: vi.fn(async () => ({ status: "takenBack" })),
   // The file of a report, and what draws it.
   read: vi.fn(),
   draw: vi.fn(),
@@ -44,7 +45,8 @@ vi.mock("convex/react", () => ({
         return [key, state.proposed[args.proposalId]];
       }),
     ),
-  useMutation: () => state.decide,
+  useMutation: (mutation: Parameters<typeof getFunctionName>[0]) => (getFunctionName(mutation) === "health:takeBackAsk" ? state.takeBack : state.decide),
+  useConvexConnectionState: () => ({ isWebSocketConnected: true, connectionRetries: 0 }),
   useAction: () => state.read,
 }));
 vi.mock("../lib/files", () => ({ openFile: async () => ({ pages: 1, draw: state.draw, close: () => {} }) }));
@@ -90,6 +92,24 @@ describe("Proposals", () => {
     expect(state.asked).not.toContain("proposals:pending");
     expect(screen.queryByRole("list", { name: "Waiting for a Parent" })).toBeNull();
     expect(screen.getByText("Declined by Pat")).toBeTruthy();
+  });
+
+  it("lets a Child take back what they asked for in Health and nobody answered, of two alike by when it was", async () => {
+    const at = (minute: number) => new Date(2026, 11, 24, 8, minute).getTime();
+    const ask = (id: string, status: string, extra = {}) => entry(id, status, { area: "health", summary: "Delete a Weight for Robin", proposer: "Robin", ...extra });
+    state.mine = [ask("a", "pending", { at: at(30) }), ask("b", "pending", { at: at(10) }), ask("c", "approved", { at: at(5) }), entry("d", "pending")];
+    const confirmed = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { unmount } = render(<Proposals viewer={child} />);
+    const name = `Delete a Weight for Robin, ${new Date(at(10)).toLocaleString()}`;
+    expect(screen.getAllByRole("button")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: `Take it back: ${name}` }));
+    expect(state.takeBack).toHaveBeenCalledExactlyOnceWith({ proposalId: "b" });
+    expect(await screen.findByRole("status")).toHaveTextContent(`Taken back: ${name}.`);
+    confirmed.mockRestore();
+    unmount();
+    state.pending = [];
+    render(<Proposals viewer={parent} />);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });
 

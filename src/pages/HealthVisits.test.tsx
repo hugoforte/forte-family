@@ -622,15 +622,20 @@ describe("a Child's Visits", () => {
     await status("Sent to a Parent as a Proposal.");
   });
 
-  it("show what waits, and take one ask at a time", () => {
+  it("show what waits, take one ask at a time, and can take each back", async () => {
     state.asked.theo = [
       { proposalId: "p1", ask: "add", then: { kind: "doctor", with: "Dr. Chen", at: day(1, 5, 8, 0, 2027), note: "My knee" } },
       { proposalId: "p2", ask: "change", visitId: "t1", then: { kind: "dentist", with: "Dr. Alvarez", at: day(12, 26, 16, 0) } },
     ];
     show("/health/visits", theo);
     expect(heading("Waiting for a Parent")).toBeInTheDocument();
-    expect(rows("Asked for")).toEqual(["Doctor, Dr. ChenTue, Jan 5, 8:00 AM · in 10 daysMy knee"]);
-    expect(rows("Coming up")).toEqual(["Dentist, Dr. AlvarezToday, 3:00 PMShareYou asked a Parent to change it to this:Dentist, Dr. AlvarezToday, 4:00 PM"]);
+    expect(rows("Asked for")).toEqual(["Doctor, Dr. ChenTue, Jan 5, 8:00 AM · in 10 daysMy kneeTake it back"]);
+    expect(rows("Coming up")).toEqual(["Dentist, Dr. AlvarezToday, 3:00 PMShareYou asked a Parent to change it to this:Dentist, Dr. AlvarezToday, 4:00 PMTake it back"]);
+    fireEvent.click(button(/^Take it back: Doctor, Dr\. Chen, Tue, Jan 5/));
+    await status(confirmed.mock.lastCall![0].replace("Take this back", "Taken back").replace(/\?.*/, "."));
+    fireEvent.click(button(/^Take it back: Dentist, Dr\. Alvarez, Today, 3:00/));
+    await status("Taken back: Dentist, Dr. Alvarez, Today, 3:00 PM.");
+    expect(state.calls).toEqual(["p1", "p2"].map((proposalId) => ["health:takeBackAsk", { proposalId }]));
   });
 
   it("show a Parent what their Child asked for, with the way to decide", () => {
@@ -642,6 +647,7 @@ describe("a Child's Visits", () => {
     expect(heading("Theo asked to add")).toBeInTheDocument();
     expect(rows("Coming up for Theo")).toEqual(["Dentist, Dr. AlvarezToday, 3:00 PMEditTheo asked to delete it.Decide in Proposals"]);
     expect(screen.getAllByRole("link", { name: "Decide in Proposals" }).map((a) => a.getAttribute("href"))).toEqual(["/proposals", "/proposals"]);
+    expect(screen.queryByRole("button", { name: /^Take it back/ })).toBeNull();
     fireEvent.click(button(/^Edit Dentist/));
     expect(screen.getByText("Theo asked for a change to this Visit, which waits in Proposals. Saving yours ends it.")).toBeInTheDocument();
   });

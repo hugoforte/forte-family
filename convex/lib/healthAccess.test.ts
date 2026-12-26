@@ -71,6 +71,7 @@ describe("the way to a Health table", () => {
       "healthShares.ts",
       "lib/documents.ts",
       "lib/doseReminders.ts",
+      "lib/healthAsks.ts",
       "lib/medications.ts",
       "lib/observations.ts",
       "lib/proposals.ts",
