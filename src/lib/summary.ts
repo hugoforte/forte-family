@@ -142,15 +142,17 @@ const afterName = (amount: string | undefined): string => (amount === undefined 
 const amountAndTiming = (schedule: Schedule, now: number): string =>
   `${schedule.amount === undefined ? "" : `${amountText(schedule.amount)}, `}${timingText(schedule, now, schedule).replace(/^(Every|As)/, (word) => word.toLowerCase())}`;
 
-// What it was before the last change, when that was within the counted days:
-// some of the Doses beside it were that.
-function beforeThat({ schedules }: Medication, now: number): string | undefined {
-  const before = schedules.filter(({ from }) => from <= now).at(-2);
-  if (before?.until === undefined || before.until <= dosesFrom(now)) return undefined;
-  // One that ended at a midnight was last taken on the day before.
-  const until = formatDate(before.until - 1, now);
-  const when = before.from > dosesFrom(now) ? `From ${formatDate(before.from, now)} until ${until}` : `Until ${until}`;
-  return `${when}: ${amountAndTiming(before, now)}`;
+// All that it was before within the counted days, the latest first: some of the
+// Doses beside it were that.
+function beforeThat({ schedules }: Medication, now: number): string[] {
+  const before = schedules.filter(({ from }) => from <= now).slice(0, -1);
+  return before.reverse().flatMap((schedule) => {
+    if (schedule.until === undefined || schedule.until <= dosesFrom(now)) return [];
+    // One that ended at a midnight was last taken on the day before.
+    const until = formatDate(schedule.until - 1, now);
+    const when = schedule.from > dosesFrom(now) ? `From ${formatDate(schedule.from, now)} until ${until}` : `Until ${until}`;
+    return [`${when}: ${amountAndTiming(schedule, now)}`];
+  });
 }
 
 const byWhom = (word: Pick<Mark, "by">, viewerName: string) => (word.by.isMe ? viewerName : whoText(word));
@@ -199,7 +201,7 @@ export function paperOf(facts: Facts, about: About, parts: Part[], questions: st
       const when = [
         current && timingText(current, now, current),
         current && `In the app like this since ${date(current.from)}`,
-        beforeThat(medication, now),
+        ...beforeThat(medication, now),
         next && `From ${date(next.from)}: ${amountAndTiming(next, now)}`,
       ];
       return [{ strong: medication.name, text: afterName(shown.amount) }, { text: when.filter(Boolean).join("\n") }, ...doses(medication._id)];
@@ -213,7 +215,7 @@ export function paperOf(facts: Facts, about: About, parts: Part[], questions: st
       columns: ["Medication", "Stopped", ...dosesTitle],
       rows: stopped.map((medication) => {
         const { amount } = medication.schedules[medication.schedules.length - 1];
-        return [{ strong: medication.name, text: afterName(amount) }, { text: [date(medication.stoppedAt!), beforeThat(medication, now)].filter(Boolean).join("\n") }, ...doses(medication._id)];
+        return [{ strong: medication.name, text: afterName(amount) }, { text: [date(medication.stoppedAt!), ...beforeThat(medication, now)].join("\n") }, ...doses(medication._id)];
       }),
     });
   }

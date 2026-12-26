@@ -204,6 +204,25 @@ describe("what goes in", () => {
     expect(when({ stopped: [changed(day(12, 21), undefined, { stoppedAt: day(12, 23) })] })).toBe("White tablet 20 mg | Dec 23 / Until Dec 21: 10 mg, every day at 8:00 AM");
   });
 
+  it("lists every change within the counted days, the latest first, also when another one is still to come", () => {
+    const { from: _, ...schedule } = medicine("white", "White tablet").schedules[0];
+    const amounts = (...changes: [amount: string, from: number][]) => changes.map(([amount, from], i) => ({ ...schedule, amount, from, until: changes[i + 1]?.[1] }));
+    const whenOf = (schedules: object[], over?: object) => {
+      const medication = medicine("white", "White tablet", { schedules, ...over });
+      const medications = { taken: over ? [] : [medication], stopped: over ? [medication] : [], moreStopped: false };
+      return onOneLine(wordsOf(section(paper(facts({ medications })), over ? "stopped" : "now"))![0]).split(" | ")[1];
+    };
+    const often = "every day at 8:00 AM";
+    // The first of them ended before the counted days.
+    const four = amounts(["5 mg", day(1, 1)], ["10 mg", day(12, 2, 0)], ["15 mg", day(12, 16, 0)], ["20 mg", day(12, 19, 0)], ["25 mg", day(12, 22, 0)]);
+    const before = `From Dec 19 until Dec 21: 20 mg, ${often} / From Dec 16 until Dec 18: 15 mg, ${often} / Until Dec 15: 10 mg, ${often}`;
+    expect(whenOf(four)).toBe(`Every day at 8:00 AM / In the app like this since Dec 22 / ${before}`);
+    expect(whenOf(four, { stoppedAt: day(12, 23) })).toBe(`Dec 23 / ${before}`);
+    expect(whenOf(amounts(["10 mg", day(1, 1)], ["15 mg", day(12, 20, 0)], ["20 mg", day(12, 27, 0)]))).toBe(
+      `Every day at 8:00 AM / In the app like this since Dec 20 / Until Dec 19: 10 mg, ${often} / From Dec 27: 20 mg, ${often}`,
+    );
+  });
+
   it("breaks no line between a number and its unit, and does in an amount of many words", () => {
     const amounts = (amount: string) => section(paper(facts({ medications: { taken: [medicine("white", "White tablet", { schedules: [{ ...DAILY, amount: "5 mg", from: day(1, 1), until: day(12, 21) }, { ...DAILY, amount, from: day(12, 21) }] })], stopped: [], moreStopped: false } })), "now")!.rows[0].map(({ text }) => text);
     expect(amounts("10 mg")[0]).toBe(" 10\u00a0mg");
