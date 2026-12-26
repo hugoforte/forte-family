@@ -457,8 +457,7 @@ describe("today's Doses", () => {
 
   it("are marked by a Parent for a Child whose changes wait", () => {
     state.mayMark = false;
-    now(due("white", "White tablet", MORNING, mark(NOW, avery)), due("white", "White tablet", EVENING));
-    state.scheduled.theo = state.scheduled.dana;
+    theos(due("white", "White tablet", MORNING, mark(NOW, avery)), due("white", "White tablet", EVENING));
     show(undefined, theo);
     expect(screen.getByText("A Parent marks your Doses.")).toBeInTheDocument();
     expect(rows("Doses today")).toEqual(["White tablet 10 mg8:00 AMMarked as taken at 10:00 AM by Avery MarloweTaken", "White tablet 10 mg8:00 PMNot marked yet"]);
@@ -1033,15 +1032,15 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
   });
 
   it("says that a Dose taken as needed was not added, once the Member is back", async () => {
-    state.asNeeded = { dana: [asNeeded([])] };
+    state.asNeeded = { theo: [asNeeded([])] };
     state.result = { status: "already" };
-    state.effect = () => (state.asNeeded = { dana: [asNeeded([mark(NOW, avery, "taken", "theirs")])] });
-    const router = show();
+    state.effect = () => (state.asNeeded = { theo: [asNeeded([mark(NOW, avery, "taken", "theirs")])] });
+    const router = show(THEOS);
     let answer = () => {};
     state.answer = new Promise((resolve) => (answer = resolve));
     fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
     await act(async () => router.navigate("/chores"));
-    await act(async () => router.navigate("/health/medications"));
+    await act(async () => router.navigate(THEOS.pathname, { state: THEOS.state }));
     await act(async () => answer());
     expect(screen.getByRole("status")).toHaveTextContent(/so yours is not added/);
   });
@@ -1061,9 +1060,10 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
   });
 
   it("is still on its way when someone else's mark comes in first", async () => {
-    show();
+    theos(due("white", "White tablet", MORNING));
+    show(THEOS);
     const answer = markOnItsWay();
-    now(due("white", "White tablet", MORNING, mark(NOW, avery)));
+    theos(due("white", "White tablet", MORNING, mark(NOW, avery)));
     refresh();
     fireEvent.click(button("Sign out"));
     expect(asks()).toBe(true);
