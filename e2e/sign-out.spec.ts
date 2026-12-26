@@ -2,15 +2,17 @@ import type { Page } from "@playwright/test";
 import { decodeJwt } from "jose";
 import { expect, letRedirectsThrough, test } from "./test";
 import { TEST_ACCOUNTS } from "../convex/seedData";
-import { emailedCode, signInAs, withNewcomer, withOwnAccount, workosClientId, type Account } from "./auth";
+import { emailedCode, offersCode, signInAs, withMembersAccount, withNewcomer, withOwnAccount, workosClientId } from "./auth";
+import { codeField, passwordField, reachField } from "./authkit";
 
 // A sign-out that WorkOS does not hear of, against the real WorkOS: that a
 // token says when someone signed in and a renewal keeps it, whom AuthKit asks
 // to sign in after max_age=0, and that a session can be ended later. The other
 // cases are in src/MemberSession.test.tsx, with a fake that behaves the same.
 //
-// Whoever signs in here is no Member: their page has a "Sign out" too. No
-// check compares a token itself, because a failed one prints what it got.
+// Whoever fills in AuthKit's form here is no Member: their page has a "Sign
+// out" too. No check compares a token itself, because a failed one prints what
+// it got.
 
 const signedIn = (page: Page) => page.getByRole("heading", { name: "You're not a Member of this Family" });
 const signInButton = (page: Page) => page.getByRole("button", { name: "Sign in" });
@@ -42,25 +44,27 @@ const LOGOUT = "**/user_management/sessions/logout**";
 const keepFromWorkos = (page: Page) => page.context().route(LOGOUT, (route) => route.abort());
 const letWorkosHear = (page: Page) => page.context().unroute(LOGOUT);
 
-async function signOutOffline(page: Page): Promise<void> {
+async function signOutOffline(page: Page, { losing }: { losing?: string } = {}): Promise<void> {
   await page.context().setOffline(true);
   await page.getByRole("button", { name: "Sign out" }).click();
+  if (losing) await page.getByRole("button", { name: losing }).click();
   await expect.poll(() => page.url()).toContain("chrome-error:");
   await page.context().setOffline(false);
 }
 
-// AuthKit's form.
-const emailField = (page: Page) => page.locator('input[type="email"]');
-const passwordField = (page: Page) => page.locator('input[type="password"]');
-
-async function fillInPassword(page: Page, { password }: Account): Promise<void> {
-  await passwordField(page).fill(password);
-  await passwordField(page).press("Enter");
-}
-async function fillInForm(page: Page, account: Account): Promise<void> {
-  await emailField(page).fill(account.email);
-  await emailField(page).press("Enter");
-  await fillInPassword(page, account);
+// Fills in AuthKit's form: the password of someone who has one, or else the
+// code AuthKit emails them.
+type Who = { email: string; password?: string };
+async function fillInForm(page: Page, { email, password }: Who): Promise<{ askedWho: boolean }> {
+  const asked = await reachField(page, password ? "password" : "code", email);
+  if (password) {
+    await passwordField(page).fill(password);
+    await passwordField(page).press("Enter");
+  } else {
+    // The form goes on by itself at the last digit.
+    await codeField(page).fill(await emailedCode(email, "magic_auth"));
+  }
+  return asked;
 }
 
 // With a connection: the browser goes to WorkOS, which ends the session.
@@ -72,22 +76,21 @@ async function signOutOnline(page: Page): Promise<void> {
 
 // Taps "Sign in" once and gives AuthKit all it asks for. Answers when WorkOS
 // says they signed in, whether AuthKit asked for an email address or knew whom
-// to ask, and whether it emailed them a code.
-async function signInOnce(page: Page, who: Account): Promise<{ signedInAt: number; askedWho: boolean; askedCode: boolean }> {
+// to ask, and whether it had them prove the address with a code after a password.
+async function signInOnce(page: Page, who: Who): Promise<{ signedInAt: number; askedWho: boolean; askedProof: boolean }> {
   await page.goto("/");
   const traded = page.waitForResponse((res) => new URL(res.url()).pathname === "/user_management/authenticate" && res.request().method() === "POST", { timeout: 60_000 });
   await signInButton(page).click();
-  await expect(emailField(page).or(passwordField(page)).first()).toBeVisible();
-  const askedWho = !(await passwordField(page).isVisible());
-  await (askedWho ? fillInForm : fillInPassword)(page, who);
-  const codeField = page.getByRole("textbox", { name: "One-time code" });
-  await expect(codeField.or(signedIn(page)).first()).toBeVisible({ timeout: 15_000 });
-  const askedCode = await codeField.isVisible();
-  // The form goes on by itself at the last digit.
-  if (askedCode) await codeField.fill(await emailedCode(who.email));
+  const { askedWho } = await fillInForm(page, who);
+  let askedProof = false;
+  if (who.password) {
+    await expect(codeField(page).or(signedIn(page)).first()).toBeVisible({ timeout: 15_000 });
+    askedProof = await codeField(page).isVisible();
+    if (askedProof) await codeField(page).fill(await emailedCode(who.email, "email_verification"));
+  }
   const { access_token: accessToken } = (await (await traded).json()) as { access_token: string };
   await expect(page.getByText(who.email)).toBeVisible();
-  return { signedInAt: decodeJwt<{ auth_time: number }>(accessToken).auth_time, askedWho, askedCode };
+  return { signedInAt: decodeJwt<{ auth_time: number }>(accessToken).auth_time, askedWho, askedProof };
 }
 
 async function staysIn(page: Page, { email }: { email: string }): Promise<void> {
@@ -136,9 +139,9 @@ test("after a sign-out without a connection AuthKit asks for a new sign-in", asy
     await signOutOffline(page);
     await page.goto("/");
     await signInButton(page).click();
-    await expect(passwordField(page).or(emailField(page)).first()).toBeVisible();
+    const { askedWho } = await reachField(page, "password", account.email);
     expect(new URL(page.url()).hostname).toMatch(/authkit\.app$/);
-    await expect.soft(emailField(page)).toHaveCount(0);
+    expect.soft(askedWho).toBe(false);
 
     // It does know it: a sign-in from before the sign-out, which does not ask
     // for a new one, comes back by itself. The app refuses that one.
@@ -161,8 +164,7 @@ test("after a sign-out without a connection AuthKit asks for a new sign-in", asy
     await page.context().unroute(authorize);
     await page.goto("/");
     await signInButton(page).click();
-    await expect(passwordField(page).or(emailField(page)).first()).toBeVisible();
-    await (await emailField(page).isVisible() ? fillInForm : fillInPassword)(page, account);
+    await fillInForm(page, account);
     await expect(signedIn(page)).toBeVisible();
     await letWorkosHear(page);
     expect(await page.evaluate(() => localStorage.getItem("forteFamily.sessionToEnd") === null)).toBe(true);
@@ -218,7 +220,7 @@ for (const how of ["added", "invited"] as const) {
         await signOutOffline(page);
         const firstTime = await signInOnce(page, child);
         expect(firstTime.askedWho).toBe(true);
-        if (how === "added") expect(firstTime.askedCode).toBe(true);
+        if (how === "added") expect(firstTime.askedProof).toBe(true);
         await staysIn(page, child);
         await expect(parentsTab.getByText(parent.email)).toHaveCount(0);
         await parentsTab.goto("/");
@@ -255,4 +257,87 @@ test("the next to sign in after a sign-out without a connection gets a form of t
       await expect(page.getByText(next.email)).toBeVisible();
     }),
   );
+});
+
+test("a note that is lost at a sign-out without a connection holds nobody up, and the next to sign in sees nothing of it", async ({ page }) => {
+  test.slow();
+  await letRedirectsThrough(page);
+  const note = "Made up, and not saved.";
+  await withOwnAccount(async (next) => {
+    // Playwright presses "Leave" when the browser asks before a page goes.
+    let asked = 0;
+    page.on("dialog", (dialog) => (asked++, dialog.accept()));
+    await signInAs(page, TEST_ACCOUNTS.parent.email);
+    await page.goto("/health/visits");
+    await page.getByRole("button", { name: "Add a Visit" }).click();
+    await page.getByRole("form", { name: "Add a Visit" }).getByLabel("What came of it").fill(note);
+    await signOutOffline(page, { losing: "Sign out and lose it" });
+    expect(asked).toBe(0);
+
+    await page.goto("/health/visits");
+    await expect(signInButton(page)).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect((await signInOnce(page, next)).askedWho).toBe(true);
+    await staysIn(page, next);
+    await page.goto("/health/visits");
+    await expect(page.getByText(next.email)).toBeVisible();
+    await expect(page.getByText(note)).toHaveCount(0);
+  });
+});
+
+// As in production, where a code by email is the only way in. Staging's form may
+// offer a password too. WorkOS emails an address three codes a minute at most.
+test.describe("with a code by email", () => {
+  test.beforeEach(async ({ page }) => {
+    test.setTimeout(180_000);
+    test.skip(!(await offersCode()), "skipped: Magic Auth is off in the test environment");
+    await letRedirectsThrough(page);
+  });
+
+  test("one tap is enough after a sign-out with a connection, and while WorkOS holds the old session open", async ({ page }) => {
+    await withMembersAccount(async (member) => {
+      const first = await signInOnce(page, member);
+      expect(first.askedWho).toBe(true);
+      await staysIn(page, member);
+
+      await signOutOnline(page);
+      const second = await signInOnce(page, member);
+      expect(second.askedWho).toBe(true);
+      expect(second.signedInAt).toBeGreaterThan(first.signedInAt);
+      await staysIn(page, member);
+
+      await keepFromWorkos(page);
+      await signOutOffline(page);
+      const third = await signInOnce(page, member);
+      expect(third.signedInAt).toBeGreaterThan(second.signedInAt);
+      await staysIn(page, member);
+      // Also once WorkOS can hear again: nothing ends the session they are in.
+      await letWorkosHear(page);
+      await staysIn(page, member);
+    });
+  });
+
+  test("on a shared tablet two Members take turns after sign-outs without a connection", async ({ page }) => {
+    await withMembersAccount((child) =>
+      // This one has a password too, and does not use it.
+      withOwnAccount(async ({ email }) => {
+        const parent = { email };
+        const first = await signInOnce(page, child);
+        await signOutOffline(page);
+        const back = await signInOnce(page, child);
+        expect(back.signedInAt).toBeGreaterThan(first.signedInAt);
+        await staysIn(page, child);
+
+        await signOutOffline(page);
+        expect((await signInOnce(page, parent)).askedWho).toBe(true);
+        await staysIn(page, parent);
+        await expect(page.getByText(child.email)).toHaveCount(0);
+
+        await signOutOnline(page);
+        expect((await signInOnce(page, child)).askedWho).toBe(true);
+        await staysIn(page, child);
+        await expect(page.getByText(parent.email)).toHaveCount(0);
+      }),
+    );
+  });
 });

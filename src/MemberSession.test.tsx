@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLIENT_ID, FakeWorkos, REFRESH_TOKEN_KEY } from "./test/fakeWorkos";
+import { CLIENT_ID, FakeWorkos, freshBrowser, REFRESH_TOKEN_KEY, sendBack } from "./test/fakeWorkos";
 
 // The real AuthKit library in several tabs of one browser, which share its
 // storage, against a WorkOS that is faked at the network.
@@ -62,10 +62,7 @@ type Tab = Awaited<ReturnType<typeof openTab>>;
 
 // WorkOS sends the browser back to the app, in the tab that left for it.
 async function comeBack(address: string, code: string): Promise<Tab> {
-  const state = new URL(address).searchParams.get("state")!;
-  // Each tab has its own, and jsdom has one tab.
-  sessionStorage.setItem("workos:code-verifier", "this tab's");
-  window.history.pushState({}, "", `/callback?code=${code}&state=${encodeURIComponent(state)}`);
+  sendBack(address, code);
   return await openTab();
 }
 
@@ -85,27 +82,8 @@ const maxAge = (address: string) => new URL(address).searchParams.get("max_age")
 beforeEach(() => {
   went.to = [];
   went.anew = 0;
-  localStorage.clear();
-  sessionStorage.clear();
-  window.history.replaceState({}, "", "/");
   workos = new FakeWorkos();
-  vi.stubGlobal("fetch", workos.fetch);
-  // jsdom has no locks: one at a time, as the browser gives them to all tabs.
-  let last: Promise<unknown> = Promise.resolve();
-  const request = (_: string, __: unknown, work: () => Promise<unknown>) => {
-    const mine = last.then(work);
-    last = mine.catch(() => {});
-    return mine;
-  };
-  Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
-  // AuthKit looks every second whether to renew, and goes on after a tab is
-  // closed here. The tests renew by hand.
-  const setTimer = globalThis.setTimeout;
-  vi.stubGlobal("setTimeout", ((work: () => void, ms?: number, ...args: []) =>
-    ms === 1000 && String(work).includes("onBeforeAutoRefresh") ? undefined : setTimer(work, ms, ...args)) as typeof setTimeout);
-  // jsdom says it cannot navigate when AuthKit leaves for its sign-out page.
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(console, "debug").mockImplementation(() => {});
+  freshBrowser(workos);
 });
 afterEach(() => {
   cleanup();

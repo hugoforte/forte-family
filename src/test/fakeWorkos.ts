@@ -136,3 +136,37 @@ export class FakeWorkos {
     return answer;
   });
 }
+
+// A browser that knows nobody, at the address "/", whose requests go to the
+// fake. To be undone with vi.unstubAllGlobals and vi.restoreAllMocks.
+export function freshBrowser(workos: FakeWorkos): void {
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState({}, "", "/");
+  vi.stubGlobal("fetch", workos.fetch);
+  // jsdom has no locks: one at a time, as the browser gives them to all tabs.
+  let last: Promise<unknown> = Promise.resolve();
+  const request = (_: string, __: unknown, work: () => Promise<unknown>) => {
+    const mine = last.then(work);
+    last = mine.catch(() => {});
+    return mine;
+  };
+  Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+  // AuthKit looks every second whether to renew, and goes on after a tab is
+  // closed here. The tests renew by hand.
+  const setTimer = globalThis.setTimeout;
+  vi.stubGlobal("setTimeout", ((work: () => void, ms?: number, ...args: []) =>
+    ms === 1000 && String(work).includes("onBeforeAutoRefresh") ? undefined : setTimer(work, ms, ...args)) as typeof setTimeout);
+  // jsdom says it cannot navigate when AuthKit leaves for its sign-out page.
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "debug").mockImplementation(() => {});
+}
+
+// WorkOS sends the browser back to the app, in the tab that left for the
+// sign-in address. The app is to be loaded there next.
+export function sendBack(address: string, code: string): void {
+  const state = new URL(address).searchParams.get("state")!;
+  // Each tab has its own, and jsdom has one tab.
+  sessionStorage.setItem("workos:code-verifier", "this tab's");
+  window.history.pushState({}, "", `/callback?code=${code}&state=${encodeURIComponent(state)}`);
+}

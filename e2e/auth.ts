@@ -8,16 +8,21 @@ export function workosClientId(): string {
   return id;
 }
 
-// Asks WorkOS's staging environment. An error never holds WorkOS's own words,
-// which may repeat what was asked.
-async function askWorkos<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: object): Promise<T> {
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+async function callWorkos(method: Method, path: string, body?: object): Promise<Response> {
   const apiKey = process.env.WORKOS_API_KEY;
   if (!apiKey) throw new Error("Signing in needs WORKOS_API_KEY (the staging environment's)");
-  const res = await fetch(`https://api.workos.com${path}`, {
+  return await fetch(`https://api.workos.com${path}`, {
     method,
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: body && JSON.stringify(body),
   });
+}
+
+// Asks WorkOS's staging environment. An error never holds WorkOS's own words,
+// which may repeat what was asked.
+async function askWorkos<T>(method: Method, path: string, body?: object): Promise<T> {
+  const res = await callWorkos(method, path, body);
   if (!res.ok) throw new Error(`WorkOS answered ${res.status} to a ${method} of ${path.split("?")[0]}`);
   return (res.status === 204 ? undefined : await res.json().catch(() => undefined)) as T;
 }
@@ -62,29 +67,31 @@ async function deleteUsers(email: string): Promise<void> {
 export type Account = { email: string; password: string };
 const ownAccount = (): Account => ({ email: `e2e-form-${crypto.randomUUID()}@example.org`, password: `${crypto.randomUUID()}-Aa1!` });
 
+async function withAccount(account: { email: string; password?: string; email_verified?: true }, run: () => Promise<void>): Promise<void> {
+  await askWorkos("POST", USERS, account);
+  await andClearUp(run, () => deleteUsers(account.email));
+}
+
 export async function withOwnAccount(run: (account: Account) => Promise<void>): Promise<void> {
   const account = ownAccount();
-  await askWorkos("POST", USERS, { ...account, email_verified: true });
-  await andClearUp(
-    () => run(account),
-    () => deleteUsers(account.email),
-  );
+  await withAccount({ ...account, email_verified: true }, () => run(account));
+}
+
+// The same for the account of a Member as the app adds it, with an email
+// address and nothing else (convex/lib/workosUsers.ts): only a code by email
+// lets them in.
+export async function withMembersAccount(run: (account: { email: string }) => Promise<void>): Promise<void> {
+  const { email } = ownAccount();
+  await withAccount({ email }, () => run({ email }));
 }
 
 // The same for someone who never signed in, and whose address is not proven:
-// added as the app adds the account of a Member (convex/lib/workosUsers.ts), or
-// invited by WorkOS itself. Those have no password. These do, because staging
-// offers nothing else to sign in with.
+// added as the app adds a Member's, or invited by WorkOS itself. Those have no
+// password. These do, for a test that signs in with one.
 export async function withNewcomer(how: "added" | "invited", run: (account: Account) => Promise<void>): Promise<void> {
   const account = ownAccount();
   const { email, password } = account;
-  if (how === "added") {
-    await askWorkos("POST", USERS, account);
-    return await andClearUp(
-      () => run(account),
-      () => deleteUsers(email),
-    );
-  }
+  if (how === "added") return await withAccount(account, () => run(account));
   const invitation = await askWorkos<{ id: string }>("POST", INVITATIONS, { email });
   await andClearUp(
     async () => {
@@ -100,19 +107,40 @@ export async function withNewcomer(how: "added" | "invited", run: (account: Acco
   );
 }
 
-// The code AuthKit emailed to an address to have it proven. WorkOS drops every
-// email to example.org, and tells of each code it made for one.
-export async function emailedCode(email: string): Promise<string> {
+// The code AuthKit emailed to an address, to have it proven or to sign in with.
+// WorkOS drops every email to example.org, and tells of each code it made for
+// one. A code works once, so each is given once.
+const given = new Set<string>();
+export async function emailedCode(email: string, to: "email_verification" | "magic_auth"): Promise<string> {
   const from = new Date(Date.now() - 10 * 60_000).toISOString();
   const until = Date.now() + 30_000;
   while (Date.now() < until) {
-    const { data } = await askWorkos<{ data: { data: { id: string; email: string } }[] }>("GET", `/events?limit=100&range_start=${from}&events=email_verification.created`);
-    const newest = data.filter((event) => event.data.email === email).at(-1);
-    if (newest) return (await askWorkos<{ code: string }>("GET", `/user_management/email_verification/${newest.data.id}`)).code;
+    const { data } = await askWorkos<{ data: { data: { id: string; email: string } }[] }>("GET", `/events?limit=100&range_start=${from}&events=${to}.created`);
+    const newest = data.filter((event) => event.data.email === email && !given.has(event.data.id)).at(-1);
+    if (newest) {
+      given.add(newest.data.id);
+      return (await askWorkos<{ code: string }>("GET", `/user_management/${to}/${newest.data.id}`)).code;
+    }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  throw new Error("AuthKit emailed no code within 30 seconds");
+  throw new Error(`AuthKit emailed no code (${to}) within 30 seconds`);
 }
+
+// Whether staging lets people sign in with a code by email (Magic Auth). Any
+// other reason to refuse one is an error, or it would pass for "off".
+async function askForCode(): Promise<boolean> {
+  let isOn = false;
+  await withMembersAccount(async (account) => {
+    const res = await callWorkos("POST", "/user_management/magic_auth", account);
+    const { code = "", message = "" } = (res.ok ? {} : await res.json().catch(() => ({}))) as { code?: string; message?: string };
+    const isOff = /magic.auth.*(disabled|not enabled)/i.test(`${code}\n${message}`) || code === "authentication_method_not_allowed";
+    if (!res.ok && !isOff) throw new Error(`WorkOS answered ${res.status} (${/^\w+$/.test(code) ? code : "no code"}) to a request for a code to sign in with`);
+    isOn = res.ok;
+  });
+  return isOn;
+}
+let offers: Promise<boolean> | null = null;
+export const offersCode = () => (offers ??= askForCode());
 
 // Signs in without the AuthKit pages: trades the test account's password for
 // a session through the WorkOS API, then hands the app the refresh token the
