@@ -99,6 +99,9 @@ export function describeActivity(
       return e.actorName && e.actorName !== e.subjectName
         ? `${actor(e)} brought in ${e.summary ?? "Workouts"} for ${who}`
         : `${e.summary ?? "Workouts"} came in for ${who}`;
+    case "health.changed":
+      // Only a Child's Health is in the Activity; the summary of a Parent's change says for whom.
+      return `${actor(e)} ${e.summary ?? `changed a Health record for ${who}`}`;
   }
 }
 

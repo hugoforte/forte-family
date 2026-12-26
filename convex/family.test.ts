@@ -86,14 +86,21 @@ describe("seed.preview", () => {
     vi.stubEnv("ALLOW_DEMO_SEED", "");
     await expect(t.mutation(internal.seed.preview, {})).rejects.toThrow("ALLOW_DEMO_SEED");
     expect(await t.run(async (ctx) => ctx.db.query("members").collect())).toEqual([]);
+    expect(await t.run(async (ctx) => ctx.db.query("observations").collect())).toEqual([]);
   });
 
-  it("seeds a made-up Family once", async () => {
+  it("seeds a made-up Family once, each Member with made-up Observations", async () => {
     const t = newTest();
     vi.stubEnv("ALLOW_DEMO_SEED", "true");
     await t.mutation(internal.seed.preview, {});
     await t.mutation(internal.seed.preview, {});
-    expect(await t.run(async (ctx) => ctx.db.query("members").collect())).toHaveLength(4);
+    const members = await t.run(async (ctx) => ctx.db.query("members").collect());
+    expect(members).toHaveLength(4);
+    const observations = await t.run(async (ctx) => ctx.db.query("observations").collect());
+    expect(members.map((m) => observations.filter((o) => o.memberId === m._id).length)).toEqual([30, 30, 20, 20]);
+    // The Activity names who joined, and nothing of anyone's Health.
+    const actions = await t.run(async (ctx) => (await ctx.db.query("activity").collect()).map((e) => e.action));
+    expect(actions).toEqual(["family.started", "member.added", "member.added", "member.added"]);
   });
 
   it("leaves a started Family alone", async () => {
@@ -103,6 +110,7 @@ describe("seed.preview", () => {
     await t.mutation(internal.seed.preview, {});
     const members = await t.run(async (ctx) => ctx.db.query("members").collect());
     expect(members.map((m) => m.email)).toEqual(["pat@example.org"]);
+    expect(await t.run(async (ctx) => ctx.db.query("observations").collect())).toEqual([]);
   });
 });
 

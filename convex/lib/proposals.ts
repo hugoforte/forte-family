@@ -10,12 +10,18 @@ import { ACCESS_LEVEL_NAMES, AREA_NAMES, type Area, type Change } from "./access
 import { recordActivity } from "./activity";
 import { CHORE_KINDS } from "./chores";
 import { EXERCISE_KINDS } from "./exercises";
+import { OBSERVATION_CHANGES } from "./observations";
 import { PROGRAM_KINDS } from "./programs";
 import { REWARD_KINDS } from "./rewards";
 import { WORKOUT_KINDS } from "./workouts";
 
 // So a Parent can read through the queue, and a runaway Agent cannot flood it.
 export const MAX_WAITING_PER_PROPOSER = 50;
+
+// What a Health Proposal's arguments become once it is decided, or once the
+// record it is about changed or went (healthAccess.ts): they may hold a health
+// value, which stays in Health only (ADR-0012).
+export const EMPTIED_ARGS = "{}";
 
 // One kind of change: the Area it belongs to, the operation Access judges it
 // as, how to check its arguments, how to say it in words, and how to apply it.
@@ -30,7 +36,8 @@ export const MAX_WAITING_PER_PROPOSER = 50;
 //   could never apply is refused rather than proposed; it gets the caller,
 //   and throws a ConvexError to refuse.
 // - summarize is shown to every Parent and kept in the Activity, so it must
-//   say nothing a Parent may not see (another Parent's Private records).
+//   say nothing a Parent may not see (another Parent's Private records), and
+//   no health value. It gets the caller, as check does.
 // - apply gets the proposer as the caller, so it must not call requireAccess
 //   again (that would propose once more). On approval it runs later than the
 //   Proposal was made: an edit checks that its record has not changed since,
@@ -40,7 +47,7 @@ export type ProposalKind<Args = never> = {
   operation: Change | ((args: Args, caller: Caller) => Change);
   parse: (args: unknown) => Args;
   check?: (ctx: MutationCtx, args: Args, caller: Caller) => Promise<void>;
-  summarize: (args: Args, ctx: MutationCtx) => string | Promise<string>;
+  summarize: (args: Args, ctx: MutationCtx, caller: Caller) => string | Promise<string>;
   apply: (ctx: MutationCtx, args: Args, proposer: Caller) => Promise<void>;
 };
 
@@ -57,7 +64,7 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
 // modules that import this one, so at load time their kinds may not exist yet.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
 export function proposalKinds(): ProposalKinds {
-  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS };
+  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES };
 }
 
 function kindOf(kinds: ProposalKinds, kind: string) {
@@ -107,7 +114,7 @@ export async function applyOrPropose(
       `${MAX_WAITING_PER_PROPOSER} Proposals of ${proposerLabel(proposer.proposerKind, proposer.proposerName)} already wait for a Parent; wait until a Parent decides them`,
     );
   }
-  const summary = await k.summarize(parsed, ctx);
+  const summary = await k.summarize(parsed, ctx, caller);
   const proposalId = await ctx.db.insert("proposals", {
     area: k.area,
     kind,
@@ -134,6 +141,7 @@ export async function markDecided(
     decidedById: parent._id,
     decidedByName: parent.name,
     decidedAt: Date.now(),
+    ...(proposal.area === "health" ? { args: EMPTIED_ARGS } : {}),
   });
   const subject = proposal.proposerId ? await ctx.db.get("members", proposal.proposerId) : null;
   await recordActivity(ctx, approve ? "proposal.approved" : "proposal.declined", parent._id, subject, {
@@ -158,6 +166,9 @@ export async function decideProposal(
   if (approve) {
     if (!Object.hasOwn(kinds, proposal.kind)) {
       throw new ConvexError("This kind of change can no longer be applied; decline it instead");
+    }
+    if (proposal.area === "health" && proposal.args === EMPTIED_ARGS) {
+      throw new ConvexError("What this is about changed or went since; decline it instead");
     }
     const proposer = await proposerOf(ctx, proposal);
     if (!proposer) throw new ConvexError("Whoever asked for this has left the Family; decline it instead");

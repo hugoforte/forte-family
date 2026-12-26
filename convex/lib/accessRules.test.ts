@@ -69,6 +69,13 @@ describe("decide for a Child", () => {
     expect(decide("member", "act", "add", { area: "training", child: false })).toBe("allow");
   });
 
+  it("makes a Child's delete in Health a Proposal, and a Parent's not", () => {
+    const health = { area: "health", child: true } as const;
+    expect(decide("member", "act", "doOwn", health)).toBe("allow");
+    for (const change of ["add", "edit", "delete"] as Change[]) expect(decide("member", "act", change, health)).toBe("propose");
+    expect(decide("member", "act", "delete", { area: "health", child: false })).toBe("allow");
+  });
+
   it("still refuses at See and proposes everything at Suggest", () => {
     expect(decide("member", "see", "doOwn", child)).toBe("refuse");
     expect(decide("member", "suggest", "doOwn", child)).toBe("propose");

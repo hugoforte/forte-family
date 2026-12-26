@@ -34,7 +34,7 @@ The caller runs this repository's `main`, which is what production runs, so the 
 For your own deployment, once production runs (step 6 of "Deploy your own" in [ci-and-deploy.md](ci-and-deploy.md)):
 
 1. **Create a private repository** for the Backups, such as `<you>/forte-family-backups`.
-2. **Add `recipients.txt`**: one age or SSH public key per line (`age1…`, `ssh-ed25519 …` or `ssh-rsa …`), and lines that are empty or start with `#`. age is strict: no space before a key and nothing after an `age1…` key (an SSH key may have a comment after it). List the SSH key of each machine you would restore from, and one age key kept somewhere safe away from all of them (`age-keygen` makes one). Anyone holding the private half of any key can read every Backup taken while it was listed.
+2. **Add `recipients.txt`**: one age or SSH public key per line (`age1…`, `ssh-ed25519 …` or `ssh-rsa …`), and lines that are empty or start with `#`. age is strict: no space before a key and nothing after an `age1…` key (an SSH key may have a comment after it). List the SSH key of each machine you would restore from, and one age key kept somewhere safe away from all of them (`age-keygen` makes one). Anyone holding the private half of any key can read every Backup taken while it was listed, every Member's Health included ([ADR-0012](../adr/0012-health-is-checked-by-record.md)).
 3. **Add the caller workflow** as `.github/workflows/nightly.yml`:
 
    ```yaml
@@ -104,7 +104,7 @@ Without Node: `gh release download <tag> --repo <you>/forte-family-backups`, com
 
 ## The restore drill
 
-A Backup counts only once it has been restored. The drill restores one into a dev or preview deployment and compares it with the Backup. Deploy the commit the Backup's manifest names to the target first, so its schema takes the data:
+A Backup counts only once it has been restored. The drill restores one into the dev deployment and compares it with the Backup. Deploy the commit the Backup's manifest names to it first, so its schema takes the data. Drill only into the dev deployment, and only while it runs a commit of `main`: never into a preview or a dev deployment that runs a branch, because code that nobody has reviewed could then read the Family's real data, Health included.
 
 ```sh
 node scripts/backup/drill.mjs --repo <you>/forte-family-backups --identity $HOME/.ssh/id_ed25519 --deployment dev

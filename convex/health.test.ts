@@ -1,0 +1,641 @@
+// Every public Health function, called by every kind of caller about every
+// kind of record. A new function is added to FUNCTIONS, or the first test
+// here fails. All Members and values are made up.
+import { makeFunctionReference } from "convex/server";
+import { ConvexError } from "convex/values";
+import { describe, expect, it } from "vitest";
+import { api } from "./_generated/api";
+import type { MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import type { Caller } from "./lib/access";
+import { ACCESS_LEVELS } from "./lib/accessRules";
+import { NO_SUCH_RECORD } from "./lib/healthAccess";
+import { addObservation, editObservation, listObservations, removeObservation, OBSERVATIONS_PAGE } from "./lib/observations";
+import { decideProposal, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
+import { describeActivity } from "../src/lib/activity";
+import { NOT_SHOWN } from "./proposals";
+import { familyWithParentAndChild, newTest } from "./test.setup";
+
+type T = ReturnType<typeof newTest>;
+type As = Pick<T, "query" | "mutation">;
+type Target = { memberId: string; observationId: string };
+
+const AT = Date.UTC(2026, 0, 15, 8, 0);
+// Values no other text in the database holds, so a leak is found by its digits.
+const VALUE = 61.237;
+const TYPED = 62.519;
+const DIGITS = /61[.,]?237|62[.,]?519/;
+const page = { numItems: 10, cursor: null };
+
+type HealthFunction = {
+  // As the app calls it, and what it does for any caller, an Agent too.
+  call: (as: As, target: Target) => Promise<unknown>;
+  core: (ctx: MutationCtx, caller: Caller, target: Target) => Promise<unknown>;
+  // What a Parent, and a Child at Act, get for a record they may open.
+  parent: "read" | "applied";
+  child: "read" | "applied" | "proposed";
+};
+
+const add = ({ memberId }: Target) => ({ memberId, kind: "weight", at: AT, value: TYPED });
+const edit = ({ observationId }: Target) => ({ observationId, version: 1, at: AT, value: TYPED });
+const remove = ({ observationId }: Target) => ({ observationId, version: 1 });
+
+const FUNCTIONS: Record<string, HealthFunction> = {
+  "health:observations": {
+    call: (as, { memberId }) => as.query(api.health.observations, { memberId, paginationOpts: page }),
+    core: (ctx, caller, { memberId }) => listObservations(ctx, caller, { memberId, paginationOpts: page }),
+    parent: "read",
+    child: "read",
+  },
+  "health:addObservation": {
+    call: (as, target) => as.mutation(api.health.addObservation, add(target)),
+    core: (ctx, caller, target) => addObservation(ctx, caller, add(target)),
+    parent: "applied",
+    child: "applied",
+  },
+  "health:editObservation": {
+    call: (as, target) => as.mutation(api.health.editObservation, edit(target)),
+    core: (ctx, caller, target) => editObservation(ctx, caller, edit(target)),
+    parent: "applied",
+    child: "applied",
+  },
+  "health:removeObservation": {
+    call: (as, target) => as.mutation(api.health.removeObservation, remove(target)),
+    core: (ctx, caller, target) => removeObservation(ctx, caller, remove(target)),
+    parent: "applied",
+    child: "proposed",
+  },
+};
+
+// Whose Health each caller may open: a Parent their own and each Child's, a
+// Child their own. Everyone else, nobody's.
+const PEOPLE = ["pat", "alex", "sam", "robin"] as const;
+const MAY_OPEN: Record<(typeof PEOPLE)[number], readonly string[]> = {
+  pat: ["pat", "sam", "robin"],
+  alex: ["alex", "sam", "robin"],
+  sam: ["sam"],
+  robin: ["robin"],
+};
+const NOBODY = ["removedParent", "removedChild", "stranger", "signedOut"] as const;
+
+// Pat and Alex are Parents, Sam and Robin Children; one more of each was
+// removed. Each has one Weight, and the last three targets have none.
+async function family(t: T) {
+  const { parentId: pat, childId: sam, asParent, asChild, asStranger } = await familyWithParentAndChild(t);
+  const ids = await t.run(async (ctx) => {
+    const member = async (name: string, role: "parent" | "child") =>
+      await ctx.db.insert("members", { name, email: `${name.toLowerCase()}@example.org`, role, workosUserId: `user_${name.toLowerCase()}` });
+    return { alex: await member("Alex", "parent"), robin: await member("Robin", "child"), max: await member("Max", "parent"), kim: await member("Kim", "child") };
+  });
+  const weight = async (memberId: Id<"members">) => await t.run(async (ctx) => ctx.db.insert("observations", { memberId, kind: "weight", at: AT, value: VALUE, version: 1 }));
+  const target = async (memberId: Id<"members">) => ({ memberId, observationId: await weight(memberId) });
+  const targets = {
+    pat: await target(pat),
+    alex: await target(ids.alex),
+    sam: await target(sam),
+    robin: await target(ids.robin),
+    removedParent: await target(ids.max),
+    removedChild: await target(ids.kim),
+  };
+  const gone = await weight(sam);
+  await t.run(async (ctx) => ctx.db.delete("observations", gone));
+  await asParent.mutation(api.members.remove, { memberId: ids.max });
+  await asParent.mutation(api.members.remove, { memberId: ids.kim });
+  const as = {
+    pat: asParent,
+    alex: t.withIdentity({ subject: "user_alex" }),
+    sam: asChild,
+    robin: t.withIdentity({ subject: "user_robin" }),
+    removedParent: t.withIdentity({ subject: "user_max" }),
+    removedChild: t.withIdentity({ subject: "user_kim" }),
+    stranger: asStranger,
+    signedOut: t as As,
+  };
+  return {
+    as,
+    targets: {
+      ...targets,
+      gone: { memberId: ids.kim, observationId: gone },
+      anotherTable: { memberId: targets.pat.observationId, observationId: pat },
+      noIdAtAll: { memberId: "no such id", observationId: "" },
+    } as Record<string, Target>,
+  };
+}
+
+async function refusal(run: Promise<unknown>): Promise<unknown> {
+  try {
+    await run;
+  } catch (err) {
+    return err instanceof ConvexError ? err.data : (err as Error).message;
+  }
+  return "no refusal";
+}
+
+const everything = async (t: T) =>
+  await t.run(async (ctx) => ({
+    observations: await ctx.db.query("observations").collect(),
+    proposals: await ctx.db.query("proposals").collect(),
+    activity: await ctx.db.query("activity").collect(),
+    earlierVersions: await ctx.db.query("earlierVersions").collect(),
+    aiWork: await ctx.db.query("aiWork").collect(),
+    jobs: await ctx.db.system.query("_scheduled_functions").collect(),
+  }));
+
+// The Convex functions of every file about Health, in a folder too: Convex
+// makes one of any file's export, those in lib/ included.
+// lib/healthAccess.test.ts keeps any other file from reaching Health.
+const modules = import.meta.glob<Record<string, unknown>>(["./**/health*.ts", "./**/health/**/*.ts", "./**/observation*.ts", "!./**/*.test.ts"], { eager: true });
+type Registered = { isPublic?: boolean; isInternal?: boolean; isMutation?: boolean; exportArgs: () => string; exportReturns: () => string };
+const functions = Object.entries(modules).flatMap(([path, exports]) =>
+  Object.entries(exports)
+    .filter(([, f]) => (f as Registered).isPublic === true || (f as Registered).isInternal === true)
+    .map(([name, f]) => ({ name: `${path.slice(2, -3)}:${name}`, f: f as Registered })),
+);
+const publicFunctions = functions.filter(({ f }) => f.isPublic === true);
+
+// What a hand-made request might send for a change. Each lacks something that
+// every change needs, or has it in the wrong shape.
+const BROKEN: unknown[] = [
+  {},
+  { "62.519": true },
+  { value: 62.519 },
+  { constructor: "62.519", toString: "62.519" },
+  { memberId: 62.519, observationId: 62.519, kind: 62.519, version: 62.519, at: 62.519, value: "62.519" },
+  { memberId: ["62.519"], observationId: { id: "62.519" }, kind: ["weight"], version: "1", at: null, value: { kg: 62.519 } },
+  { memberId: "62.519".repeat(1000), observationId: "62.519".repeat(1000), kind: "weight", version: 1, at: AT, value: 62.519 },
+];
+
+describe("every Health function", () => {
+  // An internal one would take its caller from whichever code runs it, so
+  // none of the tests below could say who gets in.
+  it("is public, and in the table above", () => {
+    expect(functions.map((p) => p.name).sort()).toEqual(Object.keys(FUNCTIONS).sort());
+    expect(publicFunctions).toEqual(functions);
+  });
+
+  it("that makes a change refuses arguments it cannot read, in words that never repeat them", async () => {
+    const t = newTest();
+    const { as } = await family(t);
+    const start = await everything(t);
+    for (const { name, f } of publicFunctions) {
+      if (!f.isMutation) continue;
+      for (const [i, args] of BROKEN.entries()) {
+        // A ConvexError is a refusal of our own; anything else is a fault that
+        // got past the parsing.
+        const err = await as.pat.mutation(makeFunctionReference<"mutation">(name), args as never).then(() => "no refusal", (e: unknown) => e);
+        expect([name, i, err]).toEqual([name, i, expect.any(ConvexError)]);
+        expect([name, i, String((err as ConvexError<string>).data)]).toEqual([name, i, expect.not.stringMatching(DIGITS)]);
+      }
+    }
+    expect(await everything(t)).toEqual(start);
+  });
+
+  // Convex puts the whole value in the log when a validator refuses it.
+  it("gives Convex no health value to check, going in or out", () => {
+    for (const { name, f } of publicFunctions) {
+      if (f.isMutation) {
+        expect([name, f.exportArgs()]).toEqual([name, '{"type":"any"}']);
+        // What a change answers is a status and an id, never a value.
+        expect([name, f.exportReturns()]).toEqual([name, expect.not.stringMatching(/"type":"(number|bigint|string|any|record|bytes)"/)]);
+      } else {
+        expect([name, f.exportReturns()]).toEqual([name, "null"]);
+        const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
+        expect([name, args.filter((arg) => !["memberId", "kind", "paginationOpts"].includes(arg))]).toEqual([name, []]);
+      }
+    }
+  });
+
+  for (const [name, fn] of Object.entries(FUNCTIONS)) {
+    describe(name, () => {
+      for (const person of PEOPLE) {
+        it(`opens ${MAY_OPEN[person].join(", ")} to ${person}, and gives one answer for everyone and everything else`, async () => {
+          const role = person === "pat" || person === "alex" ? "parent" : "child";
+          const t = newTest();
+          const { as, targets } = await family(t);
+          const start = await everything(t);
+          for (const [whose, target] of Object.entries(targets)) {
+            if (MAY_OPEN[person].includes(whose)) continue;
+            expect([whose, await refusal(fn.call(as[person], target))]).toEqual([whose, NO_SUCH_RECORD]);
+          }
+          // A refusal leaves nothing behind either: no Proposal, no Activity.
+          expect(await everything(t)).toEqual(start);
+          for (const whose of MAY_OPEN[person]) {
+            const result = await fn.call(as[person], targets[whose]);
+            if (fn[role] === "read") expect(result).toMatchObject({ page: [{ _id: targets[whose].observationId, value: VALUE }] });
+            else expect([whose, result]).toEqual([whose, expect.objectContaining({ status: fn[role] })]);
+          }
+        });
+      }
+
+      it("opens nothing to a removed Member, a stranger or someone signed out, their own old record included", async () => {
+        const t = newTest();
+        const { as, targets } = await family(t);
+        const start = await everything(t);
+        for (const who of NOBODY) {
+          for (const [whose, target] of Object.entries(targets)) {
+            expect([who, whose, await refusal(fn.call(as[who], target))]).toEqual([who, whose, "Not signed in, or not a Member of this Family"]);
+          }
+        }
+        expect(await everything(t)).toEqual(start);
+      });
+
+      it("opens nothing to any Agent, whatever its Access", async () => {
+        const t = newTest();
+        const { as, targets } = await family(t);
+        for (const level of ACCESS_LEVELS) {
+          for (const kind of ["parentsAgent", "childsAgent", "familyAgent"] as const) {
+            const memberId = (kind === "parentsAgent" ? targets.pat : targets.sam).memberId as Id<"members">;
+            const subject = kind === "familyAgent" ? { kind: "familyAgent" as const } : { kind: "agent" as const, memberId };
+            await as.pat.mutation(api.access.set, { subject, area: "health", level });
+            const start = await everything(t);
+            const answers = new Set<unknown>();
+            for (const target of Object.values(targets)) {
+              const asked = t.run(async (ctx) => {
+                const member = await ctx.db.get("members", memberId);
+                const caller: Caller = kind === "familyAgent" ? { kind } : { kind: "agent", member: member! };
+                return await fn.core(ctx, caller, target);
+              });
+              answers.add(await refusal(asked));
+            }
+            // One answer, which says nothing of the record.
+            expect([kind, level, answers.size]).toEqual([kind, level, 1]);
+            expect([...answers][0]).toMatch(/Access to Health/);
+            expect(await everything(t)).toEqual(start);
+          }
+        }
+      });
+
+      it("gives a Child what their Access allows, for their own Health only", async () => {
+        const t = newTest();
+        const { as, targets } = await family(t);
+        const reads = fn.parent === "read";
+        const expected = {
+          off: "No Access to Health",
+          see: reads ? "read" : "Access to Health is See: no changes",
+          suggest: reads ? "read" : "proposed",
+          act: fn.child,
+        };
+        for (const level of ACCESS_LEVELS) {
+          await as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: targets.sam.memberId as Id<"members"> }, area: "health", level });
+          for (const [whose, target] of Object.entries(targets)) {
+            const others = level === "off" || (level === "see" && !reads);
+            if (whose !== "sam") {
+              const answer = await refusal(fn.call(as.sam, target));
+              // What the Child lacks is said alike for every record.
+              if (others && answer !== NO_SUCH_RECORD) expect([level, whose, answer]).toEqual([level, whose, expected[level]]);
+              else expect([level, whose, answer]).toEqual([level, whose, NO_SUCH_RECORD]);
+            }
+          }
+          const own = await fn.call(as.sam, targets.sam).then(
+            (result) => (reads ? "read" : (result as { status: string }).status),
+            (err: ConvexError<string>) => err.data,
+          );
+          expect([level, own]).toEqual([level, expected[level]]);
+        }
+      });
+    });
+  }
+});
+
+describe("health.observations", () => {
+  it("shows one Member's, newest first, of one kind or all, a page at a time", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const memberId = targets.sam.memberId;
+    await as.sam.mutation(api.health.addObservation, { memberId, kind: "bloodPressure", at: AT + 60_000, value: 112, second: 70 });
+    await as.sam.mutation(api.health.addObservation, { memberId, kind: "weight", at: AT - 60_000, value: 60 });
+    const all = await as.pat.query(api.health.observations, { memberId, paginationOpts: page });
+    expect(all.page).toEqual([
+      { _id: expect.any(String), kind: "bloodPressure", at: AT + 60_000, value: 112, second: 70, version: 1 },
+      { _id: targets.sam.observationId, kind: "weight", at: AT, value: VALUE, second: undefined, version: 1 },
+      { _id: expect.any(String), kind: "weight", at: AT - 60_000, value: 60, second: undefined, version: 1 },
+    ]);
+    const weights = await as.sam.query(api.health.observations, { memberId, kind: "weight", paginationOpts: page });
+    expect(weights.page.map((o) => o.value)).toEqual([VALUE, 60]);
+    const second = await as.sam.query(api.health.observations, { memberId, paginationOpts: { numItems: 2, cursor: null } });
+    expect(second.page).toHaveLength(2);
+    const last = await as.sam.query(api.health.observations, { memberId, paginationOpts: { numItems: 2, cursor: second.continueCursor } });
+    expect(last.page.map((o) => o.value)).toEqual([60]);
+  });
+
+  it("gives at most a page, however many are asked for", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const memberId = targets.pat.memberId as Id<"members">;
+    await t.run(async (ctx) => {
+      for (let i = 0; i < OBSERVATIONS_PAGE + 5; i++) await ctx.db.insert("observations", { memberId, kind: "pulse", at: AT + i, value: 60, version: 1 });
+    });
+    const result = await as.pat.query(api.health.observations, { memberId, paginationOpts: { numItems: 10_000, cursor: null } });
+    expect(result.page).toHaveLength(OBSERVATIONS_PAGE);
+    expect(result.isDone).toBe(false);
+  });
+});
+
+describe("a change to an Observation", () => {
+  it("is kept with a new version, and a stale version is refused, only to those who may open it", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const { observationId } = targets.sam;
+    await as.sam.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: TYPED });
+    expect(await t.run(async (ctx) => ctx.db.get("observations", observationId as Id<"observations">))).toMatchObject({ value: TYPED, version: 2 });
+    const stale = { observationId, version: 1, at: AT, value: 63 };
+    const changed = "That Observation changed since; look at it again";
+    expect(await refusal(as.sam.mutation(api.health.editObservation, stale))).toBe(changed);
+    expect(await refusal(as.pat.mutation(api.health.removeObservation, { observationId, version: 1 }))).toBe(changed);
+    expect(await refusal(as.robin.mutation(api.health.editObservation, stale))).toBe(NO_SUCH_RECORD);
+    expect(await refusal(as.robin.mutation(api.health.removeObservation, { observationId, version: 1 }))).toBe(NO_SUCH_RECORD);
+  });
+
+  it("is checked against the record's own kind", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const { observationId } = targets.pat;
+    expect(await refusal(as.pat.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: 701 }))).toBe("Weight is a number from 0.2 to 700 kg");
+    expect(await refusal(as.pat.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: 70, second: 60 }))).toBe("Weight is one number, not two");
+  });
+
+  it("that changes nothing does nothing", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const start = await everything(t);
+    const same = { observationId: targets.sam.observationId, version: 1, at: AT, value: VALUE };
+    expect(await as.sam.mutation(api.health.editObservation, same)).toEqual({ status: "unchanged" });
+    expect(await everything(t)).toEqual(start);
+  });
+
+  it("is refused with words that never repeat what was sent, whatever its shape", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const start = await everything(t);
+    const { memberId, observationId } = targets.pat;
+    const sent: unknown[] = [
+      { memberId, kind: "weight", at: AT, value: "62.519" },
+      { memberId, kind: "weight", at: AT, value: 62519 },
+      { memberId, kind: "weight", at: "62.519", value: 62 },
+      { memberId, kind: "62.519", at: AT, value: 62 },
+      { memberId, kind: "pulse", at: AT, value: 62.519 },
+      { memberId: 62.519, kind: "weight", at: AT, value: 62 },
+      { observationId: 62.519, version: 1, at: AT, value: 62 },
+      { observationId, version: 62.519, at: AT, value: 62 },
+      { observationId, version: 1, at: AT, value: ["62.519"] },
+      { memberId, observationId, version: 1, kind: "weight", at: AT, value: { kg: 62.519 }, note: "62.519" },
+      { "62.519": true },
+      {},
+    ];
+    for (const args of sent) {
+      const calls = [api.health.addObservation, api.health.editObservation];
+      // A delete needs no more than an id and a version, so those with both are good.
+      if ((args as Target).observationId !== observationId) calls.push(api.health.removeObservation as never);
+      for (const fn of calls) {
+        const answer = await refusal(as.pat.mutation(fn, args as never));
+        expect(`${JSON.stringify(args)}: ${String(answer)}`).not.toContain("no refusal");
+        expect(String(answer)).not.toMatch(DIGITS);
+      }
+    }
+    expect(await everything(t)).toEqual(start);
+  });
+});
+
+describe("what the other Parent can see of a Parent's own Health", () => {
+  it("is nothing: no line in the Activity, no Proposal, no notification", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const see = async () => ({
+      activity: await as.alex.query(api.activity.recent, {}),
+      proposals: await as.alex.query(api.proposals.pending, {}),
+      members: await as.alex.query(api.members.list, {}),
+      access: await as.alex.query(api.access.forFamily, {}),
+      jobs: (await everything(t)).jobs,
+    });
+    const before = await see();
+    const { memberId, observationId } = targets.pat;
+    await as.pat.mutation(api.health.addObservation, { memberId, kind: "weight", at: AT, value: TYPED });
+    await as.pat.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: TYPED });
+    await as.pat.mutation(api.health.removeObservation, { observationId, version: 2 });
+    expect(await see()).toEqual(before);
+  });
+});
+
+describe("a Child's Health in the Activity", () => {
+  it("is a line with the kind and no value, by the Child or a Parent", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const { memberId, observationId } = targets.sam;
+    const before = (await everything(t)).activity.length;
+    await as.sam.mutation(api.health.addObservation, { memberId, kind: "bloodPressure", at: AT, value: 112, second: 70 });
+    await as.pat.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: TYPED });
+    await as.alex.mutation(api.health.removeObservation, { observationId, version: 2 });
+    const after = await everything(t);
+    expect(after.activity.slice(before).map(({ action, actorName, subjectName, area, summary }) => [action, actorName, subjectName, area, summary])).toEqual([
+      ["health.changed", "Sam", "Sam", "health", "added a Blood pressure"],
+      ["health.changed", "Pat", "Sam", "health", "changed a Weight for Sam"],
+      ["health.changed", "Alex", "Sam", "health", "deleted a Weight for Sam"],
+    ]);
+    const shown = JSON.stringify(await as.pat.query(api.activity.recent, {}));
+    expect(shown).not.toMatch(DIGITS);
+    expect(shown).not.toContain(String(AT));
+    expect(after.jobs).toEqual([]);
+    // Nothing to put back: an earlier version would keep the value.
+    expect(after.earlierVersions).toEqual([]);
+  });
+
+  it("tells a Parent from a Child of the same name", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    await t.run(async (ctx) => ctx.db.patch("members", targets.pat.memberId as Id<"members">, { name: "Sam" }));
+    await as.pat.mutation(api.health.addObservation, add(targets.sam));
+    await as.sam.mutation(api.health.addObservation, add(targets.sam));
+    const lines = (await as.pat.query(api.activity.recent, {})).filter((e) => e.action === "health.changed").map((e) => describeActivity(e));
+    expect(lines).toEqual(["Sam added a Weight", "Sam added a Weight for Sam"]);
+  });
+});
+
+// A Parent's approval once the app shows them the record (proposals.ts).
+const approve = (as: Pick<T, "run">, proposalId: Id<"proposals">) => as.run(async (ctx) => decideProposal(ctx, proposalId, true));
+
+describe("a Child's delete", () => {
+  const proposal = async (t: T) => (await everything(t)).proposals[0];
+
+  async function waiting(t: T) {
+    const f = await family(t);
+    const { observationId } = f.targets.sam;
+    const made = await f.as.sam.mutation(api.health.removeObservation, { observationId, version: 1 });
+    if (made.status !== "proposed") throw new Error("expected a Proposal");
+    return { ...f, observationId: observationId as Id<"observations">, proposalId: made.proposalId };
+  }
+
+  it("waits for a Parent, says the kind and no more, and is applied on approval", async () => {
+    const t = newTest();
+    const { as, observationId, proposalId } = await waiting(t);
+    expect(await t.run(async (ctx) => ctx.db.get("observations", observationId))).toMatchObject({ value: VALUE });
+    const { entries } = await as.alex.query(api.proposals.pending, {});
+    expect(entries).toMatchObject([{ summary: "Delete a Weight for Sam", proposer: "Sam", area: "health" }]);
+    expect(JSON.stringify(entries)).not.toMatch(DIGITS);
+    await approve(as.alex, proposalId);
+    expect(await t.run(async (ctx) => ctx.db.get("observations", observationId))).toBeNull();
+    expect(await proposal(t)).toMatchObject({ status: "approved", args: "{}" });
+  });
+
+  it("cannot be approved in the app while nothing there shows a Parent which record goes", async () => {
+    const t = newTest();
+    const { as, proposalId } = await waiting(t);
+    const start = await everything(t);
+    const decide = { proposalId, approve: true };
+    for (const parent of [as.pat, as.alex]) expect(await refusal(parent.mutation(api.proposals.decide, decide))).toBe(NOT_SHOWN);
+    // Only a Parent is told what the Proposal is about.
+    expect(await refusal(as.sam.mutation(api.proposals.decide, decide))).toBe("Only a Parent can do this");
+    expect(await refusal(as.stranger.mutation(api.proposals.decide, decide))).toBe("Not signed in, or not a Member of this Family");
+    expect(await everything(t)).toEqual(start);
+  });
+
+  it("is emptied when a Parent declines it, and the record stays", async () => {
+    const t = newTest();
+    const { as, observationId, proposalId } = await waiting(t);
+    await as.pat.mutation(api.proposals.decide, { proposalId, approve: false });
+    expect(await proposal(t)).toMatchObject({ status: "declined", args: "{}" });
+    expect(await t.run(async (ctx) => ctx.db.get("observations", observationId))).not.toBeNull();
+  });
+
+  it("is emptied when the Child is removed", async () => {
+    const t = newTest();
+    const { as, targets } = await waiting(t);
+    await as.pat.mutation(api.members.remove, { memberId: targets.sam.memberId as Id<"members"> });
+    expect(await proposal(t)).toMatchObject({ status: "declined", args: "{}" });
+  });
+
+  for (const [how, change] of [
+    ["changes", (as: As, observationId: string) => as.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: TYPED })],
+    ["is deleted", (as: As, observationId: string) => as.mutation(api.health.removeObservation, { observationId, version: 1 })],
+  ] as const) {
+    it(`is emptied at once when the record ${how}, and can then only be declined`, async () => {
+      const t = newTest();
+      const { as, targets, observationId, proposalId } = await waiting(t);
+      // Another waiting one, about another record, keeps what it asked for.
+      const other = await as.sam.mutation(api.health.addObservation, { memberId: targets.sam.memberId, kind: "pulse", at: AT, value: 60 });
+      expect(other.status).toBe("applied");
+      const pulse = (await everything(t)).observations.find((o) => o.kind === "pulse")!;
+      await as.sam.mutation(api.health.removeObservation, { observationId: pulse._id, version: 1 });
+      await change(as.pat, observationId);
+      const [stale, kept] = (await everything(t)).proposals;
+      expect(stale).toMatchObject({ status: "pending", args: "{}" });
+      expect(JSON.parse(kept.args)).toEqual({ observationId: pulse._id, version: 1 });
+      const start = await everything(t);
+      expect(await refusal(approve(as.pat, proposalId))).toBe("What this is about changed or went since; decline it instead");
+      expect(await everything(t)).toEqual(start);
+      await as.pat.mutation(api.proposals.decide, { proposalId, approve: false });
+      expect(await proposal(t)).toMatchObject({ status: "declined", args: "{}" });
+    });
+  }
+});
+
+describe("a Child at Suggest", () => {
+  async function suggesting(t: T) {
+    const f = await family(t);
+    await f.as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: f.targets.sam.memberId as Id<"members"> }, area: "health", level: "suggest" });
+    return f;
+  }
+
+  it("has their typed value kept only while the Proposal waits, and in no text", async () => {
+    const t = newTest();
+    const { as, targets } = await suggesting(t);
+    const { memberId, observationId } = targets.sam;
+    await as.sam.mutation(api.health.addObservation, { memberId, kind: "weight", at: AT, value: TYPED });
+    await as.sam.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: TYPED });
+    const { entries } = await as.pat.query(api.proposals.pending, {});
+    expect(entries.map((e) => e.summary)).toEqual(["Add a Weight for Sam", "Change a Weight for Sam"]);
+    expect(JSON.stringify([entries, await as.pat.query(api.activity.recent, {}), await as.sam.query(api.proposals.mine, {})])).not.toMatch(DIGITS);
+    await approve(as.pat, entries[0]._id);
+    await as.pat.mutation(api.proposals.decide, { proposalId: entries[1]._id, approve: false });
+    const { proposals, activity, observations } = await everything(t);
+    expect(proposals.map((p) => [p.status, p.args])).toEqual([
+      ["approved", "{}"],
+      ["declined", "{}"],
+    ]);
+    expect(JSON.stringify([proposals, activity])).not.toMatch(DIGITS);
+    expect(observations.filter((o) => o.memberId === memberId).map((o) => o.value)).toEqual([VALUE, TYPED]);
+  });
+
+  it("has a waiting edit emptied when the record changes before a Parent decides", async () => {
+    const t = newTest();
+    const { as, targets } = await suggesting(t);
+    const { observationId } = targets.sam;
+    await as.sam.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: TYPED });
+    await as.alex.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: 60 });
+    expect((await everything(t)).proposals).toMatchObject([{ status: "pending", args: "{}" }]);
+  });
+
+  it("is refused a value out of range at once, not when a Parent decides", async () => {
+    const t = newTest();
+    const { as, targets } = await suggesting(t);
+    const { observationId } = targets.sam;
+    expect(await refusal(as.sam.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: 701 }))).toContain("from 0.2 to 700 kg");
+    expect((await everything(t)).proposals).toEqual([]);
+  });
+
+  it("has every one of the waiting Proposals about a record emptied", async () => {
+    const t = newTest();
+    const { as, targets } = await suggesting(t);
+    const { observationId } = targets.sam;
+    for (let i = 0; i < MAX_WAITING_PER_PROPOSER; i++) await as.sam.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: TYPED });
+    await as.pat.mutation(api.health.removeObservation, { observationId, version: 1 });
+    expect(new Set((await everything(t)).proposals.map((p) => p.args))).toEqual(new Set(["{}"]));
+  });
+});
+
+describe("a Proposal no one should have made", () => {
+  // Written straight into the table, as a fault elsewhere or an old Backup might.
+  async function planted(t: T, proposerKind: "member" | "agent" | "familyAgent", proposerId: Id<"members"> | undefined, target: Target) {
+    return await t.run(async (ctx) =>
+      ctx.db.insert("proposals", { area: "health", kind: "observation.delete", args: JSON.stringify(remove(target)), summary: "Delete a Weight", proposerKind, proposerId, status: "pending" }),
+    );
+  }
+
+  it("cannot be approved into Health: an Agent's, or a Child's about someone else", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const [pat, sam] = [targets.pat.memberId as Id<"members">, targets.sam.memberId as Id<"members">];
+    for (const subject of [{ kind: "agent" as const, memberId: pat }, { kind: "familyAgent" as const }]) {
+      await as.pat.mutation(api.access.set, { subject, area: "health", level: "act" });
+    }
+    const start = (await everything(t)).observations;
+    const refused = [
+      [await planted(t, "agent", pat, targets.pat), "No Agent has Access to Health yet"],
+      [await planted(t, "familyAgent", undefined, targets.sam), "No Agent has Access to Health yet"],
+      [await planted(t, "member", sam, targets.alex), NO_SUCH_RECORD],
+    ] as const;
+    for (const [proposalId, why] of refused) {
+      expect(await refusal(approve(as.alex, proposalId))).toBe(why);
+    }
+    expect((await everything(t)).observations).toEqual(start);
+  });
+});
+
+describe("a Member whose role changes", () => {
+  it("opens and closes at once to the other Parent, and opens a sibling's only as a Parent", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const read = (who: As, whose: string) => who.query(api.health.observations, { memberId: targets[whose].memberId, paginationOpts: page });
+    const become = async (role: "parent" | "child") => t.run(async (ctx) => ctx.db.patch("members", targets.sam.memberId as Id<"members">, { role }));
+    await become("parent");
+    expect(await refusal(read(as.pat, "sam"))).toBe(NO_SUCH_RECORD);
+    expect(await refusal(as.pat.mutation(api.health.removeObservation, remove(targets.sam)))).toBe(NO_SUCH_RECORD);
+    expect((await read(as.sam, "robin")).page).toHaveLength(1);
+    expect(await refusal(read(as.sam, "pat"))).toBe(NO_SUCH_RECORD);
+    await become("child");
+    expect((await read(as.pat, "sam")).page).toHaveLength(1);
+    expect(await refusal(read(as.sam, "robin"))).toBe(NO_SUCH_RECORD);
+  });
+});
+
+describe("a removed Member's Health", () => {
+  it("stays in the database, and opens for nobody, someone added again under the same address included", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const kept = (await everything(t)).observations.map((o) => o.memberId as string);
+    expect(kept).toEqual(expect.arrayContaining([targets.removedChild.memberId, targets.removedParent.memberId]));
+    const again = await as.pat.mutation(api.members.add, { name: "Kim", email: "kim@example.org", role: "child" });
+    await t.run(async (ctx) => ctx.db.patch("members", again, { workosUserId: "user_kim" }));
+    expect((await as.removedChild.query(api.health.observations, { memberId: again, paginationOpts: page })).page).toEqual([]);
+    expect(await refusal(as.removedChild.query(api.health.observations, { memberId: targets.removedChild.memberId, paginationOpts: page }))).toBe(NO_SUCH_RECORD);
+  });
+});
