@@ -329,6 +329,20 @@ describe("signing out", () => {
     logged.mockRestore();
   });
 
+  it("leaves the browser to ask about what the app does not, such as a Chore on its way", async () => {
+    state.forget.mockResolvedValue(true);
+    // As the Convex client does while a change is on its way.
+    const ask = (event: Event) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    let asked = false;
+    state.signOut = () => void (asked = !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+    showAt("/chores");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(state.order).toContain("signOut"));
+    window.removeEventListener("beforeunload", ask);
+    expect(asked).toBe(true);
+  });
+
   it("turns this device's notifications off before signing out", async () => {
     state.forget.mockResolvedValue(true);
     showAt("/");

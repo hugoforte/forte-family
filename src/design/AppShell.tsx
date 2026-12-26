@@ -67,7 +67,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
       .finally(() => {
         // The next to use this device finds the Family's theme, not this Member's.
         showThemeFromNowOn(themeFor(undefined, family?.theme));
-        leaveUnasked();
+        if (asking) leaveUnasked();
         try {
           void signOut();
         } catch (err) {
