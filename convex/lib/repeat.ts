@@ -80,6 +80,12 @@ export function minutesOfDay(at: number, timeZone: string): number {
   return Math.floor((wall % DAY_MS) / 60000);
 }
 
+// The calendar day the wall clock shows at an instant, as a number that is one
+// more for the next day, however long the clocks made this one.
+export function dayOf(at: number, timeZone: string): number {
+  return Math.floor(wallAsUtc(at, timeZone) / DAY_MS);
+}
+
 // The same wall-clock time `days` days later.
 export function addDaysInZone(at: number, days: number, timeZone: string): number {
   return instantOf(wallAsUtc(at, timeZone) + days * DAY_MS, timeZone) + (at % 1000);

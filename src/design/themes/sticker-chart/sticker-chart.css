@@ -228,6 +228,9 @@ html[data-ff-theme="sticker-chart"] .callout-star {
   transform: rotate(-8deg);
 }
 html[data-ff-theme="sticker-chart"] .callout-star svg { width: 28px; height: 28px; fill: #ffb54d; }
+/* The usual range in the Area's color, and the newest value a sticker on the line. */
+html[data-ff-theme="sticker-chart"] .chart-band { fill: var(--tone-soft); }
+html[data-ff-theme="sticker-chart"] .band-key { background: var(--tone-soft); }
 html[data-ff-theme="sticker-chart"] .points-plus { color: var(--plus); }
 html[data-ff-theme="sticker-chart"] .number { font-weight: 800; }
 html[data-ff-theme="sticker-chart"] .levels-help { gap: 0.5rem; border: 2px solid var(--ff-hair); }
@@ -304,8 +307,8 @@ html[data-ff-theme="sticker-chart"] fieldset.card > .legend {
 html[data-ff-theme="sticker-chart"] .seg {
   border: 2px solid var(--ff-line); border-radius: 1.75rem; background: var(--ff-card); box-shadow: 3px 3px 0 var(--shadow);
 }
-html[data-ff-theme="sticker-chart"] .seg a { border-radius: 1.5rem; }
-html[data-ff-theme="sticker-chart"] .seg a[aria-current="page"] { background: var(--tone); color: var(--on-tone); box-shadow: inset 0 0 0 2px var(--ff-line); }
+html[data-ff-theme="sticker-chart"] .seg :is(a, button) { border-radius: 1.5rem; }
+html[data-ff-theme="sticker-chart"] .seg :is([aria-current="page"], [aria-pressed="true"]) { background: var(--tone); color: var(--on-tone); box-shadow: inset 0 0 0 2px var(--ff-line); }
 
 /* ---------- Signed out ---------- */
 html[data-ff-theme="sticker-chart"] .signin-title { font-size: min(2.75rem, (100vw - 3rem) / 6.1); }
@@ -317,16 +320,16 @@ html[data-ff-theme="sticker-chart"] .signin-logo { width: 84px; height: 84px; tr
   html[data-ff-theme="sticker-chart"] .tabbar a:hover .tab-icon { background: var(--ff-hair); }
   html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"]:hover .tab-icon { background: var(--tone); }
   html[data-ff-theme="sticker-chart"] .row:hover .row-icon { transform: rotate(-6deg); }
-  html[data-ff-theme="sticker-chart"] :is(.link-row, .area-tile):hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--shadow); }
+  html[data-ff-theme="sticker-chart"] :is(.link-row, .area-tile, .obs-card):hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--shadow); }
   html[data-ff-theme="sticker-chart"] .stat:hover { transform: translate(-1px, -1px) rotate(-1deg); box-shadow: 4px 4px 0 var(--shadow); }
   html[data-ff-theme="sticker-chart"] .area-tile:hover > svg { transform: rotate(-10deg) scale(1.06); }
   html[data-ff-theme="sticker-chart"] .btn:not(:disabled, [aria-disabled="true"], .btn-primary):hover { background: var(--ff-sunken); }
   html[data-ff-theme="sticker-chart"] .btn-primary:not(:disabled, [aria-disabled="true"]):hover { background: color-mix(in srgb, var(--ff-accent) 88%, var(--ff-on-accent)); }
-  html[data-ff-theme="sticker-chart"] .seg a:not([aria-current="page"]):hover { background: var(--ff-hair); color: var(--ff-ink); }
+  html[data-ff-theme="sticker-chart"] .seg :is(a, button):not([aria-current="page"], [aria-pressed="true"]):hover { background: var(--ff-hair); color: var(--ff-ink); }
   html[data-ff-theme="sticker-chart"] .theme-pick:not(:has(input:checked)):hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--shadow); }
 }
-html[data-ff-theme="sticker-chart"] :is(.link-row, .area-tile, .stat) { transition: transform 0.15s, box-shadow 0.15s; }
-html[data-ff-theme="sticker-chart"] :is(.link-row, .area-tile, .stat):active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--shadow); }
+html[data-ff-theme="sticker-chart"] :is(.link-row, .area-tile, .stat, .obs-card) { transition: transform 0.15s, box-shadow 0.15s; }
+html[data-ff-theme="sticker-chart"] :is(.link-row, .area-tile, .stat, .obs-card):active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--shadow); }
 html[data-ff-theme="sticker-chart"] .btn:not(:disabled, [aria-disabled="true"], .btn-quiet, .btn-danger):active { transform: translate(2px, 2px); box-shadow: none; }
 
 /* ---------- Tablet and up ---------- */
@@ -356,7 +359,7 @@ html[data-ff-theme="sticker-chart"] .btn:not(:disabled, [aria-disabled="true"], 
   html[data-ff-theme="sticker-chart"] :is(.tabbar a, .tabbar .tab-icon, .btn-quiet, .btn-danger) { border-color: Canvas; }
   html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] { border-color: Highlight; }
   html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] .tab-icon,
-  html[data-ff-theme="sticker-chart"] :is(.seg a[aria-current="page"], .chips [aria-pressed="true"]) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="sticker-chart"] :is(.seg [aria-current="page"], :is(.seg, .chips) [aria-pressed="true"]) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   html[data-ff-theme="sticker-chart"] .theme-pick:has(input:checked) { outline: 2px solid Highlight; }
 }
 /* A printer leaves out backgrounds, and pale words with them. */

@@ -266,6 +266,9 @@ html[data-ff-theme="family-binder"] .callout {
 html[data-ff-theme="family-binder"] .callout strong { font-size: 1.75rem; line-height: 1.1; color: var(--tone); }
 html[data-ff-theme="family-binder"] .callout-star { position: absolute; right: 20px; top: 50%; color: #b26a00; transform: translateY(-50%); }
 html[data-ff-theme="family-binder"] .callout-star svg { width: 34px; height: 34px; fill: #f2b33d; }
+html[data-ff-theme="family-binder"] .chart-band { fill: var(--good-soft); }
+html[data-ff-theme="family-binder"] .chart-edge { stroke: var(--good); }
+html[data-ff-theme="family-binder"] .band-key { border-color: var(--good); background: var(--good-soft); }
 html[data-ff-theme="family-binder"] .points-plus { color: var(--good); }
 html[data-ff-theme="family-binder"] .levels-help { gap: 0.5rem; border: 1px solid var(--ff-hair); }
 html[data-ff-theme="family-binder"] .exercise-lines > li { position: relative; padding-left: 0.9375rem; }
@@ -320,7 +323,7 @@ html[data-ff-theme="family-binder"] .theme-picture { box-shadow: 0 0 0 1px var(-
 
 /* ---------- Sub-tabs ---------- */
 html[data-ff-theme="family-binder"] .seg { border: 1px solid var(--ff-hair); border-radius: 1rem; background: var(--ff-card); }
-html[data-ff-theme="family-binder"] .seg a[aria-current="page"] { --ff-focus: var(--ff-ink); background: var(--tone); color: var(--on-tone); box-shadow: 0 2px 6px -3px rgb(0 0 0 / 0.4); }
+html[data-ff-theme="family-binder"] .seg :is([aria-current="page"], [aria-pressed="true"]) { --ff-focus: var(--ff-ink); background: var(--tone); color: var(--on-tone); box-shadow: 0 2px 6px -3px rgb(0 0 0 / 0.4); }
 
 /* ---------- Signed out: the binder's first page, with a tab of each color ---------- */
 html[data-ff-theme="family-binder"] .bare-main {
@@ -334,17 +337,17 @@ html[data-ff-theme="family-binder"] .signin-logo { content: url("./icon.svg"); w
 @media screen and (hover: hover) {
   html[data-ff-theme="family-binder"] :is(.topbar .back, .section-head > a:not([class])):hover::before { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tone) 55%, transparent); }
   html[data-ff-theme="family-binder"] .tabbar a:not([aria-current="page"]):hover { background: color-mix(in srgb, var(--dock-ink) 14%, transparent); }
-  html[data-ff-theme="family-binder"] :is(.stat, .area-tile, .theme-pick:not(:has(input:checked))):hover { transform: translateY(-2px); box-shadow: var(--lift); }
+  html[data-ff-theme="family-binder"] :is(.stat, .area-tile, .obs-card, .theme-pick:not(:has(input:checked))):hover { transform: translateY(-2px); box-shadow: var(--lift); }
   html[data-ff-theme="family-binder"] .link-row:hover { border-color: var(--edge); }
   html[data-ff-theme="family-binder"] .btn-primary:not(:disabled, [aria-disabled="true"]):hover { background: color-mix(in srgb, var(--tone) 90%, var(--ff-ink)); }
   html[data-ff-theme="family-binder"] .btn-secondary:not(:disabled, [aria-disabled="true"]):hover { border-color: var(--ff-ink-2); }
   html[data-ff-theme="family-binder"] .btn-quiet:not(:disabled, [aria-disabled="true"]):hover { background: var(--tone-soft); }
   html[data-ff-theme="family-binder"] .btn-neutral:not(:disabled, [aria-disabled="true"]):hover { background: var(--ff-sunken); }
   html[data-ff-theme="family-binder"] .btn-danger:not(:disabled, [aria-disabled="true"]):hover { background: var(--alert-soft); }
-  html[data-ff-theme="family-binder"] .seg a:not([aria-current="page"]):hover { background: var(--ff-sunken); color: var(--ff-ink); }
+  html[data-ff-theme="family-binder"] .seg :is(a, button):not([aria-current="page"], [aria-pressed="true"]):hover { background: var(--ff-sunken); color: var(--ff-ink); }
 }
-html[data-ff-theme="family-binder"] :is(.stat, .area-tile) { transition: transform 0.18s, box-shadow 0.18s; }
-html[data-ff-theme="family-binder"] :is(.stat, .area-tile, .tabbar a):active,
+html[data-ff-theme="family-binder"] :is(.stat, .area-tile, .obs-card) { transition: transform 0.18s, box-shadow 0.18s; }
+html[data-ff-theme="family-binder"] :is(.stat, .area-tile, .obs-card, .tabbar a):active,
 html[data-ff-theme="family-binder"] .btn:not(:disabled, [aria-disabled="true"], .btn-quiet, .btn-danger):active { transform: scale(0.97); }
 
 /* ---------- Tablet and up: the page lies on the table, held by rings ---------- */
@@ -437,7 +440,7 @@ html[data-ff-theme="family-binder"] .btn:not(:disabled, [aria-disabled="true"], 
   html[data-ff-theme="family-binder"] .tabbar a { border-color: Canvas; }
   /* It stays within the edge that the rail has here. */
   html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] { transform: none; }
-  html[data-ff-theme="family-binder"] :is(:is(.tabbar, .seg) a[aria-current="page"], .chips [aria-pressed="true"]) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="family-binder"] :is(:is(.tabbar, .seg) a[aria-current="page"], :is(.seg, .chips) [aria-pressed="true"]) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   html[data-ff-theme="family-binder"] .theme-pick:has(input:checked) { outline: 2px solid Highlight; }
 }
 /* A printer leaves out backgrounds, and white words with them. */
@@ -447,7 +450,7 @@ html[data-ff-theme="family-binder"] .btn:not(:disabled, [aria-disabled="true"], 
   html[data-ff-theme="family-binder"] :is(.page-head, .stat, h2, .theme-pick)::before,
   html[data-ff-theme="family-binder"] :is(.page-head, .area-tile)::after { display: none; }
   html[data-ff-theme="family-binder"] .callout-star { color: var(--amber); }
-  html[data-ff-theme="family-binder"] :is(.btn-primary, .seg a[aria-current="page"], fieldset.card > .legend) { border-color: var(--tone); background: none; color: var(--tone); }
+  html[data-ff-theme="family-binder"] :is(.btn-primary, .seg :is([aria-current="page"], [aria-pressed="true"]), fieldset.card > .legend) { border-color: var(--tone); background: none; color: var(--tone); }
 }
 @media not print {
   html[data-ff-theme="family-binder"] .family-mark svg { display: none; }

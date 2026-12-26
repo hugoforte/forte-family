@@ -21,13 +21,16 @@ export const DEMO_MEMBERS = [
 ] as const;
 
 // Made-up Observations: for each Member, a kind and its newest value, with how
-// far each older one, three days apart, moves from it. No one's real health.
-type DemoSeries = { kind: ObservationKind; value: number; second?: number; drift: number };
+// far each older one, three days apart, moves from it. One with `usual` has a
+// value on each day, enough for a Baseline: around `usual`, and at `value`
+// on the last four days. No one's real health.
+type DemoSeries = { kind: ObservationKind; value: number; second?: number; drift: number; usual?: number };
 const DEMO_SERIES: Record<(typeof DEMO_MEMBERS)[number]["email"], DemoSeries[]> = {
   "e2e-parent@example.org": [
     { kind: "weight", value: 70, drift: 0.1 },
     { kind: "bloodPressure", value: 120, second: 80, drift: 0 },
-    { kind: "pulse", value: 60, drift: 1 },
+    // Far enough for an Alert.
+    { kind: "pulse", value: 75, drift: 1, usual: 60 },
   ],
   "alex@example.org": [
     { kind: "weight", value: 80, drift: 0.2 },
@@ -40,14 +43,17 @@ const DEMO_SERIES: Record<(typeof DEMO_MEMBERS)[number]["email"], DemoSeries[]> 
   ],
   "robin@example.org": [
     { kind: "height", value: 130, drift: -0.05 },
-    { kind: "sleep", value: 600, drift: -5 },
+    { kind: "sleep", value: 600, drift: -5, usual: 600 },
   ],
 };
 const DEMO_POINTS = 10;
-const THREE_DAYS = 3 * 24 * 60 * 60 * 1000;
+const DEMO_DAYS = 45;
+const DAY = 24 * 60 * 60 * 1000;
 
 export function demoObservations(email: (typeof DEMO_MEMBERS)[number]["email"], now: number) {
-  return DEMO_SERIES[email].flatMap(({ kind, value, second, drift }) =>
-    Array.from({ length: DEMO_POINTS }, (_, i) => ({ kind, at: now - i * THREE_DAYS, value: value + i * drift, second })),
+  return DEMO_SERIES[email].flatMap(({ kind, value, second, drift, usual }) =>
+    usual === undefined
+      ? Array.from({ length: DEMO_POINTS }, (_, i) => ({ kind, at: now - i * 3 * DAY, value: value + i * drift, second }))
+      : Array.from({ length: DEMO_DAYS }, (_, i) => ({ kind, at: now - i * DAY, value: i < 4 ? value : usual + ((i % 5) - 2) * drift, second })),
   );
 }
