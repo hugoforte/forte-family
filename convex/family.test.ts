@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { normalizeEmail } from "./lib/email";
+import { worksOut } from "./lib/healthRules";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
 describe("family.start", () => {
@@ -97,7 +98,13 @@ describe("seed.preview", () => {
     const members = await t.run(async (ctx) => ctx.db.query("members").collect());
     expect(members).toHaveLength(4);
     const observations = await t.run(async (ctx) => ctx.db.query("observations").collect());
-    expect(members.map((m) => observations.filter((o) => o.memberId === m._id).length)).toEqual([30, 30, 20, 20]);
+    expect(members.map((m) => observations.filter((o) => o.memberId === m._id).length)).toEqual([65, 30, 20, 55]);
+    // One Baseline with an Alert to look at, and one without.
+    const theirs = (m: (typeof members)[number], kind: string) => observations.filter((o) => o.memberId === m._id && o.kind === kind);
+    const [pat, , , robin] = members;
+    const isNow = { timeZone: "UTC", now: Math.max(...observations.map((o) => o.at)) };
+    expect(worksOut({ kind: "pulse", isChild: false, ...isNow }, theirs(pat, "pulse")).alerts).toMatchObject([{ side: "above" }]);
+    expect(worksOut({ kind: "sleep", isChild: true, ...isNow }, theirs(robin, "sleep"))).toMatchObject({ baseline: {}, alerts: [] });
     // The Activity names who joined, and nothing of anyone's Health.
     const actions = await t.run(async (ctx) => (await ctx.db.query("activity").collect()).map((e) => e.action));
     expect(actions).toEqual(["family.started", "member.added", "member.added", "member.added"]);
@@ -122,7 +129,7 @@ describe("seed.preview", () => {
     await t.mutation(internal.seed.preview, {});
     const seeded = await whose();
     expect([...new Set(seeded)].sort()).toEqual([kept.pat, kept.sam].sort());
-    expect(seeded).toHaveLength(50);
+    expect(seeded).toHaveLength(85);
     await t.mutation(internal.seed.preview, {});
     expect(await whose()).toEqual(seeded);
     expect(await t.run(async (ctx) => (await ctx.db.query("activity").collect()).length)).toBe(4);
