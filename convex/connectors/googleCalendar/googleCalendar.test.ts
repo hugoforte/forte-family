@@ -178,6 +178,29 @@ describe("an Event of Google's", () => {
     expect((await one({ start: { date: "2027-02-02" }, end: { date: "2027-02-03" }, originalStartTime: { date: "2027-02-01" } })).originalStart).toBe("2027-02-01");
   });
 
+  // The app finds the same occurrence on two calendars by it.
+  it("says when an occurrence was to start in UTC, or by its day, on a calendar in any time zone and wherever it moved", async () => {
+    const originalStart = async (originalStartTime: Fields, timeZone: string, when: Fields) => {
+      google.instead = () => answer(200, page([{ ...RAW, recurringEventId: "s1", originalStartTime, ...when }]));
+      const { changes } = await connector.read({ externalId: ID, timeZone }, YEAR, undefined);
+      return (changes[0] as { originalStart?: string }).originalStart;
+    };
+    const moved = [{}, { start: { date: "2027-02-05" }, end: { date: "2027-02-06" } }, { start: { dateTime: "2027-02-04T09:00:00+09:00" }, end: { dateTime: "2027-02-04T10:00:00+09:00" } }];
+    for (const when of moved) {
+      // 11:00 PM in New York is the next day in Paris, in UTC and in Tokyo.
+      const written: [Fields, string][] = [
+        [{ dateTime: "2027-02-01T23:00:00-05:00", timeZone: NY }, NY],
+        [{ dateTime: "2027-02-02T05:00:00+01:00", timeZone: NY }, "Europe/Paris"],
+        [{ dateTime: "2027-02-02T13:00:00.000+09:00" }, "Asia/Tokyo"],
+        [{ dateTime: "2027-02-02T04:00:00Z" }, "UTC"],
+        [{ dateTime: "2027-02-01T23:00:00" }, NY],
+        [{ dateTime: "2027-02-01T23:00:00", timeZone: NY }, "Asia/Tokyo"],
+      ];
+      for (const [time, timeZone] of written) expect([time, await originalStart(time, timeZone, when)]).toEqual([time, "2027-02-02T04:00:00.000Z"]);
+      for (const timeZone of [NY, "Asia/Tokyo", "Pacific/Kiritimati", "Pacific/Pago_Pago"]) expect([timeZone, await originalStart({ date: "2027-02-01" }, timeZone, when)]).toEqual([timeZone, "2027-02-01"]);
+    }
+  });
+
   it("is at the moment that its offset says, or its zone, or else the calendar's zone", async () => {
     const startAt = async (start: Fields, end: Fields = { dateTime: "2027-12-31T00:00:00Z" }) => ((await one({ start, end })).when as { startAt: number }).startAt;
     const FOUR_PM = Date.UTC(2027, 1, 2, 21);
@@ -683,9 +706,11 @@ describe("the copy of a Google calendar", () => {
 
   it("loses the titles when Google shows the app less, and gets them again", async () => {
     family();
+    // Google shows the title of a public one to everybody, and the app still does not.
+    google.put("public", { summary: "Title of public", visibility: "public", ...timed("2027-01-08") });
     const { t } = await copy();
     // The private one stays Busy, also where Google shows its title to the app.
-    const roles: [Role, number][] = [["freeBusyReader", 0], ["reader", 17], ["writer", 17]];
+    const roles: [Role, number][] = [["freeBusyReader", 0], ["reader", 18], ["writer", 18]];
     for (const [role, titles] of roles) {
       google.settings.role = role;
       await sync(t);

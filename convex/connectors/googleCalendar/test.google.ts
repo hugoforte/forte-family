@@ -371,7 +371,8 @@ export class MadeUpGoogle {
   private asSeen(resource: Fields): Fields {
     const { role } = this.settings;
     const isPrivate = resource.visibility === "private" || resource.visibility === "confidential";
-    const isHidden = role === "freeBusyReader" || (isPrivate && (role === "reader" || role === "writerWithoutPrivateAccess"));
+    // "public": "visible to everyone with at least freeBusyReader access" (the same).
+    const isHidden = (role === "freeBusyReader" && resource.visibility !== "public") || (isPrivate && (role === "reader" || role === "writerWithoutPrivateAccess"));
     if (!isHidden) return resource;
     const { kind, etag, id, status, start, end, updated, visibility, recurringEventId, originalStartTime, iCalUID, eventType } = resource;
     return { kind, etag, id, status, start, end, updated, recurringEventId, originalStartTime, iCalUID, eventType, ...(role !== "freeBusyReader" && { visibility }) };
