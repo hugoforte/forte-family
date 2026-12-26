@@ -604,7 +604,8 @@
     /* All of the page of a report, and none of what moves it. */
     .doc-tools { display: none; }
     .doc-page { max-height: none; overflow: visible; }
-    .doc-page > .doc-whole { display: block; width: 100%; }
+    /* As wide as the paper, however large it is on the screen. */
+    .doc-page[data-zoom] > .doc-whole { display: block; width: 100%; }
     .doc-page > .doc-whole + canvas { display: none; }
   }
 }

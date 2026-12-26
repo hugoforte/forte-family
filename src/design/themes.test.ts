@@ -96,6 +96,12 @@ it("prints neither the tab bar, the link to skip it, nor what moves a report", (
   expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link", ".doc-tools", ".doc-page > .doc-whole + canvas"]);
 });
 
+// One that is larger than its column on the screen would lose its right side.
+it("prints a report as wide as the paper, however large it is shown", () => {
+  const wide = rulesOf(parts).filter((rule) => rule.nodes.some((d) => d.toString() === "width: 100%") && selectorsOf(rule).some((s) => s.includes(".doc-whole")));
+  expect(wide.map((rule) => [(rule.parent as AtRule).params, ...selectorsOf(rule)])).toEqual([["print", ".doc-page[data-zoom] > .doc-whole"]]);
+});
+
 // ---------- Every theme ----------
 
 it("is each theme that the backend takes, and no other", () => {
