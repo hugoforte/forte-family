@@ -58,10 +58,11 @@ To turn it on, add `tonal` to `CONNECTORS` once `CONNECTOR_SEALING_KEY` is set.
 
 ## Calendars
 
-A Connector for a calendar service is of another kind: it brings in the Family's calendars, which belong to no Member's Connection. No such service is supported yet; the one Connector there is, `pretend-calendar`, makes up its Events. Who sees a calendar is decided in the app ([ADR-0013](../adr/0013-the-app-decides-who-sees-a-calendar.md)).
+A Connector for a calendar service is of another kind: it brings in the Family's calendars, which belong to no Member's Connection. No such service can be connected yet: `pretend-calendar` makes up its Events, and [Google Calendar](#google-calendar) has no way in. Who sees a calendar is decided in the app ([ADR-0013](../adr/0013-the-app-decides-who-sees-a-calendar.md)).
 
 - The app keeps a copy of each calendar from 35 days back to 400 days ahead, at most 2,000 Events. A calendar with more has a shorter copy: the earliest days, whole. Nothing ever goes from the copy to the service, so it can be thrown away and read again.
-- The 5-minute run that polls Connections also starts a read of each calendar that is due. A read asks what changed since the last one, and once a week for everything, so a change that was missed does not stay. It writes nothing before every page has come, and keeps the token for the next read last, so one that breaks off is done again.
+- The 5-minute run that polls Connections also starts a read of each calendar that is due. A read asks what changed since the last one, and once a week for everything, so a change that was missed does not stay. It writes nothing before every page has come, and keeps the token for the next read last, so one that breaks off is done again. It ends after 5 minutes, whatever the service does.
+- A read of changes becomes a read of everything when the changes may not tell all: when more than one occurrence of a series changed, when something went that the copy does not know, when more changed than the copy can hold, or when the service shows the app more or less than before.
 - An older answer never replaces a newer one, except where it shows less. A calendar with more than 20 Events that suddenly has none is emptied only when two reads in a row say so.
 - When the service is down, the copy stays and the next read waits twice as long each time, up to a day. When it does not let the app in, the app tries once a day. When it no longer shares the calendar, its Events are shown to nobody from that moment, and the copy goes after 7 days.
 - What every read writes (when it was, its token, its failures) is in a table of its own, `calendarReads`. An open week reads the calendar and its Events, not that table, so a read that brings nothing new does not send the week again. `calendar.copies` tells the page how old each copy is.
@@ -74,8 +75,33 @@ To write one, export a `CalendarConnector` ([`types.ts`](../../convex/connectors
 - `read(calendar, from, page)` returns one page, for a time from `startAt` to before `endAt` or since a `token`. An Event that repeats comes as its occurrences, each with its own id.
 - An Event that lasts all day has a first and a last day by their numbers, and the last one is a day of the Event. A service that gives the day after it needs one taken off.
 - Give `right` when the service says what the app may see. The core reads everything again when that changes, so titles do not stay in the copy of a calendar that now shows only its times.
-- Throw a `CalendarRefusal` when the service refuses, with its kind and no word of the service's. Throw `tokenEnded` also when the service reports a change that cannot be told Event by Event, such as a whole series that was deleted.
+- Give the guests' addresses as marks (`guestMark`), never as they are. The core finds the Members among them by the same mark, and an address of anyone else goes no further than the Connector.
+- Throw a `CalendarRefusal` when the service refuses, with its kind and no word of the service's. Throw `tokenEnded` also when the service reports a change that cannot be told Event by Event. A whole series that was deleted may be given as gone, by its own id.
+- Throw an error of your own words for an answer that cannot be read, and for a page with an Event that has no id or no time. A page that leaves one out in silence makes a day say "Nothing" that is not empty.
+- Give each request a time limit and a largest size, and stop the request when either is over: Convex goes on to take in an answer that nobody reads. Ask again within the read when the trouble may be over in a moment, because the week says at once that a read failed.
 - Convex takes only letters, digits, underscores and periods in a path, so the folder's name has no hyphen.
+
+### Google Calendar
+
+The Connector for Google Calendar (`google-calendar`, in [`convex/connectors/googleCalendar/`](../../convex/connectors/googleCalendar/)) can ask for a calendar's Events and read the answer. It has no way in yet: it takes a function that gives an access token, and only tests give it one. So it is not in `CALENDAR_CONNECTORS`, and naming it in `CONNECTORS` does nothing but a line in the log.
+
+- It sends one request, a GET to [Events: list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), and changes nothing at Google. It asks for the fields it uses and no others. A test fails when anything else would leave the app.
+- One answer has 30 seconds and 8 MiB. When Google is down or was asked too often, the Connector asks for the same page again after 1 second and after 4 more, or after as long as Google says, up to 10 seconds. After that the read has failed.
+- What Google's answers mean:
+
+  | Google | The Connector says | The app |
+  |---|---|---|
+  | 401, after one try with a new token; 403 about the app itself, such as an API that is not turned on | `signInRefused` | Keeps the copy and tries once a day |
+  | 403 for any other reason, 404, a deleted calendar, the role `none` | `notShared` | Hides the calendar at once |
+  | 403 with a rate limit, 408, 429, 5xx, no answer, an answer that breaks off | `unavailable` | Keeps the copy and waits longer each time |
+  | 410 or 400 to a sync token, a series that is not given as its occurrences | `tokenEnded` | Reads everything in the same read |
+  | Anything else: a redirect, no JSON, no page of Events, an Event without an id or a time that can be read | A fault | Keeps the copy and waits longer each time |
+
+- An Event is Busy unless Google says that it is not private, also when the app may see its title. A role that the Connector does not know shows times only. Birthdays are private at Google, so they are Busy too. Where somebody works that day (a working location) is left out.
+- Its link is kept only when it goes to Google Calendar.
+- No word of Google's, and no address or token, goes into an error or a log.
+
+Its tests run against a made-up Google, [`test.google.ts`](../../convex/connectors/googleCalendar/test.google.ts), with the page of Google's that each rule comes from. What those pages leave open is a setting there, and the copy has to come out right with each: whether a sync token keeps to the days of the first read, and how Google tells of a series that was deleted.
 
 ## Write a Connector
 
