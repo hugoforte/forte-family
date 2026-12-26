@@ -9,11 +9,11 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { CALENDAR_CONNECTORS } from "./connectors";
 import { googleCalendar } from "./connectors/googleCalendar";
 import { answer, MadeUpGoogle } from "./connectors/googleCalendar/test.google";
-import { ADD_REFUSALS, AddRefusal, CalendarRefusal, type CalendarConnector, type ImportedEvent, type NewEvent } from "./connectors/types";
+import { CalendarRefusal, WRITE_REFUSALS, WriteRefusal, type CalendarConnector, type ImportedEvent, type NewEvent } from "./connectors/types";
 import { NO_SUCH_CALENDAR } from "./lib/calendarAccess";
-import { KEPT_FOR_DAYS, MAX_A_DAY, MAX_AN_HOUR, setMayWrite, TOO_MANY } from "./lib/calendarChanges";
+import { MAX_A_DAY, MAX_AN_HOUR, setMayWrite, TOO_MANY } from "./lib/calendarChanges";
 import { addCalendar, dropCalendar, type NewCalendar } from "./lib/calendarCopy";
-import { MAX_EVENTS } from "./lib/calendarRules";
+import { KEPT_FOR_DAYS, MAX_EVENTS } from "./lib/calendarRules";
 import { atMinutes } from "./lib/repeat";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
@@ -69,9 +69,15 @@ const connector: CalendarConnector = {
     await service.read?.();
     return { changes, right: "write", token: "1" };
   },
-  add: async (_, event) => {
-    service.asked.push(event);
-    return (await service.add?.(event)) ?? put(event);
+  writes: {
+    add: async (_, event) => {
+      service.asked.push(event);
+      return (await service.add?.(event)) ?? put(event);
+    },
+    // calendarEdits.test.ts is about these.
+    change: () => Promise.reject(new Error("No test here changes an Event")),
+    remove: () => Promise.reject(new Error("No test here deletes an Event")),
+    restore: () => Promise.reject(new Error("No test here brings back an Event")),
   },
 };
 
@@ -163,7 +169,7 @@ describe("the switch that lets the app write to a calendar", () => {
     await s.t.run(async (ctx) => await ctx.db.patch("calendars", s.calendarId, { connectorId: "google-calendar" }));
     expect(await refusal(turn(s.t, s.pat, s.calendarId, true))).toBe(no);
     await s.t.run(async (ctx) => await ctx.db.patch("calendars", s.calendarId, { connectorId: "fake" }));
-    CALENDAR_CONNECTORS.fake = { ...connector, add: undefined };
+    CALENDAR_CONNECTORS.fake = { ...connector, writes: undefined };
     expect(await refusal(turn(s.t, s.pat, s.calendarId, true))).toBe(no);
     CALENDAR_CONNECTORS.fake = connector;
     vi.stubEnv("ALLOW_DEMO_SEED", "");
@@ -386,13 +392,13 @@ describe("a write that waits", () => {
 
 describe("a write that goes wrong", () => {
   it("says why in one word, and shows nothing in the week", async () => {
-    for (const kind of ADD_REFUSALS) {
+    for (const kind of WRITE_REFUSALS) {
       const s = await open();
-      service.add = () => Promise.reject(new AddRefusal(kind));
+      service.add = () => Promise.reject(new WriteRefusal(kind));
       const changeId = await ask(s.asPat, s.calendarId);
       await settle(s.t);
       expect([await change(s.asPat, changeId), await rows(s.t)]).toEqual([kind === "notKnown" ? { status: "notKnown", reason: undefined } : { status: "failed", reason: kind }, []]);
-      expect(log[0].mock.lastCall).toEqual([`An Event could not be added to calendar ${s.calendarId}: ${kind}`]);
+      expect(log[0].mock.lastCall).toEqual([`Calendar ${s.calendarId} could not be changed (add): ${kind}`]);
       expect((await activity(s.asPat)).map(([action]) => action)).toEqual(["calendar.changed"]);
     }
   });
@@ -421,7 +427,7 @@ describe("a write that goes wrong", () => {
     // It is there, and the answer is lost.
     service.add = async (event) => {
       put(event);
-      throw new AddRefusal("notKnown");
+      throw new WriteRefusal("notKnown");
     };
     const again = async (changeId: string) => (await s.asPat.mutation(api.calendar.tryAgain, { changeId })).changeId;
     const first = await ask(s.asPat, s.calendarId);
@@ -443,12 +449,12 @@ describe("a write that goes wrong", () => {
   // "Nothing was added" would have the person write it anew, with another id.
   it("stays not known when another try gets a no, because the first may have arrived", async () => {
     const nos: Record<string, (s: Setup) => unknown> = {
-      ...Object.fromEntries((["notAllowed", "notTaken", "unavailable"] as const).map((kind) => [kind, () => (service.add = () => Promise.reject(new AddRefusal(kind)))])),
+      ...Object.fromEntries((["notAllowed", "notTaken", "unavailable"] as const).map((kind) => [kind, () => (service.add = () => Promise.reject(new WriteRefusal(kind)))])),
       "the switch is off": (s) => turn(s.t, s.pat, s.calendarId, false),
     };
     for (const [name, sayNo] of Object.entries(nos)) {
       const s = await open();
-      service.add = () => Promise.reject(new AddRefusal("notKnown"));
+      service.add = () => Promise.reject(new WriteRefusal("notKnown"));
       const first = await ask(s.asPat, s.calendarId);
       await settle(s.t);
       const { changeId } = await s.asPat.mutation(api.calendar.tryAgain, { changeId: first });
@@ -460,10 +466,10 @@ describe("a write that goes wrong", () => {
 
   it("failed for sure when the service says that it was there and is deleted", async () => {
     const s = await open();
-    service.add = () => Promise.reject(new AddRefusal("notKnown"));
+    service.add = () => Promise.reject(new WriteRefusal("notKnown"));
     const first = await ask(s.asPat, s.calendarId);
     await settle(s.t);
-    service.add = () => Promise.reject(new AddRefusal("gone"));
+    service.add = () => Promise.reject(new WriteRefusal("gone"));
     const { changeId } = await s.asPat.mutation(api.calendar.tryAgain, { changeId: first });
     await settle(s.t);
     expect(await change(s.asPat, changeId)).toEqual({ status: "failed", reason: "gone" });
@@ -471,7 +477,7 @@ describe("a write that goes wrong", () => {
 
   it("can be tried again after a restore only once a Parent turned the switch on again", async () => {
     const s = await open();
-    service.add = () => Promise.reject(new AddRefusal("notKnown"));
+    service.add = () => Promise.reject(new WriteRefusal("notKnown"));
     const changeId = await ask(s.asPat, s.calendarId);
     await settle(s.t);
     await s.t.run(async (ctx) => await ctx.db.patch("calendars", s.calendarId, { writeJobId: "no such job" }));
@@ -499,7 +505,7 @@ describe("the limits for the whole Family", () => {
     await many(s, 1);
     expect(await told(s.t)).toEqual([{ memberIds: [s.pat, s.alex], message: { title: "Calendar", body: expect.stringContaining("so it has stopped"), url: "/activity" } }]);
     expect([await refusal(ask(s.asPat, s.calendarId)), await refusal(ask(s.asAlex, s.calendarId))]).toEqual([TOO_MANY, TOO_MANY]);
-    expect((await activity(s.asPat)).filter(([, , , summary]) => summary?.includes("limit"))).toEqual([["calendar.changed", "Alex", undefined, "reached the limit of 20 Events in an hour and 50 in a day that the app adds to calendars"]]);
+    expect((await activity(s.asPat)).filter(([, , , summary]) => summary?.includes("limit"))).toEqual([["calendar.changed", "Alex", undefined, "reached the limit of 20 changes to calendars in an hour and 50 in a day"]]);
     vi.setSystemTime(Date.now() + HOUR + MINUTE);
     expect(await refusal(ask(s.asPat, s.calendarId))).toBe("no refusal");
     expect(await told(s.t)).toHaveLength(1);
@@ -526,7 +532,7 @@ describe("the limits for the whole Family", () => {
 
   it(`are ${MAX_A_DAY} in a day, whatever became of them`, async () => {
     const s = await open();
-    service.add = () => Promise.reject(new AddRefusal("notTaken"));
+    service.add = () => Promise.reject(new WriteRefusal("notTaken"));
     for (const n of [19, 19, 12]) {
       expect(await refusal(ask(s.asPat, s.calendarId))).toBe("no refusal");
       await many(s, n - 1);
@@ -539,7 +545,7 @@ describe("the limits for the whole Family", () => {
 
   it("count another try too, so that no fault goes round and round", async () => {
     const s = await open();
-    service.add = () => Promise.reject(new AddRefusal("notKnown"));
+    service.add = () => Promise.reject(new WriteRefusal("notKnown"));
     let changeId: string = await ask(s.asPat, s.calendarId);
     for (let i = 1; i < MAX_AN_HOUR; i++) {
       await settle(s.t);
@@ -558,13 +564,13 @@ describe("what others hear of it", () => {
     await ask(s.asPat, s.calendarId);
     await settle(s.t);
     expect((await activity(s.asPat)).reverse()).toEqual([
-      ["calendar.changed", "Pat", undefined, "let the app add Events to a calendar"],
+      ["calendar.changed", "Pat", undefined, "let the app change a calendar"],
       ["event.changed", "Pat", "Sam", "added an Event for Sam"],
       ["event.changed", "Alex", undefined, "added an Event for Sam and Pat"],
       ["event.changed", "Pat", undefined, "added an Event"],
     ]);
     await turn(s.t, s.alex, s.calendarId, false);
-    expect((await activity(s.asPat))[0]).toEqual(["calendar.changed", "Alex", undefined, "stopped the app from adding Events to a calendar"]);
+    expect((await activity(s.asPat))[0]).toEqual(["calendar.changed", "Alex", undefined, "stopped the app from changing a calendar"]);
     expect(JSON.stringify(await s.t.run(async (ctx) => await ctx.db.query("activity").collect()))).not.toMatch(SECRET);
   });
 

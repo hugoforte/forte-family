@@ -1,7 +1,7 @@
 // What a person may ask for, and the times that it means. All of it is made up.
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
-import { daysAsked, MAX_FOR, momentOf, parseAsked } from "./calendarAsks";
+import { daysAsked, fieldsBefore, fieldsOf, knownFrom, MAX_FOR, momentOf, parseAsked, parseChange, withFields, type EventBefore } from "./calendarAsks";
 import { MAX_EVENT_NOTES, MAX_EVENT_PLACE, MAX_EVENT_TITLE } from "./calendarEvents";
 
 const NY = "America/New_York";
@@ -105,6 +105,73 @@ describe("where the clocks change", () => {
     // Two hours by the clock, and three that pass.
     const { start, end } = timed(["2027-11-07", "00:30"], ["2027-11-07", "02:30"]);
     expect(momentOf(end, NY) - momentOf(start, NY)).toBe(3 * 60 * 60_000);
+  });
+});
+
+describe("a change to an Event that is there", () => {
+  const was: EventBefore = {
+    allDay: false,
+    firstDay: day("2027-02-02"),
+    lastDay: day("2027-02-02"),
+    startAt: Date.UTC(2027, 1, 2, 21),
+    endAt: Date.UTC(2027, 1, 2, 22),
+    startZone: NY,
+    endZone: NY,
+    title: "Dentist",
+    place: "12 Example Street",
+    memberIds: ["sam", "pat"],
+  };
+  const same = { title: was.title, place: was.place, memberIds: ["pat", "sam"], when: ASKED.when };
+  const known = knownFrom("dentist", "1", was);
+
+  it("is the fields that are other than before, and none that only look it", () => {
+    expect(parseChange(same, was, NY)).toEqual({ fields: {}, days: undefined });
+    expect(parseChange({ ...same, title: " Dentist ", notes: "  ", when: undefined }, was, NY).fields).toEqual({});
+    expect(parseChange({ ...same, title: "Hygienist", place: "", notes: "Both cards", memberIds: [] }, was, NY)).toEqual({ fields: { title: "Hygienist", place: null, notes: "Both cards", isFor: [] }, days: undefined });
+    const { fields, days } = parseChange({ ...same, when: timed(["2027-02-02", "16:00"], ["2027-02-02", "17:30"]) }, was, NY);
+    expect([fields, days]).toEqual([{ end: { ...at("2027-02-02", "17:30"), timeZone: NY } }, { firstDay: day("2027-02-02"), lastDay: day("2027-02-02") }]);
+  });
+
+  // The same moment, and other clocks from the next change of them on.
+  it("is one too when it goes to another time zone at the same moment", () => {
+    expect(parseChange({ ...same, when: timed(["2027-02-02", "15:00"], ["2027-02-02", "16:00"], "America/Chicago") }, was, NY).fields).toEqual({
+      start: { ...at("2027-02-02", "15:00"), timeZone: "America/Chicago" },
+      end: { ...at("2027-02-02", "16:00"), timeZone: "America/Chicago" },
+    });
+  });
+
+  it("measures an Event without a time zone by the clocks of its calendar", () => {
+    const { startZone: _, endZone: __, ...bare } = was;
+    expect(parseChange(same, bare, NY).fields).toEqual({});
+    expect(Object.keys(parseChange(same, bare, "America/Chicago").fields)).toEqual(["start", "end"]);
+  });
+
+  it("may leave an Event without a title that had none, and take away none that is there", () => {
+    const { title: _, ...untitled } = was;
+    expect(parseChange({ ...same, title: "" }, untitled, NY).fields).toEqual({});
+    expect(() => parseChange({ ...same, title: " " }, was, NY)).toThrow("Give the Event a title");
+  });
+
+  it("gives the Event as it is then, and back again as it was", () => {
+    const changes = [
+      { ...same, title: "Hygienist", place: "", notes: "Both cards", memberIds: [] },
+      { ...same, when: timed(["2027-03-14", "09:00"], ["2027-03-14", "10:00"], "America/Chicago") },
+      { ...same, when: { firstDay: day("2027-02-03"), lastDay: day("2027-02-04") } },
+    ];
+    for (const change of changes) {
+      const { fields } = parseChange(change, was, NY);
+      const now = withFields(known, fields);
+      expect(now).not.toEqual(known);
+      expect(withFields(now, fieldsBefore(known, fields))).toEqual(known);
+      expect(Object.keys(fieldsBefore(known, fields))).toEqual(Object.keys(fields));
+    }
+    expect(withFields(known, parseChange(changes[2], was, NY).fields).when).toEqual({ firstDay: day("2027-02-03"), lastDay: day("2027-02-04") });
+    expect(withFields(known, parseChange(changes[1], was, NY).fields).when).toMatchObject({ startAt: Date.UTC(2027, 2, 14, 14), endAt: Date.UTC(2027, 2, 14, 15) });
+  });
+
+  // The rest of it is not here, and would be lost.
+  it("never puts back a text that was cut", () => {
+    expect(Object.keys(fieldsOf(knownFrom("dentist", "1", { ...was, isCut: true })))).toEqual(["start", "end", "isFor"]);
   });
 });
 

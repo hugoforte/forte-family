@@ -2,9 +2,10 @@
 // form and the backend judge it alike. No message here repeats what was typed: a
 // refusal is logged, and an Event never is (ADR-0013).
 import { ConvexError } from "convex/values";
-import { MAX_EVENT_NOTES, MAX_EVENT_PLACE, MAX_EVENT_TITLE, plainText } from "./calendarEvents";
+import type { ChangedFields, KnownEvent, TimeAsked } from "../connectors/types";
+import { MAX_EVENT_NOTES, MAX_EVENT_PLACE, MAX_EVENT_TITLE, plainText, type CopiedEvent } from "./calendarEvents";
 import { isDay } from "./calendarRules";
-import { dayOf, isTimeZone, momentsAt } from "./repeat";
+import { dayOf, isTimeZone, minutesOfDay, momentsAt } from "./repeat";
 
 // Whom an Event is for, by name. More than these are the whole Family.
 export const MAX_FOR = 20;
@@ -55,20 +56,103 @@ function timesFrom(raw: unknown): AskedTimes {
   return { ...times, timeZone };
 }
 
-// An Event as it was asked for, or a refusal that says what to change.
-export function parseAsked(raw: unknown): AskedEvent {
-  const { title: rawTitle, place, notes, when, memberIds } = partsOf(raw);
-  const title = textFrom(rawTitle, "A title", MAX_EVENT_TITLE);
-  if (title === undefined) throw new ConvexError("Give the Event a title");
+const NO_TITLE = "Give the Event a title";
+
+function wordsFrom({ title, place, notes, memberIds }: Parts) {
   if (!Array.isArray(memberIds) || memberIds.length > MAX_FOR || memberIds.some((id) => typeof id !== "string")) {
     throw new ConvexError(`An Event is for the whole Family, or for up to ${MAX_FOR} of you by name`);
   }
   return {
-    title,
+    title: textFrom(title, "A title", MAX_EVENT_TITLE),
     place: textFrom(place, "A place", MAX_EVENT_PLACE),
     notes: textFrom(notes, "A note", MAX_EVENT_NOTES, true),
-    when: timesFrom(when),
     memberIds: [...new Set(memberIds as string[])],
+  };
+}
+
+// An Event as it was asked for, or a refusal that says what to change.
+export function parseAsked(raw: unknown): AskedEvent {
+  const { title: rawTitle, when } = partsOf(raw);
+  if (textFrom(rawTitle, "A title", MAX_EVENT_TITLE) === undefined) throw new ConvexError(NO_TITLE);
+  const { title, ...rest } = wordsFrom(partsOf(raw));
+  return { title: title!, ...rest, when: timesFrom(when) };
+}
+
+// --- An Event that is there, and what somebody changes of it. ---------------
+
+// What the copy knows of an Event that people can read and change.
+export type EventBefore = Pick<CopiedEvent, "uid" | "seriesId" | "originalStart" | "allDay" | "firstDay" | "lastDay" | "startAt" | "endAt" | "startZone" | "endZone" | "title" | "place" | "notes" | "isCut" | "link"> & { memberIds: string[] };
+
+const timesOf = ({ startAt, endAt, startZone, endZone, firstDay, lastDay }: EventBefore): KnownEvent["when"] =>
+  startAt === undefined || endAt === undefined ? { firstDay, lastDay } : { startAt, endAt, startZone, endZone };
+
+// The Event as a Connector takes it.
+export function knownFrom(id: string, version: string, was: EventBefore): KnownEvent {
+  const { uid, seriesId, originalStart, title, place, notes, isCut, link, memberIds } = was;
+  return { id, version, uid, seriesId, originalStart, when: timesOf(was), title, place, notes, isCut, link, isFor: memberIds };
+}
+
+// Its fields as they are, to put them back. A text that was cut is left out, because
+// what is here is not all of it.
+export function fieldsOf({ when, title, place, notes, isCut, isFor }: KnownEvent): ChangedFields {
+  const [start, end]: TimeAsked[] = "firstDay" in when ? [{ day: when.firstDay }, { day: when.lastDay }] : [{ at: when.startAt, timeZone: when.startZone }, { at: when.endAt, timeZone: when.endZone }];
+  return { ...(!isCut && { title: title ?? null, place: place ?? null, notes: notes ?? null }), start, end, isFor };
+}
+
+// The same fields as in a change, as they were before it.
+export function fieldsBefore(was: KnownEvent, changed: ChangedFields): ChangedFields {
+  const all = fieldsOf(was);
+  return Object.fromEntries((Object.keys(changed) as (keyof ChangedFields)[]).map((field) => [field, all[field]]));
+}
+
+// The Event as it is once those fields are changed.
+export function withFields(was: KnownEvent, changed: ChangedFields): KnownEvent {
+  const { start, end } = { ...fieldsOf(was), ...changed } as { start: TimeAsked; end: TimeAsked };
+  const momentIn = (time: TimeAsked) => ("at" in time ? time : "minutes" in time ? { at: momentOf(time, time.timeZone), timeZone: time.timeZone } : undefined);
+  const [from, to] = [momentIn(start), momentIn(end)];
+  const text = (now: string | null | undefined, before: string | undefined) => (now === undefined ? before : (now ?? undefined));
+  return {
+    ...was,
+    title: text(changed.title, was.title),
+    place: text(changed.place, was.place),
+    notes: text(changed.notes, was.notes),
+    isFor: changed.isFor ?? was.isFor,
+    when: from && to ? { startAt: from.at, endAt: to.at, startZone: from.timeZone, endZone: to.timeZone } : { firstDay: (start as { day: number }).day, lastDay: (end as { day: number }).day },
+  };
+}
+
+const wallAt = (at: number, timeZone: string): TimeAsked => ({ day: dayOf(at, timeZone), minutes: minutesOfDay(at, timeZone), timeZone });
+const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const sorted = (ids: readonly string[]): string[] => [...ids].sort();
+
+// The fields that a person changed in an Event, and the days that it then has where
+// its calendar is, if those may be others. Each end of it is looked at by itself, by
+// what the clock there shows: one that was not touched is not written again, because
+// in the hour that comes twice the clock does not say which of the two it is. Without
+// `when` its times stay.
+export function parseChange(raw: unknown, was: EventBefore, calendarZone: string): { fields: ChangedFields; days?: { firstDay: number; lastDay: number } } {
+  const { title, place, notes, memberIds } = wordsFrom(partsOf(raw));
+  if (title === undefined && was.title !== undefined) throw new ConvexError(NO_TITLE);
+  const { when: rawWhen } = partsOf(raw);
+  const when = rawWhen === undefined ? undefined : timesFrom(rawWhen);
+  let ends: { start?: TimeAsked; end?: TimeAsked } = {};
+  if (when) {
+    const times = timesOf(was);
+    const [start, end]: TimeAsked[] =
+      "firstDay" in times ? [{ day: times.firstDay }, { day: times.lastDay }] : [wallAt(times.startAt, times.startZone ?? calendarZone), wallAt(times.endAt, times.endZone ?? calendarZone)];
+    const [newStart, newEnd]: TimeAsked[] =
+      "firstDay" in when ? [{ day: when.firstDay }, { day: when.lastDay }] : [when.start, when.end].map(({ day, minutes }) => ({ day, minutes, timeZone: when.timeZone }));
+    ends = { ...(!isSame(start, newStart) && { start: newStart }), ...(!isSame(end, newEnd) && { end: newEnd }) };
+  }
+  return {
+    fields: {
+      ...(title !== was.title && { title: title ?? null }),
+      ...(place !== was.place && { place: place ?? null }),
+      ...(notes !== was.notes && { notes: notes ?? null }),
+      ...ends,
+      ...(!isSame(sorted(memberIds), sorted(was.memberIds)) && { isFor: memberIds }),
+    },
+    days: when && (ends.start || ends.end) ? daysAsked(when, calendarZone) : undefined,
   };
 }
 

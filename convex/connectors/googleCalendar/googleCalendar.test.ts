@@ -561,15 +561,17 @@ describe("the Connector", () => {
   });
 
   // Not only what the tests asked: what the source can ask at all.
-  it("sends a GET or a POST from one place, nothing else, and has no word for a guest that it could send", () => {
+  it("sends its requests from one place, writes to nobody, and has no word for a guest that it could send", () => {
     const sources = import.meta.glob<string>("./*.ts", { query: "?raw", import: "default", eager: true });
     const own = Object.keys(sources).filter((path) => !/\.test\.ts$|\/test\./.test(path));
     expect(own.sort()).toEqual(["./api.ts", "./index.ts", "./mapping.ts"]);
     expect(own.filter((path) => /\bfetch\b/.test(sources[path]))).toEqual(["./api.ts"]);
     expect(sources["./api.ts"].match(/\bfetch\b/g)).toHaveLength(1);
-    expect(own.flatMap((path) => sources[path].match(/method:.*?,|\bsendUpdates.*?,/g) ?? [])).toEqual(['method: body === undefined ? "GET" : "POST",', 'sendUpdates: "none",']);
+    // Two places write: one adds, and one changes or deletes.
+    expect(sources["./api.ts"].match(/await askToWrite\(/g)).toHaveLength(2);
+    expect(own.flatMap((path) => sources[path].match(/\bsendUpdates.*?[,}]/g) ?? [])).toEqual(['sendUpdates: "none",', 'sendUpdates: "none",']);
     for (const path of own) {
-      expect([path, /PUT|PATCH|DELETE|XMLHttpRequest|WebSocket|sendBeacon|EventSource|"use node"|console\./.exec(sources[path])?.[0]]).toEqual([path, undefined]);
+      expect([path, /PUT|XMLHttpRequest|WebSocket|sendBeacon|EventSource|"use node"|console\./.exec(sources[path])?.[0]]).toEqual([path, undefined]);
       expect([path, /sendNotifications|supportsAttachments|conferenceData|attendees:|attachments:|reminders:|recurrence:/.exec(sources[path])?.[0]]).toEqual([path, undefined]);
     }
   });

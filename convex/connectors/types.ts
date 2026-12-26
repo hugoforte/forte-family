@@ -157,14 +157,61 @@ export type CalendarConnector = {
   arrives: { kind: "poll"; everyMinutes: number };
   // One page. Throws a CalendarRefusal when the service refuses; any other
   // error is a fault: in the Connector, or an answer that it cannot read.
-  read: (calendar: { externalId: string; timeZone: string }, from: ReadFrom, page: string | undefined) => Promise<CalendarPage>;
-  // Puts one Event on the calendar, and gives it as the service then has it.
-  // Asked again with the same id, it never makes a second one: it gives the one
-  // that is there. It invites nobody and has the service write to nobody. Throws an
-  // AddRefusal; the core takes any other error for "notKnown". Absent on a service
-  // that the app only reads.
-  add?: (calendar: { externalId: string; timeZone: string }, event: NewEvent) => Promise<ImportedEvent>;
+  read: (calendar: OneCalendar, from: ReadFrom, page: string | undefined) => Promise<CalendarPage>;
+  // Absent on a service that the app only reads.
+  writes?: CalendarWrites;
 };
+
+// What the app may do to a calendar, one Event at a time: one that stands alone, or
+// one occurrence of a series, and never a whole series. None of these invites anyone,
+// or has the service write to a guest. Each throws a WriteRefusal; the core takes any
+// other error for "notKnown". Asked again after an answer that was lost, each finds
+// out what became of the first time, and does nothing twice.
+export type CalendarWrites = {
+  // Puts one Event on the calendar, and gives it as the service then has it. With an
+  // id that is there already, it gives the one that is there.
+  add: (calendar: OneCalendar, event: NewEvent) => Promise<ImportedEvent>;
+  // Changes the fields that are named, and no other, of the version that is named.
+  change: (calendar: OneCalendar, edit: EventEdit & { fields: ChangedFields }) => Promise<Written>;
+  // Deletes that version. One that is deleted already counts as done.
+  remove: (calendar: OneCalendar, edit: EventEdit) => Promise<Written>;
+  // Brings back one that was deleted, as long as the service can.
+  restore: (calendar: OneCalendar, edit: EventEdit) => Promise<Written>;
+};
+export type OneCalendar = { externalId: string; timeZone: string };
+
+export type EventEdit = {
+  // The Event as the app had it, with the version that the person saw.
+  was: KnownEvent;
+  // Chosen by the app, the same each time it asks for this edit. A Connector writes it
+  // where people do not see it, so that the Event says whether the edit arrived.
+  mark: string;
+};
+
+export type KnownEvent = Pick<ImportedEvent, "id" | "version" | "uid" | "seriesId" | "originalStart" | "when" | "title" | "place" | "notes" | "link"> & {
+  isFor: string[];
+  // Its title, its place or its notes go on after what is here.
+  isCut?: boolean;
+};
+
+// Null for one that is to have none.
+export type ChangedFields = {
+  title?: string | null;
+  place?: string | null;
+  notes?: string | null;
+  start?: TimeAsked;
+  end?: TimeAsked;
+  isFor?: string[];
+};
+// One end of an Event: a day for one that lasts all day, and both ends are days of the
+// Event; the clock on the wall of a time zone, by its name; or a moment that the
+// service gave before, with its time zone if it had one.
+export type TimeAsked = { day: number } | { day: number; minutes: number; timeZone: string } | { at: number; timeZone?: string };
+
+// Whether it is done. The Event as the service has it now is then what was asked for.
+// If not, somebody else changed or deleted it first, and nothing was done; it comes
+// along where the service gave it.
+export type Written = { isDone: true; now: ImportedEvent | GoneEvent } | { isDone: false; now?: ImportedEvent | GoneEvent };
 
 // An Event to put on a calendar. Its times are those of the clocks in a time zone,
 // which goes with them by its name: the service then has them right also when the
@@ -177,18 +224,18 @@ export type NewEvent = Omit<AskedEvent, "memberIds"> & {
   isFor: string[];
 };
 
-// Why the service has no new Event. No word of its own goes with it.
-// - notAllowed: the calendar is gone, or the app may not add to it.
-// - notTaken: it does not take this Event as it is.
-// - unavailable: it is down, or the app asked too often. Nothing was added.
-// - gone: it was added, and somebody has deleted it since.
-// - notKnown: it gave no answer, so the Event may be there.
-export const ADD_REFUSALS = ["notAllowed", "notTaken", "unavailable", "gone", "notKnown"] as const;
-export type AddRefusalKind = (typeof ADD_REFUSALS)[number];
+// Why the service did not do what the app asked. No word of its own goes with it.
+// - notAllowed: the calendar or the Event is gone, or the app may not write there.
+// - notTaken: it does not take this as it is.
+// - unavailable: it is down, or the app asked too often. Nothing was done.
+// - gone: somebody has deleted the Event, or it is deleted for good.
+// - notKnown: it gave no answer, so it may be done.
+export const WRITE_REFUSALS = ["notAllowed", "notTaken", "unavailable", "gone", "notKnown"] as const;
+export type WriteRefusalKind = (typeof WRITE_REFUSALS)[number];
 
-export class AddRefusal extends Error {
-  readonly kind: AddRefusalKind;
-  constructor(kind: AddRefusalKind) {
+export class WriteRefusal extends Error {
+  readonly kind: WriteRefusalKind;
+  constructor(kind: WriteRefusalKind) {
     super(kind);
     this.kind = kind;
   }

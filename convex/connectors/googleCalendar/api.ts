@@ -1,16 +1,20 @@
-// The one place that sends anything to Google Calendar. It sends three requests:
+// The one place that sends anything to Google Calendar. It sends five requests:
 // - a GET for one page of a calendar's Events (Events: list,
 //   https://developers.google.com/workspace/calendar/api/v3/reference/events/list);
+// - a GET for one Event, to learn what became of a write (Events: get,
+//   https://developers.google.com/workspace/calendar/api/v3/reference/events/get);
 // - a POST that adds one Event (Events: insert,
 //   https://developers.google.com/workspace/calendar/api/v3/reference/events/insert);
-// - a GET for that Event, when Google says that it has it already (Events: get,
-//   https://developers.google.com/workspace/calendar/api/v3/reference/events/get).
+// - a PATCH that changes some fields of one (Events: patch,
+//   https://developers.google.com/workspace/calendar/api/v3/reference/events/patch);
+// - a DELETE for one (Events: delete,
+//   https://developers.google.com/workspace/calendar/api/v3/reference/events/delete).
 //
-// Whatever goes wrong becomes a CalendarRefusal or an AddRefusal, or an error in
+// Whatever goes wrong becomes a CalendarRefusal or a WriteRefusal, or an error in
 // words of our own. Google's words, and those of a failed request, hold the
 // calendar's address, so none goes on, not as a cause either.
 import { inTime } from "../../lib/inTime";
-import { AddRefusal, CalendarRefusal, type AddRefusalKind, type ReadFrom } from "../types";
+import { CalendarRefusal, WRITE_REFUSALS, WriteRefusal, type ReadFrom, type WriteRefusalKind } from "../types";
 
 // Gives the access token to ask with. Called again with true when Google refused
 // the one it gave: it then gets a new one, or gives the same when it has no other.
@@ -27,6 +31,8 @@ const ANSWER_FOR_MS = 30_000;
 const ASK_AGAIN_AFTER_MS = [1000, 4000];
 // Asked to wait longer than this, it leaves that to the core.
 const LONGEST_PAUSE_MS = 10_000;
+// To learn what became of a write whose answer was lost.
+const SETTLED_WITHIN_MS = 40_000;
 const EVENTS_A_PAGE = 100;
 // A page of the longest Events, with all their notes and guests, has some 5 MiB.
 const MAX_PAGE_BYTES = 8 * 1024 * 1024;
@@ -37,6 +43,7 @@ const EVENT_FIELDS =
 const FIELDS = `kind,accessRole,nextPageToken,nextSyncToken,items(${EVENT_FIELDS})`;
 
 const eventsAt = (externalId: string) => `${CALENDARS}/${encodeURIComponent(externalId)}/events`;
+const eventAt = (externalId: string, id: string) => `${eventsAt(externalId)}/${encodeURIComponent(id)}`;
 // Google knows some words, such as "primary", for the calendars of whoever signed
 // in. A calendar that is shared has an address.
 const isAddress = (externalId: string) => externalId.includes("@");
@@ -68,16 +75,23 @@ async function tokenFrom(accessToken: AccessToken, isRefused: boolean): Promise<
   return token;
 }
 
-// A GET, or with a body a POST. onSend is called with true just before it leaves, and
-// with false once a 401 says that it did nothing.
-type Request = { address: string; body?: string; onSend?: (isSent: boolean) => void };
+// version: what an Event has to be still for Google to do this to it ("If-Match",
+// https://developers.google.com/workspace/calendar/api/guides/version-resources).
+// onSend is called with true just before it leaves, and with false once a 401 says that
+// it did nothing.
+type Request = { method: "GET" | "POST" | "PATCH" | "DELETE"; address: string; body?: string; version?: string; onSend?: (isSent: boolean) => void };
 
-const send = async ({ address, body, onSend }: Request, token: string, stop: AbortSignal): Promise<Response> => {
-  const headers = { Authorization: `Bearer ${token}`, Accept: "application/json", ...(body !== undefined && { "Content-Type": "application/json" }) };
+const send = async ({ method, address, body, version, onSend }: Request, token: string, stop: AbortSignal): Promise<Response> => {
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/json",
+    ...(body !== undefined && { "Content-Type": "application/json" }),
+    ...(version !== undefined && { "If-Match": version }),
+  };
   onSend?.(true);
   try {
     // A redirect would take the token to another address.
-    return await fetch(address, { method: body === undefined ? "GET" : "POST", headers, body, redirect: "manual", signal: stop });
+    return await fetch(address, { method, headers, body, redirect: "manual", signal: stop });
   } catch {
     throw new CalendarRefusal("unavailable");
   }
@@ -209,6 +223,8 @@ const askOnce = async (accessToken: AccessToken, request: Request, refusal: (res
         const other = await tokenFrom(accessToken, true);
         if (other !== token) response = await send(request, other, stop);
       }
+      // "An empty response body" (Events: delete).
+      if (request.method === "DELETE" && (response.status === 200 || response.status === 204)) return undefined;
       if (response.status !== 200) throw await refusal(response);
       return await jsonOf(response);
     },
@@ -221,7 +237,7 @@ async function askInTries(ask: () => Promise<unknown>, mayPass: (err: unknown) =
     try {
       return await ask();
     } catch (err) {
-      const waitMs = err instanceof CalendarRefusal || err instanceof NotAdded ? (err.waitMs ?? 0) : 0;
+      const waitMs = err instanceof CalendarRefusal || err instanceof NotDone ? (err.waitMs ?? 0) : 0;
       if (!mayPass(err) || waitMs > LONGEST_PAUSE_MS) throw err;
       await new Promise((resolve) => setTimeout(resolve, Math.max(pause, waitMs)));
     }
@@ -235,34 +251,85 @@ export async function askForPage(accessToken: AccessToken, externalId: string, f
   if (!isAddress(externalId)) throw new CalendarRefusal("notShared");
   const address = addressOf(externalId, from, page);
   return await askInTries(
-    async () => await askOnce(accessToken, { address }, async (response) => await refusalOf(response, "token" in from)),
+    async () => await askOnce(accessToken, { method: "GET", address }, async (response) => await refusalOf(response, "token" in from)),
     (err) => err instanceof CalendarRefusal && (err.kind === "unavailable" || err.kind === "notShared"),
   );
 }
 
-// --- Adding an Event. -------------------------------------------------------
+// --- Writing. ---------------------------------------------------------------
 
-// Google's no to one request: this one added nothing. "isThere": it has an Event
-// with that id already.
-class NotAdded extends Error {
-  readonly kind: AddRefusalKind | "isThere";
+// Google's no to one request: this one did nothing. "isThere": it has an Event with
+// that id already. "isOther": the Event is no longer the version that was named.
+// "isGone": it is deleted.
+type NoKind = WriteRefusalKind | "isThere" | "isOther" | "isGone";
+class NotDone extends Error {
+  readonly kind: NoKind;
   readonly waitMs: number | undefined;
-  constructor(kind: AddRefusalKind | "isThere", waitMs?: number) {
+  constructor(kind: NoKind, waitMs?: number) {
     super(kind);
     this.kind = kind;
     this.waitMs = waitMs;
   }
 }
 
-async function refusalOfAdd(response: Response): Promise<Error> {
+// https://developers.google.com/workspace/calendar/api/guides/errors
+const NOS = new Map<number, NoKind>([
+  [409, "isThere"],
+  [410, "isGone"],
+  [412, "isOther"],
+]);
+
+async function refusalOfWrite(response: Response): Promise<Error> {
   const { status } = response;
-  if (status === 409) return new NotAdded("isThere");
+  const no = NOS.get(status);
+  if (no) return new NotDone(no);
   const refusal = await refusalOf(response, false);
-  // Google may have added it all the same: "an unexpected error occurred while
+  // Google may have done it all the same: "an unexpected error occurred while
   // processing the request" (guides/errors, 500).
   if (status < 300 || status === 408 || status >= 500) return refusal;
-  if (refusal instanceof CalendarRefusal && refusal.kind === "unavailable") return new NotAdded("unavailable", refusal.waitMs);
-  return new NotAdded([401, 403, 404].includes(status) ? "notAllowed" : "notTaken");
+  if (refusal instanceof CalendarRefusal && refusal.kind === "unavailable") return new NotDone("unavailable", refusal.waitMs);
+  return new NotDone([401, 403, 404].includes(status) ? "notAllowed" : "notTaken");
+}
+
+// The answer to one write, or the last no. isLost: a request left, and nothing came
+// back that says it did nothing.
+type Tried = { answer: unknown } | { no: unknown; isLost: boolean };
+
+// Sends one write, and the same again when the answer is lost or Google is busy.
+async function askToWrite(accessToken: AccessToken, request: Request): Promise<Tried> {
+  let isLost = false;
+  const ask = async () => {
+    let isSent = false;
+    try {
+      return await askOnce(accessToken, { ...request, onSend: (is) => void (isSent = is) }, refusalOfWrite);
+    } catch (err) {
+      if (!isSent || err instanceof NotDone) throw err;
+      isLost = true;
+      throw new CalendarRefusal("unavailable", err instanceof CalendarRefusal ? err.waitMs : undefined);
+    }
+  };
+  try {
+    return { answer: await askInTries(ask, (err) => (err instanceof CalendarRefusal || err instanceof NotDone) && err.kind === "unavailable") };
+  } catch (no) {
+    return { no, isLost };
+  }
+}
+
+// For a no after which nothing was done.
+function refusalFor(no: unknown): WriteRefusal {
+  if (no instanceof NotDone) return new WriteRefusal(WRITE_REFUSALS.find((kind) => kind === no.kind) ?? "notTaken");
+  // The way in failed, so nothing was sent.
+  return new WriteRefusal(no instanceof CalendarRefusal && no.kind !== "unavailable" ? "notAllowed" : "unavailable");
+}
+
+// One Event as Google has it now, "cancelled" too.
+async function eventNow(accessToken: AccessToken, externalId: string, id: string): Promise<unknown> {
+  const address = `${eventAt(externalId, id)}?${new URLSearchParams({ fields: EVENT_FIELDS })}`;
+  // It is there, or was, so whatever goes wrong may pass.
+  return await askInTries(
+    async () => await askOnce(accessToken, { method: "GET", address }, async (response) => await refusalOf(response, false)),
+    () => true,
+  );
 }
 
 // Adds an Event, which has an id of the app's own: "it also prevents duplicate event
@@ -272,42 +339,71 @@ async function refusalOfAdd(response: Response): Promise<Error> {
 // request whose answer is lost is sent again, and when Google then has the Event
 // already, that is the one. Gives it as Google wrote it.
 export async function addEvent(accessToken: AccessToken, externalId: string, event: { id: string }): Promise<unknown> {
-  if (!isAddress(externalId)) throw new AddRefusal("notAllowed");
+  if (!isAddress(externalId)) throw new WriteRefusal("notAllowed");
   // Nobody gets a mail. Google's default writes to guests, who are never named here.
   const address = `${eventsAt(externalId)}?${new URLSearchParams({ sendUpdates: "none", fields: EVENT_FIELDS })}`;
-  const body = JSON.stringify(event);
-  // A request left, and nothing came back that says it did nothing.
-  let mayBeThere = false;
-  const ask = async () => {
-    let isSent = false;
-    try {
-      return await askOnce(accessToken, { address, body, onSend: (is) => void (isSent = is) }, refusalOfAdd);
-    } catch (err) {
-      if (!isSent || err instanceof NotAdded) throw err;
-      mayBeThere = true;
-      throw new CalendarRefusal("unavailable", err instanceof CalendarRefusal ? err.waitMs : undefined);
-    }
-  };
+  const tried = await askToWrite(accessToken, { method: "POST", address, body: JSON.stringify(event) });
+  if ("answer" in tried) return tried.answer;
+  const isThere = tried.no instanceof NotDone && tried.no.kind === "isThere";
+  if (!isThere && !tried.isLost) throw refusalFor(tried.no);
+  if (!isThere) throw new WriteRefusal("notKnown");
   try {
-    return await askInTries(ask, (err) => (err instanceof CalendarRefusal || err instanceof NotAdded) && err.kind === "unavailable");
-  } catch (err) {
-    if (err instanceof NotAdded && err.kind === "isThere") return await addedBefore(accessToken, externalId, event.id);
-    if (mayBeThere) throw new AddRefusal("notKnown");
-    if (err instanceof NotAdded) throw new AddRefusal(err.kind as AddRefusalKind);
-    // The way in failed, so nothing was sent.
-    throw new AddRefusal(err instanceof CalendarRefusal && err.kind !== "unavailable" ? "notAllowed" : "unavailable");
+    return await eventNow(accessToken, externalId, event.id);
+  } catch {
+    throw new WriteRefusal("notKnown");
   }
 }
 
-async function addedBefore(accessToken: AccessToken, externalId: string, id: string): Promise<unknown> {
-  const address = `${eventsAt(externalId)}/${encodeURIComponent(id)}?${new URLSearchParams({ fields: EVENT_FIELDS })}`;
+// An entity tag (RFC 9110). In place of one, "*" would write over any version.
+const isVersion = (version: string) => /^(W\/)?"[\x21\x23-\x7e]*"$/.test(version);
+
+// Changes one Event with a PATCH of `body`, or deletes it when there is none, as long
+// as it is still `version`. `now` is what Google gives of it: nothing after a DELETE,
+// and nothing when it cannot be asked. isIn tells from the Event as it is now whether
+// this same edit arrived before; so an answer that was lost is settled by a read.
+export async function editEvent(accessToken: AccessToken, externalId: string, id: string, version: string | undefined, body: object | undefined, isIn: (now: unknown) => boolean): Promise<{ isDone: boolean; now?: unknown }> {
+  if (!isAddress(externalId)) throw new WriteRefusal("notAllowed");
+  if (version !== undefined && !isVersion(version)) throw new WriteRefusal("notTaken");
+  const method = body === undefined ? "DELETE" : "PATCH";
+  const address = `${eventAt(externalId, id)}?${new URLSearchParams({ sendUpdates: "none", ...(body && { fields: EVENT_FIELDS }) })}`;
+  const tried = await askToWrite(accessToken, { method, address, version, body: body && JSON.stringify(body) });
+  if ("answer" in tried) return { isDone: true, now: tried.answer };
+  const no = tried.no instanceof NotDone ? tried.no.kind : undefined;
+  // "The event has already been deleted, so no further action is necessary" (guides/errors).
+  if (no === "isGone" && !body) return { isDone: true };
+  const isOther = no === "isOther" || no === "isGone";
+  if (!isOther && !tried.isLost) throw refusalFor(tried.no);
+  let now: unknown;
   try {
-    // It is there, so whatever goes wrong may pass.
-    return await askInTries(
-      async () => await askOnce(accessToken, { address }, async (response) => await refusalOf(response, false)),
-      () => true,
+    now = await inTime(
+      SETTLED_WITHIN_MS,
+      () => new CalendarRefusal("unavailable"),
+      async () => await eventNow(accessToken, externalId, id),
     );
   } catch {
-    throw new AddRefusal("notKnown");
+    if (tried.isLost) throw new WriteRefusal("notKnown");
+    return { isDone: false };
+  }
+  if (isIn(now)) return { isDone: true, now };
+  // The same version as before the write: it did not arrive.
+  if (!isOther && versionOf(now) === version) throw refusalFor(tried.no);
+  return { isDone: false, now };
+}
+
+export const versionOf = (event: unknown): string | undefined => {
+  const { etag } = partsOf(event);
+  return typeof etag === "string" ? etag : undefined;
+};
+
+// An Event that was deleted, as Google still has it: "the get method always returns
+// them" (Events, status). Nothing was written yet, whatever goes wrong here.
+export async function eventToRestore(accessToken: AccessToken, externalId: string, id: string): Promise<unknown> {
+  if (!isAddress(externalId)) throw new WriteRefusal("notAllowed");
+  try {
+    return await eventNow(accessToken, externalId, id);
+  } catch (err) {
+    // "They will eventually disappear" (the same).
+    if (err instanceof CalendarRefusal && err.kind === "notShared") throw new WriteRefusal("gone");
+    throw refusalFor(err);
   }
 }

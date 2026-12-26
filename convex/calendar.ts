@@ -3,15 +3,16 @@
 // every function here as every kind of caller.
 //
 // Convex logs the whole value when a validator refuses it, so none here gets a
-// title, a place or notes to check: a read takes an id or the number of a day, what
-// adds an Event takes its arguments unchecked and parses them first
+// title, a place or notes to check: a read takes an id, a number or a version, what
+// adds or changes an Event takes its arguments unchecked and parses them first
 // (lib/calendarAsks.ts), and none declares `returns` (ADR-0013). An id is any string,
 // so that no id gets another refusal than the rest.
 import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { hasCalendar, openEvent, readAddTo, readCopies, readWeek } from "./lib/calendarAccess";
-import { addAgain, addEvent, readChange, type AddArgs } from "./lib/calendarChanges";
+import { addEvent, askAgain, changeEvent, deleteEvent, readChange, type AddArgs, type ChangeArgs } from "./lib/calendarChanges";
+import { readChanges, takeBack as takeItBack } from "./lib/calendarHistory";
 
 // Whether the caller has a calendar to see. The app shows the Calendar only then.
 export const isShown = query({
@@ -54,8 +55,32 @@ export const change = query({
   handler: async (ctx, { changeId }) => await readChange(ctx, await getCaller(ctx), changeId),
 });
 
-// Tries once more to add an Event of which nobody knows whether it was added.
+// Puts a change to an Event, or its deletion, on its way in the same manner: of the
+// version that the caller saw, and of an occurrence of a series that one alone.
+export const edit = mutation({
+  args: v.any() as unknown as Validator<ChangeArgs, "required", string>,
+  handler: async (ctx, args: unknown) => ({ changeId: await changeEvent(ctx, await getCaller(ctx), args) }),
+});
+
+export const remove = mutation({
+  args: { eventId: v.string(), version: v.string() },
+  handler: async (ctx, { eventId, version }) => ({ changeId: await deleteEvent(ctx, await getCaller(ctx), eventId, version) }),
+});
+
+// Asks once more for a write of which nobody knows whether it was done.
 export const tryAgain = mutation({
   args: { changeId: v.string() },
-  handler: async (ctx, { changeId }) => ({ changeId: await addAgain(ctx, await getCaller(ctx), changeId) }),
+  handler: async (ctx, { changeId }) => ({ changeId: await askAgain(ctx, await getCaller(ctx), changeId) }),
+});
+
+// What the app wrote to the calendars that this Parent sees, the newest first, or
+// from before a time.
+export const changes = query({
+  args: { before: v.optional(v.number()) },
+  handler: async (ctx, { before }) => await readChanges(ctx, await getCaller(ctx), before),
+});
+
+export const takeBack = mutation({
+  args: { changeId: v.string() },
+  handler: async (ctx, { changeId }) => ({ changeId: await takeItBack(ctx, await getCaller(ctx), changeId) }),
 });

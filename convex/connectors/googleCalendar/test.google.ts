@@ -9,7 +9,7 @@ import { vi } from "vitest";
 export type Fields = Record<string, unknown>;
 type Stored = { id: string; fields: Fields; version: number; updated: number };
 // An occurrence that was changed or deleted alone.
-type Exception = { fields?: Fields; version: number; updated: number };
+type Exception = { fields: Fields; isDeleted: boolean; version: number; updated: number };
 type Item = { id: string; resource: Fields; from: number; to: number };
 export type Role = "none" | "freeBusyReader" | "reader" | "writerWithoutPrivateAccess" | "writer" | "owner";
 
@@ -144,6 +144,18 @@ const RFC3339 = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
 // v3/reference/events/insert and v3/reference/events/get, and guides/performance.
 const INSERT_PARAMETERS = ["conferenceDataVersion", "eventLabelVersion", "maxAttendees", "sendNotifications", "sendUpdates", "supportsAttachments", "fields"];
 const GET_PARAMETERS = ["alwaysIncludeEmail", "maxAttendees", "timeZone", "fields"];
+// v3/reference/events/patch and v3/reference/events/delete.
+const PATCH_PARAMETERS = [...INSERT_PARAMETERS, "alwaysIncludeEmail"];
+const DELETE_PARAMETERS = ["sendNotifications", "sendUpdates"];
+
+// guides/performance, Patch: a field that is named takes the new value, "nested
+// objects are merged", an array is replaced, and null deletes a field.
+const isObject = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
+function merged(old: unknown, change: Fields): Fields {
+  const result: Fields = isObject(old) ? { ...old } : {};
+  for (const [key, value] of Object.entries(change)) result[key] = value === null ? undefined : isObject(value) ? merged(result[key], value) : value;
+  return result;
+}
 
 // guides/extended-properties, Limits: longer keys are "silently dropped", longer
 // values "silently truncated".
@@ -177,6 +189,13 @@ export type Settings = {
   // Which of the two moments a new Event has whose local time comes twice, when it
   // names its time zone and no offset. The pages do not say.
   twice?: "first" | "second";
+  // What it still says of an Event that was deleted: all of it, as "on the
+  // organizer's calendar", or only what it guarantees: the id, and of an occurrence its
+  // series and its first start (v3/reference/events, status).
+  deletedKeeps?: "all" | "id";
+  // What it says first to who asks for a version of an Event that is deleted: that it
+  // is deleted, or that this version is no more. The pages do not say.
+  deletedSays?: 410 | 412;
 };
 
 export class MadeUpGoogle {
@@ -185,7 +204,7 @@ export class MadeUpGoogle {
   // The access tokens it takes now.
   readonly tokens = new Set(["ya29.made-up-token"]);
   // An answer in place of its own, for each request until it is taken away.
-  instead: undefined | ((asked: Asked) => Response | Promise<Response> | undefined);
+  instead: undefined | ((asked: Asked) => Response | undefined | Promise<Response | undefined>);
   // What becomes of its own answer on the way back, once it has done what was asked:
   // it gives another, or throws for one that is lost.
   onTheWay: undefined | ((asked: Asked, own: Response) => Response | Promise<Response>);
@@ -193,8 +212,8 @@ export class MadeUpGoogle {
   readonly mailed: string[] = [];
 
   private readonly events = new Map<string, Stored>();
-  // The ids of those that were deleted.
-  private readonly deleted = new Set<string>();
+  // Those that were deleted, as they were.
+  private readonly deleted = new Map<string, Stored>();
   private readonly exceptions = new Map<string, Exception>();
   // Each occurrence there ever was, by its series.
   private readonly former = new Map<string, Map<string, Time>>();
@@ -202,7 +221,7 @@ export class MadeUpGoogle {
   private oldestToken = 0;
 
   constructor(settings: Settings) {
-    this.settings = { role: "reader", tokenKeepsWindow: true, tellsMovedOut: true, tells: "occurrences", pages: [], twice: "first", ...settings };
+    this.settings = { role: "reader", tokenKeepsWindow: true, tellsMovedOut: true, tells: "occurrences", pages: [], twice: "first", deletedKeeps: "all", deletedSays: 410, ...settings };
     vi.stubGlobal("fetch", this.fetch);
   }
 
@@ -221,21 +240,22 @@ export class MadeUpGoogle {
     return [...this.events.values()].map(({ id, fields }) => ({ id, ...fields }));
   }
   remove(id: string): void {
+    const before = this.events.get(id);
     this.events.delete(id);
-    this.deleted.add(id);
+    if (before) this.deleted.set(id, { ...before, version: before.version + 1, updated: Date.now() });
     for (const instance of this.former.get(id)?.keys() ?? []) this.exceptions.delete(instance);
     this.log.push(id);
   }
   // One occurrence alone, by its number from 0.
   putOccurrence(seriesId: string, n: number, fields: Fields): void {
-    const id = this.occurrence(seriesId, n);
-    const before = this.exceptions.get(id);
-    this.exceptions.set(id, { fields: { ...before?.fields, ...fields }, version: (before?.version ?? 0) + 1, updated: Date.now() });
-    this.log.push(id);
+    this.except(this.occurrence(seriesId, n), fields, false);
   }
   removeOccurrence(seriesId: string, n: number): void {
-    const id = this.occurrence(seriesId, n);
-    this.exceptions.set(id, { version: 1, updated: Date.now() });
+    this.except(this.occurrence(seriesId, n), {}, true);
+  }
+  private except(id: string, fields: Fields, isDeleted: boolean): void {
+    const before = this.exceptions.get(id);
+    this.exceptions.set(id, { fields: { ...before?.fields, ...fields }, isDeleted, version: (before?.version ?? 0) + 1, updated: Date.now() });
     this.log.push(id);
   }
   occurrence(seriesId: string, n: number): string {
@@ -279,36 +299,123 @@ export class MadeUpGoogle {
     const { id: calendarId, role } = this.settings;
     const path = /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/.exec(url.pathname);
     const isAdd = method === "POST" && path?.[2] === undefined;
-    if (method !== "GET" && !isAdd) throw new Refused(405, "httpMethodNotAllowed", "Method Not Allowed");
+    const isEdit = (method === "PATCH" || method === "DELETE") && path?.[2] !== undefined;
+    if (method !== "GET" && !isAdd && !isEdit) throw new Refused(405, "httpMethodNotAllowed", "Method Not Allowed");
     // guides/errors: "Invalid authorization header."
     if (!this.tokens.has(/^Bearer (\S+)$/.exec(headers.get("Authorization") ?? "")?.[1] ?? "")) throw new Refused(401, "authError", "Invalid Credentials");
     // guides/errors: 404 "when accessing a calendar that the user can not access".
     if (url.origin !== ORIGIN || !path || decodeURIComponent(path[1]) !== calendarId || role === "none") throw new Refused(404, "notFound", "Not Found");
     const query = url.searchParams;
-    const parameters = isAdd ? INSERT_PARAMETERS : path[2] === undefined ? PARAMETERS : GET_PARAMETERS;
+    const parameters = isAdd ? INSERT_PARAMETERS : method === "PATCH" ? PATCH_PARAMETERS : method === "DELETE" ? DELETE_PARAMETERS : path[2] === undefined ? PARAMETERS : GET_PARAMETERS;
     for (const name of query.keys()) if (!parameters.includes(name)) throw new Refused(400, "invalidParameter", `Unknown name ${name}`);
     const fields = query.get("fields");
     const chosen = (value: unknown, known: unknown) => answer(200, fields === null ? value : select(value, selectionOf(fields), known));
     if (isAdd) return chosen(this.insert(query, headers, body), KNOWN.items);
+    if (method === "PATCH") return chosen(this.patch(decodeURIComponent(path[2]), query, headers, body), KNOWN.items);
+    if (method === "DELETE") {
+      this.delete(decodeURIComponent(path[2]), query, headers);
+      // v3/reference/events/delete: "an empty response body".
+      return new Response(null, { status: 204 });
+    }
     if (path[2] !== undefined) return chosen(this.one(decodeURIComponent(path[2])), KNOWN.items);
     return chosen(this.pageOf(query), KNOWN);
   }
 
-  // v3/reference/events/get. "The get method always returns" a cancelled Event, of
-  // which only the id is sure (v3/reference/events, status).
+  // One Event or occurrence, whether it is there or deleted, and how it is kept.
+  private find(id: string): { isDeleted: boolean; fields: Fields; item: Item; keep: (fields: Fields, isDeleted: boolean) => void } {
+    const stored = this.events.get(id) ?? this.deleted.get(id);
+    if (stored) {
+      if (stored.fields.recurrence) throw new Error("This made-up Google is asked for no whole series");
+      const isDeleted = !this.events.has(id);
+      const keep = (fields: Fields, isDeleted: boolean) => {
+        this.events.set(id, { ...stored, fields: {} });
+        this.deleted.delete(id);
+        this.put(id, fields);
+        if (isDeleted) this.remove(id);
+      };
+      return { isDeleted, fields: stored.fields, item: this.itemOf(id, stored.fields, stored.version, stored.updated), keep };
+    }
+    const found = [...this.events.values()].flatMap((s) => (s.fields.recurrence ? this.instancesOf(s).map((instance) => ({ ...instance, series: s })) : [])).find((o) => o.id === id);
+    if (!found) throw new Refused(404, "notFound", "Not Found");
+    const exception = this.exceptions.get(id);
+    const fields = { ...found.fields, ...exception?.fields };
+    const item = this.itemOf(id, fields, ...this.versionOf(found.series, exception));
+    return { isDeleted: exception?.isDeleted === true, fields, item, keep: (fields, isDeleted) => this.except(id, fields, isDeleted) };
+  }
+  // An occurrence has another version when its series has.
+  private versionOf(series: Stored, exception: Exception | undefined): [number, number] {
+    return [series.version * 1000 + (exception?.version ?? 0), Math.max(series.updated, exception?.updated ?? 0)];
+  }
+
+  // v3/reference/events/get. "The get method always returns" a cancelled Event
+  // (v3/reference/events, status).
   private one(id: string): Fields {
-    if (this.deleted.has(id) && !this.events.has(id)) return { id, status: "cancelled" };
-    const item = this.live().find((item) => item.id === id);
-    if (!item) throw new Refused(404, "notFound", "Not Found");
-    return this.asSeen(item.resource);
+    const { isDeleted, item } = this.find(id);
+    if (!isDeleted) return this.asSeen(item.resource);
+    const { recurringEventId, originalStartTime } = item.resource;
+    return { ...(this.settings.deletedKeeps === "all" ? this.asSeen(item.resource) : { id, ...(recurringEventId !== undefined && { recurringEventId, originalStartTime }) }), status: "cancelled" };
+  }
+
+  // concepts/sharing: only a writer and an owner. The pages do not name the reason.
+  private mayWrite(): void {
+    if (this.settings.role !== "writer" && this.settings.role !== "owner" && this.settings.role !== "writerWithoutPrivateAccess") throw new Refused(403, "forbidden", "Forbidden", "calendar");
+  }
+  private fieldsIn(headers: Headers, body: unknown): Fields {
+    if (!/^application\/json\b/.test(headers.get("Content-Type") ?? "")) throw new Refused(400, "parseError", "This API does not support parsing form-encoded input.");
+    return JSON.parse(String(body)) as Fields;
+  }
+  // sendUpdates: "The default is externalOnly", and all of these are.
+  private tellGuests(query: URLSearchParams, fields: Fields): void {
+    if (query.get("sendUpdates") !== "none") this.mailed.push(...((fields.attendees ?? []) as { email: string }[]).map((guest) => guest.email));
+  }
+
+  // guides/version-resources: "If-Match", and 412 when "the entity's ETag has changed".
+  private toEdit(id: string, headers: Headers) {
+    this.mayWrite();
+    const found = this.find(id);
+    const version = headers.get("If-Match");
+    const isOther = version !== null && version !== "*" && version !== found.item.resource.etag;
+    const gone = () => new Refused(410, "deleted", "Resource has been deleted");
+    if (found.isDeleted && isOther && this.settings.deletedSays === 410) throw gone();
+    if (isOther) throw new Refused(412, "conditionNotMet", "Precondition Failed");
+    // guides/errors: 403, "Shared properties can only be changed by the organizer".
+    if ((found.item.resource.organizer as Fields).self !== true) throw new Refused(403, "forbiddenForNonOrganizer", "Shared properties can only be changed by the organizer of the event.", "calendar");
+    return { ...found, gone };
+  }
+
+  // v3/reference/events/patch.
+  private patch(id: string, query: URLSearchParams, headers: Headers, body: unknown): Fields {
+    const { isDeleted, fields, keep, item, gone } = this.toEdit(id, headers);
+    const { status = isDeleted ? "cancelled" : "confirmed", ...change } = this.fieldsIn(headers, body);
+    if (isDeleted && status !== "confirmed") throw gone();
+    // guides/recurringevents shows it for an occurrence alone.
+    if (status === "cancelled" && item.resource.recurringEventId === undefined) throw new Error("This made-up Google cancels only an occurrence by its status");
+    const all = merged(fields, change);
+    const [start, end] = ["start", "end"].map((key) => this.stored(JSON.parse(JSON.stringify(all[key])) as Time));
+    this.checkTimes(start, end);
+    this.tellGuests(query, fields);
+    const own = isObject(all.extendedProperties) ? { extendedProperties: { private: keptProperties(all.extendedProperties.private), shared: keptProperties(all.extendedProperties.shared) } } : {};
+    // Of an occurrence, only what was named is its own from now on.
+    const named = item.resource.recurringEventId === undefined ? all : Object.fromEntries(Object.keys(change).map((key) => [key, all[key]]));
+    const times = { ...(named.start !== undefined && { start }), ...(named.end !== undefined && { end }) };
+    keep({ ...named, ...times, ...(named.extendedProperties !== undefined && own) }, status === "cancelled");
+    return this.one(id);
+  }
+
+  // v3/reference/events/delete.
+  private delete(id: string, query: URLSearchParams, headers: Headers): void {
+    const { isDeleted, fields, item, gone } = this.toEdit(id, headers);
+    // guides/errors: 410 for one that "has already been deleted".
+    if (isDeleted) throw gone();
+    if (item.resource.recurringEventId !== undefined) throw new Error("What a DELETE does to one occurrence, Google's pages do not say");
+    this.tellGuests(query, fields);
+    this.remove(id);
   }
 
   // v3/reference/events/insert.
   private insert(query: URLSearchParams, headers: Headers, body: unknown): Fields {
-    // concepts/sharing: only a writer and an owner. The pages do not name the reason.
-    if (this.settings.role !== "writer" && this.settings.role !== "owner" && this.settings.role !== "writerWithoutPrivateAccess") throw new Refused(403, "forbidden", "Forbidden", "calendar");
-    const { id, ...fields } = JSON.parse(String(body)) as Fields;
-    if (!/^application\/json\b/.test(headers.get("Content-Type") ?? "")) throw new Refused(400, "parseError", "This API does not support parsing form-encoded input.");
+    this.mayWrite();
+    const { id, ...fields } = this.fieldsIn(headers, body);
     // v3/reference/events, id: "lowercase letters a-v and digits 0-9", "between 5 and
     // 1024 characters", "unique per calendar". Without one the server makes its own.
     if (typeof id !== "string") throw new Error("This made-up Google makes no id of its own");
@@ -316,13 +423,16 @@ export class MadeUpGoogle {
     // guides/errors: 409, "An instance with the given ID already exists".
     if (this.events.has(id) || this.deleted.has(id)) throw new Refused(409, "duplicate", "The requested identifier already exists.");
     const [start, end] = ["start", "end"].map((key) => this.stored(timeOf(fields, key)));
-    if ((start.date === undefined) !== (end.date === undefined)) throw new Refused(400, "invalid", "Invalid start or end time.");
-    if (Date.parse(start.date ?? start.dateTime!) >= Date.parse(end.date ?? end.dateTime!)) throw new Refused(400, "timeRangeEmpty", "The specified time range is empty.", "calendar");
-    // sendUpdates: "The default is externalOnly", and all of these are.
-    if (query.get("sendUpdates") !== "none") this.mailed.push(...((fields.attendees ?? []) as { email: string }[]).map((guest) => guest.email));
+    this.checkTimes(start, end);
+    this.tellGuests(query, fields);
     const { private: own, shared } = (fields.extendedProperties ?? {}) as Fields;
     this.put(id, { ...fields, start, end, ...(fields.extendedProperties !== undefined && { extendedProperties: { private: keptProperties(own), shared: keptProperties(shared) } }) });
     return this.one(id);
+  }
+
+  private checkTimes(start: Time, end: Time): void {
+    if ((start.date === undefined) !== (end.date === undefined)) throw new Refused(400, "invalid", "Invalid start or end time.");
+    if (Date.parse(start.date ?? start.dateTime!) >= Date.parse(end.date ?? end.dateTime!)) throw new Refused(400, "timeRangeEmpty", "The specified time range is empty.", "calendar");
   }
 
   // v3/reference/events: "A time zone offset is required unless a time zone is
@@ -482,8 +592,8 @@ export class MadeUpGoogle {
       if (!stored.fields.recurrence) return [this.itemOf(stored.id, stored.fields, stored.version, stored.updated)];
       return this.instancesOf(stored).flatMap(({ id, fields }) => {
         const exception = this.exceptions.get(id);
-        if (exception && !exception.fields) return [];
-        return [this.itemOf(id, { ...fields, ...exception?.fields }, stored.version * 1000 + (exception?.version ?? 0), Math.max(stored.updated, exception?.updated ?? 0))];
+        if (exception?.isDeleted) return [];
+        return [this.itemOf(id, { ...fields, ...exception?.fields }, ...this.versionOf(stored, exception))];
       });
     });
   }

@@ -15,30 +15,39 @@ const sources = Object.fromEntries(
 const namesCalendar = (text: string) => CALENDAR_TABLES.some((table) => new RegExp(`["'\`]${table}["'\`]`).test(text));
 
 describe("the way to a table of the Calendar", () => {
-  it("is lib/calendarAccess.ts to read, lib/calendarCopy.ts to write the copy, and lib/calendarChanges.ts for what is asked: no other file names one, but the schema", () => {
+  it("is lib/calendarAccess.ts to read, lib/calendarCopy.ts to write the copy, lib/calendarChanges.ts for what is asked and lib/calendarHistory.ts to show that: no other file names one, but the schema", () => {
     expect(Object.keys(sources)).toEqual(expect.arrayContaining(["calendar.ts", "mcp.ts", "worker.ts", "lib/calendarRules.ts", "connectors/index.ts"]));
-    expect(Object.keys(sources).filter((path) => namesCalendar(sources[path])).sort()).toEqual(["lib/calendarAccess.ts", "lib/calendarChanges.ts", "lib/calendarCopy.ts", "schema.ts"]);
+    expect(Object.keys(sources).filter((path) => namesCalendar(sources[path])).sort()).toEqual(["lib/calendarAccess.ts", "lib/calendarChanges.ts", "lib/calendarCopy.ts", "lib/calendarHistory.ts", "schema.ts"]);
   });
 
   it("changes nothing where it reads", () => {
-    expect(sources["lib/calendarAccess.ts"]).not.toMatch(/\.\s*(insert|patch|replace|delete)\(/);
+    for (const path of ["lib/calendarAccess.ts", "lib/calendarHistory.ts"]) expect([path, /\.\s*(insert|patch|replace|delete)\(/.exec(sources[path])]).toEqual([path, null]);
+  });
+
+  // It has asked nobody which calendars the caller may see.
+  it("gives what the app wrote only for a calendar that lib/calendarAccess.ts gave", () => {
+    const history = sources["lib/calendarHistory.ts"];
+    expect(history.match(/\((["'`])(calendars|calendarReads|events)\1/g)).toBeNull();
+    expect(history.match(/await calendarsWithHistory\(ctx, asking\);/g)).toHaveLength(2);
+    expect(history.match(/^export async function/gm)).toHaveLength(2);
   });
 
   // What an Agent, the Worker, a Proposal or the Activity would import to get at
   // an Event. A new file here is looked at.
   it("is asked for by these files only", () => {
     const importers = (name: string) => Object.keys(sources).filter((path) => new RegExp(`from "(\\./|\\.\\./)*(lib/)?${name}"`).test(sources[path]));
-    expect(importers("calendarAccess").sort()).toEqual(["calendar.ts", "lib/calendarChanges.ts"]);
+    expect(importers("calendarAccess").sort()).toEqual(["calendar.ts", "lib/calendarChanges.ts", "lib/calendarHistory.ts"]);
+    expect(importers("calendarHistory")).toEqual(["calendar.ts"]);
     expect(importers("calendarCopy").sort()).toEqual(["calendarSync.ts", "calendarWrites.ts", "connections.ts", "lib/calendarChanges.ts", "members.ts", "seed.ts"]);
     expect(importers("calendarEvents").sort()).toEqual(["calendarSync.ts", "calendarWrites.ts", "lib/calendarAsks.ts", "lib/calendarChanges.ts", "lib/calendarCopy.ts"]);
-    expect(importers("calendarChanges").sort()).toEqual(["calendar.ts", "calendarWrites.ts", "seed.ts"]);
+    expect(importers("calendarChanges").sort()).toEqual(["calendar.ts", "calendarWrites.ts", "lib/calendarHistory.ts", "seed.ts"]);
     expect([...importers("calendar"), ...importers("calendarSync"), ...importers("calendarWrites")]).toEqual([]);
     const calls = (name: string) => Object.keys(sources).filter((path) => new RegExp(`\\b(api|internal)\\s*\\.\\s*${name}\\b`).test(sources[path])).sort();
     expect(calls("(calendar|calendarSync)")).toEqual(["calendarSync.ts", "lib/calendarCopy.ts"]);
     expect(calls("calendarWrites")).toEqual(["calendarWrites.ts", "crons.ts", "lib/calendarChanges.ts"]);
     // No one who uses the app can turn on that it writes to a calendar.
     expect(Object.keys(sources).filter((path) => /\bsetMayWrite\b/.test(sources[path])).sort()).toEqual(["lib/calendarChanges.ts", "seed.ts"]);
-    // One function starts the job that asks a service to add an Event.
+    // One function starts the job that asks a service to write.
     expect(Object.keys(sources).flatMap((path) => sources[path].match(/internal\.calendarWrites\.send\b/g) ?? [])).toHaveLength(1);
   });
 
@@ -49,12 +58,13 @@ describe("the way to a table of the Calendar", () => {
     for (const path of [...core, "connectors/types.ts"]) expect([path, /google|ical|caldav|etag|outlook/i.exec(sources[path])?.[0]]).toEqual([path, undefined]);
   });
 
-  it("sends a request from one file of a Connector only, and nothing but a GET or a POST", () => {
+  it("sends a request from one file of a Connector only, and never one that puts a whole Event in the place of another", () => {
     const files = Object.keys(sources).filter((path) => /^(lib\/)?calendar|^connectors\/(index|types|\w*Calendar)/.test(path) && !/\/test\.\w+\.ts$/.test(path));
     expect(files).toEqual(expect.arrayContaining(["connectors/pretendCalendar/index.ts", "connectors/googleCalendar/index.ts", "connectors/googleCalendar/mapping.ts"]));
     const senders = files.filter((path) => /\bfetch\b|"use node"|XMLHttpRequest|WebSocket/.test(sources[path]));
     expect(senders).toEqual(["connectors/googleCalendar/api.ts"]);
-    expect(sources[senders[0]].match(/\bfetch\b|"use node"|XMLHttpRequest|WebSocket|method: .*?,/g)).toEqual(["fetch", 'method: body === undefined ? "GET" : "POST",']);
+    expect(sources[senders[0]].match(/\bfetch\b|"use node"|XMLHttpRequest|WebSocket/g)).toEqual(["fetch"]);
+    expect([...new Set(sources[senders[0]].match(/"(GET|HEAD|POST|PUT|PATCH|DELETE)"/g))].sort()).toEqual(['"DELETE"', '"GET"', '"PATCH"', '"POST"']);
   });
 
   it("knows every table of the Calendar", () => {

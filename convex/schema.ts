@@ -71,6 +71,12 @@ export const activityActionValidator = v.union(
 // A time as a clock on the wall shows it: a day by its number, and the minutes
 // past its midnight.
 const wallTimeValidator = v.object({ day: v.number(), minutes: v.number() });
+// TimeAsked in connectors/types.ts.
+const timeAskedValidator = v.union(
+  v.object({ day: v.number() }),
+  v.object({ day: v.number(), minutes: v.number(), timeZone: v.string() }),
+  v.object({ at: v.number(), timeZone: v.optional(v.string()) }),
+);
 
 export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
 
@@ -733,27 +739,71 @@ export default defineSchema({
     // The same Event on another calendar: by its moment, or its day without one.
     .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"]),
 
-  // What the app was asked to write to a calendar, one row for each time, kept for
-  // KEPT_FOR_DAYS (lib/calendarChanges.ts), the only code that reads and writes it.
+  // What the app was asked to write to a calendar, one row for each time, with the
+  // Event as it was before, kept for KEPT_FOR_DAYS. lib/calendarChanges.ts writes it,
+  // and lib/calendarHistory.ts shows it to the Parents who see its calendar.
   eventChanges: defineTable({
     calendarId: v.id("calendars"),
-    // The id that the app chose for the Event at the service. Another try for the
-    // same Event has the same one.
+    // The Event's id at the service, which the app chose for one that it added.
     externalId: v.string(),
-    // "add".
+    // "add", "change", "delete" or "restore".
     kind: v.string(),
-    // The Event as the person asked for it (lib/calendarAsks.ts).
-    asked: v.object({
-      title: v.string(),
-      place: v.optional(v.string()),
-      notes: v.optional(v.string()),
-      when: v.union(v.object({ firstDay: v.number(), lastDay: v.number() }), v.object({ start: wallTimeValidator, end: wallTimeValidator, timeZone: v.string() })),
-      memberIds: v.array(v.id("members")),
-    }),
-    // "waiting", "sent", "failed", or "notKnown": the service gave no answer, so
-    // the Event may be there. `reason` says in one word why it failed.
+    // The write that this one takes back.
+    takesBackId: v.optional(v.id("eventChanges")),
+    // The same for each try of one write, and for no other. For an "add" it is
+    // externalId.
+    mark: v.string(),
+    // For an "add", the Event as the person asked for it (lib/calendarAsks.ts).
+    asked: v.optional(
+      v.object({
+        title: v.string(),
+        place: v.optional(v.string()),
+        notes: v.optional(v.string()),
+        when: v.union(v.object({ firstDay: v.number(), lastDay: v.number() }), v.object({ start: wallTimeValidator, end: wallTimeValidator, timeZone: v.string() })),
+        memberIds: v.array(v.id("members")),
+      }),
+    ),
+    // For the others, the version that the person saw, and the Event as that was.
+    version: v.optional(v.string()),
+    before: v.optional(
+      v.object({
+        uid: v.optional(v.string()),
+        seriesId: v.optional(v.string()),
+        originalStart: v.optional(v.string()),
+        allDay: v.boolean(),
+        firstDay: v.number(),
+        lastDay: v.number(),
+        startAt: v.optional(v.number()),
+        endAt: v.optional(v.number()),
+        startZone: v.optional(v.string()),
+        endZone: v.optional(v.string()),
+        title: v.optional(v.string()),
+        place: v.optional(v.string()),
+        notes: v.optional(v.string()),
+        isCut: v.optional(v.boolean()),
+        link: v.optional(v.string()),
+        memberIds: v.array(v.id("members")),
+      }),
+    ),
+    // For a "change", what is to be other than before (ChangedFields in
+    // connectors/types.ts); null for a text that is to go.
+    fields: v.optional(
+      v.object({
+        title: v.optional(v.union(v.string(), v.null())),
+        place: v.optional(v.union(v.string(), v.null())),
+        notes: v.optional(v.union(v.string(), v.null())),
+        start: v.optional(timeAskedValidator),
+        end: v.optional(timeAskedValidator),
+        isFor: v.optional(v.array(v.id("members"))),
+      }),
+    ),
+    // "waiting", "sent", "failed", or "notKnown": the service gave no answer, so it
+    // may be done. `reason` says in one word why it failed.
     status: v.string(),
     reason: v.optional(v.string()),
+    // The version that the Event had once this was done. While it has that one still,
+    // nobody changed it since.
+    newVersion: v.optional(v.string()),
     // The one job that sends it. A row whose job is gone, as after a restore, is
     // never sent.
     jobId: v.optional(v.string()),
@@ -763,6 +813,7 @@ export default defineSchema({
     toldParents: v.optional(v.boolean()),
   })
     .index("by_at", ["at"])
+    .index("by_calendar", ["calendarId"])
     .index("by_calendar_external", ["calendarId", "externalId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the

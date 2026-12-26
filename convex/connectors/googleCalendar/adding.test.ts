@@ -3,7 +3,7 @@
 // and Events are made up.
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { MAX_FOR } from "../../lib/calendarAsks";
-import { AddRefusal, CalendarRefusal, type NewEvent } from "../types";
+import { CalendarRefusal, WriteRefusal, type NewEvent } from "../types";
 import { googleCalendar } from ".";
 import { answer, errorBody, MadeUpGoogle, type Asked, type Fields, type Role, type Settings } from "./test.google";
 
@@ -67,7 +67,7 @@ afterEach(() => {
 });
 
 const connector = googleCalendar(async () => "ya29.made-up-token");
-const add = (event: NewEvent = EVENT, by = connector) => by.add!({ externalId: google.settings.id, timeZone: NY }, event);
+const add = (event: NewEvent = EVENT, by = connector) => by.writes!.add({ externalId: google.settings.id, timeZone: NY }, event);
 const sent = () => JSON.parse(String(google.asked[0].body)) as { start: Fields; end: Fields } & Fields;
 
 // How it ends, with the made-up clock moving on until it does.
@@ -86,7 +86,7 @@ async function refusal(work: Promise<unknown>): Promise<string> {
   if (!err) return "added";
   expect([err.message, err.stack?.split("\n    at ")[0], JSON.stringify(err), err.cause].join("\n")).not.toMatch(SECRET);
   expect(err.cause).toBeUndefined();
-  return err instanceof AddRefusal ? err.kind : "fault";
+  return err instanceof WriteRefusal ? err.kind : "fault";
 }
 const methods = () => google.asked.map(({ method }) => method);
 

@@ -111,6 +111,35 @@ describe("the made-up Family's calendars", () => {
     ]);
   });
 
+  it("let a Parent change, delete and take back, and somebody is always first at the recycling", async () => {
+    const { t, as } = await seeded();
+    const inWeek = async () => (await as.pat.query(api.calendar.week, { first: MONDAY })).events;
+    const open = async (title: string) => await as.pat.query(api.calendar.event, { eventId: (await inWeek()).find((e) => e.title === title)!._id });
+    const rename = async (from: string, to: string) => {
+      const { _id: eventId, place, notes, edit } = await open(from);
+      const { changeId } = await as.pat.mutation(api.calendar.edit, { eventId, version: edit!.version, event: { title: to, place, notes, memberIds: edit!.memberIds } });
+      await settle(t);
+      return { changeId, ...(await as.pat.query(api.calendar.change, { changeId })) };
+    };
+    const titles = async () => (await inWeek()).map((e) => e.title);
+    const usual = await titles();
+    const { changeId, status } = await rename("Budget evening", "Budget morning");
+    expect([status, (await titles()).includes("Budget morning")]).toEqual(["sent", true]);
+    await as.pat.mutation(api.calendar.takeBack, { changeId });
+    await settle(t);
+    expect(await titles()).toEqual(usual);
+
+    expect(await rename("Recycling goes out", "Trash goes out")).toMatchObject({ status: "failed", reason: "changed" });
+    expect(await rename("Recycling and glass go out", "Trash goes out")).toMatchObject({ status: "sent" });
+    const { _id: eventId, edit } = await open("Trash goes out");
+    const deleted = await as.pat.mutation(api.calendar.remove, { eventId, version: edit!.version });
+    await settle(t);
+    expect(await titles()).not.toContain("Trash goes out");
+    await as.alex.mutation(api.calendar.takeBack, { changeId: deleted.changeId });
+    await settle(t);
+    expect(await titles()).toContain("Trash goes out");
+  });
+
   it("are read whole once a week, and asked for changes on the days between", async () => {
     const { t } = await seeded();
     const read = vi.spyOn(pretendCalendar, "read");

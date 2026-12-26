@@ -9,7 +9,7 @@ import { v } from "convex/values";
 import { env, internalAction, internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { enabledCalendarConnectors } from "./connectors";
-import { AddRefusal, type AddRefusalKind } from "./connectors/types";
+import { WriteRefusal, type CalendarWrites, type OneCalendar, type WriteRefusalKind, type Written } from "./connectors/types";
 import { beginWrite, changeIdValidator, forgetOldChanges, renewSwitch as renew, settleWrite, type BegunWrite, type WriteResult } from "./lib/calendarChanges";
 import { calendarIdValidator } from "./lib/calendarCopy";
 import { changeOf } from "./lib/calendarEvents";
@@ -32,22 +32,41 @@ export const settle = internalMutation({
   },
 });
 
-async function write({ connectorId, externalId, timeZone, days, event }: BegunWrite): Promise<WriteResult> {
-  const add = enabledCalendarConnectors(env).find((c) => c.id === connectorId)?.add;
-  if (!add) return { status: "failed", reason: "notAllowed" };
-  const added = await inTime(
+async function ask(writes: CalendarWrites, calendar: OneCalendar, write: BegunWrite["write"]): Promise<Written> {
+  switch (write.kind) {
+    case "add":
+      return { isDone: true, now: await writes.add(calendar, write.event) };
+    case "change":
+      return await writes.change(calendar, write);
+    case "delete":
+      return await writes.remove(calendar, write);
+    case "restore":
+      return await writes.restore(calendar, write);
+  }
+}
+
+async function carryOut({ connectorId, externalId, timeZone, days, write }: BegunWrite): Promise<WriteResult> {
+  const writes = enabledCalendarConnectors(env).find((c) => c.id === connectorId)?.writes;
+  if (!writes) return { status: "failed", reason: "notAllowed" };
+  const { isDone, now } = await inTime(
     SENT_WITHIN_MS,
-    () => new AddRefusal("notKnown"),
-    () => add({ externalId, timeZone }, event),
+    () => new WriteRefusal("notKnown"),
+    () => ask(writes, { externalId, timeZone }, write),
   );
-  const change = changeOf(added, { timeZone, right: "write" }, days, Date.now());
-  if (change?.externalId !== event.id) throw new Error("The service gave another Event than the one that was added");
+  const change = changeOf(now, { timeZone, right: "write" }, days, Date.now()) ?? undefined;
+  const id = write.kind === "add" ? write.event.id : write.was.id;
+  if (change && change.externalId !== id) throw new Error("The service gave another Event than the one that was asked for");
+  const isGone = change?.isGone === true;
+  // Also of one that arrived, when somebody has deleted the Event since.
+  if (isGone && write.kind !== "delete") return { status: "failed", reason: "gone", change };
+  if (!isDone) return { status: "failed", reason: "changed", change };
+  if (!change || (write.kind === "delete" && !isGone)) throw new Error(`The service did not do what was asked: ${write.kind}`);
   return { status: "sent", change };
 }
 
 // An error of the service or of a Connector may hold an address or a title, so none
-// is thrown on and none is logged. Whatever is no refusal leaves it open whether the
-// Event is there.
+// is thrown on and none is logged. Whatever is no refusal leaves it open whether it
+// was done.
 export const send = internalAction({
   args: { changeId: changeIdValidator },
   returns: v.null(),
@@ -56,10 +75,10 @@ export const send = internalAction({
     if (!begun) return null;
     let result: WriteResult;
     try {
-      result = await write(begun);
+      result = await carryOut(begun);
     } catch (err) {
-      const kind: AddRefusalKind = err instanceof AddRefusal ? err.kind : "notKnown";
-      console.error(`An Event could not be added to calendar ${begun.calendarId}: ${kind}`);
+      const kind: WriteRefusalKind = err instanceof WriteRefusal ? err.kind : "notKnown";
+      console.error(`Calendar ${begun.calendarId} could not be changed (${begun.write.kind}): ${kind}`);
       result = kind === "notKnown" ? { status: "notKnown" } : { status: "failed", reason: kind };
     }
     await ctx.runMutation(internal.calendarWrites.settle, { changeId, result });

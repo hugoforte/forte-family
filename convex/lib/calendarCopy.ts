@@ -1,7 +1,7 @@
 // The app's copy of the Family's calendars (ADR-0013): the only code that writes
 // it. It gives no Event to anyone; calendarAccess.ts does that.
 // convex/calendarSync.ts reads the service and calls this, and
-// calendarChanges.ts, once the app has put an Event on a calendar.
+// calendarChanges.ts, once the app has written an Event to a calendar.
 //
 // One read of a calendar is the current one: the newest that began (readRun). An
 // older one, or one of a calendar that was taken out, writes nothing any more.
@@ -258,12 +258,23 @@ export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">,
       if (row) await ctx.db.delete("events", row._id);
       continue;
     }
+    if (change.event.isBusy && !row?.isBusy) await forgetWritten(ctx, calendarId, change.externalId);
     const fields: EventFields = { calendarId, externalId: change.externalId, ...change.event, memberIds: who(change) };
     if (!row) await ctx.db.insert("events", fields);
     else if (!isSame(row, fields)) await ctx.db.replace("events", row._id, fields);
   }
   if (held !== reads.held) await ctx.db.patch("calendarReads", reads._id, { held });
   return "kept";
+}
+
+// Of an Event that is private now, nothing stays of what the app wrote to it but that
+// it did.
+async function forgetWritten(ctx: MutationCtx, calendarId: Id<"calendars">, externalId: string): Promise<void> {
+  const changes = await ctx.db
+    .query("eventChanges")
+    .withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId).eq("externalId", externalId))
+    .collect();
+  for (const { _id } of changes) await ctx.db.patch("eventChanges", _id, { asked: undefined, before: undefined, fields: undefined });
 }
 
 // Puts in the copy what the app itself has just put on the calendar, so that the
@@ -279,6 +290,13 @@ export async function keepWritten(ctx: MutationCtx, calendarId: Id<"calendars">,
   // A copy that is full keeps it out. The read that starts now makes room for it.
   await keepChanges(ctx, calendarId, run, [change], false);
   await startRead(ctx, reads, connector);
+}
+
+// Reads a calendar now, because its copy is known to be behind.
+export async function readAgain(ctx: MutationCtx, calendarId: Id<"calendars">): Promise<void> {
+  const c = await ctx.db.get("calendars", calendarId);
+  const connector = c && connectorOf(c.connectorId);
+  if (connector) await startRead(ctx, await readsOf(ctx, calendarId), connector);
 }
 
 // Deletes the Events that a whole read did not bring, some at a time: those after

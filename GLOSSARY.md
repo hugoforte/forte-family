@@ -93,7 +93,7 @@ One of the Family's calendars on Google Calendar that the app shows, such as the
 _Avoid_: Feed, schedule, agenda
 
 **Event**:
-Something on one of the Family's calendars, seen by the Members that calendar is shown to. It lives on Google Calendar; the app has a **copy** that it can throw away and read again. A Parent adds one in the app to a calendar that the app **may change**, which a Parent turns on for each calendar. It is for the Members it names, or for the whole Family when it names none. A Task's due date is not an Event.
+Something on one of the Family's calendars, seen by the Members that calendar is shown to. It lives on Google Calendar; the app has a **copy** that it can throw away and read again. A Parent adds, changes or deletes one in the app on a calendar that the app **may change**, which a Parent turns on for each calendar, and can **take it back** for 30 days. Of an Event that repeats, the app changes one occurrence alone. It is for the Members it names, or for the whole Family when it names none. A Task's due date is not an Event.
 _Avoid_: Appointment, booking
 
 **Busy**:

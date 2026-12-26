@@ -4,12 +4,23 @@
 // has to be there, and a page with one that lacks them is no page at all, because
 // the app would say that nothing is on. Any other part that has a wrong form is
 // left out, or taken in the more private way. No error here repeats what it found.
-// At the end, a new Event of the core's made into Google's.
+// At the end, what the core writes made into Google's.
 import { guestMark } from "../../lib/guestMark";
-import type { WallTime } from "../../lib/calendarAsks";
+import { fieldsOf, type WallTime } from "../../lib/calendarAsks";
 import type { CalendarRight } from "../../lib/calendarRules";
 import { atMinutes, isTimeZone, momentsAt } from "../../lib/repeat";
-import { AddRefusal, CalendarRefusal, type CalendarPage, type GoneEvent, type ImportedEvent, type NewEvent } from "../types";
+import {
+  CalendarRefusal,
+  WriteRefusal,
+  type CalendarPage,
+  type ChangedFields,
+  type GoneEvent,
+  type ImportedEvent,
+  type KnownEvent,
+  type NewEvent,
+  type TimeAsked,
+  type Written,
+} from "../types";
 
 type Parts = Record<string, unknown>;
 
@@ -97,10 +108,18 @@ const isAbsentOr = (raw: unknown, no: unknown) => raw === undefined || raw === n
 // (https://developers.google.com/workspace/calendar/api/guides/extended-properties).
 // Empty for the whole Family, and absent on any other Event.
 const IS_FOR = "forteFamilyFor";
+// The last edit of the app's that arrived, in another one.
+const MARK = "forteFamilyChange";
+const ownProperty = (raw: unknown, key: string): unknown => (isObject(raw) && isObject(raw.private) ? raw.private[key] : undefined);
+
 function isForOf(raw: unknown): string[] | undefined {
-  const own = isObject(raw) && isObject(raw.private) ? raw.private[IS_FOR] : undefined;
+  const own = ownProperty(raw, IS_FOR);
   return typeof own === "string" ? own.split(",").filter(Boolean) : undefined;
 }
+
+export const isDeleted = (event: unknown): boolean => isObject(event) && event.status === "cancelled";
+// Whether an edit arrived, and the Event is there.
+export const hasMark = (event: unknown, mark: string): boolean => isObject(event) && !isDeleted(event) && ownProperty(event.extendedProperties, MARK) === mark;
 
 async function changesFrom(raw: unknown, timeZone: string, ofChanges: boolean): Promise<(ImportedEvent | GoneEvent)[]> {
   const id = isObject(raw) ? textOf(raw.id) : undefined;
@@ -201,6 +220,48 @@ export function eventFor({ id, title, place, notes, when, isFor }: NewEvent) {
 export async function addedFrom(body: unknown, timeZone: string): Promise<ImportedEvent> {
   const [added] = await changesFrom(body, timeZone, false);
   if (!added) throw new Error("Google Calendar gave another Event than the one that was added");
-  if ("isGone" in added) throw new AddRefusal("gone");
+  if ("isGone" in added) throw new WriteRefusal("gone");
   return added;
+}
+
+// --- An Event that is there. ------------------------------------------------
+
+// Google merges a time with the one that it has, so whatever the new one does not have
+// is named as null, which "deletes the field"
+// (https://developers.google.com/workspace/calendar/api/guides/performance).
+function timeFor(time: TimeAsked, isEnd: boolean) {
+  if ("minutes" in time) return { date: null, ...wallTimeOf(time, time.timeZone) };
+  if ("at" in time) return { date: null, dateTime: new Date(time.at).toISOString(), timeZone: time.timeZone ?? null };
+  return { date: dateOf(isEnd ? time.day + 1 : time.day), dateTime: null, timeZone: null };
+}
+
+// What a PATCH names: the fields that change and the app's own mark. As above, no line
+// here writes a guest, a file or a reminder.
+export function patchFor({ title, place, notes, start, end, isFor }: ChangedFields, mark: string) {
+  return {
+    ...(title !== undefined && { summary: title }),
+    ...(place !== undefined && { location: place }),
+    ...(notes !== undefined && { description: notes }),
+    ...(start && { start: timeFor(start, false) }),
+    ...(end && { end: timeFor(end, true) }),
+    extendedProperties: { private: { ...(isFor && { [IS_FOR]: isFor.join(",") }), [MARK]: mark } },
+  };
+}
+
+// Brings back a deleted Event: Google keeps its details "so that they can be restored
+// (undeleted)" (Events, status). Of an occurrence it guarantees no more than its id, its
+// series and its first start (the same), so what the app knows of that one goes along.
+export const restoreFor = (was: KnownEvent, mark: string) => ({ status: "confirmed", ...patchFor(was.seriesId === undefined ? {} : fieldsOf(was), mark) });
+
+// What came of an edit, with the Event as Google has it now.
+export async function writtenFrom({ isDone, now }: { isDone: boolean; now?: unknown }, id: string, timeZone: string): Promise<Written> {
+  if (!isDone) {
+    // An Event that cannot be read, such as one that has become a series, is left out:
+    // that nothing was done is sure without it.
+    const [event] = now === undefined ? [] : await changesFrom(now, timeZone, false).catch(() => []);
+    return { isDone, now: event };
+  }
+  const [event] = now === undefined ? [{ id, isGone: true as const }] : await changesFrom(now, timeZone, false);
+  if (!event) throw new Error("Google Calendar gave another Event than the one that was changed");
+  return { isDone, now: event };
 }

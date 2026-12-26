@@ -7,6 +7,8 @@ import type { AccessLevel, CallerKind, Change } from "./accessRules";
 export const MAX_CALENDARS = 10;
 // The Events of one calendar that the app keeps a copy of, at most.
 export const MAX_EVENTS = 2000;
+// How long the app keeps what it was asked to write, and what became of it.
+export const KEPT_FOR_DAYS = 30;
 
 // What the service lets the app do with a calendar. "busy": see the times only.
 export const CALENDAR_RIGHTS = ["busy", "read", "write"] as const;

@@ -11,13 +11,14 @@ import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { enabledCalendarConnectors } from "../connectors";
-import type { AddRefusalKind, NewEvent } from "../connectors/types";
+import type { ChangedFields, KnownEvent, NewEvent, WriteRefusalKind } from "../connectors/types";
 import { levelFor, type Caller } from "./access";
 import { recordActivity, recordChangeIn } from "./activity";
-import { calendarToAddTo, isWritingOn, NO_SUCH_CALENDAR } from "./calendarAccess";
-import { daysAsked, parseAsked, type AskedEvent } from "./calendarAsks";
-import { keepWritten, type Days } from "./calendarCopy";
+import { calendarToAddTo, CHANGED_SINCE, eventToEdit, isWritingOn, NO_SUCH_CALENDAR, NOT_TO_CHANGE } from "./calendarAccess";
+import { daysAsked, knownFrom, parseAsked, parseChange, type AskedEvent } from "./calendarAsks";
+import { keepWritten, readAgain, type Days } from "./calendarCopy";
 import type { EventChange } from "./calendarEvents";
+import { KEPT_FOR_DAYS } from "./calendarRules";
 import { parentIds, sendTo } from "./notify";
 
 export const changeIdValidator = v.id("eventChanges");
@@ -30,8 +31,6 @@ const HOUR_MS = 60 * 60_000;
 // that a fault that writes again and again ends here.
 export const MAX_AN_HOUR = 20;
 export const MAX_A_DAY = 50;
-// How long a row stays: what the app was asked to write, and what became of it.
-export const KEPT_FOR_DAYS = 30;
 const FORGOTTEN_AT_ONCE = 100;
 // The job of the switch runs this long after it is made, and makes the next. Under
 // the 24.8 days a JavaScript timer can wait, which convex-test uses.
@@ -60,13 +59,13 @@ export async function setMayWrite(ctx: MutationCtx, by: Doc<"members">, calendar
   const c = await ctx.db.get("calendars", calendarId);
   if (!c) throw new Error(`There is no calendar ${calendarId}`);
   const connector = enabledCalendarConnectors(env).find(({ id }) => id === c.connectorId);
-  if (isOn && (connector?.isPretend !== true || !connector.add)) throw new ConvexError("The app only reads that calendar");
+  if (isOn && (connector?.isPretend !== true || !connector.writes)) throw new ConvexError("The app only reads that calendar");
   if (isOn === (isOn ? await isWritingOn(ctx, c) : c.mayWrite)) return;
   const job = await jobOf(ctx, c.writeJobId);
   if (job?.state.kind === "pending") await ctx.scheduler.cancel(job._id);
   if (isOn) await holdSwitch(ctx, calendarId);
   else await ctx.db.patch("calendars", calendarId, { mayWrite: false, writeJobId: undefined });
-  if (isKnownToParents(c)) await recordChangeIn(ctx, "calendar", "calendar.changed", { kind: "member", member: by }, undefined, isOn ? "let the app add Events to a calendar" : "stopped the app from adding Events to a calendar");
+  if (isKnownToParents(c)) await recordChangeIn(ctx, "calendar", "calendar.changed", { kind: "member", member: by }, undefined, isOn ? "let the app change a calendar" : "stopped the app from changing a calendar");
 }
 
 // Only the job that its calendar holds makes the next. A running mutation sees its
@@ -79,8 +78,9 @@ export async function renewSwitch(ctx: MutationCtx, calendarId: Id<"calendars">,
 
 // --- What a person asks for. ------------------------------------------------
 
-// Why a write went wrong, in one word.
-export type ChangeReason = Exclude<AddRefusalKind, "notKnown">;
+// Why a write went wrong, in one word. "changed": somebody else was first, and the
+// Event is another one than the person saw.
+export type ChangeReason = Exclude<WriteRefusalKind, "notKnown"> | "changed";
 
 const countSince = async (ctx: MutationCtx, since: number, limit: number) =>
   await ctx.db
@@ -88,24 +88,28 @@ const countSince = async (ctx: MutationCtx, since: number, limit: number) =>
     .withIndex("by_at", (q) => q.gt("at", since))
     .take(limit);
 
-export const TOO_MANY = `The app has added as many Events as it may for now: at most ${MAX_AN_HOUR} in an hour and ${MAX_A_DAY} in a day, for all of you together. Try again later.`;
+export const TOO_MANY = `The app has changed the calendars as often as it may for now: at most ${MAX_AN_HOUR} times in an hour and ${MAX_A_DAY} in a day, for all of you together. Try again later.`;
+
+export type EventChangeRow = Doc<"eventChanges">;
+type Write = Pick<EventChangeRow, "calendarId" | "externalId" | "kind" | "takesBackId" | "mark" | "asked" | "version" | "before" | "fields">;
 
 // Keeps what was asked, with a job that sends it, and tells the Parents when it is
 // the last that a limit lets through.
-async function putChange(ctx: MutationCtx, by: Doc<"members">, change: Pick<Doc<"eventChanges">, "calendarId" | "externalId" | "asked">): Promise<ChangeId> {
+export async function putChange(ctx: MutationCtx, asking: Caller, change: Write): Promise<ChangeId> {
+  const by = memberOf(asking);
   const now = Date.now();
   const today = await countSince(ctx, now - DAY_MS, MAX_A_DAY);
   const thisHour = today.filter((row) => row.at > now - HOUR_MS);
   if (today.length >= MAX_A_DAY || thisHour.length >= MAX_AN_HOUR) throw new ConvexError(TOO_MANY);
   const isLast = today.length + 1 === MAX_A_DAY || thisHour.length + 1 === MAX_AN_HOUR;
   const toldParents = isLast && !thisHour.some((row) => row.toldParents) ? true : undefined;
-  const changeId = await ctx.db.insert("eventChanges", { ...change, kind: "add", status: "waiting", byId: by._id, at: now, toldParents });
+  const changeId = await ctx.db.insert("eventChanges", { ...change, status: "waiting", byId: by._id, at: now, toldParents });
   const jobId = await ctx.scheduler.runAfter(0, internal.calendarWrites.send, { changeId });
   await ctx.db.patch("eventChanges", changeId, { jobId });
   if (toldParents) {
     const c = await ctx.db.get("calendars", change.calendarId);
-    await recordActivity(ctx, "calendar.changed", c && isKnownToParents(c) ? by._id : undefined, null, { proposer: "member", area: "calendar", summary: `reached the limit of ${MAX_AN_HOUR} Events in an hour and ${MAX_A_DAY} in a day that the app adds to calendars` });
-    await sendTo(ctx, await parentIds(ctx), { title: "Calendar", body: "The app has added as many Events as it may for now, so it has stopped. If that was not you, look at the Activity.", url: "/activity" });
+    await recordActivity(ctx, "calendar.changed", c && isKnownToParents(c) ? by._id : undefined, null, { proposer: "member", area: "calendar", summary: `reached the limit of ${MAX_AN_HOUR} changes to calendars in an hour and ${MAX_A_DAY} in a day` });
+    await sendTo(ctx, await parentIds(ctx), { title: "Calendar", body: "The app has changed the calendars as often as it may for now, so it has stopped. If that was not you, look at the Activity.", url: "/activity" });
   }
   return changeId;
 }
@@ -120,21 +124,64 @@ export type AddArgs = { calendarId: string; event: AskedEvent };
 
 // Puts a new Event on its way to a calendar.
 export async function addEvent(ctx: MutationCtx, asking: Caller, args: unknown): Promise<ChangeId> {
-  const { calendarId, event: raw } = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
-  const c = await calendarToAddTo(ctx, asking, typeof calendarId === "string" ? calendarId : "");
+  const { calendarId, event: raw } = partsOf(args);
+  const c = await calendarToAddTo(ctx, asking, textOf(calendarId));
   const { memberIds, ...event }: AskedEvent = parseAsked(raw);
-  const { firstDay, lastDay } = daysAsked(event.when, c.timeZone);
-  // The copy could not show it, so nobody here would see that it was added.
-  if (firstDay < c.readFrom || lastDay > c.readTo) throw new ConvexError("That day is too far away for the app to show. Add the Event in the calendar itself.");
-  const members = memberIds.map((id) => ctx.db.normalizeId("members", id));
-  for (const id of members) if (!id || !(await ctx.db.get("members", id))) throw new ConvexError("An Event is for Members of this Family");
+  requireShown(daysAsked(event.when, c.timeZone), c, "Add the Event in the calendar itself.");
   // The app chooses the id before it sends anything. So another try, after an answer
   // was lost, finds the Event that is there and makes no second one.
-  const externalId = crypto.randomUUID().replaceAll("-", "");
-  return await putChange(ctx, memberOf(asking), { calendarId: c._id, externalId, asked: { ...event, memberIds: members as Id<"members">[] } });
+  const externalId = newMark();
+  return await putChange(ctx, asking, { calendarId: c._id, externalId, kind: "add", mark: externalId, asked: { ...event, memberIds: await membersIn(ctx, memberIds) } });
 }
 
-const NO_SUCH_CHANGE = "There is no such change, or it is not yours";
+const partsOf = (raw: unknown) => (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+const textOf = (raw: unknown): string => (typeof raw === "string" ? raw : "");
+export const newMark = (): string => crypto.randomUUID().replaceAll("-", "");
+
+// The copy could not show an Event on other days, so nobody here would see what became
+// of it.
+function requireShown(days: { firstDay: number; lastDay: number }, c: { readFrom: number; readTo: number }, instead: string): void {
+  if (days.firstDay < c.readFrom || days.lastDay > c.readTo) throw new ConvexError(`That day is too far away for the app to show. ${instead}`);
+}
+
+async function membersIn(ctx: MutationCtx, ids: readonly string[]): Promise<Id<"members">[]> {
+  const members = ids.map((id) => ctx.db.normalizeId("members", id));
+  for (const id of members) if (!id || !(await ctx.db.get("members", id))) throw new ConvexError("An Event is for Members of this Family");
+  return members as Id<"members">[];
+}
+
+// The Event as the copy has it, to keep beside what is done to it.
+export function beforeOf(e: Doc<"events">): NonNullable<EventChangeRow["before"]> {
+  const { uid, seriesId, originalStart, allDay, firstDay, lastDay, startAt, endAt, startZone, endZone, title, place, notes, isCut, link, memberIds } = e;
+  return { uid, seriesId, originalStart, allDay, firstDay, lastDay, startAt, endAt, startZone, endZone, title, place, notes, isCut, link, memberIds };
+}
+
+// What the app sends to change an Event: the version that the person saw, and the Event
+// as they want it, without `when` where its times are to stay. Nothing has checked it
+// when it comes.
+export type ChangeArgs = { eventId: string; version: string; event: Omit<AskedEvent, "when"> & Partial<Pick<AskedEvent, "when">> };
+
+// Puts a change to an Event, or to one occurrence, on its way: only the fields that are
+// other than in the version that the person saw.
+export async function changeEvent(ctx: MutationCtx, asking: Caller, args: unknown): Promise<ChangeId> {
+  const { eventId, version, event: raw } = partsOf(args);
+  const { event, c } = await eventToEdit(ctx, asking, textOf(eventId), textOf(version));
+  if (event.isCut) throw new ConvexError(NOT_TO_CHANGE);
+  const { fields, days } = parseChange(raw, event, c.timeZone);
+  if (Object.keys(fields).length === 0) throw new ConvexError("Nothing in the Event is different");
+  if (days) requireShown(days, c, "Change the Event in the calendar itself.");
+  const { isFor, ...rest } = fields;
+  const kept = { ...rest, ...(isFor && { isFor: await membersIn(ctx, isFor) }) };
+  return await putChange(ctx, asking, { calendarId: c._id, externalId: event.externalId, kind: "change", mark: newMark(), version: event.version, before: beforeOf(event), fields: kept });
+}
+
+// Puts the deletion of an Event, or of one occurrence, on its way.
+export async function deleteEvent(ctx: MutationCtx, asking: Caller, eventId: string, version: string): Promise<ChangeId> {
+  const { event, c } = await eventToEdit(ctx, asking, eventId, version);
+  return await putChange(ctx, asking, { calendarId: c._id, externalId: event.externalId, kind: "delete", mark: newMark(), version: event.version, before: beforeOf(event) });
+}
+
+export const NO_SUCH_CHANGE = "There is no such change, or it is not yours";
 
 // What a person asked for themselves, and nobody else's.
 async function ownChange(ctx: QueryCtx, asking: Caller, changeId: string): Promise<Doc<"eventChanges">> {
@@ -148,7 +195,7 @@ async function ownChange(ctx: QueryCtx, asking: Caller, changeId: string): Promi
 
 // "waiting" while its job is still to come or runs. One whose job is gone or broke
 // off may have been sent, or not.
-async function statusOf(ctx: QueryCtx, change: Doc<"eventChanges">): Promise<"waiting" | "sent" | "failed" | "notKnown"> {
+export async function statusOf(ctx: QueryCtx, change: EventChangeRow): Promise<"waiting" | "sent" | "failed" | "notKnown"> {
   if (change.status === "sent" || change.status === "failed") return change.status;
   const state = change.status === "waiting" ? (await jobOf(ctx, change.jobId))?.state.kind : undefined;
   return state === "pending" || state === "inProgress" ? "waiting" : "notKnown";
@@ -160,39 +207,70 @@ export async function readChange(ctx: QueryCtx, asking: Caller, changeId: string
   return { status: await statusOf(ctx, change), reason: change.reason };
 }
 
-// Every time that the app was asked to add one Event, the first one first.
-const triesOf = (ctx: QueryCtx, { calendarId, externalId }: Doc<"eventChanges">) =>
-  ctx.db.query("eventChanges").withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId).eq("externalId", externalId));
+// What the app was asked to do with one Event, the first one first.
+export const writesTo = async (ctx: QueryCtx, { calendarId, externalId }: Pick<EventChangeRow, "calendarId" | "externalId">): Promise<EventChangeRow[]> =>
+  await ctx.db
+    .query("eventChanges")
+    .withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId).eq("externalId", externalId))
+    .collect();
+const triesOf = async (ctx: QueryCtx, change: EventChangeRow): Promise<EventChangeRow[]> => (await writesTo(ctx, change)).filter(({ mark }) => mark === change.mark);
 
-// Sends the same Event again, with the same id, when nobody knows whether it
-// arrived. Gives the last try as it is when that one is on its way or is settled: a
-// service may miss that two requests at one moment have the same id.
-export async function addAgain(ctx: MutationCtx, asking: Caller, changeId: string): Promise<ChangeId> {
-  const last = (await triesOf(ctx, await ownChange(ctx, asking, changeId)).order("desc").first())!;
+// Whether the Event is private now, and what was asked is gone (calendarCopy.ts).
+export const isForgotten = ({ asked, before }: EventChangeRow): boolean => !asked && !before;
+
+// Asks for the same write again, with the same id, version and mark, when nobody knows
+// whether it arrived. Gives the last try as it is when that one is on its way or is
+// settled: a service may miss that two requests at one moment are the same.
+export async function askAgain(ctx: MutationCtx, asking: Caller, changeId: string): Promise<ChangeId> {
+  const last = (await triesOf(ctx, await ownChange(ctx, asking, changeId))).at(-1)!;
   if ((await statusOf(ctx, last)) !== "notKnown") return last._id;
-  const { calendarId, externalId, asked } = last;
+  const { calendarId, externalId, kind, takesBackId, mark, asked, version, before, fields } = last;
   await calendarToAddTo(ctx, asking, calendarId);
-  return await putChange(ctx, memberOf(asking), { calendarId, externalId, asked });
+  if (isForgotten(last)) throw new ConvexError(CHANGED_SINCE);
+  return await putChange(ctx, asking, { calendarId, externalId, kind, takesBackId, mark, asked, version, before, fields });
 }
 
 // --- One write, by its job. -------------------------------------------------
 
 // What the job needs. It has the calendar's address and the Event, so a function
 // that returns it declares no `returns`.
-export type BegunWrite = { calendarId: Id<"calendars">; connectorId: string; externalId: string; timeZone: string; days: Days; event: NewEvent };
+export type BegunWrite = {
+  calendarId: Id<"calendars">;
+  connectorId: string;
+  externalId: string;
+  timeZone: string;
+  days: Days;
+  write: { kind: "add"; event: NewEvent } | { kind: "change"; was: KnownEvent; mark: string; fields: ChangedFields } | { kind: "delete" | "restore"; was: KnownEvent; mark: string };
+};
+
+function writeOf({ _id, kind, externalId: id, mark, asked, version, before, fields }: EventChangeRow): BegunWrite["write"] {
+  if (kind === "add" && asked) {
+    const { memberIds, ...event } = asked;
+    return { kind, event: { ...event, id, isFor: memberIds } };
+  }
+  if (version !== undefined && before) {
+    const edit = { was: knownFrom(id, version, before), mark };
+    if (kind === "change" && fields) return { kind, ...edit, fields };
+    if (kind === "delete" || kind === "restore") return { kind, ...edit };
+  }
+  throw new Error(`Change ${_id} is no whole ${kind}`);
+}
 
 // The write of a job, or null for one that is not to be sent: a row that does not
 // wait for this job, or that whoever asked for it may not write any more.
 export async function beginWrite(ctx: MutationCtx, changeId: ChangeId): Promise<BegunWrite | null> {
   const change = await ctx.db.get("eventChanges", changeId);
   if (!change || (await statusOf(ctx, change)) !== "waiting") return null;
+  if (isForgotten(change)) {
+    await keepFailure(ctx, change, "changed");
+    return null;
+  }
   const member = await ctx.db.get("members", change.byId);
   try {
     if (!member) throw new ConvexError(NO_SUCH_CALENDAR);
     const c = await calendarToAddTo(ctx, { kind: "member", member }, change.calendarId);
-    const { memberIds, ...event } = change.asked;
     const { connectorId, externalId, timeZone, readFrom: from, readTo: to } = c;
-    return { calendarId: c._id, connectorId, externalId, timeZone, days: { from, to }, event: { ...event, id: change.externalId, isFor: memberIds } };
+    return { calendarId: c._id, connectorId, externalId, timeZone, days: { from, to }, write: writeOf(change) };
   } catch (err) {
     if (!(err instanceof ConvexError)) throw err;
     await keepFailure(ctx, change, "notAllowed");
@@ -200,29 +278,45 @@ export async function beginWrite(ctx: MutationCtx, changeId: ChangeId): Promise<
   }
 }
 
-export type WriteResult = { status: "sent"; change: EventChange } | { status: "failed"; reason: ChangeReason } | { status: "notKnown" };
+// `change` is the Event as the service has it now. For a write that failed it is there
+// where somebody else was first and the service gave it.
+export type WriteResult = { status: "sent"; change: EventChange } | { status: "failed"; reason: ChangeReason; change?: EventChange } | { status: "notKnown" };
 
-// This try added nothing. One before it, of which nobody knows, may have: then
-// nobody knows still, unless the service says that the Event was there.
-async function keepFailure(ctx: MutationCtx, change: Doc<"eventChanges">, reason: ChangeReason): Promise<void> {
-  const isFirst = (await triesOf(ctx, change).first())?._id === change._id;
-  await ctx.db.patch("eventChanges", change._id, isFirst || reason === "gone" ? { status: "failed", reason } : { status: "notKnown" });
+// This try did nothing. One before it, of which nobody knows, may have: then nobody
+// knows still, unless the service said what became of the Event.
+async function keepFailure(ctx: MutationCtx, change: EventChangeRow, reason: ChangeReason): Promise<void> {
+  const isFirst = (await triesOf(ctx, change))[0]._id === change._id;
+  await ctx.db.patch("eventChanges", change._id, isFirst || reason === "gone" || reason === "changed" ? { status: "failed", reason } : { status: "notKnown" });
 }
 
+const DONE: Record<string, string> = { add: "added an Event", change: "changed an Event", delete: "deleted an Event", restore: "brought back an Event" };
+const TAKEN_BACK: Record<string, string> = { change: "took back a change to an Event", delete: "took back an Event that the app had added" };
+const wordsFor = ({ kind, takesBackId }: EventChangeRow): string => (takesBackId && TAKEN_BACK[kind]) || DONE[kind];
+
 // Keeps what became of a write. One that arrived is in the copy from now on, and in
-// the Activity, which says whom it is for and nothing else.
+// the Activity, which says whom the Event is for and nothing else. One that somebody
+// else was before is not done, and the copy then has theirs.
 export async function settleWrite(ctx: MutationCtx, changeId: ChangeId, result: WriteResult): Promise<void> {
   const change = await ctx.db.get("eventChanges", changeId);
   if (change?.status !== "waiting") return;
-  if (result.status === "failed") return await keepFailure(ctx, change, result.reason);
-  await ctx.db.patch("eventChanges", changeId, { status: result.status });
-  if (result.status !== "sent") return;
-  await keepWritten(ctx, change.calendarId, result.change);
-  const [c, member] = [await ctx.db.get("calendars", change.calendarId), await ctx.db.get("members", change.byId)];
+  const { calendarId } = change;
+  if (result.status !== "sent") {
+    if (result.status === "failed") await keepFailure(ctx, change, result.reason);
+    else await ctx.db.patch("eventChanges", changeId, { status: "notKnown" });
+    if (result.status === "failed" && result.change) await keepWritten(ctx, calendarId, result.change);
+    // The copy has the Event as it was before somebody changed it, or as it may be no
+    // more. Of one that the app was to add it has nothing, and the next read brings it.
+    else if (change.kind !== "add" && (result.status === "notKnown" || result.reason === "changed" || result.reason === "gone")) await readAgain(ctx, calendarId);
+    return;
+  }
+  await ctx.db.patch("eventChanges", changeId, { status: "sent", newVersion: result.change.event?.version });
+  await keepWritten(ctx, calendarId, result.change);
+  const [c, member] = [await ctx.db.get("calendars", calendarId), await ctx.db.get("members", change.byId)];
   if (!c || !member || !isKnownToParents(c)) return;
-  const isFor = (await Promise.all(change.asked.memberIds.map((id) => ctx.db.get("members", id)))).flatMap((m) => m ?? []);
+  const memberIds = change.fields?.isFor ?? change.before?.memberIds ?? change.asked?.memberIds ?? [];
+  const isFor = (await Promise.all(memberIds.map((id) => ctx.db.get("members", id)))).flatMap((m) => m ?? []);
   const names = new Intl.ListFormat("en-US").format(isFor.map((m) => m.name));
-  await recordChangeIn(ctx, "calendar", "event.changed", { kind: "member", member }, isFor.length === 1 ? isFor[0]._id : undefined, `added an Event${names && ` for ${names}`}`);
+  await recordChangeIn(ctx, "calendar", "event.changed", { kind: "member", member }, isFor.length === 1 ? isFor[0]._id : undefined, `${wordsFor(change)}${names && ` for ${names}`}`);
 }
 
 // Deletes the rows that are older than KEPT_FOR_DAYS, some at a time.
