@@ -327,12 +327,13 @@ describe("today's Doses", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(MOVED);
   });
 
-  it("say who was first, for the second of two", async () => {
+  it.each(["taken", "missed"] as const)("say what stands and who was first, for the second of two, when that is %s", async (first) => {
     state.result = { status: "already" };
-    state.effect = () => now(due("white", "White tablet", MORNING, mark(day(26, 9, 59), avery)));
+    state.effect = () => now(due("white", "White tablet", MORNING, mark(day(26, 9, 59), avery, first)));
     show();
     fireEvent.click(button(taken));
-    await said("It was marked before you tapped. Marked as taken at 9:59 AM by Avery Marlowe");
+    await said(`It was marked before you tapped. Marked as ${first} at 9:59 AM by Avery Marlowe`);
+    expect(rows("Doses today")[0]).toMatch(first === "taken" ? /Taken$/ : /Missed$/);
   });
 
   it("stay as they are when the save fails, and say why", async () => {
