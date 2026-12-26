@@ -86,7 +86,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
 
 function ProposalText({ p }: { p: Entry }) {
   return (
-    <div className="row-main">
+    <div className="min-w-0">
       <p className="row-title">{p.summary}</p>
       <p className="meta-minor">
         {p.proposer} · {AREA_NAMES[p.area]} · {new Date(p.at).toLocaleString()}
