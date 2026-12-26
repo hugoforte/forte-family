@@ -4,7 +4,7 @@
 // CALENDAR_CONNECTORS and no setting turns it on.
 import type { CalendarConnector } from "../types";
 import { addEvent, askForPage, editEvent, eventToRestore, versionOf, type AccessToken } from "./api";
-import { addedFrom, eventFor, hasMark, isDeleted, pageFrom, patchFor, restoreFor, writtenFrom } from "./mapping";
+import { addedFrom, eventFor, hasMark, isDeleted, isSeries, pageFrom, patchFor, restoreFor, writtenFrom } from "./mapping";
 
 export type { AccessToken };
 
@@ -26,8 +26,9 @@ export const googleCalendar = (accessToken: AccessToken): CalendarConnector => (
     restore: async ({ externalId, timeZone }, { was, mark }) => {
       const now = await eventToRestore(accessToken, externalId, was.id);
       const isIn = (event: unknown) => hasMark(event, mark);
-      // The version of a deleted Event is one that no person has seen.
-      const written = isDeleted(now) ? await editEvent(accessToken, externalId, was.id, versionOf(now), restoreFor(was, mark), isIn) : { isDone: isIn(now), now };
+      // The version of a deleted Event is one that no person has seen. One that has become
+      // a series since would come back as all of it.
+      const written = isDeleted(now) && !isSeries(now) ? await editEvent(accessToken, externalId, was.id, versionOf(now), restoreFor(was, mark), isIn) : { isDone: isIn(now), now };
       return await writtenFrom(written, was.id, timeZone);
     },
   },

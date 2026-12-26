@@ -324,6 +324,16 @@ describe("an Event that comes back", () => {
     expect([await outcome(restore(was)), methods()]).toEqual(["other: Title of theirs", "GET"]);
   });
 
+  // Somebody brought it back in Google, let it repeat, and deleted all of it.
+  it("is left alone when it is a whole series by now", async () => {
+    const [was, { start, end }] = [await known(), now()!];
+    await endOf(remove(was));
+    google.asked.length = 0;
+    const series = { id: ID, start, end, etag: '"9"', updated: "2027-01-05T10:00:00.000Z", status: "cancelled", recurrence: ["RRULE:FREQ=WEEKLY"] };
+    google.instead = ({ method }) => (method === "GET" ? answer(200, series) : undefined);
+    expect([await outcome(restore(was)), methods()]).toEqual(["other: gone", "GET"]);
+  });
+
   it("is not there to bring back once Google has deleted it for good", async () => {
     const was = await known();
     for (const [status, reason] of [[404, "notFound"], [410, "deleted"]] as const) {
