@@ -92,7 +92,7 @@ function AddLink({ day, week }: { day: number; week?: string }) {
     <div className="week-add">
       {changed?.unsaved && (
         <p className="meta">
-          You changed an Event and did not save it yet.{" "}
+          You are still changing an Event.{" "}
           <Link to={addressOfEdit(changed.form!.opened!._id)} className="text-link">
             Go back to it
           </Link>

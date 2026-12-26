@@ -139,7 +139,7 @@ function ToChange({ e, edit, zone }: { e: Event; edit: NonNullable<Event["edit"]
           This is one of a series. Here you change or delete this one alone.{e.link && " To change or delete all of them, or this one and those that follow, open it in Google Calendar."}
         </p>
       )}
-      {waits && <p className="meta">You changed this Event and did not save it yet.</p>}
+      {waits && <p className="meta">You are still changing this Event.</p>}
       {isNotKnown && (
         <p role="alert" className="form-msg alert-msg">
           {NOT_KNOWN.delete}

@@ -47,7 +47,7 @@ export function useDeletion(eventId: string) {
     isSending: own?.isAsking === true || stands === "waiting",
     isNotKnown: own?.isAsking !== true && stands === "notKnown",
     isDone: stands === "sent",
-    error: own?.error ?? (stands === "failed" ?failureWords("delete", reason) : undefined),
+    error: own?.error ?? (stands === "failed" ? failureWords("delete", reason) : undefined),
     start: (version: string, day: number) => void ask({ eventId, day, isAsking: true }, () => remove({ eventId, version })),
     startAgain: () => own?.changeId !== undefined && void ask(own, () => tryAgain({ changeId: own.changeId! })),
   };

@@ -348,11 +348,23 @@ describe("the deletion", () => {
     type("Place", "Mill Park");
     await goTo(router, "/calendar/event/e1");
     expect([names("button"), names("link").includes("Change")]).toEqual([[], true]);
-    expect(screen.getByText("You changed this Event and did not save it yet.")).toBeInTheDocument();
+    expect(screen.getByText("You are still changing this Event.")).toBeInTheDocument();
     // Of another Event nothing is said.
     put({ _id: "e2", title: "Budget evening" });
     await goTo(router, "/calendar/event/e2");
-    expect([names("button"), screen.queryByText("You changed this Event and did not save it yet.")]).toEqual([["Delete"], null]);
+    expect([names("button"), screen.queryByText("You are still changing this Event.")]).toEqual([["Delete"], null]);
+  });
+
+  it.each(["waiting", "notKnown"] as const)("does not say of a change that was sent that it was not saved: %s", async (status) => {
+    const router = await save();
+    await become({ c1: { status } });
+    const said = [];
+    for (const page of ["/calendar/event/e1", "/calendar"]) {
+      await goTo(router, page);
+      said.push(screen.getByText(/^You are still changing/).textContent);
+      expect(screen.getByRole("main")).not.toHaveTextContent(/not save/);
+    }
+    expect(said).toEqual(["You are still changing this Event.", "You are still changing an Event. Go back to it"]);
   });
 });
 
