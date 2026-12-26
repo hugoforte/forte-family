@@ -527,7 +527,7 @@ function WorkoutForm({
               <ol aria-label={`Sets of ${exercise.name}`} className="set-list">
                 {e.sets.map((s, j) => (
                   <li key={j} className="set-row">
-                    <label className="field w-28">
+                    <label className="field">
                       <span className="set-label">Set {j + 1}</span>
                       <select
                         value={s.kind}
@@ -552,7 +552,7 @@ function WorkoutForm({
                     )
                       .filter(([field]) => fields.includes(field))
                       .map(([, label, key, mode]) => (
-                        <label key={key} className="field w-20">
+                        <label key={key} className="field">
                           <span className="set-label">{label}</span>
                           <input
                             inputMode={mode}
@@ -568,10 +568,10 @@ function WorkoutForm({
                       type="button"
                       disabled={pending}
                       aria-label={`Remove Set ${j + 1}`}
-                      className="btn btn-quiet btn-neutral"
+                      className="btn btn-quiet btn-neutral btn-remove"
                       onClick={() => change(e.key, (d) => ({ ...d, sets: d.sets.filter((_, k) => k !== j) }))}
                     >
-                      Remove
+                      ×
                     </button>
                   </li>
                 ))}

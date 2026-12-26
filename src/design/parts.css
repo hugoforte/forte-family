@@ -265,6 +265,8 @@
   .btn-quiet.btn-accent { color: var(--ff-accent); }
   .btn-danger { color: var(--ff-alert); }
   .btn-inline:is(.btn-quiet, .btn-danger) { padding: 0; font-weight: var(--ff-medium); }
+  /* The × at the end of a row, reaching into the space beside it. */
+  .btn-remove { flex: none; width: 2.75rem; margin: 0 -0.75rem 0 auto; padding: 0; font-size: 1.375rem; line-height: 1; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 0.75rem; }
   .btn-row > .btn { flex: 1; }
 
@@ -287,12 +289,16 @@
   /* A select in a row, beside its label. */
   .level-select { width: auto; margin-top: 0; padding: 0 0.5rem; }
   .level-select:disabled { opacity: 0.6; }
-  fieldset.card > .legend { padding: 0 0.25rem; }
+  /* As wide as its words: Safari makes a legend as wide as its fieldset. */
+  fieldset.card > .legend { width: fit-content; padding: 0 0.25rem; }
   .radios { display: flex; gap: 1rem; }
   .radios label, .check { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
   .check { font-size: 0.875rem; line-height: 1.25rem; }
   .set-list { display: flex; flex-direction: column; gap: 0.5rem; }
-  .set-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; }
+  /* A Set takes one line on a phone, and two when large text needs the room. */
+  .set-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.3125rem; max-width: 26rem; }
+  .set-row > .field { flex: 1 1 3.5625rem; }
+  .set-row > .field:has(> .select) { flex-basis: 6.25rem; }
 
   /* ---------- Sub-tabs: pages that share one tab ---------- */
   .seg { display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem; border-radius: var(--ff-r); background: var(--ff-sunken); }

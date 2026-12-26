@@ -74,6 +74,11 @@ test("a Child logs a Workout, sees it in their history and deletes it", async ({
   await sets.getByLabel("kg").fill("40");
   await form.getByRole("button", { name: "Add a Set" }).click();
   await expectPhoneLayout(page);
+  // A Set takes one line, its remove button at the end.
+  const reps = (await sets.getByLabel("Reps").first().boundingBox())!;
+  const remove = (await sets.getByRole("button", { name: "Remove Set 1" }).boundingBox())!;
+  expect(remove.x).toBeGreaterThan(reps.x + reps.width);
+  expect(remove.y).toBeLessThan(reps.y + reps.height);
   await form.getByRole("button", { name: "Log", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText(`${title} was saved.`);
   const item = page.getByRole("listitem").filter({ hasText: title });
