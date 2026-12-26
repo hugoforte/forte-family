@@ -15,6 +15,7 @@ import type { EventChange } from "./calendarEvents";
 import { CALENDAR_COLORS, MAX_CALENDARS, MAX_EVENTS, NEW_CALENDAR_SHOWN_TO, type CalendarColor, type CalendarRight } from "./calendarRules";
 import { requireName } from "./email";
 import { guestMark } from "./guestMark";
+import { waitingJob } from "./notify";
 import { MAX_MEMBERS } from "../members";
 import { atMinutes, dayOf, isTimeZone } from "./repeat";
 
@@ -77,9 +78,12 @@ export async function addCalendar(ctx: MutationCtx, { shownTo = NEW_CALENDAR_SHO
 
 // Takes a calendar out of the app. Its Events open for nobody from here on, and
 // their rows go in runs of their own, because one function cannot read those of
-// every calendar. Nothing at the service changes.
+// every calendar. Nothing at the service changes. The job that lets the app write to
+// it goes too: a restore that brings the calendar back would find it still to come.
 export async function dropCalendar(ctx: MutationCtx, calendarId: Id<"calendars">): Promise<void> {
   const reads = await readsOf(ctx, calendarId);
+  const job = await waitingJob(ctx, { jobId: (await ctx.db.get("calendars", calendarId))?.writeJobId });
+  if (job) await ctx.scheduler.cancel(job);
   await ctx.db.delete("calendars", calendarId);
   await ctx.db.delete("calendarReads", reads._id);
   await ctx.scheduler.runAfter(0, internal.calendarSync.forget, { calendarId });
@@ -96,7 +100,7 @@ export async function forgetSomeEvents(ctx: MutationCtx, calendarId: Id<"calenda
   for (const e of events) await ctx.db.delete("events", e._id);
   const changes = await ctx.db
     .query("eventChanges")
-    .withIndex("by_calendar", (q) => q.eq("calendarId", calendarId))
+    .withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId))
     .take(FORGOTTEN_AT_ONCE);
   for (const change of changes) await ctx.db.delete("eventChanges", change._id);
   if (events.length === FORGOTTEN_AT_ONCE || changes.length === FORGOTTEN_AT_ONCE) await ctx.scheduler.runAfter(0, internal.calendarSync.forget, { calendarId });

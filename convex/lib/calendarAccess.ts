@@ -151,7 +151,7 @@ export async function readWeek(ctx: QueryCtx, asking: Caller, first: number) {
 // --- Calendars that the app may write to. -----------------------------------
 
 // Whether a Parent's yes to writing holds: its job is still to come. A Backup holds
-// no jobs, so after a restore every calendar is off.
+// no jobs, so a restore turns no calendar on.
 export async function isWritingOn(ctx: QueryCtx, c: Doc<"calendars">): Promise<boolean> {
   const id = c.mayWrite && c.writeJobId ? ctx.db.system.normalizeId("_scheduled_functions", c.writeJobId) : null;
   return id !== null && (await ctx.db.system.get(id))?.state.kind === "pending";

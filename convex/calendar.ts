@@ -3,15 +3,15 @@
 // every function here as every kind of caller.
 //
 // Convex logs the whole value when a validator refuses it, so none here gets a
-// title, a place or notes to check: a read takes an id or the number of a day, a new
-// Event passes as v.any() and is parsed first (lib/calendarAsks.ts), and none
-// declares `returns` (ADR-0013). An id is any string, so that no id gets another
-// refusal than the rest.
-import { v } from "convex/values";
+// title, a place or notes to check: a read takes an id or the number of a day, what
+// adds an Event takes its arguments unchecked and parses them first
+// (lib/calendarAsks.ts), and none declares `returns` (ADR-0013). An id is any string,
+// so that no id gets another refusal than the rest.
+import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { hasCalendar, openEvent, readAddTo, readCopies, readWeek } from "./lib/calendarAccess";
-import { addAgain, addEvent, readChange } from "./lib/calendarChanges";
+import { addAgain, addEvent, readChange, type AddArgs } from "./lib/calendarChanges";
 
 // Whether the caller has a calendar to see. The app shows the Calendar only then.
 export const isShown = query({
@@ -45,8 +45,8 @@ export const addTo = query({
 
 // Puts a new Event on its way to a calendar. `change` says what becomes of it.
 export const add = mutation({
-  args: { calendarId: v.string(), event: v.any() },
-  handler: async (ctx, { calendarId, event }) => ({ changeId: await addEvent(ctx, await getCaller(ctx), calendarId, event) }),
+  args: v.any() as unknown as Validator<AddArgs, "required", string>,
+  handler: async (ctx, args: unknown) => ({ changeId: await addEvent(ctx, await getCaller(ctx), args) }),
 });
 
 export const change = query({

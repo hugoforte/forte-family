@@ -74,9 +74,9 @@ What the app writes to a calendar goes through [`convex/lib/calendarChanges.ts`]
 
 - Each calendar has a switch, "may change this calendar", which is off until a Parent turns it on. For now only a pretend calendar can be turned on, so the app writes to no real one. The switch holds by a scheduled job that a Backup does not hold: [what a restore does to it](backup-and-restore.md#restore).
 - One tap makes one row in `eventChanges`, with what the person asked, and one job, which sends it once. The job asks again whether that person may add to that calendar. A row is `waiting`, `sent`, `failed` with one word for why, or `notKnown` when nobody knows whether the service has the Event. It is deleted after 30 days.
-- The app chooses the Event's id before it sends anything. So a person can send one that is `notKnown` again, and the calendar has one Event and not two.
+- The app chooses the Event's id before it sends anything. So a person can send one that is `notKnown` again, and the calendar has one Event and not two. Only one try is on its way at a time. When another try gets a no, the Event stays `notKnown`, because the first one may have arrived.
 - An Event that arrived is in the copy at once, and a read of what changed follows. A read that was under way starts again, because it may not know the Event yet.
-- The whole Family together may add 20 Events in an hour and 50 in a day, and each try counts. The one that reaches a limit tells the Parents, with a notification and a line in the Activity. After it the app refuses until there is room again.
+- The whole Family together may add 20 Events in an hour and 50 in a day, and each try counts. The one that reaches a limit tells the Parents, with a notification and a line in the Activity, which names whoever asked only when every Parent sees that calendar. After it the app refuses until there is room again.
 - Times go as those of the clocks in a named time zone, never as a number of hours from UTC alone. A time that the clocks skip is refused. Of the two times in the hour that comes twice the app takes the first.
 
 To write one, export a `CalendarConnector` ([`types.ts`](../../convex/connectors/types.ts)) from a folder of its own and add it to `CALENDAR_CONNECTORS`:

@@ -4,8 +4,8 @@
 // more in an hour and a day than the limits here.
 //
 // Two things hold only while a job of theirs is still to come: a Parent's yes to
-// writing, and a row that waits. A Backup holds no jobs, so after a restore every
-// calendar is off and no old row is sent.
+// writing, and a row that waits. A Backup holds no jobs, so a restore turns no
+// calendar on and sends no old row.
 import { ConvexError, v } from "convex/values";
 import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
@@ -13,7 +13,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { enabledCalendarConnectors } from "../connectors";
 import type { AddRefusalKind, NewEvent } from "../connectors/types";
 import { levelFor, type Caller } from "./access";
-import { recordChangeIn } from "./activity";
+import { recordActivity, recordChangeIn } from "./activity";
 import { calendarToAddTo, isWritingOn, NO_SUCH_CALENDAR } from "./calendarAccess";
 import { daysAsked, parseAsked, type AskedEvent } from "./calendarAsks";
 import { keepWritten, type Days } from "./calendarCopy";
@@ -103,7 +103,8 @@ async function putChange(ctx: MutationCtx, by: Doc<"members">, change: Pick<Doc<
   const jobId = await ctx.scheduler.runAfter(0, internal.calendarWrites.send, { changeId });
   await ctx.db.patch("eventChanges", changeId, { jobId });
   if (toldParents) {
-    await recordChangeIn(ctx, "calendar", "calendar.changed", { kind: "member", member: by }, undefined, `reached the limit of ${MAX_AN_HOUR} Events in an hour and ${MAX_A_DAY} in a day that the app adds to calendars`);
+    const c = await ctx.db.get("calendars", change.calendarId);
+    await recordActivity(ctx, "calendar.changed", c && isKnownToParents(c) ? by._id : undefined, null, { proposer: "member", area: "calendar", summary: `reached the limit of ${MAX_AN_HOUR} Events in an hour and ${MAX_A_DAY} in a day that the app adds to calendars` });
     await sendTo(ctx, await parentIds(ctx), { title: "Calendar", body: "The app has added as many Events as it may for now, so it has stopped. If that was not you, look at the Activity.", url: "/activity" });
   }
   return changeId;
@@ -114,9 +115,13 @@ const memberOf = (asking: Caller): Doc<"members"> => {
   return asking.member;
 };
 
+// What the app sends to add an Event. Nothing has checked it when it comes.
+export type AddArgs = { calendarId: string; event: AskedEvent };
+
 // Puts a new Event on its way to a calendar.
-export async function addEvent(ctx: MutationCtx, asking: Caller, calendarId: string, raw: unknown): Promise<ChangeId> {
-  const c = await calendarToAddTo(ctx, asking, calendarId);
+export async function addEvent(ctx: MutationCtx, asking: Caller, args: unknown): Promise<ChangeId> {
+  const { calendarId, event: raw } = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
+  const c = await calendarToAddTo(ctx, asking, typeof calendarId === "string" ? calendarId : "");
   const { memberIds, ...event }: AskedEvent = parseAsked(raw);
   const { firstDay, lastDay } = daysAsked(event.when, c.timeZone);
   // The copy could not show it, so nobody here would see that it was added.
@@ -155,11 +160,17 @@ export async function readChange(ctx: QueryCtx, asking: Caller, changeId: string
   return { status: await statusOf(ctx, change), reason: change.reason };
 }
 
+// Every time that the app was asked to add one Event, the first one first.
+const triesOf = (ctx: QueryCtx, { calendarId, externalId }: Doc<"eventChanges">) =>
+  ctx.db.query("eventChanges").withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId).eq("externalId", externalId));
+
 // Sends the same Event again, with the same id, when nobody knows whether it
-// arrived.
+// arrived. Gives the last try as it is when that one is on its way or is settled: a
+// service may miss that two requests at one moment have the same id.
 export async function addAgain(ctx: MutationCtx, asking: Caller, changeId: string): Promise<ChangeId> {
-  const { calendarId, externalId, asked, ...change } = await ownChange(ctx, asking, changeId);
-  if ((await statusOf(ctx, { calendarId, externalId, asked, ...change })) !== "notKnown") throw new ConvexError("That Event needs no other try");
+  const last = (await triesOf(ctx, await ownChange(ctx, asking, changeId)).order("desc").first())!;
+  if ((await statusOf(ctx, last)) !== "notKnown") return last._id;
+  const { calendarId, externalId, asked } = last;
   await calendarToAddTo(ctx, asking, calendarId);
   return await putChange(ctx, memberOf(asking), { calendarId, externalId, asked });
 }
@@ -184,19 +195,27 @@ export async function beginWrite(ctx: MutationCtx, changeId: ChangeId): Promise<
     return { calendarId: c._id, connectorId, externalId, timeZone, days: { from, to }, event: { ...event, id: change.externalId, isFor: memberIds } };
   } catch (err) {
     if (!(err instanceof ConvexError)) throw err;
-    await ctx.db.patch("eventChanges", changeId, { status: "failed", reason: "notAllowed" satisfies ChangeReason });
+    await keepFailure(ctx, change, "notAllowed");
     return null;
   }
 }
 
 export type WriteResult = { status: "sent"; change: EventChange } | { status: "failed"; reason: ChangeReason } | { status: "notKnown" };
 
+// This try added nothing. One before it, of which nobody knows, may have: then
+// nobody knows still, unless the service says that the Event was there.
+async function keepFailure(ctx: MutationCtx, change: Doc<"eventChanges">, reason: ChangeReason): Promise<void> {
+  const isFirst = (await triesOf(ctx, change).first())?._id === change._id;
+  await ctx.db.patch("eventChanges", change._id, isFirst || reason === "gone" ? { status: "failed", reason } : { status: "notKnown" });
+}
+
 // Keeps what became of a write. One that arrived is in the copy from now on, and in
 // the Activity, which says whom it is for and nothing else.
 export async function settleWrite(ctx: MutationCtx, changeId: ChangeId, result: WriteResult): Promise<void> {
   const change = await ctx.db.get("eventChanges", changeId);
   if (change?.status !== "waiting") return;
-  await ctx.db.patch("eventChanges", changeId, { status: result.status, ...(result.status === "failed" && { reason: result.reason }) });
+  if (result.status === "failed") return await keepFailure(ctx, change, result.reason);
+  await ctx.db.patch("eventChanges", changeId, { status: result.status });
   if (result.status !== "sent") return;
   await keepWritten(ctx, change.calendarId, result.change);
   const [c, member] = [await ctx.db.get("calendars", change.calendarId), await ctx.db.get("members", change.byId)];

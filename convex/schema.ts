@@ -649,7 +649,7 @@ export default defineSchema({
     // "everyone", "parents" or the Members it is shown to, and nobody else.
     shownTo: v.union(v.string(), v.array(v.id("members"))),
     // A Parent's yes to the app changing it, and the scheduled job that the yes
-    // holds by. The job is not in a Backup, so after a restore it is off.
+    // holds by. The job is not in a Backup, so a restore never turns this on.
     mayWrite: v.boolean(),
     writeJobId: v.optional(v.string()),
     addedById: v.optional(v.id("members")),
@@ -763,7 +763,7 @@ export default defineSchema({
     toldParents: v.optional(v.boolean()),
   })
     .index("by_at", ["at"])
-    .index("by_calendar", ["calendarId"]),
+    .index("by_calendar_external", ["calendarId", "externalId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

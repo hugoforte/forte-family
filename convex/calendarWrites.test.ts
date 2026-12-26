@@ -204,6 +204,15 @@ describe("the switch that lets the app write to a calendar", () => {
     expect(await mayAdd(s)).toEqual([1, "no refusal"]);
   });
 
+  it("is off too for a calendar that was taken out of the app, once a restore brings it back", async () => {
+    const s = await open();
+    const { _id, _creationTime, ...restored } = await calendar(s.t, s.calendarId);
+    await s.t.run(async (ctx) => await dropCalendar(ctx, s.calendarId));
+    await settle(s.t);
+    const calendarId = await s.t.run(async (ctx) => await ctx.db.insert("calendars", restored));
+    expect([restored.mayWrite, ...(await mayAdd({ ...s, calendarId }))]).toEqual([true, 0, NO_SUCH_CALENDAR]);
+  });
+
   it("opens nothing that the service does not: no write there, no longer shared, never read, or off here", async () => {
     const s = await open();
     const { right, notSharedSince, readFrom } = await calendar(s.t, s.calendarId);
@@ -308,7 +317,9 @@ describe("a new Event", () => {
       refusals.push(await refusal(ask(s.asPat, s.calendarId, over)));
     }
     expect(refusals).toEqual(["An Event is for Members of this Family", "An Event is for Members of this Family", "An Event is for Members of this Family", "Give the Event a title", "A title is at most 300 characters", "That is not a time zone", "An Event has to end after it starts"]);
-    for (const event of [null, 5, "secret", [], {}]) expect(await refusal(s.asPat.mutation(api.calendar.add, { calendarId: s.calendarId, event }))).toBe("Give the Event a title");
+    for (const event of [null, 5, "secret", [], {}]) expect(await refusal(s.asPat.mutation(api.calendar.add, { calendarId: s.calendarId, event: event as never }))).toBe("Give the Event a title");
+    // Convex checks none of the arguments, so none is where it should be.
+    for (const args of [{}, { event: ASKED }, { calendarId: 5, event: ASKED }]) expect(await refusal(s.asPat.mutation(api.calendar.add, args as never))).toBe(NO_SUCH_CALENDAR);
     expect([service.asked, await changes(s.t)]).toEqual([[], []]);
   });
 
@@ -412,15 +423,50 @@ describe("a write that goes wrong", () => {
       put(event);
       throw new AddRefusal("notKnown");
     };
+    const again = async (changeId: string) => (await s.asPat.mutation(api.calendar.tryAgain, { changeId })).changeId;
     const first = await ask(s.asPat, s.calendarId);
-    expect(await refusal(s.asPat.mutation(api.calendar.tryAgain, { changeId: first }))).toBe("That Event needs no other try");
+    expect(await again(first)).toBe(first);
     await settle(s.t);
     service.add = undefined;
-    const { changeId: second } = await s.asPat.mutation(api.calendar.tryAgain, { changeId: first });
+    // Two taps, or two tabs: two requests at one moment are what Google does not
+    // promise to tell apart.
+    const second = await again(first);
+    expect([second === first, await again(first), await again(second)]).toEqual([false, second, second]);
     await settle(s.t);
     expect([await change(s.asPat, second), await titles(s.asPat), service.events.size]).toEqual([{ status: "sent", reason: undefined }, [ASKED.title], 1]);
-    expect(service.asked[1]).toEqual(service.asked[0]);
-    expect(await refusal(s.asPat.mutation(api.calendar.tryAgain, { changeId: second }))).toBe("That Event needs no other try");
+    // Nor once it is there.
+    expect([await again(first), await again(second)]).toEqual([second, second]);
+    await settle(s.t);
+    expect(service.asked).toEqual([service.asked[0], service.asked[0]]);
+  });
+
+  // "Nothing was added" would have the person write it anew, with another id.
+  it("stays not known when another try gets a no, because the first may have arrived", async () => {
+    const nos: Record<string, (s: Setup) => unknown> = {
+      ...Object.fromEntries((["notAllowed", "notTaken", "unavailable"] as const).map((kind) => [kind, () => (service.add = () => Promise.reject(new AddRefusal(kind)))])),
+      "the switch is off": (s) => turn(s.t, s.pat, s.calendarId, false),
+    };
+    for (const [name, sayNo] of Object.entries(nos)) {
+      const s = await open();
+      service.add = () => Promise.reject(new AddRefusal("notKnown"));
+      const first = await ask(s.asPat, s.calendarId);
+      await settle(s.t);
+      const { changeId } = await s.asPat.mutation(api.calendar.tryAgain, { changeId: first });
+      await sayNo(s);
+      await settle(s.t);
+      expect([name, await change(s.asPat, changeId)]).toEqual([name, { status: "notKnown", reason: undefined }]);
+    }
+  });
+
+  it("failed for sure when the service says that it was there and is deleted", async () => {
+    const s = await open();
+    service.add = () => Promise.reject(new AddRefusal("notKnown"));
+    const first = await ask(s.asPat, s.calendarId);
+    await settle(s.t);
+    service.add = () => Promise.reject(new AddRefusal("gone"));
+    const { changeId } = await s.asPat.mutation(api.calendar.tryAgain, { changeId: first });
+    await settle(s.t);
+    expect(await change(s.asPat, changeId)).toEqual({ status: "failed", reason: "gone" });
   });
 
   it("can be tried again after a restore only once a Parent turned the switch on again", async () => {
@@ -457,6 +503,15 @@ describe("the limits for the whole Family", () => {
     vi.setSystemTime(Date.now() + HOUR + MINUTE);
     expect(await refusal(ask(s.asPat, s.calendarId))).toBe("no refusal");
     expect(await told(s.t)).toHaveLength(1);
+  });
+
+  // A name would say that Pat has a calendar that Alex may not know of.
+  it("name nobody when the last one goes to a calendar that not every Parent sees", async () => {
+    const s = await setup({ shownTo: "everyone" });
+    await s.t.run(async (ctx) => await ctx.db.patch("calendars", s.calendarId, { shownTo: [s.pat] }));
+    await turn(s.t, s.pat, s.calendarId, true);
+    for (let i = 0; i < MAX_AN_HOUR; i++) await ask(s.asPat, s.calendarId);
+    expect([(await told(s.t)).length, await activity(s.asAlex)]).toEqual([1, [["calendar.changed", undefined, undefined, expect.stringMatching(/^reached the limit/)]]]);
   });
 
   it(`are ${MAX_A_DAY} in a day, whatever became of them`, async () => {

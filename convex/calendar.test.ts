@@ -179,7 +179,7 @@ const FUNCTIONS: Record<string, CalendarFunction> = {
   },
   "calendar:add": {
     call: (as, { calendarId }) => as.mutation(api.calendar.add, { calendarId, event: EVENT }),
-    core: (ctx, caller, { calendarId }) => addEvent(ctx, caller, calendarId, EVENT),
+    core: (ctx, caller, { calendarId }) => addEvent(ctx, caller, { calendarId, event: EVENT }),
     opens: "adds",
   },
   "calendar:change": {
@@ -239,13 +239,17 @@ describe("every Calendar function", () => {
     expect(functions.filter(({ f }) => !f.isPublic).map((p) => p.name).sort()).toEqual([...INTERNAL].sort());
   });
 
-  // Convex puts the whole value in the log when a validator refuses it.
+  // Convex puts the whole value in the log when a validator refuses it: all the
+  // arguments together, when one of them is missing or has another name.
   it("gives Convex no title, place or address to check, going in or out", () => {
     for (const { name, f } of functions.filter(({ f }) => f.isPublic)) {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
+      if (FUNCTIONS[name].opens === "adds") {
+        expect([name, f.exportArgs()]).toEqual([name, '{"type":"any"}']);
+        continue;
+      }
       const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
-      expect([name, args.filter((arg) => !["first", "eventId", "calendarId", "changeId", "event"].includes(arg))]).toEqual([name, []]);
-      if (args.includes("event")) expect([name, f.exportArgs()]).toEqual([name, expect.stringContaining('"event":{"fieldType":{"type":"any"}')]);
+      expect([name, args.filter((arg) => !["first", "eventId", "changeId"].includes(arg))]).toEqual([name, []]);
     }
     for (const { name, f } of functions.filter(({ f }) => !f.isPublic)) {
       expect([name, f.exportArgs()]).toEqual([name, expect.not.stringMatching(/"type":"(string|record|bytes)"/)]);
@@ -280,7 +284,7 @@ describe("every Calendar function", () => {
               const refused = fn.opens === "ownAdds" && person !== "pat" ? NO_SUCH_CHANGE : NO_SUCH_CALENDAR;
               const isAdded = refused === NO_SUCH_CALENDAR && mayAdd(person, key);
               expect([key, result]).toEqual([key, isAdded ? expect.stringMatching(/^\{"changeId":"[^"]+"\}$/) : JSON.stringify({ refused })]);
-              const kept = await t.run(async (ctx) => await ctx.db.query("eventChanges").withIndex("by_calendar", (q) => q.eq("calendarId", made[key].calendarId)).collect());
+              const kept = await t.run(async (ctx) => await ctx.db.query("eventChanges").withIndex("by_calendar_external", (q) => q.eq("calendarId", made[key].calendarId)).collect());
               expect([key, kept.length]).toEqual([key, isAdded ? 2 : 1]);
               continue;
             }
