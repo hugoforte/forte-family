@@ -1002,6 +1002,57 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
     await signsOut();
   });
 
+  it.each([
+    ["while the Member looks at another page", false],
+    ["once the Member is back", true],
+  ])("says why it was not saved, when it fails %s", async (_, isBack) => {
+    state.failure = new ConvexError("That Dose is no longer due; look at the list again");
+    const router = show();
+    const answer = markOnItsWay();
+    await act(async () => router.navigate("/chores"));
+    if (!isBack) await answer();
+    await act(async () => router.navigate("/health/medications"));
+    settle();
+    if (isBack) {
+      expect(button("Saving…")).toBeInTheDocument();
+      await answer();
+    }
+    expect(screen.getByRole("alert")).toHaveTextContent("That Dose is no longer due");
+
+    state.failure = null;
+    await act(async () => fireEvent.click(button(taken)));
+    expect(state.calls).toHaveLength(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says that a Dose taken as needed was not added, once the Member is back", async () => {
+    state.asNeeded = { dana: [asNeeded([])] };
+    state.result = { status: "already" };
+    state.effect = () => (state.asNeeded = { dana: [asNeeded([mark(NOW, avery, "taken", "theirs")])] });
+    const router = show();
+    let answer = () => {};
+    state.answer = new Promise((resolve) => (answer = resolve));
+    fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
+    await act(async () => router.navigate("/chores"));
+    await act(async () => router.navigate("/health/medications"));
+    await act(async () => answer());
+    expect(screen.getByRole("status")).toHaveTextContent(/so yours is not added/);
+  });
+
+  it("takes the focus to what the row says, when it is saved after the Member came back and tapped again", async () => {
+    state.effect = () => now(due("white", "White tablet", MORNING, mark(NOW)));
+    const router = show();
+    const answer = markOnItsWay();
+    await act(async () => router.navigate("/chores"));
+    await act(async () => router.navigate("/health/medications"));
+    settle();
+    button("Saving…").focus();
+    fireEvent.click(button("Saving…"));
+    await answer();
+    expect(state.calls).toHaveLength(1);
+    expect(screen.getByText("Marked as taken at 10:00 AM by you")).toHaveFocus();
+  });
+
   it("is still on its way when someone else's mark comes in first", async () => {
     show();
     const answer = markOnItsWay();

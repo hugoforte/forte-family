@@ -162,13 +162,13 @@ const markName = ({ _id, at }: MarkName) => `${_id} ${at}`;
 // that stand, and with `takesMore` one more can be added to them: a mark that
 // came too late is then not made, rather than made by someone else.
 export function usePress(dose: string, isSameDay: () => boolean, stands: string, during: During, marks: MarkName[], takesMore = false) {
-  const { isRunning, keep } = useChangeOf(dose, marks.map(markName), takesMore);
+  const { change: kept, keep } = useChangeOf(dose, marks.map(markName), takesMore);
   const row = useRef<HTMLLIElement>(null);
   const line = useRef<HTMLParagraphElement>(null);
   const seen = useRef({ top: NaN, stands, movedAt: 0 });
   const { isWebSocketConnected } = useConvexConnectionState();
   const [sending, setSending] = useState(false);
-  const saving = sending || isRunning;
+  const saving = sending || (kept?.isRunning ?? false);
   const [problem, setProblem] = useState<string | null>(null);
   const [already, setAlready] = useState(false);
   const pressed = useRef(false);
@@ -180,6 +180,12 @@ export function usePress(dose: string, isSameDay: () => boolean, stands: string,
     if (seen.current.stands !== stands) setProblem(null);
     seen.current = { top, stands, movedAt: performance.now() };
   });
+  // What came of a change that was made before the Member left the page: the row
+  // that sent it is gone.
+  useLayoutEffect(() => {
+    if (kept?.problem) setProblem(kept.problem);
+    if (kept?.isTooLate) setAlready(true);
+  }, [kept]);
 
   // The button that was pressed is gone: what the row says now takes the focus,
   // unless something else has it by now. Safari gives a tapped button none, but
@@ -191,7 +197,11 @@ export function usePress(dose: string, isSameDay: () => boolean, stands: string,
   }, [saving]);
 
   async function press(send: () => Promise<{ status: string }>, ask?: string, undoes?: MarkName) {
-    if (saving || !isSameDay()) return;
+    if (saving) {
+      pressed.current = true;
+      return;
+    }
+    if (!isSameDay()) return;
     if (performance.now() - seen.current.movedAt < SETTLES) {
       setProblem("The list changed just as you tapped, so that tap did not count. Look at it, then tap again.");
       return;
@@ -200,11 +210,13 @@ export function usePress(dose: string, isSameDay: () => boolean, stands: string,
     setProblem(null);
     setAlready(false);
     const change = { undoes: undoes && markName(undoes) };
-    const failed = () => keep({ ...change, isRunning: false });
+    const failed = (problem: string) => {
+      setProblem(problem);
+      keep({ ...change, isRunning: false, problem });
+    };
     // It would wait in this page for the connection, and be lost with it.
     if (!isWebSocketConnected) {
-      setProblem("No connection, so nothing is marked. Try again once there is one.");
-      failed();
+      failed("No connection, so nothing is marked. Try again once there is one.");
       return;
     }
     pressed.current = true;
@@ -213,11 +225,9 @@ export function usePress(dose: string, isSameDay: () => boolean, stands: string,
     try {
       const { status } = await during(send());
       setAlready(status === "already");
-      if (status === "already" && takesMore) failed();
-      else keep(null);
+      keep(status === "already" && takesMore ? { ...change, isRunning: false, isTooLate: true } : null);
     } catch (err) {
-      setProblem(userMessage(err));
-      failed();
+      failed(userMessage(err));
     } finally {
       setSending(false);
     }

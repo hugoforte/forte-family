@@ -10,8 +10,9 @@ import type { Unsaved } from "./openForm";
 // Where the Member made it. The state of the address says whose Health it was.
 export type Place = { pathname: string; state?: unknown };
 // `undoes` is the mark that it takes back, by its name, and nothing for a new
-// mark.
-type Change = { undoes?: string; isRunning: boolean };
+// mark. One that failed says why in `problem`, or with `isTooLate` that another
+// one was made just before it.
+type Change = { undoes?: string; isRunning: boolean; problem?: string; isTooLate?: boolean };
 type DoseChanges = Unsaved & {
   changes: ReadonlyMap<string, Change & { place: Place }>;
   // One change for each Dose, by its name (medicationId, and when it was due).
@@ -46,10 +47,10 @@ export function DoseChangesProvider({ children }: { children: ReactNode }) {
 // For the row of a Dose. `marks` are those that stand now, by their names. A
 // change that failed is past once they say what it would have: the mark to take
 // back is gone, or the Dose is marked. With `takesMore`, a mark says nothing of
-// another one that failed: a Dose taken as needed is one of many. `isRunning`
-// also holds for a row that is new because the Member left the page and came
+// another one that failed: a Dose taken as needed is one of many. The change is
+// also that of a row that is new because the Member left the page and came
 // back.
-export function useChangeOf(dose: string, marks: string[], takesMore: boolean): { isRunning: boolean; keep: (change: Change | null) => void } {
+export function useChangeOf(dose: string, marks: string[], takesMore: boolean): { change: Change | undefined; keep: (change: Change | null) => void } {
   const { changes, put, forget } = useDoseChanges();
   const { pathname, state } = useLocation();
   const change = changes.get(dose);
@@ -58,5 +59,5 @@ export function useChangeOf(dose: string, marks: string[], takesMore: boolean): 
   useEffect(() => {
     if (past) forget(dose, past);
   }, [past, forget, dose]);
-  return { isRunning: change?.isRunning ?? false, keep: (next) => put(dose, next && { ...next, place: { pathname, state } }) };
+  return { change: past ? undefined : change, keep: (next) => put(dose, next && { ...next, place: { pathname, state } }) };
 }
