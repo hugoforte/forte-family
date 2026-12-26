@@ -3,6 +3,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import { CHANGES_FOR, EVERY_DAY, everyText, isAsNeeded, nextDueAt, sameDays, type EveryFew, type MedicationFields, type Schedule } from "../../convex/lib/medicationRules";
+import type { CorrectedStatus } from "../../convex/lib/medications";
 import { atMinutes, dayOf } from "../../convex/lib/repeat";
 import { agoText, dayText, deviceTimeZone, formatWhenInYears, startOfDay } from "./time";
 
@@ -176,6 +177,22 @@ export function daysOf({ scheduled, asNeeded }: Pick<PastDoses, "scheduled" | "a
 // When it was marked, under the heading of a day: the time alone, or the date
 // with it where that was another day.
 export const markedText = (at: number, day: number, now: number): string => (startOfDay(at, 0) === day ? `at ${clockText(at)}` : `on ${formatWhenInYears(at, now)}`);
+
+// --- A mark that a Parent corrected later. ------------------------------------
+
+export const STATUS_WORDS: Record<CorrectedStatus, string> = { taken: "taken", missed: "missed", notTaken: "not taken" };
+export const statusWord = (status: string): string => STATUS_WORDS[status as CorrectedStatus];
+
+// None from a backend of before there were any.
+export const correctionsOf = ({ corrections = [] }: Mark): Mark["corrections"] => corrections;
+
+// What was said of it last: the newest correction, or the mark.
+type Word = Omit<Mark["corrections"][number], "_id"> & { _id: string };
+export const lastWord = (dose: Mark): Word => correctionsOf(dose).at(-1) ?? dose;
+
+// What a wrong one can only have been. One taken as needed was not due, so it
+// was not missed.
+export const correctedTo = (status: string, isDue: boolean): CorrectedStatus => (status !== "taken" ? "taken" : isDue ? "missed" : "notTaken");
 
 // With `first`, as a sentence begins.
 export function whoText({ by }: Pick<Mark, "by">, first = false): string {

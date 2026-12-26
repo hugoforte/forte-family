@@ -270,6 +270,7 @@ function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit
   const now = useNow();
   const heading = useTop();
   const remove = useMutation(api.health.removeDocument);
+  const takeBack = useMutation(api.health.takeBackDocument);
   const save = useSave(onDone);
   const file = useKeptFile(opened._id);
   const isChild = viewer.role === "child";
@@ -281,6 +282,11 @@ function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit
     if (!window.confirm(what)) return;
     const asSeen = { documentId: opened._id, version: current.version };
     void save(() => remove(asSeen), "Report deleted, and its file with it.");
+  }
+
+  function takeItBack() {
+    if (!window.confirm("Take this report back? It is deleted with its file, and no Parent sees it any more.")) return;
+    void save(() => takeBack({ documentId: opened._id, version: current.version }), "Report taken back, and its file deleted.");
   }
 
   function typeValues() {
@@ -330,6 +336,13 @@ function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit
                 )}
               </div>
               <SaveACopy file={file} />
+              {isChild && current.isWaiting && (
+                <div>
+                  <button type="button" disabled={saving} onClick={takeItBack} className="btn btn-danger btn-inline">
+                    Take it back
+                  </button>
+                </div>
+              )}
               {canChange && (
                 <div>
                   <button type="button" disabled={saving} onClick={deleteIt} className="btn btn-danger btn-inline">
