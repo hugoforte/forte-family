@@ -552,7 +552,8 @@ test("a Child asks to share a Visit with the other Child, takes that back and as
 
   await parent.goto("/proposals");
   const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem");
-  await waiting.filter({ hasText: "Share a part of Sam Example's Health" }).first().getByRole("button", { name: "See the record" }).click();
+  // The newest is the last. One that a run which broke off left here can be before it.
+  await waiting.filter({ hasText: "Share a part of Sam Example's Health" }).last().getByRole("button", { name: "See the record" }).click();
   const theirs = waiting.filter({ hasText: who });
   await expect(theirs).toContainText("Robin Example");
   await expectPhoneLayout(parent);
