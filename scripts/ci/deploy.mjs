@@ -75,6 +75,9 @@ export function withoutRows() {
   };
 }
 
+// How long after the command's end something that it started may hold stderr.
+const REST_MS = 2_000;
+
 /**
  * Runs the command, and hands on what it writes to stderr, where Convex writes
  * its errors, line by line without the rows. Its exit code, 1 when it was
@@ -91,6 +94,7 @@ export async function runWithoutRows(command, args, write) {
     const shown = show(line);
     if (shown !== null) write(shown);
   });
+  child.on("exit", () => setTimeout(() => child.stderr.destroy(), REST_MS).unref());
   return await new Promise((resolve, reject) => child.on("error", reject).on("close", (code) => resolve(code ?? 1)));
 }
 

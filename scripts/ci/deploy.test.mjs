@@ -119,7 +119,15 @@ describe("the command it runs", () => {
   it("does not pass for done when it was stopped, or never ran", async () => {
     expect((await run("process.kill(process.pid)")).code).not.toBe(0);
     await expect(runWithoutRows("no-such-command-here", [], () => {})).rejects.toThrow("ENOENT");
-  });});
+  });
+
+  it("is done when the command is, also when something that it started is not", async () => {
+    const start = Date.now();
+    const holdsStderr = 'spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }).unref()';
+    expect(await run(`const { spawn } = require("node:child_process"); ${holdsStderr}; console.error("done")`)).toEqual({ code: 0, lines: ["done"] });
+    expect(Date.now() - start).toBeLessThan(12_000);
+  }, 20_000);
+});
 
 // The filter knows Convex's words. This runs the installed version of its CLI
 // against a stand-in for the backend, so an upgrade that words or orders a
