@@ -20,7 +20,7 @@ What a Family needs from ForteFamily. The words follow [GLOSSARY.md](../GLOSSARY
 
 ## Areas
 
-- **Calendar**: the Family's Google Calendar stays its calendar. ForteFamily reads and writes it. Events are seen by whoever Google shares the calendar with, so a Visit becomes an Event only when its Owner chooses.
+- **Calendar**: the Family's Google Calendar stays its calendar. ForteFamily reads and writes it. A Parent chooses which calendars the app shows and to whom: everyone, the Parents or named Members ([ADR-0013](adr/0013-the-app-decides-who-sees-a-calendar.md)). A Visit becomes an Event only when its Owner chooses.
 - **Tasks**: family Tasks move in from Microsoft To Do and Asana. Projects have sections, subtasks, assignees, due dates, recurring Tasks, a board view and templates.
 - **Chores and Rewards**: Chores earn Points once a Parent confirms them; Children spend Points on Rewards, an Allowance among them.
 - **Food**: Recipes (imported from a web link or suggested by an Agent), the weekly Meal Plan, the Pantry with barcodes and expiry dates, and one Shopping List. A grocery store's cart comes later.
