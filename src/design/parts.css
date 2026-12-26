@@ -330,8 +330,9 @@
     .page-columns .col { display: flex; flex-direction: column; gap: var(--ff-gap); min-width: 0; }
 
     /* Home: what waits shares its row with the next workout when there is
-       one, each as high as the other. Everything else takes a row. */
-    .page.page-home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--ff-col-gap); max-width: none; }
+       one, each as high as the other, and there is room. Everything else
+       takes a row. The 40% keeps it to two columns on a wide screen. */
+    .page.page-home { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--ff-col-min), 40%)), 1fr)); column-gap: var(--ff-col-gap); max-width: none; }
     .page-home > * { grid-column: 1 / -1; }
     .page-home > .home-main:has(+ .home-side), .page-home > .home-main + .home-side { grid-column: auto; }
     .page-home > .home-main > h2 { display: flex; align-items: center; min-height: 2.75rem; }
