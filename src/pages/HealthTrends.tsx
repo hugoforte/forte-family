@@ -276,7 +276,7 @@ function Drawn({ kind, isChild, range, newest, recent, unit, now, since, trend }
       </dl>
       {baseline && (
         <p className="meta">
-          The Baseline is the usual range: about 8 in 10 days of the last {BASELINE_DAYS} are in it. A day outside it now and then is usual too. It is not medical advice.
+          The Baseline is the usual range: of the days in the last {BASELINE_DAYS} that have a value, about 8 in 10 are in it. A day outside it now and then is usual too. It is not medical advice.
         </p>
       )}
       {every !== undefined && (

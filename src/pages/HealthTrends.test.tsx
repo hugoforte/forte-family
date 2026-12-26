@@ -116,7 +116,8 @@ describe("a trend", () => {
     show();
     expect(chart()).toHaveAccessibleName("Pulse: 40 Observations from Nov 16 to Dec 25, 60 to 64 bpm. The latest is 60 bpm. The Baseline is 60 to 64 bpm.");
     expect(facts()).toEqual(["Latest: 60 bpm, 12 h ago", "Change: Down 4 bpm since Nov 16", "Lowest to highest: 60 to 64 bpm", "Baseline: 60 to 64 bpm"]);
-    expect(screen.getByText(/It is not medical advice\.$/)).toBeInTheDocument();
+    // Of 40 days, so it does not speak of 90.
+    expect(screen.getByText(/^The Baseline is the usual range: of the days in the last 90 that have a value, about 8 in 10 are in it\. .* It is not medical advice\.$/)).toBeInTheDocument();
     expect(observations()).toHaveLength(20);
     expect(observations()[0]).toBe("Fri, Dec 25, 8:00 AM60 bpm");
     fireEvent.click(button("Show older Observations"));

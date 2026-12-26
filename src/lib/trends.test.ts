@@ -110,6 +110,14 @@ describe("an Alert", () => {
     expect(words("bloodPressure", { part: "second", side: "below" }, "childThemselves")[0]).toBe("Your Blood pressure (lower number) is lower than usual for you");
   });
 
+  // The days of a drift count in the Baseline too. After 22 to 27 days with a
+  // value an Alert stands for one day, however long the drift goes on.
+  it("says that its end is not always a return to what was usual", () => {
+    expect(alertNote({ who: "me" })).toContain("It goes when they are back in it, or once they have stayed long enough to count as usual.");
+    expect(alertNote({ who: { name: "Theo" } })).toContain("It goes when they are back in it, or once they have stayed long enough to count as usual.");
+    expect(alertNote({ who: "childThemselves" })).toContain("This goes when they are back to usual, or once the new ones have become your usual.");
+  });
+
   it("names no cause, gives no advice and frightens nobody", () => {
     for (const who of ["me", "childThemselves", { name: "Theo" }] as const) {
       expect(alertNote({ who })).toContain("It does not know why");

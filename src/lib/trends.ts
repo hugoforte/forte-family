@@ -122,6 +122,10 @@ export function alertWords(kind: string, { part, side, from, to, usual }: Alert,
 
 export function alertNote({ who }: Reader): string {
   const whose = typeof who === "string" ? "your" : `${who.name}'s`;
-  const says = who === "childThemselves" ? "The app only compares your numbers with your own earlier ones." : `An Alert only compares ${whose} last days with ${whose} own Baseline.`;
+  // The Baseline moves along, so an Alert can go while the values stay.
+  const says =
+    who === "childThemselves"
+      ? "The app only compares your numbers with your own earlier ones. This goes when they are back to usual, or once the new ones have become your usual."
+      : `An Alert only compares ${whose} last days with ${whose} own Baseline. It goes when they are back in it, or once they have stayed long enough to count as usual.`;
   return `${says} It does not know why they differ, and it is not medical advice.`;
 }
