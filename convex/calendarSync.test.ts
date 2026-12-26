@@ -377,6 +377,18 @@ describe("a read that fails", () => {
     expect(await titles(t)).toEqual(["Title of a"]);
   });
 
+  // "Retry-After" can hold a date, which as a number is none.
+  it("waits as usual when how long the service asks cannot be read, and does not stop for good", async () => {
+    const { t } = await setup(event("a", 1));
+    for (const [waitMs, minutes] of [[Number.NaN, 30], [-5, 60], [Number.POSITIVE_INFINITY, 1440]]) {
+      service.before = () => {
+        throw new CalendarRefusal("unavailable", waitMs);
+      };
+      await sync(t);
+      expect([waitMs, Math.round(((await calendarOf(t)).nextReadAt - Date.now()) / MINUTE)]).toEqual([waitMs, minutes]);
+    }
+  });
+
   it("because the app is not let in keeps the Events, and tries once a day", async () => {
     const { t, asChild } = await setup(event("a", 1));
     service.before = () => {
@@ -410,6 +422,9 @@ describe("a read that fails", () => {
       () => ({ changes: [{ name: "Title of x" }, { name: "Title of y" }], token: "9" }),
       () => ({}),
       () => undefined,
+      // The schema would refuse these only once the copy is changed.
+      () => ({ changes: [], token: 9 }),
+      () => ({ changes: [], token: "9", right: { role: "reader" } }),
     ];
     const read = vi.spyOn(connector, "read");
     for (const [i, answer] of answers.entries()) {
@@ -601,6 +616,19 @@ describe("a very full calendar", () => {
     await sync(t);
     expect(reads()).toEqual([true]);
     expect(await calendarOf(t)).toMatchObject({ held: 1801, readTo: TODAY + 339 });
+  }, 30_000);
+
+  // Changes alone would now fit, and end as if the last days were still held.
+  it("is read whole again after a whole read that was stopped once it had made room", async () => {
+    const { t, calendarId } = await setup(...full(MAX_EVENTS));
+    service.put(event("one more", 1));
+    const { run } = (await t.mutation(internal.calendarSync.begin, { calendarId }))!;
+    const kept = (await rows(t)).filter((e) => e.firstDay <= TODAY + 339).map((e) => e.externalId);
+    for (let after: string | undefined = ""; after !== undefined; ) after = (await t.mutation(internal.calendarSync.drop, { calendarId, run, kept, after })).after;
+    expect((await calendarOf(t)).held).toBe(1800);
+    await sync(t);
+    expect(reads()).toEqual([false]);
+    expect(await calendarOf(t)).toMatchObject({ held: 1796, readTo: TODAY + 338 });
   }, 30_000);
 });
 

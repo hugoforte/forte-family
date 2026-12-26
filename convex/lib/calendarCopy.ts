@@ -234,7 +234,10 @@ export async function dropOthers(ctx: MutationCtx, calendarId: Id<"calendars">, 
   const ids = new Set(kept);
   const gone = rows.filter((e) => !ids.has(e.externalId));
   for (const e of gone) await ctx.db.delete("events", e._id);
-  if (gone.length > 0) await ctx.db.patch("calendars", calendarId, { held: c.held - gone.length });
+  // From here on the copy does not hold the days it says. If this read breaks off,
+  // the changes since the token would not bring back what went, so the next one is
+  // whole too.
+  if (gone.length > 0) await ctx.db.patch("calendars", calendarId, { held: c.held - gone.length, syncToken: undefined });
   return { isCurrent: true, after: rows.length === FORGOTTEN_AT_ONCE ? rows[rows.length - 1].externalId : undefined };
 }
 
@@ -281,7 +284,8 @@ export async function failRead(ctx: MutationCtx, calendarId: Id<"calendars">, ru
   const failures = c.failures + 1;
   const every = (connectorOf(c.connectorId)?.arrives.everyMinutes ?? 60) * MINUTE;
   const needsAPerson = failure === "notShared" || failure === "signInRefused";
-  const wait = needsAPerson ? DAY_MS : Math.min(Math.max(every * 2 ** failures, waitMs), DAY_MS);
+  // A calendar whose next read is at no number would never be due again.
+  const wait = needsAPerson ? DAY_MS : Math.min(Math.max(every * 2 ** failures, Number.isNaN(waitMs) ? 0 : waitMs), DAY_MS);
   const notSharedSince = failure === "notShared" ? (c.notSharedSince ?? now) : c.notSharedSince;
   const isForgotten = notSharedSince !== undefined && now - notSharedSince >= NOT_SHARED_DAYS * DAY_MS;
   await ctx.db.patch("calendars", calendarId, {

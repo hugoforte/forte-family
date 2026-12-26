@@ -33,7 +33,7 @@ import {
   type ReadFailure,
 } from "./lib/calendarCopy";
 import { batchesOf, changeOf, fitting, type EventChange } from "./lib/calendarEvents";
-import { MAX_EVENTS } from "./lib/calendarRules";
+import { CALENDAR_RIGHTS, MAX_EVENTS } from "./lib/calendarRules";
 
 // Pages asked for in one read, at most, and for how long: an action is stopped
 // at 10 minutes, and a stopped one shows no error.
@@ -107,6 +107,10 @@ async function answerOf(connector: CalendarConnector, begun: BegunRead, from: Re
   let page: string | undefined;
   for (;;) {
     const got = await connector.read({ externalId: begun.externalId, timeZone: begun.timeZone }, from, page);
+    // Refused here, before anything is written for it: the schema would refuse it
+    // at the end of the read, and Convex logs what a schema refuses.
+    if (got.token !== undefined && typeof got.token !== "string") throw new Error("A token is text");
+    if (got.right !== undefined && !CALENDAR_RIGHTS.includes(got.right)) throw new Error("There is no such right");
     if (got.right !== undefined && got.right !== right) {
       if ("token" in from) return "otherRight";
       if (asked.size > 0) throw new Error("What the app may see changed between two pages");
