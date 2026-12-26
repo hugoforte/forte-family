@@ -201,6 +201,12 @@ describe("a new Event of a Child", () => {
     expect(says()).toEqual([true, false, "Ask a Parent"]);
     pick("Theo Marlowe");
     expect(says()).toEqual([false, true, "Add"]);
+    // With somebody who leaves the Family while the form is open, it is theirs alone again.
+    pick("Dana Marlowe");
+    expect(says()).toEqual([true, false, "Ask a Parent"]);
+    state.answers["members:list"] = [MEMBERS[1]];
+    await refresh();
+    expect(says()).toEqual([false, true, "Add"]);
   });
 
   it("is a question whomever it is for, where a Parent has it so", () => {
@@ -480,6 +486,13 @@ describe("what they asked for", () => {
     state.results.push(new ConvexError("Try again later."));
     await press("Try again: Dentist");
     expect(said("status")).toEqual(["Try again later."]);
+    // A second tap while it is sent does nothing.
+    let done = () => {};
+    state.answer = new Promise((resolve) => (done = resolve));
+    await press("Try again: Dentist");
+    await press("Sending…");
+    expect(state.calls).toHaveLength(3);
+    await act(async () => done());
   });
 
   it("is empty at first, and says why it is not there", () => {
