@@ -297,6 +297,20 @@ describe("the way in", () => {
     expect(google.asked).toEqual([]);
   });
 
+  // Google's 401 added nothing, whatever becomes of the next token.
+  it("that fails once Google refused a token says that nothing was added", async () => {
+    google.tokens.clear();
+    const by = (err: Error) => add(EVENT, googleCalendar((isRefused) => (isRefused ? Promise.reject(err) : Promise.resolve("ya29.ended"))));
+    expect(await refusal(by(new CalendarRefusal("signInRefused")))).toBe("notAllowed");
+    expect(await refusal(by(new CalendarRefusal("unavailable")))).toBe("unavailable");
+    expect(await refusal(by(new Error("secret key")))).toBe("unavailable");
+    expect(google.all()).toEqual([]);
+    // But not when an answer before it was lost.
+    google.tokens.add("ya29.ended");
+    google.onTheWay = () => (google.tokens.clear(), answer(500, "secret"));
+    expect([await refusal(by(new CalendarRefusal("signInRefused"))), google.all().length]).toEqual(["notKnown", 1]);
+  });
+
   it("is asked for a new token once when Google refuses the one it gave", async () => {
     google.tokens.clear();
     google.tokens.add("ya29.second");

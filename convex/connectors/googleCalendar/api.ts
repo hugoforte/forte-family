@@ -68,12 +68,13 @@ async function tokenFrom(accessToken: AccessToken, isRefused: boolean): Promise<
   return token;
 }
 
-// A GET, or with a body a POST. onSend is called just before it leaves.
-type Request = { address: string; body?: string; onSend?: () => void };
+// A GET, or with a body a POST. onSend is called with true just before it leaves, and
+// with false once a 401 says that it did nothing.
+type Request = { address: string; body?: string; onSend?: (isSent: boolean) => void };
 
 const send = async ({ address, body, onSend }: Request, token: string, stop: AbortSignal): Promise<Response> => {
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/json", ...(body !== undefined && { "Content-Type": "application/json" }) };
-  onSend?.();
+  onSend?.(true);
   try {
     // A redirect would take the token to another address.
     return await fetch(address, { method: body === undefined ? "GET" : "POST", headers, body, redirect: "manual", signal: stop });
@@ -204,6 +205,7 @@ const askOnce = async (accessToken: AccessToken, request: Request, refusal: (res
       const token = await tokenFrom(accessToken, false);
       let response = await send(request, token, stop);
       if (response.status === 401) {
+        request.onSend?.(false);
         const other = await tokenFrom(accessToken, true);
         if (other !== token) response = await send(request, other, stop);
       }
@@ -279,7 +281,7 @@ export async function addEvent(accessToken: AccessToken, externalId: string, eve
   const ask = async () => {
     let isSent = false;
     try {
-      return await askOnce(accessToken, { address, body, onSend: () => void (isSent = true) }, refusalOfAdd);
+      return await askOnce(accessToken, { address, body, onSend: (is) => void (isSent = is) }, refusalOfAdd);
     } catch (err) {
       if (!isSent || err instanceof NotAdded) throw err;
       mayBeThere = true;
