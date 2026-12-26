@@ -4,7 +4,7 @@ import { v } from "convex/values";
 // src/design/themes/. What is stored is a plain string, checked only on the
 // way in: Convex checks stored documents on every deploy, so a list there
 // would make taking a theme out fail while a Member still has it.
-export const THEME_IDS = ["sticker-chart", "rooms"] as const;
+export const THEME_IDS = ["sticker-chart", "rooms", "family-binder"] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 export const themeIdValidator = v.union(...THEME_IDS.map((id) => v.literal(id)));
 

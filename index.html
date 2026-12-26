@@ -12,13 +12,17 @@
       <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/design/themes/sticker-chart/fonts/fraunces.woff2" />
       <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/design/fonts/atkinson-hyperlegible-next.woff2" />
     </template>
+    <template id="fonts-family-binder">
+      <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/design/themes/family-binder/fonts/fraunces.woff2" />
+      <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/design/fonts/atkinson-hyperlegible-next.woff2" />
+    </template>
     <script>
       // The theme and light or dark, set here so the first paint has them, from
       // what this device kept (src/lib/look.ts) or else as on a first visit.
       // The app calls showLook when one of them changes.
       (function () {
         // Each theme's page color, light and dark, for the bar around the app.
-        var PAGE = { "sticker-chart": ["#fbf5ea", "#16130f"], rooms: ["#f7f3ec", "#15130f"] };
+        var PAGE = { "sticker-chart": ["#fbf5ea", "#16130f"], rooms: ["#f7f3ec", "#15130f"], "family-binder": ["#f5efe4", "#15110d"] };
         var root = document.documentElement;
         var device = matchMedia("(prefers-color-scheme: dark)");
         var mode;

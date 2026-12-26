@@ -2,10 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 
 type Look = { mode: string | undefined; page: string };
 
-// Each theme's page color, light and dark (--ff-page in its stylesheet).
+// Each theme's page color on a phone, light and dark (--ff-page in its
+// stylesheet). On a wider screen Family Binder shows the table it lies on.
 const PAGE = {
   "sticker-chart": { light: "rgb(251, 245, 234)", dark: "rgb(22, 19, 15)" },
   rooms: { light: "rgb(247, 243, 236)", dark: "rgb(21, 19, 15)" },
+  "family-binder": { light: "rgb(245, 239, 228)", dark: "rgb(21, 17, 13)" },
 };
 
 // Notes the look of every frame the browser paints, from the first one, and

@@ -2,6 +2,7 @@
 @import "./design/parts.css";
 @import "./design/themes/sticker-chart/sticker-chart.css";
 @import "./design/themes/rooms/rooms.css";
+@import "./design/themes/family-binder/family-binder.css";
 
 @tailwind base;
 @tailwind components;

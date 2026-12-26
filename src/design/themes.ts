@@ -1,4 +1,6 @@
 import type { ThemeId } from "../../convex/lib/themes";
+import familyBinderDark from "./themes/family-binder/preview-dark.webp";
+import familyBinderLight from "./themes/family-binder/preview-light.webp";
 import roomsDark from "./themes/rooms/preview-dark.webp";
 import roomsLight from "./themes/rooms/preview-light.webp";
 import stickerChartDark from "./themes/sticker-chart/preview-dark.webp";
@@ -19,5 +21,11 @@ export const THEMES: Record<ThemeId, { name: string; about: string; light: strin
     about: "The app as a house: each Area is a room with its own color and sign.",
     light: roomsLight,
     dark: roomsDark,
+  },
+  "family-binder": {
+    name: "Family Binder",
+    about: "One binder for the household: warm paper, and a colored tab for each Area.",
+    light: familyBinderLight,
+    dark: familyBinderDark,
   },
 };

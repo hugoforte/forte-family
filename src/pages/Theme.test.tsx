@@ -3,6 +3,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { StrictMode, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { THEME_IDS } from "../../convex/lib/themes";
 
 // The backend: what it has, and what it does with a change.
 const backend = vi.hoisted(() => {
@@ -174,12 +175,12 @@ describe("a Member's own theme", () => {
 
   it("is one group of radio buttons, each with its picture and what it is", () => {
     show();
-    expect(within(group("Your theme")).getAllByRole("radio")).toHaveLength(3);
+    expect(within(group("Your theme")).getAllByRole("radio")).toHaveLength(THEME_IDS.length + 1);
     expect(new Set(within(group("Your theme")).getAllByRole<HTMLInputElement>("radio").map((radio) => radio.name)).size).toBe(1);
     expect(choice("Rooms")).toHaveAccessibleDescription("The app as a house: each Area is a room with its own color and sign.");
     // Two pictures for each theme, light and dark, which a screen reader skips.
     const pictures = [...group("Your theme").querySelectorAll("img")];
-    expect(pictures).toHaveLength(4);
+    expect(pictures).toHaveLength(2 * THEME_IDS.length);
     for (const picture of pictures) expect([picture.alt, picture.getAttribute("loading")]).toEqual(["", "lazy"]);
   });
 });

@@ -219,7 +219,8 @@
   .list > li:has(> .row) { display: block; min-height: 0; padding: 0; }
   /* An empty one takes no room, and leaves no gap under what says so. */
   .cards:empty, .list:empty, .btn-row:empty { display: none; }
-  .row { display: flex; align-items: center; gap: 1rem; min-height: 4rem; padding: 0.5rem 1rem; transition: background-color 0.15s; }
+  /* Its gaps do not grow with large text, so a long word still fits beside its icon. */
+  .row { display: flex; align-items: center; gap: 16px; min-height: 4rem; padding: 0.5rem 16px; transition: background-color 0.15s; }
   .row:hover { background: var(--ff-sunken); }
   /* The list cuts off what stands out of it. */
   .row:focus-visible { outline-offset: -3px; }
