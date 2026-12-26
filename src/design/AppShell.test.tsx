@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 
@@ -57,6 +57,35 @@ afterEach(() => {
   state.pending = undefined;
   state.asked = [];
   state.forget.mockReset();
+});
+
+describe("a page", () => {
+  it("opens at its top, and a step back is left to the browser", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    function Back() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => void navigate(-1)}>
+          Step back
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppShell viewer={sam}>
+          <Back />
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(scrollTo).not.toHaveBeenCalled();
+    fireEvent.click(within(mainNav()).getByRole("link", { name: "Training" }));
+    expect(currentTabs()).toEqual(["Training"]);
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+    fireEvent.click(screen.getByRole("button", { name: "Step back" }));
+    await waitFor(() => expect(currentTabs()).toEqual(["Home"]));
+    expect(scrollTo).toHaveBeenCalledOnce();
+    scrollTo.mockRestore();
+  });
 });
 
 describe("the main navigation", () => {
