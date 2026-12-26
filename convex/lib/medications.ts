@@ -33,14 +33,13 @@ import {
   waitingAbout,
   whoMarked,
 } from "./healthAccess";
-import { changedAt, CHANGES_FOR, dueIn, endedAt, isAsNeeded, parseMedication, restarts, sameMedication, startedAt, timingOf, type MedicationFields, type Schedule, type Starts } from "./medicationRules";
+import { addedFrom, changedAt, CHANGES_FOR, dueIn, endedAt, everyText, isAsNeeded, parseMedication, restarts, sameMedication, startedAt, timingOf, type MedicationFields, type Schedule, type Starts } from "./medicationRules";
 import { idOf, openProposal, recordHealthChange } from "./observations";
 import { asObject, parseVersion } from "./parse";
 import { applyOrPropose, EMPTIED_ARGS, type ProposalKind } from "./proposals";
 import { dayOf } from "./repeat";
 
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const DAY = 24 * 60 * 60_000;
 
 // A Dose taken back keeps its row, with who took it back and when: whoever saw
 // "Taken" before can see why it is gone.
@@ -122,10 +121,7 @@ const add: ProposalKind<AddMedication> = {
   },
   summarize: async (args, ctx, caller) => `Add a Medication for ${(await openHealthOf(ctx, caller, args.memberId)).name}`,
   apply: async (ctx, { memberId, name, remind = false, ...timing }, proposer) => {
-    // From the minute it is added, or approved: what was due before is not. A
-    // Dose at this very minute is still ahead.
-    const from = Math.ceil(Date.now() / MINUTE) * MINUTE - MINUTE;
-    const { medicationId, member } = await insertMedication(ctx, proposer, memberId, { name, schedules: startedAt([], timing, from) });
+    const { medicationId, member } = await insertMedication(ctx, proposer, memberId, { name, schedules: startedAt([], timing, addedFrom(Date.now())) });
     await syncDoseReminder(ctx, medicationId, remind);
     await recordHealthChange(ctx, proposer, member, "added a Medication");
   },
@@ -194,21 +190,33 @@ export const MEDICATION_CHANGES = {
 
 // --- What the public functions do (health.ts), for any caller. --------------
 
+// An app that was open before there was `every` shows no day for it, only "at
+// 8:00 AM", which reads like every day beside the other rows, and a Parent may
+// approve a Child's Proposal there. So whoever does not say that they know of it
+// reads the days with the amount, which each app shows. Only to be read: what
+// that app sends back is refused (checkDays).
+function forApp<T extends Pick<MedicationFields, "amount" | "every">>(timing: T, knowsEvery: boolean): T {
+  if (knowsEvery || !timing.every) return timing;
+  const often = everyText(timing.every.days).toLowerCase();
+  return { ...timing, amount: timing.amount === undefined ? often : `${timing.amount}, ${often}` };
+}
+
 // What the app gets of a Medication: the schedule it has, and the one before
 // it, which is still in force when the last one starts later.
-const shown = async (ctx: QueryCtx, medication: Medication) => ({
+const shown = async (ctx: QueryCtx, medication: Medication, knowsEvery: boolean) => ({
   _id: medication._id,
   name: medication.name,
-  schedules: medication.schedules.slice(-2),
+  // A stopped one shows no times, and its amount is what "Add again" starts with.
+  schedules: medication.schedules.slice(-2).map((schedule) => forApp(schedule, knowsEvery || medication.stoppedAt !== undefined)),
   remind: await remindsOf(ctx, medication),
   stoppedAt: medication.stoppedAt,
   version: medication.version,
 });
 
-export async function listMedications(ctx: QueryCtx, caller: Caller, memberId: string) {
+export async function listMedications(ctx: QueryCtx, caller: Caller, memberId: string, knowsEvery = false) {
   const member = await openHealthOf(ctx, caller, memberId);
   const { taken, stopped } = await readMedications(ctx, caller, memberId, 0);
-  const all = async (medications: Medication[]) => await Promise.all(medications.map((medication) => shown(ctx, medication)));
+  const all = async (medications: Medication[]) => await Promise.all(medications.map((medication) => shown(ctx, medication, knowsEvery)));
   return {
     taken: await all(taken),
     stopped: await all(stopped.slice(0, MAX_MEDICATIONS)),
@@ -217,8 +225,8 @@ export async function listMedications(ctx: QueryCtx, caller: Caller, memberId: s
   };
 }
 
-export async function medicationOf(ctx: QueryCtx, caller: Caller, medicationId: string) {
-  return await shown(ctx, (await openMedication(ctx, caller, medicationId)).medication);
+export async function medicationOf(ctx: QueryCtx, caller: Caller, medicationId: string, knowsEvery = false) {
+  return await shown(ctx, (await openMedication(ctx, caller, medicationId)).medication, knowsEvery);
 }
 
 // A mark as the caller reads it, with the name of whoever made it, read once
@@ -317,16 +325,16 @@ export async function pastDosesOf(ctx: QueryCtx, caller: Caller, { memberId, fro
 
 // What a Child asked for that waits for a Parent, as askedVisits gives it.
 export type MedicationAsk = { proposalId: Id<"proposals">; ask: "add" | "change" | "stop" | "delete"; medicationId?: string; then?: MedicationFields; starts?: Starts };
-export async function askedMedications(ctx: QueryCtx, caller: Caller, memberId: string): Promise<MedicationAsk[]> {
+export async function askedMedications(ctx: QueryCtx, caller: Caller, memberId: string, knowsEvery = false): Promise<MedicationAsk[]> {
   return (await readWaiting(ctx, caller, memberId)).flatMap(({ _id: proposalId, kind, args }): MedicationAsk[] => {
     const raw: unknown = JSON.parse(args);
     if (kind === "medication.add") {
       const { memberId: _, ...then } = add.parse(raw);
-      return [{ proposalId, ask: "add", then }];
+      return [{ proposalId, ask: "add", then: forApp(then, knowsEvery) }];
     }
     if (kind === "medication.edit") {
       const { medicationId, version: _, starts, ...then } = edit.parse(raw);
-      return [{ proposalId, ask: "change", medicationId, then, starts }];
+      return [{ proposalId, ask: "change", medicationId, then: forApp(then, knowsEvery), starts }];
     }
     if (kind === "medication.stop") return [{ proposalId, ask: "stop", medicationId: about(raw).medicationId }];
     return kind === "medication.delete" ? [{ proposalId, ask: "delete", medicationId: about(raw).medicationId }] : [];
@@ -334,8 +342,10 @@ export async function askedMedications(ctx: QueryCtx, caller: Caller, memberId: 
 }
 
 // What a waiting Proposal about a Medication is about, as proposedVisit says
-// it. `starts` is there where approving it changes when or how much.
-export async function proposedMedication(ctx: QueryCtx, caller: Caller, proposalId: string): Promise<{ now?: MedicationFields; then?: MedicationFields; starts?: Starts } | null> {
+// it. `from`: since when it is as it is now. `starts` is there where approving
+// it changes when or how much.
+type ProposedMedication = { now?: MedicationFields; from?: number; then?: MedicationFields; starts?: Starts };
+export async function proposedMedication(ctx: QueryCtx, caller: Caller, proposalId: string, knowsEvery = false): Promise<ProposedMedication | null> {
   const proposal = await openProposal(ctx, caller, proposalId);
   if (!Object.hasOwn(MEDICATION_CHANGES, proposal.kind)) throw new ConvexError(NO_SUCH_RECORD);
   if (proposal.args === EMPTIED_ARGS) return null;
@@ -343,14 +353,15 @@ export async function proposedMedication(ctx: QueryCtx, caller: Caller, proposal
   if (proposal.kind === "medication.add") {
     const { memberId, ...then } = add.parse(raw);
     await openHealthOf(ctx, caller, memberId);
-    return { then };
+    return { then: forApp(then, knowsEvery) };
   }
   const { medicationId, version } = about(raw);
   const { medication } = await openMedication(ctx, caller, medicationId, version);
-  const now = await fieldsOf(ctx, medication);
-  if (proposal.kind !== "medication.edit") return { now };
-  const { medicationId: _, version: __, starts, ...then } = edit.parse(raw);
-  return restarts(medication.schedules, then, starts, Date.now()) ? { now, then, starts } : { now, then };
+  const now = { now: forApp(await fieldsOf(ctx, medication), knowsEvery), from: newest(medication).from };
+  if (proposal.kind !== "medication.edit") return now;
+  const { medicationId: _, version: __, starts, ...sent } = edit.parse(raw);
+  const then = forApp(sent, knowsEvery);
+  return restarts(medication.schedules, sent, starts, Date.now()) ? { ...now, then, starts } : { ...now, then };
 }
 
 export async function addMedication(ctx: MutationCtx, caller: Caller, args: unknown) {

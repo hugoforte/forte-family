@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { changedAt, dayInTurn, EVERY_DAY, MAX_EVERY, MAX_TIMES, parseMedication, sameTiming, startedAt, type MedicationFields } from "../../convex/lib/medicationRules";
+import { addedFrom, changedAt, dayInTurn, EVERY_DAY, MAX_EVERY, MAX_TIMES, parseMedication, sameTiming, startedAt, type MedicationFields } from "../../convex/lib/medicationRules";
 import type { MedicationAsk } from "../../convex/lib/medications";
 import { dayOf } from "../../convex/lib/repeat";
 import { LoadedCurrent, SaveProblem, type Notify } from "../design/changedSince";
@@ -40,9 +40,10 @@ export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc
   // in sight when any of them fails.
   const medicationId = opened?._id;
   const queries = useMemo((): RequestForQueries => {
-    const all = { query: api.health.medications, args: { memberId: person._id } };
+    const ofPerson = { memberId: person._id, knowsEvery: true };
+    const all = { query: api.health.medications, args: ofPerson };
     if (!medicationId) return { all };
-    return { all, live: { query: api.health.medication, args: { medicationId } }, asked: { query: api.health.medicationsAsked, args: { memberId: person._id } } };
+    return { all, live: { query: api.health.medication, args: { medicationId, knowsEvery: true } }, asked: { query: api.health.medicationsAsked, args: ofPerson } };
   }, [medicationId, person._id]);
   const { all, live, asked } = useQueries(queries) as { all?: FunctionReturnType<typeof api.health.medications> | Error; live?: Medication | Error; asked?: MedicationAsk[] | Error };
   const current = live && !(live instanceof Error) ? live : opened;
@@ -314,7 +315,7 @@ export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc
             </div>
           ) : (
             <SaveProblem what="Medication" changed={changed} pending={saving} error={error} onLoad={() => current && load(current)}>
-              {current && <MedicationText medication={{ name: current.name, ...lastSchedule(current), remind: current.remind }} now={now} starts={lastSchedule(current).from} isChoice />}
+              {current && <MedicationText medication={{ name: current.name, ...lastSchedule(current), remind: current.remind }} now={now} span={lastSchedule(current)} isChoice />}
             </SaveProblem>
           )}
           <NoConnection saving={saving} />
@@ -385,7 +386,8 @@ function nextDaysOf(typed: TypedMedication, opened: Medication | null, now: numb
     // The days are known before the times are: the last minute stands in.
     const times = attempt(() => timesOf(typed)) ?? [24 * 60 - 1];
     const sent = parseMedication({ ...typed, name: "a name", times, ...daysOf(typed) });
-    return nextDaysText(opened ? changedAt(opened.schedules, sent, typed.starts, now) : startedAt([], sent, now), typed.timeZone, now);
+    const from = opened ? now : addedFrom(now);
+    return nextDaysText(opened ? changedAt(opened.schedules, sent, typed.starts, now) : startedAt([], sent, from), typed.timeZone, now, from);
   });
 }
 

@@ -484,8 +484,9 @@ describe("a Medication", () => {
 
 describe("a Child's Medication", () => {
   const TYPED = { ...TABLET, name: "Oval tablet", amount: "20 mg" };
-  // Its Reminders are off, as nobody turned them on.
-  const AS_IT_IS = { ...TABLET, remind: false };
+  // Since the minute that it was added in, and its Reminders are off, as nobody
+  // turned them on.
+  const AS_IT_IS = { now: { ...TABLET, remind: false }, from: at(7) };
   type Ask = { ask: string; make: (f: Family, medicationId: string) => Promise<{ status: string; proposalId?: Id<"proposals"> }>; summary: string; shows: object; asked: object; after: string[] };
   const ASKS: Ask[] = [
     { ask: "add", make: (f) => f.sam.mutation(api.health.addMedication, { memberId: f.samId, ...TYPED }), summary: "Add a Medication for Sam", shows: { then: TYPED }, asked: { ask: "add", then: TYPED }, after: ["White tablet", "Oval tablet"] },
@@ -493,12 +494,12 @@ describe("a Child's Medication", () => {
       ask: "change",
       make: (f, medicationId) => f.sam.mutation(api.health.editMedication, { medicationId, version: 1, starts: "now", ...TYPED }),
       summary: "Change a Medication for Sam",
-      shows: { now: AS_IT_IS, then: TYPED, starts: "now" },
+      shows: { ...AS_IT_IS, then: TYPED, starts: "now" },
       asked: { ask: "change", then: TYPED, starts: "now" },
       after: ["Oval tablet"],
     },
-    { ask: "stop", make: (f, medicationId) => f.sam.mutation(api.health.stopMedication, { medicationId, version: 1 }), summary: "Stop a Medication for Sam", shows: { now: AS_IT_IS }, asked: { ask: "stop" }, after: [] },
-    { ask: "delete", make: (f, medicationId) => f.sam.mutation(api.health.removeMedication, { medicationId, version: 1 }), summary: "Delete a Medication for Sam", shows: { now: AS_IT_IS }, asked: { ask: "delete" }, after: [] },
+    { ask: "stop", make: (f, medicationId) => f.sam.mutation(api.health.stopMedication, { medicationId, version: 1 }), summary: "Stop a Medication for Sam", shows: AS_IT_IS, asked: { ask: "stop" }, after: [] },
+    { ask: "delete", make: (f, medicationId) => f.sam.mutation(api.health.removeMedication, { medicationId, version: 1 }), summary: "Delete a Medication for Sam", shows: AS_IT_IS, asked: { ask: "delete" }, after: [] },
   ];
   const approve = (as: As, proposalId: Id<"proposals">) => as.mutation(api.proposals.decide, { proposalId, approve: true, recordSeen: true });
   const names = async (f: Family) => (await medicationsOf(f.pat, f.samId)).taken.map((m) => m.name);
@@ -703,6 +704,35 @@ describe("a Medication taken every few days", () => {
     vi.setSystemTime(at(8));
     expect(await f.pat.mutation(api.health.markDose, { medicationId, dueAt: at(8), status: "taken" })).toEqual({ status: "marked" });
     expect(await f.pat.mutation(api.health.stopMedication, { medicationId, version: 1 })).toEqual({ status: "applied" });
+  });
+
+  it("reads with its days in an app that was open before there was such a thing, also where a Parent decides", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, EVERY_OTHER);
+    // That app shows the amount beside the name, and "at 8:00 AM" with no day
+    // before it, which reads like every day.
+    const often = `${EVERY_OTHER.amount}, every other day`;
+    const { amount: _, ...plain } = EVERY_OTHER;
+    const { proposalId } = (await f.sam.mutation(api.health.addMedication, { memberId: f.samId, ...plain, every: { days: 3, first: FIRST } })) as { proposalId: Id<"proposals"> };
+    const { proposalId: change } = (await edit(f.sam, medicationId, { ...EVERY_OTHER, amount: "20 mg" }, "tomorrow")) as { proposalId: Id<"proposals"> };
+    const seen = async (knows: { knowsEvery?: boolean }) => {
+      const { taken: [{ schedules }] } = await f.pat.query(api.health.medications, { memberId: f.samId, ...knows });
+      const one = await f.pat.query(api.health.medication, { medicationId, ...knows });
+      const asked = await f.pat.query(api.health.medicationsAsked, { memberId: f.samId, ...knows });
+      const [added, changed] = [await f.pat.query(api.health.proposedMedication, { proposalId, ...knows }), await f.pat.query(api.health.proposedMedication, { proposalId: change, ...knows })];
+      return [schedules[0], one.schedules[0], ...asked.map(({ then }) => then), added!.then, changed!.now, changed!.then].map((x) => x!.amount);
+    };
+    expect(await seen({})).toEqual([often, often, "every 3 days", "20 mg, every other day", "every 3 days", often, "20 mg, every other day"]);
+    expect(await seen({ knowsEvery: true })).toEqual([EVERY_OTHER.amount, EVERY_OTHER.amount, undefined, "20 mg", undefined, EVERY_OTHER.amount, "20 mg"]);
+    // Only what is read, and only for one of every few days.
+    await f.pat.mutation(api.proposals.decide, { proposalId, approve: true, recordSeen: true });
+    const { taken } = await f.pat.query(api.health.medications, { memberId: f.samId, knowsEvery: true });
+    expect(taken.map(({ schedules: [{ amount }] }) => amount)).toEqual([EVERY_OTHER.amount, undefined]);
+    await added(f, { ...DAILY, name: "Red tablet" });
+    expect((await f.pat.query(api.health.medications, { memberId: f.samId })).taken[2].schedules[0].amount).toBe(DAILY.amount);
+    // Stopped, it shows no times, and "Add again" starts with what was typed.
+    await f.pat.mutation(api.health.stopMedication, { medicationId, version: 1 });
+    expect((await f.pat.query(api.health.medications, { memberId: f.samId })).stopped[0].schedules[0].amount).toBe(EVERY_OTHER.amount);
   });
 
   it("waits for a Parent when a Child asks for it, who sees its days, however long the yes takes", async () => {

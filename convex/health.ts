@@ -187,16 +187,20 @@ export const hasReminders = query({
   handler: async (ctx) => await hasDoseReminders(ctx, await getCaller(ctx)),
 });
 
+// What an app says that shows the days of a Medication taken every few days. One
+// from before that says nothing, and reads them as words (lib/medications.ts).
+const knowsEvery = v.optional(v.boolean());
+
 // One Member's Medications: those they take, and those they stopped.
 export const medications = query({
-  args: { memberId: v.string() },
-  handler: async (ctx, { memberId }) => await listMedications(ctx, await getCaller(ctx), memberId),
+  args: { memberId: v.string(), knowsEvery },
+  handler: async (ctx, { memberId, knowsEvery }) => await listMedications(ctx, await getCaller(ctx), memberId, knowsEvery),
 });
 
 // One Medication as it is now, for the form that changes it.
 export const medication = query({
-  args: { medicationId: v.string() },
-  handler: async (ctx, { medicationId }) => await medicationOf(ctx, await getCaller(ctx), medicationId),
+  args: { medicationId: v.string(), knowsEvery },
+  handler: async (ctx, { medicationId, knowsEvery }) => await medicationOf(ctx, await getCaller(ctx), medicationId, knowsEvery),
 });
 
 // One Member's Doses of a few days, with who marked each. The app picks the
@@ -215,14 +219,14 @@ export const pastDoses = query({
 
 // What a Child asked for about their Medications that still waits for a Parent.
 export const medicationsAsked = query({
-  args: { memberId: v.string() },
-  handler: async (ctx, { memberId }) => await askedMedications(ctx, await getCaller(ctx), memberId),
+  args: { memberId: v.string(), knowsEvery },
+  handler: async (ctx, { memberId, knowsEvery }) => await askedMedications(ctx, await getCaller(ctx), memberId, knowsEvery),
 });
 
 // What a waiting Proposal about a Medication is about.
 export const proposedMedication = query({
-  args: { proposalId: v.string() },
-  handler: async (ctx, { proposalId }) => await proposedMedicationChange(ctx, await getCaller(ctx), proposalId),
+  args: { proposalId: v.string(), knowsEvery },
+  handler: async (ctx, { proposalId, knowsEvery }) => await proposedMedicationChange(ctx, await getCaller(ctx), proposalId, knowsEvery),
 });
 
 // Each of these four waits as a Proposal when a Child asks for it.

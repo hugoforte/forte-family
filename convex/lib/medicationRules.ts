@@ -30,7 +30,8 @@ export type Timing = {
   // Minutes past midnight, on the clock of its time zone.
   times: number[];
   // The days of the week, and none where `every` says the days. So an app from
-  // before that shows no days for it, never "Every day", and saves none.
+  // before that never shows "Every day" for it, and saves none. What it does
+  // show: forApp (medications.ts).
   days: number[];
   every?: EveryFew;
   timeZone: string;
@@ -52,6 +53,9 @@ export const CHANGES_FOR = 3 * 24 * 60 * 60_000;
 export type Schedule = Timing & { from: number; until?: number };
 
 export const isAsNeeded = ({ times }: Pick<Timing, "times">): boolean => times.length === 0;
+
+// "Every other day", or "Every 3 days".
+export const everyText = (days: number): string => (days === 2 ? "Every other day" : `Every ${days} days`);
 
 export function parseMedication(raw: Record<string, unknown>): MedicationFields {
   const name = typeof raw.name === "string" ? oneLine(raw.name) : "";
@@ -125,8 +129,15 @@ export function withoutWaiting(schedules: Schedule[], now: number): Schedule[] {
   return started.length === schedules.length ? schedules : started.map((s, i) => (i === started.length - 1 ? { ...s, until: undefined } : s));
 }
 
-// The midnight that ends this day, on the clock of a time zone.
-export const nextDayIn = (at: number, timeZone: string): number => atMinutes(dayOf(at, timeZone) + 1, 0, timeZone);
+// The midnight that ends this day, on the clock of each of these time zones:
+// that of a place far to the east is in the middle of today.
+export const nextDayIn = (at: number, ...timeZones: string[]): number => Math.max(...timeZones.map((timeZone) => atMinutes(dayOf(at, timeZone) + 1, 0, timeZone)));
+
+const MINUTE = 60_000;
+// Since when a Medication that is added now has Doses: from this minute, or
+// from the one that it is approved in. What was due before is not. A Dose at
+// this very minute is still ahead.
+export const addedFrom = (now: number): number => Math.ceil(now / MINUTE) * MINUTE - MINUTE;
 
 // Whether an edit changes when it is taken or how much: a new name, or a
 // Reminder turned on or off, does not, and counts at once. One that waits for
@@ -141,10 +152,8 @@ export function restarts(schedules: Schedule[], next: Sent, starts: Starts, now:
 export function changedAt(schedules: Schedule[], next: Sent, starts: Starts, now: number): Schedule[] {
   if (!restarts(schedules, next, starts, now)) return schedules;
   const before = withoutWaiting(schedules, now);
-  // Tomorrow on both clocks, where it goes over to another one: the midnight
-  // of a place far to the east is in the middle of today.
-  const tomorrow = Math.max(...[next, before[before.length - 1]].map(({ timeZone }) => nextDayIn(now, timeZone)));
-  return startedAt(before, next, starts === "now" ? now : tomorrow);
+  // Tomorrow on both clocks, where it goes over to another one.
+  return startedAt(before, next, starts === "now" ? now : nextDayIn(now, next.timeZone, before[before.length - 1].timeZone));
 }
 
 // The first of its days from a day on, by their numbers.

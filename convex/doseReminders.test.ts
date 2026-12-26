@@ -342,7 +342,7 @@ describe("a Reminder is set again", () => {
     const [{ _id: proposalId }] = (await f.pat.query(api.proposals.pending, {})).entries;
     expect(ask.then!.remind).toBe(false);
     // No `starts`: it counts at once, whatever was picked beside it.
-    expect(await f.pat.query(api.health.proposedMedication, { proposalId })).toEqual({ now: TABLET, then: { ...TABLET, remind: false } });
+    expect(await f.pat.query(api.health.proposedMedication, { proposalId })).toEqual({ now: TABLET, from: expect.any(Number), then: { ...TABLET, remind: false } });
     await clockTo(f.t, at(9, 0, 1));
     expect(got()).toEqual(["Mon 20:00 on 2", "Tue 08:00 on 2"]);
     await decide();

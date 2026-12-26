@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EVERY_DAY, type MedicationFields } from "../../convex/lib/medicationRules";
+import { EVERY_DAY, type MedicationFields, type Schedule } from "../../convex/lib/medicationRules";
 import { dayOf } from "../../convex/lib/repeat";
 import {
   atText,
@@ -55,12 +55,18 @@ describe("when a Medication is taken", () => {
   });
 
   it("says two of its days where it is taken every few, from today on or from when it starts", () => {
-    const every = (days: number, first: number, starts?: number) => timingText({ ...TABLET, times: [480], days: [], every: { days, first: TODAY + first } }, NOW, starts);
+    const every = (days: number, first: number, span?: { from?: number; until?: number }) => timingText({ ...TABLET, times: [480], days: [], every: { days, first: TODAY + first } }, NOW, span);
+    // The Dose of this morning is one of today's.
     expect(every(2, 0)).toBe("Every other day (Dec 26, Dec 28, …) at 8:00 AM");
     expect(every(2, -3)).toBe("Every other day (Dec 27, Dec 29, …) at 8:00 AM");
-    expect(every(3, 0, NOW + DAY)).toBe("Every 3 days (Dec 29, Jan 1, …) at 8:00 AM");
+    expect(every(3, 0, { from: NOW + DAY })).toBe("Every 3 days (Dec 29, Jan 1, …) at 8:00 AM");
     // What started long ago goes on from today.
-    expect(every(31, 0, NOW - 90 * DAY)).toBe("Every 31 days (Dec 26, Jan 26, …) at 8:00 AM");
+    expect(every(31, 0, { from: NOW - 90 * DAY })).toBe("Every 31 days (Dec 26, Jan 26, …) at 8:00 AM");
+    // What started after this morning has no Dose today.
+    expect(every(2, 0, { from: NOW - HOUR })).toBe("Every other day (Dec 28, Dec 30, …) at 8:00 AM");
+    // What ends has no day after that.
+    expect(every(2, 0, { until: NOW + DAY })).toBe("Every other day (Dec 26) at 8:00 AM");
+    expect(every(2, 1, { until: NOW + HOUR })).toBe("Every other day at 8:00 AM");
     // Half a year off, the year is no longer clear.
     expect(every(2, 200)).toBe("Every other day (Jul 14, 2027, Jul 16, 2027, …) at 8:00 AM");
   });
@@ -84,6 +90,10 @@ describe("when a Medication is taken", () => {
     expect(timingText({ ...TABLET, timeZone: "America/New_York" }, NOW)).toBe("Every day at 8:00 AM and 8:00 PM (New York time)");
     expect(timingText({ ...TABLET, timeZone: "Europe/Berlin" }, NOW)).toBe("Every day at 8:00 AM and 8:00 PM");
     expect(timingText({ ...TABLET, times: [], days: [], timeZone: "America/New_York" }, NOW)).toBe("As needed");
+    // 11:00 PM in New York on December 26 is the 27th in Stockholm.
+    const evening: Schedule = { ...TABLET, times: [1380], days: [], every: { days: 2, first: dayOf(NOW, "America/New_York") }, timeZone: "America/New_York", from: NOW - DAY };
+    expect(nextDaysText([evening], "America/New_York", NOW)).toMatch(/^today, then .* \(New York time\)$/);
+    expect(nextDaysText([{ ...evening, timeZone: "Europe/Berlin" }], "Europe/Berlin", NOW)).not.toContain("time");
   });
 
   it("offers one time zone for each clock, the one it has first", () => {

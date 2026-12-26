@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   since: 0,
   endedAt: Infinity,
   windows: new Set<string>(),
+  // What was asked for, and whether as an app that knows every few days.
+  known: new Set<string>(),
   mayMark: true,
   asked: {} as Record<string, unknown[]>,
   // Where a Member's Reminders go, and what this device does with them.
@@ -51,8 +53,9 @@ const useLive = () => {
 };
 const refresh = () => act(() => listeners.forEach((again) => again()));
 
-type Args = { memberId: string; medicationId: string; from: number; until: number };
+type Args = { memberId: string; medicationId: string; from: number; until: number; knowsEvery?: boolean };
 function answerOf(name: string, args: Args): unknown {
+  if (name.startsWith("health:medication")) state.known.add(`${name} ${args.knowsEvery}`);
   if (name in state.answers) return state.answers[name] === "loading" ? undefined : state.answers[name];
   if (name === "members:viewer") return state.viewer;
   if (name === "health:people") return state.people;
@@ -200,6 +203,7 @@ beforeEach(() => {
     since: day(1),
     endedAt: Infinity,
     windows: new Set(),
+    known: new Set(),
     mayMark: true,
     asked: {},
     reach: { isSetUp: true, hasDevice: true, mayOpen: true },
@@ -1435,6 +1439,12 @@ describe("a Medication taken every few days", () => {
     // Today's time is over.
     type("Time 1", "08:00");
     expect(next()).toBe("Next Doses: Mon, Dec 28, then Wed, Dec 30, then Fri, Jan 1.");
+    // In the minute that it is, a new one is still due, as the backend has it.
+    vi.setSystemTime(NOW + 20_000);
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    type("Time 1", "10:00");
+    expect(next()).toBe("Next Doses: today, then Mon, Dec 28, then Wed, Dec 30.");
+    type("Time 1", "08:00");
     type("First day", "2026-12-27");
     expect(next()).toBe("Next Doses: tomorrow, then Tue, Dec 29, then Thu, Dec 31.");
     expect(screen.getByRole("group", { name: "Days" })).toHaveAccessibleDescription(next());
@@ -1474,12 +1484,23 @@ describe("a Medication taken every few days", () => {
     state.medications.dana = [
       medication("white", "White tablet", { times: [480], ...every(2, -1) }),
       medication("gel", "Knee gel", {}, { schedules: [timing({ until: day(27) }), timing({ times: [480], ...every(3, 0), from: day(27) })] }),
+      // Added at 9:00, when the Dose of today was over: the backend has none.
+      medication("drops", "Eye drops", { times: [480], ...every(2, 0), from: day(26, 9) }),
+      // Every other day until tomorrow, and every day after that.
+      medication("round", "Round tablet", {}, { schedules: [timing({ times: [480], ...every(2, 0), until: day(27) }), timing({ times: [480], from: day(27) })] }),
     ];
     show();
     expect(rows("Medications")).toEqual([
       "White tablet 10 mgEvery other day (Dec 27, Dec 29, …) at 8:00 AMEdit",
       "Knee gel 10 mgEvery day at 8:00 AM and 8:00 PMEditFrom tomorrow: 10 mg, every 3 days (Dec 29, Jan 1, …) at 8:00 AM",
+      "Eye drops 10 mgEvery other day (Dec 28, Dec 30, …) at 8:00 AMEdit",
+      "Round tablet 10 mgEvery other day (Dec 26) at 8:00 AMEditFrom tomorrow: 10 mg, every day at 8:00 AM",
     ]);
+  });
+
+  it("is asked for as an app that says its days by itself", () => {
+    edit(timing({ times: [1200], ...every(2, 0) }));
+    expect([...state.known].sort()).toEqual(["health:medication true", "health:medications true", "health:medicationsAsked true"]);
   });
 
   it("says before the save which day counts next, for a change from tomorrow and from now", async () => {
@@ -1544,6 +1565,11 @@ describe("a Medication taken every few days", () => {
     state.asked.theo = [{ proposalId: "p", ask: "change", medicationId: "syrup", then, starts: "tomorrow" }];
     show({ pathname: "/health/medications", state: { whose: "theo" } });
     expect(rows("Medications for Theo")[0]).toContain("Theo asked to change it to this:Cough syrup 5 mlEvery other day (Dec 28, Dec 30, …) at 7:30 AM");
+    // A new name starts nothing: the Dose of this morning stays one of its days.
+    state.medications.theo = [medication("syrup", "Cough syrup", { times: [480], ...every(2, 0) })];
+    state.asked.theo = [{ proposalId: "p", ask: "change", medicationId: "syrup", then: { name: "Oat syrup", amount: "10 mg", times: [480], ...every(2, 0), timeZone: zone }, starts: "tomorrow" }];
+    refresh();
+    expect(rows("Medications for Theo")[0]).toContain("Theo asked to change it to this:Oat syrup 10 mgEvery other day (Dec 26, Dec 28, …) at 8:00 AM");
   });
 });
 
@@ -1639,7 +1665,8 @@ describe("past Doses", () => {
     expect(screen.getByText("No Dose from Oct 23 to Nov 12.")).toHaveFocus();
     fireEvent.click(older());
     noButton("Show older Doses");
-    expect(screen.getByText("There are no Doses before these.")).toBeInTheDocument();
+    // Not that none was taken before: the app does not know that.
+    expect(screen.getByText("This list has no Doses from before these.")).toBeInTheDocument();
   });
 
   it("pass over the time without any Medication, and say the year of another one", () => {

@@ -145,7 +145,7 @@ function Days({ of, person, until, now, during }: { of: string; person: Person; 
           {isLoading ? "Loading…" : "Show older Doses"}
         </button>
       ) : (
-        <p className="meta">There are no Doses before these.</p>
+        <p className="meta">This list has no Doses from before these.</p>
       )}
     </div>
   );

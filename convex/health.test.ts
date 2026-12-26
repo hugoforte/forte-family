@@ -498,7 +498,7 @@ describe("every Health function", () => {
       } else {
         expect([name, f.exportReturns()]).toEqual([name, "null"]);
         const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
-        expect([name, args.filter((arg) => !["memberId", "visitId", "medicationId", "kind", "since", "before", "from", "until", "paginationOpts", "proposalId"].includes(arg))]).toEqual([name, []]);
+        expect([name, args.filter((arg) => !["memberId", "visitId", "medicationId", "kind", "since", "before", "from", "until", "paginationOpts", "proposalId", "knowsEvery"].includes(arg))]).toEqual([name, []]);
       }
     }
   });
