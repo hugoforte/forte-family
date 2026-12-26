@@ -162,12 +162,13 @@ const markName = ({ _id, at }: Mark) => `${_id} ${at}`;
 // that stand, and with `takesMore` one more can be added to them: a mark that
 // came too late is then not made, rather than made by someone else.
 function usePress(dose: string, isSameDay: () => boolean, stands: string, during: During, marks: Mark[], takesMore = false) {
-  const keep = useChangeOf(dose, marks.map(markName), takesMore);
+  const { isRunning, keep } = useChangeOf(dose, marks.map(markName), takesMore);
   const row = useRef<HTMLLIElement>(null);
   const line = useRef<HTMLParagraphElement>(null);
   const seen = useRef({ top: NaN, stands, movedAt: 0 });
   const { isWebSocketConnected } = useConvexConnectionState();
-  const [saving, setSaving] = useState(false);
+  const [sending, setSending] = useState(false);
+  const saving = sending || isRunning;
   const [problem, setProblem] = useState<string | null>(null);
   const [already, setAlready] = useState(false);
   const pressed = useRef(false);
@@ -207,7 +208,7 @@ function usePress(dose: string, isSameDay: () => boolean, stands: string, during
       return;
     }
     pressed.current = true;
-    setSaving(true);
+    setSending(true);
     keep({ ...change, isRunning: true });
     try {
       const { status } = await during(send());
@@ -218,7 +219,7 @@ function usePress(dose: string, isSameDay: () => boolean, stands: string, during
       setProblem(userMessage(err));
       failed();
     } finally {
-      setSaving(false);
+      setSending(false);
     }
   }
   const said = (

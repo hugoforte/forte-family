@@ -43,8 +43,10 @@ export function DoseChangesProvider({ children }: { children: ReactNode }) {
 // For the row of a Dose. `marks` are those that stand now, by their names. A
 // change that failed is past once they say what it would have: the mark to take
 // back is gone, or the Dose is marked. With `takesMore`, a mark says nothing of
-// another one that failed: a Dose taken as needed is one of many.
-export function useChangeOf(dose: string, marks: string[], takesMore: boolean): (change: Change | null) => void {
+// another one that failed: a Dose taken as needed is one of many. `isRunning`
+// also holds for a row that is new because the Member left the page and came
+// back.
+export function useChangeOf(dose: string, marks: string[], takesMore: boolean): { isRunning: boolean; keep: (change: Change | null) => void } {
   const { changes, put } = useDoseChanges();
   const { pathname, state } = useLocation();
   const change = changes.get(dose);
@@ -53,5 +55,5 @@ export function useChangeOf(dose: string, marks: string[], takesMore: boolean): 
   useEffect(() => {
     if (isPast) put(dose, null);
   }, [isPast, put, dose]);
-  return (next) => put(dose, next && { ...next, place: { pathname, state } });
+  return { isRunning: change?.isRunning ?? false, keep: (next) => put(dose, next && { ...next, place: { pathname, state } }) };
 }
