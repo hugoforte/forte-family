@@ -21,7 +21,7 @@ import { lastSignOut, loadAnew, rememberSignOut } from "./signedOut";
 const ENDED_KEY = "forteFamily.endedSignIn";
 // There while the next sign-in must be a new one.
 const ANEW_KEY = "forteFamily.signInAnew";
-// The id of the session WorkOS may still hold open.
+// The id of the session WorkOS may still hold open, until the next sign-in.
 const TO_END_KEY = "forteFamily.sessionToEnd";
 
 function read(key: string): string | null {
@@ -47,6 +47,8 @@ type Session = { id?: string; signedInAt?: number };
 // This page's session, and whether it is one that ended.
 let session: Session = {};
 let refused = false;
+// The same as ANEW_KEY for this page, which a device without room cannot keep.
+let anewHere = false;
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void): () => void {
@@ -80,17 +82,23 @@ export function onSignedIn(askedAnewAfter: unknown): void {
   if (refused) {
     // Under way since before the sign-out: AuthKit did not ask for anything.
     // The next tap makes it ask, so nobody is refused twice.
-    if (askedAnewAfter === undefined || askedAnewAfter !== lastSignOut()) return keep(ANEW_KEY, "1");
+    if (askedAnewAfter === undefined || askedAnewAfter !== lastSignOut()) {
+      anewHere = true;
+      return keep(ANEW_KEY, "1");
+    }
     // AuthKit was told to ask, so this one counts, whatever its time says.
     keep(ENDED_KEY, null);
     setRefused(false);
   }
+  anewHere = false;
   keep(ANEW_KEY, null);
-  if (session.id === read(TO_END_KEY)) keep(TO_END_KEY, null);
+  // Either AuthKit no longer knew the old session, or this one goes on under
+  // its id and must not be ended.
+  keep(TO_END_KEY, null);
 }
 
 export function mustSignInAnew(): boolean {
-  return read(ANEW_KEY) !== null;
+  return anewHere || read(ANEW_KEY) !== null;
 }
 
 // AuthKit's session, or none when it ended with a sign-out on this device.
@@ -129,12 +137,14 @@ async function tellWorkos(): Promise<void> {
   const url = new URL("https://api.workos.com/user_management/sessions/logout");
   url.searchParams.set("session_id", id);
   try {
-    // Without the browser's cookies: it is about this one session only.
+    // Without the browser's cookies: it is about this one session only. The
+    // answer cannot be read, so a failure at WorkOS looks like success. So
+    // the id stays until the next sign-in: ending a session twice is harmless,
+    // and one that stays open would keep the form from whoever is next.
     await fetch(url, { mode: "no-cors", credentials: "omit", signal: AbortSignal.timeout(END_WAIT_MS) });
   } catch {
-    return; // No connection, or no answer. It stays for the next time.
+    // No connection, or no answer. The next time may do better.
   }
-  if (read(TO_END_KEY) === id) keep(TO_END_KEY, null);
 }
 
 // How long "Sign in" waits at most for the old session to end.

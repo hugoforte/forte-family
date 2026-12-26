@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
+import { decodeJwt } from "jose";
 import { expect, letRedirectsThrough, test } from "./test";
 import { TEST_ACCOUNTS } from "../convex/seedData";
-import { signInAs, withOwnAccount, workosClientId } from "./auth";
+import { mailbox, signInAs, withNewcomer, withOwnAccount, workosClientId } from "./auth";
 
 // A sign-out that WorkOS does not hear of, against the real WorkOS: that a
 // token says when someone signed in and a renewal keeps it, whom AuthKit asks
@@ -61,6 +62,50 @@ async function fillInForm(page: Page, account: Account): Promise<void> {
   await emailField(page).fill(account.email);
   await emailField(page).press("Enter");
   await fillInPassword(page, account);
+}
+
+// With a connection: the browser goes to WorkOS, which ends the session.
+async function signOutOnline(page: Page): Promise<void> {
+  const heard = page.waitForResponse((res) => new URL(res.url()).pathname === "/user_management/sessions/logout");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  expect((await heard).status()).toBeLessThan(400);
+}
+
+// Someone who signs in with a code by email, the one way production has.
+type Someone = { email: string; nextCode: () => Promise<string> };
+const someone = (email: string): Someone => ({ email, ...mailbox(email) });
+
+// Taps "Sign in" once and gives AuthKit the code it emails. Answers when
+// WorkOS says they signed in, and whether AuthKit asked for an email address
+// or knew whom to ask.
+async function signInWithCode(page: Page, who: Someone): Promise<{ signedInAt: number; askedWho: boolean }> {
+  await page.goto("/");
+  await signInButton(page).click();
+  const codeField = page.locator('input[autocomplete="one-time-code"], input[inputmode="numeric"]').first();
+  const sendCode = page.getByRole("button", { name: /code/i }).first();
+  const next = codeField.or(sendCode).first();
+  await expect(emailField(page).or(next).first()).toBeVisible();
+  const askedWho = await emailField(page).isVisible();
+  if (askedWho) {
+    await emailField(page).fill(who.email);
+    await emailField(page).press("Enter");
+  }
+  await expect(next).toBeVisible();
+  if (!(await codeField.isVisible())) await sendCode.click();
+  await expect(codeField).toBeVisible();
+  const code = await who.nextCode();
+  const traded = page.waitForResponse((res) => new URL(res.url()).pathname === "/user_management/authenticate" && res.request().method() === "POST");
+  await codeField.click();
+  // The form goes on by itself at the last digit.
+  await page.keyboard.type(code);
+  const { access_token: accessToken } = (await (await traded).json()) as { access_token: string };
+  await expect(page.getByText(who.email)).toBeVisible();
+  return { signedInAt: decodeJwt<{ auth_time: number }>(accessToken).auth_time, askedWho };
+}
+
+async function staysIn(page: Page, who: Someone): Promise<void> {
+  await page.reload();
+  await expect(page.getByText(who.email)).toBeVisible();
 }
 
 test("a session that ended without a connection is refused, and ends at WorkOS later", async ({ page }) => {
@@ -138,6 +183,72 @@ test("after a sign-out without a connection AuthKit asks for a new sign-in", asy
     await expect(signedIn(page)).toBeVisible();
   });
 });
+
+test("with a code by email one tap and one code are enough after every kind of sign-out", async ({ page }) => {
+  test.setTimeout(240_000);
+  await letRedirectsThrough(page);
+  await withNewcomer("added", async (email) => {
+    const member = someone(email);
+    const first = await signInWithCode(page, member);
+
+    await signOutOnline(page);
+    const second = await signInWithCode(page, member);
+    expect(second.askedWho).toBe(true);
+    expect(second.signedInAt).toBeGreaterThan(first.signedInAt);
+    await staysIn(page, member);
+
+    // WorkOS holds the old session open all the time: AuthKit knows whom to
+    // ask, and emails a new code.
+    await keepFromWorkos(page);
+    await signOutOffline(page);
+    const third = await signInWithCode(page, member);
+    expect.soft(third.askedWho).toBe(false);
+    expect(third.signedInAt).toBeGreaterThan(second.signedInAt);
+    await staysIn(page, member);
+
+    // WorkOS hears of it at the tap.
+    await letWorkosHear(page);
+    await signOutOffline(page);
+    const fourth = await signInWithCode(page, member);
+    expect(fourth.askedWho).toBe(true);
+    expect(fourth.signedInAt).toBeGreaterThan(third.signedInAt);
+    await staysIn(page, member);
+  });
+});
+
+for (const how of ["added", "invited"] as const) {
+  test(`on a shared tablet a Member who was ${how} and never signed in takes turns with another`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await letRedirectsThrough(page);
+    await withNewcomer("added", (parents) =>
+      withNewcomer(how, async (childs) => {
+        const parent = someone(parents);
+        const child = someone(childs);
+        await signInWithCode(page, parent);
+        // The Parent's page stays open in another tab.
+        const parentsTab = await page.context().newPage();
+        await parentsTab.goto("/");
+        await expect(parentsTab.getByText(parent.email)).toBeVisible();
+
+        // The Parent signs out while the tablet is offline.
+        await signOutOffline(page);
+        expect((await signInWithCode(page, child)).askedWho).toBe(true);
+        await staysIn(page, child);
+        await expect(parentsTab.getByText(parent.email)).toHaveCount(0);
+        await parentsTab.goto("/");
+        await expect(parentsTab.getByText(child.email)).toBeVisible();
+
+        // And back, in quick turns: with a connection, then without.
+        await signOutOnline(page);
+        expect((await signInWithCode(page, parent)).askedWho).toBe(true);
+        await signOutOffline(page);
+        expect((await signInWithCode(page, child)).askedWho).toBe(true);
+        await staysIn(page, child);
+        await expect(parentsTab.getByText(parent.email)).toHaveCount(0);
+      }),
+    );
+  });
+}
 
 test("the next to sign in after a sign-out without a connection gets a form of their own, and stays signed in", async ({ page }) => {
   test.slow();

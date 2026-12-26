@@ -141,11 +141,25 @@ describe("after a sign-out without a connection", () => {
     workos.offline = false;
     window.dispatchEvent(new Event("online"));
     await waitFor(() => expect(workos.isLive(sams)).toBe(false));
-    // Once is enough.
-    await waitFor(() => expect(localStorage.getItem("forteFamily.sessionToEnd")).toBeNull());
+    // The next sign-in is the end of it.
+    tab.close();
+    const robin = await signInAs("robin");
+    const asked = workos.logouts.length;
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+    robin.close();
+    isOut(await openTab());
     window.dispatchEvent(new Event("online"));
-    (await openTab()).close();
-    expect(workos.logouts).toEqual([sams]);
+    expect(workos.logouts).toHaveLength(asked);
+    expect(new Set(workos.logouts)).toEqual(new Set([sams]));
+  });
+
+  it("the next Member gets a form of their own, also when WorkOS failed to end the old session at first", async () => {
+    await samSignsOutOffline();
+    workos.offline = false;
+    workos.logoutsToFail = 1;
+    const tab = await openTab();
+    await waitFor(() => expect(workos.logoutsToFail).toBe(0));
+    isIn(await signInAs("robin", tab), "robin");
   });
 
   it("the next Member signs in as usual and stays signed in", async () => {
@@ -314,6 +328,40 @@ describe("after a sign-out while another tab renews the session", () => {
   });
 });
 
+describe("a tablet that a Parent and a Child share", () => {
+  it.each([
+    ["with a connection", false],
+    ["offline each time", true],
+  ])("lets each in with one tap, in quick turns %s, with the other's tab open", async (_, offline) => {
+    const tabs: Tab[] = [];
+    let last: string | undefined;
+    for (const user of ["pat", "sam", "pat", "sam", "sam", "pat"]) {
+      // The first tap after a sign-out: the form is for whoever is next.
+      const taps = went.to.length;
+      const tab = await signInAs(user);
+      expect(went.to).toHaveLength(taps + 1);
+      expect(maxAge(went.to[taps])).toBe(last === undefined ? null : "0");
+      isIn(tab, user);
+      // Every tab of those before wakes up, and none brings anyone back.
+      for (const old of tabs) {
+        await old.renew();
+        expect(old.page.queryByText(/is in/)?.textContent ?? `${user} is in`).toBe(`${user} is in`);
+      }
+      await tab.renew();
+      isIn(tab, user);
+      const other = await openTab();
+      isIn(other, user);
+      tabs.push(other);
+      workos.offline = offline;
+      tab.signOut();
+      tab.close();
+      workos.offline = false;
+      last = user;
+    }
+    isOut(await openTab());
+  });
+});
+
 describe("a Member who did not sign out", () => {
   it("is never refused nor asked anew, also with a session from before this rule", async () => {
     const tab = await signInAs("sam");
@@ -417,6 +465,91 @@ describe("a sign-in is never locked out", () => {
     isIn(await signInAs("sam", again), "sam");
     cleanup();
     isIn(await openTab(), "sam");
+  });
+
+  // Whatever way of signing in AuthKit offered, and whatever it made of
+  // max_age: the app sees only a time, and may not depend on it.
+  describe.each([
+    ["the time of the sign-in", undefined],
+    ["the time of the session that ended", "ended"],
+    ["an older time", 1],
+    ["zero", 0],
+    ["a time in milliseconds", 1_800_000_000_000],
+    ["a time as text", "1"],
+    ["no number at all", null],
+  ])("by a token that says %s", (_, says) => {
+    describe.each([
+      ["asks anew", false],
+      ["takes no notice of max_age", true],
+    ])("while AuthKit %s", (__, ignoresMaxAge) => {
+      it.each([
+        ["online", false],
+        ["offline, with the old session still open at WorkOS", true],
+      ])("after a sign-out %s: one tap is enough", async (___, offline) => {
+        const tab = await signInAs("sam");
+        const ended = workos.now;
+        workos.offline = offline;
+        tab.signOut();
+        tab.close();
+        workos.offline = false;
+        workos.refusesLogouts = offline;
+        workos.ignoresMaxAge = ignoresMaxAge;
+        workos.authTimeSays = says === "ended" ? ended : says;
+        const again = await signInAs("sam");
+        isIn(again, "sam");
+        await again.renew();
+        isIn(again, "sam");
+        again.close();
+        isIn(await openTab(), "sam");
+      });
+
+      it("after a sign-out while the way back from AuthKit was under way: two taps are enough", async () => {
+        const start = await openTab();
+        const address = await start.tapSignIn();
+        start.close();
+        const tab = await signInAs("sam");
+        const ended = workos.now;
+        workos.offline = true;
+        tab.signOut();
+        tab.close();
+        workos.offline = false;
+        workos.refusesLogouts = true;
+        workos.ignoresMaxAge = ignoresMaxAge;
+        workos.authTimeSays = says === "ended" ? ended : says;
+        const answer = workos.authorize(address);
+        if (answer.form) throw new Error("AuthKit should still know this browser");
+        const first = await comeBack(address, answer.code);
+        const second = first.page.queryByText("sam is in") ? first : await signInAs("sam", first);
+        isIn(second, "sam");
+        await second.renew();
+        isIn(second, "sam");
+        second.close();
+        isIn(await openTab(), "sam");
+      });
+    });
+  });
+
+  it("by a device with no room for the mark that the next sign-in must be a new one", async () => {
+    const start = await openTab();
+    const address = await start.tapSignIn();
+    start.close();
+    const tab = await signInAs("sam");
+    workos.offline = true;
+    tab.signOut();
+    tab.close();
+    workos.offline = false;
+    workos.refusesLogouts = true;
+    localStorage.removeItem("forteFamily.signInAnew");
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === "forteFamily.signInAnew") throw new DOMException("Full", "QuotaExceededError");
+      setItem.call(this, key, value);
+    });
+    const answer = workos.authorize(address);
+    if (answer.form) throw new Error("AuthKit should still know this browser");
+    const refused = await comeBack(address, answer.code);
+    isOut(refused);
+    isIn(await signInAs("sam", refused), "sam");
   });
 
   it("when the device cannot keep anything new", async () => {

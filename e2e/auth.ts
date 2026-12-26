@@ -8,24 +8,112 @@ export function workosClientId(): string {
   return id;
 }
 
+// Asks WorkOS's staging environment. An error never holds WorkOS's own words,
+// which may repeat what was asked.
+async function askWorkos<T>(method: "GET" | "POST" | "DELETE", path: string, body?: object): Promise<T> {
+  const apiKey = process.env.WORKOS_API_KEY;
+  if (!apiKey) throw new Error("An account of its own needs WORKOS_API_KEY");
+  const res = await fetch(`https://api.workos.com${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: body && JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`WorkOS answered ${res.status} to a ${method} of ${path.split("?")[0]}`);
+  return (res.status === 204 ? undefined : await res.json().catch(() => undefined)) as T;
+}
+
+const USERS = "/user_management/users";
+const INVITATIONS = "/user_management/invitations";
+const ownAddress = () => `e2e-form-${crypto.randomUUID()}@example.org`;
+
+// Runs a test and then clears up after it, in three tries. Something left in
+// staging fails the test, but never hides what the test itself found.
+async function andClearUp(run: () => Promise<void>, clearUp: () => Promise<void>): Promise<void> {
+  const inThreeTries = async () => {
+    for (let left = 2; ; left--) {
+      try {
+        return await clearUp();
+      } catch (err) {
+        if (left === 0) throw new Error("The test left something in staging", { cause: err });
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+  };
+  try {
+    await run();
+  } catch (err) {
+    await inThreeTries().catch((left: unknown) => console.error(left));
+    throw err;
+  }
+  await inThreeTries();
+}
+
+async function deleteUsers(email: string): Promise<void> {
+  const { data } = await askWorkos<{ data: { id: string }[] }>("GET", `${USERS}?email=${encodeURIComponent(email)}`);
+  for (const { id } of data) await askWorkos("DELETE", `${USERS}/${id}`);
+}
+
 // Runs a test with an account of its own in the staging environment, for one
 // that fills in AuthKit's form: a failed test's report shows what was typed, and
 // anyone can download it. Then deletes the account.
 export async function withOwnAccount(run: (account: { email: string; password: string }) => Promise<void>): Promise<void> {
-  const apiKey = process.env.WORKOS_API_KEY;
-  if (!apiKey) throw new Error("An account of its own needs WORKOS_API_KEY");
-  const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" };
-  const users = "https://api.workos.com/user_management/users";
-  const account = { email: `e2e-form-${crypto.randomUUID()}@example.org`, password: `${crypto.randomUUID()}-Aa1!` };
-  const made = await fetch(users, { method: "POST", headers, body: JSON.stringify({ ...account, email_verified: true }) });
-  if (!made.ok) throw new Error(`WorkOS made no account for the test: ${made.status}`);
-  const { id } = (await made.json()) as { id: string };
-  try {
-    await run(account);
-  } finally {
-    const gone = await fetch(`${users}/${id}`, { method: "DELETE", headers });
-    if (!gone.ok) console.error(`The test's account ${id} is still in staging: WorkOS answered ${gone.status}`);
-  }
+  const account = { email: ownAddress(), password: `${crypto.randomUUID()}-Aa1!` };
+  await askWorkos("POST", USERS, { ...account, email_verified: true });
+  await andClearUp(
+    () => run(account),
+    () => deleteUsers(account.email),
+  );
+}
+
+// The same for someone who never signed in and has no password: made as the
+// app makes the account of a Member a Parent adds (convex/lib/workosUsers.ts),
+// with the address only, or by an invitation of WorkOS's own.
+export async function withNewcomer(how: "added" | "invited", run: (email: string) => Promise<void>): Promise<void> {
+  const email = ownAddress();
+  const { id } = await askWorkos<{ id: string }>("POST", how === "added" ? USERS : INVITATIONS, { email });
+  await andClearUp(
+    () => run(email),
+    async () => {
+      // One that was used is no longer pending, and cannot be taken back.
+      if (how === "invited") {
+        const { state } = await askWorkos<{ state: string }>("GET", `${INVITATIONS}/${id}`);
+        if (state === "pending") await askWorkos("POST", `${INVITATIONS}/${id}/revoke`);
+      }
+      await deleteUsers(email);
+    },
+  );
+}
+
+// The codes AuthKit emailed to an address, oldest first. WorkOS drops every
+// email to example.org, and tells of each code it made for one.
+type Code = { id: string; kind: "magic_auth" | "email_verification" };
+async function codesFor(email: string): Promise<Code[]> {
+  const from = new Date(Date.now() - 10 * 60_000).toISOString();
+  const { data } = await askWorkos<{ data: { data: { id: string; email: string; object: Code["kind"] } }[] }>(
+    "GET",
+    `/events?limit=100&range_start=${from}&events=magic_auth.created,email_verification.created`,
+  );
+  return data.filter((event) => event.data.email === email).map((event) => ({ id: event.data.id, kind: event.data.object }));
+}
+
+// Reads the emailed codes of one address, each once.
+export function mailbox(email: string): { nextCode: () => Promise<string> } {
+  const seen = new Set<string>();
+  return {
+    nextCode: async () => {
+      const until = Date.now() + 30_000;
+      while (Date.now() < until) {
+        const fresh = (await codesFor(email)).filter(({ id }) => !seen.has(id));
+        const newest = fresh.at(-1);
+        if (newest) {
+          fresh.forEach(({ id }) => seen.add(id));
+          return (await askWorkos<{ code: string }>("GET", `/user_management/${newest.kind}/${newest.id}`)).code;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      throw new Error("AuthKit emailed no new code within 30 seconds");
+    },
+  };
 }
 
 // Signs in without the AuthKit pages: trades the test account's password for

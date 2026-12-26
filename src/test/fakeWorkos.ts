@@ -16,10 +16,15 @@ export class FakeWorkos {
   offline = false;
   // Leaves auth_time out of the access tokens.
   withoutAuthTime = false;
+  // What the access tokens say instead of the time of the sign-in.
+  authTimeSays: unknown = undefined;
   // Takes no notice of max_age.
   ignoresMaxAge = false;
   // Fails every request to end a session.
   refusesLogouts = false;
+  // How many requests to end a session it answers without ending it, as with an
+  // error of its own. The app cannot read those answers.
+  logoutsToFail = 0;
   // While set, a request to end a session is on its way until this is done.
   logoutsHeld: Promise<void> | null = null;
   sessions = new Map<string, Session>();
@@ -90,7 +95,7 @@ export class FakeWorkos {
     const refreshToken = this.#next("refresh");
     this.#refreshTokens.set(refreshToken, sid);
     const claims: Claims = { sid, sub: session.user, iat: this.now, exp: this.now + 300 };
-    if (!this.withoutAuthTime) claims.auth_time = session.authTime;
+    if (!this.withoutAuthTime) claims.auth_time = this.authTimeSays === undefined ? session.authTime : this.authTimeSays;
     return Response.json({
       user: { object: "user", id: session.user, email: `${session.user}@example.com`, updated_at: session.user },
       access_token: `${base64url({ alg: "none" })}.${base64url(claims)}.x`,
@@ -108,6 +113,10 @@ export class FakeWorkos {
           void this.logoutsHeld!.then(resolve);
           init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
         });
+      }
+      if (this.logoutsToFail > 0) {
+        this.logoutsToFail -= 1;
+        return new Response();
       }
       const sid = url.searchParams.get("session_id")!;
       this.logouts.push(sid);
