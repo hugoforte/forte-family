@@ -17,10 +17,10 @@ export function LostWithSession() {
   );
 }
 
-// Asked at a sign-out that would lose what is typed about a Visit. The page is
-// hidden behind it from the tap on, and it never holds up the sign-out of a
-// Member who walked away: with no answer it goes on by itself (ADR-0012).
-export function UnsavedVisit({ unsaved, onBack, onLose, onSignOut }: { unsaved: boolean; onBack: () => void; onLose: () => void; onSignOut: () => void }) {
+// Asked at a sign-out that would lose what is typed in a form of Health. The
+// page is hidden behind it from the tap on, and it never holds up the sign-out
+// of a Member who walked away: with no answer it goes on by itself (ADR-0012).
+export function UnsavedForms({ unsaved, what, onBack, onLose, onSignOut }: { unsaved: boolean; what: string; onBack: () => void; onLose: () => void; onSignOut: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
 
@@ -44,7 +44,7 @@ export function UnsavedVisit({ unsaved, onBack, onLose, onSignOut }: { unsaved: 
       <h1 ref={title} tabIndex={-1}>
         Sign out without saving?
       </h1>
-      <p className="lede">What you wrote about a Visit is not saved. With no answer, you are signed out in {WAIT_MS / 1000} seconds and it is lost.</p>
+      <p className="lede">What you wrote about {what} is not saved. With no answer, you are signed out in {WAIT_MS / 1000} seconds and it is lost.</p>
       <button type="button" onClick={onBack} className="btn btn-primary btn-lg">
         Go back to it
       </button>

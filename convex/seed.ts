@@ -2,18 +2,19 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { env, internalMutation, type MutationCtx } from "./_generated/server";
 import { recordActivity } from "./lib/activity";
-import { healthPeople, insertObservation, insertVisit, readObservations, readVisitsSince } from "./lib/healthAccess";
+import { healthPeople, insertMedication, insertObservation, insertVisit, readMedications, readObservations, readVisitsSince } from "./lib/healthAccess";
+import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_FAMILY_NAME, DEMO_MEMBERS, demoObservations, demoVisits } from "./seedData";
+import { DEMO_FAMILY_NAME, DEMO_MEMBERS, demoMedications, demoObservations, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` when Vercel builds a
 // branch's preview (see vercel.json): a made-up Family, with made-up
-// Observations and Visits, whose test accounts the end-to-end tests sign in
-// as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is "true", which
-// only previews and dev have. On a deployment whose Family has started it only
-// gives the made-up Members the Observations and the Visits they lack.
+// Observations, Visits and Medications, whose test accounts the end-to-end
+// tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is
+// "true", which only previews and dev have. On a deployment whose Family has
+// started it only gives the made-up Members what they lack of these.
 export const preview = internalMutation({
   args: {},
   returns: v.null(),
@@ -40,9 +41,12 @@ export const preview = internalMutation({
   },
 });
 
-// A made-up Member's Observations and Visits, each as if they had added it
-// themselves. No Observation for one who has some, no Visit for one who has
-// some, and neither for one whose Access to Health was turned Off.
+// How long a made-up Member has taken their Medications.
+const TAKEN_FOR = 30 * 24 * 60 * 60 * 1000;
+
+// A made-up Member's Observations, Visits and Medications, each as if they had
+// added it themselves. None of a kind for one who has some of it, and none at
+// all for one whose Access to Health was turned Off.
 async function seedHealth(ctx: MutationCtx, member: Doc<"members">, email: (typeof DEMO_MEMBERS)[number]["email"]): Promise<void> {
   const caller = { kind: "member", member } as const;
   if ((await healthPeople(ctx, caller)).length === 0) return;
@@ -55,5 +59,12 @@ async function seedHealth(ctx: MutationCtx, member: Doc<"members">, email: (type
   }
   if ((await readVisitsSince(ctx, caller, member._id, 0, 1)).length === 0) {
     for (const typed of demoVisits(email, now)) await insertVisit(ctx, caller, member._id, parseVisit(typed));
+  }
+  const { taken, stopped } = await readMedications(ctx, caller, member._id, 0);
+  if (taken.length + stopped.length === 0) {
+    for (const typed of demoMedications(email)) {
+      const { name, ...timing } = parseMedication(typed);
+      await insertMedication(ctx, caller, member._id, { name, schedules: startedAt([], timing, now - TAKEN_FOR) });
+    }
   }
 }

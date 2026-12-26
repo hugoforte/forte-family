@@ -1,11 +1,16 @@
-import { Component, useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { ConvexError } from "convex/values";
 import { userMessage } from "../lib/errors";
 
 // The time, read again every minute and whenever the tab comes back into
-// view, so a tab left open for days shows a notice once it is due.
-export function useNow(): number {
+// view, so a tab left open for days shows a notice once it is due. Read again
+// too when `news` changes: what it says can be of a moment ago, and later than
+// the last minute.
+export function useNow(news = ""): number {
   const [now, setNow] = useState(() => Date.now());
+  useLayoutEffect(() => {
+    if (news !== "") setNow(Date.now());
+  }, [news]);
   useEffect(() => {
     const tick = () => setNow(Date.now());
     const timer = setInterval(tick, 60_000);

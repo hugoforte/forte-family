@@ -109,6 +109,11 @@ describe("seed.preview", () => {
     const visits = await t.run(async (ctx) => ctx.db.query("visits").collect());
     expect(members.map((m) => visits.filter((v) => v.memberId === m._id).length)).toEqual([3, 1, 2, 1]);
     expect(visits.filter((v) => v.memberId === pat._id).map((v) => [v.at > isNow.now, v.note !== undefined])).toEqual([[true, true], [false, false], [false, true]]);
+    // Medications with a time and one without, taken for long enough that a
+    // Dose is due at any time of the day.
+    const medications = await t.run(async (ctx) => ctx.db.query("medications").collect());
+    expect(members.map((m) => medications.filter((x) => x.memberId === m._id).map((x) => x.schedules[0].times.length))).toEqual([[2, 0], [], [3], []]);
+    expect(medications.every((x) => x.schedules[0].from < isNow.now - 7 * 24 * 60 * 60 * 1000)).toBe(true);
     // The Activity names who joined, and nothing of anyone's Health.
     const actions = await t.run(async (ctx) => (await ctx.db.query("activity").collect()).map((e) => e.action));
     expect(actions).toEqual(["family.started", "member.added", "member.added", "member.added"]);
@@ -134,15 +139,18 @@ describe("seed.preview", () => {
     const seeded = await whose();
     expect([...new Set(seeded)].sort()).toEqual([kept.pat, kept.sam].sort());
     expect(seeded).toHaveLength(85);
-    // Its Visits come on their own, so a preview from before them gets them too.
+    // Its Visits and Medications come on their own, so a preview from before
+    // them gets them too.
     const visits = async () => (await t.run(async (ctx) => ctx.db.query("visits").collect())).length;
-    expect(await visits()).toBe(7);
+    const medications = async () => (await t.run(async (ctx) => ctx.db.query("medications").collect())).length;
+    expect([await visits(), await medications()]).toEqual([7, 3]);
     await t.run(async (ctx) => {
       for (const v of await ctx.db.query("visits").collect()) await ctx.db.delete("visits", v._id);
+      for (const m of await ctx.db.query("medications").collect()) await ctx.db.delete("medications", m._id);
     });
     await t.mutation(internal.seed.preview, {});
     await t.mutation(internal.seed.preview, {});
-    expect(await visits()).toBe(5);
+    expect([await visits(), await medications()]).toEqual([5, 3]);
     expect(await whose()).toEqual(seeded);
     expect(await t.run(async (ctx) => (await ctx.db.query("activity").collect()).length)).toBe(4);
   });

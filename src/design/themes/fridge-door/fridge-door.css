@@ -409,7 +409,7 @@ html[data-ff-theme="fridge-door"] .btn:not(:disabled, [aria-disabled="true"], .b
   html[data-ff-theme="fridge-door"] :is(.form-msg, .levels-help, .area-tile > svg, .row-icon, .btn-primary) { border: 1px solid; }
   html[data-ff-theme="fridge-door"] :is(.tabbar .tab-icon, .area-tile > svg, .row-icon) { background: none; color: inherit; }
   html[data-ff-theme="fridge-door"][data-theme] .tabbar a[aria-current="page"] .tab-icon,
-  html[data-ff-theme="fridge-door"] .chips [aria-pressed="true"],
+  html[data-ff-theme="fridge-door"] :is(.chips, .day-chips) [aria-pressed="true"],
   html[data-ff-theme="fridge-door"][data-theme] .seg :is([aria-current="page"], [aria-pressed="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   html[data-ff-theme="fridge-door"] :is(.btn-quiet, .btn-danger) { border-color: Canvas; }
   html[data-ff-theme="fridge-door"] .theme-pick:has(input:checked) { outline: 2px solid Highlight; }

@@ -67,7 +67,7 @@ One part of the Family's life that Access is set for: Calendar, Tasks, Chores an
 _Avoid_: Module, feature, scope
 
 **Access**:
-What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them. In Chores and Rewards, a Child and their Agent may only mark the Child's own Chores done and spend the Child's own Points; every other change they make there waits as a Proposal. In Health, Access is checked together with whose record it is: a Member opens their own and a Parent a Child's, a Child's delete waits as a Proposal, and no Agent opens any.
+What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them. In Chores and Rewards, a Child and their Agent may only mark the Child's own Chores done and spend the Child's own Points; every other change they make there waits as a Proposal. In Health, Access is checked together with whose record it is: a Member opens their own and a Parent a Child's, a Child adds and changes their own Observations and marks their own Doses while every other change they make waits as a Proposal, and no Agent opens any.
 _Avoid_: Permission, right, scope
 
 **Proposal**:

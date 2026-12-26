@@ -17,10 +17,11 @@ import { Connections } from "./pages/Connections";
 import { TrainingImport } from "./pages/TrainingImport";
 import { Health } from "./pages/Health";
 import { HealthAdd } from "./pages/HealthAdd";
+import { HealthMedications } from "./pages/HealthMedications";
 import { HealthTrends } from "./pages/HealthTrends";
 import { HealthVisits } from "./pages/HealthVisits";
-import { OpenVisitProvider } from "./pages/openVisit";
-import { LostWithSession } from "./pages/UnsavedVisit";
+import { OpenForms } from "./pages/openForms";
+import { LostWithSession } from "./pages/UnsavedForms";
 import { Notifications } from "./pages/Notifications";
 import { More } from "./pages/More";
 import { Activity } from "./pages/Activity";
@@ -93,7 +94,7 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
   }
 
   return (
-    <OpenVisitProvider key={viewer._id} onUnsaved={onUnsaved}>
+    <OpenForms key={viewer._id} onUnsaved={onUnsaved}>
       <AppShell viewer={viewer}>
         <Routes>
           <Route path="/" element={<Home viewer={viewer} />} />
@@ -106,6 +107,7 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/health/add" element={<HealthAdd viewer={viewer} />} />
           <Route path="/health/trends" element={<HealthTrends viewer={viewer} />} />
           <Route path="/health/visits" element={<HealthVisits viewer={viewer} />} />
+          <Route path="/health/medications" element={<HealthMedications viewer={viewer} />} />
           <Route path="/notifications" element={<Notifications viewer={viewer} />} />
           <Route path="/theme" element={<Theme viewer={viewer} />} />
           <Route path="/more" element={<More viewer={viewer} />} />
@@ -117,6 +119,6 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </AppShell>
-    </OpenVisitProvider>
+    </OpenForms>
   );
 }

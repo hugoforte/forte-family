@@ -45,6 +45,7 @@ vi.mock("convex/react", () => ({
     // HealthVisits.test.tsx has the Visits on this page.
     if (name === "health:visitsSince") return { visits: [], more: false };
     if (name === "health:visitsAsked") return [];
+    if (name === "health:doses") return { scheduled: [], asNeeded: [], mayMark: true };
     throw new Error(`Unexpected query ${name}`);
   },
   // It hands an Error over rather than throwing it.
@@ -68,6 +69,7 @@ vi.mock("convex/react", () => ({
 
 import { Health } from "./Health";
 import { HealthAdd } from "./HealthAdd";
+import { OpenMedicationProvider } from "./openMedication";
 import { OpenVisitProvider } from "./openVisit";
 
 const NOW = new Date(2026, 11, 25, 20, 0).getTime();
@@ -95,7 +97,9 @@ function show(viewer: Doc<"members">, at: string | { pathname: string; state: un
   );
   render(
     <OpenVisitProvider>
-      <RouterProvider router={router} />
+      <OpenMedicationProvider>
+        <RouterProvider router={router} />
+      </OpenMedicationProvider>
     </OpenVisitProvider>,
   );
   return router;

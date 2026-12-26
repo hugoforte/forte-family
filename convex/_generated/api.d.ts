@@ -37,6 +37,8 @@ import type * as lib_exercises from "../lib/exercises.js";
 import type * as lib_healthAccess from "../lib/healthAccess.js";
 import type * as lib_mcp from "../lib/mcp.js";
 import type * as lib_mcpArgs from "../lib/mcpArgs.js";
+import type * as lib_medicationRules from "../lib/medicationRules.js";
+import type * as lib_medications from "../lib/medications.js";
 import type * as lib_money from "../lib/money.js";
 import type * as lib_notify from "../lib/notify.js";
 import type * as lib_observationRules from "../lib/observationRules.js";
@@ -108,6 +110,8 @@ declare const fullApi: ApiFromModules<{
   "lib/healthAccess": typeof lib_healthAccess;
   "lib/mcp": typeof lib_mcp;
   "lib/mcpArgs": typeof lib_mcpArgs;
+  "lib/medicationRules": typeof lib_medicationRules;
+  "lib/medications": typeof lib_medications;
   "lib/money": typeof lib_money;
   "lib/notify": typeof lib_notify;
   "lib/observationRules": typeof lib_observationRules;

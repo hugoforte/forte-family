@@ -52,8 +52,10 @@ describe("the way to a Health table", () => {
     expect(Object.keys(sources)).toEqual(expect.arrayContaining(["health.ts", "mcp.ts", "lib/healthAccess.ts", "lib/access.ts", "connectors/index.ts"]));
   });
 
-  it("is lib/healthAccess.ts alone: no other file names one", () => {
-    expect(Object.keys(sources).filter((path) => namesHealth(sources[path]))).toEqual(["lib/healthAccess.ts"]);
+  // The schema names one where a Dose says which Medication it is of.
+  it("is lib/healthAccess.ts alone: no other file names one, but the schema that declares them", () => {
+    expect(Object.keys(sources).filter((path) => namesHealth(sources[path])).sort()).toEqual(["lib/healthAccess.ts", "schema.ts"]);
+    expect(sources["schema.ts"]).not.toMatch(/\bdb\b|ctx/);
   });
 
   it("cannot be hidden: every file names the table it reads, in place", () => {
@@ -62,8 +64,8 @@ describe("the way to a Health table", () => {
   });
 
   it("is asked for by these files only, so that each new one is looked at", () => {
-    const importers = Object.keys(sources).filter((path) => /from "(\.\/|\.\.\/)*(lib\/)?(healthAccess|observations|visits)"/.test(sources[path]));
-    expect(importers.sort()).toEqual(["health.ts", "lib/observations.ts", "lib/proposals.ts", "lib/visits.ts", "seed.ts"]);
+    const importers = Object.keys(sources).filter((path) => /from "(\.\/|\.\.\/)*(lib\/)?(healthAccess|observations|visits|medications)"/.test(sources[path]));
+    expect(importers.sort()).toEqual(["health.ts", "lib/medications.ts", "lib/observations.ts", "lib/proposals.ts", "lib/visits.ts", "seed.ts"]);
   });
 
   it("knows every table: each holds Health or is known not to", () => {

@@ -57,7 +57,7 @@ export function VisitsAtAGlance({ of, person }: { of: string; person: Person }) 
               <Link
                 to="/health/visits"
                 state={whose}
-                onClick={() => open(person._id, visit, true)}
+                onClick={() => open(person._id, visit, { toNote: true })}
                 aria-label={`What came of it? ${visitTitle(visit)}, ${dayText(visit.at, now)}`}
                 className="text-link"
               >

@@ -149,6 +149,23 @@ test("a Child sees their Visits, and sends each change to a Parent first", async
   await expect(page.getByRole("button", { name: "Add a Visit" })).toBeFocused();
 });
 
+test("a Child sees their Medications, and sends each change to a Parent first", async ({ page }) => {
+  await page.goto("/health/medications");
+  await expect(page.getByRole("heading", { level: 1, name: "Medications" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Doses today" })).toBeVisible();
+  await expectPhoneLayout(page);
+  await page.getByRole("button", { name: "Edit Example syrup" }).click();
+  const form = page.getByRole("form", { name: "Edit a Medication" });
+  await form.getByLabel("How much").fill("2 spoons");
+  await expect(form.getByText("It starts the day after a Parent says yes.")).toBeVisible();
+  await expect(form.getByRole("button", { name: "Send to a Parent" })).toBeVisible();
+  await expect(form.getByRole("button", { name: "Ask a Parent to stop it" })).toBeVisible();
+  await expectPhoneLayout(page);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Edit Example syrup" })).toBeFocused();
+});
+
 test("a Child has no Activity", async ({ page }) => {
   await page.goto("/more");
   await expect(page.getByRole("main").getByRole("link", { name: /^Family/ })).toBeVisible();

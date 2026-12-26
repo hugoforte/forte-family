@@ -1,17 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { VISIT_KINDS, visitTitle } from "../../convex/lib/visitRules";
 import type { Ask } from "../../convex/lib/visits";
-import { PageMessage, type Message } from "../design/changedSince";
 import { Empty } from "../design/Empty";
-import { HealthNav, NoConnection, type Person } from "../design/healthUi";
-import { PagePart, ShowErrorMessage, useNow } from "../design/notices";
+import type { Person } from "../design/healthUi";
+import { useNow } from "../design/notices";
 import { dayText, startOfDay } from "../lib/time";
 import { asksWhatCame, ASKS_FOR_DAYS, isOver } from "../lib/visits";
-import { nameOf, WhoseHealth, WhoSees } from "./ObservationFields";
+import { HealthFormPage, Section } from "./HealthFormPage";
+import { nameOf, WhoSees } from "./ObservationFields";
 import { useOpenVisit, type Visit } from "./openVisit";
 import { VisitForm } from "./VisitForm";
 import { VisitNote, VisitText } from "./VisitText";
@@ -21,124 +21,26 @@ const PAGE = 20;
 // A Member's Visits: what is coming up, what they had, and what came of it.
 // The form takes the place of the lists while it is open.
 export function HealthVisits({ viewer }: { viewer: Doc<"members"> }) {
-  const { form } = useOpenVisit();
+  const visit = useOpenVisit();
   return (
-    <section className={`page ${form ? "" : "page-columns"}`}>
-      <ShowErrorMessage>
-        <VisitsContent viewer={viewer} />
-      </ShowErrorMessage>
-    </section>
-  );
-}
-
-const Head = () => (
-  <div className="page-head">
-    <h1>Visits</h1>
-  </div>
-);
-
-function VisitsContent({ viewer }: { viewer: Doc<"members"> }) {
-  const people = useQuery(api.health.people, {});
-  const { form, unsaved, open, close } = useOpenVisit();
-  // Whose stays with the address, for the way back to the same Health: an id
-  // says nothing of it.
-  const carried = useLocation().state as { whose?: string } | null;
-  const [whose, setWhose] = useState(carried?.whose);
-  const navigate = useNavigate();
-  useEffect(() => {
-    if (carried?.whose !== whose) void navigate(".", { replace: true, state: { whose } });
-  }, [carried, whose, navigate]);
-  const [message, setMessage] = useState<Message | null>(null);
-
-  // A form with nothing typed in it closes when the Member leaves the page.
-  // One that holds something waits for them (openVisit.tsx).
-  const leave = useRef(() => {});
-  useEffect(() => {
-    leave.current = () => {
-      if (form && !unsaved && !form.saving) close();
-    };
-  });
-  const isShown = useRef(false);
-  useEffect(() => {
-    isShown.current = true;
-    return () => {
-      isShown.current = false;
-      // React takes a page away and puts it back at once in development.
-      queueMicrotask(() => {
-        if (!isShown.current) leave.current();
-      });
-    };
-  }, []);
-
-  // What is typed never moves to another Member's Health.
-  const lostSight = form !== null && people !== undefined && !people.some((p) => p._id === form.whose);
-  useEffect(() => {
-    if (!lostSight) return;
-    close();
-    setMessage({ lost: "You no longer have Access to this Health. What you wrote about a Visit is not saved." });
-  }, [lostSight, close]);
-
-  // The form that closes had the focus: it goes back to what opened it, before
-  // the page's message would take it.
-  const opener = useRef<string | null>(null);
-  const lists = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (form) {
-      opener.current = form.opened?._id ?? "new";
-      setWhose(form.whose);
-    } else if (opener.current !== null) {
-      if (document.activeElement === document.body) lists.current?.querySelector<HTMLElement>(`[data-opens="${opener.current}"]`)?.focus();
-      opener.current = null;
-    }
-  }, [form]);
-
-  if (!people || lostSight) {
-    return (
-      <>
-        <Head />
-        <NoConnection />
-        <p role="status" className="meta">Loading…</p>
-      </>
-    );
-  }
-  if (people.length === 0) {
-    return (
-      <>
-        <Head />
-        <PageMessage message={message} />
-        <p role="alert" className="refusal">No Access to Health</p>
-      </>
-    );
-  }
-  const person = people.find((p) => p._id === (form?.whose ?? whose)) ?? people[0];
-  const openHere = (visit: Visit | null, toNote = false) => {
-    setMessage(null);
-    open(person._id, visit, toNote);
-  };
-  return (
-    <>
-      {form && <VisitForm viewer={viewer} person={person} people={people} onDone={setMessage} />}
-      {/* Kept while the form is open, so that they are as the Member left them. */}
-      <div ref={lists} className={form ? "hidden" : "contents"}>
-        <Head />
-        <HealthNav whose={person._id} />
-        {people.length > 1 && (
-          <WhoseHealth
-            people={people}
-            person={person}
-            onPick={(id) => {
-              setWhose(id);
-              setMessage(null);
-            }}
-          />
-        )}
-        <PageMessage message={message} takesFocus />
-        <NoConnection />
-        <PagePart key={person._id} what="The Visits" failed={(text) => <div className="col">{text}</div>}>
-          <Lists viewer={viewer} person={person} people={people} onOpen={openHere} />
-        </PagePart>
-      </div>
-    </>
+    <HealthFormPage
+      title="Visits"
+      what="The Visits"
+      lost="You no longer have Access to this Health. What you wrote about a Visit is not saved."
+      open={visit}
+      form={(shown) => <VisitForm viewer={viewer} {...shown} />}
+      lists={({ person, people, clear }) => (
+        <Lists
+          viewer={viewer}
+          person={person}
+          people={people}
+          onOpen={(opened, toNote) => {
+            clear();
+            visit.open(person._id, opened, { toNote });
+          }}
+        />
+      )}
+    />
   );
 }
 
@@ -209,14 +111,7 @@ function Lists({ viewer, person, people, onOpen }: { viewer: Doc<"members">; per
   );
 }
 
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <div className="section gap-3">
-    <h2>{title}</h2>
-    {children}
-  </div>
-);
-
-const ToProposals = () => (
+export const ToProposals = () => (
   <Link to="/proposals" className="text-link">
     Decide in Proposals
   </Link>

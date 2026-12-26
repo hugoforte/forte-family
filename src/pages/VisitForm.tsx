@@ -21,7 +21,7 @@ const PROPOSED = "Sent to a Parent as a Proposal.";
 // The one form of a Visit: to add it, to change it, and to write what came of
 // it. What is typed lives above the page (openVisit.tsx).
 export function VisitForm({ viewer, person, people, onDone }: { viewer: Doc<"members">; person: Person; people: Person[]; onDone: Notify }) {
-  const { form: open, unsaved, change, load, close } = useOpenVisit();
+  const { form: open, unsaved, change, makeNew, load, close } = useOpenVisit();
   const form = open!;
   const { opened, typed, saving, error } = form;
   const add = useMutation(api.health.addVisit);
@@ -169,7 +169,7 @@ export function VisitForm({ viewer, person, people, onDone }: { viewer: Doc<"mem
               <p role="alert" className="meta">
                 <strong className="row-title">This Visit is gone.</strong> It was deleted while you were editing it. What you wrote is still here: add it as a new Visit, or cancel.
               </p>
-              <button type="button" onClick={() => change({ opened: null, error: null })} className="btn btn-secondary btn-block">
+              <button type="button" onClick={makeNew} className="btn btn-secondary btn-block">
                 Make it a new Visit
               </button>
             </div>
