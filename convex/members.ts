@@ -122,7 +122,8 @@ export const add = mutation({
 });
 
 // The person's WorkOS user stays, and gets them nowhere: every function and the
-// MCP endpoint look for the Member of a sign-in, and find none.
+// MCP endpoint look for the Member of a sign-in, and find none. Their Health
+// records stay in the database, and lib/healthAccess.ts opens them for nobody.
 export const remove = mutation({
   args: { memberId: v.id("members") },
   returns: v.null(),

@@ -1,0 +1,25 @@
+---
+status: accepted
+---
+
+# Health is checked by record
+
+In every other Area, Access decides what a Member may do, and a record there is Shared. In Health, Access is half the question: a function also asks whether the caller may open this one Member's Health. A Member may open their own, and a Parent may open a Child's ([ADR-0010](0010-parents-see-their-childrens-health.md)). A Parent may not open the other Parent's. One module, `convex/lib/healthAccess.ts`, answers both questions, and it is the only code that reads or writes a Health table.
+
+No Agent opens Health, whatever its Access, until a later decision says which records may go to an AI client: what an Agent reads leaves the Family for good.
+
+This narrows one line of [ADR-0005](0005-agents-act-through-access-and-proposals.md), "every change waits as a Proposal until either Parent approves or declines it": a Proposal about a Parent's own Private Health record is decided by that Parent alone, and the other Parent does not see that it exists. All other lines of ADR-0005 stay as they are.
+
+## Consequences
+
+- **One answer for no.** A record that is someone else's, that is gone or that never was gives the same refusal. A version conflict or a wrong value is only told to someone who may open the record.
+- **Values stay in Health.** No value, and no time of a record, goes into the Activity, a Proposal's summary, a notification, a log or an error. A Child's change leaves a line in the Activity with its kind. A Parent's own change leaves none, because both Parents read the Activity.
+- **Convex checks no health value.** Convex writes the whole value into the log when an argument, a return value or a document does not match its validator. So a public Health function that changes something takes its arguments unchecked and parses them itself, with refusals that never repeat what was sent, and one that reads declares no `returns`. A change to a Health table's schema must fit every row there is, because a refused row is printed in the build log of the deploy.
+- **A Proposal keeps no value.** The arguments of a Health Proposal are emptied when it is decided, and when the record it is about changes or goes.
+- **A Child deletes nothing alone.** A Child adds and changes their own Observations at once, and their delete waits as a Proposal, so that a Parent sees what goes.
+- **A removed Member's Health** stays in the database, and nobody can open it in the app.
+- A new public Health function is added to the table in `convex/health.test.ts`, which calls it as every kind of caller. A new table is named in `convex/lib/healthAccess.ts` if it holds Health. A test fails until both are done.
+
+## What this cannot do
+
+A Parent's Health is private from the other Parent in the app, not from the person who runs the deployment. Whoever can open the Convex dashboard can read every table, and whoever holds a key of the Backups can read every Backup, also of a record deleted in the last 30 nights. Encrypting the fields would not change that, because the same person holds the key.

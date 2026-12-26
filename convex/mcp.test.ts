@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { exportJWK, generateKeyPair, SignJWT, type JWK, type JWTPayload } from "jose";
 import { api } from "./_generated/api";
 import authConfig from "./auth.config";
+import { AREAS } from "./lib/accessRules";
 import { forgetAuthkitKeys } from "./lib/agentToken";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
@@ -285,6 +286,36 @@ describe("the MCP endpoint", () => {
     expect((await callTool(t, "user_child", "my_proposals")).structuredContent).toEqual({
       proposals: [expect.objectContaining({ summary: "By the agent in notes", area: "Notes", status: "Waiting for a Parent" })],
     });
+  });
+});
+
+describe("Health over MCP", () => {
+  it("is in no tool, whatever an Agent's Access: nothing any tool answers holds a record, its kind or a Proposal about it", async () => {
+    const t = newTest();
+    const { asParent, asChild, parentId, childId } = await familyWithParentAndChild(t);
+    for (const memberId of [parentId, childId]) {
+      for (const area of AREAS) await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId }, area, level: "act" });
+      await asParent.mutation(api.health.addObservation, { memberId, kind: "weight", at: Date.UTC(2026, 0, 15), value: 61.237 });
+    }
+    const [own] = (await asChild.query(api.health.observations, { memberId: childId, paginationOpts: { numItems: 1, cursor: null } })).page;
+    await asChild.mutation(api.health.removeObservation, { observationId: own._id, version: 1 });
+    const start = await t.run(async (ctx) => ctx.db.query("observations").collect());
+
+    for (const sub of ["user_parent", "user_child"]) {
+      const token = await tokenFor(sub);
+      const list = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const { tools } = ((await list.json()) as { result: { tools: { name: string; description: string }[] } }).result;
+      expect(tools.length).toBeGreaterThan(10);
+      expect(JSON.stringify(tools)).not.toMatch(/health|observation/i);
+      for (const { name } of tools) {
+        for (const args of [{}, { member: "Sam" }, { member: "Pat" }]) {
+          const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+          expect([name, res.status]).toEqual([name, 200]);
+          expect([name, await res.text()]).toEqual([name, expect.not.stringMatching(/61\.237|a Weight|observation/i)]);
+        }
+      }
+    }
+    expect(await t.run(async (ctx) => ctx.db.query("observations").collect())).toEqual(start);
   });
 });
 

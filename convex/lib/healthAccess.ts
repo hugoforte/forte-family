@@ -1,0 +1,130 @@
+// The only way to a Health table (ADR-0012). In Health, Access to the Area is
+// half the question: every function here also asks whether the caller may open
+// this one Member's Health, before it reads or writes a record.
+// healthAccess.test.ts fails when any other file names a Health table.
+//
+// One answer for no: a record that is someone else's, is gone or never was
+// gives the same refusal, so nobody learns that it exists. So does the Health
+// of a removed Member, which stays in the database and opens for nobody.
+import { ConvexError } from "convex/values";
+import type { PaginationOptions, PaginationResult } from "convex/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import { requireAccess, type Caller } from "./access";
+import type { ObservationFields } from "./observationRules";
+import { EMPTIED_ARGS, MAX_WAITING_PER_PROPOSER } from "./proposals";
+
+// Every table that holds Health. A new one is added here, or its test fails.
+export const HEALTH_TABLES = ["observations"] as const;
+
+export const NO_SUCH_RECORD = "There is no such Health record, or you may not open it";
+
+// Who may open whose: a Member their own, and a Parent a Child's (ADR-0010).
+// Never a Parent the other Parent's.
+function mayOpen(member: Doc<"members">, of: Doc<"members">): boolean {
+  return member._id === of._id || (member.role === "parent" && of.role === "child");
+}
+
+// The Member whose Health the caller asked for, once they may open it. No
+// Agent may, whatever its Access: what one reads leaves the Family for good.
+export async function openHealthOf(ctx: QueryCtx | MutationCtx, caller: Caller, memberId: string): Promise<Doc<"members">> {
+  if (caller.kind !== "member") throw new ConvexError("No Agent has Access to Health yet");
+  await requireAccess(ctx, caller, "health", "read");
+  const id = ctx.db.normalizeId("members", memberId);
+  const member = id ? await ctx.db.get("members", id) : null;
+  if (!member || !mayOpen(caller.member, member)) throw new ConvexError(NO_SUCH_RECORD);
+  return member;
+}
+
+// One Member's Observations, newest first, of one kind or of all.
+export async function readObservations(
+  ctx: QueryCtx,
+  caller: Caller,
+  memberId: string,
+  kind: string | undefined,
+  paginationOpts: PaginationOptions,
+): Promise<PaginationResult<Doc<"observations">>> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  const table = ctx.db.query("observations");
+  const rows =
+    kind === undefined
+      ? table.withIndex("by_member_at", (q) => q.eq("memberId", member._id))
+      : table.withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind));
+  return await rows.order("desc").paginate(paginationOpts);
+}
+
+// One Observation and whose it is. With a version, as the caller saw it then:
+// only someone who may open it hears that it changed.
+export async function openObservation(
+  ctx: QueryCtx | MutationCtx,
+  caller: Caller,
+  observationId: string,
+  version?: number,
+): Promise<{ observation: Doc<"observations">; member: Doc<"members"> }> {
+  const id = ctx.db.normalizeId("observations", observationId);
+  const observation = id ? await ctx.db.get("observations", id) : null;
+  // Asked about nobody when there is none, for the same refusals in the same order.
+  const member = await openHealthOf(ctx, caller, observation?.memberId ?? "");
+  if (!observation) throw new ConvexError(NO_SUCH_RECORD);
+  if (version !== undefined && observation.version !== version) {
+    throw new ConvexError("That Observation changed since; look at it again");
+  }
+  return { observation, member };
+}
+
+export async function insertObservation(
+  ctx: MutationCtx,
+  caller: Caller,
+  memberId: string,
+  fields: ObservationFields & { kind: string },
+): Promise<Doc<"members">> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  await ctx.db.insert("observations", { ...fields, memberId: member._id, version: 1 });
+  return member;
+}
+
+export async function changeObservation(
+  ctx: MutationCtx,
+  caller: Caller,
+  observationId: string,
+  version: number,
+  fields: ObservationFields,
+): Promise<{ observation: Doc<"observations">; member: Doc<"members"> }> {
+  const opened = await openObservation(ctx, caller, observationId, version);
+  await ctx.db.patch("observations", opened.observation._id, {
+    at: fields.at,
+    value: fields.value,
+    second: fields.second,
+    version: opened.observation.version + 1,
+  });
+  await emptyStaleProposals(ctx, opened.observation);
+  return opened;
+}
+
+export async function deleteObservation(
+  ctx: MutationCtx,
+  caller: Caller,
+  observationId: string,
+  version: number,
+): Promise<{ observation: Doc<"observations">; member: Doc<"members"> }> {
+  const opened = await openObservation(ctx, caller, observationId, version);
+  await ctx.db.delete("observations", opened.observation._id);
+  await emptyStaleProposals(ctx, opened.observation);
+  return opened;
+}
+
+// A waiting Proposal about a record that has changed or gone can never be
+// applied, so what it asked for is emptied at once. It stays in the queue for
+// a Parent to decline. Only the Member themselves ever proposes a change to
+// their own record: a Parent makes theirs directly, and no Agent gets in.
+async function emptyStaleProposals(ctx: MutationCtx, observation: { _id: Id<"observations">; memberId: Id<"members"> }): Promise<void> {
+  const waiting = await ctx.db
+    .query("proposals")
+    .withIndex("by_proposer_status", (q) => q.eq("proposerKind", "member").eq("proposerId", observation.memberId).eq("status", "pending"))
+    .take(MAX_WAITING_PER_PROPOSER);
+  for (const proposal of waiting) {
+    if (proposal.area !== "health") continue;
+    const { observationId } = JSON.parse(proposal.args) as { observationId?: unknown };
+    if (observationId === observation._id) await ctx.db.patch("proposals", proposal._id, { args: EMPTIED_ARGS });
+  }
+}

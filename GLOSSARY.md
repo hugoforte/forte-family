@@ -67,11 +67,11 @@ One part of the Family's life that Access is set for: Calendar, Tasks, Chores an
 _Avoid_: Module, feature, scope
 
 **Access**:
-What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them. In Chores and Rewards, a Child and their Agent may only mark the Child's own Chores done and spend the Child's own Points; every other change they make there waits as a Proposal.
+What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them. In Chores and Rewards, a Child and their Agent may only mark the Child's own Chores done and spend the Child's own Points; every other change they make there waits as a Proposal. In Health, Access is checked together with whose record it is: a Member opens their own and a Parent a Child's, a Child's delete waits as a Proposal, and no Agent opens any.
 _Avoid_: Permission, right, scope
 
 **Proposal**:
-A change an Agent or Child asked for that waits until a Parent approves or declines it. Either Parent may decide it.
+A change an Agent or Child asked for that waits until a Parent approves or declines it. Either Parent may decide it, but one about a Parent's own Private Health record is seen and decided by that Parent alone.
 _Avoid_: Suggestion, request, pending change
 
 **Earlier Version**:
@@ -140,6 +140,10 @@ _Avoid_: Measurement, reading, vital, data point
 A Member's own usual range for one kind of Observation, worked out from their past Observations.
 _Avoid_: Norm, average
 
+**Health Document**:
+A file kept in a Member's Health: a Lab Report or the document of a Body Scan.
+_Avoid_: Attachment, upload, medical file
+
 **Lab Report**:
 The document a lab issues for one blood test, holding several Lab Results.
 _Avoid_: Blood work, test results
@@ -159,6 +163,10 @@ _Avoid_: Unverified, parsed value
 **Alert**:
 A flag that a Member's Observations have drifted from the reference range or their Baseline.
 _Avoid_: Warning, alarm
+
+**Write-up**:
+A few sentences by an Agent on how a Member's Observations moved, marked as written by AI.
+_Avoid_: Report, analysis, insight
 
 **Medication**:
 A medicine or supplement a Member takes, on a Schedule.

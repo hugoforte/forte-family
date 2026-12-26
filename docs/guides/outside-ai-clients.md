@@ -34,7 +34,7 @@ How an AI client outside ForteFamily (a chat app or a coding agent that speaks M
 | `delete_workout` | Asks to delete a Workout; it always waits as a Proposal |
 | `add_exercise` | Adds an Exercise the catalog lacks, for the whole Family; from a Child's Agent it waits as a Proposal |
 
-Every tool that takes arguments describes them in its input schema. Each later slice adds the tools of its Area, behind the same Access checks.
+Every tool that takes arguments describes them in its input schema. Each later slice adds the tools of its Area, behind the same Access checks. No tool reaches Health, and the backend refuses an Agent there even at Act ([ADR-0012](../adr/0012-health-is-checked-by-record.md)).
 
 ## Set it up for a deployment
 

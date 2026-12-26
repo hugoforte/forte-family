@@ -60,6 +60,8 @@ export const activityActionValidator = v.union(
   v.literal("connection.added"),
   v.literal("connection.removed"),
   v.literal("workout.imported"),
+  // Every kind of change to a Child's Health; the summary says which.
+  v.literal("health.changed"),
 );
 
 export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
@@ -196,7 +198,8 @@ export default defineSchema({
     // A key of proposalKinds() (lib/proposals.ts): the code that applies the change.
     kind: v.string(),
     // The change's arguments as JSON, checked by the kind when it is made and
-    // again when it is applied.
+    // again when it is applied. A Health Proposal's are emptied once it is
+    // decided or can no longer be applied (EMPTIED_ARGS).
     args: v.string(),
     // What the change does, in words, written when it was proposed.
     summary: v.string(),
@@ -421,6 +424,42 @@ export default defineSchema({
     // Added for an outside service's exercise the catalog lacks: the service, and its id there.
     source: v.optional(v.object({ connectorId: v.string(), externalId: v.string() })),
   }).index("by_source", ["source.connectorId", "source.externalId"]),
+
+  // Observations (glossary): one health value of one Member at one time. Read
+  // and written only through lib/healthAccess.ts (ADR-0012). A removed
+  // Member's stay, and nobody can open them.
+  observations: defineTable({
+    memberId: v.id("members"),
+    // A key of OBSERVATION_KINDS (lib/observationRules.ts). A string, not a
+    // union: a union would fail the deploy that takes a kind out.
+    kind: v.string(),
+    // When it was taken, to the minute.
+    at: v.number(),
+    // In the kind's own unit, whatever the Member types: a weight in kilograms.
+    value: v.number(),
+    // The lower number of a blood pressure.
+    second: v.optional(v.number()),
+    // For a Lab Result: what the lab calls it, the lab's unit, and its
+    // reference range in numbers or, where it has none, in the lab's words.
+    name: v.optional(v.string()),
+    unit: v.optional(v.string()),
+    low: v.optional(v.number()),
+    high: v.optional(v.number()),
+    rangeText: v.optional(v.string()),
+    // The document it was read from, and the import that brought it. Strings:
+    // there is no table of either.
+    documentId: v.optional(v.string()),
+    importId: v.optional(v.string()),
+    // Where one a Connector brought came from, so it comes in once.
+    source: v.optional(v.object({ connectorId: v.string(), externalId: v.string() })),
+    // Goes up by one on every change, as a Chore's does.
+    version: v.number(),
+  })
+    .index("by_member_kind_at", ["memberId", "kind", "at"])
+    .index("by_member_at", ["memberId", "at"])
+    .index("by_document", ["documentId"])
+    .index("by_source", ["memberId", "source.connectorId", "source.externalId"])
+    .index("by_import", ["importId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

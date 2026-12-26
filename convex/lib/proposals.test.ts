@@ -5,11 +5,11 @@ describe("the kinds of change", () => {
   // lib/chores, which imports lib/notify: loading from there once left the
   // kinds empty, and every change failed with "No kind of change".
   it("are all found whichever module loads first", async () => {
-    for (const first of ["./notify", "../members", "./chores", "./rewards", "../mcp"]) {
+    for (const first of ["./notify", "../members", "./chores", "./rewards", "../mcp", "../health", "./observations", "./healthAccess"]) {
       vi.resetModules();
       await import(first);
       const { proposalKinds } = await import("./proposals");
-      expect(Object.keys(proposalKinds())).toEqual(expect.arrayContaining(["chore.add", "chore.markDone", "reward.add", "reward.buy"]));
+      expect(Object.keys(proposalKinds())).toEqual(expect.arrayContaining(["chore.add", "chore.markDone", "reward.add", "reward.buy", "observation.delete"]));
     }
   });
 });
