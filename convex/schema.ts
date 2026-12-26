@@ -759,12 +759,12 @@ export default defineSchema({
 
   // A Reminder that a Member was given: one row for each Event and start, so that
   // there is no second one. Kept until the Event has begun and the Member gets the
-  // next Reminder.
+  // next Reminder, or until they are told of another start that it moved to.
   eventReminders: defineTable({
     memberId: v.id("members"),
     startAt: v.number(),
-    // Stands for the Event with this start (markOf in lib/calendarAccess.ts), and says
-    // nothing of it: not the row of the copy, which a read can make anew.
+    // Stands for the Event (markOf in lib/calendarAccess.ts), and says nothing of it: not
+    // the row of the copy, which a read can make anew.
     mark: v.string(),
   }).index("by_member_start", ["memberId", "startAt"]),
 

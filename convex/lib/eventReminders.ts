@@ -84,6 +84,9 @@ async function forgetTold(ctx: MutationCtx, memberId: Id<"members">, until: numb
   for (const row of past) await ctx.db.delete("eventReminders", row._id);
 }
 
+// One Event with one start.
+const startOf = ({ mark, startAt }: { mark: string; startAt: number }) => `${mark} ${startAt}`;
+
 // One look. It takes the moment that it was set for, so that one that runs late finds
 // what it would have found in time. An Event that the app hears of after its Reminder
 // was due is told with the next look, for as long as it has not begun.
@@ -99,10 +102,15 @@ export async function remindOfEvents(ctx: MutationCtx): Promise<void> {
   for (const { member, events } of await startingFor(ctx, members, { after: now, until: Math.max(...dueBefore.values()) - 1 })) {
     const due = events.filter((e) => e.startAt < dueBefore.get(member._id)!);
     if (due.length === 0) continue;
-    const told = new Set((await toldOf(ctx, member._id).collect()).map((row) => row.mark));
-    const toBeTold = due.filter((e) => !told.has(e.mark)).slice(0, TOLD_AT_ONCE);
+    const rows = await toldOf(ctx, member._id).collect();
+    const told = new Set(rows.map(startOf));
+    const toBeTold = due.filter((e) => !told.has(startOf(e))).slice(0, TOLD_AT_ONCE);
     if (toBeTold.length === 0 || !(await hasDevice(ctx, member._id))) continue;
     await forgetTold(ctx, member._id, now);
+    // Whoever hears of another start of an Event goes by that one. The one before, if the
+    // Event has it no more, is told again should it come back.
+    const [stands, moved] = [new Set(events.map(startOf)), new Set(toBeTold.map((e) => e.mark))];
+    for (const row of rows) if (row.startAt > now && moved.has(row.mark) && !stands.has(startOf(row))) await ctx.db.delete("eventReminders", row._id);
     for (const { mark, startAt } of toBeTold) {
       const eventReminderId = await ctx.db.insert("eventReminders", { memberId: member._id, startAt, mark });
       await ctx.scheduler.runAfter(0, internal.pushNode.send, { memberIds: [member._id], eventReminderId });

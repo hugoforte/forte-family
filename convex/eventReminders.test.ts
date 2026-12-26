@@ -314,6 +314,7 @@ describe("what is true when it is sent", () => {
     "it is for someone else": ({ t, eventId, patId }) => change(t, eventId, { memberIds: [patId] }),
     "their Access was taken away": ({ pat, samId }) => pat.mutation(api.access.set, { subject: { kind: "member", memberId: samId }, area: "calendar", level: "off" }),
     "they turned Reminders off": ({ sam }) => remindMe(sam, null),
+    "their device is another Member's": ({ pat }) => pat.mutation(api.push.subscribe, device(2)),
     "it began": async () => vi.setSystemTime(at(15)),
   };
   const setUp = async () => {
@@ -441,6 +442,42 @@ describe("one for each Event and start", () => {
     await change(t, eventId, { startAt: at(17), endAt: at(18), version: "2" });
     await clockTo(t, at(18));
     expect([got(), startsTold()]).toEqual([["14:30 on 1", "16:30 on 1"], ["15:00", "17:00"]]);
+  });
+
+  // The last word that the Member had is the time that no longer holds.
+  it("goes again for an Event that moved back, when the Member was told of the other start in between", async () => {
+    const { t, pat } = await family();
+    await remindMe(pat, 60);
+    const eventId = await addEvent(t, await addCalendar(t), at(15));
+    for (const [time, startAt] of [[at(14, 10), at(14, 45)], [at(14, 20), at(15)], [at(14, 30), at(14, 45)]] as const) {
+      await clockTo(t, time);
+      await change(t, eventId, { startAt, endAt: startAt + HOUR });
+    }
+    await clockTo(t, at(16));
+    expect([got(), startsTold()]).toEqual([["14:00 on 1", "14:15 on 1", "14:25 on 1", "14:35 on 1"], ["15:00", "14:45", "15:00", "14:45"]]);
+  });
+
+  it("does not go again for an Event that moved away and back when nobody was told of the other start", async () => {
+    const { t, pat } = await family();
+    await remindMe(pat, 60);
+    const calendarId = await addCalendar(t);
+    const eventId = await addEvent(t, calendarId, at(15));
+    // Told of while the first one is away, and nothing to do with it.
+    await addEvent(t, calendarId, at(15, 15), { externalId: "another" });
+    await clockTo(t, at(14, 10));
+    await change(t, eventId, { startAt: at(20), endAt: at(21) });
+    await clockTo(t, at(14, 20));
+    await change(t, eventId, { startAt: at(15), endAt: at(16) });
+    await clockTo(t, at(16));
+    expect([got(), startsTold()]).toEqual([["14:00 on 1", "14:15 on 1"], ["15:00", "15:15"]]);
+  });
+
+  it("goes once for each start of an Event that two calendars have at two times", async () => {
+    const { t, pat } = await family();
+    await remindMe(pat, 60);
+    for (const startAt of [at(15), at(15, 10)]) await addEvent(t, await addCalendar(t), startAt);
+    await clockTo(t, at(16));
+    expect([got(), startsTold()]).toEqual([["14:00 on 1", "14:10 on 1"], ["15:00", "15:10"]]);
   });
 
   it("goes late rather than not at all for an Event that the app heard of late, and never once it has begun", async () => {

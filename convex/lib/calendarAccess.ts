@@ -176,10 +176,10 @@ export type StartingEvent = {
   isOld: boolean;
 };
 
-// The same for one Event with one start, on whichever calendar it is and whenever its
-// row was made, and for no other. It names nothing.
-const markOf = async ({ calendarId, externalId, uid, originalStart, startAt }: Doc<"events">): Promise<string> =>
-  await sha256Hex(JSON.stringify([...(uid === undefined ? [calendarId, externalId] : [uid, originalStart ?? null]), startAt]));
+// The same for one Event, on whichever calendar it is, whenever its row was made and
+// wherever it moved, and for no other. It names nothing.
+const markOf = async ({ calendarId, externalId, uid, originalStart }: Doc<"events">): Promise<string> =>
+  await sha256Hex(JSON.stringify(uid === undefined ? [calendarId, externalId] : [uid, originalStart ?? null]));
 
 // The Events that start after one moment and until another, for each of these Members,
 // the nearest first: those that they may open, and that are for them or for nobody by
@@ -202,10 +202,14 @@ export async function startingFor(ctx: QueryCtx | MutationCtx, members: readonly
     members.map(async (member) => {
       const viewer = await viewerOf(ctx, { kind: "member", member });
       const seen = new Set(calendars.filter((c) => maySeeCalendar(viewer, c.shownTo)).map((c) => c._id));
-      const alike = new Map<string, Doc<"events">[]>();
-      for (const { e, mark } of rows) if (seen.has(e.calendarId)) alike.set(mark, [...(alike.get(mark) ?? []), e]);
+      const alike = new Map<string, { mark: string; same: Doc<"events">[] }>();
+      for (const { e, mark } of rows) {
+        if (!seen.has(e.calendarId)) continue;
+        const key = `${mark} ${e.startAt}`;
+        alike.set(key, { mark, same: [...(alike.get(key)?.same ?? []), e] });
+      }
       const isForThem = (same: Doc<"events">[]) => same.every((e) => e.memberIds.length === 0) || same.some((e) => e.memberIds.includes(member._id));
-      const events = [...alike].filter(([, same]) => isForThem(same)).map(([mark, same]) => ({ eventId: same[0]._id, mark, startAt: same[0].startAt!, title: same[0].title, isOld: !same.some((e) => fresh.has(e.calendarId)) }));
+      const events = [...alike.values()].filter(({ same }) => isForThem(same)).map(({ mark, same }) => ({ eventId: same[0]._id, mark, startAt: same[0].startAt!, title: same[0].title, isOld: !same.some((e) => fresh.has(e.calendarId)) }));
       return { member, events };
     }),
   );
