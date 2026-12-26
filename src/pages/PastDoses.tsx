@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, type RequestForQueries } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -96,10 +96,16 @@ function Days({ of, name: whose, isChild, person, until, now, during }: { of: st
   // The buttons to correct a mark are there on request: a page to look things up
   // in stays calm, and no tap in passing changes what was said weeks ago.
   const [corrects, setCorrects] = useState(false);
-  // A mark that was taken back takes its row along: its day takes the focus.
-  const onGone = (heading: Element | null | undefined) => {
-    if (document.activeElement === document.body) (heading instanceof HTMLElement && heading.isConnected ? heading : list.current)?.focus({ preventScroll: true });
-  };
+  // A mark that was taken back takes its row along: its day takes the focus that
+  // was in it, once the page is without the row.
+  const lost = useRef<{ heading: HTMLElement | null } | null>(null);
+  const onGone = useCallback((heading: HTMLElement | null) => void (lost.current = { heading }), []);
+  useLayoutEffect(() => {
+    if (!lost.current) return;
+    const { heading } = lost.current;
+    lost.current = null;
+    if (document.activeElement === document.body) (heading?.isConnected ? heading : list.current)?.focus({ preventScroll: true });
+  });
 
   if (read.length === 0) return <p role="status" className="meta">Loading…</p>;
   const { mayMark, mayCorrect } = read[0].past;
@@ -192,7 +198,8 @@ type PastRowProps = {
   // The Member whose Dose it is, for a Parent.
   whose: string;
   isChild: boolean;
-  onGone: (heading: Element | null | undefined) => void;
+  // The row is taken off the page, and it had the focus.
+  onGone: (heading: HTMLElement | null) => void;
   during: During;
 };
 
@@ -220,12 +227,20 @@ function PastRow({ d, day, dayName, now, mayMark, corrects, whose, isChild, onGo
       : `${was} Correct it to ${STATUS_WORDS[to]}? The first mark stays in sight beside your correction, and no other Dose changes.`;
     void press(() => correct({ doseId: dose._id, at: dose.at, last: corrections.at(-1)?._id, status: to }), ask, last);
   }
-  async function takeItBack(question?: string) {
+  // Safari gives a tapped button no focus.
+  const wasTapped = useRef(false);
+  function takeItBack(question?: string) {
     if (!dose) return;
-    const heading = row.current?.closest(".section")?.querySelector("h2");
-    await press(() => takeBack({ doseId: dose._id, at: dose.at }), question, dose);
-    onGone(heading);
+    wasTapped.current = true;
+    void press(() => takeBack({ doseId: dose._id, at: dose.at }), question, dose);
   }
+  useLayoutEffect(() => {
+    const it = row.current!;
+    return () => {
+      const focus = document.activeElement;
+      if (it.contains(focus) || (wasTapped.current && focus === document.body)) onGone(it.closest(".section")!.querySelector("h2"));
+    };
+  }, [row, onGone]);
 
   // What the Child asked for is gone, and its button with it: the mark that
   // stands takes the focus.
@@ -263,7 +278,7 @@ function PastRow({ d, day, dayName, now, mayMark, corrects, whose, isChild, onGo
             {saving ? "Saving…" : `${isChild ? "Ask to correct" : "Correct"} to ${STATUS_WORDS[to]}`}
           </button>
         )}
-        {!isDue && mayMark && canChange(whenOf(d), now) && <Back dose={d.dose} what={what} now={now} saving={saving} onBack={(question) => void takeItBack(question)} />}
+        {!isDue && mayMark && canChange(whenOf(d), now) && <Back dose={d.dose} what={what} now={now} saving={saving} onBack={takeItBack} />}
         {dose && !isMarked && (
           <p className="meta">
             {whoText(dose, true)} took the mark back {markedText(dose.at, day, now)}

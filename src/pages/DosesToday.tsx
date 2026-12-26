@@ -159,7 +159,7 @@ const markName = ({ _id, at }: MarkName) => `${_id} ${at}`;
 
 // One change of a row at a time, and what came of it. With `ask`, the Member
 // is asked first. `stands` is what the row says, in a word. `marks` are those
-// that stand, and with `takesMore` one more can be added to them: a mark that
+// that stand and can be changed here, and with `takesMore` one more can be added to them: a mark that
 // came too late is then not made, rather than made by someone else.
 export function usePress(dose: string, isSameDay: () => boolean, stands: string, during: During, marks: MarkName[], takesMore = false) {
   const { change: kept, keep } = useChangeOf(dose, marks.map(markName), takesMore);
@@ -238,7 +238,8 @@ export function usePress(dose: string, isSameDay: () => boolean, stands: string,
       {problem && <p role="alert" className="form-msg alert-msg w-full">{problem}</p>}
     </>
   );
-  return { row, line, press, saving, already, said };
+  const takesBack = (mark: MarkName) => saving && kept?.undoes === markName(mark);
+  return { row, line, press, saving, takesBack, already, said };
 }
 
 export const Name = ({ name, amount }: { name: string; amount?: string }) => (
@@ -329,10 +330,11 @@ function AsNeededRow({ d, now, mayMark, isSameDay, during }: RowProps & { d: AsN
   const { medicationId, name, amount, last, takenBack } = d;
   const [newest, ...before] = last;
   const [picks, setPicks] = useState(false);
-  const canGoBack = before.filter((m) => canChange(m.at, now));
+  const marks = last.filter((m) => canChange(m.at, now));
+  const canGoBack = marks.filter((m) => m !== newest);
   const mark = useMutation(api.health.markDose);
   const takeBack = useMutation(api.health.takeBackDose);
-  const { row, line, press, saving, already, said } = usePress(medicationId, isSameDay, newest?._id ?? "", during, last, true);
+  const { row, line, press, saving, takesBack, already, said } = usePress(medicationId, isSameDay, newest?._id ?? "", during, marks, true);
   const what = `${name}${amount === undefined ? "" : ` ${amount}`}`;
   const ask = newest && isJustNow(newest.at, now) ? `${whoText(newest, true)} marked one ${agoText(newest.at, now)}. Mark another one?` : undefined;
   return (
@@ -355,7 +357,7 @@ function AsNeededRow({ d, now, mayMark, isSameDay, during }: RowProps & { d: AsN
         )}
         {before.length > 0 && <p className="meta">Before that: {before.map((m) => `${atText(m.at, now)} by ${whoText(m)}`).join("; ")}</p>}
         {mayMark && newest && canChange(newest.at, now) && (
-          <Back dose={newest} what={`${what}, the last one`} now={now} saving={false} onBack={(question) => void press(() => takeBack({ doseId: newest._id, at: newest.at }), question, newest)} />
+          <Back dose={newest} what={`${what}, the last one`} now={now} saving={takesBack(newest)} onBack={(question) => void press(() => takeBack({ doseId: newest._id, at: newest.at }), question, newest)} />
         )}
         {mayMark && canGoBack.length > 0 && (
           <button type="button" aria-expanded={picks} onClick={() => setPicks(!picks)} className="btn btn-quiet btn-inline">
