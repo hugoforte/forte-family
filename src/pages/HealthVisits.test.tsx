@@ -384,6 +384,18 @@ describe("the form of a Visit", () => {
     expect(field("What came of it").value).toBe("");
   });
 
+  it.each(["Save", "Delete"])("%s sends the version it opened with, so the backend refuses it once the Visit changed elsewhere", async (name) => {
+    state.failure = new ConvexError("That Visit changed since; look at it again");
+    show();
+    editChen();
+    type("What came of it", "Ask about the knee.");
+    state.visits.dana[0] = { ...state.visits.dana[0], with: "Dr. Okafor", version: 2 };
+    refresh();
+    await act(async () => fireEvent.click(button(name)));
+    expect(state.calls).toEqual([[expect.any(String), expect.objectContaining({ visitId: "v1", version: 1 })]]);
+    expect(field("What came of it").value).toBe("Ask about the knee.");
+  });
+
   it("keeps what was typed when the Visit was deleted elsewhere, and adds it as a new one", async () => {
     show();
     editChen();
