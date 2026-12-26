@@ -41,6 +41,10 @@ describe("parseObservation", () => {
     expect(parseObservation("weight", { at, value: 68.03885555 }, NOW).value).toBe(68.039);
     expect(parseObservation("height", { at, value: 180.3401 }, NOW).value).toBe(180.34);
     expect(parseObservation("bodyFat", { at, value: 21.44 }, NOW).value).toBe(21.4);
+    // A typed half goes to the nearer side of the number a computer holds for
+    // it: 150.015 is held as 150.01499…, and 150.025 as 150.02500…
+    expect(parseObservation("height", { at, value: 150.015 }, NOW).value).toBe(150.01);
+    expect(parseObservation("height", { at, value: 150.025 }, NOW).value).toBe(150.03);
     expect(refusal("pulse", { value: 61.5 })).toBe("Pulse is a whole number from 20 to 300 bpm");
   });
 
