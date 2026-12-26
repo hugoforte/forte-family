@@ -16,8 +16,9 @@ const CALENDARS = "https://www.googleapis.com/calendar/v3/calendars";
 // For one answer, from the token to its last byte.
 const ANSWER_FOR_MS = 30_000;
 // Trouble at Google that ends in a moment is no reason to tell the family that a
-// read failed, so the same page is asked for again after each of these. "Use
-// exponential backoff"
+// read failed, or to hide a calendar for a day because it was not found once. So the
+// same page is asked for again after each of these. "Use exponential backoff", which
+// is said of a 404 too
 // (https://developers.google.com/workspace/calendar/api/guides/errors).
 const ASK_AGAIN_AFTER_MS = [1000, 4000];
 // Asked to wait longer than this, it leaves that to the core.
@@ -207,7 +208,7 @@ export async function askForPage(accessToken: AccessToken, externalId: string, f
     try {
       return await askOnce(accessToken, address, "token" in from);
     } catch (err) {
-      if (!(err instanceof CalendarRefusal) || err.kind !== "unavailable" || (err.waitMs ?? 0) > LONGEST_PAUSE_MS) throw err;
+      if (!(err instanceof CalendarRefusal) || (err.kind !== "unavailable" && err.kind !== "notShared") || (err.waitMs ?? 0) > LONGEST_PAUSE_MS) throw err;
       const wait = Math.max(pause, err.waitMs ?? 0);
       await new Promise((resolve) => setTimeout(resolve, wait));
     }

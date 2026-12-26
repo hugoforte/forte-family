@@ -86,13 +86,13 @@ To write one, export a `CalendarConnector` ([`types.ts`](../../convex/connectors
 The Connector for Google Calendar (`google-calendar`, in [`convex/connectors/googleCalendar/`](../../convex/connectors/googleCalendar/)) can ask for a calendar's Events and read the answer. It has no way in yet: it takes a function that gives an access token, and only tests give it one. So it is not in `CALENDAR_CONNECTORS`, and naming it in `CONNECTORS` does nothing but a line in the log.
 
 - It sends one request, a GET to [Events: list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), and changes nothing at Google. It asks for the fields it uses and no others. A test fails when anything else would leave the app.
-- One answer has 30 seconds and 8 MiB. When Google is down or was asked too often, the Connector asks for the same page again after 1 second and after 4 more, or after as long as Google says, up to 10 seconds. After that the read has failed.
+- One answer has 30 seconds and 8 MiB. When Google is down, was asked too often or says that the calendar is not there or not shared, the Connector asks for the same page again after 1 second and after 4 more, or after as long as Google says, up to 10 seconds. After that the read has failed.
 - What Google's answers mean:
 
   | Google | The Connector says | The app |
   |---|---|---|
   | 401, after one try with a new token; 403 about the app itself, such as an API that is not turned on | `signInRefused` | Keeps the copy and tries once a day |
-  | 403 for any other reason, 404, a deleted calendar, the role `none` | `notShared` | Hides the calendar at once |
+  | 403 for any other reason, 404, a deleted calendar, the role `none` | `notShared` | Hides the calendar in the same read, and tries once a day |
   | 403 with a rate limit, 408, 429, 5xx, no answer, an answer that breaks off | `unavailable` | Keeps the copy and waits longer each time |
   | 410 or 400 to a sync token, a series that is not given as its occurrences | `tokenEnded` | Reads everything in the same read |
   | Anything else: a redirect, no JSON, no page of Events, an Event without an id or a time that can be read | A fault | Keeps the copy and waits longer each time |

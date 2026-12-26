@@ -416,14 +416,35 @@ describe("a moment's trouble at Google", () => {
     }
   });
 
-  it("is the only thing it asks again for", async () => {
+  it("and a calendar that is not there are the only things it asks again for", async () => {
     for (const [name, [give, whole]] of Object.entries(FAULTS)) {
       if (whole === "unavailable" || whole === "signInRefused") continue;
       google.asked.length = 0;
       google.instead = give;
       await failureOf(read());
-      expect([name, google.asked.length]).toEqual([name, 1]);
+      expect([name, google.asked.length]).toEqual([name, whole === "notShared" ? 3 : 1]);
     }
+  });
+
+  // "Suggested action: Use exponential backoff" (guides/errors, 404). Believed at
+  // once, one such answer would hide the calendar from the family for a day.
+  it("does not hide a calendar that Google finds again", async () => {
+    google.put("a", { summary: "Title a", start: { date: "2027-02-02" }, end: { date: "2027-02-03" } });
+    for (const name of ["404", "403 forbidden"]) {
+      for (const troubles of [1, 2]) {
+        google.asked.length = 0;
+        google.instead = () => (google.asked.length <= troubles ? FAULTS[name][0]() : undefined);
+        const work = read();
+        work.catch(() => {});
+        await vi.advanceTimersByTimeAsync(5000);
+        expect((await work).changes).toHaveLength(1);
+      }
+    }
+  });
+
+  it("is an empty page when Google leaves out the list of Events", async () => {
+    google.instead = () => answer(200, page(undefined));
+    expect(await read()).toEqual({ changes: [], right: "read", token: "secret-sync" });
   });
 });
 
