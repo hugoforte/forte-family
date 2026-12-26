@@ -159,6 +159,14 @@ describe("a trend", () => {
     expect(chart().querySelector(".chart-band")).toBeNull();
   });
 
+  it("has the Baseline over the 90 days it is of, not over the whole year", () => {
+    show();
+    const band = () => ["x", "width"].map((name) => Number(chart().querySelector(".chart-band")!.getAttribute(name)));
+    expect(band()).toEqual([0, 1000]);
+    fireEvent.click(button("A year"));
+    expect(band()).toEqual([expect.closeTo((275 / 365) * 1000, 0), expect.closeTo((90 / 365) * 1000, 0)]);
+  });
+
   it("is in pounds and inches for a Member who reads those", () => {
     show({ ...dana, weightUnit: "lb" }, { whose: "theo", kind: "weight" });
     expect(facts()[0]).toBe("Latest: 90.39 lb, 12 h ago");
@@ -231,6 +239,24 @@ describe("an Alert on Trends", () => {
     expect(screen.queryByText(/Alert/)).toBeNull();
   });
 
+  it.each(["weight", "bodyFat", "height"])("never tells a Child, or a Parent of them, that their %s drifted, nor what is usual", (kind) => {
+    const drifted = { [kind]: daily(40, (ago) => (ago < 3 ? 45 : 40)) };
+    // The same values do drift for a grown-up, but for a Height.
+    state.points = { dana: drifted, theo: drifted };
+    show(dana);
+    expect(screen.queryAllByRole("list", { name: "Alerts" })).toHaveLength(kind === "height" ? 0 : 1);
+    const says = () => document.querySelector("section")!.textContent + chart().getAttribute("aria-label")!;
+    fireEvent.click(button("Theo"));
+    expect(screen.getByRole("heading", { name: / for Theo$/ })).toBeInTheDocument();
+    expect(says()).not.toMatch(/Alert|Baseline|usual/);
+    expect(chart().querySelector(".chart-band")).toBeNull();
+    cleanup();
+    state.people = [{ ...FAMILY[1], isMe: true }];
+    show(theo);
+    expect(says()).not.toMatch(/Alert|Baseline|usual/);
+    expect(chart().querySelector(".chart-band")).toBeNull();
+  });
+
   it("speaks to a Child themselves in plainer words", () => {
     state.people = [{ ...FAMILY[1], isMe: true }];
     state.points = { theo: { pulse: daily(40, drift) } };
@@ -273,6 +299,17 @@ describe("while it loads, and when it fails", () => {
     fireEvent.click(button("Sleep"));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(chart()).toBeInTheDocument();
+  });
+
+  it("starts afresh with the next Member, too, on the same kind", () => {
+    state.points = { dana: { pulse: daily(40, () => 60) }, theo: { pulse: daily(40, () => 80) } };
+    state.trend = new Error("Server Error");
+    show();
+    expect(screen.getByRole("alert")).toHaveTextContent("The trend could not load.");
+    state.trend = undefined;
+    fireEvent.click(button("Theo"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(chart()).toHaveAccessibleName(/^Pulse: 40 Observations .* 80 bpm/);
   });
 
   it("keeps the chart when only the Baseline and the Alerts fail", () => {

@@ -291,6 +291,20 @@ describe("the last weeks at a glance", () => {
     expect(screen.getByRole("list", { name: "Alerts" })).toHaveTextContent("Your Parents see this too.");
   });
 
+  it.each(["weight", "bodyFat"])("never tells a Child, or a Parent of them, that their %s drifted", (kind) => {
+    const drifted = pulse(3).map((o) => ({ ...o, kind }));
+    state.recent = { dana: drifted, theo: drifted };
+    show(dana);
+    // The same values do drift for a grown-up.
+    expect(screen.getByRole("list", { name: "Alerts" })).toBeInTheDocument();
+    fireEvent.click(button("Theo"));
+    expect(screen.queryByText(/Alert|Baseline|usual/)).toBeNull();
+    cleanup();
+    state.people = [{ ...FAMILY[1], isMe: true }];
+    show(theo);
+    expect(screen.queryByText(/Alert|Baseline|usual/)).toBeNull();
+  });
+
   it("keeps the rest when the Alerts fail, and says so, for a silent one would read as none", () => {
     state.recent = { dana: new Error("Server Error") };
     show(dana);
