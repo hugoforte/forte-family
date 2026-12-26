@@ -13,10 +13,10 @@ import type { Doc } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import type { Change } from "./accessRules";
 import { recordChangeIn } from "./activity";
-import { changeObservation, deleteObservation, insertObservation, NO_SUCH_RECORD, openHealthOf, openObservation, readObservations } from "./healthAccess";
-import { oneOf, parseObservation, type ObservationFields } from "./observationRules";
+import { changeObservation, deleteObservation, insertObservation, NO_SUCH_RECORD, openHealthOf, openObservation, readNewest, readObservations } from "./healthAccess";
+import { OBSERVATION_KINDS, oneOf, parseObservation, type ObservationFields } from "./observationRules";
 import { asObject, parseVersion } from "./parse";
-import { applyOrPropose, type ProposalKind } from "./proposals";
+import { applyOrPropose, EMPTIED_ARGS, type ProposalKind } from "./proposals";
 
 export const OBSERVATIONS_PAGE = 50;
 
@@ -115,10 +115,48 @@ export const OBSERVATION_CHANGES = {
 
 // --- What the public functions do (health.ts), for any caller. --------------
 
+// What the app gets of an Observation.
+const shown = ({ _id, kind, at, value, second, version }: Awaited<ReturnType<typeof readNewest>>[number]) => ({ _id, kind, at, value, second, version });
+
 export async function listObservations(ctx: QueryCtx, caller: Caller, { memberId, kind, paginationOpts }: ListObservations) {
   const numItems = Math.min(paginationOpts.numItems, OBSERVATIONS_PAGE);
   const result = await readObservations(ctx, caller, memberId, kind, { ...paginationOpts, numItems });
-  return { ...result, page: result.page.map(({ _id, kind, at, value, second, version }) => ({ _id, kind, at, value, second, version })) };
+  return { ...result, page: result.page.map(shown) };
+}
+
+// The newest of each kind that a Member types in.
+export async function latestObservations(ctx: QueryCtx, caller: Caller, memberId: string) {
+  return (await readNewest(ctx, caller, memberId, Object.keys(OBSERVATION_KINDS))).map(shown);
+}
+
+// What a waiting Health Proposal is about, for whoever decides it: the record
+// as it is now, and what was typed for it. Null once nothing is left to show:
+// it is decided, or its record changed or went.
+export async function proposedChange(
+  ctx: QueryCtx,
+  caller: Caller,
+  proposalId: string,
+): Promise<{ kind: string; now?: ObservationFields; then?: ObservationFields } | null> {
+  const id = ctx.db.normalizeId("proposals", proposalId);
+  const proposal = id ? await ctx.db.get("proposals", id) : null;
+  // Only the Member themselves ever proposes a change to their own Health.
+  await openHealthOf(ctx, caller, proposal?.proposerId ?? "");
+  if (proposal?.area !== "health") throw new ConvexError(NO_SUCH_RECORD);
+  if (proposal.args === EMPTIED_ARGS) return null;
+  const args: unknown = JSON.parse(proposal.args);
+  if (proposal.kind === "observation.add") {
+    const { memberId, kind, ...typed } = add.parse(args);
+    await openHealthOf(ctx, caller, memberId);
+    return { kind, then: typed };
+  }
+  const { observationId, version } = remove.parse(args);
+  const { observation } = await openObservation(ctx, caller, observationId, version);
+  const { kind, at, value, second } = observation;
+  return {
+    kind,
+    now: { at, value, second },
+    ...(proposal.kind === "observation.edit" ? { then: parseObservation(kind, edit.parse(args)) } : {}),
+  };
 }
 
 export async function addObservation(ctx: MutationCtx, caller: Caller, args: unknown) {

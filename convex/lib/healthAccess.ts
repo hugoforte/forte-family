@@ -10,7 +10,8 @@ import { ConvexError } from "convex/values";
 import type { PaginationOptions, PaginationResult } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { requireAccess, type Caller } from "./access";
+import { MAX_MEMBERS } from "../members";
+import { levelFor, requireAccess, type Caller } from "./access";
 import type { ObservationFields } from "./observationRules";
 import { EMPTIED_ARGS, MAX_WAITING_PER_PROPOSER } from "./proposals";
 
@@ -25,10 +26,26 @@ function mayOpen(member: Doc<"members">, of: Doc<"members">): boolean {
   return member._id === of._id || (member.role === "parent" && of.role === "child");
 }
 
-// The Member whose Health the caller asked for, once they may open it. No
-// Agent may, whatever its Access: what one reads leaves the Family for good.
-export async function openHealthOf(ctx: QueryCtx | MutationCtx, caller: Caller, memberId: string): Promise<Doc<"members">> {
+// No Agent gets in, whatever its Access: what one reads leaves the Family for
+// good.
+function requireNoAgent(caller: Caller): Extract<Caller, { kind: "member" }> {
   if (caller.kind !== "member") throw new ConvexError("No Agent has Access to Health yet");
+  return caller;
+}
+
+// Everyone whose Health the caller may open: themselves first, then the rest
+// by name. Nobody for a Member whose Access to Health is Off.
+export async function healthPeople(ctx: QueryCtx | MutationCtx, asking: Caller): Promise<Doc<"members">[]> {
+  const caller = requireNoAgent(asking);
+  if ((await levelFor(ctx, caller, "health")) === "off") return [];
+  const me = caller.member;
+  const others = (await ctx.db.query("members").take(MAX_MEMBERS)).filter((m) => m._id !== me._id && mayOpen(me, m));
+  return [me, ...others.sort((a, b) => a.name.localeCompare(b.name))];
+}
+
+// The Member whose Health the caller asked for, once they may open it.
+export async function openHealthOf(ctx: QueryCtx | MutationCtx, asking: Caller, memberId: string): Promise<Doc<"members">> {
+  const caller = requireNoAgent(asking);
   await requireAccess(ctx, caller, "health", "read");
   const id = ctx.db.normalizeId("members", memberId);
   const member = id ? await ctx.db.get("members", id) : null;
@@ -51,6 +68,22 @@ export async function readObservations(
       ? table.withIndex("by_member_at", (q) => q.eq("memberId", member._id))
       : table.withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind));
   return await rows.order("desc").paginate(paginationOpts);
+}
+
+// One Member's newest Observation of each of these kinds, in their order. A
+// kind that has none is left out.
+export async function readNewest(ctx: QueryCtx, caller: Caller, memberId: string, kinds: string[]): Promise<Doc<"observations">[]> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  const newest = await Promise.all(
+    kinds.map((kind) =>
+      ctx.db
+        .query("observations")
+        .withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind))
+        .order("desc")
+        .first(),
+    ),
+  );
+  return newest.filter((o) => o !== null);
 }
 
 // One Observation and whose it is. With a version, as the caller saw it then:
