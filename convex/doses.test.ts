@@ -1058,6 +1058,7 @@ describe("a mark that was wrong", () => {
     expect(await correct(f.sam, await f.dose(), "missed")).toMatchObject({ status: "proposed" });
     await set("see");
     expect(await past(f.sam, f)).toMatchObject({ mayMark: false, mayCorrect: false });
-    expect(await refusal(correct(f.sam, await f.dose(), "missed"))).toBe("Access to Health is See: no changes");
+    // Also to what it is already, where nothing would change.
+    for (const status of ["missed", "taken"] as const) expect(await refusal(correct(f.sam, await f.dose(), status))).toBe("Access to Health is See: no changes");
   });
 });
