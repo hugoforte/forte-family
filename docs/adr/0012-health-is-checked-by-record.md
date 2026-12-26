@@ -23,4 +23,6 @@ This narrows one line of [ADR-0005](0005-agents-act-through-access-and-proposals
 
 ## What this cannot do
 
+A sign-out hides what is on the screen. It does not promise that the session has ended everywhere. The app removes the session from the device at once, and WorkOS ends its own when the browser reaches it. Two gaps stay. Signed out without a connection, the browser does not reach WorkOS, so "Sign in" may later open the app as the same Member without asking. And another tab that is renewing its session at that very moment can write it back to the device, because AuthKit does not tell its other tabs of a sign-out: that tab then opens as the same Member again if WorkOS still accepts the session.
+
 A Parent's Health is private from the other Parent in the app, not from the person who runs the deployment. Whoever can open the Convex dashboard can read every table, and whoever holds a key of the Backups can read every Backup, also of a record deleted in the last 30 nights. Encrypting the fields would not change that, because the same person holds the key.
