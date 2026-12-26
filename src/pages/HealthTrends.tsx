@@ -14,6 +14,7 @@ import { kindName, valueText } from "../lib/health";
 import { agoText, deviceTimeZone, formatDate, formatWhenInYears, noonOf, startOfDay } from "../lib/time";
 import { changeText, chartSentence, drawn, linesOf, linesThrough, rangesText, spreadOf, stepsOf, unitOf } from "../lib/trends";
 import { nameOf, readerOf, WhoseHealth } from "./ObservationFields";
+import { ShareLink } from "./ShareLink";
 
 type Trend = FunctionReturnType<typeof api.health.trend>;
 
@@ -195,6 +196,12 @@ function TrendOfKind(shown: Shown) {
           </div>
           {trend ? <Values key={range.days} kind={kind} trend={trend} within={range.within} unit={unit} now={now} /> : <p role="status" className="meta">Loading…</p>}
         </div>
+        {person.isMe && (
+          <div>
+            <ShareLink about={{ whose: person._id, what: "kind", of: kind }} name={kindName(kind)} isInline />
+            <p className="meta">From now on, with whom you choose. Nothing from before goes along.</p>
+          </div>
+        )}
       </div>
     </div>
   );

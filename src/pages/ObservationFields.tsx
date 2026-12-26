@@ -63,10 +63,10 @@ export function readerOf(viewer: Doc<"members">, person: Person, people: Person[
 export function WhoSees({ viewer, person, people }: { viewer: Doc<"members">; person: Person; people: Person[] }) {
   const name = nameOf(person, people);
   const who = !person.isMe
-    ? `${name} and the Parents see ${name}'s Health. No other Child does, and no Agent.`
+    ? `${name} and the Parents see ${name}'s Health. No other Child does, unless ${name} shares a part of it, and no Agent.`
     : viewer.role === "parent"
-      ? "Only you see your Health. The other Parent does not, nor does a Child or an Agent."
-      : "You and your Parents see your Health. No other Child does, and no Agent.";
+      ? "Only you see your Health, unless you share a part of it. The other Parent does not, nor does a Child or an Agent."
+      : "You and your Parents see your Health. No other Child does, unless you share a part of it, and no Agent.";
   return (
     <p className="levels-help">
       <span>

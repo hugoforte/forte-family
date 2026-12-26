@@ -165,11 +165,11 @@ afterEach(() => {
 describe("the page of Visits", () => {
   it("shows what is coming, then what was, newest first, with what came of it", () => {
     show();
-    expect(rows("Coming up")).toEqual(["Doctor, Dr. ChenTue, Jan 12, 9:30 AM · in 17 daysEdit"]);
+    expect(rows("Coming up")).toEqual(["Doctor, Dr. ChenTue, Jan 12, 9:30 AM · in 17 daysShareEdit"]);
     expect(rows("Earlier")).toEqual([
-      "Dentist, Dr. AlvarezSun, Dec 20, 3:30 PM · 6 days agoWhat came of it?",
-      "Family doctorMon, Nov 30, 9:30 AM · 26 days agoEditBlood pressure is fine.\nCome back in a year.",
-      "PhysioOct 2, 2025, 9:30 AMEdit",
+      "Dentist, Dr. AlvarezSun, Dec 20, 3:30 PM · 6 days agoShareWhat came of it?",
+      "Family doctorMon, Nov 30, 9:30 AM · 26 days agoShareEditBlood pressure is fine.\nCome back in a year.",
+      "PhysioOct 2, 2025, 9:30 AMShareEdit",
     ]);
   });
 
@@ -204,7 +204,7 @@ describe("the page of Visits", () => {
   it("stops asking what came of it after 30 days", () => {
     state.visits.dana = [visit("a", "doctor", "Dr. Chen", day(11, 26, 0, 0)), visit("b", "doctor", "Dr. Chen", day(11, 25, 23, 59))];
     show();
-    expect(rows("Earlier")).toEqual(["Doctor, Dr. ChenThu, Nov 26, 12:00 AM · 30 days agoWhat came of it?", "Doctor, Dr. ChenWed, Nov 25, 11:59 PMEdit"]);
+    expect(rows("Earlier")).toEqual(["Doctor, Dr. ChenThu, Nov 26, 12:00 AM · 30 days agoShareWhat came of it?", "Doctor, Dr. ChenWed, Nov 25, 11:59 PMShareEdit"]);
   });
 
   it("says so when there is none", () => {
@@ -226,7 +226,7 @@ describe("the page of Visits", () => {
   it("offers no form for a kind this app does not know yet", () => {
     state.visits.dana = [visit("x", "telehealth", "Dr. Chen", day(12, 28))];
     show();
-    expect(rows("Coming up")).toEqual(["Dr. ChenMon, Dec 28, 9:30 AM · in 2 days"]);
+    expect(rows("Coming up")).toEqual(["Dr. ChenMon, Dec 28, 9:30 AM · in 2 daysShare"]);
   });
 
   it("loads, is refused, and fails without taking the page along", () => {
@@ -630,7 +630,7 @@ describe("a Child's Visits", () => {
     show("/health/visits", theo);
     expect(heading("Waiting for a Parent")).toBeInTheDocument();
     expect(rows("Asked for")).toEqual(["Doctor, Dr. ChenTue, Jan 5, 8:00 AM · in 10 daysMy knee"]);
-    expect(rows("Coming up")).toEqual(["Dentist, Dr. AlvarezToday, 3:00 PMYou asked a Parent to change it to this:Dentist, Dr. AlvarezToday, 4:00 PM"]);
+    expect(rows("Coming up")).toEqual(["Dentist, Dr. AlvarezToday, 3:00 PMShareYou asked a Parent to change it to this:Dentist, Dr. AlvarezToday, 4:00 PM"]);
   });
 
   it("show a Parent what their Child asked for, with the way to decide", () => {

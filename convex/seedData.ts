@@ -131,6 +131,15 @@ export function demoDocuments(email: (typeof DEMO_MEMBERS)[number]["email"], now
   return DEMO_DOCUMENTS[email].map(({ days, pages, ...typed }) => ({ ...typed, at: now - days * DAY, file: demoPdf(pages) }));
 }
 
+// What the made-up Members share, each way once: a Parent with the other, back,
+// and a Child with the other Child. A Visit is the Owner's earliest.
+type DemoEmail = (typeof DEMO_MEMBERS)[number]["email"];
+export const DEMO_SHARES: { owner: DemoEmail; what: "kind" | "visit"; kind?: ObservationKind; with: DemoEmail }[] = [
+  { owner: "e2e-parent@example.org", what: "kind", kind: "weight", with: "alex@example.org" },
+  { owner: "alex@example.org", what: "visit", with: "e2e-parent@example.org" },
+  { owner: "e2e-child@example.org", what: "visit", with: "robin@example.org" },
+];
+
 const DEMO_POINTS = 10;
 const DEMO_DAYS = 45;
 const DAY = 24 * 60 * 60 * 1000;

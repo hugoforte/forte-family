@@ -14,10 +14,12 @@ import { changedInMedication, correctionsOf, dueText, statusWord, whoText } from
 import { changedInDocument } from "../lib/documents";
 import { changedParts } from "../lib/visits";
 import { countText } from "../lib/reportValues";
+import { CANNOT_UNSEE, namesText } from "../lib/sharing";
 import { DocumentText } from "./DocumentText";
 import { FileView, useKeptFile } from "./FileView";
 import { MedicationText } from "./MedicationText";
 import { ValuesChange } from "./ReportValueText";
+import { GoesAlong, SeenText } from "./SeenText";
 import { VisitText } from "./VisitText";
 
 type OfObservation = NonNullable<FunctionReturnType<typeof api.health.proposed>>;
@@ -26,8 +28,9 @@ type OfMedication = NonNullable<FunctionReturnType<typeof api.health.proposedMed
 type OfDose = NonNullable<FunctionReturnType<typeof api.health.proposedDose>>;
 type OfDocument = NonNullable<FunctionReturnType<typeof api.health.proposedDocument>>;
 type OfValues = NonNullable<FunctionReturnType<typeof api.health.proposedValues>>;
+type OfShare = NonNullable<FunctionReturnType<typeof api.health.proposedShare>>;
 
-const isAbout = (what: "visit" | "medication" | "dose" | "document" | "values", kind: string) => kind.startsWith(`${what}.`);
+const isAbout = (what: "visit" | "medication" | "dose" | "document" | "values" | "share", kind: string) => kind.startsWith(`${what}.`);
 
 // What a Parent decides about a Child's Health. The Proposal's own words name
 // the kind of record only, so the record itself is read when the Parent opens
@@ -62,10 +65,12 @@ export function HealthProposal({
           ? api.health.proposedDocument
           : isAbout("values", kind)
             ? api.health.proposedValues
-            : api.health.proposed;
+            : isAbout("share", kind)
+              ? api.health.proposedShare
+              : api.health.proposed;
     return { change: { query, args: { proposalId } } };
   }, [open, kind, proposalId]);
-  const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | OfDose | OfDocument | OfValues | null | undefined | Error;
+  const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | OfDose | OfDocument | OfValues | OfShare | null | undefined | Error;
 
   // The button that opened it is gone, so what it opened takes the focus.
   const shown = useRef<HTMLDivElement>(null);
@@ -76,7 +81,7 @@ export function HealthProposal({
   // A report is seen once its file is, which loads after the words about it.
   // So are its values: a Parent holds them beside the file.
   const [isFileSeen, setFileSeen] = useState(false);
-  const ready = change !== undefined && change !== null && !(change instanceof Error) && (isFileSeen || !(isAbout("document", kind) || isAbout("values", kind)));
+  const ready = change !== undefined && change !== null && !(change instanceof Error) && (isFileSeen || !(isAbout("document", kind) || isAbout("values", kind) || (isAbout("share", kind) && "documentId" in change)));
   if (change instanceof Error && !(change instanceof ConvexError)) console.error("The record of a Proposal could not load:", change);
   return (
     <>
@@ -98,6 +103,8 @@ export function HealthProposal({
             <DocumentChange {...(change as OfDocument)} onSeen={() => setFileSeen(true)} />
           ) : isAbout("values", kind) ? (
             <ValuesBesideFile {...(change as OfValues)} onSeen={() => setFileSeen(true)} />
+          ) : isAbout("share", kind) ? (
+            <ShareAsked {...(change as OfShare)} onSeen={() => setFileSeen(true)} />
           ) : (
             <ObservationChange {...(change as OfObservation)} unit={unit} />
           )}
@@ -167,6 +174,23 @@ function DocumentChange({ documentId, now, then, values, onSeen }: OfDocument & 
     </>
   );
 }
+
+// What would open, and to whom: the same words that the others would read.
+function ShareAsked({ seen, with: withThem, documentId, onSeen }: OfShare & { onSeen: () => void }) {
+  const today = useNow();
+  return (
+    <>
+      <div>
+        <p className="meta">{namesText(withThem)} would see this:</p>
+        <SeenText seen={seen} now={today} />
+      </div>
+      <GoesAlong seen={seen} />
+      <p className="meta">To read, and nothing else. The Child who asks, or a Parent, can stop it at any time, under Sharing in Health. {CANNOT_UNSEE}</p>
+      {documentId !== undefined && <FileOf documentId={documentId} onSeen={onSeen} />}
+    </>
+  );
+}
+const FileOf = ({ documentId, onSeen }: { documentId: string; onSeen: () => void }) => <FileView file={useKeptFile(documentId)} label="The file" onSeen={onSeen} />;
 
 function ValuesBesideFile({ documentId, document, now, then, onSeen }: OfValues & { onSeen: () => void }) {
   const today = useNow();

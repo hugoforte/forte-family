@@ -109,6 +109,16 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
           <Link to="/health/summary" state={{ whose: person._id }} className="btn btn-secondary btn-block">
             Doctor's summary
           </Link>
+          <div>
+            <Link to="/health/sharing" state={{ whose: person._id }} className="btn btn-secondary btn-block">
+              Sharing
+            </Link>
+            {person.isMe && (
+              <PagePart what="What is shared with you" failed={() => null}>
+                <SharedCount />
+              </PagePart>
+            )}
+          </div>
           <WhoSees viewer={viewer} person={person} people={people} />
         </div>
         <div className="col">
@@ -139,6 +149,12 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
       </div>
     </>
   );
+}
+
+// How much, and neither what nor whose: that is for the page behind the button.
+function SharedCount() {
+  const count = useQuery(api.health.sharedWithMe, {})?.length ?? 0;
+  return count === 0 ? null : <p className="meta">{count === 1 ? "1 thing is" : `${count} things are`} shared with you.</p>;
 }
 
 function Latest({ title, children }: { title: string; children: ReactNode }) {

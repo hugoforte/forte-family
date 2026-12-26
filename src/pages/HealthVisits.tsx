@@ -13,6 +13,7 @@ import { asksWhatCame, ASKS_FOR_DAYS, isOver } from "../lib/visits";
 import { HealthFormPage, Section } from "./HealthFormPage";
 import { nameOf, WhoSees } from "./ObservationFields";
 import { useOpenVisit, type Visit } from "./openVisit";
+import { ShareLink } from "./ShareLink";
 import { VisitForm } from "./VisitForm";
 import { VisitNote, VisitText } from "./VisitText";
 
@@ -145,17 +146,20 @@ function VisitRow({
         <p className="row-title">{visitTitle(visit)}</p>
         <p className="meta">{dayText(visit.at, now)}</p>
       </div>
-      {canEdit && (
-        <button
-          type="button"
-          data-opens={visit._id}
-          aria-label={`${asks ? "What came of it?" : "Edit"} ${visitTitle(visit)}, ${dayText(visit.at, now)}`}
-          onClick={() => onOpen(visit, asks)}
-          className="btn btn-quiet btn-accent"
-        >
-          {asks ? "What came of it?" : "Edit"}
-        </button>
-      )}
+      <div className="flex flex-wrap gap-1">
+        {person.isMe && <ShareLink about={{ whose: person._id, what: "visit", of: visit._id }} name={`${visitTitle(visit)}, ${dayText(visit.at, now)}`} />}
+        {canEdit && (
+          <button
+            type="button"
+            data-opens={visit._id}
+            aria-label={`${asks ? "What came of it?" : "Edit"} ${visitTitle(visit)}, ${dayText(visit.at, now)}`}
+            onClick={() => onOpen(visit, asks)}
+            className="btn btn-quiet btn-accent"
+          >
+            {asks ? "What came of it?" : "Edit"}
+          </button>
+        )}
+      </div>
       <VisitNote note={visit.note} />
       {ask && (
         <div className="visit-asked">

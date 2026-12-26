@@ -11,16 +11,17 @@ import { Empty } from "../design/Empty";
 import { NoConnection, type Person } from "../design/healthUi";
 import { PagePart, useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { schedulesAt, timingText } from "../lib/medications";
-import { formatDate, startOfDay } from "../lib/time";
+import { schedulesAt } from "../lib/medications";
+import { formatDate } from "../lib/time";
 import { DosesToday, type During } from "./DosesToday";
 import { HealthFormPage, Section } from "./HealthFormPage";
 import { ToProposals } from "./HealthVisits";
 import { MedicationForm } from "./MedicationForm";
-import { MedicationText } from "./MedicationText";
+import { MedicationText, NextSchedule } from "./MedicationText";
 import { nameOf, WhoSees } from "./ObservationFields";
 import { lastSchedule, typedAgain, useOpenMedication, type Medication } from "./openMedication";
 import { RemindersArrive } from "./RemindersArrive";
+import { ShareLink } from "./ShareLink";
 
 // A Member's Medications: today's Doses first, then the list of what they
 // take, and what they stopped.
@@ -158,17 +159,15 @@ function TakenRow({ viewer, person, people, now, medication, ask, onOpen }: RowP
   return (
     <li>
       <MedicationText medication={{ name, ...shown, remind }} now={now} span={shown} />
-      {canEdit && (
-        <button type="button" data-opens={medication._id} aria-label={`Edit ${name}`} onClick={() => onOpen(medication)} className="btn btn-quiet btn-accent">
-          Edit
-        </button>
-      )}
-      {next && (
-        <p className="note w-full">
-          From {startOfDay(next.from, 0) === startOfDay(now, -1) ? "tomorrow" : formatDate(next.from, now)}: {next.amount !== undefined && `${next.amount}, `}
-          {timingText(next, now, next).replace(/^(Every|As)/, (word) => word.toLowerCase())}
-        </p>
-      )}
+      <div className="flex flex-wrap gap-1">
+        {person.isMe && <ShareLink about={{ whose: person._id, what: "medication", of: medication._id }} name={name} />}
+        {canEdit && (
+          <button type="button" data-opens={medication._id} aria-label={`Edit ${name}`} onClick={() => onOpen(medication)} className="btn btn-quiet btn-accent">
+            Edit
+          </button>
+        )}
+      </div>
+      {next && <NextSchedule next={next} now={now} />}
       <Asked viewer={viewer} person={person} people={people} now={now} medication={medication} ask={ask} />
     </li>
   );
