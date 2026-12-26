@@ -1,25 +1,32 @@
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { PROPOSAL_ANSWERED } from "../../convex/lib/accessRules";
 import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
 
 // Beside what a Child asked for and no Parent answered yet: the Child takes it
-// back. `name` tells it from the others on the page. It goes from the page with
-// this button, so `onTakenBack` says what happened, or takes the focus.
-export function TakeBackAsk({ proposalId, name, onTakenBack }: { proposalId: string; name: string; onTakenBack: (message: string) => void }) {
+// back. `name` tells it from the others on the page, and `isReport` says that a
+// report goes with it. The ask leaves the page with this button, taken back or
+// answered, so `onTakenBack` says which it was, or takes the focus.
+export function TakeBackAsk({ proposalId, name, isReport = false, onTakenBack }: { proposalId: string; name: string; isReport?: boolean; onTakenBack: (message: string) => void }) {
   const takeBack = useMutation(api.health.takeBackAsk);
   const [taking, setTaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function takeItBack() {
     if (taking) return;
-    if (!window.confirm(`Take this back: ${name}? No Parent sees it any more. You can ask again.`)) return;
+    const after = isReport ? "The report is deleted with its file, and no Parent sees it any more." : "No Parent sees it any more. You can ask again.";
+    if (!window.confirm(`Take this back: ${name}? ${after}`)) return;
     setError(null);
     setTaking(true);
     takeBack({ proposalId })
       .then(() => onTakenBack(`Taken back: ${name}.`))
-      .catch((err: unknown) => setError(userMessage(err)))
+      .catch((err: unknown) => {
+        const why = userMessage(err);
+        if (why === PROPOSAL_ANSWERED) onTakenBack(`Not taken back: ${name}. ${why}`);
+        else setError(why);
+      })
       .finally(() => setTaking(false));
   }
 

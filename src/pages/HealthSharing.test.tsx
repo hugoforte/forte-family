@@ -495,11 +495,11 @@ describe("the page of Sharing", () => {
       expect(screen.getAllByRole("button", { name: /^Take it back/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Take it back: Pulse with Wren Marlowe"]);
     });
 
-    it("and says why when a Parent was faster, or that it waits for a connection", async () => {
+    it("and says so when it failed, or that it waits for a connection", async () => {
       show(sharing("theo"), theo);
-      state.failure = new ConvexError("A Parent has answered this by now.");
+      state.failure = new Error("Server Error");
       click(taken);
-      expect(await screen.findByRole("alert")).toHaveTextContent("A Parent has answered this by now.");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong. Try again.");
       state.failure = null;
       state.answer = new Promise(() => {});
       click(taken);
@@ -507,6 +507,19 @@ describe("the page of Sharing", () => {
       state.connection = lost;
       refresh();
       expect(list("Asked for").getAllByRole("listitem")[1]).toHaveTextContent("No connection, so it still waits for a Parent. It is taken back as soon as there is one: keep this page open.");
+    });
+
+    it("and says so on the page when a Parent's yes took the ask along before the answer came", async () => {
+      show(sharing("theo"), theo);
+      let answer = () => {};
+      state.answer = new Promise((resolve) => (answer = resolve));
+      state.failure = new ConvexError("A Parent has answered this by now.");
+      click(taken);
+      state.shares.theo = { shares: [one(VISIT, [{ name: "Wren Marlowe", by: "Dana Marlowe" }])], asked: asks.slice(0, 1) };
+      refresh();
+      await act(async () => answer());
+      expect(screen.getByRole("status")).toHaveTextContent("Not taken back: Dentist, Dr. Alvarez with Wren Marlowe. A Parent has answered this by now.");
+      expect(screen.getByRole("status")).toHaveFocus();
     });
 
     it("and offers it to no Parent", () => {

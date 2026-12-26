@@ -59,6 +59,7 @@ const child = { _id: "c" as Id<"members">, role: "child" } as Doc<"members">;
 afterEach(() => {
   cleanup();
   state.decide.mockClear();
+  state.takeBack.mockClear();
   state.asked = [];
   state.mine = [];
 });
@@ -110,6 +111,19 @@ describe("Proposals", () => {
     state.pending = [];
     render(<Proposals viewer={parent} />);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("tells a Child before the tap that a report they take back is deleted with its file", () => {
+    const report = (id: string, kind: string) => entry(id, "pending", { area: "health", kind, summary: `${kind} for Robin` });
+    state.mine = [report("a", "document.add"), report("b", "document.delete")];
+    const confirmed = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<Proposals viewer={child} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Take it back: document\.add/ }));
+    expect(confirmed.mock.lastCall![0]).toMatch(/\? The report is deleted with its file, and no Parent sees it any more\.$/);
+    fireEvent.click(screen.getByRole("button", { name: /^Take it back: document\.delete/ }));
+    expect(confirmed.mock.lastCall![0]).toMatch(/\? No Parent sees it any more\. You can ask again\.$/);
+    expect(state.takeBack).not.toHaveBeenCalled();
+    confirmed.mockRestore();
   });
 });
 

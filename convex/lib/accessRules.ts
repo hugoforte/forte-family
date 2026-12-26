@@ -68,6 +68,8 @@ export type DecideContext = { area: Area; child: boolean };
 
 export type Decision = "refuse" | "allow" | "propose";
 
+// For whoever takes back a Proposal just after its answer.
+export const PROPOSAL_ANSWERED = "A Parent has answered this by now.";
 export const PROPOSAL_STATUSES = ["pending", "approved", "declined"] as const;
 export const proposalStatusValidator = v.union(...PROPOSAL_STATUSES.map((s) => v.literal(s)));
 export const PROPOSAL_STATUS_NAMES: Record<(typeof PROPOSAL_STATUSES)[number], string> = {

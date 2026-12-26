@@ -93,7 +93,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                     {p.decidedByName ? ` by ${p.decidedByName}` : ""}
                   </p>
                   {/* Two alike are told apart by when they were asked. */}
-                  {!isParent && p.area === "health" && p.status === "pending" && <TakeBackAsk proposalId={p._id} name={`${p.summary}, ${new Date(p.at).toLocaleString()}`} onTakenBack={setMessage} />}
+                  {!isParent && p.area === "health" && p.status === "pending" && <TakeBackAsk proposalId={p._id} name={`${p.summary}, ${new Date(p.at).toLocaleString()}`} isReport={p.kind === "document.add"} onTakenBack={setMessage} />}
                 </li>
               ))}
             </ul>
