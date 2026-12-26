@@ -182,6 +182,28 @@
   :where(.list) > .member-row { flex-wrap: wrap; gap: 0.25rem 0.75rem; padding: 0.75rem 1rem; }
   .btn-col { display: flex; flex: none; flex-direction: column; align-items: flex-end; }
 
+  /* ---------- Home: what waits, and the way into each Area ---------- */
+  .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.75rem; min-height: 2.75rem; }
+  .section-head > a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--ff-accent); text-decoration: underline; }
+  .stat-row { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+  .stat {
+    display: flex; flex: 1 1 5.5rem; flex-direction: column; min-width: 0; padding: 0.75rem;
+    border-radius: var(--ff-r); background: var(--ff-card);
+  }
+  .stat .num { font-size: 1.875rem; line-height: 2.25rem; font-weight: var(--ff-bold); color: var(--ff-accent-ink); }
+  .stat.is-zero .num { color: var(--ff-ink-3); }
+  .stat .lbl { font-size: 0.875rem; line-height: 1.25rem; font-weight: var(--ff-medium); }
+  .grid-areas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 0.75rem; }
+  .area-tile {
+    display: flex; flex-direction: column; min-width: 0; height: 100%; padding: 0.75rem;
+    border-radius: var(--ff-r); background: var(--ff-card);
+  }
+  .area-tile > svg { margin-bottom: 0.5rem; color: var(--ff-accent); }
+  .area-tile .name { font-weight: var(--ff-medium); }
+  .area-tile .sub { min-height: 1.25rem; font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
+  /* A Member with Access to no built Area. */
+  .home-areas:not(:has(.area-tile)) { display: none; }
+
   /* ---------- Text ---------- */
   .meta { font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
   .meta-minor { font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-3); }
@@ -306,6 +328,16 @@
     .page.page-columns { max-width: none; }
     .page-columns .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ff-col-min)), 1fr)); align-items: start; gap: var(--ff-gap) var(--ff-col-gap); }
     .page-columns .col { display: flex; flex-direction: column; gap: var(--ff-gap); min-width: 0; }
+
+    /* Home: what waits shares its row with the next workout when there is
+       one, each as high as the other, and there is room. Everything else
+       takes a row. The 40% keeps it to two columns on a wide screen. */
+    .page.page-home { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--ff-col-min), 40%)), 1fr)); column-gap: var(--ff-col-gap); max-width: none; }
+    .page-home > * { grid-column: 1 / -1; }
+    .page-home > .home-main:has(+ .home-side), .page-home > .home-main + .home-side { grid-column: auto; }
+    .page-home > .home-main > h2 { display: flex; align-items: center; min-height: 2.75rem; }
+    .page-home > :is(.home-main, .home-side) > :is(.stat-row, .card) { flex: 1; }
+    .home-side > .card > .btn { margin-top: auto; }
   }
 
   @media print {

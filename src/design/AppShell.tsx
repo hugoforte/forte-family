@@ -1,5 +1,5 @@
-import { useRef, type ReactNode } from "react";
-import { Link, matchPath, useLocation } from "react-router-dom";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { Link, matchPath, useLocation, useNavigationType } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../../convex/_generated/api";
@@ -32,6 +32,13 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   const { pathname } = useLocation();
   const back = BACK.find((page) => matchPath(page.from, pathname));
   const main = useRef<HTMLElement>(null);
+
+  // A page opens at its top, not as far down as the one before it was. A step
+  // back or forward, or a reload, is the browser's to place.
+  const arrived = useNavigationType();
+  useLayoutEffect(() => {
+    if (arrived !== "POP") window.scrollTo(0, 0);
+  }, [pathname]);
 
   return (
     <div className="shell" data-area={areaOf(pathname)}>

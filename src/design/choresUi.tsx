@@ -1,10 +1,32 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
+import type { FunctionReturnType } from "convex/server";
+import type { api } from "../../convex/_generated/api";
+import { REPEATS_NAMES } from "../../convex/lib/repeat";
+import { formatWhen } from "../lib/time";
 import { Empty } from "./Empty";
 
-// What the Chores and Rewards pages share.
+// What the Chores and Rewards pages, and Home, share.
+
+export type Chore = FunctionReturnType<typeof api.chores.list>["chores"][number];
 
 export const pointsText = (n: number) => `${n} ${n === 1 ? "Point" : "Points"}`;
+
+// A Chore's title, and its Points, whose it is, when it is due and how often.
+export function ChoreText({ c, who }: { c: Chore; who?: string }) {
+  const details = [
+    pointsText(c.points),
+    who ?? c.assigneeName ?? (c.assigneeId ? "a removed Member" : "any Child"),
+    ...(c.dueAt === undefined ? [] : [`due ${formatWhen(c.dueAt)}`]),
+    ...(c.repeats === "never" ? [] : [REPEATS_NAMES[c.repeats].toLowerCase()]),
+  ];
+  return (
+    <div className="min-w-0">
+      <p className="row-title">{c.title}</p>
+      <p className="meta">{details.join(" · ")}</p>
+    </div>
+  );
+}
 
 // Chores and Rewards are one tab, with one page each.
 export function ChoresNav() {

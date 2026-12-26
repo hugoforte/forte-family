@@ -24,6 +24,22 @@ test("a Parent reaches every page without a tab from More, and comes back", asyn
   await expectPhoneLayout(page);
 });
 
+test("a Parent's Home counts what waits, each count the way to decide it", async ({ page }) => {
+  for (const [name, heading] of [
+    [/^\d+\+? Proposals?$/, "Proposals"],
+    [/^\d+ Chores? to confirm$/, "Chores"],
+    [/^\d+ Rewards? to give$/, "Rewards"],
+  ] as const) {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Waiting for you" })).toBeVisible();
+    const count = page.getByRole("main").getByRole("link", { name });
+    await expect(count).toBeVisible();
+    await expectPhoneLayout(page);
+    await count.click();
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+  }
+});
+
 test("on a laptop the navigation is a rail beside the page", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/chores");
@@ -72,7 +88,7 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/chores", "/chores/rewards", "/training", "/training/connections", "/proposals", "/family", "/access"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/proposals", "/family", "/access"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but Access.
     await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).first()).toBeVisible();
@@ -200,7 +216,7 @@ test("a Parent sets an Agent's Access and sees it in Activity", async ({ page })
 // These check the page; family.spec.ts makes and decides a real Proposal.
 test("a Parent sees the Proposals waiting for a Parent", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "Proposals" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Proposals" }).click();
   await expect(page.getByRole("heading", { name: "Waiting for a Parent" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Yours and your Agent's" })).toBeVisible();
   await expectPhoneLayout(page);

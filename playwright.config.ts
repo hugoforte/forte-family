@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
+import type { Fixtures } from "./e2e/test";
 
 // Locally, the same .env.local the app uses gives VITE_WORKOS_CLIENT_ID.
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
@@ -12,8 +13,8 @@ if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 // the phone first (ADR-0004).
 //
 // guest: signed out, plus a sign-in that matches no Member. The merge gate.
-// parent, child: signed in once by their setup project, then reusing the
-//   saved session. They change preview data, so they never run on production.
+// parent, child: signed in by e2e/test.ts, once for each worker. They change
+//   preview data, so they never run on production.
 // family: the Parent and the Child at once, for what one does and the other
 //   sees. Previews only, like parent and child.
 // production-smoke: read-only and sign-in free, for production.
@@ -23,7 +24,7 @@ if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 const phone = { ...devices["Desktop Chrome"], viewport: { width: 375, height: 812 }, hasTouch: true };
 
-export default defineConfig({
+export default defineConfig<Fixtures>({
   testDir: "./e2e",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -38,27 +39,9 @@ export default defineConfig({
   },
   projects: [
     { name: "guest", testMatch: /\/(signed-out|not-a-member)\.spec\.ts$/, use: phone },
-    { name: "setup-parent", testMatch: /\/auth-parent\.setup\.ts$/, use: phone },
-    { name: "setup-child", testMatch: /\/auth-child\.setup\.ts$/, use: phone },
-    {
-      name: "parent",
-      testMatch: /\/parent\.spec\.ts$/,
-      use: { ...phone, storageState: ".auth/parent.json" },
-      dependencies: ["setup-parent"],
-    },
-    {
-      name: "child",
-      testMatch: /\/child\.spec\.ts$/,
-      use: { ...phone, storageState: ".auth/child.json" },
-      dependencies: ["setup-child"],
-    },
-    // Opens a browser for each, with the sessions both setups saved.
-    {
-      name: "family",
-      testMatch: /\/family\.spec\.ts$/,
-      use: phone,
-      dependencies: ["setup-parent", "setup-child"],
-    },
+    { name: "parent", testMatch: /\/parent\.spec\.ts$/, use: { ...phone, signedInAs: "parent" } },
+    { name: "child", testMatch: /\/child\.spec\.ts$/, use: { ...phone, signedInAs: "child" } },
+    { name: "family", testMatch: /\/family\.spec\.ts$/, use: phone },
     { name: "production-smoke", testMatch: /\/production-smoke\.spec\.ts$/, use: phone },
   ],
 });

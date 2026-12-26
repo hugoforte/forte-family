@@ -20,6 +20,10 @@ export function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+export function formatDay(at: number): string {
+  return new Date(at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
 export function formatWhen(at: number): string {
   return new Date(at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }

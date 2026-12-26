@@ -1,4 +1,5 @@
 import { Component, useEffect, useState, type ReactNode } from "react";
+import { ConvexError } from "convex/values";
 import { userMessage } from "../lib/errors";
 
 // The time, read again every minute and whenever the tab comes back into
@@ -28,6 +29,28 @@ export class ShowErrorMessage extends Component<{ children: ReactNode }, { error
 
   render() {
     return this.state.error ? <p role="alert" className="refusal">{userMessage(this.state.error)}</p> : this.props.children;
+  }
+}
+
+// One part of a page that is about several Areas. A part the backend refuses,
+// as it does with a ConvexError for an Area a Parent turned Off for this
+// Member, is left out. One that fails says so, and the rest of the page stays.
+export class PagePart extends Component<{ what: string; failed: (message: ReactNode) => ReactNode; children: ReactNode }, { error: unknown }> {
+  state: { error: unknown } = { error: null };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error };
+  }
+
+  componentDidCatch(error: unknown) {
+    if (!(error instanceof ConvexError)) console.error(`${this.props.what} could not load:`, error);
+  }
+
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    if (error instanceof ConvexError) return null;
+    return this.props.failed(<p role="alert" className="refusal">{this.props.what} could not load.</p>);
   }
 }
 

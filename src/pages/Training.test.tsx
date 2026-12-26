@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
@@ -395,6 +396,38 @@ describe("Training", () => {
         ],
       }),
     ]);
+  });
+
+  it("opens the form on the workout Home hands over, once: not again when the page is opened anew", async () => {
+    const log = { memberId: "sam", title: "StrongLift B", program: { id: "stronglifts", workoutKey: "B" }, exercises: [{ exerciseId: squat.id, name: squat.name, sets: [{ kind: "normal", reps: 5, weightKg: 60, done: true }] }] };
+    function Page() {
+      const [shown, setShown] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setShown(!shown)}>
+            Toggle
+          </button>
+          {shown && <Training viewer={sam} />}
+        </>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/training", state: { log } }]}>
+        <Page />
+      </MemoryRouter>,
+    );
+    const form = screen.getByRole("form", { name: "Log a Workout" });
+    expect(within(form).getByLabelText("Workout")).toHaveValue("StrongLift B");
+    fireEvent.click(within(form).getByRole("button", { name: "Log" }));
+    expect(await screen.findByText("StrongLift B was saved.")).toBeInTheDocument();
+    expect(state.calls[0]).toEqual(["workouts:add", expect.objectContaining({ memberId: "sam", program: { id: "stronglifts", workoutKey: "B" } })]);
+
+    // As a reload or a step back would, at the same entry of the history.
+    const toggle = screen.getByRole("button", { name: "Toggle" });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Log a Workout" })).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Log a Workout" })).not.toBeInTheDocument();
   });
 
   it("changes a Program's weights, warm-ups and next workout, and stops it once confirmed", async () => {
