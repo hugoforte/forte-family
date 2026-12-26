@@ -253,7 +253,7 @@ describe("a week the app does not know all of", () => {
   });
 
   it("says where the copy ends", () => {
-    putWeek([], { calendars: [{ ...family, readTo: MONDAY + 4 }] });
+    putWeek([], { calendars: [{ ...family, readTo: MONDAY + 5 }] });
     show();
     expect(shown().note).toBe("The app has the Events of “Family” up to Jan 7. Later ones are missing here.");
     expect(shown().days).toEqual(["Nothing", "Nothing", "Nothing", "Nothing", "Not known", "Not known", "Not known"]);

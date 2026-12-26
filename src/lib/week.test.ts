@@ -95,6 +95,17 @@ describe("the Events of a day", () => {
     ];
     expect(names(events, "2027-01-06")).toEqual(["trip", "recycling", "sleepover", "morning, short", "morning, long", "evening"]);
   });
+
+  // firstDay is a day of the calendar's time zone: 10 AM here is the day after in Tokyo.
+  it("are by the clock also when their calendars are in different time zones", () => {
+    const events = [
+      named("evening, New York", timed(at("2027-01-06", "19:00"), at("2027-01-06", "20:00"), { firstDay: day("2027-01-06") })),
+      named("morning, Tokyo", timed(at("2027-01-06", "10:00"), at("2027-01-06", "11:00"), { firstDay: day("2027-01-07") })),
+      named("from 11 PM, New York", timed(at("2027-01-05", "23:00"), at("2027-01-06", "01:00"), { firstDay: day("2027-01-05") })),
+      named("from 10 PM, Tokyo", timed(at("2027-01-05", "22:00"), at("2027-01-06", "01:00"), { firstDay: day("2027-01-06") })),
+    ];
+    expect(names(events, "2027-01-06")).toEqual(["from 10 PM, Tokyo", "from 11 PM, New York", "morning, Tokyo", "evening, New York"]);
+  });
 });
 
 describe("the times an Event shows on a day", () => {
@@ -128,6 +139,28 @@ describe("the times an Event shows on a day", () => {
     expect(on(timed(first, first + 60 * 60_000), "2027-11-07")).toBe("1:30 AM EDT to 1:30 AM EST");
     expect(on(timed(at("2027-03-14", "01:30"), at("2027-03-14", "01:30") + 60 * 60_000), "2027-03-14")).toBe("1:30 AM EST to 3:30 AM EDT");
     expect(on(timed(at("2027-03-14", "09:00"), at("2027-03-14", "10:00")), "2027-03-14")).toBe("9:00 to 10:00 AM");
+  });
+
+  it("say which hour it is for each time that the clock shows twice, and for no other", () => {
+    const utc = (time: string) => Date.parse(`2027-11-07T${time}Z`);
+    const times = (start: string, end: string) => on(timed(utc(start), utc(end)), "2027-11-07");
+    expect(times("05:15", "05:45")).toBe("1:15 AM EDT to 1:45 AM EDT");
+    expect(times("06:15", "06:45")).toBe("1:15 AM EST to 1:45 AM EST");
+    expect(times("05:15", "05:15")).toBe("1:15 AM EDT");
+    expect(times("04:00", "05:00")).toBe("12:00 AM EDT to 1:00 AM EDT");
+    expect(times("04:00", "04:59")).toBe("12:00 to 12:59 AM");
+    expect(times("07:00", "08:00")).toBe("2:00 to 3:00 AM");
+    // Overnight, with one end in that hour.
+    const [before, into, out, after] = [at("2027-11-06", "22:00"), utc("06:30"), utc("05:30"), at("2027-11-08", "02:00")];
+    expect(on(timed(before, into), "2027-11-06")).toBe("From 10:00 PM, until Sun 1:30 AM EST");
+    expect(on(timed(before, into), "2027-11-07")).toBe("Until 1:30 AM EST");
+    expect(on(timed(out, after), "2027-11-07")).toBe("From 1:30 AM EDT, until Mon 2:00 AM");
+    expect(whenLines(timed(before, into), NY, before).map(plain)).toEqual(["Saturday, November 6, 10:00 PM", "to Sunday, November 7, 1:30 AM EST"]);
+    // Where the clocks go back by half an hour, only that half hour is there twice.
+    const howe = "Australia/Lord_Howe";
+    const back = at("2027-04-04", "01:30", howe);
+    expect(on(timed(back, back + 15 * 60_000), "2027-04-04", howe)).toMatch(/^1:30 AM \S+ to 1:45 AM \S+$/);
+    expect(on(timed(back - 30 * 60_000, back - 15 * 60_000), "2027-04-04", howe)).toBe("1:00 to 1:15 AM");
   });
 });
 
@@ -240,9 +273,23 @@ describe("what an empty day may say", () => {
 
   // The days of the copy are those of the calendar's time zone: at its edge the
   // device's day may have hours that were not read.
-  it("is not known on the first and the last day of what was read", () => {
-    for (const edge of [{ readFrom: MONDAY }, { readTo: MONDAY }]) expect(gap({ calendars: [calendar(edge)], more: false })).toBe("unknown");
-    for (const edge of [{ readFrom: MONDAY - 1 }, { readTo: MONDAY + 1 }]) expect(gap({ calendars: [calendar(edge)], more: false })).toBeUndefined();
+  it("is not known on the first two and the last two days of what was read", () => {
+    for (const edge of [{ readFrom: MONDAY - 1 }, { readTo: MONDAY + 1 }]) expect(gap({ calendars: [calendar(edge)], more: false })).toBe("unknown");
+    for (const edge of [{ readFrom: MONDAY - 2 }, { readTo: MONDAY + 2 }]) expect(gap({ calendars: [calendar(edge)], more: false })).toBeUndefined();
+  });
+
+  it("is Nothing only when all of the device's day was read, however far its time zone is from the calendar's", () => {
+    const zones = ["Pacific/Kiritimati", "Pacific/Pago_Pago", "Etc/GMT+12", NY, "Asia/Kathmandu"];
+    for (const there of zones) {
+      for (const here of zones) {
+        for (const edge of [-2, -1, 0, 1, 2].map((n) => MONDAY + n)) {
+          const starts = atMinutes(edge, 0, there) <= atMinutes(MONDAY, 0, here);
+          const ends = atMinutes(edge + 1, 0, there) >= atMinutes(MONDAY + 1, 0, here);
+          if (!starts) expect([there, here, edge, gap({ calendars: [calendar({ readFrom: edge })], more: false })]).toEqual([there, here, edge, "unknown"]);
+          if (!ends) expect([there, here, edge, gap({ calendars: [calendar({ readTo: edge })], more: false })]).toEqual([there, here, edge, "unknown"]);
+        }
+      }
+    }
   });
 
   it.each([
@@ -273,9 +320,9 @@ describe("what an empty day may say", () => {
   it("says from when to when the app holds Events, once for calendars that hold the same", () => {
     const from = day("2026-12-02");
     const both = [calendar({ readFrom: from }), calendar({ name: "Parents", readFrom: from }), calendar({ name: "Band" })];
-    expect(notes(both, false, day("2026-11-30"))).toEqual(["The app has the Events of “Family” and “Parents” from Dec 3, 2026 on. Earlier ones are missing here.", "The app has the Events of “Band” from Dec 1, 2026 on. Earlier ones are missing here."]);
+    expect(notes(both, false, day("2026-11-30"))).toEqual(["The app has the Events of “Family” and “Parents” from Dec 4, 2026 on. Earlier ones are missing here.", "The app has the Events of “Band” from Dec 2, 2026 on. Earlier ones are missing here."]);
     expect(notes(both, false, day("2026-12-07"))).toEqual([]);
-    expect(notes([calendar({ readTo: MONDAY + 3 })])).toEqual(["The app has the Events of “Family” up to Jan 6. Later ones are missing here."]);
+    expect(notes([calendar({ readTo: MONDAY + 3 })])).toEqual(["The app has the Events of “Family” up to Jan 5. Later ones are missing here."]);
   });
 
   it("explains each day that is not known, and only then", () => {

@@ -148,7 +148,7 @@ describe("the first read of a calendar", () => {
     expect(service.asked.map(({ page }) => page)).toEqual([undefined, "7", "14", "21"]);
     expect(service.asked[0].from).toEqual({ startAt: at(-DAYS_BACK, 0), endAt: at(DAYS_AHEAD + 1, 0) });
     expect(await calendarOf(t)).toMatchObject({ held: 22, readFrom: TODAY - DAYS_BACK, readTo: TODAY + DAYS_AHEAD, syncToken: "24", failures: 0, lastReadAt: near(NOW), nextReadAt: near(NOW + 15 * MINUTE) });
-    expect((await week(asChild)).events.map((e) => e.title)).toEqual(Array.from({ length: 8 }, (_, i) => `Title of e${i}`));
+    expect((await week(asChild)).events.map((e) => e.title)).toEqual(Array.from({ length: 9 }, (_, i) => `Title of e${i}`));
   });
 
   it("asks for what changed from then on, no sooner than it is due", async () => {
@@ -715,7 +715,7 @@ describe("a very full calendar", () => {
     expect(await rows(t)).toHaveLength(MAX_EVENTS);
     expect(await calendarOf(t)).toMatchObject({ held: MAX_EVENTS, readTo: TODAY + DAYS_AHEAD });
     const { events, more } = await week(asChild, TODAY + 7);
-    expect([events.length, more]).toEqual([9 * 5, false]);
+    expect([events.length, more]).toEqual([11 * 5, false]);
     // As many that go as come, and more than are written at once.
     for (let i = 0; i <= KEPT_AT_ONCE; i++) service.put(event(`other${i}`, 1));
     for (let i = 0; i <= KEPT_AT_ONCE; i++) service.remove(`e${String(i).padStart(5, "0")}`);

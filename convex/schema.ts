@@ -719,7 +719,9 @@ export default defineSchema({
   })
     .index("by_calendar_external", ["calendarId", "externalId"])
     .index("by_calendar_long_first", ["calendarId", "isLong", "firstDay"])
-    .index("by_calendar_long_last", ["calendarId", "isLong", "lastDay"]),
+    .index("by_calendar_long_last", ["calendarId", "isLong", "lastDay"])
+    // The same Event on another calendar: by its moment, or its day without one.
+    .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no
