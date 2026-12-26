@@ -40,6 +40,10 @@ _Avoid_: Device, account link
 The plugin that links ForteFamily to one outside service and sends or takes its data. Every Connector implements the same interface, so a new service needs no change to the core.
 _Avoid_: Integration, adapter
 
+**Theme**:
+A complete look of the app, such as Sticker Chart or Rooms, light and dark. Each Member picks their own, or sees the Family's, which a Parent picks.
+_Avoid_: Skin, style, mode
+
 **Activity**:
 The record of who changed what in the Family, such as adding or removing a Member, newest first. Only Parents see it.
 _Avoid_: Audit log, history, feed

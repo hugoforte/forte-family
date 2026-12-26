@@ -12,6 +12,7 @@ describe("the Area a page is marked with", () => {
     ["/access", "access"],
     ["/activity", "activity"],
     ["/notifications", "notifications"],
+    ["/theme", "theme"],
     ["/more", "more"],
     // The router opens this spelling too.
     ["/Chores/", "chores"],

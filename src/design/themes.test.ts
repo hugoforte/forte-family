@@ -3,19 +3,21 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import postcss, { type AtRule, type Rule } from "postcss";
 import { describe, expect, it } from "vitest";
+import { THEME_IDS } from "../../convex/lib/themes";
+import { THEMES } from "./themes";
 
 // A theme is the folder themes/<name>, with <name>.css over the parts in
 // parts.css, and its fonts.
 
-const THEMES = path.resolve("src/design/themes");
+const FOLDER = path.resolve("src/design/themes");
 const INDEX_CSS = readFileSync("src/index.css", "utf8");
-const themes = readdirSync(THEMES).map((name) => {
-  const file = path.join(THEMES, name, `${name}.css`);
+const themes = readdirSync(FOLDER).map((name) => {
+  const file = path.join(FOLDER, name, `${name}.css`);
   const css = readFileSync(file, "utf8");
   return { name, file, css, root: postcss.parse(css) };
 });
 // A theme may leave the words in the device's own fonts, and has none then.
-const fontsOf = (name: string) => (existsSync(path.join(THEMES, name, "fonts")) ? readdirSync(path.join(THEMES, name, "fonts")) : []);
+const fontsOf = (name: string) => (existsSync(path.join(FOLDER, name, "fonts")) ? readdirSync(path.join(FOLDER, name, "fonts")) : []);
 const parts = postcss.parse(readFileSync("src/design/parts.css", "utf8"));
 
 const rulesOf = (root: postcss.Root) => {
@@ -93,6 +95,11 @@ it("prints neither the tab bar nor the link to skip it", () => {
 
 // ---------- Every theme ----------
 
+it("is each theme that the backend takes, and no other", () => {
+  expect(themes.map(({ name }) => name).sort()).toEqual([...THEME_IDS].sort());
+  expect(Object.keys(THEMES)).toEqual([...THEME_IDS]);
+});
+
 describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
   const html = `html[data-ff-theme="${name}"]`;
   const rules = rulesOf(root);
@@ -129,7 +136,7 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
   });
 
   it("carries the license of each font", () => {
-    const fonts = path.join(THEMES, name, "fonts");
+    const fonts = path.join(FOLDER, name, "fonts");
     const files = fontsOf(name);
     const licenses = files.filter((f) => f.startsWith("OFL-"));
     for (const font of files.filter((f) => f.endsWith(".woff2"))) {

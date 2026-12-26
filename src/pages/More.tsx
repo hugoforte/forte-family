@@ -1,7 +1,9 @@
 import { Link } from "react-router-dom";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { knownTheme } from "../../convex/lib/themes";
 import { areaOf } from "../design/area";
 import { Icon, type IconName } from "../design/Icon";
+import { THEMES } from "../design/themes";
 
 type Entry = { to: string; icon: IconName; title: string; about: string };
 
@@ -17,7 +19,9 @@ export function More({ viewer }: { viewer: Doc<"members"> }) {
         ] satisfies Entry[])
       : []),
   ];
+  const theme = knownTheme(viewer.theme);
   const setup: Entry[] = [
+    { to: "/theme", icon: "palette", title: "Theme", about: theme ? THEMES[theme].name : "The Family's" },
     { to: "/notifications", icon: "bell", title: "Notifications", about: "On this device" },
     { to: "/training/connections", icon: "plug", title: "Connections", about: "Your outside services" },
   ];

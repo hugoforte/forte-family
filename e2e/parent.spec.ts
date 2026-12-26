@@ -10,6 +10,7 @@ test("a Parent reaches every page without a tab from More, and comes back", asyn
     ["Access", "Family"],
     ["Activity", "More"],
     ["Notifications", "More"],
+    ["Theme", "More"],
   ]) {
     await openFromMore(page, name);
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
@@ -99,7 +100,7 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/proposals", "/family", "/access"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but Access.
     await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).first()).toBeVisible();

@@ -2,8 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 
 type Look = { mode: string | undefined; page: string };
 
-// The theme's page color, light and dark (sticker-chart.css).
-const PAGE = { light: "rgb(251, 245, 234)", dark: "rgb(22, 19, 15)" };
+// Each theme's page color, light and dark (--ff-page in its stylesheet).
+const PAGE = {
+  "sticker-chart": { light: "rgb(251, 245, 234)", dark: "rgb(22, 19, 15)" },
+  rooms: { light: "rgb(247, 243, 236)", dark: "rgb(21, 19, 15)" },
+};
 
 // Notes the look of every frame the browser paints, from the first one, and
 // holds the app's scripts back so there are frames before they run. Call it
@@ -26,11 +29,11 @@ export async function watchLook(page: Page): Promise<void> {
 }
 
 // Every frame since the page was opened had the one look.
-export async function expectOneLook(page: Page, mode: "light" | "dark"): Promise<void> {
+export async function expectOneLook(page: Page, mode: "light" | "dark", theme: keyof typeof PAGE = "sticker-chart"): Promise<void> {
   // The development server adds the styles with the script, so it has no first
   // paint to check.
   test.skip((await page.locator('link[rel="stylesheet"]').count()) === 0, "This is not a build");
   const looks = await page.evaluate(() => (window as unknown as { looks: Look[] }).looks);
   expect(looks.length, "frames painted").toBeGreaterThan(5);
-  expect([...new Set(looks.map((look) => `${look.mode} ${look.page}`))]).toEqual([`${mode} ${PAGE[mode]}`]);
+  expect([...new Set(looks.map((look) => `${look.mode} ${look.page}`))]).toEqual([`${mode} ${PAGE[theme][mode]}`]);
 }

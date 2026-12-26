@@ -47,6 +47,7 @@ import type * as lib_pushConfig from "../lib/pushConfig.js";
 import type * as lib_repeat from "../lib/repeat.js";
 import type * as lib_rewards from "../lib/rewards.js";
 import type * as lib_sealing from "../lib/sealing.js";
+import type * as lib_themes from "../lib/themes.js";
 import type * as lib_trainingRules from "../lib/trainingRules.js";
 import type * as lib_workosUsers from "../lib/workosUsers.js";
 import type * as lib_workouts from "../lib/workouts.js";
@@ -111,6 +112,7 @@ declare const fullApi: ApiFromModules<{
   "lib/repeat": typeof lib_repeat;
   "lib/rewards": typeof lib_rewards;
   "lib/sealing": typeof lib_sealing;
+  "lib/themes": typeof lib_themes;
   "lib/trainingRules": typeof lib_trainingRules;
   "lib/workosUsers": typeof lib_workosUsers;
   "lib/workouts": typeof lib_workouts;

@@ -1,19 +1,33 @@
 import { v } from "convex/values";
-import { internalMutation, query } from "./_generated/server";
-import { requireMember } from "./lib/access";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { requireMember, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { requireName } from "./lib/email";
+import { themeIdValidator } from "./lib/themes";
 import { insertMember } from "./members";
 import { startSignInSetup } from "./signInSetup";
 
-// The Family's name, for every Member.
+// The Family's name and theme, for every Member.
 export const get = query({
   args: {},
-  returns: v.union(v.null(), v.object({ name: v.string() })),
+  returns: v.union(v.null(), v.object({ name: v.string(), theme: v.optional(v.string()) })),
   handler: async (ctx) => {
     await requireMember(ctx);
     const family = await ctx.db.query("family").first();
-    return family ? { name: family.name } : null;
+    return family ? { name: family.name, theme: family.theme } : null;
+  },
+});
+
+// A Parent sets the theme that Members have until they pick their own.
+export const setTheme = mutation({
+  args: { theme: themeIdValidator },
+  returns: v.null(),
+  handler: async (ctx, { theme }) => {
+    await requireParent(ctx);
+    const family = await ctx.db.query("family").first();
+    if (!family) throw new Error("This deployment's Family has not started; run family:start first.");
+    await ctx.db.patch("family", family._id, { theme });
+    return null;
   },
 });
 

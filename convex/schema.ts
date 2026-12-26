@@ -97,6 +97,9 @@ export default defineSchema({
     // When the Worker last asked for AI Work (aiWork:take), so Parents are
     // told when AI Work waits for a Worker that is gone.
     workerSeenAt: v.optional(v.number()),
+    // The theme for Members who picked none, and for signed-out pages on a
+    // device they used (lib/themes.ts).
+    theme: v.optional(v.string()),
   }),
 
   // AI Work queued for the Worker (ADR-0006), oldest first.
@@ -138,6 +141,8 @@ export default defineSchema({
     // The unit the Member sees and types weights in; kilograms when absent.
     // Weights are stored in kilograms whatever it is.
     weightUnit: v.optional(weightUnitValidator),
+    // The theme the Member picked (lib/themes.ts); the Family's when absent.
+    theme: v.optional(v.string()),
   })
     .index("by_email", ["email"])
     .index("by_workos_user", ["workosUserId"]),
