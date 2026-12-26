@@ -99,8 +99,8 @@ async function namesOf(ctx: QueryCtx): Promise<(ids: readonly Id<"members">[]) =
 }
 
 // The week that starts on a day, by its number (repeat.ts): the calendars that
-// the caller may see, and their Events from the day before it to the day after,
-// for the device to sort into its own days. `more` when it stopped at
+// the caller may see, and their Events of these days and some around them
+// (daysOfWeek), for the device to sort into its own days. `more` when it stopped at
 // MAX_WEEK_ROWS: some Events of these days may be missing, or none, because a row
 // counts before its days are looked at. Nobody hears that there are calendars
 // they may not see, so with none to see this is what it is without any.
@@ -156,18 +156,20 @@ export async function openEvent(ctx: QueryCtx, asking: Caller, eventId: string) 
   const event = id ? await ctx.db.get("events", id) : null;
   const calendars = (await calendarsSeenBy(ctx, viewer)).filter((c) => c.notSharedSince === undefined);
   if (!event || !calendars.some((c) => c._id === event.calendarId)) throw new ConvexError(NO_SUCH_EVENT);
-  // The same Event has the same first day everywhere.
-  const thatDay = await Promise.all(
-    calendars
-      .filter((c) => c._id !== event.calendarId)
-      .map((c) =>
-        ctx.db
-          .query("events")
-          .withIndex("by_calendar_long_first", (q) => q.eq("calendarId", c._id).eq("isLong", event.isLong).eq("firstDay", event.firstDay))
-          .take(MAX_WEEK_ROWS / MAX_CALENDARS),
-      ),
+  const others = event.isBusy || event.uid === undefined ? [] : calendars.filter((c) => c._id !== event.calendarId);
+  const alike = await Promise.all(
+    others.map((c) =>
+      ctx.db
+        .query("events")
+        .withIndex("by_calendar_uid_start", (q) => {
+          const ofUid = q.eq("calendarId", c._id).eq("uid", event.uid).eq("startAt", event.startAt);
+          // The first day of one with a moment is another in another time zone.
+          return event.startAt === undefined ? ofUid.eq("firstDay", event.firstDay) : ofUid;
+        })
+        .take(MAX_WEEK_ROWS / MAX_CALENDARS),
+    ),
   );
-  const [same] = groupSameEvents([event, ...thatDay.flat()]);
+  const [same] = groupSameEvents([event, ...alike.flat()]);
   const names = await namesOf(ctx);
   return {
     ...shownEvent(event),

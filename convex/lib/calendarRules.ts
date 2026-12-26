@@ -87,10 +87,14 @@ const WEEK_DAYS = 7;
 const FURTHEST_DAY = 100_000;
 export const isDay = (day: number): boolean => Number.isInteger(day) && day >= 0 && day <= FURTHEST_DAY;
 
-// The days to read for the week that starts on `first`: one more on each side,
+// How many days the date in one time zone can be from the date in another: two,
+// because clocks are up to 26 hours apart.
+export const DATES_APART = 2;
+
+// The days to read for the week that starts on `first`, with more on each side,
 // because an Event's days are those of its calendar's time zone, and the device
 // sorts them into its own.
-export const daysOfWeek = (first: number): { from: number; to: number } => ({ from: first - 1, to: first + WEEK_DAYS });
+export const daysOfWeek = (first: number): { from: number; to: number } => ({ from: first - DATES_APART, to: first + WEEK_DAYS - 1 + DATES_APART });
 
 // --- The same Event on two calendars. ---------------------------------------
 
@@ -107,12 +111,14 @@ type OnACalendar = {
 // The Events in groups, one for each to show, in the order of the first of
 // each. The same Event on two calendars has one uid, and an occurrence of a
 // series the start it had at first. Two that differ in their time are two: one
-// of the calendars was read before the change. One that is Busy is no part of
-// any, because that would say what it is.
+// of the calendars was read before the change. The time is the moments, where it
+// has them: its days are other ones in another calendar's time zone. One that is
+// Busy is no part of any, because that would say what it is.
 export function groupSameEvents<E extends OnACalendar>(events: readonly E[]): E[][] {
   const groups = new Map<unknown, E[]>();
   for (const e of events) {
-    const key = e.isBusy || e.uid === undefined ? e : JSON.stringify([e.uid, e.originalStart, e.firstDay, e.lastDay, e.startAt, e.endAt]);
+    const time = e.startAt === undefined ? { days: [e.firstDay, e.lastDay] } : { moments: [e.startAt, e.endAt] };
+    const key = e.isBusy || e.uid === undefined ? e : JSON.stringify([e.uid, e.originalStart, time]);
     const group = groups.get(key);
     if (group) group.push(e);
     else groups.set(key, [e]);

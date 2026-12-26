@@ -2,7 +2,7 @@
 // times, and what a day without any may say. A day is a number (convex/lib/
 // repeat.ts), and the time zone is the device's, handed in. Someone plans their
 // day by this: a day says "Nothing" only when the app knows that there is nothing.
-import { isDay } from "../../convex/lib/calendarRules";
+import { DATES_APART, isDay } from "../../convex/lib/calendarRules";
 import { atMinutes, dayOf, isTimeZone, nextDue, minutesOfDay, type Repeats } from "../../convex/lib/repeat";
 import { agoText, deviceTimeZone, fromDateInput } from "./time";
 
@@ -50,26 +50,43 @@ export function daysOf(e: Occurrence, zone: string): { first: number; last: numb
 }
 
 // The Events of a day in its order: those that take all of it, those that go on
-// from the day before, then by the clock.
+// from the day before, then by the clock. The first day of one with times is a day
+// of its calendar's time zone, so it has no say in the order.
 export function ofDay<E extends Occurrence>(events: readonly E[], day: number, zone: string): E[] {
   const place = (e: E) => (e.allDay ? 0 : daysOf(e, zone).first < day ? 1 : 2);
+  const start = (e: E) => (e.allDay ? e.firstDay : (e.startAt ?? 0));
   return events
     .filter((e) => {
       const { first, last } = daysOf(e, zone);
       return first <= day && day <= last;
     })
-    .sort((a, b) => place(a) - place(b) || a.firstDay - b.firstDay || (a.startAt ?? 0) - (b.startAt ?? 0) || (a.endAt ?? 0) - (b.endAt ?? 0));
+    .sort((a, b) => place(a) - place(b) || start(a) - start(b) || (a.endAt ?? 0) - (b.endAt ?? 0));
 }
 
 export const clock = (at: number, timeZone: string, more: Intl.DateTimeFormatOptions = {}) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone, ...more });
 const aheadOfUtc = (at: number, zone: string) => dayOf(at, zone) * 24 * 60 + minutesOfDay(at, zone) - Math.floor(at / 60_000);
 
+// Whether the clock shows this time twice, because it goes back over it: there is
+// another moment, as far off as the clock goes back, at which it shows the same.
+function isTwice(at: number, zone: string): boolean {
+  const ahead = aheadOfUtc(at, zone);
+  return [at - DAY_MS, at + DAY_MS].some((near) => {
+    const back = ahead - aheadOfUtc(near, zone);
+    return back !== 0 && aheadOfUtc(at + back * 60_000, zone) === ahead - back;
+  });
+}
+
+const BY_WHICH_CLOCK: Intl.DateTimeFormatOptions = { timeZoneName: "short" };
+// The time of an Event, which says by which clock it is when that shows it twice.
+const time = (at: number, zone: string) => clock(at, zone, isTwice(at, zone) ? BY_WHICH_CLOCK : {});
+
 // From when to when on one day of the clock. Where the clocks change in between,
-// each time says which it is by: 1:30 AM can be there twice.
+// or show one of the times twice, both say by which clock they are.
 function between(startAt: number, endAt: number | undefined, zone: string): string {
-  if (endAt === undefined || endAt <= startAt) return clock(startAt, zone);
+  if (endAt === undefined || endAt <= startAt) return time(startAt, zone);
   const isMidnight = minutesOfDay(endAt, zone) === 0 && dayOf(endAt, zone) > dayOf(startAt, zone);
-  const words: Intl.DateTimeFormatOptions = aheadOfUtc(startAt, zone) === aheadOfUtc(endAt, zone) ? {} : { timeZoneName: "short" };
+  const isPlain = aheadOfUtc(startAt, zone) === aheadOfUtc(endAt, zone) && !isTwice(startAt, zone) && !isTwice(endAt, zone);
+  const words = isPlain ? {} : BY_WHICH_CLOCK;
   const [starts, ends] = [clock(startAt, zone, words), isMidnight ? "midnight" : clock(endAt, zone, words)];
   // "9:15 to 10:00 AM": the half of the day once, when it is the same.
   const half = /\s[AP]M$/.exec(ends)?.[0];
@@ -80,7 +97,7 @@ function between(startAt: number, endAt: number | undefined, zone: string): stri
 function laterEnd(e: Occurrence & { endAt: number }, day: number, zone: string): string {
   const last = dayOf(e.endAt, zone);
   const name = last - day < WEEK_DAYS ? weekdayName(last) : `${dayWords(last, { month: "short", day: "numeric" })},`;
-  return `${name} ${clock(e.endAt, zone)}`;
+  return `${name} ${time(e.endAt, zone)}`;
 }
 
 // What an Event says of its times on one of its days.
@@ -88,8 +105,8 @@ export function timesOn(e: Occurrence, day: number, zone: string): string {
   const { first, last } = daysOf(e, zone);
   if (e.allDay || e.startAt === undefined) return first === last ? "All day" : `All day, day ${day - first + 1} of ${last - first + 1}`;
   if (e.endAt === undefined || first === last) return between(e.startAt, e.endAt, zone);
-  if (day === last) return minutesOfDay(e.endAt, zone) === 0 ? "All day" : `Until ${clock(e.endAt, zone)}`;
-  return `${day === first ? `From ${clock(e.startAt, zone)}` : "All day"}, until ${laterEnd({ ...e, endAt: e.endAt }, day, zone)}`;
+  if (day === last) return minutesOfDay(e.endAt, zone) === 0 ? "All day" : `Until ${time(e.endAt, zone)}`;
+  return `${day === first ? `From ${time(e.startAt, zone)}` : "All day"}, until ${laterEnd({ ...e, endAt: e.endAt }, day, zone)}`;
 }
 
 // When an Event is, in full: the day and then the times, or the start and then
@@ -100,7 +117,7 @@ export function whenLines(e: Occurrence, zone: string, now: number): string[] {
   const name = (day: number) => dayWords(day, { weekday: "long", month: "long", day: "numeric", ...(isOtherYear && { year: "numeric" }) });
   if (e.allDay || e.startAt === undefined) return first === last ? [name(first), "All day"] : [`${name(first)} to ${name(last)}`, `All day, ${last - first + 1} days`];
   if (e.endAt === undefined || first === last) return [name(first), between(e.startAt, e.endAt, zone)];
-  return [`${name(first)}, ${clock(e.startAt, zone)}`, `to ${name(dayOf(e.endAt, zone))}, ${clock(e.endAt, zone)}`];
+  return [`${name(first)}, ${time(e.startAt, zone)}`, `to ${name(dayOf(e.endAt, zone))}, ${time(e.endAt, zone)}`];
 }
 
 // "in Paris", from "Europe/Paris".
@@ -114,13 +131,13 @@ export function timesThere(e: Occurrence, zone: string): string | undefined {
   const { startAt, endAt = e.startAt } = e;
   const isElsewhere = (at: number, there: string | undefined): there is string => there !== undefined && isTimeZone(there) && aheadOfUtc(at, there) !== aheadOfUtc(at, zone);
   const isOtherDay = (at: number, there: string) => dayOf(at, there) !== dayOf(at, zone);
-  const when = (at: number, there: string) => `${isOtherDay(at, there) ? `${weekdayName(dayOf(at, there))} ` : ""}${clock(at, there)}`;
+  const when = (at: number, there: string) => `${isOtherDay(at, there) ? `${weekdayName(dayOf(at, there))} ` : ""}${time(at, there)}`;
   const [starts, ends] = [isElsewhere(startAt, e.startZone), isElsewhere(endAt, e.endZone)];
   if (starts && ends && e.startZone === e.endZone) {
     const there = e.startZone!;
     const { first, last } = daysOf(e, there);
     if (first === last) return `${isOtherDay(startAt, there) ? `${weekdayName(first)} ` : ""}${between(startAt, endAt, there)} ${placeOf(there)}`;
-    return `${weekdayName(first)} ${clock(startAt, there)} to ${weekdayName(dayOf(endAt, there))} ${clock(endAt, there)} ${placeOf(there)}`;
+    return `${weekdayName(first)} ${time(startAt, there)} to ${weekdayName(dayOf(endAt, there))} ${time(endAt, there)} ${placeOf(there)}`;
   }
   const parts = [...(starts ? [`starts ${when(startAt, e.startZone!)} ${placeOf(e.startZone!)}`] : []), ...(ends ? [`ends ${when(endAt, e.endZone!)} ${placeOf(e.endZone!)}`] : [])];
   return parts.length > 0 ? parts.join(", ").replace(/^./, (c) => c.toUpperCase()) : undefined;
@@ -151,8 +168,8 @@ export type Calendar = { name: string; lastReadAt?: number; freshUntil?: number;
 type Week = { calendars: readonly Calendar[]; more: boolean };
 
 // The days read whole. Those of the copy are days in the calendar's time zone, so
-// on this device its first and its last may have hours that were not read.
-const wholeDays = (c: Calendar) => (c.trouble === "notShared" || c.readFrom === undefined || c.readTo === undefined ? undefined : { first: c.readFrom + 1, last: c.readTo - 1 });
+// on this device those at either end may have hours that were not read.
+const wholeDays = (c: Calendar) => (c.trouble === "notShared" || c.readFrom === undefined || c.readTo === undefined ? undefined : { first: c.readFrom + DATES_APART, last: c.readTo - DATES_APART });
 const isOld = (c: Pick<Calendar, "freshUntil" | "trouble">, now: number) => c.trouble === "notRead" || c.freshUntil === undefined || c.freshUntil < now;
 
 // Why a day may have more than it shows: "unknown", when some of it was not read;

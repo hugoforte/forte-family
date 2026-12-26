@@ -329,7 +329,7 @@ describe("one answer for no", () => {
 describe("calendar.week", () => {
   const titles = async (as: As, first = FIRST) => (await as.query(api.calendar.week, { first })).events.map((e) => e.title);
 
-  it("gives the Events of its days and of one more on each side, in their order", async () => {
+  it("gives the Events of its days and of two more on each side, in their order", async () => {
     const t = newTest();
     const { as } = await members(t);
     const allDay = (title: string, firstDay: number, lastDay = firstDay) => ({ title, allDay: true, startAt: undefined, endAt: undefined, firstDay: FIRST + firstDay, lastDay: FIRST + lastDay });
@@ -341,30 +341,30 @@ describe("calendar.week", () => {
       timed("the evening", 2, 23),
       timed("the morning", 2, 9),
       allDay("all day", 2),
-      timed("over midnight, into the week", -2, 23, -1),
-      allDay("a week, to the day before it", -7, -1),
-      allDay("a week that ended two days before", -8, -2),
+      timed("over midnight, into its first day", -3, 23, -2),
+      allDay("a week, to its first day", -8, -2),
+      allDay("a week that ended before that", -9, -3),
       allDay("a trip of months", -100, 60),
-      allDay("a long one from the last day", 7, 30),
-      allDay("a long one from the day after that", 8, 30),
-      allDay("a long one that ended the day before", -30, -1),
-      allDay("a long one that ended before that", -30, -2),
-      timed("the day before", -1, 9),
-      timed("the day after", 7, 9),
+      allDay("a long one from its last day", 8, 30),
+      allDay("a long one from the day after that", 9, 30),
+      allDay("a long one that ended on its first day", -30, -2),
+      allDay("a long one that ended before that", -30, -3),
       timed("two days before", -2, 9),
       timed("two days after", 8, 9),
+      timed("three days before", -3, 9),
+      timed("three days after", 9, 9),
     );
     expect(await titles(as.sam)).toEqual([
       "a trip of months",
-      "a long one that ended the day before",
-      "a week, to the day before it",
-      "over midnight, into the week",
-      "the day before",
+      "a long one that ended on its first day",
+      "a week, to its first day",
+      "over midnight, into its first day",
+      "two days before",
       "all day",
       "the morning",
       "the evening",
-      "a long one from the last day",
-      "the day after",
+      "a long one from its last day",
+      "two days after",
     ]);
   });
 
@@ -376,7 +376,7 @@ describe("calendar.week", () => {
       const { calendarId, eventId } = await add(t, `${days} days`, {}, { firstDay, lastDay });
       for (let first = FIRST; first < FIRST + 50; first++) {
         const isThere = (await titles(as.sam, first)).length > 0;
-        expect([days, first - FIRST, isThere]).toEqual([days, first - FIRST, firstDay <= first + 7 && lastDay >= first - 1]);
+        expect([days, first - FIRST, isThere]).toEqual([days, first - FIRST, firstDay <= first + 8 && lastDay >= first - 2]);
       }
       await t.run(async (ctx) => {
         await ctx.db.delete("events", eventId);
@@ -538,6 +538,48 @@ describe("calendar.event", () => {
     }
     const sams = await as.sam.query(api.calendar.event, { eventId: all.eventId });
     expect([sams.calendars.map((c) => c._id), sams.who.map(({ name }) => name)]).toEqual([[all.calendarId], ["Sam"]]);
+  });
+
+  const namesBoth = async (as: As, made: Awaited<ReturnType<typeof add>>[]) => {
+    const both = made.map((c) => c.calendarId);
+    const { events } = await as.query(api.calendar.week, { first: FIRST });
+    expect(events.filter((e) => e.calendarIds.length > 1).map((e) => e.calendarIds)).toEqual([both]);
+    for (const { eventId } of made) expect((await as.query(api.calendar.event, { eventId })).calendars.map((c) => c._id)).toEqual(both);
+  };
+
+  it("names both where the calendars are in different time zones, and have it on different days", async () => {
+    const t = newTest();
+    const { as } = await members(t);
+    // Midnight UTC: the evening before in New York, the morning in Tokyo. Seven
+    // days in one time zone can be eight, a long Event, in the other.
+    for (const [uid, hours] of [["short", 1], ["long", 7 * 24 - 1]] as const) {
+      const times = { uid, startAt: at(1, 0), endAt: at(1, hours) };
+      const last = Math.floor(hours / 24);
+      const made = [
+        await add(t, `${uid}-ny`, {}, { ...times, firstDay: FIRST, lastDay: FIRST + 7 * Number(uid === "long") }),
+        await add(t, `${uid}-tokyo`, { timeZone: "Asia/Tokyo" }, { ...times, firstDay: FIRST + 1, lastDay: FIRST + 1 + last }),
+      ];
+      const rows = await t.run(async (ctx) => await Promise.all(made.map((c) => ctx.db.get("events", c.eventId))));
+      expect(rows.map((e) => e?.isLong)).toEqual([uid === "long", false]);
+      await namesBoth(as.pat, made);
+      await t.run(async (ctx) => {
+        for (const c of made) await ctx.db.delete("calendars", c.calendarId);
+      });
+    }
+  });
+
+  it("names both however many other Events a calendar has that day, and for one that lasts all day too", async () => {
+    const t = newTest();
+    const { as } = await members(t);
+    const others = Array.from({ length: 120 }, (_, i) => ({ uid: `other-${i}` }));
+    const allDay = { uid: "camp", allDay: true, startAt: undefined, endAt: undefined };
+    for (const same of [{ uid: "same" }, allDay]) {
+      const made = [await add(t, `${same.uid}-one`, {}, same), await add(t, `${same.uid}-two`, {}, ...others, same)].map((c) => ({ ...c, eventId: c.eventIds[c.eventIds.length - 1] }));
+      await namesBoth(as.pat, made);
+      await t.run(async (ctx) => {
+        for (const c of made) await ctx.db.delete("calendars", c.calendarId);
+      });
+    }
   });
 });
 
