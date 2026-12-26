@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { doubtsOf, isSameUnit, lastOf, resultText, TEST_NAMES, unitFor, unitNote, unitsOf, type EarlierValue } from "./reportValues";
+import type { ValueLine } from "../../convex/lib/reportValueRules";
+import { byTest, doubtsOf, isSameUnit, resultText, TEST_NAMES, unitFor, unitNote, unitsOf, type EarlierValue } from "./reportValues";
 
 const NOW = new Date(2026, 11, 26, 10).getTime();
 const at = new Date(2026, 2, 3, 12).getTime();
@@ -64,6 +65,28 @@ describe("what a value makes the page ask", () => {
     expect(doubts("Selenium", result, "µg/L", range)).toEqual([]);
   });
 
+  // The words of the range that turn it around, and those that mean the same.
+  it.each(["not over 130", "no more than 130", "not above 130", "max 130", "130 or lower", "lower than 130", "not to exceed 130"])("reads %s as the highest", (range) => {
+    expect([doubts("Selenium", "980", "µg/L", range).length, doubts("Selenium", "20", "µg/L", range).length]).toEqual([1, 0]);
+  });
+  it.each(["not under 40", "no less than 40", "not below 40", "min 40", "40 or higher", "greater than 40"])("reads %s as the lowest", (range) => {
+    expect([doubts("Selenium", "5", "µg/L", range).length, doubts("Selenium", "300", "µg/L", range).length]).toEqual([1, 0]);
+  });
+  it.each(["-2.0 to 2.0", "−2 - +2", "-3 to -1"])("does not lose the minus of the range %s", (range) => {
+    expect(doubts("Base excess", "0.3", "mmol/L", range)).toEqual([]);
+  });
+
+  // 2.1 typed as 21 beside 0.4 to 4.5 is less than five times off.
+  it("is to look twice for a slip of ten times of any value in the lab's range", () => {
+    for (const usual of ["2.1", "1.6", "4.4"]) expect([usual, doubts("TSH", String(Number(usual) * 10), "mIU/L", "0.4 to 4.5").length]).toEqual([usual, 1]);
+    for (const high of ["4.6", "8", "12"]) expect([high, doubts("TSH", high, "mIU/L", "0.4 to 4.5")]).toEqual([high, []]);
+  });
+
+  it("is to look twice for a slip against an earlier one in the same unit, when the last is in another", () => {
+    const earlier = [{ name: "Zinc", result: "15", unit: "umol/L", at }, { name: "Zinc", result: "98", unit: "ug/dL", at: at - 1e10 }];
+    expect(doubtsOf({ name: "Zinc", result: "980", unit: "ug/dL" }, { earlier, now: NOW })).toEqual([expect.stringMatching(/^That is far from an earlier one, 98 ug\/dL on .*\. Look at the point\.$/)]);
+  });
+
   // The table is typed by hand: a pair of limits the wrong way round would ask at every value.
   it("knows each of its tests in units with room between their limits", () => {
     expect(new Set(TEST_NAMES).size).toBe(TEST_NAMES.length);
@@ -77,6 +100,34 @@ describe("what a value makes the page ask", () => {
         expect([name, unit, asked.at(-1)]).toEqual([name, unit, true]);
       }
     }
+  });
+});
+
+// A blood count gives each kind of cell twice: how many, and how many of a hundred.
+describe("a share and a count of the same name", () => {
+  const share = { name: "Lymphocytes %", result: "33", unit: "%" };
+  const count = { name: "Lymphocytes", result: "2.0", unit: "x10^9/L" };
+  const plain = [{ name: "Neutrophils", result: "55", unit: "%", at }, { name: "Neutrophils", result: "3.4", unit: "x10^9/L", at }];
+  it("are two tests", () => {
+    const before = { ...count, result: "1.8" };
+    expect(byTest<ValueLine>([share, count, ...plain, before])).toEqual([[share], [count, before], [plain[0]], [plain[1]]]);
+    for (const [value, other] of [[share, count], [count, share], plain, [plain[1], plain[0]]]) expect(doubtsOf(value, { others: [other], now: NOW })).toEqual([]);
+    expect(doubtsOf(share, { others: [{ ...share, name: "% lymphocytes" }], now: NOW })).toEqual(["Lymphocytes % is in the list already."]);
+  });
+  it("never lend each other their unit", () => {
+    expect(unitFor("Lymphocytes %", [{ ...count, at }], undefined)).toBeNull();
+    expect(unitFor("Lymphocytes", [{ ...share, at }], undefined)).toBeNull();
+    expect(unitFor("Lymphocytes %", [{ ...count, at }, { ...share, at }], undefined)).toEqual({ unit: "%", from: { ...share, at } });
+    // The name does not tell which of the two it is.
+    expect(unitFor("Neutrophils", plain, undefined)).toBeNull();
+    expect(unitNote({ ...plain[0], result: "57" }, plain)).toBeNull();
+  });
+  it("are one where labs print the test itself in %", () => {
+    expect(byTest([{ name: "HbA1c", result: "5.6", unit: "%" }, { name: "Hemoglobin A1c %", result: "38", unit: "mmol/mol" }])).toHaveLength(1);
+    expect(doubts("Body fat %", "24.1", "%")).toEqual([]);
+    expect(doubts("Body fat %", "241", "%")).toEqual(["241% is hardly possible for Body fat %. Look at the point and at the unit."]);
+    // A share of the proteins, and not the albumin that labs print in g/dL.
+    expect(doubts("Albumin %", "58", "%")).toEqual([]);
   });
 });
 
@@ -105,7 +156,7 @@ describe("the unit that is filled in", () => {
     expect(unitFor("HDL", last, undefined)).toBeNull();
   });
   it("is none for no name", () => {
-    expect(lastOf(" - ", last)).toBeUndefined();
+    expect(unitFor(" - ", [{ name: "-", result: "1", unit: "g", at }], undefined)).toBeNull();
     expect(unitFor("", [{ name: "-", result: "1", unit: "g", at }], undefined)).toBeNull();
   });
 });

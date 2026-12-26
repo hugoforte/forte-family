@@ -71,16 +71,25 @@ const unitKey = (unit: string): string =>
 const BY_NAME = new Map(TESTS.flatMap(([names, units]) => names.map((name) => [nameKey(name), { name: names[0], units }] as const)));
 const UNITS = new Set(TESTS.flatMap(([, units]) => Object.keys(units).map(unitKey)));
 export const TEST_NAMES = TESTS.map(([[name]]) => name);
-export const unitsOf = (name: string): string[] => Object.keys(BY_NAME.get(nameKey(name))?.units ?? {});
 export const isSameUnit = (a: string | undefined, b: string | undefined): boolean => unitKey(a ?? "") === unitKey(b ?? "");
+
+// A blood count prints "Lymphocytes" twice, as a share in % and as a count, and
+// those are two tests. A test that labs print in % itself, as Hematocrit, is
+// one, with the sign in its name or without.
+type Named = Pick<ValueLine, "name" | "unit">;
+const isInShares = (name: string) => "%" in (BY_NAME.get(nameKey(name))?.units ?? {});
+const isShare = ({ name, unit }: Named) => name.includes("%") || unitKey(unit ?? "") === "%";
 // One test under two of its names is one.
-export const testKey = (name: string): string => BY_NAME.get(nameKey(name))?.name ?? nameKey(name);
+const baseKey = (name: string): string => BY_NAME.get(nameKey(name))?.name ?? nameKey(name);
+const testKey = (value: Named): string => (isShare(value) && !isInShares(value.name) ? `${baseKey(value.name)} %` : baseKey(value.name));
+const limitsFor = (name: string): Units | undefined => (name.includes("%") && !isInShares(name) ? undefined : BY_NAME.get(nameKey(name))?.units);
+export const unitsOf = (name: string): string[] => Object.keys(limitsFor(name) ?? {});
 
 // The values of each test together, in the order they come.
 export function byTest<T extends ValueLine>(values: T[]): T[][] {
   const tests = new Map<string, T[]>();
   for (const value of values) {
-    const key = testKey(value.name);
+    const key = testKey(value);
     const same = tests.get(key);
     if (same) same.push(value);
     else tests.set(key, [value]);
@@ -96,13 +105,16 @@ export const countText = (n: number): string => (n === 1 ? "1 value" : `${n} val
 const either = (words: string[]) => new Intl.ListFormat("en", { type: "disjunction" }).format(words);
 const units = (unit: string) => unit || "no unit";
 
-// The newest value of the same test, among those that come newest first.
-export const lastOf = (name: string, earlier: EarlierValue[]): EarlierValue | undefined => (nameKey(name) === "" ? undefined : earlier.find((value) => testKey(value.name) === testKey(name)));
+// The values of the same test, newest first as they come.
+const sameTest = (value: Named, earlier: EarlierValue[]): EarlierValue[] => (nameKey(value.name) === "" ? [] : earlier.filter((other) => testKey(other) === testKey(value)));
 
 // The unit to fill in once the name is typed, and where it is from. Only what
-// this Member's reports say: a guess that is wrong would be read over.
+// this Member's reports say: a guess that is wrong would be read over. None
+// where the name alone does not tell a share from a count.
 export function unitFor(name: string, earlier: EarlierValue[], before: Pick<ValueLine, "unit"> | undefined): { unit: string; from: EarlierValue | "before" } | null {
-  const last = lastOf(name, earlier);
+  const same = name.includes("%") ? sameTest({ name }, earlier) : nameKey(name) === "" ? [] : earlier.filter((other) => baseKey(other.name) === baseKey(name) && (isInShares(name) || !other.name.includes("%")));
+  const [last] = same;
+  if (same.some(({ at, unit }) => at === last.at && !isSameUnit(unit, last.unit))) return null;
   if (last?.unit !== undefined) return { unit: last.unit, from: last };
   const unit = before?.unit;
   if (last === undefined && unit !== undefined && unitsOf(name).some((known) => isSameUnit(known, unit))) return { unit, from: "before" };
@@ -113,10 +125,16 @@ export function unitFor(name: string, earlier: EarlierValue[], before: Pick<Valu
 function limitsOf(range: string): { low?: number; high?: number } {
   // 1,200 has two readings here too.
   if (/\d,\d{3}/.test(range)) return {};
+  // "-2 to 2": a minus, not a dash, and how many times off nought means nothing.
+  if (/(^|to|[-–−])\s*[-−]\s*\d/i.test(range)) return {};
   const numbers = (range.match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => Number(n.replace(",", ".")));
   if (numbers.length === 2) return { low: Math.min(...numbers), high: Math.max(...numbers) };
   if (numbers.length !== 1) return {};
-  return /[>≥]|over|above|more|at least/i.test(range) ? { low: numbers[0] } : /[<≤]|under|below|less|up to|at most/i.test(range) ? { high: numbers[0] } : {};
+  const isFrom = />|≥|\b(over|above|more|exceed|higher|greater|at least|min|minimum)\b/i.test(range);
+  const isUpTo = /<|≤|\b(under|below|less|lower|up to|at most|max|maximum)\b/i.test(range);
+  if (isFrom === isUpTo) return {};
+  // "not over 130" is up to 130.
+  return isFrom === /\b(not|no)\b/i.test(range) ? { high: numbers[0] } : { low: numbers[0] };
 }
 
 // How many times apart two numbers are before one of them looks like a slip of
@@ -124,6 +142,17 @@ function limitsOf(range: string): { low?: number; high?: number } {
 // range of up to 130, and off 142 the last time.
 const FAR = 5;
 const isFar = (a: number, b: number) => a > 0 && b > 0 && (a >= b * FAR || b >= a * FAR);
+
+// Beside a range with two ends, three times are enough when the number would be
+// in it with its point one place over: 2.1 typed as 21 beside 0.4 to 4.5.
+const NEAR = 3;
+function isFarFrom(number: number, { low, high }: { low?: number; high?: number }): boolean {
+  if (high !== undefined && number > high && isFar(number, high)) return true;
+  if (low !== undefined && number < low && isFar(number, low)) return true;
+  if (low === undefined || high === undefined) return false;
+  const isIn = (n: number) => n >= low && n <= high;
+  return !isIn(number) && ((number >= high * NEAR && isIn(number / 10)) || (number <= low / NEAR && isIn(number * 10)));
+}
 
 // What makes the page ask to look at this value again, in words that say where
 // to look. Nothing for one that looks as others do. `value` is one that can be
@@ -133,7 +162,7 @@ export function doubtsOf(value: ValueLine, { others = [], earlier = [], now }: {
   const number = readResult(result).value;
   const isNumber = /\d/.test(result);
   const doubts: string[] = [];
-  const known = BY_NAME.get(nameKey(name))?.units;
+  const known = limitsFor(name);
   if (known && isNumber) {
     const prints = Object.keys(known);
     const [, limits] = Object.entries(known).find(([one]) => isSameUnit(one, unit)) ?? [];
@@ -143,24 +172,23 @@ export function doubtsOf(value: ValueLine, { others = [], earlier = [], now }: {
     }
   }
   if (number !== undefined) {
-    const last = lastOf(name, earlier);
-    const before = last && readResult(last.result).value;
-    if (last && before !== undefined && isSameUnit(last.unit, unit) && isFar(number, before)) {
-      doubts.push(`That is far from the last one, ${resultText(last)} on ${formatDate(last.at, now)}. Look at the point.`);
+    const same = sameTest(value, earlier);
+    const before = same.find((one) => isSameUnit(one.unit, unit) && readResult(one.result).value !== undefined);
+    if (before && isFar(number, readResult(before.result).value!)) {
+      doubts.push(`That is far from ${before === same[0] ? "the last one" : "an earlier one"}, ${resultText(before)} on ${formatDate(before.at, now)}. Look at the point.`);
     }
-    const { low, high } = limitsOf(range);
-    if ((high !== undefined && number > high && isFar(number, high)) || (low !== undefined && number < low && isFar(number, low))) doubts.push("That is far from the range beside it. Look at the point, and at the range.");
+    if (isFarFrom(number, limitsOf(range))) doubts.push("That is far from the range beside it. Look at the point, and at the range.");
   }
   // The unit, typed one field too late.
   if (UNITS.has(unitKey(range))) doubts.push(`${range} is a unit, and stands where the lab's range goes.`);
-  if (others.some((other) => testKey(other.name) === testKey(name))) doubts.push(`${name} is in the list already.`);
+  if (others.some((other) => testKey(other) === testKey(value))) doubts.push(`${name} is in the list already.`);
   return doubts;
 }
 
 // Another unit than last time is common, and no slip by itself: it is said, and
 // the numbers stand as they are.
 export function unitNote({ name, unit, result }: ValueLine, earlier: EarlierValue[]): string | null {
-  const last = lastOf(name, earlier);
+  const [last] = sameTest({ name, unit }, earlier);
   if (!last || !/\d/.test(result) || !/\d/.test(last.result) || isSameUnit(last.unit, unit)) return null;
   return `Last time it was in ${units(last.unit ?? "")}. Nothing is converted.`;
 }
