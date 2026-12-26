@@ -81,7 +81,15 @@ const BROKEN = "That picture is broken or cut short";
 // taken, the camera, comments, a small copy of it, and whatever comes after its
 // end. A JPEG is a row of segments, each with a marker that says what it is.
 export function bareJpeg(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
-  const kept: Uint8Array[] = [bytes.subarray(0, 2)];
+  // In one piece, however many segments there are: a list of a million of them
+  // is more than Convex gives a function to hold.
+  const kept = new Uint8Array(bytes.length);
+  let length = 0;
+  const keep = (from: number, to: number) => {
+    kept.set(bytes.subarray(from, to), length);
+    length += to - from;
+  };
+  keep(0, 2);
   let i = 2;
   let hasSize = false;
   let hasPicture = false;
@@ -92,14 +100,14 @@ export function bareJpeg(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     const marker = bytes[i + 1];
     if (marker === 0xd9) {
       if (!hasPicture) throw new ConvexError(BROKEN);
-      kept.push(bytes.subarray(i, i + 2));
-      return joined(kept);
+      keep(i, i + 2);
+      return kept.slice(0, length);
     }
     const end = i + 2 + ((bytes[i + 2] << 8) | bytes[i + 3]);
     // Not a number once the bytes are over, which is no more than any length.
     if (!(end >= i + 4 && end <= bytes.length)) throw new ConvexError(BROKEN);
     if (isExtra(marker)) {
-      if (isNeeded(bytes, marker, i, end)) kept.push(bytes.subarray(i, end));
+      if (isNeeded(bytes, marker, i, end)) keep(i, end);
       i = end;
       continue;
     }
@@ -118,7 +126,7 @@ export function bareJpeg(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
       // of it, and D0 to D7 are steps within it.
       while (next < bytes.length && !(bytes[next] === 0xff && bytes[next + 1] !== 0 && !(bytes[next + 1] >= 0xd0 && bytes[next + 1] <= 0xd7))) next++;
     }
-    kept.push(bytes.subarray(i, next));
+    keep(i, next);
     i = next;
   }
 }
@@ -134,14 +142,4 @@ function isNeeded(bytes: Uint8Array, marker: number, at: number, end: number): b
   if (marker === 0xe0) return startsWith(bytes, at + 4, "JFIF\0") && end - at === 18;
   if (marker === 0xe2) return startsWith(bytes, at + 4, "ICC_PROFILE\0");
   return marker === 0xee && startsWith(bytes, at + 4, "Adobe") && end - at === 16;
-}
-
-function joined(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
-  const all = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    all.set(part, at);
-    at += part.length;
-  }
-  return all;
 }

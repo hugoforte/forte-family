@@ -99,6 +99,12 @@ describe("bareJpeg", () => {
     }
   });
 
+  it("takes one of very many segments, and still finds the place among them", () => {
+    const tables = new Array<number[]>(50_000).fill([0xff, 0xdb, 0, 2]);
+    const bare = jpeg(START, size(20, 30), ...tables, ...tables, PICTURE, END);
+    expect(bareJpeg(jpeg(START, size(20, 30), ...tables, PLACE, ...tables, PICTURE, END))).toEqual(bare);
+  });
+
   it("refuses a small file that would open as a huge picture", () => {
     expect(refusalOf(() => bareJpeg(jpeg(START, size(65_000, 65_000, 0xc2), PICTURE, END)))).toBe("That picture has too many pixels");
     expect(bareJpeg(jpeg(START, size(5000, 5000), PICTURE, END))).toHaveLength(jpeg(START, size(5000, 5000), PICTURE, END).length);
