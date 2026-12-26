@@ -412,12 +412,13 @@ html[data-ff-theme="rooms"] .btn:not(:disabled, [aria-disabled="true"], .btn-qui
   html[data-ff-theme="rooms"] .page-home > .page-head { padding-left: 18px; }
   html[data-ff-theme="rooms"] :is(.page-head, .card, .list, .link-row, .stat, .area-tile, .callout, .levels-help, .notice, .form-msg, .seg, .tabbar ul, .row-icon, .area-tile > svg, .btn-primary) { border: 1px solid; }
   html[data-ff-theme="rooms"] .card .list { border: 0; }
+  html[data-ff-theme="rooms"] :is(.btn-quiet, .btn-danger) { border-color: Canvas; }
   html[data-ff-theme="rooms"] .stat, html[data-ff-theme="rooms"] .area-tile { background-image: none; }
   html[data-ff-theme="rooms"] .tabbar .tab-icon,
   html[data-ff-theme="rooms"] .area-tile > svg,
   html[data-ff-theme="rooms"] .row-icon { background: none; color: inherit; }
   html[data-ff-theme="rooms"] .tabbar a[aria-current="page"] .tab-icon,
-  html[data-ff-theme="rooms"] .seg a[aria-current="page"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="rooms"][data-theme] .seg a[aria-current="page"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   html[data-ff-theme="rooms"] .radios label:has(input:checked) { outline: 2px solid Highlight; }
   html[data-ff-theme="rooms"][data-theme] .select { -webkit-appearance: auto; appearance: auto; background-image: none; }
 }

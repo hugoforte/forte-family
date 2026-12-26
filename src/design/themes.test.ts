@@ -139,6 +139,24 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
     expect(dark.filter((rule) => (rule.parent as AtRule).params !== "not print").map((rule) => rule.selector)).toEqual([]);
   });
 
+  // A dark rule names the mode too, so it wins over a rule for forced colors
+  // that does not, on a dark device.
+  it("leaves the colors to a device that sets its own, also a dark one", () => {
+    const bare = (selector: string) => selector.replace(/\[data-theme(="dark")?\]/, "");
+    const inForced = (rule: Rule) => (rule.parent as AtRule).params === "(forced-colors: active)";
+    const sets = (rule: Rule) => rule.nodes.flatMap((d) => (d.type === "decl" && !d.prop.startsWith("--") ? [d.prop.split("-")[0]] : []));
+    const forced = rules.filter(inForced).flatMap((rule) => rule.selectors.flatMap((selector) => sets(rule).map((prop) => ({ selector, prop }))));
+    expect(forced.length).toBeGreaterThan(0);
+    const lost = rules
+      .filter((rule) => rule.selector.includes('[data-theme="dark"]'))
+      .flatMap((rule) => rule.selectors.flatMap((selector) => sets(rule).map((prop) => ({ selector, prop }))))
+      .filter((dark) => {
+        const same = forced.filter((f) => f.prop === dark.prop && bare(f.selector) === bare(dark.selector));
+        return same.length > 0 && !same.some((f) => f.selector.includes("[data-theme]"));
+      });
+    expect(lost).toEqual([]);
+  });
+
   describe.each(["light", "dark"])("in %s", (mode) => {
     const light = tokensOf(rules, html);
     const tokens = new Map([...light, ...(mode === "dark" ? tokensOf(rules, `${html}[data-theme="dark"]`) : [])]);
@@ -194,6 +212,8 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
 
     it("draws the edge of a field, a button and a card at 3:1 or more", () => {
       for (const line of ["--ff-line", "--field-line"]) for (const back of ["--ff-page", "--ff-card"]) expect(contrast(colorOf(`var(${line})`, tokens), colorOf(`var(${back})`, tokens)), `${line} on ${back}`).toBeGreaterThanOrEqual(3);
+      // A field in a card is sunken, or stands on a sunken part of it.
+      expect(contrast(colorOf("var(--field-line)", tokens), colorOf("var(--ff-sunken)", tokens)), "--field-line on --ff-sunken").toBeGreaterThanOrEqual(3);
     });
   });
 });
