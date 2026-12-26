@@ -402,6 +402,8 @@
   .value-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.75rem; min-height: 2.75rem; }
   .value-said > p { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
   .value-acts { display: flex; flex-wrap: wrap; }
+  /* Beside both buttons a small phone would break the name inside its words. */
+  .row-main:has(+ .value-acts) { flex-basis: 8rem; }
   .value-earlier { flex: 1 1 100%; min-width: 0; }
   .value-earlier > .list { margin-left: 0.75rem; padding-left: 0.75rem; border-left: 3px solid var(--ff-hair); }
   /* The unit stays with its number where the line has room for both. */
