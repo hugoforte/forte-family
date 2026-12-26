@@ -36,8 +36,11 @@ const OTHER_TABLES = [
 // whose table is not named in place, or the database handed on. Those could
 // reach a Health table without its name.
 function hiddenReads(text: string): string[] {
-  const uses = text.replace(/\/\/.*$/gm, "").match(/\bdb\b(?!\s*:)[^;]{0,60}/g) ?? [];
-  const named = /^db\s*(\.\s*system\s*)?\.\s*(get|query|insert|patch|replace|delete|normalizeId)\(\s*"\w+"/;
+  // A comment has a space on both sides of its slashes, and an address has not.
+  const code = text.replace(/(^|\s)\/\/\s.*$/gm, "");
+  // Each use is looked at on its own, however close it is behind another.
+  const uses = [...code.matchAll(/\bdb\b/g)].map(({ index }) => code.slice(index, index + 100));
+  const named = /^db\s*(\.\s*system\s*)?\.\s*(get|query|insert|patch|replace|delete|normalizeId)\(\s*"\w+"\s*[,)]/;
   // A system table is named, or read by an id it was just given.
   return uses.filter((use) => !named.test(use) && !/^db\s*\.\s*system\s*\.\s*(get|normalizeId)\(/.test(use));
 }
@@ -69,9 +72,22 @@ describe("the way to a Health table", () => {
 
   it("would notice a read in another file", () => {
     expect(namesHealth(`await ctx.db.query("observations").collect()`)).toBe(true);
-    for (const hidden of ["ctx.db.get(id)", "ctx.db.query(table)", "const { db } = ctx;", "const db = ctx.db;", "helper(ctx.db)", 'ctx.db["query"](name)']) {
+    for (const hidden of [
+      "ctx.db.get(id)",
+      "ctx.db.query(table)",
+      "const { db } = ctx;",
+      "const { db: database } = ctx;",
+      "const db = ctx.db;",
+      "helper(ctx.db)",
+      'ctx.db["query"](name)',
+      'ctx.db.query("observ" + "ations")',
+      // Close behind a read that names its table, or behind an address.
+      'Promise.all([ctx.db.get("chores", a), ctx.db.get(id)])',
+      'fetch("https://example.com", { body: await ctx.db.get(id) })',
+    ]) {
       expect([hidden, hiddenReads(hidden).length > 0]).toEqual([hidden, true]);
     }
+    expect(hiddenReads("// A comment on ctx.db.get(id)\nf(); // and on ctx.db too")).toEqual([]);
     expect(hiddenReads(`await ctx.db\n  .query("chores")\n  .take(1)`)).toEqual([]);
   });
 });
