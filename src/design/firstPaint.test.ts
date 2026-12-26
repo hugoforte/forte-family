@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
+import { DEFAULT_THEME, THEME_IDS } from "../../convex/lib/themes";
+import { MODE_KEY, THEME_KEY } from "../lib/look";
 
 // What index.html and the manifest set before the app runs: the theme, light
 // or dark, its fonts, and how the app looks on a phone's home screen.
@@ -8,8 +10,10 @@ import { afterEach, describe, expect, it } from "vitest";
 const page = new DOMParser().parseFromString(readFileSync("index.html", "utf8"), "text/html");
 const manifest = JSON.parse(readFileSync("public/manifest.webmanifest", "utf8")) as { background_color: string; theme_color: string; icons: { src: string; sizes: string }[] };
 const theme = page.documentElement.dataset.ffTheme!;
-const css = readFileSync(`src/design/themes/${theme}/${theme}.css`, "utf8");
-const pageColors = [...css.matchAll(/--ff-page: (#[0-9a-f]{6});/g)].map(([, color]) => color);
+const cssOf = (id: string) => readFileSync(`src/design/themes/${id}/${id}.css`, "utf8");
+// Light, then dark.
+const pageColorsOf = (id: string) => [...cssOf(id).matchAll(/--ff-page: (#[0-9a-f]{6});/g)].map(([, color]) => color);
+const pageColors = pageColorsOf(theme);
 const metas = (name: string) => [...page.querySelectorAll<HTMLMetaElement>(`meta[name="${name}"]`)];
 
 const png = (file: string) => {
@@ -22,31 +26,82 @@ const png = (file: string) => {
 describe("the first paint", () => {
   const scripts = [...page.querySelectorAll("script:not([src])")];
 
-  afterEach(() => {
-    delete document.documentElement.dataset.theme;
-  });
-
-  // Runs the page's own inline script on a device that is dark or not.
-  function runOn(device: { dark: boolean }) {
+  // Runs the page's own inline script, on a copy of the page, on a device that
+  // is dark or not and that kept something or nothing (null: storage is
+  // blocked).
+  function runOn(device: { dark: boolean; kept?: Record<string, string> | null }) {
+    const doc = page.cloneNode(true) as Document;
     let changed = () => {};
     const query = { get matches() { return device.dark; }, addEventListener: (event: string, listener: () => void) => void (event === "change" && (changed = listener)) };
     const matchMedia = (text: string) => {
       expect(text).toBe("(prefers-color-scheme: dark)");
       return query;
     };
-    new Function("matchMedia", scripts[0].textContent)(matchMedia);
-    return { change: (dark: boolean) => { device.dark = dark; changed(); } };
+    const window: { showLook?: Window["showLook"]; readonly localStorage: Pick<Storage, "getItem"> } = {
+      get localStorage() {
+        if (device.kept === null) throw new DOMException("Storage is blocked", "SecurityError");
+        return { getItem: (key: string) => device.kept?.[key] ?? null };
+      },
+    };
+    new Function("window", "document", "matchMedia", scripts[0].textContent)(window, doc, matchMedia);
+    return {
+      doc,
+      look: () => {
+        const { ffTheme, theme: mode } = doc.documentElement.dataset;
+        const content = (name: string) => [...new Set([...doc.querySelectorAll<HTMLMetaElement>(`meta[name="${name}"]`)].map((m) => m.content))].join();
+        return { theme: ffTheme, mode, bar: content("theme-color"), scheme: content("color-scheme") };
+      },
+      change: (dark: boolean) => { device.dark = dark; changed(); },
+      showLook: window.showLook!,
+    };
   }
+  const looks = (id: string, mode: "light" | "dark") => ({ theme: id, mode, bar: pageColorsOf(id)[mode === "light" ? 0 : 1], scheme: mode });
 
-  it("has the theme on the page as it is served", () => {
-    expect(theme).toBe("sticker-chart");
+  it("has the theme of a first visit on the page as it is served", () => {
+    expect(theme).toBe(DEFAULT_THEME);
   });
 
-  it.each([[true, "dark"], [false, "light"]])("is as the device is (dark: %s), and follows it", (dark, mode) => {
+  it.each([[true, "dark"], [false, "light"]] as const)("is as the device is (dark: %s), and follows it", (dark, mode) => {
     const device = runOn({ dark });
-    expect(document.documentElement.dataset.theme).toBe(mode);
+    expect(device.look()).toEqual(looks(DEFAULT_THEME, mode));
     device.change(!dark);
-    expect(document.documentElement.dataset.theme).toBe(dark ? "light" : "dark");
+    expect(device.look()).toEqual(looks(DEFAULT_THEME, dark ? "light" : "dark"));
+  });
+
+  it.each(THEME_IDS)("has the theme this device showed last: %s", (id) => {
+    expect(runOn({ dark: true, kept: { [THEME_KEY]: id } }).look()).toEqual(looks(id, "dark"));
+  });
+
+  it.each(["treehouse", "constructor", ""])("is a first visit's when the theme it kept is none it knows: '%s'", (id) => {
+    expect(runOn({ dark: false, kept: { [THEME_KEY]: id } }).look()).toEqual(looks(DEFAULT_THEME, "light"));
+  });
+
+  it("is light or dark as this device is set, whatever the device's own setting does", () => {
+    const device = runOn({ dark: true, kept: { [MODE_KEY]: "light" } });
+    expect(device.look()).toEqual(looks(DEFAULT_THEME, "light"));
+    device.change(false);
+    device.change(true);
+    expect(device.look()).toEqual(looks(DEFAULT_THEME, "light"));
+    expect(runOn({ dark: false, kept: { [MODE_KEY]: "dark" } }).look()).toEqual(looks(DEFAULT_THEME, "dark"));
+    expect(runOn({ dark: false, kept: { [MODE_KEY]: "sepia" } }).look()).toEqual(looks(DEFAULT_THEME, "light"));
+  });
+
+  it("is a first visit's where storage is blocked, and still changes", () => {
+    const device = runOn({ dark: true, kept: null });
+    expect(device.look()).toEqual(looks(DEFAULT_THEME, "dark"));
+    device.showLook({ theme: "rooms" });
+    device.showLook({ mode: "light" });
+    expect(device.look()).toEqual(looks("rooms", "light"));
+  });
+
+  it("is what the app shows later too, one part at a time", () => {
+    const device = runOn({ dark: false, kept: { [THEME_KEY]: "rooms", [MODE_KEY]: "dark" } });
+    device.showLook({ theme: "sticker-chart" });
+    expect(device.look()).toEqual(looks("sticker-chart", "dark"));
+    device.showLook({ mode: "device" });
+    expect(device.look()).toEqual(looks("sticker-chart", "light"));
+    device.change(true);
+    expect(device.look()).toEqual(looks("sticker-chart", "dark"));
   });
 
   it("is decided before the app's own script and stylesheet, which may come late", () => {
@@ -61,12 +116,20 @@ describe("the first paint", () => {
     expect(metas("color-scheme").map((m) => m.content)).toEqual(["light dark"]);
   });
 
-  it("asks for the theme's fonts at once, and for nothing from another host", () => {
-    const fonts = [...css.matchAll(/url\("\.\/(fonts\/[^"]+)"\)/g)].map(([, file]) => `/src/design/themes/${theme}/${file}`);
-    const preloads = [...page.querySelectorAll<HTMLLinkElement>('link[rel="preload"]')];
+  it.each(THEME_IDS)("asks at once for the fonts of the theme it shows, and for no other's: %s", (id) => {
+    const fonts = [...cssOf(id).matchAll(/url\("\.\/(fonts\/[^"]+)"\)/g)].map(([, file]) => `/src/design/themes/${id}/${file}`);
+    const device = runOn({ dark: false, kept: { [THEME_KEY]: id } });
+    // What is in a <template> is not in the page, and no browser asks for it.
+    const preloads = [...device.doc.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]')];
     expect(preloads.map((l) => l.getAttribute("href")).sort()).toEqual(fonts.sort());
     // Without crossorigin the browser fetches a font twice.
     for (const link of preloads) expect([link.getAttribute("as"), link.hasAttribute("crossorigin")]).toEqual(["font", true]);
+    // Shown again, it does not ask again.
+    device.showLook({ theme: id });
+    expect(device.doc.head.querySelectorAll('link[rel="preload"]')).toHaveLength(fonts.length);
+  });
+
+  it("asks for nothing from another host", () => {
     for (const el of page.querySelectorAll("[href], [src]")) expect(el.getAttribute("href") ?? el.getAttribute("src")).toMatch(/^\/[^/]/);
   });
 });

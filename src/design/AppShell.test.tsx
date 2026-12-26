@@ -10,12 +10,15 @@ const state = vi.hoisted(() => ({
   // What proposals:pending answers, or throws.
   pending: undefined as { entries: unknown[]; more: boolean } | Error | undefined,
   asked: [] as string[],
+  // What family:get answers.
+  family: undefined as { name: string; theme?: string } | undefined,
 }));
 
 vi.mock("convex/react", () => ({
   useQuery: (query: FunctionReference<"query">) => {
     const name = getFunctionName(query);
     state.asked.push(name);
+    if (name === "family:get") return state.family;
     if (name !== "proposals:pending") return undefined;
     if (state.pending instanceof Error) throw state.pending;
     return state.pending;
@@ -56,6 +59,8 @@ afterEach(() => {
   state.order = [];
   state.pending = undefined;
   state.asked = [];
+  state.family = undefined;
+  localStorage.clear();
   state.forget.mockReset();
 });
 
@@ -107,6 +112,7 @@ describe("the main navigation", () => {
     ["/access", "More"],
     ["/activity", "More"],
     ["/notifications", "More"],
+    ["/theme", "More"],
     // The router opens these spellings too.
     ["/Chores/Rewards", "Chores"],
     ["/Family/", "More"],
@@ -173,6 +179,7 @@ describe("the way back", () => {
     ["/family", "More", "/more"],
     ["/activity", "More", "/more"],
     ["/notifications", "More", "/more"],
+    ["/theme", "More", "/more"],
     ["/access", "Family", "/family"],
     ["/training/import", "Training", "/training"],
     ["/Family/", "More", "/more"],
@@ -185,6 +192,35 @@ describe("the way back", () => {
     showAt("/chores");
     expect(screen.queryByRole("link", { name: /^Back to/ })).not.toBeInTheDocument();
     expect(screen.getByText("ForteFamily")).toBeInTheDocument();
+  });
+});
+
+describe("the theme", () => {
+  const kept = () => localStorage.getItem("forteFamily.theme");
+
+  it("is the Member's own, kept for the next first paint before the Family has loaded", () => {
+    showAt("/", { ...sam, theme: "rooms" });
+    expect(kept()).toBe("rooms");
+  });
+
+  it("waits for the Family when the Member picked none", () => {
+    localStorage.setItem("forteFamily.theme", "rooms");
+    showAt("/");
+    expect(kept()).toBe("rooms");
+    cleanup();
+    state.family = { name: "Marlowe Family" };
+    showAt("/");
+    expect(kept()).toBe("sticker-chart");
+  });
+
+  it("is the Family's once a Member signs out, so the next one on this device does not find theirs", async () => {
+    state.forget.mockResolvedValue(true);
+    state.family = { name: "Marlowe Family", theme: "sticker-chart" };
+    showAt("/", { ...sam, theme: "rooms" });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(kept()).toBe("rooms");
+    await waitFor(() => expect(state.order).toContain("signOut"));
+    expect(kept()).toBe("sticker-chart");
   });
 });
 

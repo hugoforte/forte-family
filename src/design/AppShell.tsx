@@ -4,6 +4,8 @@ import { useMutation, useQuery } from "convex/react";
 import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { themeFor } from "../../convex/lib/themes";
+import { showThemeFromNowOn } from "../lib/look";
 import { forgetDeviceOnSignOut } from "../lib/push";
 import { areaOf } from "./area";
 import { BackupWarning } from "./BackupWarning";
@@ -11,6 +13,7 @@ import { DeviceSync } from "./DeviceSync";
 import { Icon } from "./Icon";
 import { MainNav } from "./MainNav";
 import { SignInSetupWarning } from "./SignInSetupWarning";
+import { ThemeSync } from "./ThemeSync";
 import { WorkerWarning } from "./WorkerWarning";
 
 // The page a page without a tab was reached from.
@@ -18,6 +21,7 @@ const BACK = [
   { from: "/family", to: "/more", label: "More" },
   { from: "/activity", to: "/more", label: "More" },
   { from: "/notifications", to: "/more", label: "More" },
+  { from: "/theme", to: "/more", label: "More" },
   { from: "/access", to: "/family", label: "Family" },
   { from: "/training/import", to: "/training", label: "Training" },
 ];
@@ -80,7 +84,11 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
               // forgetDeviceOnSignOut then gives up after a few seconds.
               void forgetDeviceOnSignOut(forgetDevice)
                 .catch((err: unknown) => console.error("Could not turn this device's notifications off before signing out", err))
-                .finally(() => signOut());
+                .finally(() => {
+                  // The next to use this device finds the Family's theme, not this Member's.
+                  showThemeFromNowOn(themeFor(undefined, family?.theme));
+                  void signOut();
+                });
             }}
             className="btn btn-quiet btn-neutral shrink-0"
           >
@@ -95,6 +103,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
           </>
         )}
         <DeviceSync memberId={viewer._id} />
+        <ThemeSync own={viewer.theme} family={family} />
         <main ref={main} id="content" tabIndex={-1}>
           {children}
         </main>

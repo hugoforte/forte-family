@@ -5,24 +5,55 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>ForteFamily</title>
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbf5ea" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#16130f" />
+    <!-- Each theme's fonts, asked for only when it shows. -->
+    <template id="fonts-sticker-chart">
+      <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/design/themes/sticker-chart/fonts/fraunces.woff2" />
+      <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/design/themes/sticker-chart/fonts/atkinson-hyperlegible-next.woff2" />
+    </template>
     <script>
-      // Light or dark as the device is, set here so the first paint has it.
+      // The theme and light or dark, set here so the first paint has them, from
+      // what this device kept (src/lib/look.ts) or else as on a first visit.
+      // The app calls showLook when one of them changes.
       (function () {
-        var dark = matchMedia("(prefers-color-scheme: dark)");
-        function follow() {
-          document.documentElement.dataset.theme = dark.matches ? "dark" : "light";
+        // Each theme's page color, light and dark, for the bar around the app.
+        var PAGE = { "sticker-chart": ["#fbf5ea", "#16130f"], rooms: ["#f7f3ec", "#15130f"] };
+        var root = document.documentElement;
+        var device = matchMedia("(prefers-color-scheme: dark)");
+        var mode;
+        function setMeta(name, content) {
+          document.querySelectorAll('meta[name="' + name + '"]').forEach(function (meta) {
+            meta.content = content;
+          });
         }
-        follow();
-        dark.addEventListener("change", follow);
+        function paint() {
+          var dark = mode === "dark" || (mode !== "light" && device.matches);
+          root.dataset.theme = dark ? "dark" : "light";
+          setMeta("color-scheme", root.dataset.theme);
+          setMeta("theme-color", PAGE[root.dataset.ffTheme][dark ? 1 : 0]);
+        }
+        window.showLook = function (look) {
+          if (Object.keys(PAGE).includes(look.theme)) root.dataset.ffTheme = look.theme;
+          if (look.mode) mode = look.mode;
+          paint();
+          var fonts = document.getElementById("fonts-" + root.dataset.ffTheme);
+          if (fonts) document.head.append(fonts.content);
+        };
+        function kept(key) {
+          try {
+            return window.localStorage.getItem(key);
+          } catch {
+            return null; // The browser blocks storage.
+          }
+        }
+        window.showLook({ theme: kept("forteFamily.theme"), mode: kept("forteFamily.mode") });
+        device.addEventListener("change", paint);
       })();
     </script>
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/design/themes/sticker-chart/fonts/fraunces.woff2" />
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/design/themes/sticker-chart/fonts/atkinson-hyperlegible-next.woff2" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbf5ea" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#16130f" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Family" />

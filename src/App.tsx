@@ -19,6 +19,7 @@ import { More } from "./pages/More";
 import { Activity } from "./pages/Activity";
 import { Access } from "./pages/Access";
 import { Proposals } from "./pages/Proposals";
+import { Theme } from "./pages/Theme";
 import { NotFound } from "./pages/NotFound";
 
 export default function App() {
@@ -75,6 +76,7 @@ function MemberGate() {
         <Route path="/training/connections" element={<Connections viewer={viewer} />} />
         <Route path="/training/import" element={<TrainingImport viewer={viewer} />} />
         <Route path="/notifications" element={<Notifications viewer={viewer} />} />
+        <Route path="/theme" element={<Theme viewer={viewer} />} />
         <Route path="/more" element={<More viewer={viewer} />} />
         <Route path="/family" element={<Family viewer={viewer} />} />
         <Route path="/activity" element={<Activity viewer={viewer} />} />

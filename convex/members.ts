@@ -8,6 +8,7 @@ import { recordActivity } from "./lib/activity";
 import { normalizeEmail, requireName, requireValidEmail } from "./lib/email";
 import { AREAS } from "./lib/accessRules";
 import { markDecided, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
+import { themeIdValidator } from "./lib/themes";
 import { dropAiWorkOf } from "./aiWork";
 import { dropConnectionsOf } from "./connections";
 import { releaseChoresOf } from "./lib/chores";
@@ -52,6 +53,18 @@ export const viewer = query({
   args: {},
   returns: v.union(v.null(), schema.tables.members.validator.extend({ _id: v.id("members"), _creationTime: v.number() })),
   handler: async (ctx) => await getCurrentMember(ctx),
+});
+
+// The signed-in Member's own theme; null takes the choice back, for the
+// Family's.
+export const setTheme = mutation({
+  args: { theme: v.union(themeIdValidator, v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { theme }) => {
+    const member = await requireMember(ctx);
+    await ctx.db.patch("members", member._id, { theme: theme ?? undefined });
+    return null;
+  },
 });
 
 // Every Member sees who is in the Family; a Parent also sees email addresses,

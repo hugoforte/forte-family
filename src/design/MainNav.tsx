@@ -14,7 +14,7 @@ const TABS: Tab[] = [
   { to: "/chores", label: "Chores", icon: "chores" },
   { to: "/training", label: "Training", icon: "training" },
   { to: "/proposals", label: "Proposals", icon: "proposals" },
-  { to: "/more", label: "More", icon: "more", also: ["/family", "/access", "/activity", "/notifications"] },
+  { to: "/more", label: "More", icon: "more", also: ["/family", "/access", "/activity", "/notifications", "/theme"] },
 ];
 
 const holds = (tab: Tab, path: string) =>

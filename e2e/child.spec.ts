@@ -1,5 +1,27 @@
+import { expectOneLook, watchLook } from "./look";
+import { openFromMore } from "./navigate";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
+
+test("a Child picks a theme, and sees it from the first frame of a reload", async ({ page }) => {
+  await page.goto("/");
+  await openFromMore(page, "Theme");
+  const own = page.getByRole("group", { name: "Your theme" });
+  try {
+    await own.getByRole("radio", { name: "Rooms" }).check();
+    await expect(page.getByText("Your theme is Rooms.")).toBeVisible();
+    await expectPhoneLayout(page);
+    await watchLook(page);
+    await page.reload();
+    await expect(own.getByRole("radio", { name: "Rooms" })).toBeChecked();
+    await expect(page.getByRole("group", { name: "The Family's theme" })).toHaveCount(0);
+    await expectOneLook(page, "light", "rooms");
+  } finally {
+    // The next test with this account finds it without a theme of its own.
+    await own.getByRole("radio", { name: "The Family's theme" }).check();
+    await expect(page.getByText(/^You have the Family's theme/)).toBeVisible();
+  }
+});
 
 test("a Child sees who is in the Family but no email addresses", async ({ page }) => {
   await page.goto("/family");

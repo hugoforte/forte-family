@@ -28,6 +28,23 @@ for (const mode of ["light", "dark"] as const) {
   });
 }
 
+test("a device that kept a theme and dark sees them from the first frame, and asks for no other theme's fonts", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.addInitScript(() => {
+    localStorage.setItem("forteFamily.theme", "rooms");
+    localStorage.setItem("forteFamily.mode", "dark");
+  });
+  const fonts: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "font" || request.url().endsWith(".woff2")) fonts.push(request.url());
+  });
+  await watchLook(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expectOneLook(page, "dark", "rooms");
+  expect(fonts).toEqual([]);
+});
+
 test("the page can be read before its fonts are here, and stays where it is when they come", async ({ page }) => {
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
