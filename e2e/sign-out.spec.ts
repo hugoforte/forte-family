@@ -65,7 +65,7 @@ async function fillInForm(page: Page, account: Account): Promise<void> {
 
 // With a connection: the browser goes to WorkOS, which ends the session.
 async function signOutOnline(page: Page): Promise<void> {
-  const heard = page.waitForResponse((res) => new URL(res.url()).pathname === "/user_management/sessions/logout");
+  const heard = page.waitForResponse((res) => new URL(res.url()).pathname === "/user_management/sessions/logout", { timeout: 15_000 });
   await page.getByRole("button", { name: "Sign out" }).click();
   expect((await heard).status()).toBeLessThan(400);
 }
@@ -75,7 +75,7 @@ async function signOutOnline(page: Page): Promise<void> {
 // to ask, and whether it emailed them a code.
 async function signInOnce(page: Page, who: Account): Promise<{ signedInAt: number; askedWho: boolean; askedCode: boolean }> {
   await page.goto("/");
-  const traded = page.waitForResponse((res) => new URL(res.url()).pathname === "/user_management/authenticate" && res.request().method() === "POST");
+  const traded = page.waitForResponse((res) => new URL(res.url()).pathname === "/user_management/authenticate" && res.request().method() === "POST", { timeout: 60_000 });
   await signInButton(page).click();
   await expect(emailField(page).or(passwordField(page)).first()).toBeVisible();
   const askedWho = !(await passwordField(page).isVisible());
