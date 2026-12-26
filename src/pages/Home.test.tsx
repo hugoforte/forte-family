@@ -157,7 +157,7 @@ describe("a Child's Chores", () => {
 
   it("are marked done from here", async () => {
     show(theo);
-    fireEvent.click(within(within(list()).getByText("Empty the dishwasher").closest("li")!).getByRole("button", { name: "Done" }));
+    fireEvent.click(within(within(list()).getByText("Empty the dishwasher").closest("li")!).getByRole("button", { name: /^Done/ }));
     expect(state.mutation).toHaveBeenCalledWith({ choreId: "mine" });
     expect(await screen.findByRole("status")).toHaveTextContent("Marked done. A Parent confirms it.");
   });
@@ -165,9 +165,59 @@ describe("a Child's Chores", () => {
   it("say why one could not be marked done", async () => {
     state.mutation.mockRejectedValue(new ConvexError("Access to Chores and Rewards is See: no changes"));
     show(theo);
-    fireEvent.click(within(list()).getAllByRole("button", { name: "Done" })[0]);
+    fireEvent.click(within(list()).getAllByRole("button", { name: /^Done/ })[0]);
     expect(await screen.findByRole("alert")).toHaveTextContent("Access to Chores and Rewards is See: no changes");
-    expect(within(list()).getAllByRole("button", { name: "Done" })[0]).toBeEnabled();
+    expect(within(list()).getAllByRole("button", { name: /^Done/ })[0]).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("each have a button that says which Chore it is for", () => {
+    show(theo);
+    expect(within(list()).getAllByRole("button").map((b) => [b.getAttribute("aria-label"), b.textContent])).toEqual([
+      ["Done: Feed the fish", "Done"],
+      ["Done: Empty the dishwasher", "Done"],
+    ]);
+  });
+
+  it("are marked done once however often the button is pressed, and a refusal leaves the keyboard on it", async () => {
+    let refuse = (_: unknown) => {};
+    state.mutation.mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+    show(theo);
+    const button = within(list()).getByRole("button", { name: "Done: Feed the fish" });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.click(within(list()).getByRole("button", { name: "Done: Empty the dishwasher" }));
+    expect(state.mutation).toHaveBeenCalledTimes(1);
+    // A browser takes the focus from a disabled button.
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    refuse(new ConvexError("The Chore Feed the fish is already done"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The Chore Feed the fish is already done");
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("hand the focus to what came of it when the Chore leaves the list, and leave it where it is otherwise", async () => {
+    state.mutation.mockImplementation(async (args) => {
+      const { choreId } = args as { choreId: string };
+      state.answers["chores:list"] = { ...chores, chores: chores.chores.filter((c) => c._id !== choreId) };
+      return { status: "applied" };
+    });
+    show(theo);
+    const button = within(list()).getByRole("button", { name: "Done: Feed the fish" });
+    button.focus();
+    fireEvent.click(button);
+    expect(await screen.findByRole("status")).toHaveFocus();
+    expect(button).not.toBeInTheDocument();
+    cleanup();
+
+    state.mutation.mockResolvedValue({ status: "proposed" });
+    show(theo);
+    const stays = within(list()).getByRole("button", { name: "Done: Empty the dishwasher" });
+    stays.focus();
+    fireEvent.click(stays);
+    expect(await screen.findByRole("status")).toHaveTextContent("Sent to a Parent as a Proposal.");
+    expect(stays).toHaveFocus();
   });
 
   it("say when there are none", () => {

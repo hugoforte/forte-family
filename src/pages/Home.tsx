@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
@@ -146,6 +146,13 @@ function YourChores({ memberId }: { memberId: Id<"members"> }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  // The button pressed goes with its Chore. The keyboard and a screen reader
+  // then go on from what came of it, and the page stays where it is.
+  const outcome = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (message && (document.activeElement === null || document.activeElement === document.body)) outcome.current?.focus({ preventScroll: true });
+  }, [message]);
+
   if (!list) {
     return (
       <ChoresSection>
@@ -157,6 +164,7 @@ function YourChores({ memberId }: { memberId: Id<"members"> }) {
   const toDo = list.chores.filter((c) => c.status === "open" && (c.assigneeId === undefined || c.assigneeId === memberId));
 
   async function done(choreId: Id<"chores">) {
+    if (busy) return;
     setError(null);
     setMessage(null);
     setBusy(true);
@@ -175,7 +183,7 @@ function YourChores({ memberId }: { memberId: Id<"members"> }) {
       {mine && <YourPoints points={mine.points} />}
       <ChoresSection>
         {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
-        {message && <p role="status" className="form-msg status-msg">{message}</p>}
+        {message && <p ref={outcome} role="status" tabIndex={-1} className="form-msg status-msg">{message}</p>}
         {toDo.length === 0 ? (
           <Empty>No Chores to do.</Empty>
         ) : (
@@ -185,7 +193,8 @@ function YourChores({ memberId }: { memberId: Id<"members"> }) {
                 <div className="row-main">
                   <ChoreText c={c} />
                 </div>
-                <button type="button" disabled={busy} className="btn btn-primary" onClick={() => void done(c._id)}>
+                {/* Not disabled while busy: that would take the focus from it. */}
+                <button type="button" aria-disabled={busy} aria-label={`Done: ${c.title}`} className="btn btn-primary" onClick={() => void done(c._id)}>
                   Done
                 </button>
               </li>
