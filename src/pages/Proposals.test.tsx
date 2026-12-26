@@ -366,6 +366,8 @@ describe("a Proposal about a Child's Health", () => {
       seeReport("document.add", { then: was });
       expect(approve()).toBeDisabled();
       await screen.findByRole("img");
+      // Its place is on the page a moment before it is drawn.
+      await waitFor(() => expect(state.draw).toHaveBeenCalled());
       expect(approve()).toBeDisabled();
       expect(screen.getByRole("button", { name: "Decline" })).toBeEnabled();
       await act(async () => drawn(""));

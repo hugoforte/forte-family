@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
@@ -156,11 +156,12 @@ function YourChores({ memberId }: { memberId: Id<"members"> }) {
 
   // The button pressed goes with its Chore, before or after the answer comes.
   // The keyboard and a screen reader then go on from what came of it, and the
-  // page stays where it is.
+  // page stays where it is. Before the page is painted: a key pressed right
+  // after that finds the focus there.
   const [pressed, setPressed] = useState<Id<"chores"> | null>(null);
   const gone = !list?.chores.some((c) => c._id === pressed && c.status === "open");
   const outcome = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (gone && (document.activeElement === null || document.activeElement === document.body)) outcome.current?.focus({ preventScroll: true });
   }, [message, error, gone]);
 
