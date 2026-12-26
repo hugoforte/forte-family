@@ -114,18 +114,18 @@
   .tabbar a {
     position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem;
     min-height: 3.75rem; border-radius: var(--ff-r);
-    font-size: 0.75rem; line-height: 1rem; font-weight: var(--ff-medium); color: var(--ff-ink-2);
+    /* As large as the text is set, until the longest name fills its tab. */
+    font-size: min(0.75rem, 4.2vw); line-height: 1.35; font-weight: var(--ff-medium); color: var(--ff-ink-2);
   }
   .tabbar a[aria-current="page"] { color: var(--ff-accent); }
-  /* Large text breaks a long name over two lines, clear of the next tab's. */
   .tabbar .tab-label { max-width: 100%; text-align: center; }
   .tabbar .tab-icon { padding: 0.125rem 0.75rem; border-radius: 9999px; }
   .tabbar a[aria-current="page"] .tab-icon { background: var(--ff-accent-soft); }
   .tabbar .dot {
-    position: absolute; left: calc(50% + 0.375rem); top: 0.25rem;
-    display: flex; align-items: center; justify-content: center; height: 1.25rem; min-width: 1.25rem; padding: 0 0.375rem;
+    position: absolute; left: calc(50% + 0.5em); top: 0.25rem;
+    display: flex; align-items: center; justify-content: center; height: 1.667em; min-width: 1.667em; padding: 0 0.5em;
     border-radius: 9999px; background: var(--ff-alert); color: var(--ff-on-alert);
-    font-size: 0.75rem; line-height: 1rem; font-weight: var(--ff-bold);
+    font-weight: var(--ff-bold);
   }
 
   /* ---------- Page: a heading and blocks, one under the other ---------- */
@@ -334,7 +334,7 @@
     .tabbar a[aria-current="page"] { background: var(--ff-card); box-shadow: var(--ff-shadow); }
     .tabbar .tab-icon { padding: 0; }
     .tabbar a[aria-current="page"] .tab-icon { background: none; }
-    .tabbar .dot { position: static; margin-left: auto; }
+    .tabbar .dot { position: static; margin-left: auto; font-size: 0.75rem; }
 
     /* One readable column, or two columns that fill the page. The columns
        end where they end: no block moves to the other one as it grows. Large

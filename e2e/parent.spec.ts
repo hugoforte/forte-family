@@ -112,7 +112,7 @@ test("no page scrolls sideways when text is twice as large", async ({ page }) =>
   }
 });
 
-test("the names on the tab bar stay apart when text is twice as large", async ({ page }) => {
+test("the names on the tab bar stay whole and apart when text is twice as large", async ({ page }) => {
   await page.goto("/more");
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav).toBeVisible();
@@ -124,11 +124,11 @@ test("the names on the tab bar stay apart when text is twice as large", async ({
       const range = document.createRange();
       range.selectNodeContents(texts.currentNode);
       const { left, right } = range.getBoundingClientRect();
-      return { left, right };
+      return { left, right, lines: range.getClientRects().length };
     }),
     ["Home", "Chores", "Training", "Proposals", "More"],
   );
-  expect(names).toHaveLength(5);
+  expect(names.map((name) => name.lines)).toEqual([1, 1, 1, 1, 1]);
   for (let i = 1; i < names.length; i++) expect(names[i].left).toBeGreaterThanOrEqual(names[i - 1].right);
 });
 
