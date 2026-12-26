@@ -738,7 +738,7 @@ describe("what the app changed", () => {
   });
 
   it.each([
-    ["add", "Delete the Event that was added?"],
+    ["add", "Delete the Event that was added? It cannot be brought back here."],
     ["change", "Put the Event back as it was before this change?"],
     ["delete", "Bring the Event back to the calendar?"],
   ])("takes back a write of the kind %s, once, after a question", async (kind, question) => {

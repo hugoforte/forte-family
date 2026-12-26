@@ -82,7 +82,7 @@ function Content() {
     }
   }
   function takeItBack({ _id: changeId, kind }: Change) {
-    const question = { add: "Delete the Event that was added?", change: "Put the Event back as it was before this change?", delete: "Bring the Event back to the calendar?", restore: "" }[kind];
+    const question = { add: "Delete the Event that was added? It cannot be brought back here.",change: "Put the Event back as it was before this change?", delete: "Bring the Event back to the calendar?", restore: "" }[kind];
     if (window.confirm(question)) void ask(changeId, () => takeBack({ changeId }));
   }
 
