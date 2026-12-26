@@ -4,14 +4,15 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { areaOf, type AreaMark } from "../design/area";
+import { useAreas } from "../design/areas";
 import { ChoreText, pointsText, YourPoints } from "../design/choresUi";
 import { Empty } from "../design/Empty";
 import { Icon, type IconName } from "../design/Icon";
-import { HEALTH, useHasHealth } from "../design/healthUi";
 import { PagePart, ShowNothingOnError, useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { formatDay } from "../lib/time";
 import { prefillFor } from "./ProgramCard";
+import { TodayEvents } from "./TodayEvents";
 
 // What waits for this Member, what comes next, and the way into each built
 // Area. Every part loads and fails apart from the others (PagePart), and one
@@ -32,6 +33,9 @@ export function Home({ viewer }: { viewer: Doc<"members"> }) {
           <YourChores memberId={viewer._id} />
         </PagePart>
       )}
+      <ShowNothingOnError what="way to today's Events">
+        <TodayEvents now={now} />
+      </ShowNothingOnError>
       <PagePart what="Your next workout" failed={(message) => <WorkoutSection>{message}</WorkoutSection>}>
         <NextWorkout memberId={viewer._id} />
       </PagePart>
@@ -44,8 +48,8 @@ export function Home({ viewer }: { viewer: Doc<"members"> }) {
           <PagePart what="Training" failed={() => <AreaTile {...TRAINING} />}>
             <TrainingTile memberId={viewer._id} />
           </PagePart>
-          <ShowNothingOnError what="way to Health">
-            <HealthTile />
+          <ShowNothingOnError what="list of Areas">
+            <OtherTiles />
           </ShowNothingOnError>
         </ul>
       </div>
@@ -267,10 +271,10 @@ function TrainingTile({ memberId }: { memberId: Id<"members"> }) {
   return <AreaTile {...TRAINING} />;
 }
 
-// The same words for everyone, always: a count here could be read over
-// someone's shoulder.
-function HealthTile() {
-  return useHasHealth() ? <AreaTile {...HEALTH} /> : null;
+// The Areas that have no tab. The same words for everyone, always: a count here
+// could be read over someone's shoulder.
+function OtherTiles() {
+  return useAreas().map((area) => <AreaTile key={area.to} {...area} />);
 }
 
 function AreaTile({ to, icon, name, about }: Area) {

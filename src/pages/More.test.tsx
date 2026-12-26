@@ -1,16 +1,23 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 
-// What health:people answers: nobody for a Member whose Access to it is Off.
-const state = vi.hoisted(() => ({ people: undefined as unknown[] | Error | undefined }));
-vi.mock("convex/react", () => ({
-  useQuery: () => {
-    if (state.people instanceof Error) throw state.people;
-    return state.people;
-  },
-}));
+// What health:people answers: nobody for a Member whose Access to it is Off. And
+// calendar:isShown.
+const state = vi.hoisted(() => ({ people: undefined as unknown[] | Error | undefined, hasCalendar: undefined as boolean | Error | undefined }));
+vi.mock("convex/react", async () => {
+  const { queriesFrom } = await import("../test/queriesFrom");
+  return {
+    useQueries: queriesFrom((query) => {
+      const answer = getFunctionName(query) === "calendar:isShown" ? state.hasCalendar : state.people;
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }),
+  };
+});
 
 import { More } from "./More";
 
@@ -32,6 +39,7 @@ const linksIn = (list: string) =>
 afterEach(() => {
   cleanup();
   state.people = undefined;
+  state.hasCalendar = undefined;
 });
 
 describe("More", () => {
@@ -65,6 +73,33 @@ describe("More", () => {
     show(theo);
     expect(screen.queryByText(/Health|Areas/)).toBeNull();
     expect(linksIn("Family")).toEqual(["/family"]);
+    logged.mockRestore();
+  });
+
+  it("lists the Calendar after Health, and alone while Health is Off", () => {
+    state.hasCalendar = true;
+    state.people = [{ _id: "theo", name: "Theo Marlowe", isMe: true }];
+    show(theo);
+    expect(linksIn("Areas")).toEqual(["/health", "/calendar"]);
+    expect(screen.getByRole("link", { name: "Calendar The week and its Events" })).toBeInTheDocument();
+    cleanup();
+    state.people = [];
+    show(theo);
+    expect(linksIn("Areas")).toEqual(["/calendar"]);
+  });
+
+  it.each([
+    ["while none is connected", false],
+    ["while that is not known yet", undefined],
+    ["where the backend does not know it", new Error("Could not find public function for 'calendar:isShown'")],
+    ["where the backend refuses", new ConvexError("Not available to Agents")],
+  ])("says nothing of the Calendar %s, and keeps Health", (_, hasCalendar) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.hasCalendar = hasCalendar;
+    state.people = [{ _id: "dana", name: "Dana Marlowe", isMe: true }];
+    show(dana);
+    expect(screen.queryByText(/Calendar/)).toBeNull();
+    expect(linksIn("Areas")).toEqual(["/health"]);
     logged.mockRestore();
   });
 

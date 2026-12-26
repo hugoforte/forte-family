@@ -4,24 +4,27 @@ import { ConvexError } from "convex/values";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
+import { copiesOf, withoutAge } from "../test/calendars";
 
 // Each query's answer: undefined while it loads, an Error when it fails.
 const state = vi.hoisted(() => ({
   answers: {} as Record<string, unknown>,
   asked: new Set<string>(),
+  connection: { isWebSocketConnected: true, connectionRetries: 0 },
   mutation: vi.fn(async (_args: unknown): Promise<unknown> => ({ status: "applied" })),
 }));
 
-vi.mock("convex/react", () => ({
-  useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
+vi.mock("convex/react", async () => {
+  const { queriesFrom } = await import("../test/queriesFrom");
+  const useQuery = (query: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(query);
     state.asked.add(name);
     const answer = state.answers[name];
     if (answer instanceof Error) throw answer;
     return answer;
-  },
-  useMutation: () => state.mutation,
-}));
+  };
+  return { useQuery, useQueries: queriesFrom(useQuery), useMutation: () => state.mutation, useConvexConnectionState: () => state.connection };
+});
 
 import { Home } from "./Home";
 
@@ -71,6 +74,7 @@ let logged: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   logged = vi.spyOn(console, "error").mockImplementation(() => {});
   state.asked = new Set();
+  state.connection = { isWebSocketConnected: true, connectionRetries: 0 };
   state.answers = {
     "proposals:pending": { entries: [{ _id: "p1" }, { _id: "p2" }], more: false },
     "chores:list": chores,
@@ -329,6 +333,109 @@ describe("the next workout", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Your next workout could not load.");
     expect(link("2 Proposals")).toBeInTheDocument();
     expect(link(/^Training Workouts/)).toHaveAttribute("href", "/training");
+  });
+});
+
+describe("today's Events", () => {
+  const TODAY = Math.floor(Date.UTC(2027, 0, 6) / 86_400_000);
+  const at = (hour: number, minute = 0) => new Date(2027, 0, 6, hour, minute).getTime();
+  const now = at(15, 10);
+  const family = { _id: "fam", name: "Family", color: "teal", lastReadAt: now - 60_000, freshUntil: now + 60 * 60_000, readFrom: TODAY - 35, readTo: TODAY + 400 };
+  const event = (id: string, title: string, from: number, to: number, over: object = {}) => ({
+    _id: id,
+    isBusy: false,
+    title,
+    allDay: false,
+    firstDay: TODAY,
+    lastDay: TODAY,
+    startAt: from,
+    endAt: to,
+    calendarIds: ["fam"],
+    who: [],
+    ...over,
+  });
+  const put = (events: object[], over: object = {}) => {
+    state.answers["calendar:isShown"] = true;
+    state.answers["calendar:week"] = { calendars: withoutAge([{ ...family, ...over }]), events, more: false };
+    state.answers["calendar:copies"] = copiesOf([{ ...family, ...over }]);
+  };
+  const today = () => heading("Today")?.closest(".section") as HTMLElement;
+  const rows = () => within(within(today()).getByRole("list", { name: "Today" })).getAllByRole("link").map((a) => a.querySelector(".ev-title")!.textContent);
+
+  beforeEach(() => void vi.useFakeTimers({ now, toFake: ["Date"] }));
+
+  it("are those not over yet, each the way to its page, and lead to the week", () => {
+    put([event("e1", "Dentist", at(9), at(10)), event("e2", "Budget evening", at(20), at(21), { who: [{ _id: "dana", name: "Dana Marlowe" }] }), event("e3", "Recycling goes out", 0, 0, { allDay: true, startAt: undefined, endAt: undefined }), event("e4", "Swimming", at(14, 45), at(15, 45))]);
+    show(dana);
+    expect(rows()).toEqual(["Recycling goes out", "Swimming", "Budget evening"]);
+    expect(link(/^Budget evening/)).toHaveAttribute("href", "/calendar/event/e2");
+    expect(link(/^Budget evening/)).toHaveAccessibleName(/^Budget evening 8:00 to 9:00\sPM · Dana Calendar: Family$/);
+    expect(within(today()).getByRole("link", { name: "Week" })).toHaveAttribute("href", "/calendar");
+  });
+
+  it("are at most five, and say how many more there are", () => {
+    put(Array.from({ length: 7 }, (_, i) => event(`e${i}`, `Visit ${i + 1}`, at(16 + i / 2), at(17 + i / 2))));
+    show(dana);
+    expect(rows()).toHaveLength(5);
+    expect(link("2 more today")).toHaveAttribute("href", "/calendar");
+  });
+
+  it("are nothing only when the app knows it", () => {
+    put([]);
+    show(theo);
+    expect(today()).toHaveTextContent("Nothing on the calendar today.");
+    cleanup();
+    put([event("e1", "Dentist", at(9), at(10))]);
+    show(theo);
+    expect(today()).toHaveTextContent("Nothing more on the calendar today.");
+  });
+
+  it.each([
+    ["old", { freshUntil: now - 1 }, "Nothing today when the calendar was last read.", "The calendar may be out of date."],
+    ["not shared any more", { trouble: "notShared" }, "What is on the calendar today is not known.", "There may be more."],
+    ["not read yet", { readFrom: undefined, readTo: undefined }, "What is on the calendar today is not known.", "There may be more."],
+  ])("are not called nothing while the copy is %s", (_, over, empty, beside) => {
+    put([], over);
+    show(dana);
+    expect(today()).toHaveTextContent(empty);
+    cleanup();
+    put([event("e2", "Budget evening", at(20), at(21))], over);
+    show(dana);
+    expect(rows()).toEqual(["Budget evening"]);
+    expect(today()).toHaveTextContent(beside);
+  });
+
+  it("are not called nothing without a connection", () => {
+    put([]);
+    state.connection = { isWebSocketConnected: false, connectionRetries: 3 };
+    show(dana);
+    expect(today()).toHaveTextContent("Nothing today when the calendar was last read.");
+  });
+
+  it("fail alone, and say so", () => {
+    put([]);
+    state.answers["calendar:week"] = new Error("Server Error");
+    show(dana);
+    expect(today()).toHaveTextContent("Today's Events could not load.");
+    expect(heading("Waiting for you")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["is connected", false],
+    ["is known yet", undefined],
+    ["is known to the backend", new Error("Could not find public function for 'calendar:isShown'")],
+  ])("are not on Home, nor asked for, while no calendar %s", (_, isShown) => {
+    state.answers["calendar:isShown"] = isShown;
+    show(dana);
+    expect(heading("Today")).toBeNull();
+    expect(document.body).not.toHaveTextContent(/calendar|Event/i);
+    expect(state.asked).not.toContain("calendar:week");
+  });
+
+  it("have a tile among the Areas, with the same words for everyone", () => {
+    put([event("e2", "Budget evening", at(20), at(21))]);
+    show(dana);
+    expect(within(screen.getByRole("list", { name: "Areas" })).getByRole("link", { name: "Calendar The week and its Events" })).toHaveAttribute("href", "/calendar");
   });
 });
 

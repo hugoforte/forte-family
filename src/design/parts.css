@@ -71,6 +71,41 @@
   --ff-col-min: 20rem; /* the narrowest a column gets beside another */
 }
 
+/* The colors of the Family's calendars (CALENDAR_COLORS in calendarRules.ts), the
+   same in every theme: a Parent picked the teal one, and it stays teal. A part
+   draws with --ff-item, which is gray where no calendar's color is set. */
+:root {
+  --ff-cal-teal: #0f766e;
+  --ff-cal-blue: #2563eb;
+  --ff-cal-purple: #7c3aed;
+  --ff-cal-pink: #d0207a;
+  --ff-cal-red: #c81e1e;
+  --ff-cal-orange: #c2500a;
+  --ff-cal-yellow: #94680a;
+  --ff-cal-green: #2c7a2c;
+  --ff-item: var(--ff-ink-3);
+}
+@media not print {
+  html[data-theme="dark"] {
+    --ff-cal-teal: #2dd4bf;
+    --ff-cal-blue: #74aefc;
+    --ff-cal-purple: #b39dfb;
+    --ff-cal-pink: #f687c0;
+    --ff-cal-red: #fa7b7b;
+    --ff-cal-orange: #fd9a4e;
+    --ff-cal-yellow: #f2cb3a;
+    --ff-cal-green: #7ddb7d;
+  }
+}
+[data-color="teal"] { --ff-item: var(--ff-cal-teal); }
+[data-color="blue"] { --ff-item: var(--ff-cal-blue); }
+[data-color="purple"] { --ff-item: var(--ff-cal-purple); }
+[data-color="pink"] { --ff-item: var(--ff-cal-pink); }
+[data-color="red"] { --ff-item: var(--ff-cal-red); }
+[data-color="orange"] { --ff-item: var(--ff-cal-orange); }
+[data-color="yellow"] { --ff-item: var(--ff-cal-yellow); }
+[data-color="green"] { --ff-item: var(--ff-cal-green); }
+
 /* Each Area's sign, white, for a theme to draw as a picture or as a mask. */
 :root, [data-area="home"] {
   --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10'/%3E%3C/svg%3E");
@@ -89,6 +124,9 @@
 }
 [data-area="health"] {
   --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z'/%3E%3Cpath d='M8 11h2l1-2 2 4 1-2h2'/%3E%3C/svg%3E");
+}
+[data-area="calendar"] {
+  --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15' rx='2'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E");
 }
 [data-area="family"] {
   --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='3'/%3E%3Cpath d='M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6'/%3E%3Ccircle cx='17' cy='9' r='2.4'/%3E%3Cpath d='M15.5 14.2c3 .2 5.5 2.6 5.5 5.8'/%3E%3C/svg%3E");
@@ -333,6 +371,59 @@
   .kv > div { display: flex; flex-wrap: wrap; column-gap: 1rem; }
   .kv dt { flex: 0 1 8.25rem; color: var(--ff-ink-2); }
   .kv dd { flex: 1 1 6rem; font-weight: var(--ff-medium); font-variant-numeric: tabular-nums; }
+
+  .kv dd .meta { font-weight: 400; }
+
+  /* ---------- Calendar ---------- */
+  /* Which week it is, and the ways to the others: under it on a phone, each as
+     wide as the next. They stay where they are from week to week, also when the
+     way back to today comes and goes. */
+  .week-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.5rem; }
+  .week-head > h2 { display: flex; align-items: center; min-height: 2.75rem; }
+  .week-today { padding: 0 0.5rem; white-space: nowrap; }
+  .week-moves { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0.5rem; }
+  .week-moves > .btn { flex: 1 1 auto; gap: 0.375rem; padding: 0 0.75rem; white-space: nowrap; }
+  .week-box { container: week / inline-size; }
+  /* A list of days, each with its date at the side. */
+  .week { display: flex; flex-direction: column; gap: 0.5rem; }
+  .day { position: relative; display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); align-items: start; gap: 0.625rem; min-width: 0; padding: 0.625rem; border-radius: var(--ff-r); background: var(--ff-card); }
+  .day-label { display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .dow { font-size: 0.75rem; line-height: 1.2; font-weight: var(--ff-bold); color: var(--ff-ink-2); }
+  .dnum { min-width: 2.25rem; padding: 0.1875rem 0.25rem; border-radius: 999px; font-family: var(--ff-display); font-size: 1.25rem; line-height: 1.875rem; font-weight: var(--ff-bold); font-variant-numeric: tabular-nums; }
+  /* A theme that marks today by its colors hides this line with a transparent
+     one: paper and forced colors, which have none, keep it. */
+  .day[aria-current="date"] { outline: 2px solid var(--ff-accent); outline-offset: -2px; }
+  .day-items { display: flex; flex-direction: column; justify-content: center; gap: 0.375rem; min-width: 0; min-height: 2.75rem; }
+  .day-list { display: flex; flex-direction: column; gap: 0.375rem; min-width: 0; }
+  /* An Event: its calendar's color at its side and behind it. A Chore is gray. */
+  .ev {
+    display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 2.75rem; padding: 0.4375rem 0.625rem;
+    border-left: 4px solid var(--ff-item); border-radius: var(--ff-r-sm); background: color-mix(in srgb, var(--ff-item) 12%, var(--ff-card)); color: var(--ff-ink);
+  }
+  .ev-chore { border-left-style: dashed; background: var(--ff-sunken); }
+  @media (hover: hover) {
+    .ev:hover .ev-title { text-decoration: underline; text-underline-offset: 2px; }
+  }
+  /* The start of a very long title: its page has all of it. */
+  .ev-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; font-size: 0.9375rem; line-height: 1.25rem; font-weight: var(--ff-medium); overflow-wrap: anywhere; }
+  .page-home .ev-title { -webkit-line-clamp: 2; }
+  .ev > .meta { line-height: 1.1875rem; }
+  .ev > .meta > svg { display: inline; width: 1rem; height: 1rem; vertical-align: -0.1875rem; }
+  /* Drawn as a border: a printer leaves out backgrounds. */
+  .cal-dot { display: inline-block; flex: none; width: 0; height: 0; border: 0.3125rem solid var(--ff-item); border-radius: 999px; }
+  .cal-dots { display: inline-flex; gap: 0.1875rem; margin-left: 0.125rem; vertical-align: 0.0625rem; }
+  /* Very large text on a phone: the date over its Events, so that words stay whole. */
+  @container week (max-width: 15rem) {
+    .day { grid-template-columns: minmax(0, 1fr); }
+    .day-label { flex-direction: row; justify-content: center; gap: 0.375rem; }
+    .day-items { min-height: 0; }
+  }
+  .week-key { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1.25rem; }
+  .cal-key { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
+  .cal-key > li { display: inline-flex; align-items: center; gap: 0.375rem; min-width: 0; overflow-wrap: anywhere; }
+  .cal-key svg { width: 1rem; height: 1rem; }
+  /* A place or notes, in the lines they were written in. */
+  .event-text { white-space: pre-line; overflow-wrap: anywhere; }
 
   /* ---------- Text ---------- */
   .meta { font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
@@ -604,7 +695,7 @@
        end where they end: no block moves to the other one as it grows. Large
        text leaves no room for two, so they go one under the other again. */
     .page { width: 100%; max-width: var(--ff-read); margin: 0 auto; }
-    .page.page-columns { max-width: none; }
+    .page:is(.page-columns, .page-wide) { max-width: none; }
     .page-columns .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ff-col-min)), 1fr)); align-items: start; gap: var(--ff-gap) var(--ff-col-gap); }
     .page-columns .col { display: flex; flex-direction: column; gap: var(--ff-gap); min-width: 0; }
     .page-columns .col:empty { display: none; }
@@ -626,12 +717,36 @@
     .chart-plot { height: 15rem; }
     .chart-wait { min-height: 18rem; }
 
+    /* The week as seven columns, each as high as the fullest. Large text leaves
+       no room for them, and it is a list again. */
+    .week-moves { flex: none; margin-left: auto; }
+    @container week (min-width: 44rem) {
+      .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+      .day { display: flex; flex-direction: column; align-items: stretch; gap: 0.5rem; padding: 0.625rem 0.5rem; }
+      .day-items { justify-content: flex-start; }
+      .day-items > .meta-minor { text-align: center; }
+      .ev-title { -webkit-line-clamp: 6; }
+      .ev-who { display: block; }
+      .ev-dot { display: none; }
+    }
+    /* Slimmer days on a small laptop, so that most words stay whole. */
+    @container week (min-width: 44rem) and (max-width: 66rem) {
+      .week { gap: 0.375rem; }
+      .day { padding: 0.5rem 0.3125rem; }
+      .ev { padding: 0.375rem 0.25rem 0.375rem 0.375rem; border-left-width: 3px; }
+      .ev-title { font-size: 0.875rem; line-height: 1.125rem; }
+      .ev > .meta { font-size: 0.8125rem; line-height: 1.0625rem; }
+    }
+
     /* Home: what waits shares its row with the next workout when there is
        one, each as high as the other, and there is room. Everything else
        takes a row. The 40% keeps it to two columns on a wide screen. */
     .page.page-home { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--ff-col-min), 40%)), 1fr)); column-gap: var(--ff-col-gap); max-width: none; }
     .page-home > * { grid-column: 1 / -1; }
     .page-home > .home-main:has(+ .home-side), .page-home > .home-main + .home-side { grid-column: auto; }
+    /* With both today's Events and a workout, those two share a row, under what waits. */
+    .page-home > .home-main:has(+ .home-side + .home-side) { grid-column: 1 / -1; }
+    .page-home > .home-side:has(+ .home-side), .page-home > .home-side + .home-side { grid-column: auto; }
     .page-home > .home-main > h2 { display: flex; align-items: center; min-height: 2.75rem; }
     .page-home > :is(.home-main, .home-side) > :is(.stat-row, .card) { flex: 1; }
     .home-side > .card > .btn { margin-top: auto; }
@@ -697,11 +812,17 @@
     .chart-band { fill: none !important; }
     .chart-grid, .chart-edge { stroke: inherit !important; }
     .chart-grid { opacity: 0.4; }
+    .cal-dot { forced-color-adjust: none; }
+    /* Without its calendar's color, an Event says the calendar's name. */
+    .ev > .ev-cal { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; font-size: 0.875rem; }
   }
   /* Paper is the page. */
   @media print {
     html { background: none !important; }
     .tabbar, .skip-link { display: none; }
+    .week-moves, .week-today { display: none; }
+    .day, .ev { break-inside: avoid; }
+    .ev-title { display: block; }
     /* What others share is theirs to print. */
     .page.not-printed, .page .not-printed { display: none; }
     /* A printer leaves out backgrounds, and the sign on one with them. */

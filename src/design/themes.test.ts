@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import postcss, { type AtRule, type Rule } from "postcss";
 import { describe, expect, it } from "vitest";
+import { CALENDAR_COLORS } from "../../convex/lib/calendarRules";
 import { THEME_IDS } from "../../convex/lib/themes";
 import { THEMES } from "./themes";
 
@@ -94,9 +95,9 @@ it("works out contrast as WCAG does", () => {
 // Of what other Members share it prints nothing.
 // Of a page with a doctor's summary it prints the summary and nothing beside it,
 // and nothing at all while a sign-out asks its question.
-it("prints neither the tab bar, the link to skip it, what moves a report, what others share, nor what is beside a summary", () => {
+it("prints neither the tab bar, the link to skip it, the ways to another week, what moves a report, what others share, nor what is beside a summary", () => {
   const hidden = rulesOf(parts).filter((rule) => (rule.parent as AtRule).params === "print" && rule.nodes.some((d) => d.toString() === "display: none"));
-  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link", ".page.not-printed", ".page .not-printed", ".doc-tools", ".beside-switch", ".doc-page > .doc-whole + canvas", ".paper-out > .paper-measure", "body:has([hidden] > .shell) > .paper-out", "body:has(> .paper-out):not(:has([hidden] > .shell)) > :not(.paper-out)"]);
+  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link", ".week-moves", ".week-today", ".page.not-printed", ".page .not-printed", ".doc-tools", ".beside-switch", ".doc-page > .doc-whole + canvas", ".paper-out > .paper-measure", "body:has([hidden] > .shell) > .paper-out", "body:has(> .paper-out):not(:has([hidden] > .shell)) > :not(.paper-out)"]);
 });
 
 // On its side a sheet spills onto a page that has no name on it.
@@ -215,7 +216,8 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
     const tokens = tokensOf(rules, html);
     const inPrint = (rule: Rule) => (rule.parent as AtRule).params === "print";
     const printed = rules.filter(inPrint).filter((rule) => rule.nodes.some((d) => d.type === "decl" && ["color", "display"].includes(d.prop))).flatMap(selectorsOf);
-    const pale = rules.filter((rule) => !inPrint(rule) && rule.nodes.some((d) => d.type === "decl" && d.prop === "color" && /^(#|var\(--(ff-)?on-)/.test(d.value) && contrast(colorOf(d.value, tokens), [255, 255, 255, 1]) < 4.5));
+    const isPrintedToo = (rule: Rule) => !inPrint(rule) && (rule.parent as AtRule).params !== "not print";
+    const pale = rules.filter((rule) => isPrintedToo(rule) && rule.nodes.some((d) => d.type === "decl" && d.prop === "color" && /^(#|var\(--(ff-)?on-)/.test(d.value) && contrast(colorOf(d.value, tokens), [255, 255, 255, 1]) < 4.5));
     // The tab bar is not printed, nor what is selected.
     expect(pale.flatMap(selectorsOf).filter((selector) => !/\.tabbar|::selection/.test(selector) && !printed.includes(selector))).toEqual([]);
   });
@@ -246,7 +248,8 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
 
     it("sets every color of parts.css", () => {
       const colors: string[] = [];
-      parts.walkDecls(/^--ff-/, (d) => void (/^(#|rgb)/.test(d.value) && colors.push(d.prop)));
+      // A calendar's color is the same in every theme, and is checked below.
+      parts.walkDecls(/^--ff-(?!cal-)/, (d) => void (/^(#|rgb)/.test(d.value) && colors.push(d.prop)));
       expect(colors.length).toBeGreaterThan(15);
       // But for a summary's paper, which looks the same in every theme.
       expect(colors.filter((token) => !tokens.has(token))).toEqual(["--ff-paper", "--ff-paper-ink", "--ff-paper-line"]);
@@ -297,6 +300,20 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
         }
       }
       if (tokens.has("--dock")) expect(contrast(colorOf("var(--dock-ink)", tokens), colorOf("var(--dock)", tokens))).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it("draws every calendar's color, and writes on the light of it", () => {
+      const partsRules = rulesOf(parts);
+      const area = areas.find((a) => a.get("--tone") !== undefined && rules.some((rule) => rule.selector.includes('[data-area="calendar"]') && rule.nodes.some((d) => d.toString() === `--tone: ${a.get("--tone")}`)))!;
+      const here = new Map([...tokensOf(partsRules, ":root"), ...(mode === "dark" ? tokensOf(partsRules, 'html[data-theme="dark"]') : []), ...tokens, ...area]);
+      for (const name of CALENDAR_COLORS) {
+        const color = colorOf(`var(--ff-cal-${name})`, here);
+        for (const back of ["--ff-page", "--ff-card", "--ff-sunken"]) expect(contrast(color, colorOf(`var(${back})`, here)), `${name} on ${back}`).toBeGreaterThanOrEqual(3);
+        const light = colorOf(`color-mix(in srgb, var(--ff-cal-${name}) 12%, var(--ff-card))`, here);
+        for (const ink of ["--ff-ink", "--ff-ink-2"]) expect(contrast(colorOf(`var(${ink})`, here), light), `${ink} on ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+      const each = partsRules.flatMap((rule) => rule.selectors).filter((selector) => selector.startsWith("[data-color="));
+      expect(each).toEqual(CALENDAR_COLORS.map((name) => `[data-color="${name}"]`));
     });
 
     it("draws and writes on what came of an action", () => {
