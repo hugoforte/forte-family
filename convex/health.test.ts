@@ -11,7 +11,9 @@ import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
 import { NO_SUCH_RECORD } from "./lib/healthAccess";
 import { addObservation, editObservation, listObservations, removeObservation, OBSERVATIONS_PAGE } from "./lib/observations";
-import { MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
+import { decideProposal, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
+import { describeActivity } from "../src/lib/activity";
+import { NOT_SHOWN } from "./proposals";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
 type T = ReturnType<typeof newTest>;
@@ -426,8 +428,8 @@ describe("a Child's Health in the Activity", () => {
     const after = await everything(t);
     expect(after.activity.slice(before).map(({ action, actorName, subjectName, area, summary }) => [action, actorName, subjectName, area, summary])).toEqual([
       ["health.changed", "Sam", "Sam", "health", "added a Blood pressure"],
-      ["health.changed", "Pat", "Sam", "health", "changed a Weight"],
-      ["health.changed", "Alex", "Sam", "health", "deleted a Weight"],
+      ["health.changed", "Pat", "Sam", "health", "changed a Weight for Sam"],
+      ["health.changed", "Alex", "Sam", "health", "deleted a Weight for Sam"],
     ]);
     const shown = JSON.stringify(await as.pat.query(api.activity.recent, {}));
     expect(shown).not.toMatch(DIGITS);
@@ -436,7 +438,20 @@ describe("a Child's Health in the Activity", () => {
     // Nothing to put back: an earlier version would keep the value.
     expect(after.earlierVersions).toEqual([]);
   });
+
+  it("tells a Parent from a Child of the same name", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    await t.run(async (ctx) => ctx.db.patch("members", targets.pat.memberId as Id<"members">, { name: "Sam" }));
+    await as.pat.mutation(api.health.addObservation, add(targets.sam));
+    await as.sam.mutation(api.health.addObservation, add(targets.sam));
+    const lines = (await as.pat.query(api.activity.recent, {})).filter((e) => e.action === "health.changed").map((e) => describeActivity(e));
+    expect(lines).toEqual(["Sam added a Weight", "Sam added a Weight for Sam"]);
+  });
 });
+
+// A Parent's approval once the app shows them the record (proposals.ts).
+const approve = (as: Pick<T, "run">, proposalId: Id<"proposals">) => as.run(async (ctx) => decideProposal(ctx, proposalId, true));
 
 describe("a Child's delete", () => {
   const proposal = async (t: T) => (await everything(t)).proposals[0];
@@ -456,9 +471,21 @@ describe("a Child's delete", () => {
     const { entries } = await as.alex.query(api.proposals.pending, {});
     expect(entries).toMatchObject([{ summary: "Delete a Weight for Sam", proposer: "Sam", area: "health" }]);
     expect(JSON.stringify(entries)).not.toMatch(DIGITS);
-    await as.alex.mutation(api.proposals.decide, { proposalId, approve: true });
+    await approve(as.alex, proposalId);
     expect(await t.run(async (ctx) => ctx.db.get("observations", observationId))).toBeNull();
     expect(await proposal(t)).toMatchObject({ status: "approved", args: "{}" });
+  });
+
+  it("cannot be approved in the app while nothing there shows a Parent which record goes", async () => {
+    const t = newTest();
+    const { as, proposalId } = await waiting(t);
+    const start = await everything(t);
+    const decide = { proposalId, approve: true };
+    for (const parent of [as.pat, as.alex]) expect(await refusal(parent.mutation(api.proposals.decide, decide))).toBe(NOT_SHOWN);
+    // Only a Parent is told what the Proposal is about.
+    expect(await refusal(as.sam.mutation(api.proposals.decide, decide))).toBe("Only a Parent can do this");
+    expect(await refusal(as.stranger.mutation(api.proposals.decide, decide))).toBe("Not signed in, or not a Member of this Family");
+    expect(await everything(t)).toEqual(start);
   });
 
   it("is emptied when a Parent declines it, and the record stays", async () => {
@@ -493,7 +520,7 @@ describe("a Child's delete", () => {
       expect(stale).toMatchObject({ status: "pending", args: "{}" });
       expect(JSON.parse(kept.args)).toEqual({ observationId: pulse._id, version: 1 });
       const start = await everything(t);
-      expect(await refusal(as.pat.mutation(api.proposals.decide, { proposalId, approve: true }))).toBe("What this is about changed or went since; decline it instead");
+      expect(await refusal(approve(as.pat, proposalId))).toBe("What this is about changed or went since; decline it instead");
       expect(await everything(t)).toEqual(start);
       await as.pat.mutation(api.proposals.decide, { proposalId, approve: false });
       expect(await proposal(t)).toMatchObject({ status: "declined", args: "{}" });
@@ -517,7 +544,7 @@ describe("a Child at Suggest", () => {
     const { entries } = await as.pat.query(api.proposals.pending, {});
     expect(entries.map((e) => e.summary)).toEqual(["Add a Weight for Sam", "Change a Weight for Sam"]);
     expect(JSON.stringify([entries, await as.pat.query(api.activity.recent, {}), await as.sam.query(api.proposals.mine, {})])).not.toMatch(DIGITS);
-    await as.pat.mutation(api.proposals.decide, { proposalId: entries[0]._id, approve: true });
+    await approve(as.pat, entries[0]._id);
     await as.pat.mutation(api.proposals.decide, { proposalId: entries[1]._id, approve: false });
     const { proposals, activity, observations } = await everything(t);
     expect(proposals.map((p) => [p.status, p.args])).toEqual([
@@ -577,7 +604,7 @@ describe("a Proposal no one should have made", () => {
       [await planted(t, "member", sam, targets.alex), NO_SUCH_RECORD],
     ] as const;
     for (const [proposalId, why] of refused) {
-      expect(await refusal(as.alex.mutation(api.proposals.decide, { proposalId, approve: true }))).toBe(why);
+      expect(await refusal(approve(as.alex, proposalId))).toBe(why);
     }
     expect((await everything(t)).observations).toEqual(start);
   });
