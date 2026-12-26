@@ -9,6 +9,11 @@ import { openFile, prepare, type FileBytes, type OpenedFile } from "../lib/files
 // when the page goes, or another file takes its place.
 export type ShownFile = { bytes?: FileBytes; opened?: OpenedFile; error?: string; retry: () => void };
 
+// Convex ends a connection that brings nothing whole for a minute, so 5 MB need
+// about 1 Mbit/s. And an app that stayed open while a new version came no longer
+// finds its own part that draws a PDF.
+const COULD_NOT_LOAD = "The file could not load. A large one needs a good connection. If it goes on like this, close the app and open it again.";
+
 // `of` names the file: another one is read anew.
 function useFile(of: unknown, read: () => Promise<FileBytes>): ShownFile {
   const [shown, setShown] = useState<{ bytes?: FileBytes; opened?: OpenedFile; error?: string }>({});
@@ -27,7 +32,7 @@ function useFile(of: unknown, read: () => Promise<FileBytes>): ShownFile {
       } catch (err) {
         if (isGone) return;
         if (!(err instanceof ConvexError)) console.error("A file could not load:", err);
-        setShown({ error: err instanceof ConvexError ? userMessage(err) : "The file could not load." });
+        setShown({ error: err instanceof ConvexError ? userMessage(err) : COULD_NOT_LOAD });
       }
     })();
     return () => {
@@ -149,9 +154,11 @@ function Pages({ opened, label, onSeen }: { opened: OpenedFile; label: string; o
       </div>
       {failed && <p role="alert" className="refusal">This page could not be drawn. Save a copy to see it in another app.</p>}
       {/* Takes the focus, so that the arrow keys scroll it. */}
-      <div ref={paper} role="region" aria-label={name} tabIndex={0} data-zoom={zoom} className={`doc-page ${failed ? "hidden" : ""}`}>
+      <div ref={paper} role="region" aria-label={name} aria-busy={!isDrawn} tabIndex={0} data-zoom={zoom} className={`doc-page ${failed ? "hidden" : ""}`}>
         <canvas ref={whole} aria-hidden="true" className="doc-whole" />
-        <canvas ref={shown} role="img" aria-label={text === "" ? name : `${name}, with its words below`} />
+        {/* Until this page is drawn it holds the one before, whose numbers must not stand under this one's. */}
+        <canvas ref={shown} role="img" aria-label={text === "" ? name : `${name}, with its words below`} className={isDrawn ? "" : "invisible"} />
+        {!isDrawn && <p className="doc-wait meta">Drawing the page…</p>}
         {text !== "" && <p className="sr-only">{text}</p>}
       </div>
     </div>

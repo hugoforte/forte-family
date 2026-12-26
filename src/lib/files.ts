@@ -111,6 +111,8 @@ export function prepare(file: File): Promise<FileBytes> {
   if (!made) {
     made = ready(file);
     prepared.set(file, made);
+    // One that failed, say while there was no connection, is made anew.
+    made.catch(() => prepared.delete(file));
   }
   return made;
 }

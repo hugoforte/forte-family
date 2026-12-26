@@ -379,6 +379,9 @@
   .doc-page { position: relative; max-height: 80vh; overflow: auto; border: 1px solid var(--ff-line); border-radius: var(--ff-r-sm); }
   .doc-page > canvas { display: block; width: 100%; max-width: none; height: auto; }
   .doc-page > .doc-whole { display: none; }
+  /* Only for a page that takes a while: most are drawn before it shows. */
+  .doc-wait { position: absolute; top: 0.75rem; left: 0.75rem; animation: doc-wait 0.4s step-end; }
+  @keyframes doc-wait { from { visibility: hidden; } }
   .doc-page[data-zoom="1"] > canvas { width: 150%; }
   .doc-page[data-zoom="2"] > canvas { width: 200%; }
   .doc-page[data-zoom="3"] > canvas { width: 300%; }

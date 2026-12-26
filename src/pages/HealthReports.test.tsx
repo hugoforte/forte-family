@@ -34,6 +34,8 @@ const state = vi.hoisted(() => ({
   drawn: [] as string[],
   closed: [] as string[],
   drawFails: false,
+  // A page is drawn only after this, when a test sets it.
+  drawing: null as Promise<void> | null,
 }));
 
 // Asked again by every query on the page, as live ones are.
@@ -101,6 +103,7 @@ vi.mock("../lib/files", () => ({
     return {
       pages: 2,
       draw: async (page: number) => {
+        if (state.drawing) await state.drawing;
         if (state.drawFails) throw new Error("no canvas");
         state.drawn.push(`${words} ${page}`);
         return `${words}, page ${page}`;
@@ -175,6 +178,7 @@ beforeEach(() => {
     drawn: [],
     closed: [],
     drawFails: false,
+    drawing: null,
   });
 });
 afterEach(() => {
@@ -266,6 +270,23 @@ describe("an open report", () => {
     expect(screen.getByText("Page 2 of 2")).toHaveAttribute("role", "status");
   });
 
+  it("never shows the numbers of one page as those of the next", async () => {
+    show();
+    await openIt();
+    await screen.findByText("file of d1, page 1");
+    expect(document.querySelector(".doc-page > canvas:not(.doc-whole)")).not.toHaveClass("invisible");
+    let draw = () => {};
+    state.drawing = new Promise((resolve) => (draw = resolve));
+    click("Next page");
+    expect(screen.getByText("Page 2 of 2")).toBeVisible();
+    expect(document.querySelector(".doc-page > canvas:not(.doc-whole)")).toHaveClass("invisible");
+    expect(screen.getByText("Drawing the page…")).toBeVisible();
+    await act(async () => draw());
+    await screen.findByText("file of d1, page 2");
+    expect(document.querySelector(".doc-page > canvas:not(.doc-whole)")).not.toHaveClass("invisible");
+    expect(screen.queryByText("Drawing the page…")).toBeNull();
+  });
+
   it("shows a page larger, and no smaller than its column", async () => {
     show();
     await openIt();
@@ -309,7 +330,7 @@ describe("an open report", () => {
     expect(screen.queryByRole("button", { name: "Save a copy on this device" })).toBeNull();
     state.read.mockRejectedValueOnce(new Error("[CONVEX A] Server Error"));
     click("Try again");
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("The file could not load."));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("The file could not load. A large one needs a good connection. If it goes on like this, close the app and open it again."));
     click("Try again");
     await screen.findByText("file of d1, page 1");
   });

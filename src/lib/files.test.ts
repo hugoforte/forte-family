@@ -141,6 +141,13 @@ describe("a file that a Member picks", () => {
     expect(a).toBe(b);
     expect(canvases).toHaveLength(1);
   });
+
+  it("is made ready anew after it failed, say without a connection", async () => {
+    const file = fileOf(PDF);
+    openPdf.mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"));
+    await expect(prepare(file)).rejects.toThrow("Failed to fetch");
+    await expect(prepare(file)).resolves.toMatchObject({ contentType: "application/pdf" });
+  });
 });
 
 it("opens no kind of file that it does not know", async () => {
