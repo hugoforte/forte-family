@@ -12,7 +12,8 @@ if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 // Every project uses a phone-sized Chromium, since ForteFamily is designed for
 // the phone first (ADR-0004).
 //
-// guest: signed out, plus a sign-in that matches no Member. The merge gate.
+// guest: signed out, signing out, and a sign-in that matches no Member. The
+//   merge gate.
 // parent, child: signed in by e2e/test.ts, once for each worker. They change
 //   preview data, so they never run on production.
 // family: the Parent and the Child at once, for what one does and the other
@@ -29,7 +30,7 @@ export default defineConfig<Fixtures>({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
+  reporter: process.env.CI ? [["github"], ["./e2e/skips.ts"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:5173",
     // No traces in CI: they record request bodies (the test accounts' refresh
@@ -38,7 +39,7 @@ export default defineConfig<Fixtures>({
     trace: process.env.CI ? "off" : "on-first-retry",
   },
   projects: [
-    { name: "guest", testMatch: /\/(signed-out|not-a-member)\.spec\.ts$/, use: phone },
+    { name: "guest", testMatch: /\/(signed-out|sign-out|not-a-member)\.spec\.ts$/, use: phone },
     { name: "parent", testMatch: /\/parent\.spec\.ts$/, use: { ...phone, signedInAs: "parent" } },
     { name: "child", testMatch: /\/child\.spec\.ts$/, use: { ...phone, signedInAs: "child" } },
     { name: "family", testMatch: /\/family\.spec\.ts$/, use: phone },

@@ -129,6 +129,7 @@ vi.mock("../lib/push", async (original) => ({
 vi.mock("../lib/signedOut", async (original) => ({ ...(await original<object>()), loadAnew: vi.fn() }));
 
 const { default: App } = await import("../App");
+const { SIGNED_OUT_KEY } = await import("../lib/signedOut");
 
 const MIN = 60_000;
 const day = (date: number, hour = 0, minute = 0) => new Date(2026, 11, date, hour, minute).getTime();
@@ -326,12 +327,13 @@ describe("today's Doses", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(MOVED);
   });
 
-  it("say who was first, for the second of two", async () => {
+  it.each(["taken", "missed"] as const)("say what stands and who was first, for the second of two, when that is %s", async (first) => {
     state.result = { status: "already" };
-    state.effect = () => now(due("white", "White tablet", MORNING, mark(day(26, 9, 59), avery)));
+    state.effect = () => now(due("white", "White tablet", MORNING, mark(day(26, 9, 59), avery, first)));
     show();
     fireEvent.click(button(taken));
-    await said("It was marked before you tapped. Marked as taken at 9:59 AM by Avery Marlowe");
+    await said(`It was marked before you tapped. Marked as ${first} at 9:59 AM by Avery Marlowe`);
+    expect(rows("Doses today")[0]).toMatch(first === "taken" ? /Taken$/ : /Missed$/);
   });
 
   it("stay as they are when the save fails, and say why", async () => {
@@ -943,6 +945,37 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
     await signsOut();
   });
 
+  it("is still on its way after the Member left the page and came back, so it is not made twice", async () => {
+    state.asNeeded = { dana: [asNeeded([])] };
+    const router = show();
+    let answer = () => {};
+    state.answer = new Promise((resolve) => (answer = resolve));
+    fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
+    await act(async () => router.navigate("/chores"));
+    await act(async () => router.navigate("/health/medications"));
+    settle();
+    fireEvent.click(button("Saving…"));
+    expect(state.calls).toHaveLength(1);
+
+    await act(async () => answer());
+    expect(button("Mark as taken: Blue drops 2 drops")).toBeInTheDocument();
+    expect(state.calls).toHaveLength(1);
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(false);
+    await signsOut();
+  });
+
+  it("is still on its way when someone else's mark comes in first", async () => {
+    show();
+    const answer = markOnItsWay();
+    now(due("white", "White tablet", MORNING, mark(NOW, avery)));
+    refresh();
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(true);
+    await answer();
+    await signsOut();
+  });
+
   it("is nothing when someone else marked the Dose just before", async () => {
     state.result = { status: "already" };
     state.effect = () => now(due("white", "White tablet", MORNING, mark(NOW, avery)));
@@ -1065,11 +1098,11 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
     });
     const goBack = () => act(async () => fireEvent.click(button("Go back to it")));
 
-    it.each([
-      ["is on its way", () => void (state.answer = new Promise(() => {}))],
-      ["failed", () => void (state.failure = new Error("Server Error"))],
-      ["was refused without a connection", () => void (state.connection = { isWebSocketConnected: false, connectionRetries: 2 })],
-    ])("is a mark of a Child's Dose that %s, and leads back to it", async (_, meanwhile) => {
+    it.each<[string, string | RegExp, () => void]>([
+      ["is on its way", "Saving…", () => void (state.answer = new Promise(() => {}))],
+      ["failed", syrup, () => void (state.failure = new Error("Server Error"))],
+      ["was refused without a connection", syrup, () => void (state.connection = { isWebSocketConnected: false, connectionRetries: 2 })],
+    ])("is a mark of a Child's Dose that %s, and leads back to it", async (_, itsButton, meanwhile) => {
       meanwhile();
       const router = show({ pathname: PAST, state: { whose: "theo" } });
       await act(async () => fireEvent.click(button(syrup)));
@@ -1078,7 +1111,8 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
       expect(asks()).toBe(true);
       await goBack();
       expect(router.state.location).toMatchObject({ pathname: PAST, state: { whose: "theo" } });
-      expect(button(syrup)).toBeInTheDocument();
+      expect(screen.getByText("Cough syrup")).toBeInTheDocument();
+      expect(button(itsButton)).toBeInTheDocument();
       expect(state.signOut).not.toHaveBeenCalled();
     });
 
@@ -1130,6 +1164,17 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
     refresh();
     expect(screen.getByRole("alert")).toHaveTextContent("Your session ended before what you wrote or marked was saved, so it is gone. Sign in to do it again.");
     expect(document.body.textContent).not.toMatch(/tablet|Dose|Health/);
+  });
+
+  it("is not made by a yes to a question that was open when the Member signed out in another tab", () => {
+    show();
+    confirmed.mockImplementation(() => {
+      localStorage.setItem(SIGNED_OUT_KEY, "1");
+      return true;
+    });
+    fireEvent.click(button(/^Mark as taken early/));
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(state.calls).toEqual([]);
   });
 
   it("is asked about once, by the app and not by the browser as well", async () => {

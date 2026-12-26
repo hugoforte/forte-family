@@ -8,6 +8,7 @@ import { Icon } from "../design/Icon";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { atText, byDay, canChange, canUndo, dueText, isJustNow, sinceText, standingOf, whoText, type AsNeeded, type DueDose, type Mark } from "../lib/medications";
+import { confirmHere } from "../lib/signedOut";
 import { agoText, formatDay, startOfDay } from "../lib/time";
 import { useChangeOf } from "./doseChanges";
 import { useOpenMedication } from "./openMedication";
@@ -161,12 +162,13 @@ const markName = ({ _id, at }: Mark) => `${_id} ${at}`;
 // that stand, and with `takesMore` one more can be added to them: a mark that
 // came too late is then not made, rather than made by someone else.
 function usePress(dose: string, isSameDay: () => boolean, stands: string, during: During, marks: Mark[], takesMore = false) {
-  const keep = useChangeOf(dose, marks.map(markName), takesMore);
+  const { isRunning, keep } = useChangeOf(dose, marks.map(markName), takesMore);
   const row = useRef<HTMLLIElement>(null);
   const line = useRef<HTMLParagraphElement>(null);
   const seen = useRef({ top: NaN, stands, movedAt: 0 });
   const { isWebSocketConnected } = useConvexConnectionState();
-  const [saving, setSaving] = useState(false);
+  const [sending, setSending] = useState(false);
+  const saving = sending || isRunning;
   const [problem, setProblem] = useState<string | null>(null);
   const [already, setAlready] = useState(false);
   const pressed = useRef(false);
@@ -194,7 +196,7 @@ function usePress(dose: string, isSameDay: () => boolean, stands: string, during
       setProblem("The list changed just as you tapped, so that tap did not count. Look at it, then tap again.");
       return;
     }
-    if (ask !== undefined && !(window.confirm(ask) && isSameDay())) return;
+    if (ask !== undefined && !(confirmHere(ask) && isSameDay())) return;
     setProblem(null);
     setAlready(false);
     const change = { undoes: undoes && markName(undoes) };
@@ -206,7 +208,7 @@ function usePress(dose: string, isSameDay: () => boolean, stands: string, during
       return;
     }
     pressed.current = true;
-    setSaving(true);
+    setSending(true);
     keep({ ...change, isRunning: true });
     try {
       const { status } = await during(send());
@@ -217,7 +219,7 @@ function usePress(dose: string, isSameDay: () => boolean, stands: string, during
       setProblem(userMessage(err));
       failed();
     } finally {
-      setSaving(false);
+      setSending(false);
     }
   }
   const said = (

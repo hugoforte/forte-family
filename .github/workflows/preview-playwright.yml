@@ -5,7 +5,8 @@ name: Playwright E2E
 # On a pull request the tests target that branch's own Vercel preview, whose
 # build also deployed the branch's own Convex preview backend and seeded it
 # with made-up Members (vercel.json, convex/seed.ts):
-#   e2e-guest: signed out, and a sign-in that matches no Member. The merge gate.
+#   e2e-guest: signed out, signing out, and a sign-in that matches no Member.
+#   The merge gate.
 #   e2e-members: signed in as the test Parent and the test Child, apart and
 #   together.
 # After a push to main, and weekly, production-smoke checks production

@@ -6,9 +6,10 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { themeFor } from "../../convex/lib/themes";
+import { signOutHere } from "../lib/endedSession";
 import { showThemeFromNowOn } from "../lib/look";
 import { forgetDeviceOnSignOut } from "../lib/push";
-import { leaveUnasked, loadAnew, rememberSignOut } from "../lib/signedOut";
+import { leaveUnasked } from "../lib/signedOut";
 import { areaOf } from "./area";
 import { BackupWarning } from "./BackupWarning";
 import { DeviceSync } from "./DeviceSync";
@@ -73,14 +74,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         // The next to use this device finds the Family's theme, not this Member's.
         showThemeFromNowOn(themeFor(undefined, family?.theme));
         if (asking) leaveUnasked();
-        try {
-          void signOut();
-        } catch (err) {
-          // Without a session there is nowhere to go: the sign-in page is here.
-          console.error("Could not end the session, so the app loads anew", err);
-          loadAnew();
-        }
-        rememberSignOut();
+        signOutHere(signOut);
       });
   }
 

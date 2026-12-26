@@ -19,6 +19,19 @@ async function letThrough(context: BrowserContext, baseURL: string | undefined):
   );
 }
 
+// The same with a cookie, for a page that comes back to the app by redirects
+// alone: Playwright shows a route only the first request of those.
+export async function letRedirectsThrough(page: Page): Promise<void> {
+  if (!bypassSecret) return;
+  const status = await page
+    .context()
+    .request.get("/", { headers: { "x-vercel-protection-bypass": bypassSecret, "x-vercel-set-bypass-cookie": "true" }, maxRedirects: 0 })
+    .then((res) => res.status())
+    // Playwright's own error prints the headers, and anyone can download the report.
+    .catch(() => "nothing");
+  if (typeof status !== "number" || status >= 400) throw new Error(`Vercel answered ${status} to the request for its bypass cookie`);
+}
+
 type Who = "parent" | "child";
 type Session = Awaited<ReturnType<BrowserContext["storageState"]>>;
 
