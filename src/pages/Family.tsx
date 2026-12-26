@@ -83,7 +83,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
                   </div>
                 )}
                 {isParent && m.signedIn === false && (
-                  <div className="basis-full">
+                  <div className="min-w-0 basis-full">
                     {/* The button goes away while a try runs, so this line says how it goes. */}
                     <p aria-live="polite" className="meta">{signInSetupProgress(m)}</p>
                     {signInSetupProblem(m) && <p className="alert-text">{signInSetupProblem(m)}</p>}
