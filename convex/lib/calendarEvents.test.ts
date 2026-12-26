@@ -43,6 +43,7 @@ describe("an Event from a service", () => {
     expect(parse()).toEqual({
       externalId: "e1",
       updatedAt: 5,
+      seriesId: "s1",
       isFor: ["m1"],
       guests: ["sam@example.com"],
       event: {
@@ -67,11 +68,11 @@ describe("an Event from a service", () => {
   });
 
   it("is Busy when it is private, when nothing says that it is not, and on a calendar that shows no more", () => {
-    const busy = { externalId: "e1", updatedAt: 5, event: { version: "v1", updatedAt: 5, isBusy: true, allDay: false, firstDay: day("2027-02-02"), lastDay: day("2027-02-02"), isLong: false, startAt: EVENT.when.startAt, endAt: EVENT.when.endAt, changeable: false } };
+    const busy = { externalId: "e1", updatedAt: 5, seriesId: "s1", event: { version: "v1", updatedAt: 5, isBusy: true, allDay: false, firstDay: day("2027-02-02"), lastDay: day("2027-02-02"), isLong: false, startAt: EVENT.when.startAt, endAt: EVENT.when.endAt, changeable: false } };
     for (const isPrivate of [true, undefined, null, "no", 0]) expect([isPrivate, parse({ isPrivate })]).toEqual([isPrivate, busy]);
     for (const right of ["busy", "", "owner"]) expect([right, parse({}, { right })]).toEqual([right, busy]);
-    // Nothing else of it is left, in any field.
-    expect(JSON.stringify(parse({ isPrivate: true }))).not.toMatch(/Soccer|Field|shirts|example|Paris|New_York|s1|m1/);
+    // Nothing else of it is kept, in any field.
+    expect(JSON.stringify(eventOf({ isPrivate: true }))).not.toMatch(/Soccer|Field|shirts|example|Paris|New_York|s1|m1/);
   });
 
   it("can be changed in the app only when it says that it is a plain one", () => {
@@ -142,13 +143,13 @@ describe("an Event from a service", () => {
       { firstDay: DAYS.from + 0.5, lastDay: DAYS.from + 1 },
       { firstDay: "2027-02-02", lastDay: "2027-02-02" },
     ]) {
-      expect([when, parse({ when })]).toEqual([when, { externalId: "e1", updatedAt: 5 }]);
+      expect([when, parse({ when })]).toEqual([when, { externalId: "e1", updatedAt: 5, seriesId: "s1" }]);
     }
   });
 
   it("that is gone is one to delete, whatever else comes with it", () => {
-    expect(parse({ isGone: true })).toEqual({ externalId: "e1", updatedAt: 5 });
-    expect(changeOf({ id: "e1", isGone: true }, { timeZone: NY, right: "read" }, DAYS, NOW)).toEqual({ externalId: "e1", updatedAt: undefined });
+    expect(parse({ isGone: true })).toEqual({ externalId: "e1", updatedAt: 5, isGone: true });
+    expect(changeOf({ id: "e1", isGone: true }, { timeZone: NY, right: "read" }, DAYS, NOW)).toEqual({ externalId: "e1", updatedAt: undefined, isGone: true });
   });
 
   it("changed no later than now, so that a wrong clock keeps no later change out", () => {

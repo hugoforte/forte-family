@@ -10,6 +10,7 @@ import { CALENDAR_CONNECTORS, enabledCalendarConnectors, enabledConnectors, ALL_
 import { CalendarRefusal, type CalendarConnector, type CalendarPage, type GoneEvent, type ImportedEvent, type ReadFrom } from "./connectors/types";
 import { addCalendar, DAYS_AHEAD, DAYS_BACK, EMPTY_BELIEVED_UP_TO, failRead, finishRead, KEPT_AT_ONCE, type NewCalendar, type ReadFailure } from "./lib/calendarCopy";
 import { MAX_CALENDARS, MAX_EVENTS } from "./lib/calendarRules";
+import { guestMark } from "./lib/guestMark";
 import { atMinutes } from "./lib/repeat";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
@@ -238,17 +239,19 @@ describe("whom an Event is for", () => {
   const whoOf = async (t: T) => Object.fromEntries((await rows(t)).map((e) => [e.externalId, e.memberIds]));
 
   it("is whom the app wrote on it, else the Members among its guests, else nobody", async () => {
-    const guests = ["SAM@example.org", "grandma@example.com"];
-    const { t, pat, sam } = await setup(event("guests", 1, { guests }), event("strangers", 2, { guests: ["grandma@example.com"] }), event("none", 3), event("everyone", 4, { guests, isFor: [] }));
-    service.put(event("mark", 5, { guests, isFor: [pat, "someone who left"] }));
+    const guests = [await guestMark("SAM@example.org "), await guestMark("grandma@example.com")];
+    const { t, pat, sam } = await setup(event("guests", 1, { guests }), event("strangers", 2, { guests: guests.slice(1) }), event("none", 3), event("everyone", 4, { guests, isFor: [] }));
+    // An address in place of its mark is nobody's.
+    service.put(event("mark", 5, { guests, isFor: [pat, "someone who left"] }), event("address", 6, { guests: ["sam@example.org"] }));
     await sync(t);
-    expect(await whoOf(t)).toEqual({ guests: [sam], strangers: [], none: [], everyone: [], mark: [pat] });
-    // No address of a guest is kept, a Member's or another's.
-    expect(JSON.stringify(await rows(t))).not.toMatch(/sam@|grandma/i);
+    expect(await whoOf(t)).toEqual({ guests: [sam], strangers: [], none: [], everyone: [], mark: [pat], address: [] });
+    // Nothing of a guest is kept, a Member's or another's.
+    expect(JSON.stringify(await rows(t))).not.toMatch(new RegExp(`sam@|grandma|${guests.join("|")}`, "i"));
   });
 
   it("is the Member whose calendar it is, for a Busy one too, unless it says more", async () => {
-    const { t, pat, sam } = await setupWith(({ sam }) => ({ ownerId: sam }), event("own", 1), event("busy", 2, { isPrivate: true, guests: ["pat@example.org"] }), event("pats", 3, { guests: ["pat@example.org"] }));
+    const guests = [await guestMark("pat@example.org")];
+    const { t, pat, sam } = await setupWith(({ sam }) => ({ ownerId: sam }), event("own", 1), event("busy", 2, { isPrivate: true, guests }), event("pats", 3, { guests }));
     expect(await whoOf(t)).toEqual({ own: [sam], busy: [sam], pats: [pat] });
   });
 });
@@ -268,6 +271,40 @@ describe("a series", () => {
     await patch(t, { syncToken: undefined });
     await sync(t);
     expect(await rows(t)).toEqual(before);
+  });
+
+  // What a service tells of a series may not be all that happened to it.
+  it("is read whole when more than one of its occurrences changed, so none that is told nowhere stays", async () => {
+    for (const isPrivate of [false, true]) {
+      service.reset();
+      const { t } = await setup(...[0, 1, 2, 3].map((n) => occurrence(n, { isPrivate })), event("other", 1));
+      service.put(occurrence(0, { isPrivate, version: "2" }));
+      await sync(t);
+      expect(reads()).toEqual([true]);
+      // It ends after the second one now. The others are gone, and nothing says so.
+      service.put(occurrence(0, { isPrivate, version: "3" }), occurrence(1, { isPrivate, version: "3" }));
+      for (const id of ["soccer-2", "soccer-3"]) service.events.delete(id);
+      await sync(t);
+      expect(reads()).toEqual([true, false]);
+      expect((await rows(t)).map((e) => e.externalId).sort()).toEqual(["other", "soccer-0", "soccer-1"]);
+    }
+  });
+
+  it("is read whole when something goes that the copy does not know, which may be the series itself", async () => {
+    for (const isPrivate of [false, true]) {
+      service.reset();
+      const { t } = await setup(...[0, 1, 2].map((n) => occurrence(n, { isPrivate })), event("other", 1));
+      service.remove("other");
+      await sync(t);
+      expect(reads()).toEqual([true]);
+      for (const n of [0, 1, 2]) service.events.delete(`soccer-${n}`);
+      service.log.push({ id: "soccer", gone: { id: "soccer", isGone: true } });
+      await sync(t);
+      expect([reads(), await rows(t)]).toEqual([[true, false], []]);
+      // And that is all: the next read asks for changes again.
+      await sync(t);
+      expect(reads()).toEqual([true]);
+    }
   });
 
   it("stays at its time on the wall when the clocks change, both ways", async () => {
@@ -444,6 +481,46 @@ describe("a read that fails", () => {
       expect([i, read.mock.calls.length]).toEqual([i, [MAX_PAGES, 2][i] ?? 1]);
     }
     read.mockRestore();
+  });
+});
+
+// Convex stops an action at 10 minutes, and a stopped one shows no error.
+describe("a service that is slow", () => {
+  const LONGEST = 6 * MINUTE;
+  // As settle, but over minutes.
+  const settleSlowly = (t: T) => t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(10_000));
+  async function syncSlowly(t: T): Promise<number> {
+    const { nextReadAt } = await calendarOf(t);
+    vi.setSystemTime(nextReadAt);
+    await t.mutation(internal.connections.pollDue, {});
+    await settleSlowly(t);
+    const { error, nextReadAt: next, failures } = await calendarOf(t);
+    expect(error).toBe("fault");
+    return next - nextReadAt - Math.min(15 * 2 ** failures * MINUTE, DAY);
+  }
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  it("and never answers is waited for no longer, and the copy stays", async () => {
+    const { t } = await setup(event("a", 1));
+    service.before = () => new Promise<never>(() => {});
+    expect(await syncSlowly(t)).toBeLessThan(LONGEST);
+    expect([await titles(t), (await calendarOf(t)).syncToken]).toEqual([["Title of a"], "1"]);
+    service.before = undefined;
+    await sync(t);
+    expect((await calendarOf(t)).error).toBeUndefined();
+  });
+
+  it("has one time for the changes and for everything after them", async () => {
+    const { t } = await setup(event("a", 1));
+    let page = 0;
+    service.before = async (from) => {
+      await wait(MINUTE);
+      if ("token" in from && page === 4) throw new CalendarRefusal("tokenEnded");
+      return { changes: [event(`p${page}`, 1)], nextPage: String(++page) };
+    };
+    expect(await syncSlowly(t)).toBeLessThan(LONGEST);
+    expect(service.asked.some(({ from }) => !("token" in from))).toBe(true);
+    expect(await titles(t)).toEqual(["Title of a"]);
   });
 });
 
@@ -648,6 +725,20 @@ describe("a very full calendar", () => {
     expect(reads()).toEqual([true]);
     expect(await calendarOf(t)).toMatchObject({ held: 1801, readTo: TODAY + 339 });
   }, 30_000);
+
+  // A service may tell of days that the copy does not hold, for years ahead.
+  it("is read whole when more changed than it can hold, and not to the end of the changes", async () => {
+    const { t } = await setup(event("a", 1));
+    service.before = (from, page) => {
+      if (!("token" in from)) return;
+      const n = Number(page ?? 0);
+      return { changes: Array.from({ length: 250 }, (_, i) => event(`far${n}-${i}`, 1000 + n)), nextPage: String(n + 1) };
+    };
+    service.put(event("b", 2));
+    await sync(t);
+    expect([service.asked.length, reads(), await titles(t)]).toEqual([MAX_EVENTS / 250 + 2, [true, false], ["Title of a", "Title of b"]]);
+    expect((await calendarOf(t)).error).toBeUndefined();
+  });
 
   // Changes alone would now fit, and end as if the last days were still held.
   it("is read whole again after a whole read that was stopped once it had made room", async () => {

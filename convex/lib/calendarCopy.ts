@@ -12,7 +12,8 @@ import { enabledCalendarConnectors } from "../connectors";
 import type { CalendarConnector, CalendarRefusalKind, ReadFrom } from "../connectors/types";
 import type { EventChange } from "./calendarEvents";
 import { CALENDAR_COLORS, MAX_CALENDARS, MAX_EVENTS, NEW_CALENDAR_SHOWN_TO, type CalendarColor, type CalendarRight } from "./calendarRules";
-import { normalizeEmail, requireName } from "./email";
+import { requireName } from "./email";
+import { guestMark } from "./guestMark";
 import { MAX_MEMBERS } from "../members";
 import { atMinutes, dayOf, isTimeZone } from "./repeat";
 
@@ -194,10 +195,10 @@ type EventFields = Omit<Doc<"events">, "_id" | "_creationTime">;
 async function whoOf(ctx: MutationCtx, c: Doc<"calendars">): Promise<(change: EventChange) => Id<"members">[]> {
   const members = await ctx.db.query("members").take(MAX_MEMBERS);
   const owner = members.filter((m) => m._id === c.ownerId);
+  const marks = await Promise.all(members.map((m) => guestMark(m.email)));
   return ({ isFor, guests }) => {
     if (isFor) return members.filter((m) => isFor.includes(m._id)).map((m) => m._id);
-    const addresses = new Set(guests?.map(normalizeEmail));
-    const invited = members.filter((m) => addresses.has(normalizeEmail(m.email)));
+    const invited = members.filter((_, i) => guests?.includes(marks[i]));
     return (invited.length > 0 ? invited : owner).map((m) => m._id);
   };
 }
@@ -208,9 +209,13 @@ function isSame(row: Doc<"events">, fields: EventFields): boolean {
   return text(old) === text(fields);
 }
 
-// Writes some changes. "stale": this read is no longer the current one. "full":
-// the calendar would hold too many, and nothing was written.
-export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">, run: number, changes: EventChange[]): Promise<"kept" | "stale" | "full"> {
+// "stale": this read is no longer the current one. "full": the calendar would
+// hold too many. "unknown": something went that the copy does not know, which can
+// be a series that the service names by its own id and not by its occurrences.
+export type Kept = "kept" | "stale" | "full" | "unknown";
+
+// Writes some changes, or nothing at all when they are not "kept".
+export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">, run: number, changes: EventChange[]): Promise<Kept> {
   const current = await currentRead(ctx, calendarId, run);
   if (!current) return "stale";
   const { c, reads } = current;
@@ -222,6 +227,7 @@ export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">,
         .unique(),
     ),
   );
+  if (changes.some(({ isGone }, i) => isGone && !rows[i])) return "unknown";
   // An older answer never replaces a newer one, but for one that shows less.
   const applies = changes.map(({ updatedAt, event }, i) => {
     const row = rows[i];
