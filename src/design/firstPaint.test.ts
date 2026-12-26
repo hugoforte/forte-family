@@ -160,6 +160,12 @@ describe("the app on a home screen", () => {
     for (const { src } of manifest.icons) expect(existsSync(path.join("public", src)), src).toBe(true);
   });
 
+  it("has an icon for Android to cut to its own shape, with color to every edge", () => {
+    const icons = manifest.icons.filter((icon) => icon.purpose === "maskable");
+    expect(icons.map((icon) => icon.sizes)).toEqual(["512x512"]);
+    expect(png(path.join("public", icons[0].src))).toEqual({ width: 512, height: 512, colorType: 2 });
+  });
+
   it("has a start screen for each iPhone, light and dark, as large as its screen", () => {
     const links = [...page.querySelectorAll<HTMLLinkElement>('link[rel="apple-touch-startup-image"]')];
     const seen = links.map((link) => {

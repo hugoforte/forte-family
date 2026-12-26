@@ -1,7 +1,8 @@
-// Draws the pictures an iPhone takes when ForteFamily is added to its home
-// screen, from public/icon.svg and the theme's page colors: the icon, and a
-// start screen for each size of iPhone, light and dark. Prints the <link>
-// lines for index.html. firstPaint.test.ts checks that they agree.
+// Draws the pictures a phone takes when ForteFamily is added to its home
+// screen, from public/icon.svg and the theme's page colors: the icon, for an
+// iPhone and for Android, and a start screen for each size of iPhone, light
+// and dark. Prints the <link> lines for index.html. firstPaint.test.ts checks
+// that they agree.
 //
 //   node scripts/design/home-screen-images.mjs
 import { mkdirSync, readFileSync } from "node:fs";
@@ -43,6 +44,10 @@ async function draw(file, { width, height, density, background, svg, size }) {
 // iOS rounds the icon's corners itself, so its color fills the square.
 const square = icon.replace(/ rx="\d+"/, "");
 await draw("apple-touch-icon.png", { width: 180, height: 180, density: 1, background: "#ffffff", svg: square, size: 180 });
+// Android cuts it to a shape of its own, as small as a circle of 80% of its
+// width: the picture stands inside that, on more of its color.
+const [, color] = /<rect[^>]* fill="(#[0-9a-f]{6})"/.exec(icon);
+await draw("icon-maskable.png", { width: 512, height: 512, density: 1, background: color, svg: square, size: 410 });
 
 mkdirSync(path.join(PUBLIC, "start"), { recursive: true });
 for (const [width, height, density] of IPHONES) {
