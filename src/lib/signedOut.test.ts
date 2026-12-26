@@ -1,4 +1,4 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Each test loads the module anew, as a page does.
@@ -65,18 +65,34 @@ describe("a page after someone signed out on this device", () => {
     expect(localStorage.getItem(SIGNED_OUT_KEY)).toBe(String(Date.UTC(2026, 0, 15)));
   });
 
-  it("goes on without storage", async () => {
+  const block = (what: "getItem" | "setItem") =>
+    vi.spyOn(Storage.prototype, what).mockImplementation(() => {
+      throw new Error("blocked");
+    });
+
+  it("knows it at once in another tab, also when the device cannot keep it", async () => {
+    vi.useRealTimers();
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
+    const other = await load();
     const { rememberSignOut, page } = await load();
+    block("setItem");
     rememberSignOut();
-    shown(true);
+    await waitFor(() => expect(other.page.result.current).toBe(true));
+    // The page they signed out on is on its way to the sign-in service.
     expect(page.result.current).toBe(false);
     expect(logged).toHaveBeenCalledOnce();
+  });
+
+  it("loads anew when brought back whole, if the device does not let it look", async () => {
+    const { page } = await load();
+    block("getItem");
+    shown(false);
+    expect(page.result.current).toBe(false);
+    shown(true);
+    expect(page.result.current).toBe(true);
+    // The page that loads then stays: only one brought back whole is in doubt.
+    const again = await load();
+    shown(false);
+    expect(again.page.result.current).toBe(false);
   });
 });
