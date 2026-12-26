@@ -383,6 +383,15 @@ describe("one Dose gives one push", () => {
     expect(got()).toEqual(["Mon 08:00 on 2", "Mon 20:00 on 2"]);
   });
 
+  it("and none when all that is left at that time is a Medication without Reminders", async () => {
+    const f = await family();
+    const marked = await added(f);
+    await added(f, { ...DROPS, remind: false });
+    await f.sam.mutation(api.health.markDose, { medicationId: marked, dueAt: at(8), status: "taken" });
+    await clockTo(f.t, at(12));
+    expect(got()).toEqual([]);
+  });
+
   it("however often its job runs", async () => {
     const f = await family();
     const medicationId = await added(f);
