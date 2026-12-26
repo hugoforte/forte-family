@@ -196,16 +196,7 @@ test("a Child's new Chore waits as a Proposal for a Parent", async ({ signedIn }
 });
 
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {
-  // No change of Health gets through to the backend.
-  const held: string[] = [];
-  await page.routeWebSocket(/\.convex\.cloud\//, (socket) => {
-    const backend = socket.connectToServer();
-    socket.onMessage((message) => {
-      const { type, udfPath } = JSON.parse(String(message)) as { type: string; udfPath?: string };
-      if (type === "Mutation" && udfPath?.startsWith("health")) held.push(udfPath);
-      else backend.send(message);
-    });
-  });
+  const { held } = await holdHealthChanges(page);
   // Playwright presses "Leave" when the browser asks before a page goes.
   let asked = 0;
   page.on("dialog", (dialog) => (asked++, dialog.accept()));
@@ -241,6 +232,71 @@ test("a sign-out asks about a mark of a Dose on its way, and the next Member on 
   await expect(page.getByText("Example syrup").first()).toBeVisible();
   await expect(page.getByText("Example drops")).toHaveCount(0);
   expect(held).toHaveLength(1);
+});
+
+test("a mark of a Dose is still on its way after the Parent left the page and came back, and is made once", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const { held, hold, letThrough } = await holdHealthChanges(parent);
+  letThrough();
+  const name = `Example ${Date.now()}`;
+  const said = (what: string) => parent.getByRole("status").filter({ hasText: what });
+  await parent.goto("/health/medications");
+  await parent.getByRole("button", { name: "Add a Medication" }).click();
+  const add = parent.getByRole("form", { name: "Add a Medication" });
+  await add.getByLabel("Name").fill(name);
+  await add.getByLabel("As needed").check();
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(said("Medication added.")).toBeVisible();
+  cleanUps.push(async () => {
+    letThrough();
+    parent.removeAllListeners("dialog");
+    parent.on("dialog", (dialog) => void dialog.accept());
+    await parent.goto("/health/medications");
+    await parent.getByRole("button", { name: `Edit ${name}` }).click();
+    await parent.getByRole("form", { name: "Edit a Medication" }).getByRole("button", { name: "Stop this Medication" }).click();
+    await expect(said("Medication stopped.")).toBeVisible();
+    await parent.getByRole("button", { name: `Delete ${name}` }).click();
+    await expect(said("Medication deleted.")).toBeVisible();
+  });
+
+  const row = parent.getByRole("list", { name: "As needed" }).getByRole("listitem").filter({ hasText: name });
+  const saving = row.getByRole("button", { name: "Saving…" });
+  // Leaves the page while the change is on its way, and comes back.
+  async function leaveAndComeBack() {
+    await parent.getByRole("link", { name: "Chores", exact: true }).first().click();
+    await expect(parent.getByRole("heading", { level: 1, name: "Chores" })).toBeVisible();
+    await parent.goBack();
+    await expect(saving.first()).toBeVisible();
+    // A tap on it is not one more change. Playwright takes it for one that is off.
+    await saving.first().click({ force: true });
+    await expect(row.getByRole("alert")).toHaveCount(0);
+  }
+
+  hold();
+  await expect(async () => {
+    await row.getByRole("button", { name: /^Mark as taken/ }).click({ timeout: 1000 });
+    await expect(saving).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  await leaveAndComeBack();
+  await expect(row).toContainText("None marked yet");
+  expect(held).toEqual(["health:markDose"]);
+  letThrough();
+  await expect(row).toContainText(/Last one at .* by you/);
+  await expect(saving).toHaveCount(0);
+  await expect(row).not.toContainText("Before that");
+
+  // And the same for taking it back.
+  hold();
+  await expect(async () => {
+    await row.getByRole("button", { name: /^Undo/ }).click({ timeout: 1000 });
+    await expect(saving.first()).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  await leaveAndComeBack();
+  await expect(row.getByRole("button", { name: /^(Undo|Mark as taken)/ })).toHaveCount(0);
+  expect(held).toEqual(["health:takeBackDose"]);
+  letThrough();
+  await expect(row).toContainText("None marked yet");
+  await expect(row.getByRole("button", { name: /^Mark as taken/ })).toBeVisible();
 });
 
 test("a Child's report and then its values wait for a Parent, who sees the file first, and are gone for both once deleted", async ({ signedIn }) => {
@@ -488,6 +544,37 @@ test("a Child asks to share a Visit with the other Child, and a Parent sees what
   await child.getByRole("button", { name: new RegExp(`^Stop sharing .*${who}.* with Robin Example$`) }).click();
   await expect(child.getByText("No longer shared with Robin Example.")).toBeVisible();
 });
+
+// Keeps each change of Health on its way, from now on, until `letThrough`.
+// `held` has the names of those kept since the last `hold`.
+async function holdHealthChanges(page: Page): Promise<{ held: string[]; hold: () => void; letThrough: () => void }> {
+  const held: string[] = [];
+  let sends: (() => void)[] = [];
+  let isHolding = true;
+  await page.routeWebSocket(/\/api\/[^/]+\/sync$/, (socket) => {
+    const backend = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { type, udfPath } = JSON.parse(String(message)) as { type: string; udfPath?: string };
+      if (isHolding && type === "Mutation" && udfPath?.startsWith("health")) {
+        held.push(udfPath);
+        sends.push(() => backend.send(message));
+      } else backend.send(message);
+    });
+  });
+  return {
+    held,
+    hold: () => {
+      held.length = 0;
+      isHolding = true;
+    },
+    letThrough: () => {
+      isHolding = false;
+      const waiting = sends;
+      sends = [];
+      for (const send of waiting) send();
+    },
+  };
+}
 
 // A made-up Visit of this run alone, which goes again, and its shares with it.
 async function addVisit(parent: Page, who: string, whose?: string): Promise<void> {
