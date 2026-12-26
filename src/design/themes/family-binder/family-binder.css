@@ -242,13 +242,15 @@ html[data-ff-theme="family-binder"] .link-row { min-height: 3.375rem; border-rad
 html[data-ff-theme="family-binder"] .chev { font-size: 1.5rem; line-height: 1; color: var(--ff-ink-3); }
 
 /* ---------- Home: each count and each Area has its tab ---------- */
-/* Its sides give way on the narrowest phones, so "50+" stays in one piece. */
-html[data-ff-theme="family-binder"] .stat { position: relative; overflow: hidden; gap: 0.25rem; padding: 1rem clamp(6px, 12.5vw - 33px, 0.75rem) 0.75rem; border-radius: 18px; }
+/* A count is as large as its card lets "50+" stay in one piece, and the card's
+   sides give way where it is narrow. */
+html[data-ff-theme="family-binder"] .stat { container-type: inline-size; position: relative; overflow: hidden; gap: 0.25rem; padding: 1rem clamp(6px, 12.5vw - 33px, 0.75rem) 0.75rem; border-radius: 18px; }
 html[data-ff-theme="family-binder"] .stat::before { content: ""; position: absolute; left: 12px; top: 0; width: 30px; height: 7px; border-radius: 0 0 5px 5px; background: var(--tone); }
-html[data-ff-theme="family-binder"] .stat .num { font-size: 2.5rem; line-height: 1; font-variant-numeric: lining-nums; }
+html[data-ff-theme="family-binder"] .stat .num { font-size: min(2.5rem, 53cqi); line-height: 1; font-variant-numeric: lining-nums; }
 html[data-ff-theme="family-binder"] .stat .lbl { font-size: 0.8125rem; line-height: 1.2; color: var(--ff-ink-soft); }
 html[data-ff-theme="family-binder"] .area-tile { position: relative; overflow: hidden; padding: 0.875rem; }
-html[data-ff-theme="family-binder"] .area-tile::after { content: ""; position: absolute; right: 16px; top: 0; width: 30px; height: 7px; border-radius: 0 0 5px 5px; background: var(--tone); }
+/* Clear of the round corner, which grows with the text. */
+html[data-ff-theme="family-binder"] .area-tile::after { content: ""; position: absolute; right: max(16px, var(--ff-r) - 4px); top: 0; width: 30px; height: 7px; border-radius: 0 0 5px 5px; background: var(--tone); }
 html[data-ff-theme="family-binder"] .area-tile > svg { width: 42px; height: 42px; padding: 9px; border-radius: 13px; background: var(--tone-soft); color: var(--tone); }
 html[data-ff-theme="family-binder"] .area-tile .name { font-family: var(--ff-font); font-weight: 800; line-height: 1.2; letter-spacing: 0; }
 
@@ -416,9 +418,9 @@ html[data-ff-theme="family-binder"] .btn:not(:disabled, [aria-disabled="true"], 
 
   html[data-ff-theme="family-binder"] h1 { font-size: 2.375rem; }
   html[data-ff-theme="family-binder"] .page-head { padding: 22px 24px 20px; }
-  html[data-ff-theme="family-binder"] .page-home .stat { gap: 0.5rem; padding: 22px 18px 14px; }
-  html[data-ff-theme="family-binder"] .page-home .stat::before { left: 18px; width: 36px; }
-  html[data-ff-theme="family-binder"] .page-home .stat .num { font-size: 3.5rem; }
+  html[data-ff-theme="family-binder"] .page-home .stat { --side: clamp(12px, 1.41vw, 18px); gap: 0.5rem; padding: 22px var(--side) 14px; }
+  html[data-ff-theme="family-binder"] .page-home .stat::before { left: var(--side); width: 36px; }
+  html[data-ff-theme="family-binder"] .page-home .stat .num { font-size: min(3.5rem, 53cqi); }
   html[data-ff-theme="family-binder"] .page-home .stat .lbl { font-size: 0.9375rem; }
 }
 
@@ -433,6 +435,8 @@ html[data-ff-theme="family-binder"] .btn:not(:disabled, [aria-disabled="true"], 
   html[data-ff-theme="family-binder"] :is(.page-head, .stat, .bare-main, .theme-pick, h2)::before,
   html[data-ff-theme="family-binder"] :is(.page-head, .area-tile, .bare-main)::after { display: none; }
   html[data-ff-theme="family-binder"] .tabbar a { border-color: Canvas; }
+  /* It stays within the edge that the rail has here. */
+  html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] { transform: none; }
   html[data-ff-theme="family-binder"] :is(.tabbar, .seg) a[aria-current="page"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   html[data-ff-theme="family-binder"] .theme-pick:has(input:checked) { outline: 2px solid Highlight; }
 }
