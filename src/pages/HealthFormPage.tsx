@@ -13,7 +13,7 @@ type Props<Opened, Typed> = {
   title: string;
   // What the lists are, when they cannot load: "The Visits".
   what: string;
-  // Said when the Access to this Health is gone while the form is open.
+  // Also said when the Access to this Health goes while something is typed.
   lost: string;
   open: OpenForm<Opened, Typed>;
   // The form has two columns on a laptop.
@@ -77,8 +77,8 @@ function Content<Opened extends { _id: string }, Typed>({ title, what, lost, ope
   useEffect(() => {
     if (!lostSight) return;
     close();
-    setMessage({ lost });
-  }, [lostSight, close, lost]);
+    setMessage({ lost: `You no longer have Access to this Health.${unsaved ? ` ${lost}` : ""}` });
+  }, [lostSight, close, lost, unsaved]);
 
   // The form that closes had the focus: it goes back to what opened it, before
   // the page's message would take it.

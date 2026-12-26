@@ -19,7 +19,7 @@ export function HealthReports({ viewer }: { viewer: Doc<"members"> }) {
     <HealthFormPage
       title="Lab Reports and Body Scans"
       what="The reports"
-      lost="You no longer have Access to this Health. What you wrote about a report is not saved."
+      lost="What you wrote about a report is not saved."
       open={document}
       isFormWide
       form={(shown) => <DocumentPage viewer={viewer} {...shown} />}

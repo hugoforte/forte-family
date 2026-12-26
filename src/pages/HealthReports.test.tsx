@@ -401,7 +401,8 @@ describe("an open report", () => {
     refresh();
     expect(document.querySelector("canvas")).toBeNull();
     expect(document.body.textContent).not.toMatch(/Allergy/);
-    await screen.findByText("You no longer have Access to this Health. What you wrote about a report is not saved.");
+    // Nothing was written, so nothing is said to be lost.
+    await screen.findByText("You no longer have Access to this Health.");
   });
 
   it("goes from memory when the Member goes to another page", async () => {
