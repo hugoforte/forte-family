@@ -290,6 +290,22 @@ describe("a series", () => {
     }
   });
 
+  // A yearly one has a single occurrence in the days that are kept.
+  it("is read whole when one of its occurrences comes that the copy does not know, so the one before it goes", async () => {
+    for (const isPrivate of [false, true]) {
+      service.reset();
+      const { t } = await setup(occurrence(1, { isPrivate }), event("other", 1));
+      service.events.delete("soccer-1");
+      service.put(occurrence(2, { isPrivate }));
+      await sync(t);
+      expect([reads(), (await rows(t)).map((e) => e.externalId).sort()]).toEqual([[true, false], ["other", "soccer-2"]]);
+      // And that is all: the next read asks for changes again.
+      service.put(occurrence(2, { isPrivate, version: "2" }));
+      await sync(t);
+      expect(reads()).toEqual([true]);
+    }
+  });
+
   it("is read whole when something goes that the copy does not know, which may be the series itself", async () => {
     for (const isPrivate of [false, true]) {
       service.reset();

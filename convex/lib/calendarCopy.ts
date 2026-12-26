@@ -210,12 +210,14 @@ function isSame(row: Doc<"events">, fields: EventFields): boolean {
 }
 
 // "stale": this read is no longer the current one. "full": the calendar would
-// hold too many. "unknown": something went that the copy does not know, which can
-// be a series that the service names by its own id and not by its occurrences.
+// hold too many. "unknown", in a read of changes alone: something went that the copy
+// does not know, which can be a series that the service names by its own id and not
+// by its occurrences; or an occurrence came that it does not know, which can stand
+// in the place of one that is told nowhere.
 export type Kept = "kept" | "stale" | "full" | "unknown";
 
 // Writes some changes, or nothing at all when they are not "kept".
-export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">, run: number, changes: EventChange[]): Promise<Kept> {
+export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">, run: number, changes: EventChange[], isOfChanges: boolean): Promise<Kept> {
   const current = await currentRead(ctx, calendarId, run);
   if (!current) return "stale";
   const { c, reads } = current;
@@ -227,7 +229,7 @@ export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">,
         .unique(),
     ),
   );
-  if (changes.some(({ isGone }, i) => isGone && !rows[i])) return "unknown";
+  if (isOfChanges && changes.some(({ isGone, seriesId }, i) => !rows[i] && (isGone || seriesId !== undefined))) return "unknown";
   // An older answer never replaces a newer one, but for one that shows less.
   const applies = changes.map(({ updatedAt, event }, i) => {
     const row = rows[i];

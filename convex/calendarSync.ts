@@ -64,9 +64,9 @@ export const begin = internalMutation({
 });
 
 export const keep = internalMutation({
-  args: { ...readArgs, changes: v.any() },
+  args: { ...readArgs, changes: v.any(), isOfChanges: v.boolean() },
   returns: v.union(v.literal("kept"), v.literal("stale"), v.literal("full"), v.literal("unknown")),
-  handler: async (ctx, { calendarId, run, changes }) => await keepChanges(ctx, calendarId, run, changes),
+  handler: async (ctx, { calendarId, run, changes, isOfChanges }) => await keepChanges(ctx, calendarId, run, changes, isOfChanges),
 });
 
 export const drop = internalMutation({
@@ -149,14 +149,14 @@ async function answerOf(connector: CalendarConnector, begun: BegunRead, from: Re
 
 // Writes the changes, some at a time, and waits in between when there is much to
 // write.
-async function keepAll(ctx: ActionCtx, calendarId: CalendarId, run: number, changes: EventChange[]): Promise<Kept> {
+async function keepAll(ctx: ActionCtx, calendarId: CalendarId, run: number, changes: EventChange[], isOfChanges: boolean): Promise<Kept> {
   let written = 0;
   for (const { batch, bytes } of batchesOf(changes, KEPT_AT_ONCE, BYTES_A_SECOND)) {
     if (written + bytes > BYTES_A_SECOND) {
       await new Promise((resolve) => setTimeout(resolve, Math.ceil((written / BYTES_A_SECOND) * 1000)));
       written = 0;
     }
-    const outcome = await ctx.runMutation(internal.calendarSync.keep, { calendarId, run, changes: batch });
+    const outcome = await ctx.runMutation(internal.calendarSync.keep, { calendarId, run, changes: batch, isOfChanges });
     if (outcome !== "kept") return outcome;
     written += bytes;
   }
@@ -187,7 +187,7 @@ async function readChanges(ctx: ActionCtx, calendarId: CalendarId, connector: Ca
   if (answer === "readAll") return false;
   // Those that go come first, to make room.
   const changes = [...answer.changes.filter((c) => !c.event), ...answer.changes.filter((c) => c.event)];
-  const outcome = await keepAll(ctx, calendarId, begun.run, changes);
+  const outcome = await keepAll(ctx, calendarId, begun.run, changes, true);
   if (outcome === "full" || outcome === "unknown") return false;
   if (outcome === "kept") await ctx.runMutation(internal.calendarSync.finish, { calendarId, run: begun.run, result: { token: answer.token, right: answer.right, days: since.days } });
   return true;
@@ -200,7 +200,7 @@ async function readWhole(ctx: ActionCtx, calendarId: CalendarId, connector: Cale
   const { kept, to } = fitting(answer.changes, whole, MAX_EVENTS);
   if (kept.length === 0 && !(await ctx.runMutation(internal.calendarSync.believe, { calendarId, run }))) return;
   if (!(await dropAllBut(ctx, calendarId, run, kept.map((c) => c.externalId)))) return;
-  const outcome = await keepAll(ctx, calendarId, run, kept);
+  const outcome = await keepAll(ctx, calendarId, run, kept, false);
   if (outcome === "full" || outcome === "unknown") throw new Error("A whole read is all there is, and never too much");
   if (outcome === "kept") await ctx.runMutation(internal.calendarSync.finish, { calendarId, run, result: { token: answer.token, right: answer.right, days: { from: whole.from, to } } });
 }

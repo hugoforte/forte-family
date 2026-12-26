@@ -399,23 +399,24 @@ export class MadeUpGoogle {
     this.former.set(id, former);
   }
 
-  // concepts/events-calendars: here only RRULE:FREQ=DAILY or WEEKLY, with a COUNT.
+  // concepts/events-calendars: here only RRULE:FREQ=DAILY, WEEKLY or YEARLY, with a
+  // COUNT, and no yearly one on February 29.
   // guides/recurringevents: an instance has recurringEventId and originalStartTime,
   // and no recurrence. Its id is "opaque" (v3/reference/events).
   private instancesOf({ id, fields }: Stored): { id: string; fields: Fields }[] {
-    const rule = /^RRULE:FREQ=(DAILY|WEEKLY);COUNT=(\d+)$/.exec((fields.recurrence as string[])[0])!;
-    const step = rule[1] === "DAILY" ? 1 : 7;
+    const rule = /^RRULE:FREQ=(DAILY|WEEKLY|YEARLY);COUNT=(\d+)$/.exec((fields.recurrence as string[])[0])!;
     const { recurrence: _, ...own } = fields;
     const [start, end] = [timeOf(fields, "start"), timeOf(fields, "end")];
-    const later = (time: Time, days: number): Time => {
-      if (time.date) return { date: addDays(time.date, days) };
+    const nth = (date: string, n: number) => (rule[1] === "YEARLY" ? `${Number(date.slice(0, 4)) + n}${date.slice(4)}` : addDays(date, n * (rule[1] === "DAILY" ? 1 : 7)));
+    const later = (time: Time, n: number): Time => {
+      if (time.date) return { date: nth(time.date, n) };
       const wall = wallOf(Date.parse(time.dateTime!), time.timeZone!);
-      return { ...time, dateTime: new Date(moment(addDays(wall.slice(0, 10), days) + wall.slice(10), time.timeZone!)).toISOString() };
+      return { ...time, dateTime: new Date(moment(nth(wall.slice(0, 10), n) + wall.slice(10), time.timeZone!)).toISOString() };
     };
     return Array.from({ length: Number(rule[2]) }, (_, n) => {
-      const original = later(start, n * step);
+      const original = later(start, n);
       const key = (original.date ?? original.dateTime!.slice(0, 19) + "Z").replace(/[-:]/g, "");
-      return { id: `${id}_${key}`, fields: { ...own, start: original, end: later(end, n * step), recurringEventId: id, originalStartTime: this.shown(original), iCalUID: own.iCalUID ?? `${id}@calendar.example.com` } };
+      return { id: `${id}_${key}`, fields: { ...own, start: original, end: later(end, n), recurringEventId: id, originalStartTime: this.shown(original), iCalUID: own.iCalUID ?? `${id}@calendar.example.com` } };
     });
   }
 

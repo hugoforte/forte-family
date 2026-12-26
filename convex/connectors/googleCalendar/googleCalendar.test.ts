@@ -622,6 +622,20 @@ describe("the copy of a Google calendar", () => {
     expect([askedForAll(), google.asked.length]).toEqual([false, 1]);
   }, 20_000);
 
+  // One occurrence of it a year is in the days that are kept, so one is all that a
+  // change to the series tells of. Where the one before it went need not be told.
+  it.each(ways)("has a yearly series on its new day alone (window kept: $tokenKeepsWindow, a series told by its $tells)", async (way) => {
+    setUpGoogle(way);
+    google.put("party", { summary: "Title of party", ...allDay("2027-03-20", "2027-03-21"), recurrence: ["RRULE:FREQ=YEARLY;COUNT=5"] });
+    const { t } = await copy();
+    vi.setSystemTime(Date.now() + MINUTE);
+    google.put("party", allDay("2027-03-27", "2027-03-28"));
+    await sync(t);
+    expect((await held(t)).map((e) => e.firstDay)).toEqual([day("2027-03-27")]);
+    await sync(t);
+    expect([askedForAll(), google.asked.length]).toEqual([false, 1]);
+  });
+
   it("is right a week later at the latest where Google tells nothing of what went", async () => {
     setUpGoogle({ tells: "silent", tellsMovedOut: false });
     family();
