@@ -7,9 +7,9 @@
 // gives the same refusal, so nobody learns that it exists. So does the Health
 // of a removed Member, which stays in the database and opens for nobody.
 import { ConvexError, v } from "convex/values";
-import type { PaginationOptions, PaginationResult } from "convex/server";
+import type { FilterBuilder, NamedTableInfo, PaginationOptions, PaginationResult } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { MAX_MEMBERS } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
 import { MAX_DOCUMENTS, MAX_FAMILY, MAX_WAITING, MB, type DocumentFields, type KeptFile } from "./documentRules";
@@ -55,6 +55,14 @@ export async function openHealthOf(ctx: QueryCtx | MutationCtx, asking: Caller, 
   return member;
 }
 
+// An Observation that a Member typed of their own, or a Connector brought. One
+// from a report has the lab's words as well (schema.ts): it is no part of the
+// lists, the trends and the Baselines, and opens as no record of theirs.
+export type OwnObservation = Doc<"observations"> & { value: number };
+const isOwn = (o: Doc<"observations">): o is OwnObservation => o.text === undefined && o.value !== undefined;
+// The same within a query, so that one from a report takes no place in it.
+const hasNoText = (q: FilterBuilder<NamedTableInfo<DataModel, "observations">>) => q.eq(q.field("text"), undefined);
+
 // One Member's Observations, newest first, of one kind or of all.
 export async function readObservations(
   ctx: QueryCtx,
@@ -62,14 +70,15 @@ export async function readObservations(
   memberId: string,
   kind: string | undefined,
   paginationOpts: PaginationOptions,
-): Promise<PaginationResult<Doc<"observations">>> {
+): Promise<PaginationResult<OwnObservation>> {
   const member = await openHealthOf(ctx, caller, memberId);
   const table = ctx.db.query("observations");
   const rows =
     kind === undefined
       ? table.withIndex("by_member_at", (q) => q.eq("memberId", member._id))
       : table.withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind));
-  return await rows.order("desc").paginate(paginationOpts);
+  const result = await rows.order("desc").filter(hasNoText).paginate(paginationOpts);
+  return { ...result, page: result.page.filter(isOwn) };
 }
 
 // One Member's Observations of one kind since a time, oldest first and at most
@@ -85,23 +94,24 @@ export async function readSince(
   kind: string,
   since: number,
   limit: number,
-): Promise<{ found: Doc<"observations">[]; every?: number }> {
+): Promise<{ found: OwnObservation[]; every?: number }> {
   const member = await openHealthOf(ctx, caller, memberId);
   const newestFirst = (from: number, before: number) =>
     ctx.db
       .query("observations")
       .withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind).gte("at", from).lt("at", before))
-      .order("desc");
+      .order("desc")
+      .filter(hasNoText);
   const newest = await newestFirst(since, Number.MAX_SAFE_INTEGER).take(limit + 1);
-  if (newest.length <= limit) return { found: newest.reverse() };
+  if (newest.length <= limit) return { found: newest.reverse().filter(isOwn) };
   const every = Math.ceil((newest[0].at + 1 - since) / limit);
   const parts = await Promise.all(Array.from({ length: limit }, (_, i) => newestFirst(since + i * every, since + (i + 1) * every).first()));
-  return { found: parts.filter((o) => o !== null), every };
+  return { found: parts.filter((o) => o !== null).filter(isOwn), every };
 }
 
 // One Member's newest Observation of each of these kinds, in their order. A
 // kind that has none is left out.
-export async function readNewest(ctx: QueryCtx, caller: Caller, memberId: string, kinds: string[]): Promise<Doc<"observations">[]> {
+export async function readNewest(ctx: QueryCtx, caller: Caller, memberId: string, kinds: string[]): Promise<OwnObservation[]> {
   const member = await openHealthOf(ctx, caller, memberId);
   const newest = await Promise.all(
     kinds.map((kind) =>
@@ -109,10 +119,11 @@ export async function readNewest(ctx: QueryCtx, caller: Caller, memberId: string
         .query("observations")
         .withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind))
         .order("desc")
+        .filter(hasNoText)
         .first(),
     ),
   );
-  return newest.filter((o) => o !== null);
+  return newest.filter((o) => o !== null).filter(isOwn);
 }
 
 // One Observation and whose it is. With a version, as the caller saw it then:
@@ -122,12 +133,12 @@ export async function openObservation(
   caller: Caller,
   observationId: string,
   version?: number,
-): Promise<{ observation: Doc<"observations">; member: Doc<"members"> }> {
+): Promise<{ observation: OwnObservation; member: Doc<"members"> }> {
   const id = ctx.db.normalizeId("observations", observationId);
   const observation = id ? await ctx.db.get("observations", id) : null;
   // Asked about nobody when there is none, for the same refusals in the same order.
   const member = await openHealthOf(ctx, caller, observation?.memberId ?? "");
-  if (!observation) throw new ConvexError(NO_SUCH_RECORD);
+  if (!observation || !isOwn(observation)) throw new ConvexError(NO_SUCH_RECORD);
   if (version !== undefined && observation.version !== version) {
     throw new ConvexError("That Observation changed since; look at it again");
   }
@@ -151,7 +162,7 @@ export async function changeObservation(
   observationId: string,
   version: number,
   fields: ObservationFields,
-): Promise<{ observation: Doc<"observations">; member: Doc<"members"> }> {
+): Promise<{ observation: OwnObservation; member: Doc<"members"> }> {
   const opened = await openObservation(ctx, caller, observationId, version);
   await ctx.db.patch("observations", opened.observation._id, {
     at: fields.at,
@@ -168,7 +179,7 @@ export async function deleteObservation(
   caller: Caller,
   observationId: string,
   version: number,
-): Promise<{ observation: Doc<"observations">; member: Doc<"members"> }> {
+): Promise<{ observation: OwnObservation; member: Doc<"members"> }> {
   const opened = await openObservation(ctx, caller, observationId, version);
   await ctx.db.delete("observations", opened.observation._id);
   await emptyStaleProposals(ctx, opened.observation);
@@ -312,7 +323,7 @@ export async function changeDocument(ctx: MutationCtx, caller: Caller, documentI
   return member;
 }
 
-// Its file goes with it, from the storage too.
+// Its file and its values go with it, the file from the storage too.
 export async function deleteDocument(ctx: MutationCtx, caller: Caller, documentId: string, version: number): Promise<Doc<"members">> {
   const { document, member } = await openDocument(ctx, caller, documentId, version);
   await deleteWithFile(ctx, document);
@@ -332,8 +343,17 @@ async function deleteWithFile(ctx: MutationCtx, document: HealthDocument): Promi
   // Convex throws for a file that is not there, as after a restore without
   // files: the row still has to go.
   if (await ctx.db.system.get(document.storageId)) await ctx.storage.delete(document.storageId);
+  for (const { _id } of await rowsFrom(ctx, document)) await ctx.db.delete("observations", _id);
   await ctx.db.delete("healthDocuments", document._id);
 }
+
+// The Observations that are from a Health Document, in the order they were
+// written. Only for one that was opened above.
+const rowsFrom = async (ctx: QueryCtx | MutationCtx, document: HealthDocument): Promise<Doc<"observations">[]> =>
+  await ctx.db
+    .query("observations")
+    .withIndex("by_document", (q) => q.eq("documentId", document._id))
+    .collect();
 
 // What other files may hold of these tables, once it was opened here.
 export type Medication = Doc<"medications">;

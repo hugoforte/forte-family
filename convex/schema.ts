@@ -436,7 +436,16 @@ export default defineSchema({
     // When it was taken, to the minute.
     at: v.number(),
     // In the kind's own unit, whatever the Member types: a weight in kilograms.
-    value: v.number(),
+    // One from a report is in the lab's unit, and absent where the lab gave no
+    // one number: "<5", "negative".
+    //
+    // DO NOT TAKE BACK that `value` is optional, or `text`, once a value from a
+    // report is saved: the deploy is refused, and prints a Member's health value
+    // in its log (docs/guides/ci-and-deploy.md, "Taking a change back").
+    value: v.optional(v.number()),
+    // One from a report, as the lab printed it. One that a Member typed of their
+    // own has none, and that tells the two apart.
+    text: v.optional(v.string()),
     // The lower number of a blood pressure.
     second: v.optional(v.number()),
     // For a Lab Result: what the lab calls it, the lab's unit, and its
