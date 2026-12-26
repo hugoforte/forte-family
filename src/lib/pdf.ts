@@ -33,6 +33,16 @@ class Parts {
 // Sharp at twice the width of a phone, and at most what an iPhone draws.
 const PAGE_WIDTH = 2000;
 const MAX_PIXELS = 8_000_000;
+const MAX_HEIGHT = 8000;
+
+// How large a page is drawn. A PDF can say that its page is of any size, such as
+// a line with no height, and a canvas of no pixels cannot be drawn at all.
+export function drawnSize(width: number, height: number): { scale: number; width: number; height: number } {
+  const scale = Math.min(PAGE_WIDTH / width, MAX_HEIGHT / height, Math.sqrt(MAX_PIXELS / (width * height)));
+  return { scale, width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
+}
+
+const BROKEN = "This PDF is broken and could not be opened.";
 
 export async function openPdf(bytes: ArrayBuffer): Promise<OpenedFile> {
   const task = getDocument({
@@ -52,18 +62,23 @@ export async function openPdf(bytes: ArrayBuffer): Promise<OpenedFile> {
     void task.destroy();
     const { name } = err as Error;
     if (name === "PasswordException") throw new ConvexError("This PDF is locked with a password. Save it without one, or take a photo of the page.");
-    if (name === "InvalidPDFException" || name === "FormatError") throw new ConvexError("This PDF is broken and could not be opened.");
+    if (name === "InvalidPDFException" || name === "FormatError") throw new ConvexError(BROKEN);
     throw err;
+  }
+  if (pdf.numPages === 0) {
+    void task.destroy();
+    throw new ConvexError(BROKEN);
   }
   return {
     pages: pdf.numPages,
     draw: async (number, canvas, signal) => {
       const page = await pdf.getPage(number);
-      const { width, height } = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: Math.min(PAGE_WIDTH / width, Math.sqrt(MAX_PIXELS / (width * height))) });
+      const natural = page.getViewport({ scale: 1 });
+      const { scale, width, height } = drawnSize(natural.width, natural.height);
+      const viewport = page.getViewport({ scale });
       if (signal.aborted) return "";
-      canvas.width = Math.floor(viewport.width);
-      canvas.height = Math.floor(viewport.height);
+      canvas.width = width;
+      canvas.height = height;
       const drawing = page.render({ canvas, viewport });
       const stop = () => drawing.cancel();
       signal.addEventListener("abort", stop);

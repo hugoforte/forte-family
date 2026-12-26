@@ -76,7 +76,7 @@ function fit(whole: HTMLCanvasElement, shown: HTMLCanvasElement) {
   const width = Math.min(whole.width, Math.round(shown.clientWidth * window.devicePixelRatio));
   if (width === 0) return;
   shown.width = width;
-  shown.height = Math.round((whole.height * width) / whole.width);
+  shown.height = Math.max(1, Math.round((whole.height * width) / whole.width));
   const pen = shown.getContext("2d")!;
   pen.imageSmoothingQuality = "high";
   pen.drawImage(whole, 0, 0, shown.width, shown.height);
