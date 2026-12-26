@@ -51,6 +51,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                     {p.area === "health" ? (
                       <HealthProposal
                         proposalId={p._id}
+                        kind={p.kind}
                         unit={viewer.weightUnit ?? "kg"}
                         disabled={deciding !== null}
                         onApproveSeen={() => void run(p._id, true, true)}

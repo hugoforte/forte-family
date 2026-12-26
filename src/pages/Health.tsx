@@ -10,13 +10,14 @@ import type { WeightUnit } from "../../convex/lib/trainingRules";
 import { LoadedCurrent, PageMessage, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Message, type Notify } from "../design/changedSince";
 import { Spark } from "../design/Chart";
 import { Empty } from "../design/Empty";
-import { Alerts, NoConnection, ObservationValue, useRecent, type Person, type Recent, type ToTrends } from "../design/healthUi";
+import { Alerts, HealthNav, NoConnection, ObservationValue, useRecent, type Person, type Recent, type ToTrends } from "../design/healthUi";
 import { PagePart, ShowErrorMessage, useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { fromTyped, kindName, KINDS, toTyped, valueText, type Typed } from "../lib/health";
 import { agoText, formatWhenInYears, noonOf, toLocalInput } from "../lib/time";
 import { linesThrough, stepsOf } from "../lib/trends";
 import { nameOf, ObservationFields, readerOf, timeOf, WhoseHealth, WhoSees } from "./ObservationFields";
+import { VisitsAtAGlance } from "./VisitsAtAGlance";
 
 type Observation = FunctionReturnType<typeof api.health.latest>[number];
 
@@ -86,6 +87,7 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
   const of = person.isMe ? "" : ` for ${nameOf(person, people)}`;
   return (
     <>
+      <HealthNav whose={person._id} />
       {people.length > 1 && (
         <WhoseHealth
           people={people}
@@ -108,6 +110,9 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
           <WhoSees viewer={viewer} person={person} people={people} />
         </div>
         <div className="col">
+          <PagePart key={person._id} what="The Visits" failed={(text) => text}>
+            <VisitsAtAGlance of={of} person={person} />
+          </PagePart>
           <div className="section gap-3">
             <div className="section-head">
               <h2>{`History${of}`}</h2>

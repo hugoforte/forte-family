@@ -45,14 +45,14 @@ type AddArgs = ObservationFields & { memberId: string; kind: string };
 type EditArgs = RemoveObservation & Record<"at" | "value" | "second", unknown>;
 
 // What is no id at all names no record, like any other that is not there.
-function idOf(raw: unknown): string {
+export function idOf(raw: unknown): string {
   if (typeof raw !== "string" || raw.length > 64) throw new ConvexError(NO_SUCH_RECORD);
   return raw;
 }
 
 // Whether someone else made the change is settled here, by who they are: two
 // Members may have one name.
-async function recordHealthChange(ctx: MutationCtx, by: Caller, member: Doc<"members">, what: string): Promise<void> {
+export async function recordHealthChange(ctx: MutationCtx, by: Caller, member: Doc<"members">, what: string): Promise<void> {
   if (member.role !== "child") return;
   const own = by.kind !== "familyAgent" && by.member._id === member._id;
   await recordChangeIn(ctx, "health", "health.changed", by, member._id, own ? what : `${what} for ${member.name}`);
@@ -173,19 +173,30 @@ export async function recentObservations(ctx: QueryCtx, caller: Caller, { member
   return kinds.filter(({ points }) => points.length > 0);
 }
 
-// What a waiting Health Proposal is about, for whoever decides it: the record
-// as it is now, and what was typed for it. Null once nothing is left to show:
-// it is decided, or its record changed or went.
-export async function proposedChange(
-  ctx: QueryCtx,
-  caller: Caller,
-  proposalId: string,
-): Promise<{ kind: string; now?: ObservationFields; then?: ObservationFields } | null> {
+// A Health Proposal, for whoever may open the Health it is about.
+export async function openProposal(ctx: QueryCtx, caller: Caller, proposalId: string): Promise<Doc<"proposals">> {
   const id = ctx.db.normalizeId("proposals", proposalId);
   const proposal = id ? await ctx.db.get("proposals", id) : null;
   // Only the Member themselves ever proposes a change to their own Health.
   await openHealthOf(ctx, caller, proposal?.proposerId ?? "");
   if (proposal?.area !== "health") throw new ConvexError(NO_SUCH_RECORD);
+  return proposal;
+}
+
+// What a waiting Proposal about an Observation is about, for whoever decides
+// it: the record as it is now, and what was typed for it. Null once nothing is
+// left to show: it is decided, or its record changed or went.
+export async function proposedChange(
+  ctx: QueryCtx,
+  caller: Caller,
+  proposalId: string,
+): Promise<{ kind: string; now?: ObservationFields; then?: ObservationFields } | null> {
+  const proposal = await openProposal(ctx, caller, proposalId);
+  // An app opened before there were Visits asks here for every Health
+  // Proposal. An answer it cannot show would let a Parent approve it unseen.
+  if (!Object.hasOwn(OBSERVATION_CHANGES, proposal.kind)) {
+    throw new ConvexError("This is about a Visit. Close the app and open it again to see it.");
+  }
   if (proposal.args === EMPTIED_ARGS) return null;
   const args: unknown = JSON.parse(proposal.args);
   if (proposal.kind === "observation.add") {

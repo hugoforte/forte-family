@@ -8,7 +8,7 @@ import { BASELINE_DAYS, DAYS_FOR_BASELINE, dayValues, hasBaseline } from "../../
 import type { WeightUnit } from "../../convex/lib/trainingRules";
 import { Chart } from "../design/Chart";
 import { Empty } from "../design/Empty";
-import { Alerts, NoConnection, useRecent, type Person, type Recent, type ToTrends } from "../design/healthUi";
+import { Alerts, HealthNav, NoConnection, useRecent, type Person, type Recent, type ToTrends } from "../design/healthUi";
 import { PagePart, ShowErrorMessage, useNow } from "../design/notices";
 import { kindName, valueText } from "../lib/health";
 import { agoText, deviceTimeZone, formatDate, formatWhenInYears, noonOf, startOfDay } from "../lib/time";
@@ -67,6 +67,7 @@ function TrendsContent({ viewer }: { viewer: Doc<"members"> }) {
   const person = people.find((p) => p._id === whose) ?? people[0];
   return (
     <>
+      <HealthNav whose={person._id} />
       {people.length > 1 && <WhoseHealth people={people} person={person} onPick={setWhose} />}
       <NoConnection />
       <KindsOf key={person._id} viewer={viewer} person={person} people={people} kind={kind} onKind={setKind} range={range} onRange={setRange} />

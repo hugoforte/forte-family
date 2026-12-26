@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo } from "react";
-import { Link } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { useConvexConnectionState, useQueries, useQuery, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -17,6 +17,25 @@ export type Person = FunctionReturnType<typeof api.health.people>[number];
 // Where the rail, More and Home lead, in words that say nothing of anyone's
 // Health.
 export const HEALTH = { to: "/health", icon: "health", name: "Health", about: "Weight, sleep and more" } as const satisfies { icon: IconName; [key: string]: string };
+
+// The pages of Health, as Chores and Rewards share a bar. Each is opened for
+// the Member the page shows, by an id in the state of the navigation.
+export function HealthNav({ whose }: { whose: string }) {
+  const state = { whose };
+  return (
+    <nav aria-label="Pages of Health" className="seg">
+      <NavLink to="/health" end state={state}>
+        Overview
+      </NavLink>
+      <NavLink to="/health/trends" state={state}>
+        Trends
+      </NavLink>
+      <NavLink to="/health/visits" state={state}>
+        Visits
+      </NavLink>
+    </nav>
+  );
+}
 
 // Whether the way to Health is shown: not to a Member whose Access to it is
 // Off, and not until that is known.
