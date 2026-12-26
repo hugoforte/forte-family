@@ -326,6 +326,8 @@ test("a Child's report and then its values wait for a Parent, who sees the file 
   await parent.goto("/health/reports");
   await parent.getByRole("button", { name: "Sam", exact: true }).click();
   await openRow(parent);
+  // Until the page knows them, its question cannot say how many they are.
+  await expect(parent.getByRole("list", { name: "Values" }).getByRole("listitem")).toHaveCount(3);
   await parent.getByRole("button", { name: "Delete" }).click();
   await expect(parent.getByText("Report deleted, and its file with it.")).toBeVisible();
   expect(asked).toEqual([expect.stringMatching(/^Delete this report, its file and its 3 values\?/)]);
