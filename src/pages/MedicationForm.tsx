@@ -1,0 +1,316 @@
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
+import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
+import { EVERY_DAY, MAX_TIMES, parseMedication, sameTiming, type MedicationFields } from "../../convex/lib/medicationRules";
+import type { MedicationAsk } from "../../convex/lib/medications";
+import { LoadedCurrent, SaveProblem, type Notify } from "../design/changedSince";
+import { NoConnection, type Person } from "../design/healthUi";
+import { useNow } from "../design/notices";
+import { userMessage } from "../lib/errors";
+import { weekdayName, zoneName, zonesToPick } from "../lib/medications";
+import { MedicationText } from "./MedicationText";
+import { nameOf, WhoSees } from "./ObservationFields";
+import { lastSchedule, useOpenMedication, type Medication, type TypedMedication } from "./openMedication";
+
+const PROPOSED = "Sent to a Parent as a Proposal.";
+
+// The one form of a Medication: to add it, to change it, and to stop it. What
+// is typed lives above the page (openForm.tsx).
+export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc<"members">; person: Person; people: Person[]; onDone: Notify }) {
+  const { form: open, unsaved, change, makeNew, load, close } = useOpenMedication();
+  const form = open!;
+  const { opened, start, typed, saving, error } = form;
+  const add = useMutation(api.health.addMedication);
+  const edit = useMutation(api.health.editMedication);
+  const stop = useMutation(api.health.stopMedication);
+  const remove = useMutation(api.health.removeMedication);
+  const now = useNow();
+  const isChild = viewer.role === "child";
+  const hints = useId();
+
+  // The Medication as it is now, what the Child asked about it, and the others,
+  // for the clocks they go by. Not useQuery, which throws: what is typed stays
+  // in sight when any of them fails.
+  const medicationId = opened?._id;
+  const queries = useMemo((): RequestForQueries => {
+    const all = { query: api.health.medications, args: { memberId: person._id } };
+    if (!medicationId) return { all };
+    return { all, live: { query: api.health.medication, args: { medicationId } }, asked: { query: api.health.medicationsAsked, args: { memberId: person._id } } };
+  }, [medicationId, person._id]);
+  const { all, live, asked } = useQueries(queries) as { all?: FunctionReturnType<typeof api.health.medications> | Error; live?: Medication | Error; asked?: MedicationAsk[] | Error };
+  const current = live && !(live instanceof Error) ? live : opened;
+  const changed = current !== null && opened !== null && current.version !== opened.version;
+  const isDeleted = live instanceof ConvexError && !saving;
+  const gone = isDeleted || (opened !== null && current?.stoppedAt !== undefined && !saving);
+  const theirs = !isChild && Array.isArray(asked) && asked.some((ask) => ask.medicationId === medicationId);
+  const zones = zonesToPick([start.timeZone, typed.timeZone, ...(all && !(all instanceof Error) ? all.taken.map((m) => lastSchedule(m).timeZone) : [])], now);
+
+  // Opened a moment ago, or shown again to a Member who had left it.
+  const [kept] = useState(unsaved);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // It opens at its top, wherever the lists were scrolled to. The button that
+  // opened it is gone: the heading takes the focus, not the first field, which
+  // would bring up a phone's keyboard over the form.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    heading.current?.focus();
+  }, []);
+
+  const type = (what: Partial<TypedMedication>) => change({ typed: { ...typed, ...what } });
+
+  // Another time, or one less: the focus goes to what is there now.
+  const times = useRef<HTMLFieldSetElement>(null);
+  const toFocus = useRef<number | null>(null);
+  useEffect(() => {
+    if (toFocus.current === null) return;
+    times.current?.querySelectorAll<HTMLElement>('input[type="time"]')[toFocus.current]?.focus();
+    toFocus.current = null;
+  }, [typed.times.length]);
+  const setTimes = (next: string[], focus: number) => {
+    toFocus.current = focus;
+    type({ times: next });
+  };
+
+  async function run(send: () => Promise<{ status: string }>, done: string) {
+    change({ saving: true, error: null });
+    try {
+      const { status } = await send();
+      close();
+      onDone(status === "proposed" ? PROPOSED : status === "unchanged" ? "Nothing changed." : done);
+    } catch (err) {
+      change({ saving: false, error: userMessage(err) });
+    }
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    let fields: MedicationFields;
+    try {
+      fields = parseMedication({ ...typed, times: timesOf(typed) });
+    } catch (err) {
+      change({ error: userMessage(err) });
+      return;
+    }
+    // The version the form opened with, so a change made while it is open is
+    // refused rather than overwritten.
+    if (opened) void run(() => edit({ medicationId: opened._id, version: opened.version, starts: typed.starts, ...fields }), "Medication saved.");
+    else void run(() => add({ memberId: person._id, ...fields }), person.isMe ? "Medication added." : `Medication added for ${nameOf(person, people)}.`);
+  }
+
+  function cancel() {
+    if (unsaved && !window.confirm("Leave this without saving what you wrote?")) return;
+    close();
+  }
+
+  function end(what: "stop" | "delete") {
+    const words = {
+      stop: isChild ? "Ask a Parent to stop this Medication?" : "Stop this Medication? No Dose of it is due from now on. What was marked stays.",
+      delete: isChild ? "Ask a Parent to delete this Medication?" : "Delete this Medication, with every Dose marked for it? To keep them, stop it instead.",
+    };
+    if (!window.confirm(words[what])) return;
+    const asSeen = { medicationId: opened!._id, version: opened!.version };
+    if (what === "stop") void run(() => stop(asSeen), "Medication stopped.");
+    else void run(() => remove(asSeen), "Medication deleted.");
+  }
+
+  const title = `${opened ? "Edit a Medication" : "Add a Medication"}${opened && !person.isMe ? ` for ${nameOf(person, people)}` : ""}`;
+  // A new name alone starts at once.
+  const isRescheduled = opened !== null && (lastSchedule(opened).from > now || changesTiming(typed, opened));
+  return (
+    <>
+      <div className="page-head">
+        <h1 ref={heading} tabIndex={-1}>{title}</h1>
+      </div>
+      <form onSubmit={submit} autoComplete="off" noValidate aria-label={title} className="form gap-4">
+        <div className="card gap-4">
+          {form.loads > 0 && <LoadedCurrent key={form.loads} changed={changed} />}
+          {kept && <p role="status" className="form-msg status-msg lost-msg">You wrote this and did not save it yet.</p>}
+          {!opened && people.length > 1 && (
+            <label className="field">
+              <span>Whose</span>
+              <select value={person._id} onChange={(e) => change({ whose: e.target.value })} disabled={saving} className="select">
+                {people.map((p) => (
+                  <option key={p._id} value={p._id}>
+                    {nameOf(p, people)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="field-row">
+            <label className="field">
+              <span>Name</span>
+              <input autoComplete="off" value={typed.name} onChange={(e) => type({ name: e.target.value })} readOnly={saving} className="input" />
+            </label>
+            <label className="field">
+              <span>How much</span>
+              <input autoComplete="off" value={typed.amount} onChange={(e) => type({ amount: e.target.value })} readOnly={saving} aria-describedby={`${hints}-amount`} className="input" />
+            </label>
+          </div>
+          <p id={`${hints}-amount`} className="meta">
+            Write how much as the label or the doctor says it.
+          </p>
+          <fieldset disabled={saving}>
+            <legend className="legend">When</legend>
+            <div className="radios">
+              {([false, true] as const).map((asNeeded) => (
+                <label key={String(asNeeded)}>
+                  <input type="radio" name="when" checked={typed.asNeeded === asNeeded} onChange={() => type({ asNeeded })} />
+                  {asNeeded ? "As needed" : "At set times"}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {!typed.asNeeded && (
+            <>
+              <fieldset ref={times} disabled={saving} className="flex flex-col gap-2">
+                <legend className="legend mb-1">Times of the day</legend>
+                {typed.times.map((time, i) => (
+                  <div key={i} className="dose-time">
+                    <input
+                      type="time"
+                      autoComplete="off"
+                      aria-label={`Time ${i + 1}`}
+                      value={time}
+                      onChange={(e) => type({ times: typed.times.map((t, j) => (j === i ? e.target.value : t)) })}
+                      className="input"
+                    />
+                    {typed.times.length > 1 && (
+                      <button type="button" aria-label={`Remove time ${i + 1}`} onClick={() => setTimes(typed.times.filter((_, j) => j !== i), Math.max(0, i - 1))} className="btn btn-quiet btn-neutral btn-remove">
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {typed.times.length < MAX_TIMES && (
+                  <button type="button" onClick={() => setTimes([...typed.times, ""], typed.times.length)} className="btn btn-quiet btn-accent btn-inline">
+                    Add a time
+                  </button>
+                )}
+              </fieldset>
+              <fieldset disabled={saving}>
+                <legend className="legend">Days</legend>
+                <div className="day-chips mt-1">
+                  {EVERY_DAY.map((day) => {
+                    const isOn = typed.days.includes(day);
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        aria-pressed={isOn}
+                        aria-label={weekdayName(day, "long")}
+                        onClick={() => type({ days: isOn ? typed.days.filter((d) => d !== day) : [...typed.days, day].sort() })}
+                        className={`btn ${isOn ? "btn-primary" : "btn-secondary"}`}
+                      >
+                        {weekdayName(day)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+              {zones.length > 1 && (
+                <label className="field">
+                  <span>By the clock of</span>
+                  <select value={typed.timeZone} onChange={(e) => type({ timeZone: e.target.value })} disabled={saving} className="select">
+                    {zones.map((zone) => (
+                      <option key={zone} value={zone}>
+                        {zoneName(zone)}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="meta subline">The times stay on this clock wherever you are.</span>
+                </label>
+              )}
+            </>
+          )}
+          {isRescheduled && !gone && (
+            <fieldset disabled={saving}>
+              <legend className="legend">When the change starts</legend>
+              <div className="radios">
+                {(["tomorrow", "now"] as const).map((starts) => (
+                  <label key={starts}>
+                    <input type="radio" name="starts" checked={typed.starts === starts} onChange={() => type({ starts })} />
+                    {starts === "now" ? "Now" : "Tomorrow"}
+                  </label>
+                ))}
+              </div>
+              <p className="meta">
+                {isChild && (typed.starts === "tomorrow" ? "It starts the day after a Parent says yes. " : "It starts when a Parent says yes. ")}
+                {typed.starts === "tomorrow"
+                  ? isChild
+                    ? "Doses before that stay as they are."
+                    : "Today's Doses stay as they are."
+                  : "What is still to come today follows the change. Look at today's Doses after it: one that was already taken may be there again, at its new time."}
+              </p>
+            </fieldset>
+          )}
+          {theirs && !gone && (
+            <p className="form-msg status-msg lost-msg">{nameOf(person, people)} asked for a change to this Medication, which waits in Proposals. Saving yours ends it.</p>
+          )}
+          {gone ? (
+            <div className="card warn">
+              <p role="alert" className="meta">
+                <strong className="row-title">{isDeleted ? "This Medication is gone." : "This Medication was stopped."}</strong> It was {isDeleted ? "deleted" : "stopped"} while you were editing it. What you wrote is still here: add it as a new
+                Medication, or cancel.
+              </p>
+              <button type="button" onClick={makeNew} className="btn btn-secondary btn-block">
+                Make it a new Medication
+              </button>
+            </div>
+          ) : (
+            <SaveProblem what="Medication" changed={changed} pending={saving} error={error} onLoad={() => current && load(current)}>
+              {current && <MedicationText medication={{ name: current.name, ...lastSchedule(current) }} now={now} />}
+            </SaveProblem>
+          )}
+          <NoConnection saving={saving} />
+          <div className="btn-row">
+            {!gone && (
+              <button type="submit" aria-disabled={saving} className="btn btn-primary btn-lg">
+                {saving ? "Saving…" : isChild ? "Send to a Parent" : opened ? "Save" : "Add"}
+              </button>
+            )}
+            <button type="button" disabled={saving} onClick={cancel} className="btn btn-secondary btn-lg">
+              Cancel
+            </button>
+          </div>
+          {opened && !gone && (
+            <div className="flex flex-wrap gap-x-6">
+              <button type="button" disabled={saving} onClick={() => end("stop")} className="btn btn-quiet btn-inline">
+                {isChild ? "Ask a Parent to stop it" : "Stop this Medication"}
+              </button>
+              <button type="button" disabled={saving} onClick={() => end("delete")} className="btn btn-danger btn-inline">
+                {isChild ? "Ask a Parent to delete it" : "Delete"}
+              </button>
+            </div>
+          )}
+          {isChild && <p className="meta">A Parent looks at it first. Nothing changes until a Parent says yes.</p>}
+        </div>
+        <WhoSees viewer={viewer} person={person} people={people} />
+      </form>
+    </>
+  );
+}
+
+// The times as minutes past midnight. A browser gives nothing for a time that
+// is typed in part: one left out without a word would be a Dose less.
+function timesOf({ asNeeded, times }: TypedMedication): number[] {
+  if (asNeeded) return [];
+  if (times.includes("")) throw new ConvexError(times.length === 1 ? "Say at what time it is taken, or pick As needed" : "Fill in every time, or remove it");
+  const minutes = times.map((time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)));
+  if (new Set(minutes).size < minutes.length) throw new ConvexError("Two of the times are the same");
+  return minutes;
+}
+
+// Whether what is typed says something else of when it is taken, or how much.
+function changesTiming(typed: TypedMedication, opened: Medication): boolean {
+  try {
+    return !sameTiming(parseMedication({ ...typed, name: "a name", times: timesOf(typed) }), lastSchedule(opened));
+  } catch {
+    // Not filled in yet, so it is another one.
+    return true;
+  }
+}

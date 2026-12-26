@@ -1,0 +1,340 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { useConvexConnectionState, useMutation, useQuery } from "convex/react";
+import { api } from "../../convex/_generated/api";
+import { PageMessage } from "../design/changedSince";
+import { NoConnection, type Person } from "../design/healthUi";
+import { Icon } from "../design/Icon";
+import { useNow } from "../design/notices";
+import { userMessage } from "../lib/errors";
+import { atText, byDay, canUndo, dueText, isJustNow, sinceText, standingOf, whoText, type AsNeeded, type DueDose, type Mark } from "../lib/medications";
+import { agoText, formatDay, startOfDay } from "../lib/time";
+import { useOpenMedication } from "./openMedication";
+
+// What is due today, and a button to mark each. A wrong mark can harm, and so
+// can a Dose that someone gives twice. So a Dose reads as taken only once it is
+// saved, with who marked it and when; one that is not marked says that, and its
+// button says what it does ("Mark as taken"), never what is so. And a press
+// counts only for what was in sight when it was made.
+
+// A press this soon after a row changed or moved was aimed at what was there
+// before: the second tap of two, or one that another device's mark got ahead of.
+const SETTLES = 700;
+// The buttons of two rows are further apart than this, in pixels: a row that
+// moves by less cannot have come under a finger that was over another one.
+const STAYS = 40;
+
+// Tells the page that a change runs, and gives back what comes of it.
+export type During = <T>(change: Promise<T>) => Promise<T>;
+
+function useDosesToday(memberId: string) {
+  const tick = useNow();
+  // Read again by a press, too: a page left open past midnight, or a laptop
+  // that slept, may still show the day before. And by a Medication that starts
+  // now, which is later than the last minute.
+  const [looked, setLooked] = useState(tick);
+  const now = Math.max(tick, looked);
+  const doses = useQuery(api.health.doses, { memberId, from: startOfDay(now, 1), until: startOfDay(now, -1) });
+  const starts = doses?.asNeeded.map(({ from }) => from).join();
+  useLayoutEffect(() => {
+    if (starts) setLooked(Date.now());
+  }, [starts]);
+  const { today, yesterday, marked } = byDay(doses?.scheduled ?? [], now);
+  const asNeeded = (doses?.asNeeded ?? []).filter(({ from, until }) => from <= now && (until === undefined || until > now));
+
+  const [isNewDay, setIsNewDay] = useState(false);
+  const isSameDay = (): boolean => {
+    const pressed = Date.now();
+    const sameDay = startOfDay(pressed, 0) === startOfDay(now, 0);
+    if (!sameDay) setLooked(pressed);
+    setIsNewDay(!sameDay);
+    return sameDay;
+  };
+  const newDay = <PageMessage message={isNewDay ? { lost: "It is a new day now, so nothing was marked. Look at the Doses again." } : null} takesFocus />;
+  return { now, isLoading: doses === undefined, mayMark: doses?.mayMark ?? false, today, yesterday, marked, asNeeded, isSameDay, newDay };
+}
+
+// On the page of Medications: today, what is taken as needed, and yesterday.
+export function DosesToday({ of, person, hasMedications, during }: { of: string; person: Person; hasMedications: boolean; during: During }) {
+  const { now, isLoading, mayMark, today, yesterday, marked, asNeeded, isSameDay, newDay } = useDosesToday(person._id);
+  const [showsMarked, setShowsMarked] = useState(false);
+  if (isLoading) return <p role="status" className="meta">Loading…</p>;
+  const row = (isYesterday: boolean) => (d: DueDose) => <DueRow key={`${d.medicationId} ${d.dueAt}`} d={d} now={now} mayMark={mayMark} isSameDay={isSameDay} isYesterday={isYesterday} during={during} />;
+  const day = <p className="meta">{formatDay(now)}</p>;
+  return (
+    <>
+      {newDay}
+      {(hasMedications || today.length > 0) && (
+        <Doses title={`Doses today${of}`} aside={day}>
+          {today.length === 0 ? <p className="meta">No Dose is due today.</p> : <ul aria-label={`Doses today${of}`} className="list">{today.map(row(false))}</ul>}
+          {!mayMark && today.length + asNeeded.length > 0 && <ParentMarks person={person} />}
+        </Doses>
+      )}
+      {asNeeded.length > 0 && (
+        <Doses title={`As needed${of}`}>
+          <ul aria-label={`As needed${of}`} className="list">
+            {asNeeded.map((d) => (
+              <AsNeededRow key={d.medicationId} d={d} now={now} mayMark={mayMark} isSameDay={isSameDay} during={during} />
+            ))}
+          </ul>
+        </Doses>
+      )}
+      {/* Under today's, so that the first button on the page is never yesterday's.
+          What was marked by then takes a press to see, and to take back. */}
+      {yesterday.length + marked.length > 0 && (
+        <Doses title={`Yesterday${of}`} aside={<p className="meta">{formatDay(startOfDay(now, 1))}</p>}>
+          {yesterday.length > 0 && <ul aria-label={`Doses yesterday${of}`} className="list">{yesterday.map(row(true))}</ul>}
+          {marked.length > 0 && (
+            <button type="button" onClick={() => setShowsMarked(!showsMarked)} className="btn btn-quiet btn-accent btn-inline">
+              {showsMarked ? "Hide" : "Show"} {marked.length === 1 ? "the Dose that was marked" : `the ${marked.length} Doses that were marked`}
+            </button>
+          )}
+          {marked.length > 0 && showsMarked && <ul aria-label={`Marked yesterday${of}`} className="list">{marked.map(row(true))}</ul>}
+        </Doses>
+      )}
+    </>
+  );
+}
+
+// On the Overview: today's, and nothing where none is due.
+export function DosesAtAGlance({ of, person, during }: { of: string; person: Person; during: During }) {
+  const { now, isLoading, mayMark, today, yesterday, isSameDay, newDay } = useDosesToday(person._id);
+  const { unsaved } = useOpenMedication();
+  // Not nothing, which would read as if none were due.
+  if (isLoading) return <p role="status" className="meta">Loading the Doses of today…</p>;
+  const missing = yesterday.filter((d) => standingOf(d, now) === "over").length;
+  if (today.length === 0 && missing === 0 && !unsaved) return newDay;
+  const whose = { whose: person._id };
+  return (
+    <Doses
+      title={`Doses today${of}`}
+      aside={
+        <Link to="/health/medications" state={whose} aria-label={`All Medications${of}`}>
+          All
+        </Link>
+      }
+    >
+      {newDay}
+      {unsaved && (
+        <p className="form-msg status-msg lost-msg">
+          You have not saved what you wrote about a Medication.{" "}
+          <Link to="/health/medications" className="text-link">
+            Go on with it
+          </Link>
+        </p>
+      )}
+      {today.length > 0 && (
+        <ul aria-label={`Doses today${of}`} className="list">
+          {today.map((d) => (
+            <DueRow key={`${d.medicationId} ${d.dueAt}`} d={d} now={now} mayMark={mayMark} isSameDay={isSameDay} isYesterday={false} during={during} />
+          ))}
+        </ul>
+      )}
+      {!mayMark && today.length > 0 && <ParentMarks person={person} />}
+      {missing > 0 && (
+        <Link to="/health/medications" state={whose} className="text-link">
+          {missing === 1 ? "1 Dose of yesterday is not marked" : `${missing} Doses of yesterday are not marked`}
+        </Link>
+      )}
+    </Doses>
+  );
+}
+
+const Doses = ({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) => (
+  <div className="section gap-3">
+    <div className="section-head">
+      <h2>{title}</h2>
+      {aside}
+    </div>
+    {children}
+  </div>
+);
+
+const ParentMarks = ({ person }: { person: Person }) => <p className="meta">{person.isMe ? "A Parent marks your Doses." : "You can look at these Doses, not mark them."}</p>;
+
+// One change of a row at a time, and what came of it. With `ask`, the Member
+// is asked first. `stands` is what the row says, in a word.
+function usePress(isSameDay: () => boolean, stands: string, during: During) {
+  const row = useRef<HTMLLIElement>(null);
+  const line = useRef<HTMLParagraphElement>(null);
+  const seen = useRef({ top: NaN, stands, movedAt: 0 });
+  const { isWebSocketConnected } = useConvexConnectionState();
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [already, setAlready] = useState(false);
+  const pressed = useRef(false);
+  // After every render: any row above it can have grown.
+  useLayoutEffect(() => {
+    const top = row.current!.getBoundingClientRect().top + window.scrollY;
+    if (seen.current.stands === stands && Math.abs(top - seen.current.top) < STAYS) return;
+    // What went wrong before is about what the row said before.
+    if (seen.current.stands !== stands) setProblem(null);
+    seen.current = { top, stands, movedAt: performance.now() };
+  });
+
+  // The button that was pressed is gone: what the row says now takes the focus,
+  // unless something else has it by now. Safari gives a tapped button none, but
+  // what is around it.
+  useLayoutEffect(() => {
+    if (saving || !pressed.current) return;
+    pressed.current = false;
+    if (document.activeElement?.contains(row.current) ?? true) line.current?.focus({ preventScroll: true });
+  }, [saving]);
+
+  async function press(send: () => Promise<{ status: string }>, ask?: string) {
+    if (saving || !isSameDay()) return;
+    if (performance.now() - seen.current.movedAt < SETTLES) {
+      setProblem("The list changed just as you tapped, so that tap did not count. Look at it, then tap again.");
+      return;
+    }
+    if (ask !== undefined && !(window.confirm(ask) && isSameDay())) return;
+    setProblem(null);
+    setAlready(false);
+    // It would wait in this page for the connection, and be lost with it.
+    if (!isWebSocketConnected) {
+      setProblem("No connection, so nothing is marked. Try again once there is one.");
+      return;
+    }
+    pressed.current = true;
+    setSaving(true);
+    try {
+      const { status } = await during(send());
+      setAlready(status === "already");
+    } catch (err) {
+      setProblem(userMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+  const said = (
+    <>
+      {saving && <NoConnection saving />}
+      {problem && <p role="alert" className="form-msg alert-msg w-full">{problem}</p>}
+    </>
+  );
+  return { row, line, press, saving, already, said };
+}
+
+const Name = ({ name, amount }: { name: string; amount?: string }) => (
+  <p className="row-title">
+    {name}
+    {amount !== undefined && <span className="meta"> {amount}</span>}
+  </p>
+);
+
+type RowProps = { now: number; mayMark: boolean; isSameDay: () => boolean; during: During };
+
+function DueRow({ d, now, mayMark, isSameDay, isYesterday, during }: RowProps & { d: DueDose; isYesterday: boolean }) {
+  const { medicationId, name, amount, dueAt, dose } = d;
+  const mark = useMutation(api.health.markDose);
+  const takeBack = useMutation(api.health.takeBackDose);
+  const standing = standingOf(d, now);
+  const { row, line, press, saving, already, said } = usePress(isSameDay, standing, during);
+  const isMarked = standing === "taken" || standing === "missed";
+  const due = `${isYesterday ? "Yesterday, " : ""}${dueText(d)}`;
+  const what = `${name}${amount === undefined ? "" : ` ${amount}`}, ${due}`;
+  const markAs = (status: "taken" | "missed", ask?: string) => () => void press(() => mark({ medicationId, dueAt, status }), ask);
+  const toTake = standing === "later" ? "Mark as taken early" : "Mark as taken";
+  return (
+    <li ref={row} className="dose">
+      <div className="row-main">
+        <Name name={name} amount={amount} />
+        <p className="meta">
+          {due}
+          {standing === "over" && !isYesterday && ` · ${agoText(dueAt, now)}`}
+        </p>
+        <p ref={line} tabIndex={-1} role={already ? "status" : undefined} className="meta">
+          {already && isMarked && "It was marked before you tapped. "}
+          {dose && isMarked && `Marked as ${standing} ${atText(dose.at, now)} by ${whoText(dose)}`}
+          {dose && !isMarked && `Not marked now. ${whoText(dose, true)} took the mark back ${atText(dose.at, now)}.`}
+          {!dose && "Not marked yet"}
+        </p>
+        {mayMark && dose && isMarked && <Back dose={dose} what={what} now={now} saving={saving} onBack={(ask) => void press(() => takeBack({ doseId: dose._id, at: dose.at }), ask)} />}
+        {mayMark && standing === "over" && (
+          <button type="button" aria-disabled={saving} onClick={markAs("missed")} aria-label={`Mark as missed: ${what}`} className="btn btn-quiet btn-inline">
+            Mark as missed
+          </button>
+        )}
+      </div>
+      {isMarked ? (
+        <Standing isTaken={standing === "taken"} />
+      ) : (
+        mayMark && (
+          <button
+            type="button"
+            aria-disabled={saving}
+            onClick={standing === "later" ? markAs("taken", `${name} is due at ${dueText(d)}. Mark it as taken now?`) : markAs("taken")}
+            aria-label={saving ? undefined : `${toTake}: ${what}`}
+            className={standing === "later" ? "btn btn-quiet btn-accent" : "btn btn-secondary btn-lg"}
+          >
+            {saving ? "Saving…" : toTake}
+          </button>
+        )
+      )}
+      {said}
+    </li>
+  );
+}
+
+// Where the button to mark it was, and nothing like a button.
+const Standing = ({ isTaken }: { isTaken: boolean }) => (
+  <p className={`dose-mark ${isTaken ? "" : "is-missed"}`}>
+    <Icon name={isTaken ? "check" : "cross"} />
+    {isTaken ? "Taken" : "Missed"}
+  </p>
+);
+
+// Never where the button to mark it was: the second tap of two would press it.
+function Back({ dose, what, now, saving, onBack }: { dose: Mark; what: string; now: number; saving: boolean; onBack: (ask?: string) => void }) {
+  const back = canUndo(dose, now) ? "Undo" : "Take the mark back";
+  const asWhat = dose.status === "missed" ? "missed" : "taken";
+  const ask = `${whoText(dose, true)} marked this as ${asWhat} ${atText(dose.at, now)}. Take the mark back? Everyone who sees this Dose then reads that you did.`;
+  return (
+    <button type="button" aria-disabled={saving} aria-label={saving ? undefined : `${back}: ${what}`} onClick={() => onBack(canUndo(dose, Date.now()) ? undefined : ask)} className="btn btn-quiet btn-inline">
+      {saving ? "Saving…" : back}
+    </button>
+  );
+}
+
+// When the last one was, and no word about when the next may be.
+function AsNeededRow({ d, now, mayMark, isSameDay, during }: RowProps & { d: AsNeeded }) {
+  const { medicationId, name, amount, last, takenBack } = d;
+  const [newest, ...before] = last;
+  const mark = useMutation(api.health.markDose);
+  const takeBack = useMutation(api.health.takeBackDose);
+  const { row, line, press, saving, already, said } = usePress(isSameDay, newest?._id ?? "", during);
+  const what = `${name}${amount === undefined ? "" : ` ${amount}`}`;
+  const ask = newest && isJustNow(newest.at, now) ? `${whoText(newest, true)} marked one ${agoText(newest.at, now)}. Mark another one?` : undefined;
+  return (
+    <li ref={row} className="dose">
+      <div className="row-main">
+        <Name name={name} amount={amount} />
+        <p ref={line} tabIndex={-1} role={already ? "status" : undefined} className="meta">
+          {already && "The last one changed just before you tapped, so yours is not added. If you took another one, mark it again. "}
+          {newest ? `Last one ${atText(newest.at, now)} by ${whoText(newest)} · ${sinceText(newest.at, now)}` : "None marked yet"}
+        </p>
+        {takenBack && (
+          <p className="meta">
+            {whoText(takenBack, true)} took a mark back {atText(takenBack.at, now)}.
+          </p>
+        )}
+        {before.length > 0 && <p className="meta">Before that: {before.map((m) => `${atText(m.at, now)} by ${whoText(m)}`).join("; ")}</p>}
+        {mayMark && newest && (
+          <Back dose={newest} what={`${what}, the last one`} now={now} saving={false} onBack={(question) => void press(() => takeBack({ doseId: newest._id, at: newest.at }), question)} />
+        )}
+      </div>
+      {mayMark && (
+        <button
+          type="button"
+          aria-disabled={saving}
+          aria-label={saving ? undefined : `Mark as taken: ${what}`}
+          onClick={() => void press(() => mark({ medicationId, status: "taken", last: newest?._id }), ask)}
+          className="btn btn-secondary btn-lg"
+        >
+          {saving ? "Saving…" : "Mark as taken"}
+        </button>
+      )}
+      {said}
+    </li>
+  );
+}

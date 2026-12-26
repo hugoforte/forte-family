@@ -86,6 +86,12 @@ export function dayOf(at: number, timeZone: string): number {
   return Math.floor(wallAsUtc(at, timeZone) / DAY_MS);
 }
 
+// The instant so many minutes past midnight on a calendar day, by the day's
+// number (dayOf).
+export function atMinutes(day: number, minutes: number, timeZone: string): number {
+  return instantOf(day * DAY_MS + minutes * 60_000, timeZone);
+}
+
 // The same wall-clock time `days` days later.
 export function addDaysInZone(at: number, days: number, timeZone: string): number {
   return instantOf(wallAsUtc(at, timeZone) + days * DAY_MS, timeZone) + (at % 1000);
