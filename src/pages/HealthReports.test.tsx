@@ -865,10 +865,15 @@ describe("the values of an open report", () => {
     click("Save 1 value");
     expect(listed()).toEqual([]);
     expect(saved()).toEqual([]);
-    // Put right, it is asked no more.
-    type("Result", "142");
-    expect(screen.queryByRole("alert")).toBeNull();
-    type("Result", "1420");
+    // While it is put right nothing is asked, or a screen reader would hear it
+    // at each key. The answer is to what was asked, so another number asks anew.
+    for (const text of ["1", "14", "142", "1420"]) {
+      type("Result", text);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^The report says so/ })).toBeNull();
+    }
+    click("Add to the list");
+    expect(listed()).toEqual([]);
     click("The report says so: add it");
     expect(listed()).toEqual(["LDL cholesterol 1420 mg/dL"]);
     expect(field(what)).toHaveFocus();
@@ -898,10 +903,36 @@ describe("the values of an open report", () => {
     type(what, "Iron");
     fireEvent.blur(field(what));
     expect(field("Unit")).toHaveValue("");
+    // One that was filled in goes with its name, and the line is empty again.
+    type(what, "Zinc");
+    fireEvent.blur(field(what));
+    type(what, "");
+    fireEvent.blur(field(what));
+    expect(field("Unit")).toHaveValue("");
     type("Unit", "mol");
     type(what, "Zinc");
     fireEvent.blur(field(what));
     expect(field("Unit")).toHaveValue("mol");
+  });
+
+  // The click that adds the line is the one that leaves the name, which fills the unit in.
+  it("take no unit that was filled in where nobody could see it yet", async () => {
+    state.memberValues.values = [{ ...value("w1", "Zinc", "80", "µg/dL"), documentId: "d2", at: day(11, 16) }];
+    await openForm();
+    for (const press of ["Add to the list", "Save 1 value"]) {
+      type("Result", "82");
+      field(what).focus();
+      type(what, "Zinc");
+      field(what).blur();
+      click(press);
+      expect(listed()).toEqual([]);
+      expect(saved()).toEqual([]);
+      expect(screen.getByRole("alert")).toHaveTextContent("The unit was filled in just now: µg/dL. Look at it, then go on.");
+      expect(field("Unit")).toHaveFocus();
+      click("Add to the list");
+      expect(listed()).toEqual(["Zinc 82 µg/dL"]);
+      click("Remove Zinc 82 µg/dL");
+    }
   });
 
   it("are changed and removed in the list, and nothing goes before the save", async () => {
@@ -1100,6 +1131,11 @@ describe("the values of an open report", () => {
     confirmed.mockReturnValue(false);
     click("Delete");
     expect(confirmed).toHaveBeenLastCalledWith(expect.stringMatching(/^Delete this report, its file and the values typed in from it\?/));
+    click("Edit");
+    type("Its date", "2026-12-18");
+    click("Save");
+    expect(confirmed).toHaveBeenLastCalledWith("The values typed in from it get the new date too. Save it?");
+    expect(saved()).toEqual([]);
   });
 
   it("of a Child go to a Parent as one Proposal, and wait in sight", async () => {
@@ -1150,6 +1186,14 @@ describe("the values of all reports", () => {
     expect(screen.getByRole("heading", { name: "Scan at the gym" })).toHaveFocus();
     click("Back to the reports");
     expect(button("Open the report of LDL 3.9 mmol/L, Nov 16")).toHaveFocus();
+  });
+
+  // Of a test that one report holds twice, say before a drink and two hours after it.
+  it("are each in sight when one report has two of a test, and neither is called earlier", () => {
+    state.memberValues.values = [of("a", "d1", day(12, 19), "Glucose", "91", "mg/dL"), of("b", "d1", day(12, 19), "Glucose", "140", "mg/dL"), of("c", "d2", day(11, 16), "Glucose", "88", "mg/dL")];
+    show();
+    const list = screen.getByRole("list", { name: "Values from the reports" });
+    expect([...list.children].map((row) => row.textContent)).toEqual([expect.stringMatching(/^Glucose 91 mg\/dLDec 19OpenShow 1 earlier/), "Glucose 140 mg/dLDec 19Open"]);
   });
 
   it("are the first eight until the Member asks for the rest, and say when some are missing", () => {

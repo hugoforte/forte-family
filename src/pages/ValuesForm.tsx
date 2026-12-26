@@ -123,18 +123,26 @@ export function ValuesForm({ viewer, child, current, live, onSaved, onLeave }: P
     const { draft } = latest.current;
     set({ ...latest.current, draft: { ...draft, [field]: value, unitFrom: field === "unit" ? null : draft.unitFrom } });
     setProblem(null);
+    // What was asked is about the line as it was. Asked anew at each key, a
+    // screen reader would never be quiet.
+    setAsked(false);
   }
 
   // Once the name is typed: the unit of that test in this Member's last report.
   // One that the Member typed stays.
   function fillUnit() {
     const { draft, lines } = latest.current;
-    if (draft.key !== null || draft.name.trim() === "" || (draft.unit !== "" && draft.unitFrom === null)) return;
+    if (draft.key !== null || (draft.unit !== "" && draft.unitFrom === null)) return;
     const last = lines.at(-1);
     const found = unitFor(draft.name, earlier, last && asLine(last));
     const unitFrom = found && (found.from === "before" ? "The unit is that of the value before. Does the report say the same?" : `The unit is that of ${formatDate(found.from.at, now)}. Does this report say the same?`);
-    if (draft.unit !== (found?.unit ?? "") || draft.unitFrom !== unitFrom) set({ ...latest.current, draft: { ...draft, unit: found?.unit ?? "", unitFrom } });
+    if (draft.unit === (found?.unit ?? "") && draft.unitFrom === unitFrom) return;
+    set({ ...latest.current, draft: { ...draft, unit: found?.unit ?? "", unitFrom } });
+    isUnseen.current = found !== null;
   }
+  // The click that leaves the name can be the one on "Add to the list". Until
+  // the cursor is in a field again, nobody had the time to read the unit.
+  const isUnseen = useRef(false);
 
   // Puts the line into the list, as it was read. Null when it stays where it
   // is: the page says why, and the focus is where it can be put right.
@@ -148,6 +156,10 @@ export function ValuesForm({ viewer, child, current, live, onSaved, onLeave }: P
     }
     if (draft.key === null && lines.length >= MAX_VALUES) {
       stop({ field: "name", message: `A report has at most ${MAX_VALUES} values` });
+      return null;
+    }
+    if (isUnseen.current) {
+      stop({ field: "unit", message: `The unit was filled in just now: ${draft.unit}. Look at it, then go on.` });
       return null;
     }
     if (!isSure && doubtsIn(typedNow).length > 0) {
@@ -281,6 +293,9 @@ export function ValuesForm({ viewer, child, current, live, onSaved, onLeave }: P
         enterKeyHint="next"
         value={draft[field]}
         onChange={(e) => type(field, e.target.value)}
+        onFocus={() => {
+          isUnseen.current = false;
+        }}
         onBlur={field === "name" ? fillUnit : undefined}
         onKeyDown={(e) => onKey(e, field)}
         readOnly={saving}

@@ -100,12 +100,17 @@ export async function valuesOf(ctx: QueryCtx, caller: Caller, documentId: string
 // reports.
 export const MAX_MEMBER_VALUES = 1000;
 
-// One Member's values from every report, those of the newest report first, and
-// whether there are older ones than these.
+// One Member's values from every report, those of the newest report first and
+// each report's in the order they were typed, and whether there are older ones
+// than these.
 export async function memberValuesOf(ctx: QueryCtx, caller: Caller, memberId: string) {
   const found = await readMemberValues(ctx, caller, memberId, MAX_MEMBER_VALUES + 1);
+  const newest = found.slice(0, MAX_MEMBER_VALUES);
+  // Two reports of one day each stay together.
+  const place = new Map([...new Set(newest.map(({ value }) => value.documentId))].map((documentId, i) => [documentId, i]));
+  newest.sort((a, b) => place.get(a.value.documentId)! - place.get(b.value.documentId)! || a.value._creationTime - b.value._creationTime);
   return {
-    values: found.slice(0, MAX_MEMBER_VALUES).map(({ value, at }) => ({ ...lineOf(value), documentId: value.documentId, at })),
+    values: newest.map(({ value, at }) => ({ ...lineOf(value), documentId: value.documentId, at })),
     more: found.length > MAX_MEMBER_VALUES,
   };
 }

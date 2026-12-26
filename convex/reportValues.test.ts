@@ -75,7 +75,8 @@ describe("the values of a report", () => {
     expect((await rowsOf(t)).map(({ value }) => value)).toEqual([98, undefined, undefined]);
     expect(await valuesOf(asPat, documentId)).toEqual([LDL, CRP, { ...HEPATITIS, unit: undefined, range: undefined }].map((line) => ({ id: expect.any(String), ...line, version: 1 })));
     const { values } = await asPat.query(api.health.memberValues, { memberId: sam });
-    expect(values.map((value) => [value.name, value.documentId, value.at])).toEqual(expect.arrayContaining([["CRP", documentId, AT]]));
+    // In the order of the report, as whoever holds it beside the page reads it.
+    expect(values.map((value) => [value.name, value.documentId, value.at])).toEqual([LDL, CRP, HEPATITIS].map(({ name }) => [name, documentId, AT]));
     expect((await asPat.query(api.health.memberValues, { memberId: pat })).values).toEqual([]);
   });
 

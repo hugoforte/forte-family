@@ -313,7 +313,7 @@ function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit
           {isTyping ? (
             <ValuesForm viewer={viewer} child={nameOf(person, people)} current={current} live={known} onSaved={setMessage} onLeave={() => leave(unsaved, () => load(current))} />
           ) : isEditing ? (
-            <EditDocument viewer={viewer} person={person} people={people} onDone={onDone} opened={opened} current={current} values={count} theirs={!isChild && ask !== undefined} />
+            <EditDocument viewer={viewer} person={person} people={people} onDone={onDone} opened={opened} current={current} values={known?.values.length} theirs={!isChild && ask !== undefined} />
           ) : (
             <div className="card gap-4">
               {ask && <Asked ask={ask} viewer={viewer} name={nameOf(person, people)} now={now} />}
@@ -466,7 +466,7 @@ function Asked({ ask, viewer, name, now }: { ask: DocumentAsk; viewer: Doc<"memb
   );
 }
 
-function EditDocument({ viewer, person, people, onDone, opened, current, values, theirs }: Shown & { opened: HealthDocument; current: HealthDocument; values: number; theirs: boolean }) {
+function EditDocument({ viewer, person, people, onDone, opened, current, values, theirs }: Shown & { opened: HealthDocument; current: HealthDocument; values: number | undefined; theirs: boolean }) {
   const { form, unsaved, change, load, close } = useOpenDocument();
   const { typed, saving, error, loads } = form!;
   const edit = useMutation(api.health.editDocument);
@@ -490,8 +490,9 @@ function EditDocument({ viewer, person, people, onDone, opened, current, values,
       change({ error: userMessage(err) });
       return;
     }
-    const isMoved = fields.at !== opened.at && values > 0;
-    if (isMoved && !window.confirm(`Its ${countText(values)} ${values === 1 ? "gets" : "get"} the new date too. ${viewer.role === "child" ? "Send it to a Parent?" : "Save it?"}`)) return;
+    // Also while it is not known how many there are.
+    const its = values === undefined ? "The values typed in from it get" : `Its ${countText(values)} ${values === 1 ? "gets" : "get"}`;
+    if (fields.at !== opened.at && values !== 0 && !window.confirm(`${its} the new date too. ${viewer.role === "child" ? "Send it to a Parent?" : "Save it?"}`)) return;
     void save(() => edit({ documentId: opened._id, version: opened.version, ...fields }), "Report saved.");
   }
 

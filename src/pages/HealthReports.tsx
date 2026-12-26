@@ -99,13 +99,21 @@ type MemberValue = FunctionReturnType<typeof api.health.memberValues>["values"][
 // The rest of them, and every earlier value, is a tap away.
 const FIRST_VALUES = 8;
 
+// The values of one test, newest first, as rows. A report can hold a test twice:
+// neither of the two is earlier, and each has a row.
+function rowsOf(values: MemberValue[]): { newest: MemberValue; earlier: MemberValue[] }[] {
+  const isOfNewest = ({ documentId }: MemberValue) => documentId === values[0].documentId;
+  const earlier = values.filter((value) => !isOfNewest(value));
+  return values.filter(isOfNewest).map((newest, i) => ({ newest, earlier: i === 0 ? earlier : [] }));
+}
+
 // The newest value of each test, and the ones before it: each opens the report
 // it was typed in from. Two reports can hold the same value; both are shown.
 function Values({ memberId, of, reports, now, onOpen }: { memberId: string; of: string; reports: HealthDocument[]; now: number; onOpen: Open }) {
   const found = useQuery(api.health.memberValues, { memberId });
   const [isAll, setAll] = useState(false);
   if (!found || found.values.length === 0) return null;
-  const tests = byTest(found.values);
+  const tests = byTest(found.values).flatMap(rowsOf);
   const open = (value: MemberValue) => {
     const report = reports.find(({ _id }) => _id === value.documentId);
     if (report) onOpen(report, `value:${value.id}`);
@@ -114,7 +122,7 @@ function Values({ memberId, of, reports, now, onOpen }: { memberId: string; of: 
     <Section title={`Values from the reports${of}`}>
       <p className="meta">The newest of each, in the words of its report.{found.more && " The oldest ones are not shown here: open their report."}</p>
       <ul aria-label={`Values from the reports${of}`} className="list">
-        {(isAll ? tests : tests.slice(0, FIRST_VALUES)).map(([newest, ...earlier]) => (
+        {(isAll ? tests : tests.slice(0, FIRST_VALUES)).map(({ newest, earlier }) => (
           <TestRow key={newest.id} newest={newest} earlier={earlier} now={now} onOpen={open} />
         ))}
       </ul>
