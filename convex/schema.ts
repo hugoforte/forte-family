@@ -440,8 +440,8 @@ export default defineSchema({
     // one number: "<5", "negative".
     //
     // DO NOT TAKE BACK that `value` is optional, or `text`, once a value from a
-    // report is saved: the deploy is refused, and prints a Member's health value
-    // in its log (docs/guides/ci-and-deploy.md, "Taking a change back").
+    // report is saved: the deploy is refused, and one by hand prints a Member's
+    // health value (docs/guides/ci-and-deploy.md, "Taking a change back").
     value: v.optional(v.number()),
     // One from a report, as the lab printed it. One that a Member typed of their
     // own has none, and that tells the two apart.
