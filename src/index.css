@@ -3,6 +3,7 @@
 @import "./design/themes/sticker-chart/sticker-chart.css";
 @import "./design/themes/rooms/rooms.css";
 @import "./design/themes/family-binder/family-binder.css";
+@import "./design/themes/fridge-door/fridge-door.css";
 
 @tailwind base;
 @tailwind components;

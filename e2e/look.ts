@@ -8,6 +8,7 @@ const PAGE = {
   "sticker-chart": { light: "rgb(251, 245, 234)", dark: "rgb(22, 19, 15)" },
   rooms: { light: "rgb(247, 243, 236)", dark: "rgb(21, 19, 15)" },
   "family-binder": { light: "rgb(245, 239, 228)", dark: "rgb(21, 17, 13)" },
+  "fridge-door": { light: "rgb(246, 241, 234)", dark: "rgb(29, 22, 16)" },
 };
 
 // Notes the look of every frame the browser paints, from the first one, and

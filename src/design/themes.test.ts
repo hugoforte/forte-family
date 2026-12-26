@@ -64,7 +64,8 @@ function colorOf(value: string, tokens: Tokens): Rgba {
   const text = valueOf(value, tokens).trim();
   const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(text);
   if (hex) return [parseInt(hex[1], 16), parseInt(hex[2], 16), parseInt(hex[3], 16), 1];
-  const mix = /^color-mix\(in srgb, (.+) (\d+)%, (.+)\)$/.exec(text);
+  // What is mixed in may be a mix itself.
+  const mix = /^color-mix\(in srgb, (.+?) (\d+)%, (.+)\)$/.exec(text);
   if (mix) {
     const [a, b] = [colorOf(mix[1], tokens), colorOf(mix[3], tokens)];
     const share = Number(mix[2]) / 100;
@@ -253,6 +254,11 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
         if (has("--swipe")) expect(ratio("var(--ff-ink)", "var(--swipe)"), `a title on ${tone}`).toBeGreaterThanOrEqual(3);
         if (has("--tone-ink")) for (const back of ["--ff-page", "--ff-card", "--ff-sunken", "--tone-soft", "--tone-soft-2", "--tone-wash"]) expect(ratio("var(--tone-ink)", `var(${back})`), `words in ${tone} on ${back}`).toBeGreaterThanOrEqual(4.5);
         if (has("--tone-wash")) for (const ink of ["--ff-ink", "--ff-ink-2", "--ff-ink-3"]) expect(ratio(`var(${ink})`, "var(--tone-wash)"), `${ink} in the light of ${tone}`).toBeGreaterThanOrEqual(4.5);
+        // The band behind a page's title, and the top bar on it.
+        if (has("--band")) {
+          for (const ink of ["--ff-ink", "--ff-ink-2", "--tone-ink"]) expect(ratio(`var(${ink})`, "var(--band)"), `${ink} on the band of ${tone}`).toBeGreaterThanOrEqual(4.5);
+          expect(ratio("var(--ff-focus)", "var(--band)"), `a ring on the band of ${tone}`).toBeGreaterThanOrEqual(3);
+        }
         if (has("--tone-mark")) for (const back of ["--ff-page", "--ff-card", "--ff-sunken", "--tone-wash"]) expect(ratio("var(--tone-mark)", `var(${back})`), `a ring of ${tone} on ${back}`).toBeGreaterThanOrEqual(3);
         // The open page's tab in a dock that is dark in both.
         if (has("--tone-lit")) {
