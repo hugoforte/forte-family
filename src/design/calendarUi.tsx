@@ -56,6 +56,18 @@ export function CalendarDot({ calendar }: { calendar: Pick<WeekCalendar, "color"
   return <span aria-hidden="true" data-color={calendar.color} className="cal-dot" />;
 }
 
+// The way to an Event in the service that it comes from, in a tab that learns nothing of
+// this one. Nothing for one without a link.
+export function OpenInCalendar({ link }: { link: string | undefined }) {
+  if (!link) return null;
+  return (
+    <a href={link} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-inline">
+      Open in Google Calendar
+      <span className="sr-only">, in a new tab</span>
+    </a>
+  );
+}
+
 // Whom a calendar is shown to, after "Seen by".
 export const seenByWords = (seenBy: FunctionReturnType<typeof api.calendar.addTo>[number]["seenBy"]): string => {
   if (seenBy === "everyone") return "everyone";

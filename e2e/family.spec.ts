@@ -208,7 +208,8 @@ test("the address of an Event on the Parents' calendar opens nothing for a Child
   await expect(child.getByText("Budget evening")).toHaveCount(0);
 });
 
-test("an Event that a Parent adds is in the week at once, once, and a Child sees it", async ({ signedIn }) => {
+test("an Event that a Parent adds is in the week at once, once, a Child sees it, and the Parent changes, deletes and brings it back", async ({ signedIn }) => {
+  test.slow();
   const parent = await signedIn("parent");
   const title = `Dentist ${Date.now()}`;
   await parent.goto("/calendar");
@@ -247,6 +248,60 @@ test("an Event that a Parent adds is in the week at once, once, and a Child sees
   await child.goto("/calendar/new");
   await expect(child.getByText("There is no calendar that you can add an Event to.")).toBeVisible();
   await expectPhoneLayout(child);
+
+  // Nor changes one, by its page or by the address, nor sees what the app changed.
+  await parent.goto(address);
+  await added.click();
+  await parent.getByRole("link", { name: "Change", exact: true }).click();
+  const change = parent.getByRole("form", { name: "Change an Event" });
+  await expect(change.getByLabel("What")).toHaveValue(title);
+  const formPath = new URL(parent.url()).pathname;
+  const eventPath = formPath.replace("/edit", "");
+  await child.goto(eventPath);
+  await expect(child.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(child.getByRole("link", { name: "Change", exact: true })).toHaveCount(0);
+  await expect(child.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await child.goto(formPath);
+  await expect(child.getByText("This Event cannot be changed here.")).toBeVisible();
+  await child.goto("/calendar/changes");
+  await expect(child.getByRole("alert")).toHaveText("Only a Parent sees what the app changed");
+
+  // What the Parent changes is there for the Child, who has the page open.
+  await child.goto(eventPath);
+  await expect(child.getByText("12 Example Street")).toBeVisible();
+  await change.getByLabel("Place").fill("14 Example Street");
+  await expectPhoneLayout(parent);
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(parent.getByText("The Event was changed.")).toBeVisible();
+  await expect(parent).toHaveURL(address);
+  await expect(child.getByText("14 Example Street")).toBeVisible();
+
+  const asked: string[] = [];
+  parent.on("dialog", (dialog) => {
+    asked.push(dialog.message());
+    void dialog.accept();
+  });
+  await added.click();
+  await parent.getByRole("button", { name: "Delete" }).click();
+  await expect(parent.getByText("The Event was deleted.")).toBeVisible();
+  await expect(parent).toHaveURL(address);
+  await expect(added).toHaveCount(0);
+  await expect(child.getByRole("alert")).toHaveText("There is no such Event, or you may not open it");
+
+  // And back, with what was changed in it.
+  await parent.getByRole("link", { name: "What the app changed" }).click();
+  const changes = parent.getByRole("list", { name: "Changes, the newest first" }).getByRole("listitem").filter({ hasText: title });
+  await expect(changes).toHaveCount(3);
+  await expect(changes.nth(1)).toContainText(/Before:\s+12 Example Street\s+After:\s+14 Example Street/);
+  await expectPhoneLayout(parent);
+  await changes.first().getByRole("button", { name: /^Take it back/ }).click();
+  await expect(changes).toHaveCount(4);
+  await expect(changes.nth(1)).toContainText("Taken back.");
+  await child.goto(address);
+  await child.getByRole("link", { name: new RegExp(`^${title} `) }).click();
+  await expect(child.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(child.getByText("14 Example Street")).toBeVisible();
+  expect(asked).toEqual([expect.stringMatching(/^Delete this Event from “Family”\?/), "Bring the Event back to the calendar?"]);
 });
 
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {

@@ -4,7 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
-import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { copiesOf, withoutAge } from "../test/calendars";
 import { leftBehind } from "../test/leftBehind";
@@ -25,12 +25,13 @@ vi.mock("convex/react", async () => {
     if (given instanceof Error) throw given;
     return given;
   };
-  return { useQuery, useQueries: queriesFrom(useQuery), useConvexConnectionState: () => state.connection };
+  return { useQuery, useQueries: queriesFrom(useQuery), useMutation: () => vi.fn(), useConvexConnectionState: () => state.connection };
 });
 vi.mock("../lib/time", async (original) => ({ ...(await original<object>()), deviceTimeZone: () => "America/New_York" }));
 
 import { Calendar } from "./Calendar";
 import { CalendarEvent } from "./CalendarEvent";
+import { OpenForms } from "./openForms";
 
 const DAY_MS = 86_400_000;
 const day = (date: string) => Date.parse(`${date}T00:00Z`) / DAY_MS;
@@ -78,9 +79,18 @@ const putChores = (...chores: object[]) => void (state.answers["chores:list"] = 
 function show(address: string | { pathname: string; state: unknown } = "/calendar") {
   const router = createMemoryRouter(
     [
-      { path: "/calendar", element: <Calendar /> },
-      { path: "/calendar/event/:id", element: <CalendarEvent /> },
-      { path: "/chores", element: null },
+      {
+        element: (
+          <OpenForms onUnsaved={() => {}}>
+            <Outlet />
+          </OpenForms>
+        ),
+        children: [
+          { path: "/calendar", element: <Calendar /> },
+          { path: "/calendar/event/:id", element: <CalendarEvent /> },
+          { path: "/chores", element: null },
+        ],
+      },
     ],
     { initialEntries: [address] },
   );

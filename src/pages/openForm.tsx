@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 // A form that is open, and what is typed in it: that of a Visit (openVisit.tsx), of
-// a Medication (openMedication.tsx), of a report (openDocument.tsx) and of a new
-// Event (openEvent.tsx). A tap on a tab or the back button does not lose it: it is
-// kept above the pages, and its own page shows it again. It is kept in the memory of
-// this page alone, never in the browser's storage or history (ADR-0012, ADR-0013): a
-// sign-out, here or in another tab, takes it away.
+// a Medication (openMedication.tsx), of a report (openDocument.tsx), of a new
+// Event (openEvent.tsx) and of one that is there (openEventChange.tsx). A tap on a tab
+// or the back button does not lose it: it is kept above the pages, and its own page
+// shows it again. It is kept in the memory of this page alone, never in the browser's
+// storage or history (ADR-0012, ADR-0013): a sign-out, here or in another tab, takes it
+// away.
 
 export type Form<Opened, Typed> = {
   whose: string;

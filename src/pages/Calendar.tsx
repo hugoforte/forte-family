@@ -15,6 +15,8 @@ import { userMessage } from "../lib/errors";
 import { agoText, deviceTimeZone, toDateInput } from "../lib/time";
 import { choresOn, clock, dayNumber, fullDayName, gapOn, notesOn, ofDay, WEEK_DAYS, weekdayName, weekFrom, weekName, weekStart, type Gap } from "../lib/week";
 import { useUnsavedEvent } from "./openEvent";
+import { addressOfEdit, useUnsavedEventChange } from "./openEventChange";
+import type { Done } from "./sentWrites";
 
 const addressOf = (first: number) => `/calendar?week=${toDateInput(first)}`;
 
@@ -37,7 +39,7 @@ export function Calendar() {
       <div className="page-head">
         <h1>Calendar</h1>
       </div>
-      <Added />
+      <WhatWasDone />
       {content}
     </section>
   );
@@ -57,33 +59,56 @@ export function Calendar() {
   );
 }
 
-// Said once, in the week that shows a new Event as soon as it was added
-// (openEvent.tsx): the history forgets it, so a step back or a reload does not say
+const DONE: Record<Done, string> = { added: "The Event was added.", changed: "The Event was changed.", deleted: "The Event was deleted." };
+
+// Said once, in the week that shows what was done as soon as the calendar has it
+// (sentWrites.tsx): the history forgets it, so a step back or a reload does not say
 // it again.
-function Added() {
+function WhatWasDone() {
   const { state, pathname, search } = useLocation();
   const navigate = useNavigate();
-  const [added] = useState((state as { isAdded?: boolean } | null)?.isAdded === true ? { search } : null);
+  const [said] = useState(() => {
+    const done = (state as { done?: Done } | null)?.done;
+    return done && { words: DONE[done], search };
+  });
   useEffect(() => {
-    if (added) void navigate(`${pathname}${search}`, { replace: true });
+    if (said) void navigate(`${pathname}${search}`, { replace: true });
   }, []);
-  return <PageMessage message={added?.search === search ? "The Event was added." : null} takesFocus />;
+  return <PageMessage message={said?.search === search ? said.words : null} takesFocus />;
 }
 
 // Not useQuery, which throws: without an answer the week still stands.
 const ADD_TO: RequestForQueries = { addTo: { query: api.calendar.addTo, args: {} } };
 
-// The way to a new Event on a day, for whoever may add one. `week` as for EventLink.
+// The way to a new Event on a day, for whoever may add one, and to what the app has
+// changed. `week` as for EventLink.
 function AddLink({ day, week }: { day: number; week?: string }) {
   const { addTo } = useQueries(ADD_TO) as { addTo?: FunctionReturnType<typeof api.calendar.addTo> | Error };
   const waits = useUnsavedEvent()?.unsaved === true;
-  if (!waits && (!Array.isArray(addTo) || addTo.length === 0)) return null;
+  const changed = useUnsavedEventChange();
+  const mayAdd = Array.isArray(addTo) && addTo.length > 0;
+  if (!waits && !changed?.unsaved && !mayAdd) return null;
   return (
     <div className="week-add">
+      {changed?.unsaved && (
+        <p className="meta">
+          You changed an Event and did not save it yet.{" "}
+          <Link to={addressOfEdit(changed.form!.opened!._id)} className="text-link">
+            Go back to it
+          </Link>
+        </p>
+      )}
       {waits && <p className="meta">You wrote an Event that is not added yet.</p>}
-      <Link to={`/calendar/new?day=${toDateInput(day)}`} state={week === undefined ? undefined : { week }} className="btn btn-primary btn-lg btn-block">
-        Add an Event
-      </Link>
+      {(waits || mayAdd) && (
+        <Link to={`/calendar/new?day=${toDateInput(day)}`} state={week === undefined ? undefined : { week }} className="btn btn-primary btn-lg btn-block">
+          Add an Event
+        </Link>
+      )}
+      {mayAdd && (
+        <Link to="/calendar/changes" state={week === undefined ? undefined : { week }} className="btn btn-quiet btn-accent btn-inline">
+          What the app changed
+        </Link>
+      )}
     </div>
   );
 }
