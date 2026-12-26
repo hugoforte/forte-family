@@ -153,11 +153,16 @@ export async function markDecided(
 
 // A Parent approves (applying the change) or declines a waiting Proposal. A
 // change that fails to apply throws, which leaves the Proposal waiting.
+//
+// recordSeen is the app's word that it showed the record of a Health Proposal,
+// whose summary does not tell two apart. An app opened before it could do that
+// stays open for days, and offers "Approve" on the summary alone.
 export async function decideProposal(
   ctx: MutationCtx,
   proposalId: Id<"proposals">,
   approve: boolean,
   kinds: ProposalKinds = proposalKinds(),
+  recordSeen = false,
 ): Promise<void> {
   const parent = await requireParent(ctx);
   const proposal = await ctx.db.get("proposals", proposalId);
@@ -169,6 +174,9 @@ export async function decideProposal(
     }
     if (proposal.area === "health" && proposal.args === EMPTIED_ARGS) {
       throw new ConvexError("What this is about changed or went since; decline it instead");
+    }
+    if (proposal.area === "health" && !recordSeen) {
+      throw new ConvexError('Look at the record first: close the app, open it again, and choose "See the record"');
     }
     const proposer = await proposerOf(ctx, proposal);
     if (!proposer) throw new ConvexError("Whoever asked for this has left the Family; decline it instead");

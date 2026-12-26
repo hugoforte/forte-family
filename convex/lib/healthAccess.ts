@@ -10,7 +10,8 @@ import { ConvexError } from "convex/values";
 import type { PaginationOptions, PaginationResult } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { requireAccess, type Caller } from "./access";
+import { MAX_MEMBERS } from "../members";
+import { levelFor, requireAccess, type Caller } from "./access";
 import type { ObservationFields } from "./observationRules";
 import { EMPTIED_ARGS, MAX_WAITING_PER_PROPOSER } from "./proposals";
 
@@ -25,10 +26,26 @@ function mayOpen(member: Doc<"members">, of: Doc<"members">): boolean {
   return member._id === of._id || (member.role === "parent" && of.role === "child");
 }
 
-// The Member whose Health the caller asked for, once they may open it. No
-// Agent may, whatever its Access: what one reads leaves the Family for good.
-export async function openHealthOf(ctx: QueryCtx | MutationCtx, caller: Caller, memberId: string): Promise<Doc<"members">> {
+// No Agent gets in, whatever its Access: what one reads leaves the Family for
+// good.
+function requireNoAgent(caller: Caller): Extract<Caller, { kind: "member" }> {
   if (caller.kind !== "member") throw new ConvexError("No Agent has Access to Health yet");
+  return caller;
+}
+
+// Everyone whose Health the caller may open: themselves first, then the rest
+// by name. Nobody for a Member whose Access to Health is Off.
+export async function healthPeople(ctx: QueryCtx | MutationCtx, asking: Caller): Promise<Doc<"members">[]> {
+  const caller = requireNoAgent(asking);
+  if ((await levelFor(ctx, caller, "health")) === "off") return [];
+  const me = caller.member;
+  const others = (await ctx.db.query("members").take(MAX_MEMBERS)).filter((m) => m._id !== me._id && mayOpen(me, m));
+  return [me, ...others.sort((a, b) => a.name.localeCompare(b.name))];
+}
+
+// The Member whose Health the caller asked for, once they may open it.
+export async function openHealthOf(ctx: QueryCtx | MutationCtx, asking: Caller, memberId: string): Promise<Doc<"members">> {
+  const caller = requireNoAgent(asking);
   await requireAccess(ctx, caller, "health", "read");
   const id = ctx.db.normalizeId("members", memberId);
   const member = id ? await ctx.db.get("members", id) : null;
@@ -51,6 +68,22 @@ export async function readObservations(
       ? table.withIndex("by_member_at", (q) => q.eq("memberId", member._id))
       : table.withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind));
   return await rows.order("desc").paginate(paginationOpts);
+}
+
+// One Member's newest Observation of each of these kinds, in their order. A
+// kind that has none is left out.
+export async function readNewest(ctx: QueryCtx, caller: Caller, memberId: string, kinds: string[]): Promise<Doc<"observations">[]> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  const newest = await Promise.all(
+    kinds.map((kind) =>
+      ctx.db
+        .query("observations")
+        .withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind))
+        .order("desc")
+        .first(),
+    ),
+  );
+  return newest.filter((o) => o !== null);
 }
 
 // One Observation and whose it is. With a version, as the caller saw it then:
@@ -113,18 +146,26 @@ export async function deleteObservation(
   return opened;
 }
 
+type RecordOf = { _id: Id<"observations">; memberId: Id<"members"> };
+
 // A waiting Proposal about a record that has changed or gone can never be
 // applied, so what it asked for is emptied at once. It stays in the queue for
-// a Parent to decline. Only the Member themselves ever proposes a change to
-// their own record: a Parent makes theirs directly, and no Agent gets in.
-async function emptyStaleProposals(ctx: MutationCtx, observation: { _id: Id<"observations">; memberId: Id<"members"> }): Promise<void> {
+// a Parent to decline.
+async function emptyStaleProposals(ctx: MutationCtx, observation: RecordOf): Promise<void> {
+  for (const proposal of await waitingAbout(ctx, observation)) {
+    await ctx.db.patch("proposals", proposal._id, { args: EMPTIED_ARGS });
+  }
+}
+
+// The waiting Proposals about a record. Only the Member themselves ever
+// proposes a change to their own record: a Parent makes theirs directly, and
+// no Agent gets in.
+export async function waitingAbout(ctx: MutationCtx, observation: RecordOf): Promise<Doc<"proposals">[]> {
   const waiting = await ctx.db
     .query("proposals")
     .withIndex("by_proposer_status", (q) => q.eq("proposerKind", "member").eq("proposerId", observation.memberId).eq("status", "pending"))
     .take(MAX_WAITING_PER_PROPOSER);
-  for (const proposal of waiting) {
-    if (proposal.area !== "health") continue;
-    const { observationId } = JSON.parse(proposal.args) as { observationId?: unknown };
-    if (observationId === observation._id) await ctx.db.patch("proposals", proposal._id, { args: EMPTIED_ARGS });
-  }
+  return waiting.filter(
+    (proposal) => proposal.area === "health" && (JSON.parse(proposal.args) as { observationId?: unknown }).observationId === observation._id,
+  );
 }

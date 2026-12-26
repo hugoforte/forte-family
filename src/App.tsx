@@ -4,6 +4,7 @@ import { useAction, useConvexAuth, useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { AppShell } from "./design/AppShell";
 import { Loading } from "./design/Loading";
+import { loadAnew, useSignedOutSince } from "./lib/signedOut";
 import { SignIn } from "./pages/SignIn";
 import { NotAMember } from "./pages/NotAMember";
 import { LinkFailed } from "./pages/LinkFailed";
@@ -14,6 +15,8 @@ import { Rewards } from "./pages/Rewards";
 import { Training } from "./pages/Training";
 import { Connections } from "./pages/Connections";
 import { TrainingImport } from "./pages/TrainingImport";
+import { Health } from "./pages/Health";
+import { HealthAdd } from "./pages/HealthAdd";
 import { Notifications } from "./pages/Notifications";
 import { More } from "./pages/More";
 import { Activity } from "./pages/Activity";
@@ -23,6 +26,15 @@ import { Theme } from "./pages/Theme";
 import { NotFound } from "./pages/NotFound";
 
 export default function App() {
+  const signedOut = useSignedOutSince();
+  useEffect(() => {
+    if (signedOut) loadAnew();
+  }, [signedOut]);
+  if (signedOut) return <Loading />;
+  return <SignInGate />;
+}
+
+function SignInGate() {
   const { isLoading, isAuthenticated } = useConvexAuth();
   if (isLoading) return <Loading />;
   if (!isAuthenticated) return <SignIn />;
@@ -75,6 +87,8 @@ function MemberGate() {
         <Route path="/training" element={<Training viewer={viewer} />} />
         <Route path="/training/connections" element={<Connections viewer={viewer} />} />
         <Route path="/training/import" element={<TrainingImport viewer={viewer} />} />
+        <Route path="/health" element={<Health viewer={viewer} />} />
+        <Route path="/health/add" element={<HealthAdd viewer={viewer} />} />
         <Route path="/notifications" element={<Notifications viewer={viewer} />} />
         <Route path="/theme" element={<Theme viewer={viewer} />} />
         <Route path="/more" element={<More viewer={viewer} />} />

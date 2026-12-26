@@ -16,6 +16,12 @@ const ICONS = {
     </>
   ),
   training: <path d="M6 7v10M18 7v10M3 9.5v5M21 9.5v5M6 12h12" />,
+  health: (
+    <>
+      <path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z" />
+      <path d="M8 11h2l1-2 2 4 1-2h2" />
+    </>
+  ),
   proposals: (
     <>
       <path d="M4 13l2-8h12l2 8" />

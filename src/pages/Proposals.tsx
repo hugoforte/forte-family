@@ -6,6 +6,7 @@ import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { AREA_NAMES, PROPOSAL_STATUS_NAMES } from "../../convex/lib/accessRules";
 import { Empty } from "../design/Empty";
 import { userMessage } from "../lib/errors";
+import { HealthProposal } from "./HealthProposal";
 
 type Entry = FunctionReturnType<typeof api.proposals.mine>[number];
 
@@ -19,11 +20,11 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
   const [error, setError] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<Id<"proposals"> | null>(null);
 
-  async function run(proposalId: Id<"proposals">, approve: boolean) {
+  async function run(proposalId: Id<"proposals">, approve: boolean, recordSeen?: true) {
     setError(null);
     setDeciding(proposalId);
     try {
-      await decide({ proposalId, approve });
+      await decide({ proposalId, approve, ...(recordSeen && { recordSeen }) });
     } catch (err) {
       setError(userMessage(err));
     } finally {
@@ -47,14 +48,24 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                 {pending?.entries.map((p) => (
                   <li key={p._id} className="card">
                     <ProposalText p={p} />
-                    <div className="btn-row">
-                      <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, true)} className="btn btn-primary">
-                        Approve
-                      </button>
-                      <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, false)} className="btn btn-secondary">
-                        Decline
-                      </button>
-                    </div>
+                    {p.area === "health" ? (
+                      <HealthProposal
+                        proposalId={p._id}
+                        unit={viewer.weightUnit ?? "kg"}
+                        disabled={deciding !== null}
+                        onApproveSeen={() => void run(p._id, true, true)}
+                        onDecline={() => void run(p._id, false)}
+                      />
+                    ) : (
+                      <div className="btn-row">
+                        <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, true)} className="btn btn-primary">
+                          Approve
+                        </button>
+                        <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, false)} className="btn btn-secondary">
+                          Decline
+                        </button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -100,6 +100,30 @@ describe("Home", () => {
   });
 });
 
+describe("the tile of Health", () => {
+  const health = () => screen.queryByRole("link", { name: /^Health/ });
+
+  it("has the same words for everyone, and no number", () => {
+    state.answers["health:people"] = [{ _id: "dana", name: "Dana Marlowe", isMe: true }, { _id: "theo", name: "Theo Marlowe", isMe: false }];
+    show(dana);
+    expect(health()).toHaveAttribute("href", "/health");
+    expect(health()).toHaveTextContent(/^Health ?Weight, sleep and more$/);
+    // It asks whether the Member has Health, and for nothing in it.
+    expect([...state.asked].filter((name) => name.startsWith("health:"))).toEqual(["health:people"]);
+  });
+
+  it.each([
+    ["Off for the Member", []],
+    ["not known yet", undefined],
+    ["not to be asked", new Error("Server Error")],
+  ])("is absent while it is %s", (_, people) => {
+    state.answers["health:people"] = people;
+    show(theo);
+    expect(health()).toBeNull();
+    expect(link(/^Chores/)).toBeInTheDocument();
+  });
+});
+
 describe("what waits for a Parent", () => {
   it("counts each kind and leads to where it is decided", () => {
     show(dana);

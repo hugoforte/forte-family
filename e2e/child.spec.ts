@@ -46,7 +46,7 @@ test("a Child's Home shows their Chores and Points, and nothing only a Parent de
   const main = page.getByRole("main");
   await expect(main.getByText(/^You have \d+ Points?\.$/)).toBeVisible();
   await expect(main.getByRole("heading", { name: "Your Chores" })).toBeVisible();
-  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(2);
+  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(3);
   await expect(main.getByRole("heading", { name: "Waiting for you" })).toHaveCount(0);
   await expect(main.getByText(/to confirm|to give/)).toHaveCount(0);
   await expectPhoneLayout(page);
@@ -109,6 +109,22 @@ test("a Child logs a Workout, sees it in their history and deletes it", async ({
   await item.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByRole("status")).toHaveText(`${title} was deleted.`);
   await expect(page.getByRole("listitem").filter({ hasText: title })).toHaveCount(0);
+});
+
+test("a Child sees their own Health, no one else's, and only asks to delete", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("main").getByRole("list", { name: "Areas" }).getByRole("link", { name: /^Health/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Health" })).toBeVisible();
+  // The made-up Observations of the seed (convex/seedData.ts).
+  await expect(page.getByRole("list", { name: "Latest" }).getByText("Weight")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Whose Health" })).toHaveCount(0);
+  await expect(page.getByText("Whoever runs this app for the Family can read everything in it")).toBeVisible();
+  await expectPhoneLayout(page);
+  await page.getByRole("list", { name: "History" }).getByRole("button", { name: /^Edit Weight/ }).first().click();
+  const form = page.getByRole("form", { name: "Edit Weight" });
+  await expect(form.getByRole("button", { name: "Ask a Parent to delete it" })).toBeVisible();
+  await expect(form.getByText("It stays here until a Parent says yes.")).toBeVisible();
+  await expectPhoneLayout(page);
 });
 
 test("a Child has no Activity", async ({ page }) => {

@@ -7,6 +7,8 @@ describe("the Area a page is marked with", () => {
     ["/chores", "chores"],
     ["/chores/rewards", "chores"],
     ["/training/connections", "training"],
+    ["/health", "health"],
+    ["/health/add", "health"],
     ["/proposals", "proposals"],
     ["/family", "family"],
     ["/access", "access"],

@@ -103,6 +103,31 @@ describe("seed.preview", () => {
     expect(actions).toEqual(["family.started", "member.added", "member.added", "member.added"]);
   });
 
+  it("gives a made-up Family from before Health its Observations, and no more than once", async () => {
+    const t = newTest();
+    vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    await t.mutation(internal.seed.preview, {});
+    // As an older preview is: no Observation yet. Someone turned Health Off
+    // for Robin there, removed Alex, and added a Member of their own.
+    const kept = await t.run(async (ctx) => {
+      for (const o of await ctx.db.query("observations").collect()) await ctx.db.delete("observations", o._id);
+      const members = await ctx.db.query("members").collect();
+      const id = (email: string) => members.find((m) => m.email === email)!._id;
+      await ctx.db.insert("access", { subjectKind: "member", memberId: id("robin@example.org"), area: "health", level: "off" });
+      await ctx.db.delete("members", id("alex@example.org"));
+      await ctx.db.insert("members", { name: "Dana", email: "dana@example.org", role: "parent" });
+      return { pat: id("e2e-parent@example.org"), sam: id("e2e-child@example.org") };
+    });
+    const whose = async () => await t.run(async (ctx) => (await ctx.db.query("observations").collect()).map((o) => o.memberId));
+    await t.mutation(internal.seed.preview, {});
+    const seeded = await whose();
+    expect([...new Set(seeded)].sort()).toEqual([kept.pat, kept.sam].sort());
+    expect(seeded).toHaveLength(50);
+    await t.mutation(internal.seed.preview, {});
+    expect(await whose()).toEqual(seeded);
+    expect(await t.run(async (ctx) => (await ctx.db.query("activity").collect()).length)).toBe(4);
+  });
+
   it("leaves a started Family alone", async () => {
     const t = newTest();
     vi.stubEnv("ALLOW_DEMO_SEED", "true");

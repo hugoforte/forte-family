@@ -98,6 +98,8 @@ html[data-ff-theme="rooms"]:has(.shell[data-area="chores"]),
 html[data-ff-theme="rooms"] :is([data-area="chores"], [data-area="rewards"]) { --tone: #15803d; }
 html[data-ff-theme="rooms"]:has(.shell[data-area="training"]),
 html[data-ff-theme="rooms"] [data-area="training"] { --tone: #c2410c; }
+html[data-ff-theme="rooms"]:has(.shell[data-area="health"]),
+html[data-ff-theme="rooms"] [data-area="health"] { --tone: #be123c; }
 html[data-ff-theme="rooms"]:has(.shell[data-area="proposals"]),
 html[data-ff-theme="rooms"] [data-area="proposals"] { --tone: #a16207; }
 /* The house's other rooms share one slate. */
@@ -332,6 +334,7 @@ html[data-ff-theme="rooms"] .btn:not(:disabled, [aria-disabled="true"], .btn-qui
   html[data-ff-theme="rooms"] .tabbar a[aria-current="page"] .tab-icon { padding: 7px; border-radius: 11px; background: var(--tone); color: var(--on-tone); }
   html[data-ff-theme="rooms"] .tab-icon svg { width: 20px; height: 20px; }
   html[data-ff-theme="rooms"] .tabbar .dot { box-shadow: none; }
+  html[data-ff-theme="rooms"] .rail-head { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; }
 
   html[data-ff-theme="rooms"] .page-home .stat { padding: 1.125rem 1rem 0.875rem; }
   html[data-ff-theme="rooms"] .page-home .stat .num { font-size: min(2.5rem, 50cqi); }
@@ -353,6 +356,7 @@ html[data-ff-theme="rooms"] .btn:not(:disabled, [aria-disabled="true"], .btn-qui
   html[data-ff-theme="rooms"] .area-tile > svg,
   html[data-ff-theme="rooms"] .row-icon { background: none; color: inherit; }
   html[data-ff-theme="rooms"] .tabbar a[aria-current="page"] .tab-icon,
+  html[data-ff-theme="rooms"] .chips [aria-pressed="true"],
   html[data-ff-theme="rooms"][data-theme] .seg a[aria-current="page"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   html[data-ff-theme="rooms"] .theme-pick { border: 1px solid; }
   html[data-ff-theme="rooms"] :is(.btn-quiet, .btn-danger) { border-color: Canvas; }

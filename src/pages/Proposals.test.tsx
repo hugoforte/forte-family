@@ -1,12 +1,13 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { ConvexError } from "convex/values";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 
 const entry = (id: string, status: string, extra: object = {}) => ({
   _id: id,
   at: 0,
-  area: "health",
+  area: "training",
   summary: `Change ${id}`,
   proposer: "Sam's Agent",
   status,
@@ -18,6 +19,9 @@ const state = vi.hoisted(() => ({
   more: false,
   mine: [] as unknown[],
   asked: [] as string[],
+  // What health:proposed answers for each Proposal: undefined while it loads,
+  // an Error when it is refused.
+  proposed: {} as Record<string, unknown>,
   decide: vi.fn(async () => null),
 }));
 
@@ -30,6 +34,13 @@ vi.mock("convex/react", () => ({
     if (name === "proposals:mine") return state.mine;
     throw new Error(`Unexpected query ${name}`);
   },
+  useQueries: (queries: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: { proposalId: string } }>) =>
+    Object.fromEntries(
+      Object.entries(queries).map(([key, { query, args }]) => {
+        state.asked.push(`${getFunctionName(query)} ${args.proposalId}`);
+        return [key, state.proposed[args.proposalId]];
+      }),
+    ),
   useMutation: () => state.decide,
 }));
 
@@ -42,12 +53,12 @@ afterEach(() => {
   cleanup();
   state.decide.mockClear();
   state.asked = [];
+  state.mine = [];
 });
 
 describe("Proposals", () => {
   it("lets a Parent approve or decline what is waiting, one at a time", async () => {
     state.pending = [entry("a", "pending"), entry("b", "pending")];
-    state.mine = [];
     render(<Proposals viewer={parent} />);
     const waiting = within(screen.getByRole("list", { name: "Waiting for a Parent" }));
     const decline = waiting.getAllByRole("button", { name: "Decline" })[1] as HTMLButtonElement;
@@ -74,5 +85,92 @@ describe("Proposals", () => {
     expect(state.asked).not.toContain("proposals:pending");
     expect(screen.queryByRole("list", { name: "Waiting for a Parent" })).toBeNull();
     expect(screen.getByText("Declined by Pat")).toBeTruthy();
+  });
+});
+
+describe("a Proposal about a Child's Health", () => {
+  const AT = new Date(2026, 11, 24, 8, 30).getTime();
+  const first = { kind: "weight", now: { at: AT, value: 41.5 } };
+  const buttons = () => screen.getAllByRole("button").map((b) => b.textContent);
+  const see = () => fireEvent.click(screen.getByRole("button", { name: "See the record" }));
+  const record = () => screen.getByRole("group", { name: "What this is about" });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 25, 12), toFake: ["Date"] });
+    state.pending = [entry("a", "pending", { area: "health", summary: "Delete a Weight for Robin" })];
+    state.proposed = { a: first };
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("asks for no record and offers no approval until a Parent opens it", () => {
+    render(<Proposals viewer={parent} />);
+    expect(buttons()).toEqual(["See the record", "Decline"]);
+    expect(state.asked.filter((q) => q.startsWith("health"))).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/41/);
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "a", approve: false });
+  });
+
+  it("shows which record goes beside Approve, in the Parent's unit", () => {
+    render(<Proposals viewer={{ ...parent, weightUnit: "lb" }} />);
+    see();
+    expect(record()).toHaveFocus();
+    expect(record()).toHaveTextContent(/^This would be deletedWeight 91\.49 lb.*24/);
+    expect(buttons()).toEqual(["Approve", "Decline"]);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    // The backend refuses an app that does not say so.
+    expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "a", approve: true, recordSeen: true });
+  });
+
+  it("approves the one of two alike whose record it shows", () => {
+    state.pending = [...state.pending, entry("b", "pending", { area: "health", summary: "Delete a Weight for Robin" })];
+    state.proposed = { a: first, b: { kind: "weight", now: { at: AT, value: 43 } } };
+    render(<Proposals viewer={parent} />);
+    const second = within(screen.getAllByRole("listitem")[1]);
+    fireEvent.click(second.getByRole("button", { name: "See the record" }));
+    expect(second.getByRole("group")).toHaveTextContent("Weight 43 kg");
+    expect(state.asked.filter((q) => q.startsWith("health"))).toEqual(expect.not.arrayContaining(["health:proposed a"]));
+    fireEvent.click(second.getByRole("button", { name: "Approve" }));
+    expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "b", approve: true, recordSeen: true });
+  });
+
+  it("shows what a Child who may only suggest typed, beside what it would replace", () => {
+    state.proposed = { a: { ...first, then: { at: AT, value: 42 } } };
+    const { unmount } = render(<Proposals viewer={parent} />);
+    see();
+    expect(record()).toHaveTextContent(/It is nowWeight 41\.5 kg.*It would becomeWeight 42 kg/);
+    unmount();
+    state.proposed = { a: { kind: "bloodPressure", then: { at: AT, value: 112, second: 70 } } };
+    render(<Proposals viewer={parent} />);
+    see();
+    expect(record()).toHaveTextContent("This would be addedBlood pressure 112/70 mmHg");
+  });
+
+  it.each([
+    ["loads", undefined, "Loading…"],
+    ["changed since", null, "The record changed or went since. This can only be declined."],
+    ["is refused", new ConvexError("No such record, or it is not yours to open"), "No such record, or it is not yours to open"],
+    ["cannot load", new Error("Server Error"), "The record could not load."],
+  ])("can only be declined while its record %s", (_, answer, said) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.proposed = { a: answer };
+    render(<Proposals viewer={parent} />);
+    see();
+    expect(record()).toHaveTextContent(said);
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Decline" })).toBeEnabled();
+    logged.mockRestore();
+  });
+
+  it("takes Approve away when the record changes under the Parent's eyes", () => {
+    const { rerender } = render(<Proposals viewer={parent} />);
+    see();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    state.proposed = { a: null };
+    act(() => rerender(<Proposals viewer={{ ...parent }} />));
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(record()).not.toHaveTextContent("41.5");
   });
 });

@@ -10,10 +10,13 @@ import { paginationOptsValidator } from "convex/server";
 import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
+import { healthPeople } from "./lib/healthAccess";
 import {
   addObservation as add,
   editObservation as edit,
+  latestObservations,
   listObservations,
+  proposedChange,
   removeObservation as remove,
   type AddObservation,
   type EditObservation,
@@ -29,8 +32,30 @@ const outcome = v.union(
   v.object({ status: v.literal("proposed"), proposalId: v.id("proposals") }),
 );
 
-// One Member's Observations, newest first, of one kind or of all. memberId is
-// any string, so that no id gets another refusal than the rest.
+// Whose Health the caller may open, themselves first; nobody when their Access
+// to Health is Off. The app shows Health where this names someone.
+export const people = query({
+  args: {},
+  handler: async (ctx) => {
+    const caller = await getCaller(ctx);
+    return (await healthPeople(ctx, caller)).map(({ _id, name }, i) => ({ _id, name, isMe: i === 0 }));
+  },
+});
+
+// One Member's newest Observation of each kind. Here and below, an id is any
+// string, so that no id gets another refusal than the rest.
+export const latest = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await latestObservations(ctx, await getCaller(ctx), memberId),
+});
+
+// What a waiting Health Proposal is about. Its summary names the kind only.
+export const proposed = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await proposedChange(ctx, await getCaller(ctx), proposalId),
+});
+
+// One Member's Observations, newest first, of one kind or of all.
 export const observations = query({
   args: { memberId: v.string(), kind: v.optional(v.string()), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => await listObservations(ctx, await getCaller(ctx), args),
