@@ -17,25 +17,31 @@ const STEPS = 4;
 // like a large one.
 export function axisOf(values: number[], steps: number[]): Axis {
   const [least, most] = [Math.min(...values), Math.max(...values)];
-  for (let i = 0; ; i++) {
+  // Doubled so often, a step holds any value there can be.
+  for (let i = 0; i < steps.length + 64; i++) {
     // Past the last one it goes on by doubling.
     const step = steps[i] ?? steps[steps.length - 1] * 2 ** (i - steps.length + 1);
     const low = Math.max(0, (Math.round((least + most) / 2 / step) - STEPS / 2) * step);
     if (low <= least && low + STEPS * step >= most) return { low, step, lines: Array.from({ length: STEPS + 1 }, (_, n) => low + n * step) };
   }
+  // Without the values: the browser's log would keep them (ADR-0012).
+  throw new Error(`No lines across a chart hold these ${values.length} values, with ${steps.length} steps to pick from`);
 }
 
 const tidy = (n: number) => Math.round(n * 10) / 10;
 const xOf = (at: number, { from, to }: Span) => tidy(((at - from) / (to - from)) * WIDTH);
 const yOf = (value: number, { low, step }: Axis) => tidy((1 - (value - low) / (STEPS * step)) * HEIGHT);
 
+const TWO_WEEKS = 14 * 24 * 60 * 60_000;
+
 // The stretches of a line: it breaks where there is no value for much longer
-// than is usual here, so that nobody reads a value where there is none. The
-// points are oldest first.
+// than is usual here, so that nobody reads a value where there is none. A
+// tenth of the time shown is no break, but in a year two weeks are the most.
+// The points are oldest first.
 export function stretchesOf(points: Point[], { from, to }: Span): Point[][] {
   const apart = points.slice(1).map((p, i) => p.at - points[i].at);
   const usual = [...apart].sort((a, b) => a - b)[Math.floor(apart.length / 2)] ?? 0;
-  const joined = Math.max(3 * usual, (to - from) / 10);
+  const joined = Math.max(3 * usual, Math.min((to - from) / 10, TWO_WEEKS));
   const stretches: Point[][] = [];
   points.forEach((p, i) => {
     if (i > 0 && apart[i - 1] <= joined) stretches[stretches.length - 1].push(p);

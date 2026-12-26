@@ -31,6 +31,11 @@ describe("axisOf", () => {
       }
     }
   });
+
+  it("refuses what no lines can hold, rather than look for them forever", () => {
+    for (const values of [[NaN, 60], [], [-1, 60]]) expect(() => axisOf(values, STEPS)).toThrow("No lines");
+    expect(() => axisOf([60], [])).toThrow("No lines");
+  });
 });
 
 describe("a line", () => {
@@ -52,6 +57,14 @@ describe("a line", () => {
     // Once a week is no gap when that is how often there is one.
     expect(stretchesOf(days(1, 8, 15, 22, 29), span)).toHaveLength(1);
     expect(stretchesOf(days(1, 2, 3, 20), span).map((s) => s.length)).toEqual([3, 1]);
+  });
+
+  it("breaks after two weeks without a value in a year too, unless that is usual", () => {
+    const year = { from: 0, to: 365 * DAY };
+    expect(stretchesOf(days(0, 1, 2, 16, 17), year).map((s) => s.length)).toEqual([5]);
+    expect(stretchesOf(days(0, 1, 2, 17, 18), year).map((s) => s.length)).toEqual([3, 2]);
+    // A Height every three months.
+    expect(stretchesOf(days(0, 90, 185, 280), year)).toHaveLength(1);
   });
 
   it("has nothing to draw through no value or one", () => {
