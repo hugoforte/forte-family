@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { testKey } from "../scripts/e2e/staging.mjs";
 
 // The AuthKit application the deployment under test signs in to: the one
 // the previews and dev use. From .env.local locally, a repo variable in CI.
@@ -10,8 +11,7 @@ export function workosClientId(): string {
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 async function callWorkos(method: Method, path: string, body?: object): Promise<Response> {
-  const apiKey = process.env.WORKOS_API_KEY;
-  if (!apiKey) throw new Error("Signing in needs WORKOS_API_KEY (the staging environment's)");
+  const apiKey = testKey(process.env.WORKOS_API_KEY);
   return await fetch(`https://api.workos.com${path}`, {
     method,
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },

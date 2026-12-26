@@ -5,13 +5,17 @@
 // resets the password of what exists. Then it deletes the accounts that tests
 // made for themselves in runs that were stopped (leftovers.mjs).
 //
-// Needs WORKOS_API_KEY (the staging environment's key) and E2E_PASSWORD.
+// Needs WORKOS_API_KEY (the staging environment's key), VITE_WORKOS_CLIENT_ID
+// (the application the previews sign in to) and E2E_PASSWORD. It stops when the
+// key is of any other environment (staging.mjs).
 import { readFileSync } from "node:fs";
 import { leftovers } from "./leftovers.mjs";
+import { checkEnvironment, testKey } from "./staging.mjs";
 
-const apiKey = process.env.WORKOS_API_KEY;
+const apiKey = testKey(process.env.WORKOS_API_KEY);
+const clientId = process.env.VITE_WORKOS_CLIENT_ID;
 const password = process.env.E2E_PASSWORD;
-if (!apiKey) throw new Error("Missing WORKOS_API_KEY");
+if (!clientId) throw new Error("Missing VITE_WORKOS_CLIENT_ID");
 if (!password) throw new Error("Missing E2E_PASSWORD");
 
 // The accounts live in convex/seedData.ts, which the preview seed also reads.
@@ -60,6 +64,10 @@ async function all(path) {
   } while (after);
   return found;
 }
+
+// With the last of the accounts, which the tests sign in with the least: WorkOS
+// limits how often one address may.
+await checkEnvironment({ key: apiKey, clientId, email: accounts[accounts.length - 1].email, password });
 
 // What a stopped run left behind. The tests do not need it gone, and the other
 // job may just have cleared it, so a failure here stops nothing.

@@ -1,7 +1,8 @@
 // @ts-check
 // The accounts that a test made for itself (e2e/auth.ts) and could not delete,
-// because its run was stopped. A run takes far less than an hour.
-const OWN_ACCOUNT = /^e2e-form-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}@example\.org$/;
+// because its run was stopped. A run takes far less than an hour. The address
+// holds a random UUID (version 4), which nobody types.
+const OWN_ACCOUNT = /^e2e-form-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}@example\.org$/;
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
