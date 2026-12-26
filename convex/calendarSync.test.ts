@@ -162,6 +162,12 @@ describe("the first read of a calendar", () => {
     expect(await calendarOf(t)).toMatchObject({ held: 3, syncToken: "6" });
   });
 
+  it("counts its days from today where the calendar is", async () => {
+    const { t } = await setupWith(() => ({ timeZone: "Pacific/Auckland" }));
+    // It is Tuesday there already.
+    expect(await calendarOf(t)).toMatchObject({ readFrom: TODAY + 1 - DAYS_BACK, readTo: TODAY + 1 + DAYS_AHEAD });
+  });
+
   // Convex keeps a job's arguments, and a Backup of today holds the rows alone.
   it("is started with the calendar's id here and nothing else", async () => {
     const { t, calendarId } = await setup(event("a", 1));
@@ -423,7 +429,7 @@ describe("a read that fails", () => {
       () => ({}),
       () => undefined,
       // The schema would refuse these only once the copy is changed.
-      () => ({ changes: [], token: 9 }),
+      () => ({ changes: [event("b", 1)], token: 9 }),
       () => ({ changes: [], token: "9", right: { role: "reader" } }),
     ];
     const read = vi.spyOn(connector, "read");
@@ -528,6 +534,15 @@ describe("an answer that is older", () => {
     expect([await titles(t), (await calendarOf(t)).syncToken]).toEqual([["Title of a", "Title of b"], "2"]);
   });
 
+  it("is told from a newer one also when the clock ran back between them", async () => {
+    const { t, calendarId } = await setup(event("a", 1));
+    const older = (await t.mutation(internal.calendarSync.begin, { calendarId }))!.run;
+    vi.setSystemTime(Date.now() - 60 * MINUTE);
+    const newer = (await t.mutation(internal.calendarSync.begin, { calendarId }))!.run;
+    expect(newer).toBeGreaterThan(older);
+    expect((await t.mutation(internal.calendarSync.begin, { calendarId }))!.run).toBeGreaterThan(newer);
+  });
+
   it("nor does its failure, or its end", async () => {
     const { t, calendarId } = await setup(event("a", 1));
     const run = (await calendarOf(t)).readRun! - 1;
@@ -562,6 +577,19 @@ describe("an answer that is empty", () => {
     await sync(t);
     expect("token" in service.asked[0].from).toBe(false);
     expect([await titles(t), (await calendarOf(t)).wasEmpty]).toEqual([[], undefined]);
+  });
+
+  it("is not said a second time by a read that failed", async () => {
+    const { t } = await setup(...some(30));
+    service.before = () => {
+      throw new CalendarRefusal("unavailable");
+    };
+    await sync(t);
+    service.before = undefined;
+    service.events.clear();
+    await patch(t, { syncToken: undefined });
+    await sync(t);
+    expect(await titles(t)).toHaveLength(30);
   });
 
   it("is forgotten when the next read has Events again, and the one after has to say it twice again", async () => {
@@ -641,10 +669,18 @@ describe("a calendar with very long notes", () => {
     vi.setSystemTime(nextReadAt);
     await t.mutation(internal.connections.pollDue, {});
     const start = Date.now();
-    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(250));
+    const meanwhile: Promise<Doc<"calendars">>[] = [];
+    await t.finishAllScheduledFunctions(() => {
+      meanwhile.push(calendarOf(t));
+      vi.advanceTimersByTime(250);
+    });
     const written = (n * 12_000) / BYTES_A_SECOND;
     expect((Date.now() - start) / 1000).toBeGreaterThan(written - 1);
-    expect(await calendarOf(t)).toMatchObject({ held: n, failures: 0 });
+    expect(await calendarOf(t)).toMatchObject({ held: n, failures: 0, syncToken: String(n) });
+    // Stopped anywhere before the end, the next read asks for the same again.
+    const halfway = (await Promise.all(meanwhile)).filter(({ held }) => held > 0 && held < n);
+    expect(halfway.length).toBeGreaterThan(0);
+    expect(new Set(halfway.map(({ syncToken }) => syncToken))).toEqual(new Set(["0"]));
   });
 });
 
@@ -661,6 +697,19 @@ describe("a calendar that the service shares no more", () => {
     await sync(t);
     expect(await week(asChild)).toMatchObject({ calendars: [{ trouble: "notShared" }], events: [] });
     expect(await calendarOf(t)).toMatchObject({ notSharedSince: near(Date.now()), nextReadAt: near(Date.now() + DAY), syncToken: undefined, held: 1 });
+  });
+
+  it("shows them no more when the next read fails for another reason", async () => {
+    const { t, asChild } = await setup(event("a", 1));
+    refuse();
+    await sync(t);
+    for (const kind of ["unavailable", "signInRefused"] as const) {
+      service.before = () => {
+        throw new CalendarRefusal(kind);
+      };
+      await sync(t);
+      expect([kind, await week(asChild)]).toEqual([kind, expect.objectContaining({ calendars: [expect.objectContaining({ trouble: "notShared" })], events: [] })]);
+    }
   });
 
   it("is there again when it is shared again, with what changed meanwhile", async () => {
