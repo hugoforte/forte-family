@@ -17,6 +17,7 @@ import { Section } from "./HealthFormPage";
 import { ToProposals } from "./HealthVisits";
 import { nameOf, useWhose, WhoseHealth, WhoSees } from "./ObservationFields";
 import { SeenText } from "./SeenText";
+import { TakeBackAsk } from "./TakeBackAsk";
 
 // What the form to share hands over when it closes: whose it was, and with whom
 // it is shared, but not what. The browser keeps it with the address.
@@ -87,7 +88,7 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
             <Section title="Shared with you">
               <WhileConnected>
                 <PagePart what="What is shared with you" failed={(text) => text}>
-                  <SharedWithMe />
+                  <SharedWithMe notify={setMessage} />
                 </PagePart>
               </WhileConnected>
             </Section>
@@ -115,7 +116,7 @@ function SharedBy({ viewer, person, people, notify }: { viewer: Doc<"members">; 
               <li key={ask.proposalId}>
                 <SeenText seen={ask.seen} now={now} />
                 <p className="note w-full">With {namesText(ask.with)}</p>
-                {!isChild && <ToProposals />}
+                {isChild ? <TakeBackAsk proposalId={ask.proposalId} name={`${seenName(ask.seen)} with ${namesText(ask.with)}`} onTakenBack={notify} /> : <ToProposals />}
               </li>
             ))}
           </ul>
@@ -151,7 +152,7 @@ function SharedRow({ one: { of, seen, with: withThem }, person, now, notify }: {
   function stopFor(those: With[]) {
     if (stopping.length > 0) return;
     const names = namesText(those.map(({ name }) => name));
-    if (those.some(({ state }) => state !== "restored") && !window.confirm(`Stop sharing this with ${names}? It leaves their app at once. ${CANNOT_UNSEE}`)) return;
+    if (!those.every(isEnded) && !window.confirm(`Stop sharing this with ${names}? It leaves their app at once. ${CANNOT_UNSEE}`)) return;
     setError(null);
     setStopping(those.map(({ shareId }) => shareId));
     Promise.all(those.map(({ shareId }) => stop({ shareId })))
@@ -174,7 +175,7 @@ function SharedRow({ one: { of, seen, with: withThem }, person, now, notify }: {
               </p>
             </div>
             <div className="flex flex-wrap gap-1">
-              {other.state === "restored" && person.isMe && (
+              {isEnded(other) && person.isMe && (
                 <Link to="/health/share" state={{ whose: person._id, what: seen.what as SharedWhat, of } satisfies ToShare} aria-label={`Share ${what} again`} className="btn btn-quiet btn-accent">
                   Share again
                 </Link>
@@ -182,11 +183,11 @@ function SharedRow({ one: { of, seen, with: withThem }, person, now, notify }: {
               <button
                 type="button"
                 aria-disabled={stopping.length > 0}
-                aria-label={`${other.state === "restored" ? "Take off the list:" : "Stop sharing"} ${what} with ${other.name}`}
+                aria-label={`${isEnded(other) ? "Take off the list:" : "Stop sharing"} ${what} with ${other.name}`}
                 onClick={() => stopFor([other])}
                 className="btn btn-danger"
               >
-                {stopping.includes(other.shareId) ? "Stopping…" : other.state === "restored" ? "Take off" : "Stop"}
+                {stopping.includes(other.shareId) ? "Stopping…" : isEnded(other) ? "Take off" : "Stop"}
               </button>
             </div>
             {other.state !== "seen" && <p className="note w-full">{restsText(other, person)}</p>}
@@ -208,17 +209,39 @@ function SharedRow({ one: { of, seen, with: withThem }, person, now, notify }: {
   );
 }
 
+// It opens nothing any more, and is on the list for its Owner to read so.
+const isEnded = ({ state }: With): boolean => state === "restored" || state === "takenOff";
+
 // Why the other Member does not see it now.
 function restsText({ name, state }: With, person: Person): string {
+  // Kind to a Child who shares: it is no verdict on them.
+  if (state === "takenOff") return `${name} does not have this on their list any more. Anyone can tidy their list: it says nothing about what was shared.${person.isMe ? " You can share it again." : ""}`;
   if (state === "restored") return `${name} does not see it. It ended when the app was restored from a Backup, or set back to an earlier version.`;
   if (state === "theirAccessIsOff") return `${name} does not see it while their Access to Health is Off.`;
   return `${name} does not see it while the Access to Health of ${person.name} is Off.`;
 }
 
-function SharedWithMe() {
+function SharedWithMe({ notify }: { notify: Notify }) {
   const now = useNow();
   const asked = useAsked();
   const shared = useQuery(api.health.sharedWithMe, { asked });
+  const leave = useMutation(api.health.leaveShare);
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const [error, setError] = useState<{ shareId: string; text: string } | null>(null);
+
+  function takeOff(shareId: string, owner: string, what: string) {
+    if (leaving !== null) return;
+    if (!window.confirm(`Take ${what} of ${owner} off your list? You no longer see it, and ${owner} sees that it is off your list. They can share it with you again.`)) return;
+    setError(null);
+    // The same words twice are news both times.
+    notify("");
+    setLeaving(shareId);
+    leave({ shareId })
+      .then(() => notify(`Off your list: ${what} of ${owner}.`))
+      .catch((err: unknown) => setError({ shareId, text: userMessage(err) }))
+      .finally(() => setLeaving(null));
+  }
+
   if (!shared) return <p role="status" className="meta">Loading…</p>;
   if (shared.length === 0) return <Empty icon="health">Nobody shares anything with you.</Empty>;
   return (
@@ -227,14 +250,26 @@ function SharedWithMe() {
         {shared.map(({ shareId, owner, since, seen }) => (
           <li key={shareId}>
             <SeenText seen={seen} now={now} />
-            {(seen.what === "kind" || seen.what === "document") && (
-              <Link to="/health/shared" state={{ shareId }} aria-label={`Open ${seenName(seen)} of ${owner}`} className="btn btn-quiet btn-accent">
-                Open
-              </Link>
-            )}
+            <div className="flex flex-wrap gap-1">
+              {(seen.what === "kind" || seen.what === "document") && (
+                <Link to="/health/shared" state={{ shareId }} aria-label={`Open ${seenName(seen)} of ${owner}`} className="btn btn-quiet btn-accent">
+                  Open
+                </Link>
+              )}
+              <button
+                type="button"
+                aria-disabled={leaving !== null}
+                aria-label={leaving === shareId ? undefined : `Take off my list: ${seenName(seen)} of ${owner}`}
+                onClick={() => takeOff(shareId, owner, seenName(seen))}
+                className="btn btn-quiet"
+              >
+                {leaving === shareId ? "Taking it off…" : "Take off my list"}
+              </button>
+            </div>
             <p className="meta w-full">
               {owner} shares this with you since {formatDate(since, now)}
             </p>
+            {error?.shareId === shareId && <p role="alert" className="form-msg alert-msg w-full">{error.text}</p>}
           </li>
         ))}
       </ul>

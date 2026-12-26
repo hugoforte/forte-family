@@ -297,6 +297,7 @@ describe("the form to share", () => {
     state.toShare = { ...(state.toShare as object), isAsked: true };
     show(about("visit", "v1", "theo"), theo);
     expect(main()).toHaveTextContent("You already asked a Parent about sharing this. It waits for their answer.");
+    expect(screen.getByRole("link", { name: "Take it back under Sharing" })).toHaveAttribute("href", "/health/sharing");
     expect(screen.queryByRole("checkbox")).toBeNull();
     state.toShare = { ...(state.toShare as object), isAsked: false, people: [] };
     refresh();
@@ -422,6 +423,21 @@ describe("the page of Sharing", () => {
     expect(state.asked.filter(([name]) => name === "health:toShare")[0][1]).toEqual({ memberId: "dana", what: "visit", of: "v1" });
   });
 
+  it("tells the Owner kindly that one is off the other's list, and offers it again", async () => {
+    state.shares.theo = { shares: [one(VISIT, [{ name: "Wren Marlowe", state: "takenOff", by: "Dana Marlowe" }])], asked: [] };
+    show(sharing("theo"), theo);
+    const said = "Wren Marlowe does not have this on their list any more. Anyone can tidy their list: it says nothing about what was shared.";
+    expect(who("Dentist, Dr. Alvarez")).toEqual([`Wren MarloweSince Dec 20, Dana Marlowe said yesShare againTake off${said} You can share it again.`]);
+    expect(screen.getByRole("link", { name: "Share Dentist, Dr. Alvarez again" })).toBeInTheDocument();
+    click("Take off the list: Dentist, Dr. Alvarez with Wren Marlowe");
+    expect(confirmed).not.toHaveBeenCalled();
+    await waitFor(() => expect(state.calls).toEqual([["health:stopShare", { shareId: "s1" }]]));
+    cleanup();
+    state.people = FAMILY;
+    show(sharing("theo"));
+    expect(who("Dentist, Dr. Alvarez")).toEqual([`Wren MarloweSince Dec 20, Dana Marlowe said yesTake off${said}`]);
+  });
+
   it("offers a Child's share that a restore ended to the Child again, and to no Parent", () => {
     state.shares.theo = { shares: [one(VISIT, [{ name: "Wren Marlowe", state: "restored", by: "Dana Marlowe" }])], asked: [] };
     show(sharing("theo"));
@@ -445,6 +461,90 @@ describe("the page of Sharing", () => {
     expect(screen.queryByRole("link", { name: "Decide in Proposals" })).toBeNull();
   });
 
+  describe("lets a Child take back what they asked for", () => {
+    const asks = [
+      { proposalId: "p1", seen: KIND, with: ["Wren Marlowe"] },
+      { proposalId: "p2", seen: VISIT, with: ["Wren Marlowe"] },
+    ];
+    const taken = "Take it back: Dentist, Dr. Alvarez with Wren Marlowe";
+    beforeEach(() => {
+      state.shares.theo = { shares: [], asked: asks };
+      state.result = { status: "takenBack" };
+    });
+
+    it("after a question, once, and says so when it is gone", async () => {
+      show(sharing("theo"), theo);
+      confirmed.mockReturnValueOnce(false);
+      click(taken);
+      expect(confirmed).toHaveBeenCalledWith("Take this back: Dentist, Dr. Alvarez with Wren Marlowe? No Parent sees it any more. You can ask again.");
+      expect(state.calls).toEqual([]);
+
+      let answer = () => {};
+      state.answer = new Promise((resolve) => (answer = resolve));
+      screen.getByRole("button", { name: taken }).focus();
+      click(taken);
+      click("Taking it back…");
+      expect(state.calls).toEqual([["health:takeBackAsk", { proposalId: "p2" }]]);
+      expect(screen.queryByRole("status")).toBeNull();
+      // The other one stays, with a button of its own.
+      state.shares.theo = { shares: [], asked: asks.slice(0, 1) };
+      refresh();
+      await act(async () => answer());
+      expect(screen.getByRole("status")).toHaveTextContent("Taken back: Dentist, Dr. Alvarez with Wren Marlowe.");
+      expect(screen.getByRole("status")).toHaveFocus();
+      expect(screen.getAllByRole("button", { name: /^Take it back/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Take it back: Pulse with Wren Marlowe"]);
+    });
+
+    it("and says so when it failed, or that it waits for a connection", async () => {
+      show(sharing("theo"), theo);
+      state.failure = new Error("Server Error");
+      click(taken);
+      expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong. Try again.");
+      state.failure = null;
+      state.answer = new Promise(() => {});
+      click(taken);
+      expect(screen.queryByRole("alert")).toBeNull();
+      state.connection = lost;
+      refresh();
+      expect(list("Asked for").getAllByRole("listitem")[1]).toHaveTextContent("No connection, so it still waits for a Parent. It is taken back as soon as there is one: keep this page open.");
+    });
+
+    it("and says so on the page when a Parent's yes took the ask along before the answer came", async () => {
+      show(sharing("theo"), theo);
+      let answer = () => {};
+      state.answer = new Promise((resolve) => (answer = resolve));
+      state.failure = new ConvexError("A Parent has answered this by now.");
+      click(taken);
+      state.shares.theo = { shares: [one(VISIT, [{ name: "Wren Marlowe", by: "Dana Marlowe" }])], asked: asks.slice(0, 1) };
+      refresh();
+      await act(async () => answer());
+      expect(screen.getByRole("status")).toHaveTextContent("Not taken back: Dentist, Dr. Alvarez with Wren Marlowe. A Parent has answered this by now.");
+      expect(screen.getByRole("status")).toHaveFocus();
+    });
+
+    it("and says so anew for a second one of the same name", async () => {
+      state.shares.theo = { shares: [], asked: [asks[1], { ...asks[1], proposalId: "p3" }] };
+      show(sharing("theo"), theo);
+      for (const left of [1, 0]) {
+        const next = screen.getAllByRole("button", { name: taken })[0];
+        next.focus();
+        fireEvent.click(next);
+        expect(screen.queryByRole("status")).toBeNull();
+        state.shares.theo = { shares: [], asked: [{ ...asks[1], proposalId: "p3" }].slice(0, left) };
+        refresh();
+        await act(async () => {});
+        expect(screen.getByRole("status")).toHaveTextContent("Taken back: Dentist, Dr. Alvarez with Wren Marlowe.");
+        expect(screen.getByRole("status")).toHaveFocus();
+      }
+    });
+
+    it("and offers it to no Parent", () => {
+      show(sharing("theo"));
+      expect(screen.getAllByRole("link", { name: "Decide in Proposals" })).toHaveLength(2);
+      expect(screen.queryByRole("button", { name: /^Take it back/ })).toBeNull();
+    });
+  });
+
   it("lists what others share, whose it is, and opens what is more than its row", () => {
     state.withMe = [
       { shareId: "a", owner: "Avery Marlowe", since: day(12, 24), seen: VISIT },
@@ -452,9 +552,56 @@ describe("the page of Sharing", () => {
     ];
     const router = show(sharing());
     const rows = list("Shared with you").getAllByRole("listitem").map((li) => li.textContent);
-    expect(rows).toEqual([expect.stringMatching(/^Dentist, Dr\. Alvarez.*Avery Marlowe shares this with you since Dec 24$/), "CholesterolLab Report · Dec 1 · Northside LabOpenWren Marlowe shares this with you since Dec 25"]);
+    expect(rows).toEqual([expect.stringMatching(/^Dentist, Dr\. Alvarez.*Avery Marlowe shares this with you since Dec 24$/), "CholesterolLab Report · Dec 1 · Northside LabOpenTake off my listWren Marlowe shares this with you since Dec 25"]);
     fireEvent.click(screen.getByRole("link", { name: "Open Lab Report Cholesterol of Wren Marlowe" }));
     expect(router.state.location).toMatchObject({ pathname: "/health/shared", search: "", state: { shareId: "b" } });
+  });
+
+  it("takes what others share off the list after a question, once, and says so", async () => {
+    const visits = { shareId: "a", owner: "Avery Marlowe", since: day(12, 24), seen: VISIT };
+    const report = { shareId: "b", owner: "Wren Marlowe", since: day(12, 25), seen: DOCUMENT };
+    state.withMe = [visits, report];
+    show(sharing());
+    const name = "Take off my list: Lab Report Cholesterol of Wren Marlowe";
+    confirmed.mockReturnValueOnce(false);
+    click(name);
+    expect(confirmed).toHaveBeenCalledWith("Take Lab Report Cholesterol of Wren Marlowe off your list? You no longer see it, and Wren Marlowe sees that it is off your list. They can share it with you again.");
+    expect(state.calls).toEqual([]);
+
+    state.failure = new ConvexError(NOT_YOURS);
+    click(name);
+    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_YOURS);
+    state.failure = null;
+    let answer = () => {};
+    state.answer = new Promise((resolve) => (answer = resolve));
+    screen.getByRole("button", { name }).focus();
+    click(name);
+    expect(screen.queryByRole("alert")).toBeNull();
+    click("Taking it off…");
+    click(/^Take off my list: Dentist/);
+    expect(state.calls.slice(1)).toEqual([["health:leaveShare", { shareId: "b" }]]);
+    state.withMe = [visits];
+    refresh();
+    await act(async () => answer());
+    expect(screen.getByRole("status")).toHaveTextContent("Off your list: Lab Report Cholesterol of Wren Marlowe.");
+    expect(screen.getByRole("status")).toHaveFocus();
+    expect(list("Shared with you").getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("says anew that one is off the list, for a second one of the same name", async () => {
+    const [first, second] = ["a", "b"].map((shareId) => ({ shareId, owner: "Avery Marlowe", since: day(12, 24), seen: VISIT }));
+    state.withMe = [first, second];
+    show(sharing());
+    for (const left of [[second], []]) {
+      const next = screen.getAllByRole("button", { name: /^Take off my list/ })[0];
+      next.focus();
+      fireEvent.click(next);
+      expect(screen.queryByText(/^Off your list/)).toBeNull();
+      state.withMe = left;
+      refresh();
+      await act(async () => {});
+      expect(screen.getByText("Off your list: Dentist, Dr. Alvarez of Avery Marlowe.")).toHaveFocus();
+    }
   });
 
   it("is reached from the Health page, which says how much is shared with the Member, and not what", () => {
@@ -495,7 +642,7 @@ describe("what is shared with a Member", () => {
     expect(screen.queryByRole("button", { name: /copy/ })).toBeNull();
     state.opens = {};
     refresh();
-    expect(main()).toHaveTextContent("This is not shared with you now. Its Owner stopped sharing it, or it was deleted.");
+    expect(main()).toHaveTextContent("This is not shared with you now. Its Owner stopped sharing it or deleted it, or you took it off your list.");
     expect(document.body).not.toHaveTextContent(/Cholesterol|Ferritin/);
     expect(document.querySelector("canvas")).toBeNull();
     expect(state.closed).toEqual(["Ferritin 38"]);

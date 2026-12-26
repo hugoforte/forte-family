@@ -780,8 +780,9 @@ async function holdOf(ctx: QueryCtx | MutationCtx, share: Share) {
 // Whether the other Member sees it now, and if not, why. A share rests while
 // either of the two has no Access to Health: one whose Owner can neither see
 // nor stop it opens nothing.
-export type ShareState = "seen" | "restored" | "theirAccessIsOff" | "ownersAccessIsOff";
+export type ShareState = "seen" | "takenOff" | "restored" | "theirAccessIsOff" | "ownersAccessIsOff";
 async function stateOf(ctx: QueryCtx | MutationCtx, share: Share, owner: Doc<"members">, other: Doc<"members">): Promise<ShareState> {
+  if (share.jobId === undefined) return "takenOff";
   if (!(await holdOf(ctx, share))) return "restored";
   if (!(await hasHealth(ctx, owner))) return "ownersAccessIsOff";
   return (await hasHealth(ctx, other)) ? "seen" : "theirAccessIsOff";
@@ -871,7 +872,8 @@ export async function openToShare(ctx: QueryCtx | MutationCtx, asking: Caller, {
   for (const member of await ctx.db.query("members").take(MAX_MEMBERS)) {
     if (mayOpen(member, owner) || !(await hasHealth(ctx, member))) continue;
     const share = shares.find(({ withId }) => withId === member._id);
-    // One that a restore brought back is not shared: it is shared anew.
+    // One that a restore or the other Member ended is not shared: it is shared
+    // anew.
     people.push({ member, share: share && (await holdOf(ctx, share)) ? share : null });
   }
   return { owner, part, people: people.sort((a, b) => a.member.name.localeCompare(b.member.name)) };
@@ -925,10 +927,21 @@ export async function deleteShare(ctx: MutationCtx, caller: Caller, shareId: str
   return owner;
 }
 
+// Takes what is shared with the caller off their own list. The row stays, and
+// tells its Owner so: a share that went without a word would look like a fault.
+export async function endShareWithMe(ctx: MutationCtx, caller: Caller, shareId: string): Promise<void> {
+  const { share } = await openShare(ctx, caller, shareId);
+  await letGoOf(ctx, share);
+  await ctx.db.patch("healthShares", share._id, { jobId: undefined });
+}
+
 async function dropShare(ctx: MutationCtx, share: Share): Promise<void> {
+  await letGoOf(ctx, share);
+  await ctx.db.delete("healthShares", share._id);
+}
+async function letGoOf(ctx: MutationCtx, share: Share): Promise<void> {
   const job = await holdOf(ctx, share);
   if (job) await ctx.scheduler.cancel(job._id);
-  await ctx.db.delete("healthShares", share._id);
 }
 
 // The shares of a record that goes.

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -94,6 +94,12 @@ function KindsOf({
   onRange: (days: number) => void;
 }) {
   const now = useNow();
+  // "Try again" goes with its press: what comes in its place takes the focus,
+  // unless the Member gave it to something else by then.
+  const isAgain = useRef(false);
+  const takeFocus = useCallback((place: HTMLElement | null) => {
+    if (isAgain.current && document.activeElement === document.body) place?.focus();
+  }, []);
   const latest = useQuery(api.health.latest, { memberId: person._id });
   const recent = useRecent(viewer, person, now);
   if (!latest) return <p role="status" className="meta">Loading…</p>;
@@ -120,7 +126,15 @@ function KindsOf({
     <>
       <div role="group" aria-label="Which kind" className="seg">
         {latest.map((o) => (
-          <button key={o.kind} type="button" aria-pressed={o.kind === kind} onClick={() => onKind(o.kind)}>
+          <button
+            key={o.kind}
+            type="button"
+            aria-pressed={o.kind === kind}
+            onClick={() => {
+              isAgain.current = false;
+              onKind(o.kind);
+            }}
+          >
             {kindName(o.kind)}
           </button>
         ))}
@@ -128,9 +142,20 @@ function KindsOf({
       <PagePart
         key={kind}
         what="The trend"
-        failed={(text) => (
+        failed={(text, again) => (
           <>
             {text}
+            <button
+              ref={takeFocus}
+              type="button"
+              onClick={() => {
+                isAgain.current = true;
+                again();
+              }}
+              className="btn btn-secondary btn-inline"
+            >
+              Try again
+            </button>
             {alerts}
           </>
         )}
@@ -147,6 +172,7 @@ function KindsOf({
           unit={unit}
           now={now}
           alerts={alerts}
+          takeFocus={takeFocus}
         />
       </PagePart>
     </>
@@ -165,10 +191,11 @@ type Shown = {
   unit: WeightUnit;
   now: number;
   alerts: ReactNode;
+  takeFocus: (place: HTMLElement | null) => void;
 };
 
 function TrendOfKind(shown: Shown) {
-  const { title, kind, person, range, onRange, unit, now, alerts } = shown;
+  const { title, kind, person, range, onRange, unit, now, alerts, takeFocus } = shown;
   const since = startOfDay(now, range.days - 1);
   const trend = useQuery(api.health.trend, { memberId: person._id, kind, since });
   return (
@@ -176,7 +203,9 @@ function TrendOfKind(shown: Shown) {
       <div className="col">
         <div className="card">
           <div className="section-head">
-            <h2>{title}</h2>
+            <h2 ref={takeFocus} tabIndex={-1}>
+              {title}
+            </h2>
             <div role="group" aria-label="How far back" className="chips">
               {RANGES.map(({ days, name }) => (
                 <button key={days} type="button" aria-pressed={days === range.days} onClick={() => onRange(days)} className={`btn ${days === range.days ? "btn-primary" : "btn-secondary"}`}>

@@ -5,6 +5,7 @@ import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { fixRouterKey, leftBehind } from "../test/leftBehind";
 
 type Report = { _id: string; kind: string; title: string; from?: string; at: number; isPicture: boolean; isWaiting: boolean; version: number };
 type FileBytes = { contentType: string; bytes: ArrayBuffer };
@@ -678,7 +679,7 @@ describe("a report that is added", () => {
     type("Title", "QQ7");
     await screen.findByText("picked QQ7.pdf, page 1");
     add();
-    const everywhere = JSON.stringify([document.title, router.state.location, router.state.historyAction, { ...localStorage }, { ...sessionStorage }, logged.mock.calls]);
+    const everywhere = leftBehind(document.title, router.state.location, router.state.historyAction, { ...localStorage }, { ...sessionStorage }, logged.mock.calls);
     expect(everywhere).not.toMatch(/QQ7/);
   });
 });
@@ -716,6 +717,9 @@ describe("a Child's reports", () => {
     expect(await screen.findByText("You asked a Parent to change it to this:")).toBeVisible();
     expect(screen.getByText("Allergy test, spring")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    click("Take it back: Allergy test");
+    await status("Taken back: Allergy test.");
+    expect(state.calls).toEqual([["health:takeBackAsk", { proposalId: "p2" }]]);
   });
 
   it("are deleted by a Parent", async () => {
@@ -1060,6 +1064,7 @@ describe("the values of an open report", () => {
   });
 
   it("wait when the Member goes to another page, and a sign-out asks", async () => {
+    fixRouterKey("d0v38f3n");
     const router = await openForm();
     put("Ferritin");
     put("38");
@@ -1078,7 +1083,7 @@ describe("the values of an open report", () => {
     expect(screen.getByText(/What you wrote about a report is not saved\./)).toBeVisible();
     expect(state.signOut).not.toHaveBeenCalled();
     expect(logged).not.toHaveBeenCalled();
-    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.history.state, document.title, router.state.location])).not.toMatch(/Ferritin|Iron|38/);
+    expect(leftBehind({ ...localStorage }, { ...sessionStorage }, window.history.state, document.title, router.state.location)).not.toMatch(/Ferritin|Iron|38/);
   });
 
   it("arrive also when the page is left while they are on their way", async () => {
@@ -1167,6 +1172,9 @@ describe("the values of an open report", () => {
     expect(screen.getByText("1 other value stays as it is.")).toBeVisible();
     expect(screen.getByText("It waits for their answer.")).toBeVisible();
     expect(screen.queryByRole("button", { name: /the values$/ })).toBeNull();
+    click("Take it back: the values of Allergy test");
+    await status("Taken back: the values of Allergy test.");
+    expect(state.calls.at(-1)).toEqual(["health:takeBackAsk", { proposalId: "p" }]);
   });
 
   it("are typed in only once a Parent said yes to the report", async () => {
@@ -1183,6 +1191,7 @@ describe("the values of an open report", () => {
     click("Theo");
     await openReport("Allergy test");
     expect(screen.getByText("Theo asked for this:")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Take it back/ })).toBeNull();
     click("Type in the values");
     expect(screen.getByText("Theo asked for a change to these values, which waits in Proposals. Saving yours ends it.")).toBeVisible();
   });

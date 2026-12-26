@@ -9,7 +9,7 @@ import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { ACCESS_LEVEL_NAMES, AREA_NAMES, type Area, type Change } from "./accessRules";
 import { recordActivity } from "./activity";
 import { CHORE_KINDS } from "./chores";
-import { DOCUMENT_CHANGES, forgetDeclined } from "./documents";
+import { DOCUMENT_CHANGES, dropFileOf } from "./documents";
 import { EXERCISE_KINDS } from "./exercises";
 import { MEDICATION_CHANGES } from "./medications";
 import { OBSERVATION_CHANGES } from "./observations";
@@ -142,7 +142,7 @@ export async function markDecided(
   parent: Doc<"members">,
 ): Promise<void> {
   // The file that a Child asked to add is stored already, and goes with a no.
-  if (!approve) await forgetDeclined(ctx, proposal);
+  if (!approve) await dropFileOf(ctx, proposal);
   await ctx.db.patch("proposals", proposal._id, {
     status: approve ? "approved" : "declined",
     decidedById: parent._id,

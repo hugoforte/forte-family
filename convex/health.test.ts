@@ -12,6 +12,7 @@ import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
 import { addDocument, askedDocuments, documentOf, editDocument, fileOf, listDocuments, proposedDocument, removeDocument, takeBackDocument } from "./lib/documents";
 import { healthPeople, NO_SUCH_RECORD, readSince, SHARES_THEIR_OWN } from "./lib/healthAccess";
+import { takeBackAsk } from "./lib/healthAsks";
 import {
   addObservation,
   editObservation,
@@ -420,8 +421,20 @@ const FUNCTIONS: Record<string, HealthFunction> = {
     parent: "refused",
     refused: "This report waits for a Parent. Decide about it in Proposals.",
     child: "takenBack",
+    // What takes something back is never refused to whoever may see it.
     suggested: "takenBack",
+    atSee: "takenBack",
     ofWaiting: true,
+  },
+  "health:takeBackAsk": {
+    call: (as, { proposalId }) => as.mutation(api.health.takeBackAsk, { proposalId }),
+    core: (ctx, caller, { proposalId }) => takeBackAsk(ctx, caller, { proposalId }),
+    parent: "refused",
+    refused: "This waits for a Parent. Decide about it in Proposals.",
+    child: "takenBack",
+    suggested: "takenBack",
+    atSee: "takenBack",
+    ofProposals: true,
   },
   "health:values": {
     call: (as, { documentId }) => as.query(api.health.values, { documentId }),
@@ -504,7 +517,7 @@ const ABOUT_NO_RECORD = ["health:people", "health:hasReminders", "health:sharedW
 
 // Those that open a share, to the Member it is shared with and to nobody who may
 // open the record anyway. healthShares.test.ts calls each as every kind of caller.
-const BY_SHARE = ["health:shared", "health:sharedObservations", "health:sharedFile"];
+const BY_SHARE = ["health:shared", "health:sharedObservations", "health:sharedFile", "health:leaveShare"];
 
 // Those that run by themselves, for a Reminder or a share. No
 // caller reaches them, and doseReminders.test.ts and healthShares.test.ts say

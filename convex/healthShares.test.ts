@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { CANNOT_SHARE_WITH, MAX_SHARES, NO_SUCH_RECORD, SHARES_THEIR_OWN } from "./lib/healthAccess";
-import { sharedFileOf, sharedObservationsOf, sharedOf, sharedWith } from "./lib/shares";
+import { leaveShare, sharedFileOf, sharedObservationsOf, sharedOf, sharedWith } from "./lib/shares";
 import { demoPdf } from "./seedFiles";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
@@ -334,6 +334,99 @@ describe("to stop", () => {
       expect([level, await f.as.sam.mutation(api.health.stopShare, { shareId })]).toEqual([level, { status: "stopped" }]);
       await opensNothing(f.as.robin, shareId);
     }
+  });
+});
+
+describe("to take what others share off one's own list", () => {
+  const leave = async (as: As, shareId: string) => await as.mutation(api.health.leaveShare, { shareId });
+
+  it("ends that share by every way, leaves the others theirs, and can be shared again", async () => {
+    const t = newTest();
+    const f = await family(t);
+    for (const what of WHATS) {
+      const [withAlex, withSam] = await share(f, "pat", what, ["alex", "sam"]);
+      expect(await leave(f.as.alex, withAlex)).toEqual({ status: "left" });
+      await opensNothing(f.as.alex, withAlex);
+      expect(await isOpen(f.as.sam, withSam)).toBe(true);
+      // The Owner reads that it ended, and nothing of theirs is gone.
+      expect(await statesOf(f, "pat")).toEqual([`${what} Alex takenOff`, `${what} Sam seen`]);
+      // A second tap, or one on another device.
+      expect(await refusal(leave(f.as.alex, withAlex))).toBe(NO_SUCH_RECORD);
+      expect((await f.as.pat.query(api.health.toShare, { memberId: f.ids.pat, what, of: f.of.pat[what] })).people).toMatchObject([{ name: "Alex", isSharedWith: false }, {}, { name: "Sam", isSharedWith: true }]);
+      const [again] = await share(f, "pat", what, ["alex"]);
+      expect(await isOpen(f.as.alex, again)).toBe(true);
+      expect((await rows(t)).filter(({ of }) => of === f.of.pat[what])).toHaveLength(2);
+      for (const shareId of [again, withSam]) await f.as.pat.mutation(api.health.stopShare, { shareId });
+    }
+  });
+
+  it("is for the Member it is shared with alone, whatever their Access but Off", async () => {
+    const t = newTest();
+    const f = await family(t);
+    for (const [owner, other] of PAIRS) {
+      const [shareId] = await share(f, owner, "visit", [other]);
+      const before = await rows(t);
+      for (const who of PEOPLE) if (who !== other) expect([owner, who, await refusal(leave(f.as[who], shareId))]).toEqual([owner, who, NO_SUCH_RECORD]);
+      for (const who of ["stranger", "signedOut"] as const) expect(await refusal(leave(f.as[who], shareId))).toMatch(/^Not signed in/);
+      for (const id of [f.of[owner].visit, f.ids[owner], "", "no such id"]) expect(await refusal(leave(f.as[other], id))).toBe(NO_SUCH_RECORD);
+      expect(await rows(t)).toEqual(before);
+      if (isChild(other)) {
+        await setAccess(f, other, "off");
+        expect(await refusal(leave(f.as[other], shareId))).toBe("No Access to Health");
+        expect(await rows(t)).toEqual(before);
+        await setAccess(f, other, "see");
+      }
+      expect(await leave(f.as[other], shareId)).toEqual({ status: "left" });
+      if (isChild(other)) await setAccess(f, other, "act");
+      await f.as[owner].mutation(api.health.stopShare, { shareId });
+    }
+    expect(await rows(t)).toEqual([]);
+  });
+
+  it("is not for an Agent, whatever its Access", async () => {
+    const t = newTest();
+    const f = await family(t);
+    const [shareId] = await share(f, "pat", "visit", ["alex"]);
+    for (const subject of [{ kind: "familyAgent" as const }, { kind: "agent" as const, memberId: f.ids.alex }]) await f.as.pat.mutation(api.access.set, { subject, area: "health", level: "act" });
+    const alex = await t.run(async (ctx) => (await ctx.db.get("members", f.ids.alex))!);
+    for (const caller of [{ kind: "familyAgent" as const }, { kind: "agent" as const, member: alex }]) {
+      expect(await refusal(t.run(async (ctx) => await leaveShare(ctx, caller, { shareId })))).toBe("No Agent has Access to Health yet");
+    }
+    expect(await isOpen(f.as.alex, shareId)).toBe(true);
+  });
+
+  it("holds: no job brings it back, and the Owner takes it off their list without a word to anyone", async () => {
+    const t = newTest();
+    const f = await family(t);
+    const [shareId] = await share(f, "sam", "kind", ["robin"]);
+    const said = (await f.as.pat.query(api.activity.recent, {})).length;
+    const jobs = async () => await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).length);
+    const set = await jobs();
+    await leave(f.as.robin, shareId);
+    // Neither the Activity nor a notification says that a Child did not keep it.
+    expect(await jobs()).toBe(set);
+    expect(await f.as.pat.query(api.activity.recent, {})).toHaveLength(said);
+    expect(await pendingJobs(t)).toBe(0);
+    vi.advanceTimersByTime(20 * DAY + 1);
+    await t.finishInProgressScheduledFunctions();
+    await opensNothing(f.as.robin, shareId);
+    for (const who of ["sam", "pat", "alex"] as const) expect(await statesOf(f, "sam", who)).toEqual(["kind Robin takenOff"]);
+    // Whatever the Access of either of the two is by then.
+    await setAccess(f, "robin", "off");
+    expect(await statesOf(f, "sam")).toEqual(["kind Robin takenOff"]);
+    await f.as.sam.mutation(api.health.stopShare, { shareId });
+    expect(await rows(t)).toEqual([]);
+  });
+
+  it("does not come back with a restore of an older Backup either", async () => {
+    const t = newTest();
+    const f = await family(t);
+    const [shareId] = await share(f, "pat", "visit", ["alex"]);
+    const [backedUp] = await rows(t);
+    await leave(f.as.alex, shareId);
+    await t.run(async (ctx) => ctx.db.patch("healthShares", backedUp._id, { jobId: backedUp.jobId }));
+    await opensNothing(f.as.alex, shareId);
+    expect(await statesOf(f, "pat")).toEqual(["visit Alex restored"]);
   });
 });
 

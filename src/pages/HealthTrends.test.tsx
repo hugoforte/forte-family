@@ -301,6 +301,48 @@ describe("while it loads, and when it fails", () => {
     expect(chart()).toBeInTheDocument();
   });
 
+  it("asks again when the Member says so, as often as it takes, and stays with the kind and the time picked", () => {
+    show(dana, { whose: "dana", kind: "bloodPressure" });
+    fireEvent.click(button("30 days"));
+    state.trend = new Error("Server Error");
+    refresh();
+    expect(screen.getByRole("alert")).toHaveTextContent("The trend could not load.");
+    const before = state.asked.length;
+    button("Try again").focus();
+    fireEvent.click(button("Try again"));
+    // It failed once more: the button is there, and has the focus.
+    expect(state.asked.length).toBeGreaterThan(before);
+    expect(screen.getByRole("alert")).toHaveTextContent("The trend could not load.");
+    expect(button("Try again")).toHaveFocus();
+
+    state.trend = "loading";
+    fireEvent.click(button("Try again"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Blood pressure" })).toHaveFocus();
+    state.trend = new Error("Server Error");
+    refresh();
+    expect(button("Try again")).toHaveFocus();
+    state.trend = undefined;
+    fireEvent.click(button("Try again"));
+    expect(chart()).toHaveAccessibleName(/^Blood pressure: 20 Observations/);
+    expect(button("30 days")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    // Another kind is another press, and Safari gives its button no focus.
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.click(button("Pulse"));
+    expect(screen.getByRole("heading", { name: "Pulse" })).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("takes no focus that the Member did not give it", () => {
+    show();
+    expect(document.body).toHaveFocus();
+    state.trend = new Error("Server Error");
+    refresh();
+    expect(button("Try again")).not.toHaveFocus();
+  });
+
   it("starts afresh with the next Member, too, on the same kind", () => {
     state.points = { dana: { pulse: daily(40, () => 60) }, theo: { pulse: daily(40, () => 80) } };
     state.trend = new Error("Server Error");
