@@ -126,7 +126,15 @@ function KindsOf({
     <>
       <div role="group" aria-label="Which kind" className="seg">
         {latest.map((o) => (
-          <button key={o.kind} type="button" aria-pressed={o.kind === kind} onClick={() => onKind(o.kind)}>
+          <button
+            key={o.kind}
+            type="button"
+            aria-pressed={o.kind === kind}
+            onClick={() => {
+              isAgain.current = false;
+              onKind(o.kind);
+            }}
+          >
             {kindName(o.kind)}
           </button>
         ))}

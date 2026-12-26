@@ -327,6 +327,12 @@ describe("while it loads, and when it fails", () => {
     expect(chart()).toHaveAccessibleName(/^Blood pressure: 20 Observations/);
     expect(button("30 days")).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    // Another kind is another press, and Safari gives its button no focus.
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.click(button("Pulse"));
+    expect(screen.getByRole("heading", { name: "Pulse" })).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
   });
 
   it("takes no focus that the Member did not give it", () => {
