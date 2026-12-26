@@ -56,6 +56,13 @@ export function CalendarDot({ calendar }: { calendar: Pick<WeekCalendar, "color"
   return <span aria-hidden="true" data-color={calendar.color} className="cal-dot" />;
 }
 
+// Whom a calendar is shown to, after "Seen by".
+export const seenByWords = (seenBy: FunctionReturnType<typeof api.calendar.addTo>[number]["seenBy"]): string => {
+  if (seenBy === "everyone") return "everyone";
+  if (typeof seenBy === "string") return "Parents only";
+  return seenBy.map(({ name }) => name).join(", ");
+};
+
 // Times that stay whole at the end of a line: never "9:15" and then "AM".
 export const unbroken = (times: string): string => times.replace(/(\d) (?=[AP]M\b)/g, "$1\u00a0");
 

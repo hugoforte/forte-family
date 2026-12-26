@@ -32,6 +32,7 @@ const BACK = [
   { from: "/health", to: "/more", label: "More" },
   { from: "/calendar", to: "/more", label: "More" },
   { from: "/calendar/event/:id", to: "/calendar", label: "Calendar" },
+  { from: "/calendar/new", to: "/calendar", label: "Calendar" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },
@@ -49,7 +50,8 @@ const BACK = [
 // The Member whose Health a page shows, from the state of its address.
 const whoseOf = (state: unknown): unknown => (state as { whose?: string } | null | undefined)?.whose;
 
-// The week an Event was opened from, for the way back to it (EventLink).
+// The week that an Event, or the form of a new one, was opened from, for the way
+// back to it (EventLink, and AddLink in Calendar.tsx).
 function weekSearch(state: unknown): string {
   const week = (state as { week?: unknown } | null | undefined)?.week;
   return typeof week === "string" && fromDateInput(week) !== undefined ? `?week=${week}` : "";

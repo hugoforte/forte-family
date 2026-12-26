@@ -77,6 +77,7 @@ What the app writes to a calendar goes through [`convex/lib/calendarChanges.ts`]
 - The app chooses the Event's id before it sends anything. So a person can send one that is `notKnown` again, and the calendar has one Event and not two. Only one try is on its way at a time. When another try gets a no, the Event stays `notKnown`, because the first one may have arrived.
 - An Event that arrived is in the copy at once, and a read of what changed follows. A read that was under way starts again, because it may not know the Event yet.
 - The whole Family together may add 20 Events in an hour and 50 in a day, and each try counts. The one that reaches a limit tells the Parents, with a notification and a line in the Activity, which names whoever asked only when every Parent sees that calendar. After it the app refuses until there is room again.
+- A Parent asks with "Add an Event" under the week, which is there only for whoever may add to a calendar. What is typed stays, in the memory of the app alone, until the Event is on the calendar or the Parent leaves it: also when it fails, and on another page meanwhile.
 - Times go as those of the clocks in a named time zone, never as a number of hours from UTC alone. A time that the clocks skip is refused. Of the two times in the hour that comes twice the app takes the first.
 
 To write one, export a `CalendarConnector` ([`types.ts`](../../convex/connectors/types.ts)) from a folder of its own and add it to `CALENDAR_CONNECTORS`:

@@ -3,7 +3,7 @@
 // its own. All Events are made up.
 import { describe, expect, it } from "vitest";
 import { atMinutes } from "../../convex/lib/repeat";
-import { choresOn, daysOf, gapOn, notesOn, ofDay, timesOn, timesThere, weekFrom, weekName, weekStart, whenLines, type Calendar, type Occurrence } from "./week";
+import { addressOfWeek, choresOn, daysOf, gapOn, notesOn, ofDay, timesOn, timesThere, weekFrom, weekName, weekStart, whenLines, type Calendar, type Occurrence } from "./week";
 
 const DAY = 24 * 60 * 60_000;
 const NY = "America/New_York";
@@ -35,6 +35,10 @@ describe("the week an address stands for", () => {
 
   it.each([null, "", "soon", "2027-13-40", "2027-01-04T10:00", "1900-01-01", "9999-12-31", "+275760-09-13", "-1"])("%j is this week", (param) => {
     expect(weekFrom(param, MONDAY + 2)).toBe(MONDAY);
+  });
+
+  it("has the address of its Monday, and this one the plain one", () => {
+    expect([-1, 0, 6, 7].map((days) => addressOfWeek(MONDAY + days, MONDAY + 2))).toEqual(["/calendar?week=2026-12-28", "/calendar", "/calendar", "/calendar?week=2027-01-11"]);
   });
 
   it("is named by its first and last day, with the year when it is not this one", () => {

@@ -1,8 +1,12 @@
-import { useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useQueries, type RequestForQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "../../convex/_generated/api";
 import { dayOf } from "../../convex/lib/repeat";
 import { CalendarDot, CalendarNotes, EventLink, firstNames, ForWhom, isFailure, unbroken, useWeek, type Week } from "../design/calendarUi";
+import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { NoConnection, useIsLost } from "../design/healthUi";
 import { Icon } from "../design/Icon";
@@ -10,6 +14,7 @@ import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { agoText, deviceTimeZone, toDateInput } from "../lib/time";
 import { choresOn, clock, dayNumber, fullDayName, gapOn, notesOn, ofDay, WEEK_DAYS, weekdayName, weekFrom, weekName, weekStart, type Gap } from "../lib/week";
+import { useUnsavedEvent } from "./openEvent";
 
 const addressOf = (first: number) => `/calendar?week=${toDateInput(first)}`;
 
@@ -32,6 +37,7 @@ export function Calendar() {
       <div className="page-head">
         <h1>Calendar</h1>
       </div>
+      <Added />
       {content}
     </section>
   );
@@ -45,8 +51,40 @@ export function Calendar() {
       <NoConnection />
       {week && <Notes week={week} first={first} now={now} choresFailed={isFailure(chores)} />}
       <Days week={week} chores={chores} first={first} today={today} zone={zone} now={now} isLost={isLost} backTo={isThisWeek ? undefined : toDateInput(first)} />
+      <AddLink day={isThisWeek ? today : first} week={isThisWeek ? undefined : toDateInput(first)} />
       {week && <Key week={week} now={now} hasChores={chores !== undefined && !(chores instanceof Error)} />}
     </>,
+  );
+}
+
+// Said once, in the week that shows a new Event as soon as it was added
+// (openEvent.tsx): the history forgets it, so a step back or a reload does not say
+// it again.
+function Added() {
+  const { state, pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const [added] = useState((state as { isAdded?: boolean } | null)?.isAdded === true ? { search } : null);
+  useEffect(() => {
+    if (added) void navigate(`${pathname}${search}`, { replace: true });
+  }, []);
+  return <PageMessage message={added?.search === search ? "The Event was added." : null} takesFocus />;
+}
+
+// Not useQuery, which throws: without an answer the week still stands.
+const ADD_TO: RequestForQueries = { addTo: { query: api.calendar.addTo, args: {} } };
+
+// The way to a new Event on a day, for whoever may add one. `week` as for EventLink.
+function AddLink({ day, week }: { day: number; week?: string }) {
+  const { addTo } = useQueries(ADD_TO) as { addTo?: FunctionReturnType<typeof api.calendar.addTo> | Error };
+  const waits = useUnsavedEvent()?.unsaved === true;
+  if (!waits && (!Array.isArray(addTo) || addTo.length === 0)) return null;
+  return (
+    <div className="week-add">
+      {waits && <p className="meta">You wrote an Event that is not added yet.</p>}
+      <Link to={`/calendar/new?day=${toDateInput(day)}`} state={week === undefined ? undefined : { week }} className="btn btn-primary btn-lg btn-block">
+        Add an Event
+      </Link>
+    </div>
   );
 }
 

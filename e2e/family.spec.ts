@@ -208,6 +208,47 @@ test("the address of an Event on the Parents' calendar opens nothing for a Child
   await expect(child.getByText("Budget evening")).toHaveCount(0);
 });
 
+test("an Event that a Parent adds is in the week at once, once, and a Child sees it", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const title = `Dentist ${Date.now()}`;
+  await parent.goto("/calendar");
+  await parent.getByRole("link", { name: "Next week" }).click();
+  await expect(parent).toHaveURL(/\?week=/);
+  const address = parent.url();
+  await parent.getByRole("link", { name: "Add an Event" }).click();
+  const form = parent.getByRole("form", { name: "Add an Event" });
+  await form.getByLabel("What").fill(title);
+  await form.getByLabel("Place").fill("12 Example Street");
+  await form.getByLabel("Note").fill("Bring the card.");
+  await expect(form.getByLabel("Calendar")).toHaveAccessibleDescription("Seen by everyone");
+  await form.getByLabel("Sam Example").check();
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(parent.getByText("The Event was added.")).toBeVisible();
+  await expect(parent).toHaveURL(address);
+  const added = parent.getByRole("listitem").getByRole("link", { name: new RegExp(`^${title} `) });
+  await expect(added).toHaveCount(1);
+  await expect(added).toHaveAccessibleName(/· Sam Calendar: Family$/);
+  await expectPhoneLayout(parent);
+  // A step back goes to the week, not to a form that would add it again.
+  await parent.goBack();
+  await expect(parent.getByRole("form", { name: "Add an Event" })).toHaveCount(0);
+  await parent.goto(address);
+  await expect(added).toHaveCount(1);
+
+  const child = await signedIn("child");
+  await child.goto(address);
+  await child.getByRole("link", { name: new RegExp(`^${title} `) }).click();
+  await expect(child.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(child.getByText("Bring the card.")).toBeVisible();
+  // A Child adds none yet, by the week or by the address.
+  await child.goto(address);
+  await expect(child.getByRole("list", { name: /^The week, / })).toBeVisible();
+  await expect(child.getByRole("link", { name: "Add an Event" })).toHaveCount(0);
+  await child.goto("/calendar/new");
+  await expect(child.getByText("There is no calendar that you can add an Event to.")).toBeVisible();
+  await expectPhoneLayout(child);
+});
+
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {
   const { held } = await holdHealthChanges(page);
   // Playwright presses "Leave" when the browser asks before a page goes.

@@ -4,7 +4,7 @@
 // day by this: a day says "Nothing" only when the app knows that there is nothing.
 import { DATES_APART, isDay } from "../../convex/lib/calendarRules";
 import { atMinutes, dayOf, isTimeZone, nextDue, minutesOfDay, type Repeats } from "../../convex/lib/repeat";
-import { agoText, deviceTimeZone, fromDateInput } from "./time";
+import { agoText, deviceTimeZone, fromDateInput, toDateInput } from "./time";
 
 export const WEEK_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
@@ -14,11 +14,17 @@ const DAY_MS = 24 * 60 * 60_000;
 // The Monday of a day's week. Day 0 was a Thursday.
 export const weekStart = (day: number): number => day - ((day + 3) % WEEK_DAYS);
 
-// The week that ?week= stands for, by any of its days, or else today's.
-export function weekFrom(param: string | null, today: number): number {
+// A day in an address, or nothing for what is none.
+export function dayFrom(param: string | null): number | undefined {
   const day = param !== null && /^\d{4}-\d{2}-\d{2}$/.test(param) ? fromDateInput(param) : undefined;
-  return weekStart(day !== undefined && isDay(day) && isDay(day + WEEK_DAYS) ? day : today);
+  return day !== undefined && isDay(day) && isDay(day + WEEK_DAYS) ? day : undefined;
 }
+
+// The week that ?week= stands for, by any of its days, or else today's.
+export const weekFrom = (param: string | null, today: number): number => weekStart(dayFrom(param) ?? today);
+
+// The address of a day's week: the plain one for the week of today.
+export const addressOfWeek = (day: number, today: number): string => (weekStart(day) === weekStart(today) ? "/calendar" : `/calendar?week=${toDateInput(weekStart(day))}`);
 
 const dayWords = (day: number, words: Intl.DateTimeFormatOptions) => new Date(day * DAY_MS).toLocaleDateString(undefined, { ...words, timeZone: "UTC" });
 const yearOf = (day: number) => new Date(day * DAY_MS).getUTCFullYear();
@@ -121,7 +127,7 @@ export function whenLines(e: Occurrence, zone: string, now: number): string[] {
 }
 
 // "in Paris", from "Europe/Paris".
-const placeOf = (zone: string) => (/^(Etc\/)?(UTC|GMT|UCT|Zulu)$/.test(zone) ? "UTC" : `in ${zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ")}`);
+export const placeOf = (zone: string) => (/^(Etc\/)?(UTC|GMT|UCT|Zulu)$/.test(zone) ? "UTC" : `in ${zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ")}`);
 
 // The times of an Event by the clocks where it is, when those show another time
 // than this device: on a trip, or for a call with someone far away. With the

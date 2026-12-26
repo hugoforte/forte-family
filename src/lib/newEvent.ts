@@ -1,0 +1,101 @@
+// What is typed in the form of a new Event, as its inputs hold it, and what the app
+// is asked for with it (convex/lib/calendarAsks.ts). Times are those of a clock on
+// the wall all the way, so none of this turns one into a moment.
+import type { WallTime } from "../../convex/lib/calendarAsks";
+import { dayOf, minutesOfDay, momentsAt } from "../../convex/lib/repeat";
+import { fromDateInput, toDateInput } from "./time";
+
+export type TypedEvent = {
+  title: string;
+  allDay: boolean;
+  // "2027-01-06T16:00", as a datetime-local input holds it, for one with times.
+  starts: string;
+  ends: string;
+  // "2027-01-06", as a date input holds it, for one that lasts all day.
+  firstDay: string;
+  lastDay: string;
+  place: string;
+  notes: string;
+  calendarId: string;
+  memberIds: string[];
+};
+
+const MINUTE_MS = 60_000;
+const DAY_MINUTES = 24 * 60;
+const HOUR = 60;
+const MORNING = 9 * HOUR;
+
+// The minutes on the wall since day 0, only to count with: no moment in time.
+type Wall = number;
+const wallOf = ({ day, minutes }: WallTime): Wall => day * DAY_MINUTES + minutes;
+const toInput = (wall: Wall): string => new Date(wall * MINUTE_MS).toISOString().slice(0, 16);
+const dateOf = (input: string): string => input.slice(0, 10);
+const clockOf = (input: string): string => input.slice(11);
+
+function wallTime(input: string): WallTime | undefined {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(input)) return undefined;
+  const at = Date.parse(`${input.slice(0, 16)}Z`) / MINUTE_MS;
+  return Number.isNaN(at) ? undefined : { day: Math.floor(at / DAY_MINUTES), minutes: at % DAY_MINUTES };
+}
+const wall = (input: string): Wall | undefined => {
+  const time = wallTime(input);
+  return time && wallOf(time);
+};
+
+// An empty form for a day: from the next hour when that is today, or else from the
+// morning, and an hour long.
+export function blankEvent(day: number, now: number, zone: string, calendarId: string): TypedEvent {
+  const nextHour = (Math.floor(minutesOfDay(now, zone) / HOUR) + 1) * HOUR;
+  const minutes = day === dayOf(now, zone) ? Math.min(nextHour, DAY_MINUTES - HOUR) : MORNING;
+  const starts = wallOf({ day, minutes });
+  const date = toDateInput(day);
+  return { title: "", allDay: false, starts: toInput(starts), ends: toInput(starts + HOUR), firstDay: date, lastDay: date, place: "", notes: "", calendarId, memberIds: [] };
+}
+
+// Another start, or another first day: the end goes along, so that the Event stays
+// as long as it was.
+export function withStarts(typed: TypedEvent, value: string): TypedEvent {
+  if (typed.allDay) {
+    const [before, after, last] = [typed.firstDay, value, typed.lastDay].map(fromDateInput);
+    if (after === undefined || last === undefined) return { ...typed, firstDay: value };
+    return { ...typed, firstDay: value, lastDay: toDateInput(before === undefined ? Math.max(after, last) : last + after - before) };
+  }
+  const [before, after, ends] = [typed.starts, value, typed.ends].map(wall);
+  if (after === undefined || ends === undefined) return { ...typed, starts: value };
+  const moved = before === undefined ? (ends > after ? ends : after + HOUR) : ends + after - before;
+  return { ...typed, starts: value, ends: toInput(moved) };
+}
+
+// From times to whole days, or back. The days go along, and the times wait.
+export function withAllDay(typed: TypedEvent, allDay: boolean): TypedEvent {
+  if (allDay) {
+    const [starts, ends] = [wall(typed.starts), wall(typed.ends)];
+    // One that ends at midnight is not on the day after.
+    const lastDay = starts !== undefined && ends !== undefined && ends > starts ? dateOf(toInput(ends - 1)) : dateOf(typed.ends);
+    return { ...typed, allDay, firstDay: dateOf(typed.starts), lastDay };
+  }
+  const on = (date: string, input: string) => (date === "" || input === "" ? "" : `${date}T${clockOf(input)}`);
+  const [starts, ends] = [on(typed.firstDay, typed.starts), on(typed.lastDay, typed.ends)];
+  const [from, to] = [wall(starts), wall(ends)];
+  const isBefore = from !== undefined && to !== undefined && (to <= from || to % DAY_MINUTES === 0);
+  return { ...typed, allDay, starts, ends: isBefore ? toInput(to + DAY_MINUTES) : ends };
+}
+
+// The Event that the app is asked for. A time that is missing is left out, and
+// parseAsked says so.
+export function askedFrom(typed: TypedEvent, timeZone: string) {
+  const { title, place, notes, memberIds } = typed;
+  const when = typed.allDay
+    ? { firstDay: fromDateInput(typed.firstDay), lastDay: fromDateInput(typed.lastDay) }
+    : { start: wallTime(typed.starts), end: wallTime(typed.ends), timeZone };
+  return { title, place, notes, when, memberIds };
+}
+
+// Whether the clocks go back over this time, so that it comes a second time.
+export function comesTwice(input: string, timeZone: string): boolean {
+  const time = wallTime(input);
+  return time !== undefined && momentsAt(time.day, time.minutes, timeZone).length > 1;
+}
+
+// The first day it is on.
+export const dayOfTyped = (typed: TypedEvent): number | undefined => (typed.allDay ? fromDateInput(typed.firstDay) : wallTime(typed.starts)?.day);

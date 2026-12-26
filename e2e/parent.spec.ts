@@ -449,6 +449,44 @@ test.describe("the Calendar", () => {
     await expect(name).toHaveText(/^This week, /);
     await expect(name).toBeFocused();
   });
+
+  // family.spec.ts adds one. The calendar of Robin's band takes none, on a preview.
+  test("an Event that a calendar does not take stays as it was typed, by the keyboard alone", async ({ page }) => {
+    await page.goto("/calendar");
+    await page.getByRole("link", { name: "Next week" }).click();
+    await expect(page).toHaveURL(/\?week=/);
+    const address = page.url();
+    await page.getByRole("link", { name: "Add an Event" }).focus();
+    await page.keyboard.press("Enter");
+    const form = page.getByRole("form", { name: "Add an Event" });
+    await expect(page.getByRole("heading", { level: 1, name: "Add an Event" })).toBeFocused();
+    expect(new URL(page.url()).searchParams.get("day")).toBe(new URL(address).searchParams.get("week"));
+    await expectPhoneLayout(page);
+
+    await page.keyboard.press("Tab");
+    await expect(form.getByLabel("What")).toBeFocused();
+    await page.keyboard.type("Extra rehearsal");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await expect(form.getByLabel("First day")).toHaveValue(new URL(address).searchParams.get("week")!);
+    await expectPhoneLayout(page);
+    await page.keyboard.press("Space");
+    await expect(form.getByLabel("Starts")).toHaveValue(/T09:00$/);
+    await form.getByLabel("Calendar").focus();
+    await page.keyboard.type("Robin");
+    await expect(form.getByLabel("Calendar")).toHaveAccessibleDescription(/^Seen by /);
+    await page.keyboard.press("Enter");
+    await expect(form.getByRole("alert")).toHaveText("The calendar takes no Events from the app right now, so nothing was added.");
+    await expect(form.getByLabel("What")).toHaveValue("Extra rehearsal");
+    await expect(form.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
+    await expectPhoneLayout(page);
+
+    // Playwright presses "OK" when the page asks whether to leave.
+    page.once("dialog", (dialog) => void dialog.accept());
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(page).toHaveURL(address);
+    await expect(page.getByText("Extra rehearsal")).toHaveCount(0);
+  });
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

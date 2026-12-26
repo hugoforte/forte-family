@@ -28,6 +28,7 @@ import { HealthTrends } from "./pages/HealthTrends";
 import { HealthVisits } from "./pages/HealthVisits";
 import { Calendar } from "./pages/Calendar";
 import { CalendarEvent } from "./pages/CalendarEvent";
+import { CalendarNew } from "./pages/CalendarNew";
 import { OpenForms } from "./pages/openForms";
 import { LostWithSession } from "./pages/UnsavedForms";
 import { Notifications } from "./pages/Notifications";
@@ -125,6 +126,7 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/health/shared" element={<HealthShared viewer={viewer} />} />
           <Route path="/calendar" element={<Calendar />} />
           <Route path="/calendar/event/:id" element={<CalendarEvent />} />
+          <Route path="/calendar/new" element={<CalendarNew viewer={viewer} />} />
           <Route path="/reminder" element={<Reminder />} />
           <Route path="/notifications" element={<Notifications viewer={viewer} />} />
           <Route path="/theme" element={<Theme viewer={viewer} />} />

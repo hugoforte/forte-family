@@ -1,22 +1,25 @@
 import { useEffect, type ReactNode } from "react";
 import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
 import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
+import { OpenEventProvider, useUnsavedEvent, WatchEvent } from "./openEvent";
 import type { Unsaved } from "./openForm";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
 
-// Every form of Health that waits for a Member who left its page, and every
-// change of a Dose that is not saved, around the pages of a signed-in Member,
-// so it goes with them.
+// Every form that waits for a Member who left its page, and every change of a Dose
+// that is not saved, around the pages of a signed-in Member, so it goes with them.
 export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolean) => void; children: ReactNode }) {
   return (
     <OpenVisitProvider>
       <OpenMedicationProvider>
         <OpenDocumentProvider>
-          <DoseChangesProvider>
-            <Watch onUnsaved={onUnsaved} />
-            {children}
-          </DoseChangesProvider>
+          <OpenEventProvider>
+            <DoseChangesProvider>
+              <Watch onUnsaved={onUnsaved} />
+              <WatchEvent />
+              {children}
+            </DoseChangesProvider>
+          </OpenEventProvider>
         </OpenDocumentProvider>
       </OpenMedicationProvider>
     </OpenVisitProvider>
@@ -38,6 +41,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     { form: useUnsavedVisit(), what: "a Visit", pathname: "/health/visits" },
     { form: useUnsavedMedication(), what: "a Medication", pathname: "/health/medications" },
     { form: useUnsavedDocument(), what: "a report", pathname: "/health/reports" },
+    { form: useUnsavedEvent(), what: "an Event", pathname: "/calendar/new" },
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
   const what: string[] = [];

@@ -194,7 +194,7 @@ describe("another week", () => {
     expect(screen.queryByRole("link", { name: "Back to today" })).toBeNull();
     fireEvent.click(link("Next week"));
     expect(router.state.location.search).toBe("?week=2027-01-11");
-    expect(state.asked.at(-1)).toEqual(["chores:list", {}]);
+    expect(state.asked.filter(([name]) => name === "chores:list").at(-1)).toEqual(["chores:list", {}]);
     expect(state.asked).toContainEqual(["calendar:week", { first: MONDAY + 7 }]);
     const name = screen.getByRole("heading", { level: 2 });
     expect(name).toHaveTextContent(/^Jan 11 to Jan 17$/);

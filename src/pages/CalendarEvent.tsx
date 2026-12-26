@@ -1,15 +1,12 @@
 import type { ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
-import { CalendarDot, CalendarNotes, titleOf, withCopies } from "../design/calendarUi";
+import { CalendarDot, CalendarNotes, seenByWords, titleOf, withCopies } from "../design/calendarUi";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { deviceTimeZone } from "../lib/time";
 import { oldNotes, timesThere, whenLines } from "../lib/week";
-
-type OpenEvent = FunctionReturnType<typeof api.calendar.event>;
 
 // One Event. Its title is on the page alone: the address has its id, and the
 // document and the history say nothing of it, for whoever uses this device next.
@@ -24,12 +21,6 @@ export function CalendarEvent() {
     </section>
   );
 }
-
-const seenByWords = (seenBy: OpenEvent["calendars"][number]["seenBy"]) => {
-  if (seenBy === "everyone") return "everyone";
-  if (typeof seenBy === "string") return "Parents only";
-  return seenBy.map(({ name }) => name).join(", ");
-};
 
 function EventContent({ id }: { id: string }) {
   const now = useNow();
