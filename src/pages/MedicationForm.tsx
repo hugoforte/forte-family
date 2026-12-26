@@ -14,6 +14,7 @@ import { weekdayName, zoneName, zonesToPick } from "../lib/medications";
 import { MedicationText } from "./MedicationText";
 import { nameOf, WhoSees } from "./ObservationFields";
 import { lastSchedule, useOpenMedication, type Medication, type TypedMedication } from "./openMedication";
+import { RemindersArrive } from "./RemindersArrive";
 
 const PROPOSED = "Sent to a Parent as a Proposal.";
 
@@ -118,7 +119,7 @@ export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc
   }
 
   const title = `${opened ? "Edit a Medication" : "Add a Medication"}${opened && !person.isMe ? ` for ${nameOf(person, people)}` : ""}`;
-  // A new name alone starts at once.
+  // A new name or another choice of the Reminder alone starts at once.
   const isRescheduled = opened !== null && (lastSchedule(opened).from > now || changesTiming(typed, opened));
   return (
     <>
@@ -225,6 +226,16 @@ export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc
                   <span className="meta subline">The times stay on this clock wherever you are.</span>
                 </label>
               )}
+              <div className="flex flex-col gap-1">
+                <label className="check">
+                  <input type="checkbox" checked={typed.remind} onChange={(e) => type({ remind: e.target.checked })} disabled={saving} aria-describedby={`${hints}-remind`} />
+                  Send a Reminder at each time
+                </label>
+                <p id={`${hints}-remind`} className="meta">
+                  It says only “You have a Reminder”. It can fail to arrive, so do not rely on it alone.
+                </p>
+              </div>
+              {typed.remind && all && !(all instanceof Error) && <RemindersArrive person={person} people={people} reach={all.reach} />}
             </>
           )}
           {isRescheduled && !gone && (
@@ -263,7 +274,7 @@ export function MedicationForm({ viewer, person, people, onDone }: { viewer: Doc
             </div>
           ) : (
             <SaveProblem what="Medication" changed={changed} pending={saving} error={error} onLoad={() => current && load(current)}>
-              {current && <MedicationText medication={{ name: current.name, ...lastSchedule(current) }} now={now} />}
+              {current && <MedicationText medication={{ name: current.name, ...lastSchedule(current), remind: current.remind }} now={now} isChoice />}
             </SaveProblem>
           )}
           <NoConnection saving={saving} />

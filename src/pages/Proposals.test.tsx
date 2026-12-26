@@ -229,6 +229,23 @@ describe("a Proposal about a Child's Health", () => {
         { now: was, then: { ...was, name: "Oval tablet" }, starts: "now" },
         "Changes the name.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeOval tablet 10 mgEvery day at 8:00 AMIt starts as soon as you approve it: what is still to come today follows it.",
       ],
+      ["medication.add", { then: { ...was, remind: false } }, "This would be addedWhite tablet 10 mgEvery day at 8:00 AM, without a Reminder"],
+      [
+        "medication.edit",
+        { now: { ...was, remind: false }, then: { ...was, remind: true } },
+        "Changes the Reminder.It is nowWhite tablet 10 mgEvery day at 8:00 AM, without a ReminderIt would becomeWhite tablet 10 mgEvery day at 8:00 AM, with a Reminder",
+      ],
+      [
+        "medication.edit",
+        { now: { ...was, remind: true }, then: { ...was, name: "Oval tablet", amount: "20 mg", remind: false }, starts: "now" },
+        "Changes the name, how much, and the Reminder.It is nowWhite tablet 10 mgEvery day at 8:00 AM, with a ReminderIt would becomeOval tablet 20 mgEvery day at 8:00 AM, without a ReminderIt starts as soon as you approve it: what is still to come today follows it.",
+      ],
+      // From an app that knows no Reminders: it stays as it is.
+      [
+        "medication.edit",
+        { now: { ...was, remind: true }, then: { ...was, name: "Oval tablet" } },
+        "Changes the name.It is nowWhite tablet 10 mgEvery day at 8:00 AM, with a ReminderIt would becomeOval tablet 10 mgEvery day at 8:00 AM, with a Reminder",
+      ],
     ])("shows a Parent %s before they decide: %o", (kind, change, text) => {
       state.pending = [entry("m", "pending", { area: "health", kind, summary: "Change a Medication for Robin" })];
       state.proposed = { m: change };
