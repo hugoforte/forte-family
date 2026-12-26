@@ -6,7 +6,8 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { Schedule } from "../../convex/lib/medicationRules";
-import type { AsNeeded, DueDose, Mark } from "../lib/medications";
+import { dayOf } from "../../convex/lib/repeat";
+import type { AsNeeded, DueDose, Mark, PastDoses } from "../lib/medications";
 import { deviceTimeZone } from "../lib/time";
 
 type Medication = { _id: string; name: string; schedules: Schedule[]; remind: boolean; stoppedAt?: number; version: number };
@@ -18,6 +19,13 @@ const state = vi.hoisted(() => ({
   medications: {} as Record<string, Medication[]>,
   scheduled: {} as Record<string, DueDose[]>,
   asNeeded: {} as Record<string, AsNeeded[]>,
+  // What was taken as needed in the past, and when the first Dose was.
+  takenBefore: [] as PastDoses["asNeeded"],
+  since: 0,
+  endedAt: Infinity,
+  windows: new Set<string>(),
+  // What was asked for, and whether as an app that knows every few days.
+  known: new Set<string>(),
   mayMark: true,
   asked: {} as Record<string, unknown[]>,
   // Where a Member's Reminders go, and what this device does with them.
@@ -45,8 +53,9 @@ const useLive = () => {
 };
 const refresh = () => act(() => listeners.forEach((again) => again()));
 
-type Args = { memberId: string; medicationId: string; from: number; until: number };
+type Args = { memberId: string; medicationId: string; from: number; until: number; knowsEvery?: boolean };
 function answerOf(name: string, args: Args): unknown {
+  if (name.startsWith("health:medication")) state.known.add(`${name} ${args.knowsEvery}`);
   if (name in state.answers) return state.answers[name] === "loading" ? undefined : state.answers[name];
   if (name === "members:viewer") return state.viewer;
   if (name === "health:people") return state.people;
@@ -63,6 +72,16 @@ function answerOf(name: string, args: Args): unknown {
   if (name === "health:doses") {
     const scheduled = (state.scheduled[args.memberId] ?? []).filter(({ dueAt }) => dueAt >= args.from && dueAt < args.until);
     return { scheduled, asNeeded: state.asNeeded[args.memberId] ?? [], mayMark: state.mayMark };
+  }
+  if (name === "health:pastDoses") {
+    state.windows.add(`${args.memberId} ${new Date(args.from).toDateString()} to ${new Date(args.until).toDateString()}`);
+    const isIn = (at: number) => at >= args.from && at < args.until;
+    return {
+      scheduled: (state.scheduled[args.memberId] ?? []).filter(({ dueAt }) => isIn(dueAt)),
+      asNeeded: args.memberId === "dana" ? state.takenBefore.filter(({ dose }) => isIn(dose.at)) : [],
+      olderUntil: state.since < args.from ? Math.min(args.from, state.endedAt) : undefined,
+      mayMark: state.mayMark,
+    };
   }
   if (name === "health:medication") {
     return Object.values(state.medications).flat().find(({ _id }) => _id === args.medicationId) ?? new ConvexError("No such record, or it is not yours to open");
@@ -180,6 +199,11 @@ beforeEach(() => {
     medications: { dana: [medication("white", "White tablet")], theo: [medication("syrup", "Cough syrup", { amount: "5 ml", times: [450] })] },
     scheduled: { dana: [due("white", "White tablet", MORNING), due("white", "White tablet", EVENING)], theo: [due("syrup", "Cough syrup", MORNING)] },
     asNeeded: {},
+    takenBefore: [],
+    since: day(1),
+    endedAt: Infinity,
+    windows: new Set(),
+    known: new Set(),
     mayMark: true,
     asked: {},
     reach: { isSetUp: true, hasDevice: true, mayOpen: true },
@@ -597,7 +621,7 @@ describe("the list of Medications", () => {
     fireEvent.click(button("Add Pink syrup again"));
     fireEvent.click(button("Add"));
     await said("Medication added.");
-    expect(state.calls).toEqual([["health:addMedication", { memberId: "dana", name: "Pink syrup", amount: "5 ml", times: [495], days: [1, 5], timeZone: zone, remind: false }]]);
+    expect(state.calls).toEqual([["health:addMedication", { memberId: "dana", name: "Pink syrup", amount: "5 ml", times: [495], days: [1, 5], every: null, timeZone: zone, remind: false }]]);
   });
 });
 
@@ -614,12 +638,15 @@ describe("the form of a Medication", () => {
     fireEvent.click(button("Add a time"));
     expect(field("Time 2")).toHaveFocus();
     type("Time 2", "00:00");
-    fireEvent.click(button("Sunday"));
-    fireEvent.click(button("Saturday"));
+    expect(field("Every day")).toBeChecked();
+    fireEvent.click(field("Days of the week"));
+    // None is picked for the Member: a day too many is a Dose too many.
     expect(button("Sunday")).toHaveAttribute("aria-pressed", "false");
+    ["Tuesday", "Monday", "Friday", "Sunday", "Sunday"].forEach((d) => fireEvent.click(button(d)));
+    expect(button("Monday")).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(button("Add"));
     await said("Medication added.");
-    expect(state.calls).toEqual([["health:addMedication", { memberId: "dana", name: "Oval tablet", amount: undefined, times: [0, 480], days: [1, 2, 3, 4, 5], timeZone: zone, remind: true }]]);
+    expect(state.calls).toEqual([["health:addMedication", { memberId: "dana", name: "Oval tablet", amount: undefined, times: [0, 480], days: [1, 2, 5], every: null, timeZone: zone, remind: true }]]);
   });
 
   it("saves once for two taps, and says so while it is saved", async () => {
@@ -660,7 +687,7 @@ describe("the form of a Medication", () => {
     expect(screen.queryByLabelText("Time 1")).toBeNull();
     fireEvent.click(button("Add"));
     await said("Medication added for Theo.");
-    expect(state.calls).toEqual([["health:addMedication", { memberId: "theo", name: "Blue inhaler", amount: undefined, times: [], days: [], timeZone: zone, remind: true }]]);
+    expect(state.calls).toEqual([["health:addMedication", { memberId: "theo", name: "Blue inhaler", amount: undefined, times: [], days: [], every: null, timeZone: zone, remind: true }]]);
   });
 
   it.each([
@@ -668,7 +695,8 @@ describe("the form of a Medication", () => {
     ["Say at what time it is taken, or pick As needed", () => type("Name", "Oval tablet")],
     ["Fill in every time, or remove it", () => (type("Name", "Oval tablet"), type("Time 1", "08:00"), fireEvent.click(button("Add a time")))],
     ["Two of the times are the same", () => (type("Name", "Oval tablet"), type("Time 1", "08:00"), fireEvent.click(button("Add a time")), type("Time 2", "08:00"))],
-    ["Pick at least one day of the week", () => (type("Name", "Oval tablet"), type("Time 1", "08:00"), ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].forEach((d) => fireEvent.click(button(d))))],
+    ["Pick at least one day of the week", () => (type("Name", "Oval tablet"), type("Time 1", "08:00"), fireEvent.click(field("Days of the week")))],
+    ["Say the first day", () => (type("Name", "Oval tablet"), type("Time 1", "08:00"), fireEvent.click(field("Every other day")), type("First day", ""))],
   ])("says %s, and sends nothing", (text, fill) => {
     show();
     add();
@@ -692,7 +720,7 @@ describe("the form of a Medication", () => {
     fireEvent.click(button("Remove time 2"));
     fireEvent.click(button("Save"));
     await said("Medication saved.");
-    expect(state.calls).toEqual([["health:editMedication", { medicationId: "white", version: 1, starts: "now", name: "Round tablet", amount: "20 mg", times: [480], days: EVERY_DAY, timeZone: zone, remind: false }]]);
+    expect(state.calls).toEqual([["health:editMedication", { medicationId: "white", version: 1, starts: "now", name: "Round tablet", amount: "20 mg", times: [480], days: EVERY_DAY, every: null, timeZone: zone, remind: false }]]);
     expect(button("Edit White tablet")).toHaveFocus();
   });
 
@@ -1017,6 +1045,64 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
     expect(rows("As needed")[0]).toContain("Blue drops");
   });
 
+  it("leads back from another Member's Overview to the one that it is about", async () => {
+    state.failure = new Error("Server Error");
+    show({ pathname: "/health", state: { whose: "theo" } });
+    fireEvent.click(button(/^Mark as taken: Cough syrup/));
+    await screen.findByRole("alert");
+    fireEvent.click(button("Mine"));
+    fireEvent.click(button("Sign out"));
+    await act(async () => fireEvent.click(button("Go back to it")));
+    expect(button("Theo")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  describe("on the page of past Doses", () => {
+    const PAST = "/health/medications/past";
+    const syrup = /^Mark as taken: Cough syrup 10 mg, Thu, Dec 24, 8:00 AM$/;
+    beforeEach(() => {
+      now();
+      state.scheduled.theo = [due("syrup", "Cough syrup", day(24, 8))];
+    });
+    const goBack = () => act(async () => fireEvent.click(button("Go back to it")));
+
+    it.each([
+      ["is on its way", () => void (state.answer = new Promise(() => {}))],
+      ["failed", () => void (state.failure = new Error("Server Error"))],
+      ["was refused without a connection", () => void (state.connection = { isWebSocketConnected: false, connectionRetries: 2 })],
+    ])("is a mark of a Child's Dose that %s, and leads back to it", async (_, meanwhile) => {
+      meanwhile();
+      const router = show({ pathname: PAST, state: { whose: "theo" } });
+      await act(async () => fireEvent.click(button(syrup)));
+      await act(async () => router.navigate("/health/medications"));
+      fireEvent.click(button("Sign out"));
+      expect(asks()).toBe(true);
+      await goBack();
+      expect(router.state.location).toMatchObject({ pathname: PAST, state: { whose: "theo" } });
+      expect(button(syrup)).toBeInTheDocument();
+      expect(state.signOut).not.toHaveBeenCalled();
+    });
+
+    it("leads back from another Member's on the same page", async () => {
+      state.failure = new Error("Server Error");
+      show({ pathname: PAST, state: { whose: "theo" } });
+      await act(async () => fireEvent.click(button(syrup)));
+      fireEvent.click(button("Mine"));
+      expect(screen.queryByRole("button", { name: syrup })).toBeNull();
+      fireEvent.click(button("Sign out"));
+      await goBack();
+      expect(button("Theo")).toHaveAttribute("aria-pressed", "true");
+      expect(button(syrup)).toBeInTheDocument();
+    });
+
+    it("is nothing once it is saved", async () => {
+      show({ pathname: PAST, state: { whose: "theo" } });
+      await act(async () => fireEvent.click(button(syrup)));
+      fireEvent.click(button("Sign out"));
+      expect(asks()).toBe(false);
+      await signsOut();
+    });
+  });
+
   it("signs out without an answer, also when the mark fails just as the wait ends", async () => {
     vi.useFakeTimers({ now: NOW, toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
     let answer = () => {};
@@ -1326,4 +1412,316 @@ it("keeps the name of a Medication out of the title, the address, the history, t
   const kept = JSON.stringify([router.state.location, asked.mock.calls, { ...localStorage }, { ...sessionStorage }, logged.mock.calls]);
   expect(kept).not.toMatch(/tablet|10 mg/i);
   expect(document.title).toBe(title);
+});
+
+describe("a Medication taken every few days", () => {
+  const TODAY = dayOf(NOW, zone);
+  const every = (days: number, first: number) => ({ days: [], every: { days, first: TODAY + first } });
+  const next = () => screen.queryByText(/^Next Doses/)?.textContent;
+  const add = () => {
+    show();
+    fireEvent.click(button("Add a Medication"));
+    type("Name", "Oval tablet");
+  };
+  const edit = (...schedules: Schedule[]) => {
+    state.medications.dana = [medication("white", "White tablet", {}, { schedules })];
+    show();
+    fireEvent.click(button("Edit White tablet"));
+  };
+  beforeEach(() => void (state.result = { status: "applied" }));
+
+  it("is added with a tap: every other day from today, and the next days in words before the save", async () => {
+    add();
+    expect(next()).toBeUndefined();
+    fireEvent.click(field("Every other day"));
+    expect(field("First day")).toHaveValue("2026-12-26");
+    expect(next()).toBe("Next Doses: today, then Mon, Dec 28, then Wed, Dec 30.");
+    // Today's time is over.
+    type("Time 1", "08:00");
+    expect(next()).toBe("Next Doses: Mon, Dec 28, then Wed, Dec 30, then Fri, Jan 1.");
+    // In the minute that it is, a new one is still due, as the backend has it.
+    vi.setSystemTime(NOW + 20_000);
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    type("Time 1", "10:00");
+    expect(next()).toBe("Next Doses: today, then Mon, Dec 28, then Wed, Dec 30.");
+    type("Time 1", "08:00");
+    type("First day", "2026-12-27");
+    expect(next()).toBe("Next Doses: tomorrow, then Tue, Dec 29, then Thu, Dec 31.");
+    expect(screen.getByRole("group", { name: "Days" })).toHaveAccessibleDescription(next());
+    fireEvent.click(button("Add"));
+    await said("Medication added.");
+    expect(state.calls).toEqual([["health:addMedication", { memberId: "dana", name: "Oval tablet", amount: undefined, times: [480], ...every(2, 1), timeZone: zone, remind: true }]]);
+  });
+
+  it("can be every 3 to 31 days", async () => {
+    add();
+    type("Time 1", "20:00");
+    fireEvent.click(field("Every few days"));
+    expect(within(field("Every")).getAllByRole("option").map((o) => o.textContent)).toEqual(Array.from({ length: 29 }, (_, i) => `${i + 3} days`));
+    expect(next()).toBe("Next Doses: today, then Tue, Dec 29, then Fri, Jan 1.");
+    fireEvent.change(field("Every"), { target: { value: "31" } });
+    expect(next()).toBe("Next Doses: today, then Tue, Jan 26, then Fri, Feb 26.");
+    fireEvent.click(button("Add"));
+    await said("Medication added.");
+    expect(state.calls[0][1]).toMatchObject(every(31, 0));
+  });
+
+  it("shows no next day for a first day that is not there, and none once the days say it", () => {
+    add();
+    fireEvent.click(field("Every other day"));
+    type("First day", "");
+    expect(next()).toBeUndefined();
+    type("First day", "2026-12-26");
+    fireEvent.click(field("Every day"));
+    expect(next()).toBeUndefined();
+    expect(screen.queryByLabelText("First day")).toBeNull();
+    fireEvent.click(field("Every other day"));
+    fireEvent.click(field("As needed"));
+    expect(next()).toBeUndefined();
+  });
+
+  it("reads in the list with two of its days, and with those of a change from tomorrow", () => {
+    state.medications.dana = [
+      medication("white", "White tablet", { times: [480], ...every(2, -1) }),
+      medication("gel", "Knee gel", {}, { schedules: [timing({ until: day(27) }), timing({ times: [480], ...every(3, 0), from: day(27) })] }),
+      // Added at 9:00, when the Dose of today was over: the backend has none.
+      medication("drops", "Eye drops", { times: [480], ...every(2, 0), from: day(26, 9) }),
+      // Every other day until tomorrow, and every day after that.
+      medication("round", "Round tablet", {}, { schedules: [timing({ times: [480], ...every(2, 0), until: day(27) }), timing({ times: [480], from: day(27) })] }),
+    ];
+    show();
+    expect(rows("Medications")).toEqual([
+      "White tablet 10 mgEvery other day (Dec 27, Dec 29, …) at 8:00 AMEdit",
+      "Knee gel 10 mgEvery day at 8:00 AM and 8:00 PMEditFrom tomorrow: 10 mg, every 3 days (Dec 29, Jan 1, …) at 8:00 AM",
+      "Eye drops 10 mgEvery other day (Dec 28, Dec 30, …) at 8:00 AMEdit",
+      "Round tablet 10 mgEvery other day (Dec 26) at 8:00 AMEditFrom tomorrow: 10 mg, every day at 8:00 AM",
+    ]);
+  });
+
+  it("is asked for as an app that says its days by itself", () => {
+    edit(timing({ times: [1200], ...every(2, 0) }));
+    expect([...state.known].sort()).toEqual(["health:medication true", "health:medications true", "health:medicationsAsked true"]);
+  });
+
+  it("says before the save which day counts next, for a change from tomorrow and from now", async () => {
+    edit(timing({ times: [1200] }));
+    fireEvent.click(field("Every other day"));
+    // Today's Dose stays, and the count is from today.
+    expect(field("Tomorrow")).toBeChecked();
+    expect(next()).toBe("Next Doses: today, then Mon, Dec 28, then Wed, Dec 30.");
+    type("First day", "2026-12-27");
+    expect(next()).toBe("Next Doses: today, then tomorrow, then Tue, Dec 29.");
+    fireEvent.click(field("Now"));
+    expect(next()).toBe("Next Doses: tomorrow, then Tue, Dec 29, then Thu, Dec 31.");
+    fireEvent.click(button("Save"));
+    await said("Medication saved.");
+    expect(state.calls[0][1]).toMatchObject({ starts: "now", ...every(2, 1) });
+  });
+
+  it("keeps its days with another time, and says them for the way back to every day too", () => {
+    edit(timing({ times: [1200], ...every(2, -7) }));
+    expect(field("Every other day")).toBeChecked();
+    expect(field("First day")).toHaveValue("2026-12-19");
+    expect(screen.queryByLabelText("Tomorrow")).toBeNull();
+    type("Time 1", "21:00");
+    expect(next()).toBe("Next Doses: tomorrow, then Tue, Dec 29, then Thu, Dec 31.");
+    fireEvent.click(field("Every day"));
+    expect(next()).toBe("Next Doses: tomorrow, then Mon, Dec 28, then Tue, Dec 29.");
+  });
+
+  it("counts on from its next day when the number of days changes, not from a first day long ago", () => {
+    edit(timing({ times: [1200], ...every(3, -300 - 1) }));
+    expect(field("Every few days")).toBeChecked();
+    expect(next()).toBe("Next Doses: Mon, Dec 28, then Thu, Dec 31, then Sun, Jan 3.");
+    fireEvent.change(field("Every"), { target: { value: "7" } });
+    expect(field("First day")).toHaveValue("2026-12-28");
+    expect(next()).toBe("Next Doses: Mon, Dec 28, then Mon, Jan 4, then Mon, Jan 11.");
+    // One that is still to come stays.
+    type("First day", "2027-02-01");
+    fireEvent.click(field("Every other day"));
+    expect(field("First day")).toHaveValue("2027-02-01");
+  });
+
+  it("that is added again is counted from today", async () => {
+    state.medications.dana = [medication("old", "Pink syrup", { times: [1200], ...every(5, -40) }, { stoppedAt: day(17) })];
+    show();
+    fireEvent.click(button("Add Pink syrup again"));
+    expect(next()).toBe("Next Doses: today, then Thu, Dec 31, then Tue, Jan 5.");
+    fireEvent.click(button("Add"));
+    await said("Medication added.");
+    expect(state.calls[0][1]).toMatchObject(every(5, 0));
+  });
+
+  it("says to a Child what comes of a yes today", () => {
+    state.medications.theo = [medication("syrup", "Cough syrup", { times: [1200] })];
+    show(undefined, theo);
+    fireEvent.click(button("Edit Cough syrup"));
+    fireEvent.click(field("Every other day"));
+    expect(next()).toBe("Next Doses, if a Parent says yes today: today, then Mon, Dec 28, then Wed, Dec 30.");
+  });
+
+  it("is in what a Child asked for, from the day after a yes", () => {
+    const then = { name: "Cough syrup", amount: "5 ml", times: [450], ...every(2, 0), timeZone: zone, remind: false };
+    state.asked.theo = [{ proposalId: "p", ask: "change", medicationId: "syrup", then, starts: "tomorrow" }];
+    show({ pathname: "/health/medications", state: { whose: "theo" } });
+    expect(rows("Medications for Theo")[0]).toContain("Theo asked to change it to this:Cough syrup 5 mlEvery other day (Dec 28, Dec 30, …) at 7:30 AM");
+    // A new name starts nothing: the Dose of this morning stays one of its days.
+    state.medications.theo = [medication("syrup", "Cough syrup", { times: [480], ...every(2, 0) })];
+    state.asked.theo = [{ proposalId: "p", ask: "change", medicationId: "syrup", then: { name: "Oat syrup", amount: "10 mg", times: [480], ...every(2, 0), timeZone: zone }, starts: "tomorrow" }];
+    refresh();
+    expect(rows("Medications for Theo")[0]).toContain("Theo asked to change it to this:Oat syrup 10 mgEvery other day (Dec 26, Dec 28, …) at 8:00 AM");
+  });
+});
+
+describe("past Doses", () => {
+  const PAST = "/health/medications/past";
+  const headings = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  const older = () => button("Show older Doses");
+  const white = (date: number, hour: number, dose?: Mark) => due("white", "White tablet", day(date, hour), dose);
+
+  it("are one tap from the Medications, of the same Member, and lead back there", () => {
+    const router = show({ pathname: "/health/medications", state: { whose: "theo" } });
+    fireEvent.click(screen.getByRole("link", { name: "Past Doses" }));
+    expect(router.state.location).toMatchObject({ pathname: PAST, state: { whose: "theo" } });
+    expect(screen.getByRole("heading", { name: "Past Doses" })).toBeInTheDocument();
+    expect(button("Theo")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("link", { name: "Medications" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("link", { name: "Back to Medications" }));
+    expect(router.state.location).toMatchObject({ pathname: "/health/medications", state: { whose: "theo" } });
+  });
+
+  it("have no way there from a list with no Medication, and one from a list with only stopped ones", () => {
+    state.medications.dana = [];
+    show();
+    expect(screen.queryByRole("link", { name: "Past Doses" })).toBeNull();
+    state.medications.dana = [medication("old", "Pink syrup", {}, { stoppedAt: day(17) })];
+    refresh();
+    expect(screen.getByRole("link", { name: "Past Doses" })).toBeInTheDocument();
+  });
+
+  it("say of each day what was taken, missed, not marked and taken as needed, by whom and when", () => {
+    now(
+      white(25, 8),
+      white(21, 8, mark(day(21, 8, 5))),
+      white(21, 20, mark(day(22, 9), avery, "missed")),
+      { ...white(20, 8), amount: "5 mg" },
+      white(20, 20, mark(day(20, 21), avery, "takenBack")),
+    );
+    state.takenBefore = [{ medicationId: "drops", name: "Blue drops", amount: "2 drops", dose: mark(day(21, 12, 30), avery) }] as PastDoses["asNeeded"];
+    show(PAST);
+    // Yesterday's are on the page of Medications.
+    expect(headings()).toEqual(["Mon, Dec 21", "Sun, Dec 20"]);
+    expect(rows("Doses, Mon, Dec 21")).toEqual([
+      "White tablet 10 mg8:00 AMMarked at 8:05 AM by youTaken",
+      "Blue drops 2 dropsAs needed, at 12:30 PMMarked by Avery MarloweTaken",
+      "White tablet 10 mg8:00 PMMarked on Tue, Dec 22, 9:00 AM by Avery MarloweMissed",
+    ]);
+    expect(rows("Doses, Sun, Dec 20")).toEqual(["White tablet 5 mg8:00 AMNot marked", "White tablet 10 mg8:00 PMAvery Marlowe took the mark back at 9:00 PMNot marked"]);
+    // It keeps no score.
+    expect(document.querySelector("main")!.textContent).not.toMatch(/%|streak|in a row|\d+ of \d+/i);
+  });
+
+  it("can be marked for three days after they were due, and stay as they are after that, as the page says", async () => {
+    now(white(24, 8), white(23, 20, mark(day(23, 20), avery)), white(23, 8), white(22, 8, mark(day(22, 8))));
+    show(PAST);
+    expect(screen.getByText("What was due in the last three days can still be marked, or its mark taken back. Everything before that stays as it is.")).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
+      "Mine",
+      "Theo",
+      "Mark as missed: White tablet 10 mg, Thu, Dec 24, 8:00 AM",
+      "Mark as taken: White tablet 10 mg, Thu, Dec 24, 8:00 AM",
+      "Take the mark back: White tablet 10 mg, Wed, Dec 23, 8:00 PM",
+      "Show older Doses",
+    ]);
+    fireEvent.click(button(/^Mark as taken/));
+    await act(async () => {});
+    marked({ medicationId: "white", dueAt: day(24, 8), status: "taken" });
+    fireEvent.click(button(/^Take the mark back/));
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("Avery Marlowe marked this as taken Wed, Dec 23, 8:00 PM\u00a0· 3\u00a0days\u00a0ago. Take the mark back? Everyone who sees this Dose then reads that you did.");
+    await act(async () => {});
+    expect(state.calls[1]).toEqual(["health:takeBackDose", { doseId: "d1", at: day(23, 20) }]);
+  });
+
+  it("are for a Parent to mark where a Child's changes wait", () => {
+    state.mayMark = false;
+    state.scheduled.theo = [due("syrup", "Cough syrup", day(24, 8))];
+    show(PAST, theo);
+    expect(screen.getByText("A Parent marks your Doses.")).toBeInTheDocument();
+    noButton(/^Mark as/);
+    expect(screen.queryByText(/can still be marked/)).toBeNull();
+  });
+
+  it("come three weeks at a time, and the first day of the older ones takes the focus", () => {
+    state.since = day(1) - 60 * 24 * 60 * MIN;
+    now(white(24, 8), white(3, 8), white(-10, 8));
+    show(PAST);
+    expect([...state.windows]).toEqual(["dana Fri Dec 04 2026 to Fri Dec 25 2026"]);
+    expect(headings()).toEqual(["Thu, Dec 24"]);
+    fireEvent.click(older());
+    expect([...state.windows].at(-1)).toBe("dana Fri Nov 13 2026 to Fri Dec 04 2026");
+    expect(headings()).toEqual(["Thu, Dec 24", "Thu, Dec 3", "Fri, Nov 20"]);
+    expect(screen.getByRole("heading", { name: "Thu, Dec 3" })).toHaveFocus();
+    fireEvent.click(older());
+    expect(screen.getByText("No Dose from Oct 23 to Nov 12.")).toHaveFocus();
+    fireEvent.click(older());
+    noButton("Show older Doses");
+    // Not that none was taken before: the app does not know that.
+    expect(screen.getByText("This list has no Doses from before these.")).toBeInTheDocument();
+  });
+
+  it("pass over the time without any Medication, and say the year of another one", () => {
+    state.since = new Date(2025, 0, 1).getTime();
+    state.endedAt = new Date(2025, 5, 11, 12).getTime();
+    now(due("white", "White tablet", new Date(2025, 5, 10, 8).getTime(), mark(new Date(2025, 5, 11, 9).getTime())));
+    show(PAST);
+    expect(screen.getByText("No Dose from Dec 4 to Dec 24.")).toBeInTheDocument();
+    fireEvent.click(older());
+    expect([...state.windows].at(-1)).toBe("dana Thu May 22 2025 to Thu Jun 12 2025");
+    expect(headings()).toEqual(["Tue, Jun 10, 2025"]);
+    expect(rows("Doses, Tue, Jun 10, 2025")).toEqual(["White tablet 10 mg8:00 AMMarked on Jun 11, 2025, 9:00 AM by youTaken"]);
+  });
+
+  it("begin anew on another day, so that no day is left out between two parts", () => {
+    state.since = 0;
+    now(white(25, 8), white(3, 8), white(4, 8));
+    show(PAST);
+    fireEvent.click(older());
+    expect(headings()).toEqual(["Fri, Dec 4", "Thu, Dec 3"]);
+    vi.setSystemTime(day(27, 0, 1));
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(headings()).toEqual(["Fri, Dec 25"]);
+    fireEvent.click(older());
+    expect(headings()).toEqual(["Fri, Dec 25", "Fri, Dec 4", "Thu, Dec 3"]);
+  });
+
+  it("say so when there are none, while they load, when they fail and without Access", () => {
+    state.since = NOW;
+    now();
+    show(PAST);
+    expect(screen.getByText("No Dose from before yesterday yet.")).toBeInTheDocument();
+    cleanup();
+    state.answers["health:pastDoses"] = "loading";
+    show(PAST);
+    expect(within(screen.getByRole("main")).getByRole("status")).toHaveTextContent("Loading…");
+    cleanup();
+    state.answers["health:pastDoses"] = new Error("Server Error");
+    show(PAST);
+    expect(within(screen.getByRole("main")).getByRole("alert")).toHaveTextContent(/could not load/);
+    expect(button("Theo")).toBeInTheDocument();
+    cleanup();
+    state.people = [];
+    show(PAST);
+    expect(within(screen.getByRole("main")).getByRole("alert")).toHaveTextContent("No Access to Health");
+  });
+
+  it("have no button to take back one taken as needed days ago, on the page of Medications", () => {
+    now();
+    state.asNeeded.dana = [asNeeded([mark(day(23, 11), avery)])];
+    show();
+    expect(button(/^Take the mark back/)).toBeInTheDocument();
+    cleanup();
+    state.asNeeded.dana = [asNeeded([mark(day(23, 9), avery)])];
+    show();
+    noButton(/^Take the mark back/);
+  });
 });

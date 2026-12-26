@@ -252,6 +252,16 @@ export async function readMedications(ctx: QueryCtx, caller: Caller, memberId: s
   return { taken, stopped };
 }
 
+// Every Medication of one Member, also each that was stopped, however long ago:
+// a few for each year. For what was due then, so all of them count.
+export async function readAllMedications(ctx: QueryCtx, caller: Caller, memberId: string): Promise<Doc<"medications">[]> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  return await ctx.db
+    .query("medications")
+    .withIndex("by_member_stopped", (q) => q.eq("memberId", member._id))
+    .collect();
+}
+
 // One Medication and whose it is, as openObservation does it.
 export async function openMedication(ctx: QueryCtx | MutationCtx, caller: Caller, medicationId: string, version?: number): Promise<{ medication: Doc<"medications">; member: Doc<"members"> }> {
   const id = ctx.db.normalizeId("medications", medicationId);
@@ -339,6 +349,17 @@ export async function readDosesAsNeeded(ctx: QueryCtx | MutationCtx, medication:
     if (found.length >= limit) break;
   }
   return { found, takenBack };
+}
+
+// The Doses of one Medication that were taken as needed from one instant on and
+// before another. Such a row is made when the Dose is marked, and changes only
+// when that is taken back, so when it was made finds it in the index.
+export async function readDosesTaken(ctx: QueryCtx, medication: Doc<"medications">, from: number, until: number): Promise<Doc<"doses">[]> {
+  const rows = await ctx.db
+    .query("doses")
+    .withIndex("by_medication_due", (q) => q.eq("medicationId", medication._id).eq("dueAt", undefined).gte("_creationTime", from).lt("_creationTime", until))
+    .collect();
+  return rows.filter((dose) => dose.status === "taken");
 }
 
 // One marked Dose, and whose it is.

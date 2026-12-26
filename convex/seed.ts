@@ -63,7 +63,7 @@ async function seedHealth(ctx: MutationCtx, member: Doc<"members">, email: (type
   }
   const { taken, stopped } = await readMedications(ctx, caller, member._id, 0);
   if (taken.length + stopped.length === 0) {
-    for (const typed of demoMedications(email)) {
+    for (const typed of demoMedications(email, now)) {
       const { name, remind, ...timing } = parseMedication(typed);
       const { medicationId } = await insertMedication(ctx, caller, member._id, { name, schedules: startedAt([], timing, now - TAKEN_FOR) });
       await syncDoseReminder(ctx, medicationId, remind);

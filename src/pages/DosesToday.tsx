@@ -7,7 +7,7 @@ import { NoConnection, type Person } from "../design/healthUi";
 import { Icon } from "../design/Icon";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { atText, byDay, canUndo, dueText, isJustNow, sinceText, standingOf, whoText, type AsNeeded, type DueDose, type Mark } from "../lib/medications";
+import { atText, byDay, canChange, canUndo, dueText, isJustNow, sinceText, standingOf, whoText, type AsNeeded, type DueDose, type Mark } from "../lib/medications";
 import { agoText, formatDay, startOfDay } from "../lib/time";
 import { useChangeOf } from "./doseChanges";
 import { useOpenMedication } from "./openMedication";
@@ -60,14 +60,14 @@ export function DosesToday({ of, person, hasMedications, during }: { of: string;
   const { now, isLoading, mayMark, today, yesterday, marked, asNeeded, isSameDay, newDay } = useDosesToday(person._id);
   const [showsMarked, setShowsMarked] = useState(false);
   if (isLoading) return <p role="status" className="meta">Loading…</p>;
-  const row = (isYesterday: boolean) => (d: DueDose) => <DueRow key={`${d.medicationId} ${d.dueAt}`} d={d} now={now} mayMark={mayMark} isSameDay={isSameDay} isYesterday={isYesterday} during={during} />;
+  const row = (day?: string) => (d: DueDose) => <DueRow key={`${d.medicationId} ${d.dueAt}`} d={d} now={now} mayMark={mayMark} isSameDay={isSameDay} day={day} during={during} />;
   const day = <p className="meta">{formatDay(now)}</p>;
   return (
     <>
       {newDay}
       {(hasMedications || today.length > 0) && (
         <Doses title={`Doses today${of}`} aside={day}>
-          {today.length === 0 ? <p className="meta">No Dose is due today.</p> : <ul aria-label={`Doses today${of}`} className="list">{today.map(row(false))}</ul>}
+          {today.length === 0 ? <p className="meta">No Dose is due today.</p> : <ul aria-label={`Doses today${of}`} className="list">{today.map(row())}</ul>}
           {!mayMark && today.length + asNeeded.length > 0 && <ParentMarks person={person} />}
         </Doses>
       )}
@@ -84,13 +84,13 @@ export function DosesToday({ of, person, hasMedications, during }: { of: string;
           What was marked by then takes a press to see, and to take back. */}
       {yesterday.length + marked.length > 0 && (
         <Doses title={`Yesterday${of}`} aside={<p className="meta">{formatDay(startOfDay(now, 1))}</p>}>
-          {yesterday.length > 0 && <ul aria-label={`Doses yesterday${of}`} className="list">{yesterday.map(row(true))}</ul>}
+          {yesterday.length > 0 && <ul aria-label={`Doses yesterday${of}`} className="list">{yesterday.map(row("Yesterday"))}</ul>}
           {marked.length > 0 && (
             <button type="button" onClick={() => setShowsMarked(!showsMarked)} className="btn btn-quiet btn-accent btn-inline">
               {showsMarked ? "Hide" : "Show"} {marked.length === 1 ? "the Dose that was marked" : `the ${marked.length} Doses that were marked`}
             </button>
           )}
-          {marked.length > 0 && showsMarked && <ul aria-label={`Marked yesterday${of}`} className="list">{marked.map(row(true))}</ul>}
+          {marked.length > 0 && showsMarked && <ul aria-label={`Marked yesterday${of}`} className="list">{marked.map(row("Yesterday"))}</ul>}
         </Doses>
       )}
     </>
@@ -127,7 +127,7 @@ export function DosesAtAGlance({ of, person, during }: { of: string; person: Per
       {today.length > 0 && (
         <ul aria-label={`Doses today${of}`} className="list">
           {today.map((d) => (
-            <DueRow key={`${d.medicationId} ${d.dueAt}`} d={d} now={now} mayMark={mayMark} isSameDay={isSameDay} isYesterday={false} during={during} />
+            <DueRow key={`${d.medicationId} ${d.dueAt}`} d={d} now={now} mayMark={mayMark} isSameDay={isSameDay} during={during} />
           ))}
         </ul>
       )}
@@ -151,7 +151,7 @@ const Doses = ({ title, aside, children }: { title: string; aside?: ReactNode; c
   </div>
 );
 
-const ParentMarks = ({ person }: { person: Person }) => <p className="meta">{person.isMe ? "A Parent marks your Doses." : "You can look at these Doses, not mark them."}</p>;
+export const ParentMarks = ({ person }: { person: Person }) => <p className="meta">{person.isMe ? "A Parent marks your Doses." : "You can look at these Doses, not mark them."}</p>;
 
 // A mark taken back and made again is another one.
 const markName = ({ _id, at }: Mark) => `${_id} ${at}`;
@@ -229,7 +229,7 @@ function usePress(dose: string, isSameDay: () => boolean, stands: string, during
   return { row, line, press, saving, already, said };
 }
 
-const Name = ({ name, amount }: { name: string; amount?: string }) => (
+export const Name = ({ name, amount }: { name: string; amount?: string }) => (
   <p className="row-title">
     {name}
     {amount !== undefined && <span className="meta"> {amount}</span>}
@@ -238,14 +238,16 @@ const Name = ({ name, amount }: { name: string; amount?: string }) => (
 
 type RowProps = { now: number; mayMark: boolean; isSameDay: () => boolean; during: During };
 
-function DueRow({ d, now, mayMark, isSameDay, isYesterday, during }: RowProps & { d: DueDose; isYesterday: boolean }) {
+// `day`: which one, when that is not today. Under a heading with that day in
+// it, the row says it only to a screen reader and in its questions.
+export function DueRow({ d, now, mayMark, isSameDay, day, isUnderDay = false, during }: RowProps & { d: DueDose; day?: string; isUnderDay?: boolean }) {
   const { medicationId, name, amount, dueAt, dose } = d;
   const mark = useMutation(api.health.markDose);
   const takeBack = useMutation(api.health.takeBackDose);
   const standing = standingOf(d, now);
   const isMarked = standing === "taken" || standing === "missed";
   const { row, line, press, saving, already, said } = usePress(`${medicationId} ${dueAt}`, isSameDay, standing, during, dose && isMarked ? [dose] : []);
-  const due = `${isYesterday ? "Yesterday, " : ""}${dueText(d)}`;
+  const due = `${day === undefined ? "" : `${day}, `}${dueText(d)}`;
   const what = `${name}${amount === undefined ? "" : ` ${amount}`}, ${due}`;
   const markAs = (status: "taken" | "missed", ask?: string) => () => void press(() => mark({ medicationId, dueAt, status }), ask);
   const toTake = standing === "later" ? "Mark as taken early" : "Mark as taken";
@@ -254,8 +256,8 @@ function DueRow({ d, now, mayMark, isSameDay, isYesterday, during }: RowProps & 
       <div className="row-main">
         <Name name={name} amount={amount} />
         <p className="meta">
-          {due}
-          {standing === "over" && !isYesterday && ` · ${agoText(dueAt, now)}`}
+          {isUnderDay ? dueText(d) : due}
+          {standing === "over" && day === undefined && ` · ${agoText(dueAt, now)}`}
         </p>
         <p ref={line} tabIndex={-1} role={already ? "status" : undefined} className="meta">
           {already && isMarked && "It was marked before you tapped. "}
@@ -291,7 +293,7 @@ function DueRow({ d, now, mayMark, isSameDay, isYesterday, during }: RowProps & 
 }
 
 // Where the button to mark it was, and nothing like a button.
-const Standing = ({ isTaken }: { isTaken: boolean }) => (
+export const Standing = ({ isTaken }: { isTaken: boolean }) => (
   <p className={`dose-mark ${isTaken ? "" : "is-missed"}`}>
     <Icon name={isTaken ? "check" : "cross"} />
     {isTaken ? "Taken" : "Missed"}
@@ -333,7 +335,7 @@ function AsNeededRow({ d, now, mayMark, isSameDay, during }: RowProps & { d: AsN
           </p>
         )}
         {before.length > 0 && <p className="meta">Before that: {before.map((m) => `${atText(m.at, now)} by ${whoText(m)}`).join("; ")}</p>}
-        {mayMark && newest && (
+        {mayMark && newest && canChange(newest.at, now) && (
           <Back dose={newest} what={`${what}, the last one`} now={now} saving={false} onBack={(question) => void press(() => takeBack({ doseId: newest._id, at: newest.at }), question, newest)} />
         )}
       </div>

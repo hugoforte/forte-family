@@ -32,6 +32,7 @@ import {
   listMedications,
   markDose,
   medicationOf,
+  pastDosesOf,
   proposedMedication,
   removeMedication,
   stopMedication,
@@ -234,6 +235,13 @@ const FUNCTIONS: Record<string, HealthFunction> = {
     parent: "read",
     child: "read",
     shows: ({ medicationId, doseId }) => ({ scheduled: [{ medicationId, name: MEDICATION.name, dueAt: DUE, dose: { _id: doseId } }], mayMark: true }),
+  },
+  "health:pastDoses": {
+    call: (as, { memberId }) => as.query(api.health.pastDoses, { memberId, from: DUE, until: DUE + 1 }),
+    core: (ctx, caller, { memberId }) => pastDosesOf(ctx, caller, { memberId, from: DUE, until: DUE + 1 }),
+    parent: "read",
+    child: "read",
+    shows: ({ medicationId, doseId }) => ({ scheduled: [{ medicationId, name: MEDICATION.name, dueAt: DUE, dose: { _id: doseId } }], olderUntil: DUE, mayMark: true }),
   },
   "health:medicationsAsked": {
     call: (as, { memberId }) => as.query(api.health.medicationsAsked, { memberId }),
@@ -442,6 +450,7 @@ const BROKEN: unknown[] = [
   { visitId: 62.519, version: 1, ...TYPED_VISIT },
   { memberId: { id: "62.519" }, visitId: "62.519".repeat(1000), version: 1, ...TYPED_VISIT },
   { medicationId: 62.519, doseId: 62.519, version: 1, starts: "now", dueAt: DUE, status: "taken", at: AT, ...TYPED_MEDICATION },
+  { memberId: 62.519, medicationId: 62.519, version: 1, starts: "now", ...TYPED_MEDICATION, days: [], every: { days: 62.519, first: "62.519" } },
   { memberId: { id: "62.519" }, medicationId: "62.519".repeat(1000), doseId: "62.519".repeat(1000), version: 1, starts: "62.519", dueAt: "62.519", status: "62.519", at: "62.519", ...TYPED_MEDICATION },
 ];
 
@@ -489,7 +498,7 @@ describe("every Health function", () => {
       } else {
         expect([name, f.exportReturns()]).toEqual([name, "null"]);
         const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
-        expect([name, args.filter((arg) => !["memberId", "visitId", "medicationId", "kind", "since", "before", "from", "until", "paginationOpts", "proposalId"].includes(arg))]).toEqual([name, []]);
+        expect([name, args.filter((arg) => !["memberId", "visitId", "medicationId", "kind", "since", "before", "from", "until", "paginationOpts", "proposalId", "knowsEvery"].includes(arg))]).toEqual([name, []]);
       }
     }
   });

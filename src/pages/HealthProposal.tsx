@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { addedFrom, nextDayIn } from "../../convex/lib/medicationRules";
 import type { WeightUnit } from "../../convex/lib/trainingRules";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
@@ -42,8 +43,11 @@ export function HealthProposal({
   const [open, setOpen] = useState(false);
   // Not useQuery, which throws: a Proposal whose record cannot load can still
   // be declined.
-  const query = isAbout("visit", kind) ? api.health.proposedVisit : isAbout("medication", kind) ? api.health.proposedMedication : api.health.proposed;
-  const queries = useMemo((): RequestForQueries => (open ? { change: { query, args: { proposalId } } } : {}), [open, query, proposalId]);
+  const queries = useMemo((): RequestForQueries => {
+    if (!open) return {};
+    if (isAbout("medication", kind)) return { change: { query: api.health.proposedMedication, args: { proposalId, knowsEvery: true } } };
+    return { change: { query: isAbout("visit", kind) ? api.health.proposedVisit : api.health.proposed, args: { proposalId } } };
+  }, [open, kind, proposalId]);
   const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | null | undefined | Error;
 
   // The button that opened it is gone, so what it opened takes the focus.
@@ -121,8 +125,11 @@ function VisitChange({ now, then }: OfVisit) {
 }
 
 // A Parent also reads when a change would start: Doses of today may follow it.
-function MedicationChange({ now, then, starts, isStop }: OfMedication & { isStop: boolean }) {
+function MedicationChange({ now, from, then, starts, isStop }: OfMedication & { isStop: boolean }) {
   const today = useNow();
+  // From when on it would be taken like that, were the answer yes now: a change
+  // of the name alone starts nothing.
+  const thenFrom = !now ? addedFrom(today) : starts === "now" ? today : starts === "tomorrow" ? nextDayIn(today, now.timeZone, then?.timeZone ?? now.timeZone) : from;
   const changed = now && then ? changedInMedication(now, then) : "";
   const startsText = starts === "now" ? "It starts as soon as you approve it: what is still to come today follows it." : "It starts the day after you approve it.";
   return (
@@ -133,7 +140,7 @@ function MedicationChange({ now, then, starts, isStop }: OfMedication & { isStop
         // What it leaves unsaid of the Reminder stays as it is.
         then={then && { ...then, remind: then.remind ?? now?.remind }}
         gone={isStop ? "This would be stopped, and no Dose of it is due from then on" : "This would be deleted, with every Dose marked for it"}
-        text={(medication) => <MedicationText medication={medication} now={today} isChoice={then !== undefined} />}
+        text={(medication) => <MedicationText medication={medication} now={today} span={{ from: medication === now ? from : thenFrom }} isChoice={then !== undefined} />}
       />
       {now && then && starts && <p className="meta">{startsText}</p>}
     </>

@@ -210,6 +210,18 @@ describe("a Proposal about a Child's Health", () => {
     const was = { name: "White tablet", amount: "10 mg", times: [480], days: [0, 1, 2, 3, 4, 5, 6], timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
     it.each([
       ["medication.add", { then: was }, "This would be addedWhite tablet 10 mgEvery day at 8:00 AM"],
+      // Days are said from the one on which it starts.
+      ...(
+        [
+          // 8:00 of today is over, so the first Dose that would come of it is not today's.
+          ["now", "Dec 27, Dec 29, …", "It starts as soon as you approve it: what is still to come today follows it."],
+          ["tomorrow", "Dec 27, Dec 29, …", "It starts the day after you approve it."],
+        ] as const
+      ).map(([starts, days, says]): [string, object, string] => [
+        "medication.edit",
+        { now: was, then: { ...was, days: [], every: { days: 2, first: Date.UTC(2026, 11, 25) / 86_400_000 } }, starts },
+        `Changes when.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeWhite tablet 10 mgEvery other day (${days}) at 8:00 AM${says}`,
+      ]),
       ["medication.stop", { now: was }, "This would be stopped, and no Dose of it is due from then onWhite tablet 10 mgEvery day at 8:00 AM"],
       ["medication.delete", { now: was }, "This would be deleted, with every Dose marked for itWhite tablet 10 mgEvery day at 8:00 AM"],
       [
@@ -223,6 +235,22 @@ describe("a Proposal about a Child's Health", () => {
         "Changes when.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeWhite tablet 10 mgEvery day at 9:00 AMIt starts as soon as you approve it: what is still to come today follows it.",
       ],
       ["medication.edit", { now: was, then: { ...was, name: "Oval tablet" } }, "Changes the name.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeOval tablet 10 mgEvery day at 8:00 AM"],
+      // One of its days has a Dose today only where it was taken by then: this
+      // one since yesterday, and since 9:00 today. A new name moves none.
+      ...(
+        [
+          [24, "Dec 25, Dec 27, …"],
+          [25, "Dec 27, Dec 29, …"],
+        ] as const
+      ).map(([day, days]): [string, object, string] => {
+        const now = { ...was, days: [], every: { days: 2, first: Date.UTC(2026, 11, 25) / 86_400_000 } };
+        const often = `10 mgEvery other day (${days}) at 8:00 AM`;
+        return [
+          "medication.edit",
+          { now, from: new Date(2026, 11, day, 9).getTime(), then: { ...now, name: "Oval tablet" } },
+          `Changes the name.It is nowWhite tablet ${often}It would becomeOval tablet ${often}`,
+        ];
+      }),
       // It brings a change forward that waits for tomorrow.
       [
         "medication.edit",

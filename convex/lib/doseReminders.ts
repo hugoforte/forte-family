@@ -24,28 +24,21 @@ import {
   type DoseReminder,
   type Medication,
 } from "./healthAccess";
-import { dueIn } from "./medicationRules";
+import { dueIn, nextDueAt } from "./medicationRules";
 import { hasDevice, waitingJob } from "./notify";
 import { vapid, type PushMessage } from "./pushConfig";
 
 type MedicationId = Medication["_id"];
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
 
 // How long after a Dose was due its Reminder may still arrive. Later than that
 // the page says better than a sound what was not marked.
 export const REMINDS_FOR = 60 * MINUTE;
 
-// How far ahead the next Dose can be: a schedule that starts with the next day,
-// for the one day of the week that was the day before.
-const AHEAD = 9 * DAY;
-
 // The whole of what leaves the app. The address is the same for everyone: the
 // page there asks who is signed in.
 const DOSE_DUE: PushMessage = { title: "ForteFamily", body: "You have a Reminder. Open the app to see it.", url: "/reminder" };
-
-const nextDose = ({ schedules }: Medication, from: number): number | undefined => dueIn(schedules, from, from + AHEAD)[0]?.dueAt;
 
 // Sets the Reminder of a Medication to its next Dose, or takes it away when
 // none is ahead. Call after any change to a Medication. With `isOn`, turns
@@ -64,7 +57,7 @@ export async function syncDoseReminder(ctx: MutationCtx, medicationId: Medicatio
   // Its time has come and its job is about to run: that one looks for itself.
   if (job && reminder?.at !== undefined && reminder.at <= now) return;
   // Nobody can open the Health of a removed Member, so nothing is ahead of them.
-  const at = (await ctx.db.get("members", medication.memberId)) ? nextDose(medication, now + 1) : undefined;
+  const at = (await ctx.db.get("members", medication.memberId)) ? nextDueAt(medication.schedules, now + 1) : undefined;
   if (reminder && reminder.at === at && (job || at === undefined)) return;
   if (job) await ctx.scheduler.cancel(job);
   await putReminder(ctx, medication, reminder, await scheduled(ctx, medicationId, at));
@@ -110,7 +103,7 @@ async function moveOn(ctx: MutationCtx, reminder: DoseReminder, from: number | u
   const job = await waitingJob(ctx, reminder);
   if (job) await ctx.scheduler.cancel(job);
   const medication = await reminded(ctx, reminder.medicationId);
-  await moveReminder(ctx, reminder, await scheduled(ctx, reminder.medicationId, medication && from !== undefined ? nextDose(medication, from) : undefined));
+  await moveReminder(ctx, reminder, await scheduled(ctx, reminder.medicationId, medication && from !== undefined ? nextDueAt(medication.schedules, from) : undefined));
 }
 
 // Until when a push about a Member's Doses from one instant on and before
