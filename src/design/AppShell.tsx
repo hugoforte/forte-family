@@ -18,6 +18,7 @@ import { MainNav } from "./MainNav";
 import { SignInSetupWarning } from "./SignInSetupWarning";
 import { ThemeSync } from "./ThemeSync";
 import { WorkerWarning } from "./WorkerWarning";
+import type { Place } from "../pages/doseChanges";
 import { useUnsavedForms } from "../pages/openForms";
 import { UnsavedForms } from "../pages/UnsavedForms";
 
@@ -36,6 +37,9 @@ const BACK = [
   { from: "/access", to: "/family", label: "Family" },
   { from: "/training/import", to: "/training", label: "Training" },
 ];
+
+// The Member whose Health a page shows, from the state of its address.
+const whoseOf = (state: unknown): unknown => (state as { whose?: string } | null | undefined)?.whose;
 
 // Phone first: one column, with the navigation as a tab bar at the bottom.
 // From 1024px the navigation is a rail beside the page (MainNav). It comes
@@ -88,8 +92,10 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   function goBack() {
     flushSync(() => setAsking(false));
     signOutButton.current?.focus();
-    const [{ pathname: to, state }] = places;
-    if (!places.some((place) => matchPath(place.pathname, pathname))) void navigate(to, { state });
+    // A form waits on its page whoever that shows, and a Dose on that of its Member.
+    const isHere = (place: Place) => matchPath(place.pathname, pathname) !== null && (!("state" in place) || whoseOf(place.state) === whoseOf(state));
+    const [{ pathname: to, state: at }] = places;
+    if (!places.some(isHere)) void navigate(to, { state: at });
   }
   // Leaves whatever comes: a mark that fails at this moment is unsaved again.
   function lose() {

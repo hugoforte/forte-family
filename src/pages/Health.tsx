@@ -17,7 +17,7 @@ import { fromTyped, kindName, KINDS, toTyped, valueText, type Typed } from "../l
 import { agoText, formatWhenInYears, noonOf, toLocalInput } from "../lib/time";
 import { linesThrough, stepsOf } from "../lib/trends";
 import { DosesAtAGlance, type During } from "./DosesToday";
-import { nameOf, ObservationFields, readerOf, timeOf, WhoseHealth, WhoSees } from "./ObservationFields";
+import { nameOf, ObservationFields, readerOf, timeOf, useWhose, WhoseHealth, WhoSees } from "./ObservationFields";
 import { VisitsAtAGlance } from "./VisitsAtAGlance";
 
 type Observation = FunctionReturnType<typeof api.health.latest>[number];
@@ -48,7 +48,7 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
   const people = useQuery(api.health.people, {});
   const setUnit = useMutation(api.workouts.setWeightUnit);
   const carried = useLocation().state as Partial<FromAdd> | null;
-  const [whose, setWhose] = useState(carried?.whose);
+  const [whose, setWhose] = useWhose();
   const [message, setMessage] = useState<Message | null>(carried?.message ?? null);
   const unit: WeightUnit = viewer.weightUnit ?? "kg";
   // What comes of a change is said on the page of the Member it is about, so
@@ -63,12 +63,10 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
     }
   };
 
-  // The message is taken over once, or a reload would say it again. Whose stays
-  // with the address, for the browser's way back from a trend or the form: an
-  // id says nothing of anyone's Health.
+  // The message is taken over once, or a reload would say it again.
   const navigate = useNavigate();
   useEffect(() => {
-    if (carried?.message !== undefined || carried?.whose !== whose) void navigate(".", { replace: true, state: { whose } });
+    if (carried?.message !== undefined) void navigate(".", { replace: true, state: { whose } });
   }, [carried, whose, navigate]);
 
   if (!people) {

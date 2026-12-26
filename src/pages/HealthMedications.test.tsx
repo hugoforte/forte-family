@@ -1041,6 +1041,64 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
     expect(rows("As needed")[0]).toContain("Blue drops");
   });
 
+  it("leads back from another Member's Overview to the one that it is about", async () => {
+    state.failure = new Error("Server Error");
+    show({ pathname: "/health", state: { whose: "theo" } });
+    fireEvent.click(button(/^Mark as taken: Cough syrup/));
+    await screen.findByRole("alert");
+    fireEvent.click(button("Mine"));
+    fireEvent.click(button("Sign out"));
+    await act(async () => fireEvent.click(button("Go back to it")));
+    expect(button("Theo")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  describe("on the page of past Doses", () => {
+    const PAST = "/health/medications/past";
+    const syrup = /^Mark as taken: Cough syrup 10 mg, Thu, Dec 24, 8:00 AM$/;
+    beforeEach(() => {
+      now();
+      state.scheduled.theo = [due("syrup", "Cough syrup", day(24, 8))];
+    });
+    const goBack = () => act(async () => fireEvent.click(button("Go back to it")));
+
+    it.each([
+      ["is on its way", () => void (state.answer = new Promise(() => {}))],
+      ["failed", () => void (state.failure = new Error("Server Error"))],
+      ["was refused without a connection", () => void (state.connection = { isWebSocketConnected: false, connectionRetries: 2 })],
+    ])("is a mark of a Child's Dose that %s, and leads back to it", async (_, meanwhile) => {
+      meanwhile();
+      const router = show({ pathname: PAST, state: { whose: "theo" } });
+      await act(async () => fireEvent.click(button(syrup)));
+      await act(async () => router.navigate("/health/medications"));
+      fireEvent.click(button("Sign out"));
+      expect(asks()).toBe(true);
+      await goBack();
+      expect(router.state.location).toMatchObject({ pathname: PAST, state: { whose: "theo" } });
+      expect(button(syrup)).toBeInTheDocument();
+      expect(state.signOut).not.toHaveBeenCalled();
+    });
+
+    it("leads back from another Member's on the same page", async () => {
+      state.failure = new Error("Server Error");
+      show({ pathname: PAST, state: { whose: "theo" } });
+      await act(async () => fireEvent.click(button(syrup)));
+      fireEvent.click(button("Mine"));
+      expect(screen.queryByRole("button", { name: syrup })).toBeNull();
+      fireEvent.click(button("Sign out"));
+      await goBack();
+      expect(button("Theo")).toHaveAttribute("aria-pressed", "true");
+      expect(button(syrup)).toBeInTheDocument();
+    });
+
+    it("is nothing once it is saved", async () => {
+      show({ pathname: PAST, state: { whose: "theo" } });
+      await act(async () => fireEvent.click(button(syrup)));
+      fireEvent.click(button("Sign out"));
+      expect(asks()).toBe(false);
+      await signsOut();
+    });
+  });
+
   it("signs out without an answer, also when the mark fails just as the wait ends", async () => {
     vi.useFakeTimers({ now: NOW, toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
     let answer = () => {};
