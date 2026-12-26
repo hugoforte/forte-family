@@ -332,6 +332,39 @@ describe("Health over MCP", () => {
   });
 });
 
+describe("the Calendar over MCP", () => {
+  it("is in no tool, whatever an Agent's Access: nothing any tool answers holds an Event or a calendar", { timeout: 30_000 }, async () => {
+    const t = newTest();
+    const { asParent, parentId, childId } = await familyWithParentAndChild(t);
+    for (const memberId of [parentId, childId]) for (const area of AREAS) await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId }, area, level: "act" });
+    const day = Date.UTC(2027, 0, 4) / 86_400_000;
+    const eventId = await t.run(async (ctx) => {
+      const calendarId = await ctx.db.insert("calendars", { connectorId: "fake", externalId: "secret-address@example.com", name: "Secret name", color: "teal", timeZone: "UTC", right: "write", shownTo: "everyone", mayWrite: true, held: 1, nextReadAt: 0, failures: 0 });
+      return await ctx.db.insert("events", { calendarId, externalId: "secret-id", version: "1", updatedAt: 1, isBusy: false, allDay: true, firstDay: day, lastDay: day, isLong: false, title: "Secret title", place: "Secret place", notes: "Secret notes", memberIds: [parentId, childId], changeable: true });
+    });
+    // What the Members see for themselves, their Agents do not.
+    expect(await asParent.query(api.calendar.event, { eventId })).toMatchObject({ title: "Secret title" });
+    for (const sub of ["user_parent", "user_child"]) {
+      const token = await tokenFor(sub);
+      const list = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const { tools } = ((await list.json()) as { result: { tools: { name: string; description: string }[] } }).result;
+      expect(tools.length).toBeGreaterThan(10);
+      expect(JSON.stringify(tools)).not.toMatch(/calendar|\bevents?\b/i);
+      for (const { name } of tools) {
+        for (const args of [{}, { member: "Sam" }, { member: "Pat" }, { eventId }]) {
+          const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+          expect([name, res.status]).toEqual([name, 200]);
+          expect([name, await res.text()]).toEqual([name, expect.not.stringMatching(/secret/i)]);
+        }
+      }
+      for (const name of ["list_events", "get_event", "calendar:week", "calendar:event"]) {
+        const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { eventId, first: day } } });
+        expect(await res.json()).toMatchObject({ error: { message: `No tool ${name}` } });
+      }
+    }
+  });
+});
+
 describe("auth.config", () => {
   it("accepts only the app's session tokens, so an MCP token reaches no other function", () => {
     expect(authConfig.providers.map((p) => ("issuer" in p ? p.issuer : undefined))).toEqual([

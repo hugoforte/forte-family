@@ -1,0 +1,24 @@
+// The Calendar's public functions, for Members in the app. Which calendars a
+// caller may see is decided in lib/calendarAccess.ts, and calendar.test.ts calls
+// every function here as every kind of caller.
+//
+// Convex logs the whole value when a validator refuses it, so none here ever
+// gets a title, a place or notes: a read takes an id or the number of a day, and
+// declares no `returns` (ADR-0013). An id is any string, so that no id gets
+// another refusal than the rest.
+import { v } from "convex/values";
+import { query } from "./_generated/server";
+import { getCaller } from "./lib/access";
+import { openEvent, readWeek } from "./lib/calendarAccess";
+
+// The calendars that the caller may see, with their Events of the seven days
+// from `first`, a day by its number (lib/repeat.ts).
+export const week = query({
+  args: { first: v.number() },
+  handler: async (ctx, { first }) => await readWeek(ctx, await getCaller(ctx), first),
+});
+
+export const event = query({
+  args: { eventId: v.string() },
+  handler: async (ctx, { eventId }) => await openEvent(ctx, await getCaller(ctx), eventId),
+});

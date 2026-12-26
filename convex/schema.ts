@@ -615,6 +615,100 @@ export default defineSchema({
     .index("by_owner", ["ownerId", "what", "of"])
     .index("by_with", ["withId"]),
 
+  // The Family's calendars that the app shows (lib/calendarRules.ts), at most
+  // MAX_CALENDARS, and how far the copy of each is read. Read for a Member only
+  // through lib/calendarAccess.ts, and written only through lib/calendarCopy.ts
+  // (ADR-0013). Words the code knows are strings here, as a Visit's kind is.
+  calendars: defineTable({
+    connectorId: v.string(),
+    // Its id at the service, which can be an address: never in a log, an error,
+    // the Activity or an answer.
+    externalId: v.string(),
+    // What a Parent calls it here.
+    name: v.string(),
+    // One of CALENDAR_COLORS.
+    color: v.string(),
+    // The days of its Events are days in this time zone.
+    timeZone: v.string(),
+    // One of CALENDAR_RIGHTS: what the service lets the app do.
+    right: v.string(),
+    // For a Member's own calendar, whom its Events are for. It goes with them.
+    ownerId: v.optional(v.id("members")),
+    // "everyone", "parents" or the Members it is shown to, and nobody else.
+    shownTo: v.union(v.string(), v.array(v.id("members"))),
+    // A Parent's yes to the app changing it.
+    mayWrite: v.boolean(),
+    addedById: v.optional(v.id("members")),
+    // The days the copy holds, by their number (lib/repeat.ts); absent until it
+    // was read whole.
+    readFrom: v.optional(v.number()),
+    readTo: v.optional(v.number()),
+    // How many Events the copy holds.
+    held: v.number(),
+    // What the next read starts from, as the service gave it; absent when the
+    // whole window is to be read.
+    syncToken: v.optional(v.string()),
+    // The newest read, by when it began. What an older one brings is dropped.
+    readRun: v.optional(v.number()),
+    lastReadAt: v.optional(v.number()),
+    nextReadAt: v.number(),
+    // Failed reads in a row, for the back-off, and why the last one failed.
+    failures: v.number(),
+    error: v.optional(v.string()),
+    // Since when the service refuses the calendar to the app. Its Events are
+    // shown to nobody from then on.
+    notSharedSince: v.optional(v.number()),
+    // The last whole read said there is no Event, which the next has to repeat.
+    wasEmpty: v.optional(v.boolean()),
+  })
+    .index("by_connector_next_read", ["connectorId", "nextReadAt"])
+    .index("by_connector_external", ["connectorId", "externalId"]),
+
+  // The app's copy of a calendar's Events (glossary) in a window of days, to be
+  // thrown away and read again. An occurrence of a series is a row of its own.
+  events: defineTable({
+    calendarId: v.id("calendars"),
+    // Its id at the service, the version it has there, and when it last changed.
+    externalId: v.string(),
+    version: v.string(),
+    updatedAt: v.number(),
+    // Only its times are kept: the service calls it private, or shows the app
+    // no more of the calendar. Such a row has none of the fields that are
+    // optional here but its times.
+    isBusy: v.boolean(),
+    // The same on each calendar the Event is on. For an occurrence of a series,
+    // the series, and the start this one had before anyone moved it.
+    uid: v.optional(v.string()),
+    seriesId: v.optional(v.string()),
+    originalStart: v.optional(v.string()),
+    // The first and the last day, both of them days of the Event. For one with
+    // times, the days in the calendar's time zone.
+    allDay: v.boolean(),
+    firstDay: v.number(),
+    lastDay: v.number(),
+    // Longer than LONG_EVENT_DAYS (lib/calendarRules.ts).
+    isLong: v.boolean(),
+    // Absent for one that lasts all day, which has no moment.
+    startAt: v.optional(v.number()),
+    endAt: v.optional(v.number()),
+    startZone: v.optional(v.string()),
+    endZone: v.optional(v.string()),
+    // Plain text, whatever it looks like; isCut when some of it was left out.
+    title: v.optional(v.string()),
+    place: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    isCut: v.optional(v.boolean()),
+    // Where the service shows it: an https address.
+    link: v.optional(v.string()),
+    // Whom it is for; nobody named when the app cannot tell.
+    memberIds: v.array(v.id("members")),
+    // Whether the app may ever offer to change it (isPlainEvent).
+    changeable: v.boolean(),
+  })
+    .index("by_calendar_external", ["calendarId", "externalId"])
+    .index("by_calendar_long_first", ["calendarId", "isLong", "firstDay"])
+    .index("by_calendar_long_last", ["calendarId", "isLong", "lastDay"]),
+
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no
   // row.

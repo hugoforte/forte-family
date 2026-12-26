@@ -33,7 +33,7 @@ Seen by every Member who has Access to its Area, or, when Shared with named Memb
 _Avoid_: Public, visible
 
 **Connection**:
-A Member's link to an outside service through its Connector, such as their Google Calendar, Oura or Withings account. It is polled only while its Member consents; a restore leaves it **paused** until they resume it. A Workout it brought that the Training rules refused waits on it, **not brought in**, until the Member tries it again or dismisses it.
+A Member's link to an outside service through its Connector, such as their Oura or Withings account. The Family's calendars belong to the Family, not to a Member, and are no Connection. It is polled only while its Member consents; a restore leaves it **paused** until they resume it. A Workout it brought that the Training rules refused waits on it, **not brought in**, until the Member tries it again or dismisses it.
 _Avoid_: Device, account link
 
 **Connector**:
@@ -67,7 +67,7 @@ One part of the Family's life that Access is set for: Calendar, Tasks, Chores an
 _Avoid_: Module, feature, scope
 
 **Access**:
-What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them. In Chores and Rewards, a Child and their Agent may only mark the Child's own Chores done and spend the Child's own Points; every other change they make there waits as a Proposal. In Health, Access is checked together with whose record it is: a Member opens their own and a Parent a Child's, a Child adds and changes their own Observations, except those from a Health Document, and marks their own Doses while every other change they make waits as a Proposal, and no Agent opens any.
+What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them. In Chores and Rewards, a Child and their Agent may only mark the Child's own Chores done and spend the Child's own Points; every other change they make there waits as a Proposal. In Health, Access is checked together with whose record it is: a Member opens their own and a Parent a Child's, a Child adds and changes their own Observations, except those from a Health Document, and marks their own Doses while every other change they make waits as a Proposal, and no Agent opens any. In the Calendar, Access is checked together with whom a calendar is shown to: a Child adds Events for themselves alone and changes or deletes those, while every other change they make waits as a Proposal, and no Agent sees any Event.
 _Avoid_: Permission, right, scope
 
 **Proposal**:
@@ -88,9 +88,17 @@ _Avoid_: Runner, daemon, bot
 
 ## Calendar
 
+**Calendar**:
+One of the Family's calendars on Google Calendar that the app shows, such as the Family's own or the school's. A Parent chooses whom it is **shown to**: everyone, the Parents or the Members they name, and nobody else sees that it is there. A new one starts at the Parents. It may belong to one Member, whose Events those are. Written small, a calendar, where it could be taken for the Area.
+_Avoid_: Feed, schedule, agenda
+
 **Event**:
-Something on the Family's Google Calendar, seen by whoever Google shares that calendar with. A Task's due date is not an Event.
+Something on one of the Family's calendars, seen by the Members that calendar is shown to. It lives on Google Calendar; the app has a **copy** that it can throw away and read again. It is for the Members it names, or for the whole Family when it names none. A Task's due date is not an Event.
 _Avoid_: Appointment, booking
+
+**Busy**:
+An Event of which the app knows only the times, because Google marks it private or shows the app no more of that calendar.
+_Avoid_: Blocked, private event, unavailable
 
 **Reminder**:
 A message at a set time to the Member it concerns, such as a Dose to take or a Chore that is due; a Chore open to any Child reminds every Child.

@@ -11,6 +11,7 @@ import { markDecided, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
 import { themeIdValidator } from "./lib/themes";
 import { dropAiWorkOf } from "./aiWork";
 import { dropConnectionsOf } from "./connections";
+import { dropCalendarsOf } from "./lib/calendarCopy";
 import { releaseChoresOf } from "./lib/chores";
 import { dropSharesOfMember } from "./lib/healthAccess";
 import { forgetDevicesOf } from "./lib/notify";
@@ -125,7 +126,8 @@ export const add = mutation({
 // The person's WorkOS user stays, and gets them nowhere: every function and the
 // MCP endpoint look for the Member of a sign-in, and find none. Their Health
 // records stay in the database, and lib/healthAccess.ts opens them for nobody.
-// What they shared, and what was shared with them, is shared no more.
+// What they shared, and what was shared with them, is shared no more, and their
+// own calendars go from the app.
 export const remove = mutation({
   args: { memberId: v.id("members") },
   returns: v.null(),
@@ -158,6 +160,7 @@ export const remove = mutation({
     await closePurchasesOf(ctx, member, parent);
     await forgetDevicesOf(ctx, member._id);
     await dropSharesOfMember(ctx, member._id);
+    await dropCalendarsOf(ctx, member._id);
     await ctx.db.delete("members", memberId);
     await recordActivity(ctx, "member.removed", parent._id, member);
     return null;
