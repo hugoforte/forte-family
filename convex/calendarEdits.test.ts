@@ -649,6 +649,23 @@ describe("what a Parent reads of the writes", () => {
     ]);
   });
 
+  // The read makes each Event of such a calendar Busy, but one that was deleted is in no
+  // read.
+  it("is nothing of an Event once the service shows the app only the times of its calendar", async () => {
+    const s = await setup({ dentist, camp });
+    await remove(s, "dentist");
+    await change(s, "camp", { title: "Title of trip" });
+    await settle(s);
+    s.google.settings.role = "freeBusyReader";
+    await readNow(s);
+    await settle(s, 60);
+    const { changes } = await history(s);
+    expect(changes.map((c) => [c.kind, c.was, c.now, c.mayTakeBack])).toEqual([
+      ["change", undefined, undefined, false],
+      ["delete", undefined, undefined, false],
+    ]);
+  });
+
   it("is not sent when the Event became private while it waited", async () => {
     const s = await setup();
     const changeId = await change(s, "dentist", { title: "Title of hygienist" });

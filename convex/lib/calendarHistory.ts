@@ -88,7 +88,9 @@ export async function readChanges(ctx: QueryCtx, asking: Caller, before?: number
       const others = await ofEvent.get(key)!;
       if (others.some((other) => other.mark === change.mark && other._creationTime > change._creationTime)) return [];
       const status = await statusOf(ctx, change);
-      const { was, now } = beforeAndAfter(change);
+      // Of a calendar that the app may see only the times of, no Event has words here,
+      // also not one that was deleted before, which no read makes Busy.
+      const { was, now } = c.right === "busy" ? {} : beforeAndAfter(change);
       const back = others.filter(({ takesBackId }) => takesBackId === change._id);
       const event = await eventInCopy(ctx, c._id, change.externalId);
       return [
