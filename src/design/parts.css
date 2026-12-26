@@ -291,7 +291,7 @@
   .level-select:disabled { opacity: 0.6; }
   /* As wide as its words: Safari makes a legend as wide as its fieldset. */
   fieldset.card > .legend { width: fit-content; padding: 0 0.25rem; }
-  .radios { display: flex; gap: 1rem; }
+  .radios { display: flex; flex-wrap: wrap; gap: 1rem; }
   .radios label, .check { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
   .check { font-size: 0.875rem; line-height: 1.25rem; }
   .set-list { display: flex; flex-direction: column; gap: 0.5rem; }

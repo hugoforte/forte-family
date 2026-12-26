@@ -14,6 +14,8 @@ const themes = readdirSync(THEMES).map((name) => {
   const css = readFileSync(file, "utf8");
   return { name, file, css, root: postcss.parse(css) };
 });
+// A theme may leave the words in the device's own fonts, and has none then.
+const fontsOf = (name: string) => (existsSync(path.join(THEMES, name, "fonts")) ? readdirSync(path.join(THEMES, name, "fonts")) : []);
 const parts = postcss.parse(readFileSync("src/design/parts.css", "utf8"));
 
 const rulesOf = (root: postcss.Root) => {
@@ -103,7 +105,7 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
 
   it("takes every file from its own folder, and none from another host", () => {
     const urls = [...css.matchAll(/url\("?([^")]+)"?\)/g)].map(([, url]) => url).filter((url) => !url.startsWith("data:"));
-    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.filter((url) => url.endsWith(".woff2"))).toHaveLength(fontsOf(name).filter((f) => f.endsWith(".woff2")).length);
     for (const url of urls) {
       expect(url).toMatch(/^\.\/[\w./-]+$/);
       expect(existsSync(path.join(path.dirname(file), url)), url).toBe(true);
@@ -113,7 +115,7 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
 
   it("carries the license of each font", () => {
     const fonts = path.join(THEMES, name, "fonts");
-    const files = readdirSync(fonts);
+    const files = fontsOf(name);
     const licenses = files.filter((f) => f.startsWith("OFL-"));
     for (const font of files.filter((f) => f.endsWith(".woff2"))) {
       const words = font.replace(".woff2", "").replaceAll("-", "");
@@ -161,9 +163,25 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
         const ratio = (ink: string, back: string) => contrast(colorOf(ink, here), colorOf(back, here));
         expect(ratio("var(--on-tone)", "var(--tone)"), `on ${tone}`).toBeGreaterThanOrEqual(4.5);
         for (const ink of ["--ff-ink", "--ff-ink-2", "--ff-ink-3"]) expect(ratio(`var(${ink})`, "var(--tone-soft)"), `${ink} on soft ${tone}`).toBeGreaterThanOrEqual(4.5);
-        // A page's title is large and heavy, for which 3:1 is enough.
-        expect(ratio("var(--ff-ink)", "var(--swipe)"), `a title on ${tone}`).toBeGreaterThanOrEqual(3);
+        // What only some themes have: a page's title on a swipe of the color,
+        // large and heavy, for which 3:1 is enough; words in a shade of the
+        // color; and that shade as the ring around what has the focus.
+        const has = (...names: string[]) => names.every((token) => tokens.has(token));
+        if (has("--swipe")) expect(ratio("var(--ff-ink)", "var(--swipe)"), `a title on ${tone}`).toBeGreaterThanOrEqual(3);
+        if (has("--tone-ink")) for (const back of ["--ff-page", "--ff-card", "--ff-sunken", "--tone-soft", "--tone-soft-2", "--tone-wash"]) expect(ratio("var(--tone-ink)", `var(${back})`), `words in ${tone} on ${back}`).toBeGreaterThanOrEqual(4.5);
+        if (has("--tone-wash")) for (const ink of ["--ff-ink", "--ff-ink-2", "--ff-ink-3"]) expect(ratio(`var(${ink})`, "var(--tone-wash)"), `${ink} in the light of ${tone}`).toBeGreaterThanOrEqual(4.5);
+        if (has("--tone-mark")) for (const back of ["--ff-page", "--ff-card", "--ff-sunken", "--tone-wash"]) expect(ratio("var(--tone-mark)", `var(${back})`), `a ring of ${tone} on ${back}`).toBeGreaterThanOrEqual(3);
       }
+    });
+
+    it("draws and writes on what came of an action", () => {
+      // Sticker Chart says it on its Areas' colors, checked above.
+      if (!tokens.has("--good-mark")) return;
+      const ratio = (ink: string, back: string) => contrast(colorOf(`var(${ink})`, tokens), colorOf(`var(${back})`, tokens));
+      for (const back of ["--good-soft", "--alert-soft"]) expect(ratio("--ff-ink", back), back).toBeGreaterThanOrEqual(4.5);
+      expect(ratio("--good", "--ff-card")).toBeGreaterThanOrEqual(4.5);
+      expect(ratio("--ff-alert", "--alert-soft")).toBeGreaterThanOrEqual(4.5);
+      for (const mark of ["--good-mark", "--alert-mark", "--warn-mark"]) expect(ratio("--on-state", mark), mark).toBeGreaterThanOrEqual(4.5);
     });
 
     it("draws the edge of a field, a button and a card at 3:1 or more", () => {

@@ -1,0 +1,432 @@
+/* The Rooms theme: the app is a house, and each Area a room with a color and
+   a sign of its own (--tone, --sign). A page opens on its room's sign board;
+   under it are plain inset lists that read fast. It has no fonts of its own:
+   each device shows it in its own.
+
+   It restyles the parts in parts.css and keeps their widths and columns
+   (themes.test.ts). Every selector starts with the theme's name on <html>. */
+
+/* ---------- Tokens ---------- */
+html[data-ff-theme="rooms"] {
+  color-scheme: light;
+
+  --ff-page: #f7f3ec;
+  --ff-card: #ffffff;
+  --ff-field: #ffffff;
+  --ff-sunken: #f8f4ee;
+  --ff-line: #887c6d;
+  --ff-hair: #ebe3d7;
+  --ff-ink: #211c17;
+  --ff-ink-term: #211c17;
+  --ff-ink-soft: #4a4239;
+  --ff-ink-2: #4a4239;
+  --ff-ink-3: #6b6258;
+  --ff-alert: #a11b14;
+  --ff-on-alert: #ffffff;
+  --ff-warn: #fcefd9;
+  --ff-warn-ink: #211c17;
+  --ff-skip: #211c17;
+  --ff-on-skip: #ffffff;
+  --ff-shadow: 0 1px 2px rgb(64 42 20 / 0.06), 0 6px 18px -6px rgb(64 42 20 / 0.12);
+  --ff-r: 1.125rem;
+  --ff-r-sm: 0.75rem;
+  --ff-medium: 600;
+  --ff-bold: 700;
+  --ff-gap: 1.375rem;
+
+  /* White is written and drawn on every --tone, light and dark. */
+  --on-tone: #ffffff;
+  --on-mark: #ffffff;
+
+  --field-line: #887c6d;
+  --groove: #efe8dc; /* what a row of choices lies in */
+  --good: #116232;
+  --good-soft: #e3f3e7;
+  --good-mark: #15803d;
+  --alert-soft: #fde6e3;
+  --alert-mark: #c2261d;
+  --warn-mark: #b45309;
+  --on-state: #ffffff; /* on the three marks above */
+  --float: 0 10px 40px -8px rgb(40 26 12 / 0.28);
+  --body: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --display: ui-rounded, "SF Pro Rounded", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+
+  --tone: #9a4a24;
+}
+/* Paper is light. */
+@media not print {
+  html[data-ff-theme="rooms"][data-theme="dark"] {
+    color-scheme: dark;
+
+    --ff-page: #15130f;
+    --ff-card: #221e1a;
+    --ff-field: #221e1a;
+    --ff-sunken: #2b2621;
+    --ff-line: #857a6d;
+    --ff-hair: #352f29;
+    --ff-ink: #f3ede4;
+    --ff-ink-term: #f3ede4;
+    --ff-ink-soft: #d6cdc1;
+    --ff-ink-2: #d6cdc1;
+    --ff-ink-3: #b3a99c;
+    --ff-alert: #fca5a5;
+    --ff-on-alert: #15130f;
+    --ff-warn: #3a2c14;
+    --ff-warn-ink: #f3ede4;
+    --ff-skip: #f3ede4;
+    --ff-on-skip: #15130f;
+    --ff-shadow: 0 0 0 1px #2f2a24, inset 0 1px 0 rgb(255 255 255 / 0.035);
+
+    --on-mark: #15130f;
+
+    --field-line: #857a6d;
+    --groove: #1b1814;
+    --good: #86e3a6;
+    --good-soft: #1c3324;
+    --good-mark: #4ade80;
+    --alert-soft: #42201d;
+    --alert-mark: #f87171;
+    --warn-mark: #f59e0b;
+    --on-state: #15130f;
+    --float: 0 12px 48px -8px rgb(0 0 0 / 0.7);
+  }
+}
+
+/* ---------- Rooms: one color and one sign for each Area ----------
+   On the whole page for the room it is in, and on whatever leads to another. */
+html[data-ff-theme="rooms"],
+html[data-ff-theme="rooms"] [data-area="home"] {
+  --tone: #9a4a24;
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10'/%3E%3C/svg%3E");
+}
+html[data-ff-theme="rooms"]:has(.shell[data-area="chores"]),
+html[data-ff-theme="rooms"] :is([data-area="chores"], [data-area="rewards"]) {
+  --tone: #15803d;
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 12.5l2.5 2.5L16 9.5'/%3E%3C/svg%3E");
+}
+html[data-ff-theme="rooms"]:has(.shell[data-area="training"]),
+html[data-ff-theme="rooms"] [data-area="training"] {
+  --tone: #c2410c;
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round'%3E%3Cpath d='M6 7v10M18 7v10M3 9.5v5M21 9.5v5M6 12h12'/%3E%3C/svg%3E");
+}
+html[data-ff-theme="rooms"]:has(.shell[data-area="proposals"]),
+html[data-ff-theme="rooms"] [data-area="proposals"] {
+  --tone: #a16207;
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13l2-8h12l2 8M4 13v6h16v-6h-5l-1 2h-4l-1-2z'/%3E%3C/svg%3E");
+}
+/* The house's other rooms share one slate. */
+html[data-ff-theme="rooms"]:has(.shell:is([data-area="more"], [data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"])),
+html[data-ff-theme="rooms"] :is([data-area="more"], [data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"]) {
+  --tone: #475569;
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Ccircle cx='5' cy='12' r='1.9'/%3E%3Ccircle cx='12' cy='12' r='1.9'/%3E%3Ccircle cx='19' cy='12' r='1.9'/%3E%3C/svg%3E");
+}
+html[data-ff-theme="rooms"] [data-area="family"] {
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='3'/%3E%3Cpath d='M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6'/%3E%3Ccircle cx='17' cy='9' r='2.4'/%3E%3Cpath d='M15.5 14.2c3 .2 5.5 2.6 5.5 5.8'/%3E%3C/svg%3E");
+}
+html[data-ff-theme="rooms"] [data-area="access"] {
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round'%3E%3Crect x='4' y='10' width='16' height='11' rx='2'/%3E%3Cpath d='M8 10V7a4 4 0 018 0v3'/%3E%3C/svg%3E");
+}
+html[data-ff-theme="rooms"] [data-area="activity"] {
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+}
+html[data-ff-theme="rooms"] [data-area="notifications"] {
+  --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20a2 2 0 004 0'/%3E%3C/svg%3E");
+}
+
+/* Each room's shades, worked out where its --tone is set. */
+html[data-ff-theme="rooms"],
+html[data-ff-theme="rooms"] [data-area] {
+  --tone-ink: color-mix(in srgb, var(--tone) 80%, #000000);
+  --tone-soft: color-mix(in srgb, var(--tone) 10%, var(--ff-card));
+  --tone-soft-2: color-mix(in srgb, var(--tone) 18%, var(--ff-card));
+  --tone-line: color-mix(in srgb, var(--tone) 28%, var(--ff-card));
+  --tone-wash: color-mix(in srgb, var(--tone) 10%, var(--ff-page));
+  /* A focus ring, and what is chosen: 3:1 on every surface. */
+  --tone-mark: var(--tone);
+  --board: linear-gradient(135deg, var(--tone) 0%, color-mix(in srgb, var(--tone) 80%, #000000) 100%);
+
+  --ff-accent: var(--tone-ink);
+  --ff-accent-ink: var(--tone-ink);
+  --ff-accent-soft: var(--tone-soft);
+  --ff-on-accent: var(--on-mark);
+}
+@media not print {
+  html[data-ff-theme="rooms"][data-theme="dark"],
+  html[data-ff-theme="rooms"][data-theme="dark"] [data-area] {
+    --tone-ink: color-mix(in srgb, var(--tone) 42%, #ffffff);
+    --tone-soft: color-mix(in srgb, var(--tone) 20%, var(--ff-card));
+    --tone-soft-2: color-mix(in srgb, var(--tone) 32%, var(--ff-card));
+    --tone-line: color-mix(in srgb, var(--tone) 45%, var(--ff-card));
+    --tone-mark: var(--tone-ink);
+    /* In the dark a board glows less. */
+    --board: linear-gradient(135deg, color-mix(in srgb, var(--tone) 86%, #000000) 0%, color-mix(in srgb, var(--tone) 64%, #000000) 100%);
+  }
+}
+
+/* ---------- Base: the light of the room falls in from the top ---------- */
+html[data-ff-theme="rooms"] {
+  background: linear-gradient(180deg, var(--tone-wash) 0, var(--ff-page) 340px) no-repeat, var(--ff-page);
+}
+html[data-ff-theme="rooms"] body { background: none; font-family: var(--body); line-height: 1.45; -webkit-font-smoothing: antialiased; }
+html[data-ff-theme="rooms"] :is(h1, h2, .topbar .family, .area-tile .name, .stat .num, .callout strong) { font-family: var(--display); letter-spacing: -0.01em; }
+/* Large text stops where the longest one-word title fills a phone's board. */
+html[data-ff-theme="rooms"] h1 { font-size: min(1.625rem, 8vw); line-height: 1.2; font-weight: 750; }
+html[data-ff-theme="rooms"] h2 { font-size: 1.0625rem; line-height: 1.2; }
+html[data-ff-theme="rooms"] :focus-visible:not(main) { outline: 3px solid var(--tone-mark); outline-offset: 2px; }
+/* A list cuts off what stands out of it. */
+html[data-ff-theme="rooms"] .row:focus-visible { outline-offset: -3px; }
+html[data-ff-theme="rooms"] ::selection { background: var(--tone); color: var(--on-tone); }
+html[data-ff-theme="rooms"] :is(main a:not([class]), .text-link, .notice a) { font-weight: 600; color: var(--tone-ink); text-underline-offset: 3px; text-decoration-line: underline; }
+
+/* ---------- The room's sign: a board in its color ----------
+   Its icon stands on it, and again, large and faint, at the far edge. */
+html[data-ff-theme="rooms"] .page-head {
+  position: relative; isolation: isolate; overflow: hidden;
+  justify-content: center; gap: 0.25rem; min-height: 80px; padding: 18px 18px 18px 74px;
+  border-radius: 1.375rem; background: var(--board), var(--tone); color: var(--on-tone);
+  box-shadow: 0 12px 28px -18px color-mix(in srgb, var(--tone) 90%, #000000), inset 0 1px 0 rgb(255 255 255 / 0.14);
+}
+html[data-ff-theme="rooms"] .page-head::before {
+  content: ""; position: absolute; left: 16px; top: 18px; width: 44px; height: 44px;
+  border-radius: 14px; background: var(--sign) center / 24px no-repeat, rgb(255 255 255 / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+}
+html[data-ff-theme="rooms"] .page-head::after {
+  content: ""; position: absolute; z-index: -1; right: -26px; bottom: -38px; width: 132px; height: 132px;
+  background: var(--sign) center / contain no-repeat; opacity: 0.11; transform: rotate(-8deg);
+}
+html[data-ff-theme="rooms"] .page-head > * { color: inherit; overflow-wrap: anywhere; }
+html[data-ff-theme="rooms"] .page-head :focus-visible { outline-color: currentColor; }
+html[data-ff-theme="rooms"] .lede { font-size: 0.9375rem; line-height: 1.375rem; }
+/* Home is the hearth: a larger board. */
+html[data-ff-theme="rooms"] .page-home > .page-head { padding: 22px 20px 22px 84px; }
+html[data-ff-theme="rooms"] .page-home > .page-head h1 { font-size: min(2rem, 9.5vw); }
+html[data-ff-theme="rooms"] .page-home > .page-head::before { left: 20px; top: 22px; width: 52px; height: 52px; border-radius: 16px; background-size: 28px, auto; }
+html[data-ff-theme="rooms"] .page-home > .page-head::after { bottom: -44px; width: 160px; height: 160px; }
+
+/* ---------- Shell ---------- */
+html[data-ff-theme="rooms"] .skip-link { border-radius: 999px; }
+html[data-ff-theme="rooms"] .topbar .family { font-size: 1.0625rem; font-weight: 700; color: var(--ff-ink); }
+html[data-ff-theme="rooms"] .family-mark { width: 32px; height: 32px; border-radius: 10px; background: #9a4a24; color: var(--on-tone); }
+html[data-ff-theme="rooms"] .family-mark svg { width: 20px; height: 20px; }
+html[data-ff-theme="rooms"] .topbar .back > [aria-hidden] {
+  display: grid; place-items: center; width: 32px; height: 32px; padding-bottom: 3px;
+  font-size: 24px; border-radius: 50%; background: var(--ff-card); box-shadow: var(--ff-shadow);
+}
+html[data-ff-theme="rooms"] .notice { position: relative; padding-left: 1.25rem; overflow: hidden; border-radius: var(--ff-r-sm); font-size: 0.9375rem; line-height: 1.375rem; }
+html[data-ff-theme="rooms"] .notice::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--warn-mark); }
+html[data-ff-theme="rooms"] .notice a { font-weight: 700; color: inherit; }
+
+/* ---------- Tab bar: a floating dock near the thumb ---------- */
+html[data-ff-theme="rooms"] .tabbar { padding: 0 10px calc(10px + env(safe-area-inset-bottom)); border: 0; background: none; pointer-events: none; }
+html[data-ff-theme="rooms"] .tabbar ul {
+  padding: 4px; border-radius: 26px; background: color-mix(in srgb, var(--ff-card) 94%, transparent); pointer-events: auto;
+  -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
+  box-shadow: var(--float), inset 0 0 0 1px var(--ff-hair);
+}
+html[data-ff-theme="rooms"] .tabbar a { min-height: 3.5rem; border-radius: 22px; font-size: min(0.75rem, 3.6vw); color: var(--ff-ink-2); }
+html[data-ff-theme="rooms"] .tabbar a[aria-current="page"] { font-weight: 750; color: var(--tone-ink); }
+html[data-ff-theme="rooms"] .tabbar a:focus-visible { outline-offset: -3px; }
+html[data-ff-theme="rooms"] .tabbar .tab-icon { padding: 3px min(14px, 3.6vw); transition: background-color 0.2s; }
+/* Large text stops where five icons fill the dock. */
+html[data-ff-theme="rooms"] .tab-icon svg { width: min(1.5rem, 7.5vw); height: min(1.5rem, 7.5vw); }
+html[data-ff-theme="rooms"] .tabbar a[aria-current="page"] .tab-icon { background: var(--tone-soft-2); }
+html[data-ff-theme="rooms"] .tabbar .dot { background: var(--alert-mark); color: var(--on-state); font-weight: 800; box-shadow: 0 0 0 2px var(--ff-card); }
+
+/* ---------- Cards and lists ---------- */
+html[data-ff-theme="rooms"] :is(.card, .list, .link-row, .stat, .area-tile) { box-shadow: var(--ff-shadow); }
+html[data-ff-theme="rooms"] .card.secondary { border-color: transparent; background: var(--ff-sunken); box-shadow: inset 0 0 0 1px var(--ff-hair); }
+html[data-ff-theme="rooms"] .card.warn { box-shadow: inset 0 0 0 1.5px var(--warn-mark); }
+html[data-ff-theme="rooms"] .card .card.warn { background: var(--ff-warn); }
+html[data-ff-theme="rooms"] .list { overflow: hidden; }
+html[data-ff-theme="rooms"] .card .list { border-radius: 0; background: none; box-shadow: none; }
+html[data-ff-theme="rooms"] .card .list > li { padding-right: 0; padding-left: 0; }
+/* In px: large text needs the room for its words. */
+html[data-ff-theme="rooms"] .row { gap: 14px; padding: 8px 16px; transition: background-color 0.15s; }
+html[data-ff-theme="rooms"] .row:active { background: var(--tone-soft); }
+html[data-ff-theme="rooms"] .row-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--tone); color: var(--on-tone); }
+html[data-ff-theme="rooms"] .row-icon svg { width: 20px; height: 20px; }
+html[data-ff-theme="rooms"] .link-row { min-height: 3.375rem; color: var(--ff-ink); }
+html[data-ff-theme="rooms"] .chev { font-size: 1.5rem; line-height: 1; color: var(--ff-ink-3); }
+
+/* ---------- Home: each count and each Area is a door into its room ---------- */
+html[data-ff-theme="rooms"] .section-head > a:not([class]) {
+  margin: 0.25rem 0; padding: 0 0.875rem; border-radius: 999px; background: var(--tone-soft);
+  color: var(--tone-ink); font-size: 0.875rem; font-weight: 600; text-decoration: none;
+}
+html[data-ff-theme="rooms"] .stat { position: relative; overflow: hidden; gap: 0.125rem; padding: 0.875rem 0.75rem 0.75rem; background: linear-gradient(180deg, var(--tone-soft) 0, var(--ff-card) 72%), var(--ff-card); }
+html[data-ff-theme="rooms"] .stat::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--tone); }
+html[data-ff-theme="rooms"] .stat::after { content: ""; position: absolute; right: 0.5rem; top: 0.875rem; width: 24px; height: 24px; border-radius: 8px; background: var(--sign) center / 14px no-repeat, var(--tone); }
+html[data-ff-theme="rooms"] .stat .num { font-size: 2.125rem; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--tone-ink); }
+html[data-ff-theme="rooms"] .stat .lbl { font-size: 0.8125rem; line-height: 1rem; color: var(--ff-ink-2); }
+html[data-ff-theme="rooms"] .area-tile { padding: 0.875rem; background: linear-gradient(160deg, var(--tone-soft) 0, var(--ff-card) 62%), var(--ff-card); }
+html[data-ff-theme="rooms"] .area-tile > svg { width: 40px; height: 40px; padding: 8px; border-radius: 13px; background: var(--tone); color: var(--on-tone); }
+html[data-ff-theme="rooms"] .area-tile .name { font-weight: 750; line-height: 1.2; }
+html[data-ff-theme="rooms"] .area-tile .sub { margin-top: 0.1875rem; }
+
+/* ---------- Text ---------- */
+html[data-ff-theme="rooms"] .callout { border-radius: 1.375rem; box-shadow: inset 0 0 0 1px var(--tone-line); color: var(--ff-ink-2); font-size: 1rem; line-height: 1.5rem; }
+html[data-ff-theme="rooms"] .callout strong { font-size: 1.5rem; color: var(--ff-ink); }
+html[data-ff-theme="rooms"] .callout-star { width: 44px; height: 44px; border-radius: 50%; background: #a86d17; color: #ffffff; }
+html[data-ff-theme="rooms"] .callout-star svg { fill: currentColor; }
+html[data-ff-theme="rooms"] .points-plus { color: var(--good); }
+html[data-ff-theme="rooms"] .number { font-weight: 700; font-variant-numeric: tabular-nums; }
+html[data-ff-theme="rooms"] .levels-help { gap: 0.375rem; padding: 0.875rem 1rem; border-radius: var(--ff-r); background: var(--ff-sunken); box-shadow: inset 0 0 0 1px var(--ff-hair); }
+html[data-ff-theme="rooms"] .bullets li::marker { color: var(--tone-mark); }
+
+/* What is not there yet: a room not furnished. */
+html[data-ff-theme="rooms"] .empty-icon { width: 36px; height: 36px; border-radius: 11px; background: var(--tone-soft-2); color: var(--tone-ink); }
+html[data-ff-theme="rooms"] .empty-icon svg { width: 20px; height: 20px; }
+html[data-ff-theme="rooms"] :is(.section, .page, .col) > :is(.empty:has(.empty-icon), .refusal) {
+  padding: 0.75rem 1rem; border: 1.5px dashed color-mix(in srgb, var(--ff-ink) 30%, transparent); border-radius: var(--ff-r);
+}
+
+/* What came of an action: its mark, then the words. */
+html[data-ff-theme="rooms"] .form-msg { position: relative; padding: 0.6875rem 0.875rem 0.6875rem 2.75rem; border-radius: var(--ff-r-sm); color: var(--ff-ink); font-size: 0.9375rem; line-height: 1.375rem; font-weight: 600; }
+html[data-ff-theme="rooms"] .form-msg::before {
+  position: absolute; left: 0.875rem; top: 0.75rem; display: grid; place-items: center; width: 20px; height: 20px;
+  border-radius: 50%; color: var(--on-state); font: 800 12px/1 var(--body);
+}
+html[data-ff-theme="rooms"] .status-msg { background: var(--good-soft); }
+html[data-ff-theme="rooms"] .status-msg::before { content: "✓"; content: "✓" / ""; background: var(--good-mark); }
+html[data-ff-theme="rooms"] .alert-msg { background: var(--alert-soft); }
+html[data-ff-theme="rooms"] .alert-msg::before { content: "!"; content: "!" / ""; background: var(--alert-mark); }
+
+/* ---------- Buttons ---------- */
+html[data-ff-theme="rooms"] .btn {
+  padding: 0 1.125rem; border: 1px solid transparent; border-radius: 999px;
+  font-size: 0.9375rem; line-height: 1.15; font-weight: 650;
+  transition: transform 0.12s, background-color 0.15s, box-shadow 0.15s;
+}
+html[data-ff-theme="rooms"] .btn-lg { min-height: 3.25rem; font-size: 1.0625rem; }
+html[data-ff-theme="rooms"] .btn-primary { background: var(--tone); color: var(--on-tone); box-shadow: 0 2px 8px -3px color-mix(in srgb, var(--tone) 80%, transparent); }
+html[data-ff-theme="rooms"] .btn-secondary { border-color: var(--tone-line); background: var(--tone-soft); color: var(--tone-ink); }
+html[data-ff-theme="rooms"] :is(.btn-quiet, .btn-danger) { padding: 0 0.5rem; }
+html[data-ff-theme="rooms"] .btn-quiet { color: var(--tone-ink); }
+html[data-ff-theme="rooms"] .btn-neutral { color: var(--ff-ink-2); }
+html[data-ff-theme="rooms"] .btn-danger { color: var(--ff-alert); }
+html[data-ff-theme="rooms"] .btn-inline:is(.btn-quiet, .btn-danger) { padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+html[data-ff-theme="rooms"] .btn-remove { padding: 0; font-size: 1.375rem; line-height: 1; }
+html[data-ff-theme="rooms"] .btn:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; box-shadow: none; }
+
+/* ---------- Forms ---------- */
+html[data-ff-theme="rooms"] :is(.field > span, .legend) { font-weight: 650; color: var(--ff-ink-2); }
+html[data-ff-theme="rooms"] .field > .set-label { color: var(--ff-ink-3); }
+html[data-ff-theme="rooms"] :is(.input, .select, .textarea) {
+  min-height: 3rem; padding: 0 0.875rem; border: 1.5px solid var(--field-line); border-radius: 14px; color: var(--ff-ink); font-weight: 400;
+}
+html[data-ff-theme="rooms"] .card :is(.input, .select, .textarea) { background-color: var(--ff-sunken); }
+html[data-ff-theme="rooms"] .card.secondary :is(.input, .select, .textarea) { background-color: var(--ff-field); }
+html[data-ff-theme="rooms"] .textarea { padding: 0.75rem 0.875rem; }
+html[data-ff-theme="rooms"] .input[type="file"] { padding: 0.4375rem 0.5rem; }
+html[data-ff-theme="rooms"] .input::file-selector-button {
+  min-height: 1.875rem; margin-right: 0.625rem; padding: 0 0.75rem; border: 1px solid var(--tone-line); border-radius: 999px;
+  background: var(--tone-soft); color: var(--tone-ink); font-size: 0.875rem; font-weight: 650;
+}
+html[data-ff-theme="rooms"] :is(.input, .textarea)::placeholder { color: var(--ff-ink-3); opacity: 1; }
+html[data-ff-theme="rooms"] :is(.input, .select, .textarea):focus {
+  outline: 2px solid var(--tone-mark); outline-offset: -1px; border-color: var(--tone-mark); box-shadow: 0 0 0 5px color-mix(in srgb, var(--tone-mark) 22%, transparent);
+}
+html[data-ff-theme="rooms"] :is(.input, .select, .textarea):disabled { opacity: 0.6; }
+html[data-ff-theme="rooms"] .select {
+  -webkit-appearance: none; appearance: none; padding-right: 2.5rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b6258' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 18px;
+}
+@media not print {
+  html[data-ff-theme="rooms"][data-theme="dark"] .select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b3a99c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  }
+}
+html[data-ff-theme="rooms"] .level-select { min-height: 2.75rem; }
+/* A date and a time are long, and share a phone's line with another field. */
+html[data-ff-theme="rooms"] .input[type="datetime-local"] { padding-right: 0.375rem; padding-left: 0.75rem; }
+html[data-ff-theme="rooms"] .set-row :is(.input, .select) { padding-right: 0.375rem; padding-left: 0.5rem; }
+html[data-ff-theme="rooms"] .set-row .select { padding-right: 1.375rem; background-position-x: right 0.25rem; background-size: 16px; }
+html[data-ff-theme="rooms"] :is(input[type="radio"], input[type="checkbox"]) { width: 20px; height: 20px; accent-color: var(--tone-mark); }
+html[data-ff-theme="rooms"] .radios { gap: 0.5rem; }
+html[data-ff-theme="rooms"] .radios label { padding: 0 1rem 0 0.75rem; border-radius: 999px; background: var(--ff-sunken); box-shadow: inset 0 0 0 1.5px var(--field-line); font-weight: 600; }
+html[data-ff-theme="rooms"] .radios label:has(input:checked) { background: var(--tone-soft); box-shadow: inset 0 0 0 2px var(--tone-mark); color: var(--tone-ink); }
+/* The label on the edge of a group of fields. */
+html[data-ff-theme="rooms"] fieldset.card > .legend { padding: 0.125rem 0.75rem; border-radius: 999px; background: var(--tone-soft-2); color: var(--tone-ink); }
+
+/* ---------- Sub-tabs: a switch in a groove ---------- */
+html[data-ff-theme="rooms"] .seg { gap: 0.125rem; border-radius: 1.625rem; background: var(--groove); box-shadow: inset 0 0 0 1px var(--ff-hair); }
+html[data-ff-theme="rooms"] .seg a { border-radius: 1.375rem; font-size: 0.9375rem; transition: background-color 0.15s, color 0.15s; }
+html[data-ff-theme="rooms"] .seg a[aria-current="page"] { color: var(--tone-ink); font-weight: 750; box-shadow: var(--ff-shadow), inset 0 0 0 1px var(--tone-line); }
+@media not print {
+  html[data-ff-theme="rooms"][data-theme="dark"] .seg a[aria-current="page"] { background: var(--tone-soft-2); }
+}
+
+/* ---------- Signed out ---------- */
+html[data-ff-theme="rooms"] .signin-title { font-size: min(2.25rem, (100vw - 3rem) / 6.1); line-height: 1.15; font-weight: 800; color: var(--ff-ink); }
+html[data-ff-theme="rooms"] .signin-logo { content: url("./icon.svg"); width: 76px; height: 76px; border-radius: 17px; box-shadow: var(--float); }
+html[data-ff-theme="rooms"] .loading { color: var(--ff-ink-2); font-weight: 600; }
+
+/* ---------- Under a pointer, and pressed ---------- */
+@media screen and (hover: hover) {
+  html[data-ff-theme="rooms"] .tabbar a:not([aria-current="page"]):hover { color: var(--ff-ink); }
+  html[data-ff-theme="rooms"] :is(.link-row, .area-tile, .stat):hover { box-shadow: var(--ff-shadow), 0 0 0 2px var(--tone-line); }
+  html[data-ff-theme="rooms"] .btn-primary:not(:disabled, [aria-disabled="true"]):hover { background: color-mix(in srgb, var(--tone) 86%, #000000); }
+  html[data-ff-theme="rooms"] .btn-secondary:not(:disabled, [aria-disabled="true"]):hover { background: var(--tone-soft-2); }
+  html[data-ff-theme="rooms"] .btn-quiet:not(:disabled, [aria-disabled="true"]):hover { background: var(--tone-soft); }
+  html[data-ff-theme="rooms"] .btn-danger:not(:disabled, [aria-disabled="true"]):hover { background: var(--alert-soft); }
+  html[data-ff-theme="rooms"] .seg a:not([aria-current="page"]):hover { color: var(--ff-ink); }
+}
+html[data-ff-theme="rooms"] :is(.area-tile, .stat) { transition: transform 0.12s, box-shadow 0.15s; }
+html[data-ff-theme="rooms"] :is(.area-tile, .stat):active,
+html[data-ff-theme="rooms"] .btn:not(:disabled, [aria-disabled="true"], .btn-quiet, .btn-danger):active { transform: scale(0.97); }
+
+/* ---------- Laptop and up: the dock stands upright, each room's sign beside
+   its name ---------- */
+@media (min-width: 1024px) {
+  html[data-ff-theme="rooms"] .tabbar { padding: 1.25rem 0.75rem; pointer-events: auto; }
+  html[data-ff-theme="rooms"] .tabbar ul { padding: 0.625rem; box-shadow: var(--ff-shadow), inset 0 0 0 1px var(--ff-hair); }
+  html[data-ff-theme="rooms"] .tabbar a { min-height: 3rem; padding: 0.375rem 0.625rem 0.375rem 0.375rem; border-radius: 16px; font-size: 0.9375rem; }
+  html[data-ff-theme="rooms"] .tabbar a:hover { background: var(--tone-soft); }
+  html[data-ff-theme="rooms"] .tabbar a[aria-current="page"] { background: var(--tone-soft-2); box-shadow: inset 0 0 0 1px var(--tone-line); }
+  html[data-ff-theme="rooms"] .tabbar .tab-icon,
+  html[data-ff-theme="rooms"] .tabbar a[aria-current="page"] .tab-icon { padding: 7px; border-radius: 11px; background: var(--tone); color: var(--on-tone); }
+  html[data-ff-theme="rooms"] .tab-icon svg { width: 20px; height: 20px; }
+  html[data-ff-theme="rooms"] .tabbar .dot { box-shadow: none; }
+
+  html[data-ff-theme="rooms"] .page-home .stat { padding: 1.125rem 1rem 0.875rem; }
+  html[data-ff-theme="rooms"] .page-home .stat::after { right: 0.875rem; top: 1.125rem; width: 30px; height: 30px; border-radius: 10px; background-size: 18px, auto; }
+  html[data-ff-theme="rooms"] .page-home .stat .num { font-size: 2.5rem; }
+}
+
+/* ---------- What a device asks for ---------- */
+@media (prefers-reduced-motion: reduce) {
+  html[data-ff-theme="rooms"] *,
+  html[data-ff-theme="rooms"] ::before { transition: none !important; }
+}
+/* The device sets the colors, and draws no shadows: what they marked gets an
+   edge, and the signs, which are white pictures, go. */
+@media (forced-colors: active) {
+  html[data-ff-theme="rooms"] { background-image: none; }
+  html[data-ff-theme="rooms"] :is(.page-head, .stat)::before,
+  html[data-ff-theme="rooms"] :is(.page-head, .stat)::after { display: none; }
+  html[data-ff-theme="rooms"] .page-head,
+  html[data-ff-theme="rooms"] .page-home > .page-head { padding-left: 18px; }
+  html[data-ff-theme="rooms"] :is(.page-head, .card, .list, .link-row, .stat, .area-tile, .callout, .levels-help, .notice, .form-msg, .seg, .tabbar ul, .row-icon, .area-tile > svg, .btn-primary) { border: 1px solid; }
+  html[data-ff-theme="rooms"] .card .list { border: 0; }
+  html[data-ff-theme="rooms"] .stat, html[data-ff-theme="rooms"] .area-tile { background-image: none; }
+  html[data-ff-theme="rooms"] .tabbar .tab-icon,
+  html[data-ff-theme="rooms"] .area-tile > svg,
+  html[data-ff-theme="rooms"] .row-icon { background: none; color: inherit; }
+  html[data-ff-theme="rooms"] .tabbar a[aria-current="page"] .tab-icon,
+  html[data-ff-theme="rooms"] .seg a[aria-current="page"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="rooms"] .radios label:has(input:checked) { outline: 2px solid Highlight; }
+  html[data-ff-theme="rooms"][data-theme] .select { -webkit-appearance: auto; appearance: auto; background-image: none; }
+}
+/* A printer leaves out backgrounds, and white words with them. */
+@media print {
+  html[data-ff-theme="rooms"] { background: none; }
+  html[data-ff-theme="rooms"] .page-head,
+  html[data-ff-theme="rooms"] .page-home > .page-head { overflow: visible; min-height: 0; padding: 0; background: none; box-shadow: none; color: var(--ff-ink); }
+  html[data-ff-theme="rooms"] .page-head::before,
+  html[data-ff-theme="rooms"] .page-head::after,
+  html[data-ff-theme="rooms"] .stat::after { display: none; }
+  html[data-ff-theme="rooms"] .btn-primary { border-color: var(--tone); background: none; color: var(--tone-ink); }
+  html[data-ff-theme="rooms"] :is(.row-icon, .area-tile > svg, .family-mark, .callout-star) { background: none; color: var(--tone-ink); }
+}
