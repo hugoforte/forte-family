@@ -9,7 +9,7 @@ import { ConvexError } from "convex/values";
 import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
-import { keptFile, MB, parseDocument, sameDocument, type DocumentFields } from "./documentRules";
+import { keptFile, MAX_FILE, MB, parseDocument, sameDocument, type DocumentFields } from "./documentRules";
 import {
   changeDocument,
   deleteDocument,
@@ -109,9 +109,9 @@ const shown = (document: HealthDocument) => ({
 });
 
 // Below this the page says how much is left for the Family. Above it, only that
-// there is room: a number that went down by three would tell the other Parent
-// that someone just kept a file.
-const SAYS_ROOM_BELOW = 10 * MB;
+// there is room, since every file fits: a number that went down by three would
+// tell the other Parent that someone just kept a file.
+const SAYS_ROOM_BELOW = MAX_FILE;
 
 // One Member's Health Documents, newest first, and the room for more.
 export async function listDocuments(ctx: QueryCtx, caller: Caller, memberId: string) {

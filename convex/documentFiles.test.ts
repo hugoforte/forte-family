@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { MAX_DOCUMENTS, MAX_FAMILY, MAX_FILE, MB } from "./lib/documentRules";
-import { NO_ROOM, NO_SUCH_RECORD } from "./lib/healthAccess";
+import { NO_ROOM, NO_ROOM_CHILD, NO_SUCH_RECORD, TOO_MUCH_WAITS } from "./lib/healthAccess";
 import { demoPdf } from "./seedFiles";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
@@ -101,23 +101,21 @@ describe("a file that a Parent adds", () => {
 });
 
 describe("the room for files", () => {
-  it("ends at 25 MB for the whole Family, and says how much is left once it is little", async () => {
+  it("ends at 15 MB for the whole Family, and says how much is left once not every file fits", async () => {
     const t = newTest();
     const { pat, sam, alex, asPat, asAlex, asSam } = await family(t);
     const left = async (as: As, of: string) => (await as.query(api.health.documents, { memberId: of })).megabytesLeft;
     expect(await left(asPat, pat)).toBeUndefined();
-    for (const [as, of, line] of [[asPat, pat, "a"], [asAlex, alex, "b"]] as const) await add(as, of, pdfOf(MAX_FILE, line));
-    // 15 MB left: the other Parent's file shows nowhere.
-    expect(await left(asPat, pat)).toBeUndefined();
+    await add(asAlex, alex, pdfOf(MAX_FILE, "b"));
     // One that waits for a Parent takes its room too.
     await asked(asSam, sam, pdfOf(MAX_FILE, "c"));
+    // 5 MB left: the other Parent's file shows nowhere.
     expect(await left(asPat, pat)).toBeUndefined();
     await add(asPat, pat, pdfOf(300_000, "d"));
-    expect(await left(asPat, pat)).toBe(9);
-    await add(asPat, pat, pdfOf(MAX_FILE, "e"));
+    expect(await left(asPat, pat)).toBe(4);
     expect(await left(asSam, sam)).toBe(4);
     const before = await stored(t);
-    expect(before.files.reduce((sum, { size }) => sum + size, 0)).toBe(4 * MAX_FILE + 300_000);
+    expect(before.files.reduce((sum, { size }) => sum + size, 0)).toBe(2 * MAX_FILE + 300_000);
     expect(await refusal(add(asAlex, alex, pdfOf(4_700_001, "f")))).toBe(NO_ROOM);
     expect(await stored(t)).toEqual(before);
     await add(asAlex, alex, pdfOf(4_700_000, "g"));
@@ -127,7 +125,28 @@ describe("the room for files", () => {
     const [mine] = await listed(asAlex, alex);
     await asAlex.mutation(api.health.removeDocument, { documentId: mine._id, version: 1 });
     expect(await add(asPat, pat, pdfOf(20, "h"))).toEqual({ status: "applied" });
-    expect(MAX_FAMILY).toBe(25 * MB);
+    // 31 Backups of a full Family leave more than half of Convex's free 1 GB a month.
+    expect(MAX_FAMILY).toBe(15 * MB);
+    expect(31 * MAX_FAMILY).toBeLessThan(500 * MB);
+  });
+
+  it("is not filled by one Child's files that wait, so a Parent can still add one", async () => {
+    const t = newTest();
+    const { pat, sam, asPat, asSam } = await family(t);
+    await asked(asSam, sam, pdfOf(3 * MB, "a"));
+    const second = await asked(asSam, sam, pdfOf(2 * MB, "b"));
+    const before = await stored(t);
+    expect(await refusal(add(asSam, sam, pdf("c")))).toBe(TOO_MUCH_WAITS);
+    expect(await stored(t)).toEqual(before);
+    // What a Parent adds for the Child does not wait.
+    expect(await add(asPat, sam, pdfOf(MAX_FILE, "d"))).toEqual({ status: "applied" });
+    // An answer makes room for the next ask, a yes too.
+    await decide(asPat, second, true);
+    expect(await add(asSam, sam, pdf("c"))).toMatchObject({ status: "proposed" });
+    // A full Family: each hears what they can do about it.
+    await add(asPat, pat, pdfOf(4_999_000, "e"));
+    expect(await refusal(add(asPat, pat, pdf("f")))).toBe(NO_ROOM);
+    expect(await refusal(add(asSam, sam, pdf("f")))).toBe(NO_ROOM_CHILD);
   });
 
   it("ends at a number of files too, however small they are", { timeout: 30_000 }, async () => {

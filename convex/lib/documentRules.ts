@@ -12,10 +12,15 @@ export const MAX_FROM = 100;
 const DAY = 24 * 60 * 60 * 1000;
 
 export const MB = 1_000_000;
-// The Backup exports every file each night, and Convex gives 1 GB of traffic a
-// month for free: 25 MB is 0.8 GB of it.
 export const MAX_FILE = 5 * MB;
-export const MAX_FAMILY = 25 * MB;
+// The Backup exports every file each night, and Convex gives 1 GB of traffic a
+// month for free. Past that it may refuse every change in the app, a Chore's
+// too, until the next month. 31 nights of 15 MB are less than half of it: the
+// rest is for opening reports, a Backup by hand, a restore drill and previews.
+export const MAX_FAMILY = 15 * MB;
+// How much of it one Child's files take while they wait for a Parent, so that
+// they cannot fill the Family's room alone.
+export const MAX_WAITING = MAX_FILE;
 // So that adding them up stays a small read.
 export const MAX_DOCUMENTS = 500;
 // The most pixels a picture may have. A small file can hold a picture that is

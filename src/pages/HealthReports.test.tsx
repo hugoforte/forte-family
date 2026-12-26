@@ -198,16 +198,13 @@ describe("the page of reports", () => {
 
   it("says how much the Family can keep, and gives a number only once it is little", () => {
     show();
-    expect(screen.getByText("There is room for more. The whole Family can keep 25 MB of reports, and each file is at most 5 MB.")).toBeVisible();
-    state.megabytesLeft = 7;
-    refresh();
-    expect(screen.getByText("About 7 MB is left of the 25 MB of reports that the whole Family can keep.")).toBeVisible();
+    expect(screen.getByText("There is room for more. The whole Family can keep 15 MB of reports, and each file is at most 5 MB.")).toBeVisible();
     state.megabytesLeft = 3;
     refresh();
-    expect(screen.getByText(/^About 3 MB is left of .* To make room, delete one/)).toBeVisible();
+    expect(screen.getByText(/^About 3 MB is left of the 15 MB of reports that the whole Family can keep\. Those you cannot see count too\. To make room, delete one .* waits in Proposals\./)).toBeVisible();
     state.megabytesLeft = 0;
     refresh();
-    expect(screen.getByText(/^Almost no room is left: .* To make room, delete one/)).toBeVisible();
+    expect(screen.getByText(/^Almost no room is left: .* Those you cannot see count too\. To make room, delete one/)).toBeVisible();
   });
 
   it("sends a Child whose Family has no room to a Parent", () => {

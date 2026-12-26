@@ -12,7 +12,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { MAX_MEMBERS } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { MAX_DOCUMENTS, MAX_FAMILY, type DocumentFields, type KeptFile } from "./documentRules";
+import { MAX_DOCUMENTS, MAX_FAMILY, MAX_WAITING, MB, type DocumentFields, type KeptFile } from "./documentRules";
 import type { ObservationFields } from "./observationRules";
 import { EMPTIED_ARGS, MAX_WAITING_PER_PROPOSER } from "./proposals";
 import type { VisitFields } from "./visitRules";
@@ -271,7 +271,10 @@ export async function storeDocument(ctx: MutationCtx, caller: Caller, memberId: 
   const theirs = await readDocuments(ctx, caller, memberId);
   const member = await openHealthOf(ctx, caller, memberId);
   const size = file.bytes.length;
-  if (size > (await readRoom(ctx)).bytes) throw new ConvexError(NO_ROOM);
+  const isChild = caller.member.role === "child";
+  const waiting = theirs.reduce((sum, other) => (other.status === WAITING ? sum + other.size : sum), 0);
+  if (isChild && waiting + size > MAX_WAITING) throw new ConvexError(TOO_MUCH_WAITS);
+  if (size > (await readRoom(ctx)).bytes) throw new ConvexError(isChild ? NO_ROOM_CHILD : NO_ROOM);
   const storageId = await ctx.storage.store(new Blob([file.bytes], { type: file.contentType }));
   // The same file a second time, say after a save that nobody saw end.
   const contentOf = async (id: Id<"_storage">) => (await ctx.db.system.get(id))?.sha256;
@@ -292,7 +295,9 @@ export async function storeDocument(ctx: MutationCtx, caller: Caller, memberId: 
   });
   return { documentId, version };
 }
-export const NO_ROOM = "There is no room left for this file. The Family keeps at most 25 MB of reports: delete one that is no longer needed first.";
+export const NO_ROOM = `There is no room left for this file. The whole Family can keep ${MAX_FAMILY / MB} MB of reports, those you cannot see too. Delete one that is no longer needed, or answer one that waits in Proposals.`;
+export const NO_ROOM_CHILD = "There is no room left for this file. Ask a Parent to make some.";
+export const TOO_MUCH_WAITS = "Your reports that wait for a Parent are as much as you can send for now. Send this one after a Parent has answered.";
 
 export async function keepDocument(ctx: MutationCtx, caller: Caller, documentId: string, version: number): Promise<Doc<"members">> {
   const { document, member } = await openDocument(ctx, caller, documentId, version);

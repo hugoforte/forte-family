@@ -25,9 +25,12 @@ const PROPOSED = "Sent to a Parent as a Proposal.";
 export function roomText(megabytesLeft: number | undefined, viewer: Doc<"members">): string {
   const all = `${MAX_FAMILY / MB} MB of reports`;
   if (megabytesLeft === undefined) return `There is room for more. The whole Family can keep ${all}, and each file is at most ${MAX_FILE / MB} MB.`;
-  const makeRoom = viewer.role === "child" ? "Ask a Parent to delete one that is no longer needed." : "To make room, delete one that is no longer needed. Save a copy of it first if you want to keep it.";
+  const makeRoom =
+    viewer.role === "child"
+      ? "Ask a Parent to delete one that is no longer needed."
+      : "Those you cannot see count too. To make room, delete one that is no longer needed, or answer one that waits in Proposals. Save a copy first if you want to keep it.";
   if (megabytesLeft === 0) return `Almost no room is left: the whole Family can keep ${all}. ${makeRoom}`;
-  return `About ${megabytesLeft} MB is left of the ${all} that the whole Family can keep.${megabytesLeft < MAX_FILE / MB ? ` ${makeRoom}` : ""}`;
+  return `About ${megabytesLeft} MB is left of the ${all} that the whole Family can keep. ${makeRoom}`;
 }
 
 // On a preview, which people outside the Family can open.
