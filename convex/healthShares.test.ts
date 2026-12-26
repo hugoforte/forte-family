@@ -191,6 +191,8 @@ describe("what goes along", () => {
     vi.setSystemTime(NOW + DAY);
     await f.as.pat.mutation(api.health.editMedication, { medicationId: f.of.pat.medication, version: 1, starts: "now", name: "Drops for pat", amount: "3 drops", times: [9 * 60], days: [1], timeZone: "UTC", remind: false });
     expect((await seenBy(f.as.alex, shareId)).seen).toMatchObject({ schedules: [{ amount: "3 drops", times: [540] }] });
+    // Nor when it was changed: no page says it, so the answer does not either.
+    expect((await seenBy(f.as.alex, shareId)).seen).toMatchObject({ schedules: [{ from: 0 }] });
     vi.setSystemTime(NOW + DAY + HOUR);
     await f.as.pat.mutation(api.health.stopMedication, { medicationId: f.of.pat.medication, version: 2 });
     expect((await seenBy(f.as.alex, shareId)).seen).toMatchObject({ schedules: [{ amount: "3 drops" }], stoppedAt: NOW + DAY + HOUR });
@@ -200,7 +202,10 @@ describe("what goes along", () => {
     const t = newTest();
     const f = await family(t);
     const [shareId] = await share(f, "pat", "document", ["alex"]);
-    const { seen } = await seenBy(f.as.alex, shareId);
+    const { seen, ...about } = await seenBy(f.as.alex, shareId);
+    // Nor where the file is kept.
+    expect(about).toEqual({ shareId, owner: "Pat", since: expect.any(Number), from: undefined });
+    expect(await f.as.alex.query(api.health.sharedWithMe, {})).toEqual([{ ...about, seen }]);
     expect(seen).toEqual({ what: "document", kind: "labReport", title: "Iron of pat", from: "Example Lab", at: expect.any(Number) });
     const file = await f.as.alex.action(api.health.sharedFile, { shareId });
     expect(Object.keys(file).sort()).toEqual(["bytes", "contentType"]);
@@ -237,6 +242,28 @@ describe("what goes along", () => {
     // A value from a report never, were it of the same kind.
     await t.run(async (ctx) => void (await ctx.db.insert("observations", { memberId, kind: "weight", at: NOW + HOUR, text: "61.237", value: 61.237, version: 1 })));
     expect(await values()).toEqual([73, 70]);
+  });
+
+  it("is of a kind only what is added after the tap, not what was there: of the same minute, ahead of its time, or moved to a later one since", async () => {
+    const t = newTest();
+    const f = await family(t);
+    const memberId = f.ids.pat;
+    const add = async (at: number, value: number) => await f.as.pat.mutation(api.health.addObservation, { memberId, kind: "weight", at, value });
+    // Typed in seconds before the tap, and one with a time later that day.
+    await add(NOW - 30_000, 81);
+    await add(NOW + HOUR, 82);
+    vi.setSystemTime(NOW + 10_000);
+    const [shareId] = await share(f, "pat", "kind", ["alex"]);
+    const values = async () => (await f.as.alex.query(api.health.sharedObservations, { shareId, paginationOpts: page })).page.map(({ value }) => value);
+    expect(await values()).toEqual([]);
+    vi.setSystemTime(NOW + 20_000);
+    await add(NOW - 30_000, 83);
+    expect(await values()).toEqual([83]);
+    // The date of an old one is corrected.
+    vi.setSystemTime(NOW + DAY);
+    const old = (await f.as.pat.query(api.health.observations, { memberId, kind: "weight", paginationOpts: page })).page.find(({ value }) => value === 61.237)!;
+    await f.as.pat.mutation(api.health.editObservation, { observationId: old._id, version: old.version, at: NOW + 2 * HOUR, value: 61.237 });
+    expect(await values()).toEqual([83]);
   });
 
   it("holds no note, no older value and no value of a report, whatever is shared", async () => {
@@ -321,6 +348,24 @@ describe("who is in the Family, and what their Access is", () => {
     expect(await listed(asKim)).toEqual([]);
     for (const { _id } of await rows(t)) await opensNothing(asKim, _id);
     expect((await f.as.pat.query(api.health.toShare, { memberId: f.ids.pat, what: "visit", of: f.of.pat.visit })).people).toMatchObject([{ name: "Alex", isSharedWith: true }, { name: "Kim", isSharedWith: false }, { name: "Robin" }, { name: "Sam" }]);
+  });
+
+  it("tells a Parent and a Child of one name apart wherever it names them, so that nobody picks the wrong one", async () => {
+    const t = newTest();
+    const f = await family(t);
+    await t.run(async (ctx) => ctx.db.patch("members", f.ids.robin, { name: "Alex" }));
+    const people = async (who: Who) => (await f.as[who].query(api.health.toShare, { memberId: f.ids[who], what: "visit", of: f.of[who].visit })).people.map(({ name }) => name);
+    expect(await people("pat")).toEqual(["Alex (a Parent)", "Alex (a Child)", "Sam"]);
+    const made = await f.as.sam.mutation(api.health.addShare, argsFor(f, "sam", "visit", ["robin"]));
+    if (made.status !== "proposed") throw new Error("expected a Proposal");
+    expect(await f.as.pat.query(api.health.proposedShare, { proposalId: made.proposalId })).toMatchObject({ with: ["Alex (a Child)"] });
+    expect(await f.as.sam.query(api.health.shares, { memberId: f.ids.sam })).toMatchObject({ asked: [{ with: ["Alex (a Child)"] }] });
+    await approve(f.as.alex, made.proposalId);
+    expect(await f.as.sam.query(api.health.shares, { memberId: f.ids.sam })).toMatchObject({ shares: [{ with: [{ name: "Alex (a Child)", by: "Alex (a Parent)" }] }] });
+    await f.as.alex.mutation(api.health.addShare, argsFor(f, "alex", "visit", ["sam"]));
+    const [shared] = await f.as.sam.query(api.health.sharedWithMe, {});
+    expect(shared.owner).toBe("Alex (a Parent)");
+    expect((await f.as.sam.query(api.health.shared, { shareId: shared.shareId })).owner).toBe("Alex (a Parent)");
   });
 
   it("ends every share of a Member who is removed, and every one with them", async () => {

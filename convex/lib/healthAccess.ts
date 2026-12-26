@@ -748,10 +748,12 @@ async function partOf(ctx: QueryCtx | MutationCtx, ownerId: Id<"members">, what:
     const medication = id && (await ctx.db.get("medications", id));
     if (!medication || medication.memberId !== ownerId) return null;
     const { name, schedules, stoppedAt, version } = medication;
-    // As it is taken now, or from a day ahead: not how it was before.
+    // As it is taken now, or from a day ahead: not how it was before, nor when
+    // that ended.
     const now = Date.now();
     const current = schedules.filter(({ until }) => until === undefined || until > now);
-    return { seen: { what, name, schedules: stoppedAt === undefined && current.length > 0 ? current : schedules.slice(-1), stoppedAt }, version };
+    const shown = stoppedAt === undefined && current.length > 0 ? current : schedules.slice(-1);
+    return { seen: { what, name, schedules: shown.map((schedule) => (schedule.from <= now ? { ...schedule, from: 0 } : schedule)), stoppedAt }, version };
   }
   if (what === "document") {
     const id = ctx.db.normalizeId("healthDocuments", of);
@@ -804,8 +806,10 @@ export async function openShare(ctx: QueryCtx, asking: Caller, shareId: string):
   return opened;
 }
 
-// The values of a kind that is shared with the caller, newest first: those
-// measured since it was, and never one from a report.
+// The values of a kind that is shared with the caller, newest first: those both
+// measured and added since it was, and never one from a report. The time alone
+// would open one that was there before: it is to the minute, can lie ahead, and
+// can be changed.
 export async function readShared(ctx: QueryCtx, caller: Caller, shareId: string, paginationOpts: PaginationOptions): Promise<PaginationResult<OwnObservation>> {
   const { share, owner, part } = await openShare(ctx, caller, shareId);
   const { from } = share;
@@ -815,7 +819,7 @@ export async function readShared(ctx: QueryCtx, caller: Caller, shareId: string,
     .query("observations")
     .withIndex("by_member_kind_at", (q) => q.eq("memberId", owner._id).eq("kind", kind).gte("at", from))
     .order("desc")
-    .filter(hasNoText)
+    .filter((q) => q.and(hasNoText(q), q.gt(q.field("_creationTime"), share._creationTime)))
     .paginate(paginationOpts);
   return { ...result, page: result.page.filter(isOwn) };
 }
@@ -875,16 +879,16 @@ export async function openToShare(ctx: QueryCtx | MutationCtx, asking: Caller, {
 
 // What a Child asked to share, and with whom, for whoever may open the Child's
 // Health. With a version, as openToShare.
-export async function openAsk(ctx: QueryCtx, caller: Caller, { memberId, what, of, version, withIds }: AddShare): Promise<{ seen: Seen; with: string[] }> {
+export async function openAsk(ctx: QueryCtx, caller: Caller, { memberId, what, of, version, withIds }: AddShare): Promise<{ seen: Seen; with: (Doc<"members"> | null)[] }> {
   const owner = await openHealthOf(ctx, caller, memberId);
   const part = await partOf(ctx, owner._id, what, of);
   if (!part) throw new ConvexError(NO_SUCH_RECORD);
   if (version !== undefined && part.version !== version) throw new ConvexError(CHANGED_SINCE);
-  const names = withIds.map(async (id) => {
+  const others = withIds.map(async (id) => {
     const withId = ctx.db.normalizeId("members", id);
-    return (withId && (await ctx.db.get("members", withId))?.name) || "Someone who left the Family";
+    return withId && (await ctx.db.get("members", withId));
   });
-  return { seen: part.seen, with: await Promise.all(names) };
+  return { seen: part.seen, with: await Promise.all(others) };
 }
 const CHANGED_SINCE = "What this shares changed since; look at it again";
 
