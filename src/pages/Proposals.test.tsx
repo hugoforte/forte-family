@@ -282,6 +282,26 @@ describe("a Proposal about a Child's Health", () => {
       expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "d", approve: true, recordSeen: true });
     });
 
+    it("can only be declined when it cannot be shown, and the others stay", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      state.pending = [
+        entry("d", "pending", { area: "health", kind: "values.save", summary: "Add the values of a Health Document for Robin" }),
+        entry("e", "pending", { area: "health", kind: "document.add", summary: "Add a Health Document for Robin" }),
+      ];
+      // Of a newer backend, say: this page cannot read it.
+      state.proposed = { d: { documentId: "d1", document: was, now: [], then: [{ name: "Iron", result: "62.519.1" }] } };
+      render(<Proposals viewer={parent} />);
+      fireEvent.click(screen.getAllByRole("button", { name: "See the record" })[0]);
+      expect(await screen.findByRole("alert")).toHaveTextContent("The record could not be shown. This can only be declined.");
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+      expect(screen.getByText("Add a Health Document for Robin")).toBeVisible();
+      expect(screen.getByRole("button", { name: "See the record" })).toBeEnabled();
+      expect(JSON.stringify(logged.mock.calls.map((call: unknown[]) => call.map(String)))).not.toContain("62.519");
+      fireEvent.click(screen.getAllByRole("button", { name: "Decline" })[0]);
+      expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "d", approve: false });
+      logged.mockRestore();
+    });
+
     it("can be approved only once the file is in sight, and declined before", async () => {
       let drawn = (_: string) => {};
       state.draw.mockReturnValue(new Promise((resolve) => (drawn = resolve)));
