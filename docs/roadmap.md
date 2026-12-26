@@ -23,7 +23,7 @@ Done when the first Family has stopped using its current planner, Microsoft To D
 | 9 | Meetings: the Family Meeting and the Parents' Meeting, agenda, recording, Transcript, Decisions, Action Items, the Meal Plan step | Nothing (new) | 3, 6, 7, 8 |
 | 10 | Notes, and talking to an Agent in the app | Nothing (new) | 2 |
 
-Slices 1 to 4 are done. So are the four themes each Member picks from, on every screen of those slices: a new screen is built from the parts in `src/design/parts.css` and has all four looks from its first day. Slice 5, Health, has begun: the Health page keeps the Observations that a Member types, and shows their trends, Baselines and Alerts.
+Slices 1 to 4 are done. So are the four themes each Member picks from, on every screen of those slices: a new screen is built from the parts in `src/design/parts.css` and has all four looks from its first day. Slice 5, Health, has begun: the Health page keeps the Observations that a Member types, and shows their trends, Baselines and Alerts, and it keeps Visits to a doctor or a dentist with what came of them.
 
 Slice 5 needs slice 3 for Reminders, and slices 5 and 6 need slice 4 for the Connector interface. The current planner is switched off once slices 4 and 5 have replaced its pages and slice 9 has run a real Family Meeting.
 

@@ -18,6 +18,8 @@ import { TrainingImport } from "./pages/TrainingImport";
 import { Health } from "./pages/Health";
 import { HealthAdd } from "./pages/HealthAdd";
 import { HealthTrends } from "./pages/HealthTrends";
+import { HealthVisits } from "./pages/HealthVisits";
+import { OpenVisitProvider } from "./pages/openVisit";
 import { Notifications } from "./pages/Notifications";
 import { More } from "./pages/More";
 import { Activity } from "./pages/Activity";
@@ -80,27 +82,30 @@ function MemberGate() {
   }
 
   return (
-    <AppShell viewer={viewer}>
-      <Routes>
-        <Route path="/" element={<Home viewer={viewer} />} />
-        <Route path="/chores" element={<Chores viewer={viewer} />} />
-        <Route path="/chores/rewards" element={<Rewards viewer={viewer} />} />
-        <Route path="/training" element={<Training viewer={viewer} />} />
-        <Route path="/training/connections" element={<Connections viewer={viewer} />} />
-        <Route path="/training/import" element={<TrainingImport viewer={viewer} />} />
-        <Route path="/health" element={<Health viewer={viewer} />} />
-        <Route path="/health/add" element={<HealthAdd viewer={viewer} />} />
-        <Route path="/health/trends" element={<HealthTrends viewer={viewer} />} />
-        <Route path="/notifications" element={<Notifications viewer={viewer} />} />
-        <Route path="/theme" element={<Theme viewer={viewer} />} />
-        <Route path="/more" element={<More viewer={viewer} />} />
-        <Route path="/family" element={<Family viewer={viewer} />} />
-        <Route path="/activity" element={<Activity viewer={viewer} />} />
-        <Route path="/access" element={<Access viewer={viewer} />} />
-        <Route path="/proposals" element={<Proposals viewer={viewer} />} />
-        <Route path="/callback" element={<Navigate to="/" replace />} />
-        <Route path="*" element={<NotFound />} />
-      </Routes>
-    </AppShell>
+    <OpenVisitProvider key={viewer._id}>
+      <AppShell viewer={viewer}>
+        <Routes>
+          <Route path="/" element={<Home viewer={viewer} />} />
+          <Route path="/chores" element={<Chores viewer={viewer} />} />
+          <Route path="/chores/rewards" element={<Rewards viewer={viewer} />} />
+          <Route path="/training" element={<Training viewer={viewer} />} />
+          <Route path="/training/connections" element={<Connections viewer={viewer} />} />
+          <Route path="/training/import" element={<TrainingImport viewer={viewer} />} />
+          <Route path="/health" element={<Health viewer={viewer} />} />
+          <Route path="/health/add" element={<HealthAdd viewer={viewer} />} />
+          <Route path="/health/trends" element={<HealthTrends viewer={viewer} />} />
+          <Route path="/health/visits" element={<HealthVisits viewer={viewer} />} />
+          <Route path="/notifications" element={<Notifications viewer={viewer} />} />
+          <Route path="/theme" element={<Theme viewer={viewer} />} />
+          <Route path="/more" element={<More viewer={viewer} />} />
+          <Route path="/family" element={<Family viewer={viewer} />} />
+          <Route path="/activity" element={<Activity viewer={viewer} />} />
+          <Route path="/access" element={<Access viewer={viewer} />} />
+          <Route path="/proposals" element={<Proposals viewer={viewer} />} />
+          <Route path="/callback" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </AppShell>
+    </OpenVisitProvider>
   );
 }

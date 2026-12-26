@@ -107,8 +107,8 @@ export function ObservationFields({
 
 // The time picked. One left as it was keeps its exact time: an hour the clocks
 // went back shows twice, and reading it again could take the other one.
-export function timeOf(when: string, stored?: number): number {
+export function timeOf(when: string, stored?: number, missing = "Say when it was"): number {
   const at = stored !== undefined && when === toLocalInput(stored) ? stored : fromLocalInput(when);
-  if (at === undefined) throw new ConvexError("Say when it was");
+  if (at === undefined) throw new ConvexError(missing);
   return at;
 }

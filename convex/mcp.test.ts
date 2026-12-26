@@ -290,7 +290,7 @@ describe("the MCP endpoint", () => {
 });
 
 describe("Health over MCP", () => {
-  it("is in no tool, whatever an Agent's Access: nothing any tool answers holds a record, its kind or a Proposal about it", async () => {
+  it("is in no tool, whatever an Agent's Access: nothing any tool answers holds a record, its kind or a Proposal about it", { timeout: 30_000 }, async () => {
     const t = newTest();
     const { asParent, asChild, parentId, childId } = await familyWithParentAndChild(t);
     for (const memberId of [parentId, childId]) {

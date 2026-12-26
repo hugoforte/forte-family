@@ -91,13 +91,14 @@ describe("Proposals", () => {
 describe("a Proposal about a Child's Health", () => {
   const AT = new Date(2026, 11, 24, 8, 30).getTime();
   const first = { kind: "weight", now: { at: AT, value: 41.5 } };
+  const waits = (id: string) => entry(id, "pending", { area: "health", kind: "observation.delete", summary: "Delete a Weight for Robin" });
   const buttons = () => screen.getAllByRole("button").map((b) => b.textContent);
   const see = () => fireEvent.click(screen.getByRole("button", { name: "See the record" }));
   const record = () => screen.getByRole("group", { name: "What this is about" });
 
   beforeEach(() => {
     vi.useFakeTimers({ now: new Date(2026, 11, 25, 12), toFake: ["Date"] });
-    state.pending = [entry("a", "pending", { area: "health", summary: "Delete a Weight for Robin" })];
+    state.pending = [waits("a")];
     state.proposed = { a: first };
   });
   afterEach(() => {
@@ -125,7 +126,7 @@ describe("a Proposal about a Child's Health", () => {
   });
 
   it("approves the one of two alike whose record it shows", () => {
-    state.pending = [...state.pending, entry("b", "pending", { area: "health", summary: "Delete a Weight for Robin" })];
+    state.pending = [...state.pending, waits("b")];
     state.proposed = { a: first, b: { kind: "weight", now: { at: AT, value: 43 } } };
     render(<Proposals viewer={parent} />);
     const second = within(screen.getAllByRole("listitem")[1]);
@@ -172,5 +173,36 @@ describe("a Proposal about a Child's Health", () => {
     act(() => rerender(<Proposals viewer={{ ...parent }} />));
     expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
     expect(record()).not.toHaveTextContent("41.5");
+  });
+
+  describe("that is a Visit", () => {
+    const was = { kind: "dentist", with: "Dr. Alvarez", at: AT };
+    const visit = (kind: string, change: object) => {
+      state.pending = [entry("v", "pending", { area: "health", kind, summary: "Change a Visit for Robin" })];
+      state.proposed = { v: change };
+      render(<Proposals viewer={parent} />);
+      expect(document.body.textContent).not.toMatch(/Alvarez|cavity/);
+      see();
+      expect(state.asked.filter((q) => q.startsWith("health"))).toEqual(["health:proposedVisit v"]);
+    };
+
+    it("shows old and new for a change, and names what changes", () => {
+      visit("visit.edit", { now: was, then: { ...was, at: AT + 3_600_000, note: "No cavity.\nNext in June." } });
+      expect(record()).toHaveTextContent(
+        /^Changes when and what came of it\.It is nowDentist, Dr\. AlvarezYesterday, 8:30 AMIt would becomeDentist, Dr\. AlvarezYesterday, 9:30 AMNo cavity\. Next in June\.$/,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "v", approve: true, recordSeen: true });
+    });
+
+    it("shows what is new", () => {
+      visit("visit.add", { then: { ...was, note: "Ask about the brace." } });
+      expect(record()).toHaveTextContent(/^This would be addedDentist, Dr\. AlvarezYesterday, 8:30 AMAsk about the brace\.$/);
+    });
+
+    it("shows what goes, its note too", () => {
+      visit("visit.delete", { now: { ...was, note: "No cavity." } });
+      expect(record()).toHaveTextContent(/^This would be deletedDentist, Dr\. AlvarezYesterday, 8:30 AMNo cavity\.$/);
+    });
   });
 });
