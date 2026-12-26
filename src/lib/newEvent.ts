@@ -19,8 +19,12 @@ export type TypedEvent = TypedTimes & {
   title: string;
   place: string;
   notes: string;
+  // Empty until one is picked.
   calendarId: string;
   memberIds: string[];
+  // Only in a form where the whole Family has to be picked as well: whether it is.
+  // Everywhere else, nobody by name means the whole Family.
+  isForAll?: boolean;
 };
 
 const MINUTE_MS = 60_000;
@@ -59,8 +63,12 @@ export function blankEvent(day: number, now: number, zone: string, calendarId: s
   return blankFrom({ day, minutes: day === dayOf(now, zone) ? Math.min(nextHour, DAY_MINUTES - HOUR) : MORNING }, calendarId);
 }
 
-// One from a moment on, by the clock there.
-export const blankEventAt = (at: number, zone: string, calendarId: string): TypedEvent => blankFrom({ day: dayOf(at, zone), minutes: minutesOfDay(at, zone) }, calendarId);
+// One from a moment on, by the clock there. Its calendar and whom it is for are not
+// picked yet.
+export const blankEventAt = (at: number, zone: string): TypedEvent => ({ ...blankFrom({ day: dayOf(at, zone), minutes: minutesOfDay(at, zone) }, ""), isForAll: false });
+
+// Whether nobody is picked, where that is not the whole Family.
+export const isForNobodyYet = ({ memberIds, isForAll }: Pick<TypedEvent, "memberIds" | "isForAll">): boolean => isForAll === false && memberIds.length === 0;
 
 // Whom it starts for: a Child's as their own, which asks nobody.
 export const startsFor = (viewer: { _id: string; role: string }, blank: TypedEvent): TypedEvent => (viewer.role === "child" ? { ...blank, memberIds: [viewer._id] } : blank);

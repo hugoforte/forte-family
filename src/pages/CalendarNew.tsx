@@ -13,7 +13,7 @@ import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { NOT_KNOWN } from "../lib/eventWrites";
-import { askedFrom, blankEvent, comesTwice, startsFor, type TypedEvent } from "../lib/newEvent";
+import { askedFrom, blankEvent, comesTwice, isForNobodyYet, startsFor, type TypedEvent } from "../lib/newEvent";
 import { deviceTimeZone } from "../lib/time";
 import { addressOfWeek, dayFrom } from "../lib/week";
 import { EventFields, SendButtons } from "./EventFields";
@@ -70,6 +70,9 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
 const useIsFilled = (): boolean => (useLocation().state as Partial<typeof FILLED> | null)?.isFilled === true;
 
 const LOST_CALENDAR = "The calendar you picked takes no Events from the app any more. Pick another one.";
+// Where the form starts with neither picked (PutOnCalendar.tsx).
+const NO_CALENDAR = "Pick the calendar that it goes on.";
+const FOR_NOBODY = "Say who it is for: the whole Family, or some of you by name.";
 
 function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"members">; calendars: Calendars; members: Members; isKept: boolean }) {
   const store = useOpenEvent();
@@ -87,7 +90,8 @@ function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"member
   const seen = useId();
   // Those that left the Family since are not picked any more.
   const memberIds = typed.memberIds.filter((id) => members.some(({ _id }) => _id === id));
-  const isWish = calendar !== undefined && isWaiting(calendar.waits, viewer._id, memberIds);
+  const isForNobody = isForNobodyYet({ ...typed, memberIds });
+  const isWish = calendar !== undefined && !isForNobody && isWaiting(calendar.waits, viewer._id, memberIds);
 
   // It opens at its top, and the heading takes the focus, not the first field,
   // which would bring up a phone's keyboard over the form.
@@ -113,7 +117,8 @@ function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"member
       change({ error: userMessage(err) });
       return;
     }
-    if (!calendar) change({ error: LOST_CALENDAR });
+    if (!calendar) change({ error: typed.calendarId === "" ? NO_CALENDAR : LOST_CALENDAR });
+    else if (isForNobody) change({ error: FOR_NOBODY });
     else send(() => add({ calendarId: calendar._id, event, ...(isWish && { ask: true }) }));
   }
 
@@ -156,7 +161,7 @@ function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"member
           members={members}
           zone={zone}
           isTwice={[typed.starts, typed.ends].some((time) => comesTwice(time, zone))}
-          waits={viewer.role === "child" && calendar && !isNotKnown ? isWish : undefined}
+          waits={viewer.role === "child" && calendar && !isForNobody && !isNotKnown ? isWish : undefined}
           calendar={
             <div className="flex flex-col gap-2">
               <label className="field">
@@ -177,7 +182,7 @@ function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"member
                     {isFromVisit ? `${seenByNames(calendar.seenBy, members)}, and by anyone who can open this calendar in Google Calendar` : seenByWords(calendar.seenBy)}
                   </>
                 ) : (
-                  !isLocked && LOST_CALENDAR
+                  !isLocked && (typed.calendarId === "" ? "Pick one, and it says here who sees it." : LOST_CALENDAR)
                 )}
               </p>
             </div>

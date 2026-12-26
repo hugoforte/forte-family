@@ -15,8 +15,9 @@ const ADD_TO: RequestForQueries = { addTo: { query: api.calendar.addTo, args: {}
 
 // The one way from Health to the Calendar: the form of a new Event, with the day and the
 // time of a Visit. They go there in the memory of this page alone, and nothing says
-// afterwards that they came from a Visit (ADR-0013). `name` is what the button is called
-// here, and goes nowhere.
+// afterwards that they came from a Visit (ADR-0013). The form picks no calendar, nor the
+// whole Family: whoever is told of a Visit, the Member picked. `name` is what the button
+// is called here, and goes nowhere.
 export function PutOnCalendar({ viewer, at, name }: { viewer: Doc<"members">; at: number; name: string }) {
   const { addTo } = useQueries(ADD_TO) as { addTo?: Calendars | Error };
   const { open } = useOpenEvent();
@@ -24,10 +25,9 @@ export function PutOnCalendar({ viewer, at, name }: { viewer: Doc<"members">; at
   if (!Array.isArray(addTo) || addTo.length === 0) return null;
   const zone = deviceTimeZone();
   const day = dayOf(at, zone);
-  const calendar = addTo.find(({ readTo }) => readTo !== undefined && day <= readTo);
-  if (!calendar) return <p className="meta self-center">Too far ahead for the Calendar</p>;
+  if (!addTo.some(({ readTo }) => readTo !== undefined && day <= readTo)) return <p className="meta self-center">Too far ahead for the Calendar</p>;
   function put() {
-    open(viewer._id, null, { opener: FROM_VISIT, start: startsFor(viewer, blankEventAt(at, zone, calendar!._id)) });
+    open(viewer._id, null, { opener: FROM_VISIT, start: startsFor(viewer, blankEventAt(at, zone)) });
     void navigate("/calendar/new", { state: FILLED });
   }
   return (

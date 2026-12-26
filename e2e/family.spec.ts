@@ -311,7 +311,7 @@ test("a Child adds and deletes an Event of their own at once, and one for everyo
   await child.getByRole("link", { name: "Add an Event" }).click();
   const form = child.getByRole("form", { name: "Add an Event" });
   await expect(form.getByLabel("Sam Example")).toBeChecked();
-  await expect(form.getByText("This is yours alone, so no Parent has to say yes.")).toBeVisible();
+  await expect(form.getByText("This is for you alone, so no Parent has to say yes.")).toBeVisible();
   await form.getByLabel("What").fill(title);
   await form.getByRole("button", { name: "Add", exact: true }).click();
   await expect(child.getByText("The Event was added.")).toBeVisible();

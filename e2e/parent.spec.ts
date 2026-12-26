@@ -325,15 +325,19 @@ test("a Parent adds a Visit, does not lose what they wrote about it on another p
   await expect(coming.getByRole("listitem").filter({ hasText: who })).toContainText("Made up.");
   await expectPhoneLayout(page);
 
-  // To the Calendar goes its day and its time, and nothing else.
+  // To the Calendar goes its day and its time, and nothing else is filled in or picked.
   await coming.getByRole("button", { name: new RegExp(`^Put on the Calendar: Dentist, ${who}`) }).click();
   const event = page.getByRole("form", { name: "Add an Event" });
   await expect(event.getByLabel("Starts")).toHaveValue(`${day}T09:30`);
   for (const empty of ["What", "Place", "Note"]) await expect(event.getByLabel(empty, { exact: true })).toHaveValue("");
+  await expect(event.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(event.getByLabel("Calendar")).toHaveValue("");
+  await event.getByLabel("Calendar").selectOption({ index: 1 });
   await expect(event.getByLabel("Calendar")).toHaveAccessibleDescription(/^Seen by .+, and by anyone who can open this calendar in Google Calendar$/);
   await expect(page.getByText(who)).toHaveCount(0);
   expect(page.url()).toMatch(/\/calendar\/new$/);
   await expectPhoneLayout(page);
+  page.once("dialog", (dialog) => void dialog.accept());
   await event.getByRole("button", { name: "Cancel" }).click();
   await expect(coming.getByRole("listitem").filter({ hasText: who })).toBeVisible();
 

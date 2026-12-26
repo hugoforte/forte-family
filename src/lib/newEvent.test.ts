@@ -2,7 +2,7 @@
 // where the clocks go forward on March 14, 2027 and back on November 7.
 import { describe, expect, it } from "vitest";
 import { parseAsked } from "../../convex/lib/calendarAsks";
-import { askedFrom, blankEvent, blankEventAt, comesTwice, dayOfTyped, startsFor, withAllDay, withStarts, type TypedEvent } from "./newEvent";
+import { askedFrom, blankEvent, blankEventAt, comesTwice, dayOfTyped, isForNobodyYet, startsFor, withAllDay, withStarts, type TypedEvent } from "./newEvent";
 
 const DAY_MS = 86_400_000;
 const NY = "America/New_York";
@@ -29,14 +29,25 @@ describe("the times that a new Event starts with", () => {
 
 describe("the form for a moment", () => {
   const at = (moment: string, zone = NY) => {
-    const { starts, ends, firstDay, lastDay } = blankEventAt(Date.parse(moment), zone, "fam");
+    const { starts, ends, firstDay, lastDay } = blankEventAt(Date.parse(moment), zone);
     return [starts, ends, firstDay, lastDay];
   };
 
-  it("starts there, to the minute, and is an hour long, with nothing else in it", () => {
-    const { starts, ends, ...rest } = blankEventAt(Date.parse("2027-01-12T09:35:00-05:00"), NY, "fam");
+  it("starts there, to the minute, and is an hour long, with nothing else in it, and nothing picked", () => {
+    const { starts, ends, ...rest } = blankEventAt(Date.parse("2027-01-12T09:35:00-05:00"), NY);
     expect([starts, ends]).toEqual(["2027-01-12T09:35", "2027-01-12T10:35"]);
-    expect(rest).toEqual({ title: "", allDay: false, firstDay: "2027-01-12", lastDay: "2027-01-12", place: "", notes: "", calendarId: "fam", memberIds: [] });
+    expect(rest).toEqual({ title: "", allDay: false, firstDay: "2027-01-12", lastDay: "2027-01-12", place: "", notes: "", calendarId: "", memberIds: [], isForAll: false });
+  });
+
+  it("is for nobody until somebody is picked, and any other new Event is for the whole Family", () => {
+    const picked = [{ isForAll: false, memberIds: [] }, { isForAll: true, memberIds: [] }, { isForAll: false, memberIds: ["theo"] }, { memberIds: [] }, { memberIds: ["theo"] }];
+    expect(picked.map(isForNobodyYet)).toEqual([true, false, false, false, false]);
+  });
+
+  // Or the form would leave a mark of where it was opened.
+  it("asks for the same as any other new Event does, once it is for the whole Family", () => {
+    const other = { ...typed(), memberIds: [] };
+    expect(askedFrom({ ...other, isForAll: true }, NY)).toStrictEqual(askedFrom(other, NY));
   });
 
   it("goes by the clock of the zone, on its day", () => {
@@ -47,13 +58,13 @@ describe("the form for a moment", () => {
 
   // The clock shows the same for both, and the form says which one counts.
   it("reads the same for both of an hour that comes twice, and says so", () => {
-    const [first, second] = ["2027-11-07T01:30:00-04:00", "2027-11-07T01:30:00-05:00"].map((moment) => blankEventAt(Date.parse(moment), NY, "fam"));
+    const [first, second] = ["2027-11-07T01:30:00-04:00", "2027-11-07T01:30:00-05:00"].map((moment) => blankEventAt(Date.parse(moment), NY));
     expect([first.starts, second.starts]).toEqual(["2027-11-07T01:30", "2027-11-07T01:30"]);
     expect(comesTwice(second.starts, NY)).toBe(true);
   });
 
   it("is for the Child who opens it, and for nobody in particular with a Parent", () => {
-    const blank = blankEventAt(Date.parse("2027-01-12T09:35:00-05:00"), NY, "fam");
+    const blank = blankEventAt(Date.parse("2027-01-12T09:35:00-05:00"), NY);
     expect(startsFor({ _id: "theo", role: "child" }, blank)).toEqual({ ...blank, memberIds: ["theo"] });
     expect(startsFor({ _id: "dana", role: "parent" }, blank)).toEqual(blank);
   });

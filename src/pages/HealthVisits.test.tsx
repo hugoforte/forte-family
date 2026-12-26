@@ -683,15 +683,41 @@ describe("a Visit put on the Calendar", () => {
     expect(put()).toHaveAccessibleName(expect.stringMatching(/^Put on the Calendar: Doctor, Dr\. Chen, Tue, Jan 12, 9:30\sAM/));
     await press(/^Put on the Calendar/);
     expect(screen.getByRole("heading", { level: 1, name: "Add an Event" })).toHaveFocus();
-    expect(typed()).toEqual(["", "2027-01-12T09:30", "2027-01-12T10:30", "", "", "fam"]);
+    expect(typed()).toEqual(["", "2027-01-12T09:30", "2027-01-12T10:30", "", "", ""]);
     expect(screen.queryAllByRole("checkbox", { checked: true })).toEqual([]);
     expect(document.body.textContent).not.toMatch(/doctor|Chen|knee/i);
+  });
+
+  it("tells nobody until the Member has picked the calendar and who it is for", async () => {
+    show();
+    await press(/^Put on the Calendar/);
+    expect(field("Calendar")).toHaveAccessibleDescription("Pick one, and it says here who sees it.");
+    expect(screen.getByText("Nobody picked yet.")).toBeInTheDocument();
+    type("What", "Dana is away");
+    await press("Add");
+    expect(screen.getByRole("alert")).toHaveTextContent("Pick the calendar that it goes on.");
+    type("Calendar", "par");
+    await press("Add");
+    expect(screen.getByRole("alert")).toHaveTextContent("Say who it is for: the whole Family, or some of you by name.");
+    // One or the other, and to let go of the last one picks nobody again.
+    fireEvent.click(field("The whole Family"));
+    expect([isFor(), screen.queryByText("For the whole Family. Nobody gets a mail.") !== null]).toEqual([["The whole Family"], true]);
+    fireEvent.click(field("Theo Marlowe"));
+    expect(isFor()).toEqual(["Theo Marlowe"]);
+    fireEvent.click(field("Theo Marlowe"));
+    await press("Add");
+    expect([screen.queryAllByRole("checkbox", { checked: true }), state.calls]).toEqual([[], []]);
+    fireEvent.click(field("Theo Marlowe"));
+    await press("Add");
+    expect(state.calls).toEqual([["calendar:add", { calendarId: "par", event: { title: "Dana is away", when: expect.anything(), memberIds: ["theo"] } }]]);
   });
 
   it("asks for the Event as it was typed, and tells the Calendar of no Visit", async () => {
     show();
     await press(/^Put on the Calendar/);
     type("What", "Dana is away");
+    type("Calendar", "fam");
+    fireEvent.click(field("The whole Family"));
     await press("Add");
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const [start, end] = [9.5, 10.5].map((hour) => ({ day: today + 17, minutes: hour * 60 }));
@@ -711,6 +737,7 @@ describe("a Visit put on the Calendar", () => {
   it("names everyone who will see the Event, by the calendar that is picked", async () => {
     show();
     await press(/^Put on the Calendar/);
+    type("Calendar", "fam");
     expect(field("Calendar")).toHaveAccessibleDescription(`Seen by Dana, Alex, Theo, Wren${GOOGLE}`);
     type("Calendar", "par");
     expect(field("Calendar")).toHaveAccessibleDescription(`Seen by Dana, Alex${GOOGLE}`);
@@ -729,7 +756,9 @@ describe("a Visit put on the Calendar", () => {
     await press("Cancel");
     await act(async () => void router.navigate("/calendar/new?day=2027-01-21"));
     expect([screen.queryByText(COPY), field("Starts").value]).toEqual([null, "2027-01-21T09:00"]);
+    // Any other new Event starts as before: on the first calendar, for the whole Family.
     expect(field("Calendar")).toHaveAccessibleDescription("Seen by everyone");
+    expect([screen.queryByLabelText("The whole Family"), screen.queryByText("Nobody picked: it is for the whole Family.") !== null]).toEqual([null, true]);
   });
 
   it("is forgotten when nothing was typed: the next new Event starts on its own day", async () => {
@@ -775,8 +804,19 @@ describe("a Visit put on the Calendar", () => {
     state.answers["calendar:addTo"] = [calendar("fam", "Family", "everyone", { waits: "forOthers" })];
     show("/health/visits", theo);
     await press(/^Put on the Calendar/);
-    expect(isFor()).toEqual(["Theo Marlowe"]);
+    expect([isFor(), field("Calendar").value]).toEqual([["Theo Marlowe"], ""]);
+    type("Calendar", "fam");
+    // For them alone, and seen by everyone who is named above.
+    expect(screen.getByText("This is for you alone, so no Parent has to say yes.")).toBeInTheDocument();
     expect(button("Add")).toBeInTheDocument();
+    // Nobody picked is not the whole Family here, and asks for nothing.
+    fireEvent.click(field("Theo Marlowe"));
+    expect([screen.queryByText(/has to say yes/), button("Add") !== null]).toEqual([null, true]);
+    fireEvent.click(field("Theo Marlowe"));
+    fireEvent.click(field("The whole Family"));
+    expect(isFor()).toEqual(["The whole Family"]);
+    expect([button("Ask a Parent") !== null, screen.queryByText("A Parent has to say yes to this first.") !== null]).toEqual([true, true]);
+    fireEvent.click(field("Theo Marlowe"));
     type("What", "Theo is away");
     fireEvent.click(field("Dana Marlowe"));
     await press("Ask a Parent");
@@ -806,12 +846,11 @@ describe("a Visit put on the Calendar", () => {
     }
   });
 
-  it("is on the first calendar that shows its day, and says so when none does", async () => {
+  it("is offered while one calendar shows its day, and says so when none does", () => {
     const [at, before] = [today + 17, { readTo: today + 16 }];
     state.answers["calendar:addTo"] = [calendar("fam", "Family", "everyone", before), calendar("par", "Parents", "parents", { readTo: at })];
     show();
-    await press(/^Put on the Calendar/);
-    expect(field("Calendar").value).toBe("par");
+    expect([put() !== null, screen.queryByText(/Too far ahead/)]).toEqual([true, null]);
     cleanup();
     state.answers["calendar:addTo"] = [calendar("fam", "Family", "everyone", before)];
     show();
@@ -830,6 +869,10 @@ describe("a Visit put on the Calendar", () => {
     const users = (what: RegExp) => Object.keys(sources).filter((file) => what.test(sources[file])).sort();
     expect(users(/<PutOnCalendar\b/)).toEqual(["./HealthVisits.tsx"]);
     expect(users(/\bopener: FROM_VISIT\b/)).toEqual(["./PutOnCalendar.tsx"]);
+    // Only these ask both Areas for something: which of them a Member has, and to take
+    // back what a Child asked for in either. A new one is looked at.
+    const asksHealth = users(/\bapi\s*\.\s*health/);
+    expect(users(/\bapi\s*\.\s*calendar\b/).filter((file) => asksHealth.includes(file))).toEqual(["../design/areas.ts", "./TakeBackAsk.tsx"]);
   });
 });
 

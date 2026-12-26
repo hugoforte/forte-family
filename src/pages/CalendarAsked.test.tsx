@@ -134,7 +134,7 @@ const become = async (changes: Record<string, unknown>) => {
 const textOf = (el: Element) => el.textContent!.replace(/\s+/g, " ").trim();
 
 const ASKS = "A Parent has to say yes to this first.";
-const ALONE = "This is yours alone, so no Parent has to say yes.";
+const ALONE = "This is for you alone, so no Parent has to say yes.";
 const ASKED = "You asked a Parent. Their answer shows here.";
 
 let confirmed: ReturnType<typeof vi.spyOn>;

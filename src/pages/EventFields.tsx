@@ -40,6 +40,7 @@ export function EventFields<T extends Typed>({
   const [starts, ends] = typed.allDay ? [typed.firstDay, typed.lastDay] : [typed.starts, typed.ends];
   const timeType = typed.allDay ? "date" : "datetime-local";
   const isFor = members.filter(({ _id }) => typed.memberIds.includes(_id));
+  const hasToPick = typed.isForAll !== undefined;
   return (
     <>
       <label className="field">
@@ -82,15 +83,27 @@ export function EventFields<T extends Typed>({
       <fieldset disabled={isLocked} className="flex min-w-0 flex-col gap-2">
         <legend className="legend">Who it is for</legend>
         <div className="radios">
+          {hasToPick && (
+            <label>
+              <input type="checkbox" checked={typed.isForAll} onChange={(e) => type({ isForAll: e.target.checked, memberIds: [] })} />
+              <span>The whole Family</span>
+            </label>
+          )}
           {members.map(({ _id, name }) => (
             <label key={_id}>
-              <input type="checkbox" checked={typed.memberIds.includes(_id)} onChange={(e) => type({ memberIds: e.target.checked ? [...typed.memberIds, _id] : typed.memberIds.filter((id) => id !== _id) })} />
+              <input
+                type="checkbox"
+                checked={typed.memberIds.includes(_id)}
+                onChange={(e) => type({ memberIds: e.target.checked ? [...typed.memberIds, _id] : typed.memberIds.filter((id) => id !== _id), ...(hasToPick && { isForAll: false }) })}
+              />
               <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
             </label>
           ))}
         </div>
-        <p className="meta">{isFor.length === 0 ? "Nobody picked: it is for the whole Family." : `For ${firstNames(isFor)}. Nobody gets a mail.`}</p>
-        {waits !== undefined && <p role="status">{waits ? "A Parent has to say yes to this first." : "This is yours alone, so no Parent has to say yes."}</p>}
+        <p className="meta">
+          {isFor.length > 0 ? `For ${firstNames(isFor)}. Nobody gets a mail.` : !hasToPick ? "Nobody picked: it is for the whole Family." : typed.isForAll ? "For the whole Family. Nobody gets a mail." : "Nobody picked yet."}
+        </p>
+        {waits !== undefined && <p role="status">{waits ? "A Parent has to say yes to this first." : "This is for you alone, so no Parent has to say yes."}</p>}
       </fieldset>
     </>
   );
