@@ -1,5 +1,5 @@
-import type { Browser, BrowserContext, Page } from "@playwright/test";
-import { expect, keepSession, letThrough, test } from "./test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 
 // The test Parent and the test Child at once, each in a browser of their own,
@@ -8,25 +8,14 @@ import { expectPhoneLayout } from "./phone-layout";
 // Points and check exact amounts, so they run one after the other.
 test.describe.configure({ mode: "serial" });
 
-// The browsers of the running test, each with the file its session is from.
-let signedInBrowsers: { context: BrowserContext; path: string }[] = [];
-
-async function signedIn(browser: Browser, baseURL: string | undefined, who: "parent" | "child"): Promise<Page> {
-  const path = `.auth/family-${who}.json`;
-  const context = await browser.newContext({ storageState: path });
-  signedInBrowsers.push({ context, path });
-  await letThrough(context, baseURL);
-  return await context.newPage();
-}
-
 async function pointsOf(page: Page): Promise<number> {
   const text = await page.getByText(/^You have/).textContent();
   return Number(/(\d+) Points?/.exec(text ?? "")?.[1]);
 }
 
-test("a Child marks a Chore done, a Parent confirms it, and the Child earns its Points", async ({ browser, baseURL }) => {
-  const parent = await signedIn(browser, baseURL, "parent");
-  const child = await signedIn(browser, baseURL, "child");
+test("a Child marks a Chore done, a Parent confirms it, and the Child earns its Points", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
   const title = `Feed the cat ${Date.now()}`;
 
   await parent.goto("/chores");
@@ -61,19 +50,14 @@ test("a Child marks a Chore done, a Parent confirms it, and the Child earns its 
 // it fails; afterEach reports a failed clean-up apart from the test's own.
 let cleanUps: (() => Promise<void>)[] = [];
 test.afterEach(async () => {
-  const [pending, browsers] = [cleanUps, signedInBrowsers];
+  const pending = cleanUps;
   cleanUps = [];
-  signedInBrowsers = [];
-  try {
-    for (const cleanUp of pending) await cleanUp();
-  } finally {
-    for (const { context, path } of browsers) await keepSession(context, path);
-  }
+  for (const cleanUp of pending) await cleanUp();
 });
 
-test("a Child buys a Reward with Points they earned, and a Parent gives it", async ({ browser, baseURL }) => {
-  const parent = await signedIn(browser, baseURL, "parent");
-  const child = await signedIn(browser, baseURL, "child");
+test("a Child buys a Reward with Points they earned, and a Parent gives it", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
   for (const page of [parent, child]) page.on("dialog", (dialog) => void dialog.accept());
   const stamp = Date.now();
   const chore = `Tidy the shoes ${stamp}`;
@@ -129,9 +113,9 @@ test("a Child buys a Reward with Points they earned, and a Parent gives it", asy
   await expect(child.getByRole("list", { name: "Given or refunded lately" }).getByText(reward)).toBeVisible();
 });
 
-test("a Chore changed in another browser is not overwritten, and its form loads the current version", async ({ browser, baseURL }) => {
-  const parent = await signedIn(browser, baseURL, "parent");
-  const other = await signedIn(browser, baseURL, "parent");
+test("a Chore changed in another browser is not overwritten, and its form loads the current version", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const other = await signedIn("parent");
   const stamp = String(Date.now());
   const title = `Water the plants ${stamp}`;
   const choreOn = (page: Page) => page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: stamp });
@@ -182,9 +166,9 @@ test("a Chore changed in another browser is not overwritten, and its form loads 
   await expect(choreOn(other)).toContainText("4 Points");
 });
 
-test("a Child's new Chore waits as a Proposal for a Parent", async ({ browser, baseURL }) => {
-  const parent = await signedIn(browser, baseURL, "parent");
-  const child = await signedIn(browser, baseURL, "child");
+test("a Child's new Chore waits as a Proposal for a Parent", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
   const title = `Wash the car ${Date.now()}`;
 
   await child.goto("/chores");
