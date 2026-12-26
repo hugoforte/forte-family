@@ -903,8 +903,9 @@ export async function putShares(ctx: MutationCtx, caller: Caller, args: AddShare
   for (const { member, share } of others) {
     if (share) continue;
     const rows = await sharesBy(ctx, owner._id);
-    for (const old of rows) if (old.what === what && old.of === of && old.withId === member._id) await dropShare(ctx, old);
-    if (rows.length >= MAX_SHARES) throw new ConvexError(`You share ${MAX_SHARES} things, which is as many as fit. Stop sharing one first.`);
+    const ended = rows.filter((old) => old.what === what && old.of === of && old.withId === member._id);
+    for (const old of ended) await dropShare(ctx, old);
+    if (rows.length - ended.length >= MAX_SHARES) throw new ConvexError(`You share ${MAX_SHARES} things, which is as many as fit. Stop sharing one first.`);
     // An Observation's time is to the minute: one typed in right after counts.
     const from = what === "kind" ? { from: Math.floor(now / 60_000) * 60_000 } : {};
     await holdShare(ctx, await ctx.db.insert("healthShares", { ownerId: owner._id, what, of, withId: member._id, ...from, byId }));

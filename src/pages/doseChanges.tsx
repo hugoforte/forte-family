@@ -10,15 +10,18 @@ import type { Unsaved } from "./openForm";
 // Where the Member made it. The state of the address says whose Health it was.
 export type Place = { pathname: string; state?: unknown };
 // `undoes` is the mark that it takes back, by its name, and nothing for a new
-// mark.
-type Change = { undoes?: string; isRunning: boolean };
+// mark. One that failed says why in `problem`, or with `isTooLate` that another
+// one was made just before it.
+type Change = { undoes?: string; isRunning: boolean; problem?: string; isTooLate?: boolean };
 type DoseChanges = Unsaved & {
   changes: ReadonlyMap<string, Change & { place: Place }>;
   // One change for each Dose, by its name (medicationId, and when it was due).
   put: (dose: string, change: (Change & { place: Place }) | null) => void;
+  // Forgets this one change, and not one that took its place meanwhile.
+  forget: (dose: string, change: Change) => void;
 };
 
-const none: DoseChanges = { changes: new Map(), unsaved: false, put: () => {}, close: () => {} };
+const none: DoseChanges = { changes: new Map(), unsaved: false, put: () => {}, forget: () => {}, close: () => {} };
 const Context = createContext(none);
 export const useDoseChanges = (): DoseChanges => useContext(Context);
 
@@ -33,6 +36,7 @@ export function DoseChangesProvider({ children }: { children: ReactNode }) {
           const others = [...now].filter(([other]) => other !== dose);
           return new Map(change ? [...others, [dose, change]] : others);
         }),
+      forget: (dose, change) => setChanges((now) => (now.get(dose) === change ? new Map([...now].filter(([other]) => other !== dose)) : now)),
       close: () => setChanges(none.changes),
     }),
     [changes],
@@ -43,15 +47,17 @@ export function DoseChangesProvider({ children }: { children: ReactNode }) {
 // For the row of a Dose. `marks` are those that stand now, by their names. A
 // change that failed is past once they say what it would have: the mark to take
 // back is gone, or the Dose is marked. With `takesMore`, a mark says nothing of
-// another one that failed: a Dose taken as needed is one of many.
-export function useChangeOf(dose: string, marks: string[], takesMore: boolean): (change: Change | null) => void {
-  const { changes, put } = useDoseChanges();
+// another one that failed: a Dose taken as needed is one of many. The change is
+// also that of a row that is new because the Member left the page and came
+// back.
+export function useChangeOf(dose: string, marks: string[], takesMore: boolean): { change: Change | undefined; keep: (change: Change | null) => void } {
+  const { changes, put, forget } = useDoseChanges();
   const { pathname, state } = useLocation();
   const change = changes.get(dose);
   const isMade = change?.undoes === undefined ? !takesMore && marks.length > 0 : !marks.includes(change.undoes);
-  const isPast = change !== undefined && !change.isRunning && isMade;
+  const past = change && !change.isRunning && isMade ? change : undefined;
   useEffect(() => {
-    if (isPast) put(dose, null);
-  }, [isPast, put, dose]);
-  return (next) => put(dose, next && { ...next, place: { pathname, state } });
+    if (past) forget(dose, past);
+  }, [past, forget, dose]);
+  return { change: past ? undefined : change, keep: (next) => put(dose, next && { ...next, place: { pathname, state } }) };
 }
