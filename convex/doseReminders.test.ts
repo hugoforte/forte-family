@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import crons from "./crons";
 import { REMINDS_FOR } from "./lib/doseReminders";
 import { MAX_MEDICATIONS } from "./lib/healthAccess";
 import { EVERY_DAY, type MedicationFields } from "./lib/medicationRules";
@@ -370,6 +371,43 @@ describe("a Reminder is set again", () => {
     expect(await pending(f.t)).toHaveLength(2);
     await clockTo(f.t, at(21, 0, 2));
     expect(got().sort()).toEqual(["Wed 20:00 on 1", "Wed 20:00 on 2"]);
+  });
+
+  it("by itself, every hour, for one that has lost its job", async () => {
+    const f = await family();
+    await added(f);
+    // One whose job failed: nothing else would ever set it again.
+    await restored(f.t);
+    await clockTo(f.t, at(9));
+    expect(got()).toEqual([]);
+    expect(await pending(f.t)).toEqual([]);
+    await f.t.mutation(internal.doseReminders.mend, {});
+    await clockTo(f.t, at(21));
+    expect(got()).toEqual(["Mon 20:00 on 2"]);
+    // One that is as it should be stays as it is.
+    const before = await rows(f.t);
+    await f.t.mutation(internal.doseReminders.mend, {});
+    expect(await rows(f.t)).toEqual(before);
+    expect((crons as unknown as { crons: object }).crons).toMatchObject({ "mend Reminders of Doses": { name: "doseReminders:mend", schedule: { type: "interval", hours: 1 } } });
+  });
+
+  it("not by itself on a deployment for made-up data, where a restore drill puts the Family's for a while", async () => {
+    const f = await family();
+    await added(f);
+    await restored(f.t);
+    vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    await f.t.mutation(internal.doseReminders.mend, {});
+    expect(await pending(f.t)).toEqual([]);
+  });
+
+  it("not for a Member who was removed, whatever sets them again", async () => {
+    const f = await family();
+    await added(f);
+    await f.pat.mutation(api.members.remove, { memberId: f.samId });
+    await clockTo(f.t, at(9));
+    await f.t.mutation(internal.push.resyncReminders, {});
+    await f.t.mutation(internal.doseReminders.mend, {});
+    expect(await pending(f.t)).toEqual([]);
   });
 
   it("by the next mark, were the command after a restore forgotten", async () => {

@@ -7,7 +7,7 @@
 // (marked, stopped, Access), sets the next one, and hands the rest to
 // pushNode.send, which looks once more before each try.
 import { internal } from "../_generated/api";
-import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { levelFor, type Caller } from "./access";
 import {
@@ -63,7 +63,8 @@ export async function syncDoseReminder(ctx: MutationCtx, medicationId: Medicatio
   const now = Date.now();
   // Its time has come and its job is about to run: that one looks for itself.
   if (job && reminder?.at !== undefined && reminder.at <= now) return;
-  const at = nextDose(medication, now + 1);
+  // Nobody can open the Health of a removed Member, so nothing is ahead of them.
+  const at = (await ctx.db.get("members", medication.memberId)) ? nextDose(medication, now + 1) : undefined;
   if (reminder && reminder.at === at && (job || at === undefined)) return;
   if (job) await ctx.scheduler.cancel(job);
   await putReminder(ctx, medication, reminder, await scheduled(ctx, medicationId, at));
@@ -72,10 +73,18 @@ export async function syncDoseReminder(ctx: MutationCtx, medicationId: Medicatio
 const scheduled = async (ctx: MutationCtx, medicationId: MedicationId, at: number | undefined) =>
   at === undefined ? { at: undefined, jobId: undefined } : { at, jobId: await ctx.scheduler.runAt(at, internal.doseReminders.remind, { medicationId, at }) };
 
-// Sets every Reminder again: after a restore, whose Backup has the rows but not
-// their scheduled jobs.
+// Sets every Reminder again that is not set as it should be: after a restore,
+// whose Backup has the rows but not their scheduled jobs, or a job that failed.
 export async function resyncDoseReminders(ctx: MutationCtx): Promise<void> {
   for (const { medicationId } of await readAllReminders(ctx)) await syncDoseReminder(ctx, medicationId);
+}
+
+// The same, by itself (crons.ts): each job sets the next one, so a Medication
+// that lost one would have no Reminder ever again, and nobody would see it.
+// Not where made-up data is allowed: a restore drill puts the Family's data
+// there for a while, and none of it may send a push or change meanwhile.
+export async function mendDoseReminders(ctx: MutationCtx): Promise<void> {
+  if (env.ALLOW_DEMO_SEED !== "true") await resyncDoseReminders(ctx);
 }
 
 // At the time of a Dose: one push for all of the Member's Doses that are due by
@@ -96,7 +105,7 @@ export async function remindOfDoses(ctx: MutationCtx, medicationId: MedicationId
   await ctx.scheduler.runAfter(0, internal.pushNode.send, { memberIds: [memberId], message: DOSE_DUE, doses });
 }
 
-// Nobody can open the Health of a removed Member, so nothing is ahead of them.
+// Without `from`, nothing is ahead: the Member was removed.
 async function moveOn(ctx: MutationCtx, reminder: DoseReminder, from: number | undefined): Promise<void> {
   const job = await waitingJob(ctx, reminder);
   if (job) await ctx.scheduler.cancel(job);

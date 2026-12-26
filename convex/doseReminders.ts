@@ -1,9 +1,9 @@
-// What runs by itself for the Reminders of Doses (lib/doseReminders.ts). Both
-// take an id and times and nothing that says what they are about: Convex keeps
-// a job's arguments, and logs them when a validator refuses them.
+// What runs by itself for the Reminders of Doses (lib/doseReminders.ts). None
+// takes more than an id and times, which do not say what they are about: Convex
+// keeps a job's arguments, and logs them when a validator refuses them.
 import { v } from "convex/values";
 import { internalMutation, internalQuery } from "./_generated/server";
-import { remindOfDoses, worthUntil } from "./lib/doseReminders";
+import { mendDoseReminders, remindOfDoses, worthUntil } from "./lib/doseReminders";
 import { medicationIdValidator } from "./lib/healthAccess";
 
 // The job of one Reminder, at its time.
@@ -12,6 +12,16 @@ export const remind = internalMutation({
   returns: v.null(),
   handler: async (ctx, { medicationId, at }) => {
     await remindOfDoses(ctx, medicationId, at);
+    return null;
+  },
+});
+
+// Every hour (crons.ts).
+export const mend = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    await mendDoseReminders(ctx);
     return null;
   },
 });

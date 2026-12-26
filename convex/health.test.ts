@@ -296,7 +296,7 @@ const ABOUT_NO_RECORD = ["health:people", "health:hasReminders"];
 
 // Those that run by themselves, for the Member that a Reminder is for. No
 // caller reaches them, and doseReminders.test.ts says what they give out.
-const INTERNAL = ["doseReminders:remind", "doseReminders:sendUntil"];
+const INTERNAL = ["doseReminders:mend", "doseReminders:remind", "doseReminders:sendUntil"];
 
 // Whose Health each caller may open: a Parent their own and each Child's, a
 // Child their own. Everyone else, nobody's.
