@@ -334,7 +334,7 @@
 
   /* ---------- Forms ---------- */
   .form { display: flex; flex-direction: column; gap: 0.75rem; }
-  .field { display: block; min-width: 0; }
+  .field { display: block; min-width: 0; max-width: 100%; }
   .field > span, .legend { font-size: 0.875rem; line-height: 1.25rem; font-weight: var(--ff-medium); }
   .field > .set-label { font-size: 0.75rem; line-height: 1rem; }
   /* A field whose value is set as its label is. */
