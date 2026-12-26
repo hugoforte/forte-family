@@ -80,14 +80,20 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   }
 
   // A sign-out that would lose something asks first, with the page hidden.
-  const { unsaved, what, paths, close } = useUnsavedForms();
+  const { unsaved, what, places, close } = useUnsavedForms();
   const [asking, setAsking] = useState(false);
   const signOutButton = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
   function goBack() {
     flushSync(() => setAsking(false));
     signOutButton.current?.focus();
-    if (!paths.some((path) => matchPath(path, pathname))) void navigate(paths[0]);
+    const [{ pathname: to, state }] = places;
+    if (!places.some((place) => matchPath(place.pathname, pathname))) void navigate(to, { state });
+  }
+  // Leaves whatever comes: a mark that fails at this moment is unsaved again.
+  function lose() {
+    close();
+    leave();
   }
   if (leaving) return <Loading doing="Signing out…" />;
 
@@ -145,7 +151,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   );
   return (
     <>
-      {asking && <UnsavedForms unsaved={unsaved} what={what} onBack={goBack} onLose={close} onSignOut={leave} />}
+      {asking && <UnsavedForms unsaved={unsaved} what={what} onBack={goBack} onLose={lose} onSignOut={leave} />}
       {/* Around .shell, which has a display of its own on a laptop. */}
       <div hidden={asking}>{page}</div>
     </>

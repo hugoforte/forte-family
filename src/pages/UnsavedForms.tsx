@@ -32,8 +32,7 @@ export function UnsavedForms({ unsaved, what, onBack, onLose, onSignOut }: { uns
     return () => clearTimeout(wait);
   }, []);
 
-  // Nothing is left to lose: the Member let it go, or a save that was under way
-  // is through. By now the browser does not ask about it either.
+  // Nothing is left to lose: a save that was under way is through.
   const signOut = useRef(onSignOut);
   signOut.current = onSignOut;
   useEffect(() => {

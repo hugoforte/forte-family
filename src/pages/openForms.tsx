@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { DoseChangesProvider, useDoseChanges } from "./doseChanges";
+import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
 import type { Unsaved } from "./openForm";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
@@ -29,11 +29,11 @@ function Watch({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
 }
 
 // For the frame around the pages, which asks before a sign-out loses something:
-// what is not saved, on which pages it waits, and how to let all of it go.
-export function useUnsavedForms(): Unsaved & { what: string; paths: string[] } {
+// what is not saved, where it waits, and how to let all of it go.
+export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const forms = [
-    { form: useUnsavedVisit(), what: "a Visit", path: "/health/visits" },
-    { form: useUnsavedMedication(), what: "a Medication", path: "/health/medications" },
+    { form: useUnsavedVisit(), what: "a Visit", pathname: "/health/visits" },
+    { form: useUnsavedMedication(), what: "a Medication", pathname: "/health/medications" },
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
   const what: string[] = [];
@@ -42,8 +42,7 @@ export function useUnsavedForms(): Unsaved & { what: string; paths: string[] } {
   return {
     unsaved: what.length > 0,
     what: what.join(" "),
-    // The Overview has the Doses of today as well.
-    paths: [...forms.map(({ path }) => path), ...(doses.unsaved ? ["/health/medications", "/health"] : [])],
+    places: [...forms.map(({ pathname }) => ({ pathname })), ...[...doses.changes.values()].map(({ place }) => place)],
     close: () => {
       forms.forEach(({ form }) => form?.close());
       doses.close();

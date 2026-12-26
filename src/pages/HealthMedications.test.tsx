@@ -941,6 +941,102 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
     expect(screen.getByText(/so yours is not added/)).toBeInTheDocument();
   });
 
+  it("is still not saved once the Dose is overdue", async () => {
+    now(due("white", "White tablet", day(26, 10, 30)));
+    state.failure = new Error("Server Error");
+    show();
+    fireEvent.click(button("Mark as taken: White tablet 10 mg, 10:30 AM"));
+    await screen.findByRole("alert");
+    vi.setSystemTime(day(26, 10, 45));
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(rows("Doses today")[0]).toContain("15 min ago");
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(true);
+  });
+
+  it("is still not saved once someone else marks another Dose taken as needed", async () => {
+    state.asNeeded = { dana: [asNeeded([])] };
+    state.failure = new Error("Server Error");
+    show();
+    fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
+    await screen.findByRole("alert");
+    state.asNeeded = { dana: [asNeeded([mark(NOW, avery, "taken", "theirs")])] };
+    refresh();
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(true);
+    fireEvent.click(button("Go back to it"));
+
+    settle();
+    state.failure = null;
+    await act(async () => fireEvent.click(button("Mark as taken: Blue drops 2 drops")));
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(false);
+    await signsOut();
+  });
+
+  it("is an undo that failed, until that mark is gone", async () => {
+    const mine = mark(NOW, me, "taken", "mine");
+    state.asNeeded = { dana: [asNeeded([mine])] };
+    state.failure = new Error("Server Error");
+    show();
+    fireEvent.click(button("Undo: Blue drops 2 drops, the last one"));
+    await screen.findByRole("alert");
+    state.asNeeded = { dana: [asNeeded([mark(NOW, avery, "taken", "theirs"), mine])] };
+    refresh();
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(true);
+    fireEvent.click(button("Go back to it"));
+
+    state.asNeeded = { dana: [asNeeded([mark(NOW, avery, "taken", "theirs")])] };
+    refresh();
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(false);
+    await signsOut();
+  });
+
+  it("leads back to the Member that it is about", async () => {
+    state.failure = new Error("Server Error");
+    const router = show({ pathname: "/health/medications", state: { whose: "theo" } });
+    fireEvent.click(button(/^Mark as taken: Cough syrup/));
+    await screen.findByRole("alert");
+    await act(async () => router.navigate("/chores"));
+    fireEvent.click(button("Sign out"));
+    await act(async () => fireEvent.click(button("Go back to it")));
+    expect(rows("Doses today for Theo")[0]).toContain("Cough syrup");
+  });
+
+  it("leads back to a Dose taken as needed, which the Overview does not show", async () => {
+    state.asNeeded = { dana: [asNeeded([])] };
+    state.failure = new Error("Server Error");
+    const router = show();
+    fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
+    await screen.findByRole("alert");
+    await act(async () => router.navigate("/health"));
+    fireEvent.click(button("Sign out"));
+    await act(async () => fireEvent.click(button("Go back to it")));
+    expect(rows("As needed")[0]).toContain("Blue drops");
+  });
+
+  it("signs out without an answer, also when the mark fails just as the wait ends", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
+    let answer = () => {};
+    state.answer = new Promise((resolve) => (answer = resolve));
+    state.failure = new Error("Server Error");
+    show();
+    fireEvent.click(button(taken));
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(true);
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+      answer();
+      // Both in one go: the page is drawn again only after this.
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(state.signOut).toHaveBeenCalledOnce();
+    expect(asks()).toBe(false);
+  });
+
   it("is said to be lost when the session ends first", () => {
     show();
     markOnItsWay();
