@@ -230,7 +230,7 @@ html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] .dot { backgr
 
 /* ---------- Cards and lists: sheets of paper ---------- */
 html[data-ff-theme="family-binder"] :is(.card, .link-row, .stat, .area-tile),
-html[data-ff-theme="family-binder"] .list:not(.card *) { border: 1px solid var(--ff-hair); box-shadow: var(--ff-shadow); }
+html[data-ff-theme="family-binder"] .list:not(.card *, .value-earlier *) { border: 1px solid var(--ff-hair); box-shadow: var(--ff-shadow); }
 html[data-ff-theme="family-binder"] .card.compact { border-radius: 1rem; }
 html[data-ff-theme="family-binder"] .card.secondary { border-radius: 1rem; background: var(--ff-sunken); box-shadow: none; }
 html[data-ff-theme="family-binder"] .card.warn { border: 1.5px solid var(--amber); box-shadow: none; }

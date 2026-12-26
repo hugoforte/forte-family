@@ -218,9 +218,9 @@
   .card.warn > .btn { background: var(--ff-card); }
 
   .list { overflow: hidden; border-radius: var(--ff-r); background: var(--ff-card); }
-  /* In a card it is a part of the card. */
-  .card .list { border: 0; border-radius: 0; background: none; box-shadow: none; }
-  .card .list > li { padding-right: 0; padding-left: 0; }
+  /* In a card it is a part of the card, and in a row a part of the row. */
+  :is(.card, .value-earlier) .list { border: 0; border-radius: 0; background: none; box-shadow: none; }
+  :is(.card, .value-earlier) .list > li { padding-right: 0; padding-left: 0; }
   /* :where() keeps these weak, so a screen's own spacing wins here too. Large
      text puts what is at a row's end under its .row-main. */
   :where(.list > li) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 2.75rem; padding: 0.5rem 1rem; }

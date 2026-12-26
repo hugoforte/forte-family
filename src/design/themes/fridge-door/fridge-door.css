@@ -217,7 +217,7 @@ html[data-ff-theme="fridge-door"] .tabbar .dot { background: #dc2626; color: #ff
 
 /* ---------- Papers: cards and lists ---------- */
 html[data-ff-theme="fridge-door"] :is(.card, .link-row, .stat, .area-tile, .theme-pick),
-html[data-ff-theme="fridge-door"] .list:not(.card *) { border: 1px solid var(--ff-hair); box-shadow: var(--ff-shadow); }
+html[data-ff-theme="fridge-door"] .list:not(.card *, .value-earlier *) { border: 1px solid var(--ff-hair); box-shadow: var(--ff-shadow); }
 html[data-ff-theme="fridge-door"] .card { border-radius: 1.375rem; }
 html[data-ff-theme="fridge-door"] .card.compact { border-radius: 1.25rem; }
 html[data-ff-theme="fridge-door"] .card h2 { font-size: 1.125rem; }
