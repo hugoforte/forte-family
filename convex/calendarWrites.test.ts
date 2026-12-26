@@ -505,6 +505,16 @@ describe("the limits for the whole Family", () => {
     expect(await told(s.t)).toHaveLength(1);
   });
 
+  it("tell the Parents once, and not again for each Event that finds the room of an old one", async () => {
+    const s = await open();
+    await many(s, 1);
+    vi.setSystemTime(Date.now() + 30 * MINUTE);
+    await many(s, 19);
+    vi.setSystemTime(Date.now() + 31 * MINUTE);
+    await many(s, 1);
+    expect([await refusal(ask(s.asPat, s.calendarId)), (await told(s.t)).length]).toEqual([TOO_MANY, 1]);
+  });
+
   // A name would say that Pat has a calendar that Alex may not know of.
   it("name nobody when the last one goes to a calendar that not every Parent sees", async () => {
     const s = await setup({ shownTo: "everyone" });
