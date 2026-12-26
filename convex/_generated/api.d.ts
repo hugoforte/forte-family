@@ -53,6 +53,8 @@ import type * as lib_rewards from "../lib/rewards.js";
 import type * as lib_sealing from "../lib/sealing.js";
 import type * as lib_themes from "../lib/themes.js";
 import type * as lib_trainingRules from "../lib/trainingRules.js";
+import type * as lib_visitRules from "../lib/visitRules.js";
+import type * as lib_visits from "../lib/visits.js";
 import type * as lib_workosUsers from "../lib/workosUsers.js";
 import type * as lib_workouts from "../lib/workouts.js";
 import type * as mcp from "../mcp.js";
@@ -122,6 +124,8 @@ declare const fullApi: ApiFromModules<{
   "lib/sealing": typeof lib_sealing;
   "lib/themes": typeof lib_themes;
   "lib/trainingRules": typeof lib_trainingRules;
+  "lib/visitRules": typeof lib_visitRules;
+  "lib/visits": typeof lib_visits;
   "lib/workosUsers": typeof lib_workosUsers;
   "lib/workouts": typeof lib_workouts;
   mcp: typeof mcp;

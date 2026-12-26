@@ -105,6 +105,10 @@ describe("seed.preview", () => {
     const isNow = { timeZone: "UTC", now: Math.max(...observations.map((o) => o.at)) };
     expect(worksOut({ kind: "pulse", isChild: false, ...isNow }, theirs(pat, "pulse")).alerts).toMatchObject([{ side: "above" }]);
     expect(worksOut({ kind: "sleep", isChild: true, ...isNow }, theirs(robin, "sleep"))).toMatchObject({ baseline: {}, alerts: [] });
+    // A Visit to come for the Overview, and one that it asks about.
+    const visits = await t.run(async (ctx) => ctx.db.query("visits").collect());
+    expect(members.map((m) => visits.filter((v) => v.memberId === m._id).length)).toEqual([3, 1, 2, 1]);
+    expect(visits.filter((v) => v.memberId === pat._id).map((v) => [v.at > isNow.now, v.note !== undefined])).toEqual([[true, true], [false, false], [false, true]]);
     // The Activity names who joined, and nothing of anyone's Health.
     const actions = await t.run(async (ctx) => (await ctx.db.query("activity").collect()).map((e) => e.action));
     expect(actions).toEqual(["family.started", "member.added", "member.added", "member.added"]);
@@ -130,7 +134,15 @@ describe("seed.preview", () => {
     const seeded = await whose();
     expect([...new Set(seeded)].sort()).toEqual([kept.pat, kept.sam].sort());
     expect(seeded).toHaveLength(85);
+    // Its Visits come on their own, so a preview from before them gets them too.
+    const visits = async () => (await t.run(async (ctx) => ctx.db.query("visits").collect())).length;
+    expect(await visits()).toBe(7);
+    await t.run(async (ctx) => {
+      for (const v of await ctx.db.query("visits").collect()) await ctx.db.delete("visits", v._id);
+    });
     await t.mutation(internal.seed.preview, {});
+    await t.mutation(internal.seed.preview, {});
+    expect(await visits()).toBe(5);
     expect(await whose()).toEqual(seeded);
     expect(await t.run(async (ctx) => (await ctx.db.query("activity").collect()).length)).toBe(4);
   });

@@ -1,4 +1,5 @@
 import type { ObservationKind } from "./lib/observationRules";
+import type { VisitKind } from "./lib/visitRules";
 
 // Made-up Members for preview deployments and end-to-end tests. The test
 // accounts are WorkOS users that scripts/e2e/ensure-test-accounts.mjs keeps in
@@ -46,6 +47,26 @@ const DEMO_SERIES: Record<(typeof DEMO_MEMBERS)[number]["email"], DemoSeries[]> 
     { kind: "sleep", value: 600, drift: -5, usual: 600 },
   ],
 };
+// Made-up Visits, by how many days from now. The one Pat had has no note yet,
+// so the Health page asks what came of it.
+const DEMO_VISITS: Record<(typeof DEMO_MEMBERS)[number]["email"], { kind: VisitKind; with: string; days: number; note?: string }[]> = {
+  "e2e-parent@example.org": [
+    { kind: "dentist", with: "Dr. Example", days: 17, note: "Six-month cleaning." },
+    { kind: "doctor", with: "Family doctor", days: -6 },
+    { kind: "other", with: "Physical therapy", days: -60, note: "Two exercises for the knee, every day." },
+  ],
+  "alex@example.org": [{ kind: "doctor", with: "Family doctor", days: -40, note: "All well." }],
+  "e2e-child@example.org": [
+    { kind: "dentist", with: "Dr. Example", days: 17 },
+    { kind: "doctor", with: "Children's doctor", days: -20, note: "Yearly check-up. All well." },
+  ],
+  "robin@example.org": [{ kind: "dentist", with: "Dr. Example", days: 3 }],
+};
+
+export function demoVisits(email: (typeof DEMO_MEMBERS)[number]["email"], now: number) {
+  return DEMO_VISITS[email].map(({ days, ...visit }) => ({ ...visit, at: now + days * DAY }));
+}
+
 const DEMO_POINTS = 10;
 const DEMO_DAYS = 45;
 const DAY = 24 * 60 * 60 * 1000;

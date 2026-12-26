@@ -461,6 +461,22 @@ export default defineSchema({
     .index("by_source", ["memberId", "source.connectorId", "source.externalId"])
     .index("by_import", ["importId"]),
 
+  // Visits (glossary): a Member's time with a doctor or dentist. Read and
+  // written only through lib/healthAccess.ts (ADR-0012), as Observations are.
+  visits: defineTable({
+    memberId: v.id("members"),
+    // A key of VISIT_KINDS (lib/visitRules.ts); a string, as an Observation's.
+    kind: v.string(),
+    // Who it is with, as the Member calls them.
+    with: v.string(),
+    // When it starts, to the minute.
+    at: v.number(),
+    // What came of it, in the Member's own words.
+    note: v.optional(v.string()),
+    // Goes up by one on every change, as a Chore's does.
+    version: v.number(),
+  }).index("by_member_at", ["memberId", "at"]),
+
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no
   // row.

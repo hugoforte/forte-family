@@ -62,8 +62,8 @@ describe("the way to a Health table", () => {
   });
 
   it("is asked for by these files only, so that each new one is looked at", () => {
-    const importers = Object.keys(sources).filter((path) => /from "(\.\/|\.\.\/)*(lib\/)?(healthAccess|observations)"/.test(sources[path]));
-    expect(importers.sort()).toEqual(["health.ts", "lib/observations.ts", "lib/proposals.ts", "seed.ts"]);
+    const importers = Object.keys(sources).filter((path) => /from "(\.\/|\.\.\/)*(lib\/)?(healthAccess|observations|visits)"/.test(sources[path]));
+    expect(importers.sort()).toEqual(["health.ts", "lib/observations.ts", "lib/proposals.ts", "lib/visits.ts", "seed.ts"]);
   });
 
   it("knows every table: each holds Health or is known not to", () => {
