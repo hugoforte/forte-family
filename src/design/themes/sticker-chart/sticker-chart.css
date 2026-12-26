@@ -432,6 +432,8 @@ html[data-ff-theme="sticker-chart"] .btn:not(:disabled, [aria-disabled="true"], 
   html[data-ff-theme="sticker-chart"] .seg a[aria-current="page"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   html[data-ff-theme="sticker-chart"][data-theme] .select { -webkit-appearance: auto; appearance: auto; background-image: none; }
 }
+/* A printer leaves out backgrounds, and pale words with them. */
 @media print {
   html[data-ff-theme="sticker-chart"] { background: none; }
+  html[data-ff-theme="sticker-chart"] .btn-primary { background: none; color: var(--ff-ink); }
 }

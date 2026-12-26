@@ -197,7 +197,8 @@
     display: flex; flex: 1 1 5.5rem; flex-direction: column; min-width: 0; padding: 0.75rem;
     border-radius: var(--ff-r); background: var(--ff-card);
   }
-  .stat .num { font-size: 1.875rem; line-height: 2.25rem; font-weight: var(--ff-bold); color: var(--ff-accent-ink); }
+  /* It wraps for a theme that lays a picture beside the count. */
+  .stat .num { flex-wrap: wrap; font-size: 1.875rem; line-height: 2.25rem; font-weight: var(--ff-bold); color: var(--ff-accent-ink); }
   .stat.is-zero .num { color: var(--ff-ink-3); }
   .stat .lbl { font-size: 0.875rem; line-height: 1.25rem; font-weight: var(--ff-medium); }
   .grid-areas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 0.75rem; }
@@ -234,6 +235,7 @@
 
   /* What came of an action: said by the form or the page it was started on. */
   .form-msg { font-size: 0.875rem; line-height: 1.25rem; }
+  /* With .lost-msg when it did not come off: said as news, not marked as done. */
   .status-msg { color: var(--ff-accent); }
   .alert-msg { color: var(--ff-alert); }
   /* A warning for Parents, above every page. */
@@ -291,7 +293,7 @@
   .level-select:disabled { opacity: 0.6; }
   /* As wide as its words: Safari makes a legend as wide as its fieldset. */
   fieldset.card > .legend { width: fit-content; padding: 0 0.25rem; }
-  .radios { display: flex; gap: 1rem; }
+  .radios { display: flex; flex-wrap: wrap; gap: 1rem; }
   .radios label, .check { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
   .check { font-size: 0.875rem; line-height: 1.25rem; }
   .set-list { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -356,7 +358,7 @@
   }
 
   @media print {
-    .tabbar { display: none; }
+    .tabbar, .skip-link { display: none; }
   }
 
   /* ---------- Wide ---------- */

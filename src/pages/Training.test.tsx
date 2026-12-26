@@ -151,6 +151,7 @@ describe("Training", () => {
     render(<Training viewer={sam} />, { wrapper: MemoryRouter });
     fireEvent.change(screen.getByLabelText("Weights in"), { target: { value: "lb" } });
     expect(await screen.findByRole("status")).toHaveTextContent("Not now");
+    expect(screen.getByRole("status")).toHaveClass("lost-msg");
   });
 
   it("logs a Workout with Exercises picked from the catalog, weights typed in the Member's unit", async () => {

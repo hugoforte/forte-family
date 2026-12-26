@@ -143,7 +143,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
                 value={unit}
                 onChange={(e) => {
                   setMessage(null);
-                  setUnit({ unit: e.target.value as WeightUnit }).catch((err: unknown) => setMessage(userMessage(err)));
+                  setUnit({ unit: e.target.value as WeightUnit }).catch((err: unknown) => setMessage({ lost: userMessage(err) }));
                 }}
                 className="select"
               >

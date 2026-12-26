@@ -14,12 +14,23 @@ const themes = readdirSync(THEMES).map((name) => {
   const css = readFileSync(file, "utf8");
   return { name, file, css, root: postcss.parse(css) };
 });
+// A theme may leave the words in the device's own fonts, and has none then.
+const fontsOf = (name: string) => (existsSync(path.join(THEMES, name, "fonts")) ? readdirSync(path.join(THEMES, name, "fonts")) : []);
 const parts = postcss.parse(readFileSync("src/design/parts.css", "utf8"));
 
 const rulesOf = (root: postcss.Root) => {
   const rules: Rule[] = [];
   root.walkRules((rule) => void ((rule.parent as AtRule).name?.endsWith("keyframes") || rules.push(rule)));
   return rules;
+};
+
+// Every selector of a rule, with each :is(a, b) written out.
+const selectorsOf = (rule: Rule) => {
+  const writtenOut = (selector: string): string[] => {
+    const is = /:is\(((?:[^()]|\([^()]*\))*)\)/.exec(selector);
+    return is ? postcss.list.comma(is[1]).flatMap((one) => writtenOut(selector.replace(is[0], () => one))) : [selector];
+  };
+  return rule.selectors.flatMap(writtenOut);
 };
 
 // ---------- Colors, as the browser works them out ----------
@@ -74,6 +85,12 @@ it("works out contrast as WCAG does", () => {
   expect(colorOf("color-mix(in srgb, var(--a) 25%, #000000)", new Map([["--a", "#ff8040"]]))).toEqual([63.75, 32, 16, 1]);
 });
 
+// A browser prints what is fixed to the window on every page, over the words.
+it("prints neither the tab bar nor the link to skip it", () => {
+  const hidden = rulesOf(parts).filter((rule) => (rule.parent as AtRule).params === "print" && rule.nodes.some((d) => d.toString() === "display: none"));
+  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link"]);
+});
+
 // ---------- Every theme ----------
 
 describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
@@ -103,7 +120,7 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
 
   it("takes every file from its own folder, and none from another host", () => {
     const urls = [...css.matchAll(/url\("?([^")]+)"?\)/g)].map(([, url]) => url).filter((url) => !url.startsWith("data:"));
-    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.filter((url) => url.endsWith(".woff2"))).toHaveLength(fontsOf(name).filter((f) => f.endsWith(".woff2")).length);
     for (const url of urls) {
       expect(url).toMatch(/^\.\/[\w./-]+$/);
       expect(existsSync(path.join(path.dirname(file), url)), url).toBe(true);
@@ -113,7 +130,7 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
 
   it("carries the license of each font", () => {
     const fonts = path.join(THEMES, name, "fonts");
-    const files = readdirSync(fonts);
+    const files = fontsOf(name);
     const licenses = files.filter((f) => f.startsWith("OFL-"));
     for (const font of files.filter((f) => f.endsWith(".woff2"))) {
       const words = font.replace(".woff2", "").replaceAll("-", "");
@@ -123,10 +140,46 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
     }
   });
 
+  it("does not mark what was lost as done", () => {
+    const mark = (part: string) => rules.filter((rule) => selectorsOf(rule).includes(`${html} ${part}::before`)).flatMap((rule) => rule.nodes.flatMap((d) => (d.type === "decl" && d.prop === "content" ? [d.value] : [])));
+    // Sticker Chart marks neither.
+    if (mark(".status-msg").length === 0) return;
+    expect(mark(".lost-msg").length).toBeGreaterThan(0);
+    for (const content of mark(".lost-msg")) expect(mark(".status-msg")).not.toContain(content);
+  });
+
   it("prints dark on light, also from a dark device", () => {
     const dark = rules.filter((rule) => rule.selector.includes('[data-theme="dark"]'));
     expect(dark.length).toBeGreaterThan(0);
     expect(dark.filter((rule) => (rule.parent as AtRule).params !== "not print").map((rule) => rule.selector)).toEqual([]);
+  });
+
+  // A printer leaves out the color that pale words stand on.
+  it("prints no pale words", () => {
+    const tokens = tokensOf(rules, html);
+    const inPrint = (rule: Rule) => (rule.parent as AtRule).params === "print";
+    const printed = rules.filter(inPrint).filter((rule) => rule.nodes.some((d) => d.type === "decl" && ["color", "display"].includes(d.prop))).flatMap(selectorsOf);
+    const pale = rules.filter((rule) => !inPrint(rule) && rule.nodes.some((d) => d.type === "decl" && d.prop === "color" && /^(#|var\(--(ff-)?on-)/.test(d.value) && contrast(colorOf(d.value, tokens), [255, 255, 255, 1]) < 4.5));
+    // The tab bar is not printed, nor what is selected.
+    expect(pale.flatMap(selectorsOf).filter((selector) => !/\.tabbar|::selection/.test(selector) && !printed.includes(selector))).toEqual([]);
+  });
+
+  // A dark rule names the mode too, so it wins over a rule for forced colors
+  // that does not, on a dark device.
+  it("leaves the colors to a device that sets its own, also a dark one", () => {
+    const bare = (selector: string) => selector.replace(/\[data-theme(="dark")?\]/, "");
+    const inForced = (rule: Rule) => (rule.parent as AtRule).params === "(forced-colors: active)";
+    const sets = (rule: Rule) => rule.nodes.flatMap((d) => (d.type === "decl" && !d.prop.startsWith("--") ? [d.prop.split("-")[0]] : []));
+    const forced = rules.filter(inForced).flatMap((rule) => selectorsOf(rule).flatMap((selector) => sets(rule).map((prop) => ({ selector, prop }))));
+    expect(forced.length).toBeGreaterThan(0);
+    const lost = rules
+      .filter((rule) => rule.selector.includes('[data-theme="dark"]'))
+      .flatMap((rule) => selectorsOf(rule).flatMap((selector) => sets(rule).map((prop) => ({ selector, prop }))))
+      .filter((dark) => {
+        const same = forced.filter((f) => f.prop === dark.prop && bare(f.selector) === bare(dark.selector));
+        return same.length > 0 && !same.some((f) => f.selector.includes("[data-theme]"));
+      });
+    expect(lost).toEqual([]);
   });
 
   describe.each(["light", "dark"])("in %s", (mode) => {
@@ -161,13 +214,31 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
         const ratio = (ink: string, back: string) => contrast(colorOf(ink, here), colorOf(back, here));
         expect(ratio("var(--on-tone)", "var(--tone)"), `on ${tone}`).toBeGreaterThanOrEqual(4.5);
         for (const ink of ["--ff-ink", "--ff-ink-2", "--ff-ink-3"]) expect(ratio(`var(${ink})`, "var(--tone-soft)"), `${ink} on soft ${tone}`).toBeGreaterThanOrEqual(4.5);
-        // A page's title is large and heavy, for which 3:1 is enough.
-        expect(ratio("var(--ff-ink)", "var(--swipe)"), `a title on ${tone}`).toBeGreaterThanOrEqual(3);
+        // What only some themes have: a page's title on a swipe of the color,
+        // large and heavy, for which 3:1 is enough; words in a shade of the
+        // color; and that shade as the ring around what has the focus.
+        const has = (...names: string[]) => names.every((token) => tokens.has(token));
+        if (has("--swipe")) expect(ratio("var(--ff-ink)", "var(--swipe)"), `a title on ${tone}`).toBeGreaterThanOrEqual(3);
+        if (has("--tone-ink")) for (const back of ["--ff-page", "--ff-card", "--ff-sunken", "--tone-soft", "--tone-soft-2", "--tone-wash"]) expect(ratio("var(--tone-ink)", `var(${back})`), `words in ${tone} on ${back}`).toBeGreaterThanOrEqual(4.5);
+        if (has("--tone-wash")) for (const ink of ["--ff-ink", "--ff-ink-2", "--ff-ink-3"]) expect(ratio(`var(${ink})`, "var(--tone-wash)"), `${ink} in the light of ${tone}`).toBeGreaterThanOrEqual(4.5);
+        if (has("--tone-mark")) for (const back of ["--ff-page", "--ff-card", "--ff-sunken", "--tone-wash"]) expect(ratio("var(--tone-mark)", `var(${back})`), `a ring of ${tone} on ${back}`).toBeGreaterThanOrEqual(3);
       }
+    });
+
+    it("draws and writes on what came of an action", () => {
+      // Sticker Chart says it on its Areas' colors, checked above.
+      if (!tokens.has("--good-mark")) return;
+      const ratio = (ink: string, back: string) => contrast(colorOf(`var(${ink})`, tokens), colorOf(`var(${back})`, tokens));
+      for (const back of ["--good-soft", "--alert-soft"]) expect(ratio("--ff-ink", back), back).toBeGreaterThanOrEqual(4.5);
+      expect(ratio("--good", "--ff-card")).toBeGreaterThanOrEqual(4.5);
+      expect(ratio("--ff-alert", "--alert-soft")).toBeGreaterThanOrEqual(4.5);
+      for (const mark of ["--good-mark", "--alert-mark", "--warn-mark"]) expect(ratio("--on-state", mark), mark).toBeGreaterThanOrEqual(4.5);
     });
 
     it("draws the edge of a field, a button and a card at 3:1 or more", () => {
       for (const line of ["--ff-line", "--field-line"]) for (const back of ["--ff-page", "--ff-card"]) expect(contrast(colorOf(`var(${line})`, tokens), colorOf(`var(${back})`, tokens)), `${line} on ${back}`).toBeGreaterThanOrEqual(3);
+      // A field in a card is sunken, or stands on a sunken part of it.
+      expect(contrast(colorOf("var(--field-line)", tokens), colorOf("var(--ff-sunken)", tokens)), "--field-line on --ff-sunken").toBeGreaterThanOrEqual(3);
     });
   });
 });

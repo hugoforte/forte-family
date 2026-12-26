@@ -256,6 +256,8 @@ describe("Chores", () => {
     );
     expect(screen.queryByRole("form", { name: "Change Feed the cat" })).not.toBeInTheDocument();
     expect(await screen.findByRole("status")).toHaveTextContent("The Chore Feed the cat left the list while you were editing it. Your changes are not saved.");
+    // So a theme does not mark it as done.
+    expect(screen.getByRole("status")).toHaveClass("lost-msg");
     // The form had the focus and is gone: the message takes it, so it scrolls into view.
     expect(screen.getByRole("status")).toHaveFocus();
   });
