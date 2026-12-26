@@ -9,6 +9,7 @@ import type { Schedule } from "../../convex/lib/medicationRules";
 import { dayOf } from "../../convex/lib/repeat";
 import type { AsNeeded, DueDose, Mark, PastDoses } from "../lib/medications";
 import { deviceTimeZone } from "../lib/time";
+import { leftBehind } from "../test/leftBehind";
 
 type Medication = { _id: string; name: string; schedules: Schedule[]; remind: boolean; stoppedAt?: number; version: number };
 
@@ -1544,7 +1545,7 @@ it("keeps the name of a Medication out of the title, the address, the history, t
   fireEvent.click(button("Save"));
   await screen.findByRole("alert");
   fireEvent.click(screen.getAllByRole("link", { name: "Home" })[0]);
-  const kept = JSON.stringify([router.state.location, asked.mock.calls, { ...localStorage }, { ...sessionStorage }, logged.mock.calls]);
+  const kept = leftBehind(router.state.location, asked.mock.calls, { ...localStorage }, { ...sessionStorage }, logged.mock.calls);
   expect(kept).not.toMatch(/tablet|10 mg/i);
   expect(document.title).toBe(title);
 });

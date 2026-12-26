@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { toLocalInput } from "../lib/time";
+import { leftBehind } from "../test/leftBehind";
 
 // Each answer: undefined while it loads, an Error when it fails.
 const state = vi.hoisted(() => ({
@@ -603,7 +604,7 @@ it("leaves no value where the browser keeps one", async () => {
   const title = document.title;
   const kept: string[] = [];
   const router = show(dana, "/health/add");
-  router.subscribe(({ location }) => kept.push(JSON.stringify(location)));
+  router.subscribe(({ location }) => kept.push(leftBehind(location)));
   type("Weight in kg", "87.654");
   fireEvent.click(button("Add"));
   await screen.findByText("Weight added.");

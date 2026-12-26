@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { toLocalInput } from "../lib/time";
+import { leftBehind } from "../test/leftBehind";
 
 type Visit = { _id: string; kind: string; with: string; at: number; note?: string; version: number };
 
@@ -604,7 +605,7 @@ describe("a note that is not saved", () => {
     await act(async () => fireEvent.click(button("Save")));
     act(() => void router.navigate("/chores"));
     act(() => void router.navigate("/health/visits"));
-    const kept = JSON.stringify([document.title, router.state.location, { ...localStorage }, { ...sessionStorage }, written.map((spy) => spy.mock.calls), logged.mock.calls]);
+    const kept = leftBehind(document.title, router.state.location, { ...localStorage }, { ...sessionStorage }, written.map((spy) => spy.mock.calls), logged.mock.calls);
     expect(kept).not.toMatch(/knee|Chen/);
   });
 });

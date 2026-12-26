@@ -5,6 +5,7 @@ import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { leftBehind } from "../test/leftBehind";
 
 // Each answer by the query's name and the Member: undefined while it loads, an
 // Error when it fails.
@@ -241,7 +242,7 @@ describe("what was ticked and typed", () => {
     fireEvent.change(questions(), { target: { value: "Is it the tablet?" } });
     expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
     expect(document.title).toBe("ForteFamily");
-    expect(JSON.stringify(router.state.location)).not.toMatch(/tablet|notes/);
+    expect(leftBehind(router.state.location)).not.toMatch(/tablet|notes/);
     await act(() => router.navigate("/health"));
     expect(document.querySelector(".paper-out")).toBeNull();
     expect(document.body.textContent).toBe("");

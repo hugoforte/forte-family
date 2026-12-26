@@ -5,6 +5,7 @@ import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { fixRouterKey, leftBehind } from "../test/leftBehind";
 
 type Report = { _id: string; kind: string; title: string; from?: string; at: number; isPicture: boolean; isWaiting: boolean; version: number };
 type FileBytes = { contentType: string; bytes: ArrayBuffer };
@@ -678,7 +679,7 @@ describe("a report that is added", () => {
     type("Title", "QQ7");
     await screen.findByText("picked QQ7.pdf, page 1");
     add();
-    const everywhere = JSON.stringify([document.title, router.state.location, router.state.historyAction, { ...localStorage }, { ...sessionStorage }, logged.mock.calls]);
+    const everywhere = leftBehind(document.title, router.state.location, router.state.historyAction, { ...localStorage }, { ...sessionStorage }, logged.mock.calls);
     expect(everywhere).not.toMatch(/QQ7/);
   });
 });
@@ -1063,6 +1064,7 @@ describe("the values of an open report", () => {
   });
 
   it("wait when the Member goes to another page, and a sign-out asks", async () => {
+    fixRouterKey("d0v38f3n");
     const router = await openForm();
     put("Ferritin");
     put("38");
@@ -1081,7 +1083,7 @@ describe("the values of an open report", () => {
     expect(screen.getByText(/What you wrote about a report is not saved\./)).toBeVisible();
     expect(state.signOut).not.toHaveBeenCalled();
     expect(logged).not.toHaveBeenCalled();
-    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.history.state, document.title, router.state.location])).not.toMatch(/Ferritin|Iron|38/);
+    expect(leftBehind({ ...localStorage }, { ...sessionStorage }, window.history.state, document.title, router.state.location)).not.toMatch(/Ferritin|Iron|38/);
   });
 
   it("arrive also when the page is left while they are on their way", async () => {
