@@ -408,6 +408,8 @@
   .ev-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; font-size: 0.9375rem; line-height: 1.25rem; font-weight: var(--ff-medium); overflow-wrap: anywhere; }
   .page-home .ev-title { -webkit-line-clamp: 2; }
   .ev > .meta { line-height: 1.1875rem; }
+  /* In one piece where there is room, so that its dot never ends a line. */
+  .ev-who { display: inline-block; }
   .ev > .meta > svg { display: inline; width: 1rem; height: 1rem; vertical-align: -0.1875rem; }
   /* Drawn as a border: a printer leaves out backgrounds. */
   .cal-dot { display: inline-block; flex: none; width: 0; height: 0; border: 0.3125rem solid var(--ff-item); border-radius: 999px; }
