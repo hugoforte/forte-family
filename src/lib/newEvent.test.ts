@@ -2,7 +2,7 @@
 // where the clocks go forward on March 14, 2027 and back on November 7.
 import { describe, expect, it } from "vitest";
 import { parseAsked } from "../../convex/lib/calendarAsks";
-import { askedFrom, blankEvent, comesTwice, dayOfTyped, withAllDay, withStarts, type TypedEvent } from "./newEvent";
+import { askedFrom, blankEvent, blankEventAt, comesTwice, dayOfTyped, startsFor, withAllDay, withStarts, type TypedEvent } from "./newEvent";
 
 const DAY_MS = 86_400_000;
 const NY = "America/New_York";
@@ -24,6 +24,38 @@ describe("the times that a new Event starts with", () => {
 
   it("stay on the day late in the evening", () => {
     expect(starts("2027-01-06", "2027-01-06T23:40:00-05:00")).toEqual(["2027-01-06T23:00", "2027-01-07T00:00"]);
+  });
+});
+
+describe("the form for a moment", () => {
+  const at = (moment: string, zone = NY) => {
+    const { starts, ends, firstDay, lastDay } = blankEventAt(Date.parse(moment), zone, "fam");
+    return [starts, ends, firstDay, lastDay];
+  };
+
+  it("starts there, to the minute, and is an hour long, with nothing else in it", () => {
+    const { starts, ends, ...rest } = blankEventAt(Date.parse("2027-01-12T09:35:00-05:00"), NY, "fam");
+    expect([starts, ends]).toEqual(["2027-01-12T09:35", "2027-01-12T10:35"]);
+    expect(rest).toEqual({ title: "", allDay: false, firstDay: "2027-01-12", lastDay: "2027-01-12", place: "", notes: "", calendarId: "fam", memberIds: [] });
+  });
+
+  it("goes by the clock of the zone, on its day", () => {
+    expect(at("2027-01-12T21:30:00-05:00", "Europe/Paris")).toEqual(["2027-01-13T03:30", "2027-01-13T04:30", "2027-01-13", "2027-01-13"]);
+    expect(at("2027-01-12T00:00:00-05:00")).toEqual(["2027-01-12T00:00", "2027-01-12T01:00", "2027-01-12", "2027-01-12"]);
+    expect(at("2027-01-12T23:30:00-05:00").slice(0, 2)).toEqual(["2027-01-12T23:30", "2027-01-13T00:30"]);
+  });
+
+  // The clock shows the same for both, and the form says which one counts.
+  it("reads the same for both of an hour that comes twice, and says so", () => {
+    const [first, second] = ["2027-11-07T01:30:00-04:00", "2027-11-07T01:30:00-05:00"].map((moment) => blankEventAt(Date.parse(moment), NY, "fam"));
+    expect([first.starts, second.starts]).toEqual(["2027-11-07T01:30", "2027-11-07T01:30"]);
+    expect(comesTwice(second.starts, NY)).toBe(true);
+  });
+
+  it("is for the Child who opens it, and for nobody in particular with a Parent", () => {
+    const blank = blankEventAt(Date.parse("2027-01-12T09:35:00-05:00"), NY, "fam");
+    expect(startsFor({ _id: "theo", role: "child" }, blank)).toEqual({ ...blank, memberIds: ["theo"] });
+    expect(startsFor({ _id: "dana", role: "parent" }, blank)).toEqual(blank);
   });
 });
 

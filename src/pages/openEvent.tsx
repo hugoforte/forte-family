@@ -19,6 +19,13 @@ const { Provider, useOpen, useUnsaved } = openForm<never, Typed>({
 });
 export { Provider as OpenEventProvider, useOpen as useOpenEvent, useUnsaved as useUnsavedEvent };
 
+// The opener of one that has its day and time from a Visit (PutOnCalendar.tsx). It does
+// not say which, and goes with the form.
+export const FROM_VISIT = "visit";
+// The state of the address for a form that was filled in on the page before. The browser
+// keeps it in its history, so it holds nothing of what was filled in.
+export const FILLED = { isFilled: true };
+
 // Closes the form once its Event is on the calendar or a Parent was asked for it, and
 // shows the week it is in, or the question, to whoever still looks at the form. One that
 // failed stays as it was typed.

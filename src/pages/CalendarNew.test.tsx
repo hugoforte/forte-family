@@ -178,6 +178,13 @@ describe("the way to a new Event", () => {
     expect(confirmed).not.toHaveBeenCalled();
   });
 
+  it("leads back to its week with Cancel, whatever page was before", async () => {
+    const router = show("/chores");
+    await act(async () => void router.navigate("/calendar/new?day=2027-01-12", { state: { week: "2027-01-11" } }));
+    fireEvent.click(button("Cancel"));
+    expect(here(router)).toBe("/calendar?week=2027-01-11");
+  });
+
   it("is not there for whoever may add to no calendar, nor while that is not known", () => {
     for (const addTo of [[], undefined, new Error("Server Error"), new ConvexError("No Access to Calendar")]) {
       state.answers["calendar:addTo"] = addTo;

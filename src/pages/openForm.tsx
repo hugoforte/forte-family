@@ -12,7 +12,8 @@ export type Form<Opened, Typed> = {
   whose: string;
   // The record as the form opened with it, and nothing for a new one.
   opened: Opened | null;
-  // What its button says in data-opens, which gets the focus back.
+  // What its button says in data-opens, which gets the focus back. For a new Event,
+  // whether it has its times from a Visit (openEvent.tsx).
   opener: string;
   // What was in it when it opened, and what is in it now.
   start: Typed;

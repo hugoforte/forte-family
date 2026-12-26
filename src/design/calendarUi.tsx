@@ -68,11 +68,20 @@ export function OpenInCalendar({ link }: { link: string | undefined }) {
   );
 }
 
+type SeenBy = FunctionReturnType<typeof api.calendar.addTo>[number]["seenBy"];
+
 // Whom a calendar is shown to, after "Seen by".
-export const seenByWords = (seenBy: FunctionReturnType<typeof api.calendar.addTo>[number]["seenBy"]): string => {
+export const seenByWords = (seenBy: SeenBy): string => {
   if (seenBy === "everyone") return "everyone";
   if (typeof seenBy === "string") return "Parents only";
   return seenBy.map(({ name }) => name).join(", ");
+};
+
+// The same with each of them by name.
+export const seenByNames = (seenBy: SeenBy, members: readonly { name: string; role: string }[]): string => {
+  if (seenBy === "everyone") return firstNames(members);
+  if (typeof seenBy === "string") return firstNames(members.filter(({ role }) => role === "parent"));
+  return firstNames(seenBy);
 };
 
 // Times that stay whole at the end of a line: never "9:15" and then "AM".

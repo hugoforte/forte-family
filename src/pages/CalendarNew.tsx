@@ -7,25 +7,25 @@ import type { Doc } from "../../convex/_generated/dataModel";
 import { parseAsked, type AskedEvent } from "../../convex/lib/calendarAsks";
 import { isWaiting } from "../../convex/lib/calendarRules";
 import { dayOf } from "../../convex/lib/repeat";
-import { CalendarDot, seenByWords } from "../design/calendarUi";
+import { CalendarDot, seenByNames, seenByWords } from "../design/calendarUi";
 import { Empty } from "../design/Empty";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { NOT_KNOWN } from "../lib/eventWrites";
-import { askedFrom, blankEvent, comesTwice, type TypedEvent } from "../lib/newEvent";
+import { askedFrom, blankEvent, comesTwice, startsFor, type TypedEvent } from "../lib/newEvent";
 import { deviceTimeZone } from "../lib/time";
 import { addressOfWeek, dayFrom } from "../lib/week";
 import { EventFields, SendButtons } from "./EventFields";
-import { useOpenEvent } from "./openEvent";
+import { FILLED, FROM_VISIT, useOpenEvent } from "./openEvent";
 import { useSending } from "./sentWrites";
 
 type Calendars = FunctionReturnType<typeof api.calendar.addTo>;
 type Members = FunctionReturnType<typeof api.members.list>;
 
 // A new Event, on one of the calendars that the app may add to, or a Child's question to
-// a Parent for one. It starts on the day in the address. What is typed lives above the
-// page (openEvent.tsx).
+// a Parent for one. It starts on the day in the address, or at the time of a Visit
+// (PutOnCalendar.tsx). What is typed lives above the page (openEvent.tsx).
 export function CalendarNew({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <section className="page">
@@ -43,15 +43,14 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
   const { form, unsaved, open } = useOpenEvent();
   // Shown again to a Member who had left it.
   const [isKept] = useState(unsaved);
+  const isFilled = useIsFilled();
   // Before the browser draws a form with nothing typed in it from the last time. One
   // with something in it stays (openForm.tsx).
   useLayoutEffect(() => {
-    if (!members || !calendars || calendars.length === 0) return;
+    if (!members || !calendars || calendars.length === 0 || (isFilled && form)) return;
     const zone = deviceTimeZone();
     const now = Date.now();
-    const blank = blankEvent(dayFrom(params.get("day")) ?? dayOf(now, zone), now, zone, calendars[0]._id);
-    // For a Child it starts as their own, which asks nobody.
-    open(viewer._id, null, { start: viewer.role === "child" ? { ...blank, memberIds: [viewer._id] } : blank });
+    open(viewer._id, null, { start: startsFor(viewer, blankEvent(dayFrom(params.get("day")) ?? dayOf(now, zone), now, zone, calendars[0]._id)) });
   }, [members, calendars]);
 
   if (calendars && members && form) return <EventForm viewer={viewer} calendars={calendars} members={members} isKept={isKept} />;
@@ -67,12 +66,17 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
   );
 }
 
+// Whether the page before this one opened the form (PutOnCalendar.tsx).
+const useIsFilled = (): boolean => (useLocation().state as Partial<typeof FILLED> | null)?.isFilled === true;
+
 const LOST_CALENDAR = "The calendar you picked takes no Events from the app any more. Pick another one.";
 
 function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"members">; calendars: Calendars; members: Members; isKept: boolean }) {
   const store = useOpenEvent();
   const { unsaved, change, close } = store;
-  const { typed, error, saving } = store.form!;
+  const { typed, error, saving, opener } = store.form!;
+  const isFromVisit = opener === FROM_VISIT;
+  const isFilled = useIsFilled();
   const { isSending, isNotKnown, send, sendAgain } = useSending(store);
   const isLocked = isSending || isNotKnown;
   const add = useMutation(api.calendar.add);
@@ -117,6 +121,10 @@ function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"member
     const question = isNotKnown ? "The Event may be on the calendar, or not. Leave this all the same?" : "Leave this without adding what you wrote?";
     if (unsaved && !window.confirm(question)) return;
     close();
+    if (isFilled) {
+      void navigate(-1);
+      return;
+    }
     // To the week it was opened from.
     const day = dayFrom((state as { week?: string } | null)?.week ?? null);
     void navigate(day === undefined ? "/calendar" : addressOfWeek(day, dayOf(Date.now(), zone)));
@@ -130,7 +138,17 @@ function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"member
         </h1>
       </div>
       <form onSubmit={submit} autoComplete="off" aria-label="Add an Event" className="form card gap-4">
-        {isKept && !isLocked && <p role="status" className="form-msg status-msg lost-msg">You wrote this and did not add it yet.</p>}
+        {isKept && !isLocked && (
+          <p role="status" className="form-msg status-msg lost-msg">
+            You wrote this and did not add it yet.{isFilled && " Its day and time are as you left them."}
+          </p>
+        )}
+        {isFromVisit && (
+          <p className="meta">
+            Only the day and the time are from the Visit. Everyone who sees the calendar can read what you write here, maybe on a locked phone too. The Event is a copy: it stays as it is when the Visit is
+            changed or deleted.
+          </p>
+        )}
         <EventFields
           typed={typed}
           type={type}
@@ -155,7 +173,8 @@ function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"member
               <p id={seen} className="meta">
                 {calendar ? (
                   <>
-                    <CalendarDot calendar={calendar} /> Seen by {seenByWords(calendar.seenBy)}
+                    <CalendarDot calendar={calendar} /> Seen by{" "}
+                    {isFromVisit ? `${seenByNames(calendar.seenBy, members)}, and by anyone who can open this calendar in Google Calendar` : seenByWords(calendar.seenBy)}
                   </>
                 ) : (
                   !isLocked && LOST_CALENDAR

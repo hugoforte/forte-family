@@ -65,6 +65,22 @@ describe("the way to a table of the Calendar", () => {
     expect(Object.keys(sources).flatMap((path) => sources[path].match(/internal\.calendarWrites\.send\b/g) ?? [])).toHaveLength(1);
   });
 
+  // The app carries the day and the time of a Visit to the form of an Event by itself
+  // (src/pages/PutOnCalendar.tsx), so the backend has no road from one to the other.
+  it("has no road to or from Health", () => {
+    const HEALTH = /health|visit|medication|dose|observation|document/i;
+    const calendar = Object.keys(sources).filter((path) => /^(lib\/)?(calendar|eventReminders)/.test(path));
+    expect(calendar).toEqual(expect.arrayContaining(["calendar.ts", "calendarSync.ts", "calendarWrites.ts", "eventReminders.ts", "lib/calendarAccess.ts", "lib/calendarChanges.ts", "lib/calendarWishes.ts", "lib/eventReminders.ts"]));
+    for (const path of calendar) expect([path, HEALTH.exec(sources[path])?.[0]]).toEqual([path, undefined]);
+    const health = Object.keys(sources).filter((path) => /^(lib\/)?(health|dose|observation|visit|medication|document|reportValue|share)/.test(path));
+    expect(health).toEqual(expect.arrayContaining(["health.ts", "healthShares.ts", "lib/healthAccess.ts", "lib/visits.ts"]));
+    for (const path of health) expect([path, /(["'`]\.[./]*|\b(api|internal)\s*\.\s*)(lib\/)?(calendar|event)\w*/.exec(sources[path])?.[0]]).toEqual([path, undefined]);
+    // The two files that know both Areas give the Calendar these and no more.
+    const taken = (name: string) => [...new Set(calendar.flatMap((path) => [...sources[path].matchAll(new RegExp(`import (type )?\\{([^}]*)\\} from "[./]*${name}"`, "g"))].flatMap(([, , names]) => names.split(",").map((one) => one.trim()))))].sort();
+    expect(taken("members")).toEqual(["MAX_MEMBERS"]);
+    expect(taken("proposals")).toEqual(["EMPTIED_ARGS", "MAX_WAITING_PER_PROPOSER", "TOO_LATE", "propose", "type ProposalKind"]);
+  });
+
   // The core works with any service, and only a Connector knows one.
   it("names no service on the way from a Connector to the copy", () => {
     const core = Object.keys(sources).filter((path) => /^(lib\/)?calendar/.test(path));

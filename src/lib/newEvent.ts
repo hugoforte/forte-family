@@ -46,15 +46,24 @@ const wall = (input: string): Wall | undefined => {
   return time && wallOf(time);
 };
 
-// An empty form for a day: from the next hour when that is today, or else from the
-// morning, and an hour long.
-export function blankEvent(day: number, now: number, zone: string, calendarId: string): TypedEvent {
-  const nextHour = (Math.floor(minutesOfDay(now, zone) / HOUR) + 1) * HOUR;
-  const minutes = day === dayOf(now, zone) ? Math.min(nextHour, DAY_MINUTES - HOUR) : MORNING;
-  const starts = wallOf({ day, minutes });
-  const date = toDateInput(day);
+// An empty form for an hour from a time on.
+function blankFrom(time: WallTime, calendarId: string): TypedEvent {
+  const starts = wallOf(time);
+  const date = toDateInput(time.day);
   return { title: "", allDay: false, starts: toInput(starts), ends: toInput(starts + HOUR), firstDay: date, lastDay: date, place: "", notes: "", calendarId, memberIds: [] };
 }
+
+// One for a day: from the next hour when that is today, or else from the morning.
+export function blankEvent(day: number, now: number, zone: string, calendarId: string): TypedEvent {
+  const nextHour = (Math.floor(minutesOfDay(now, zone) / HOUR) + 1) * HOUR;
+  return blankFrom({ day, minutes: day === dayOf(now, zone) ? Math.min(nextHour, DAY_MINUTES - HOUR) : MORNING }, calendarId);
+}
+
+// One from a moment on, by the clock there.
+export const blankEventAt = (at: number, zone: string, calendarId: string): TypedEvent => blankFrom({ day: dayOf(at, zone), minutes: minutesOfDay(at, zone) }, calendarId);
+
+// Whom it starts for: a Child's as their own, which asks nobody.
+export const startsFor = (viewer: { _id: string; role: string }, blank: TypedEvent): TypedEvent => (viewer.role === "child" ? { ...blank, memberIds: [viewer._id] } : blank);
 
 // Another start, or another first day: the end goes along, so that the Event stays
 // as long as it was.

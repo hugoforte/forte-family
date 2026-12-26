@@ -298,7 +298,7 @@ test("a Parent sees a trend, of another kind and of a Child, and comes back to t
   await expect(page.getByRole("heading", { name: "Latest for Robin" })).toBeVisible();
 });
 
-test("a Parent adds a Visit, does not lose what they wrote about it on another page, and deletes it", async ({ page }) => {
+test("a Parent adds a Visit, does not lose what they wrote about it on another page, takes its day and time and no more to a new Event, and deletes it", async ({ page }) => {
   const said = (what: string) => page.getByRole("status").filter({ hasText: what });
   const who = `Dr. Example ${Date.now()}`;
   const coming = page.getByRole("list", { name: "Coming up" });
@@ -309,7 +309,8 @@ test("a Parent adds a Visit, does not lose what they wrote about it on another p
   const add = page.getByRole("form", { name: "Add a Visit" });
   await add.getByRole("combobox", { name: "What", exact: true }).selectOption({ label: "Dentist" });
   await add.getByLabel("With whom").fill(who);
-  await add.getByLabel("When").fill(`${new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString().slice(0, 10)}T09:30`);
+  const day = new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+  await add.getByLabel("When").fill(`${day}T09:30`);
   await add.getByLabel("What came of it").fill("Made up.");
   await expectPhoneLayout(page);
 
@@ -323,6 +324,18 @@ test("a Parent adds a Visit, does not lose what they wrote about it on another p
   await expect(said("Visit added.")).toBeVisible();
   await expect(coming.getByRole("listitem").filter({ hasText: who })).toContainText("Made up.");
   await expectPhoneLayout(page);
+
+  // To the Calendar goes its day and its time, and nothing else.
+  await coming.getByRole("button", { name: new RegExp(`^Put on the Calendar: Dentist, ${who}`) }).click();
+  const event = page.getByRole("form", { name: "Add an Event" });
+  await expect(event.getByLabel("Starts")).toHaveValue(`${day}T09:30`);
+  for (const empty of ["What", "Place", "Note"]) await expect(event.getByLabel(empty, { exact: true })).toHaveValue("");
+  await expect(event.getByLabel("Calendar")).toHaveAccessibleDescription(/^Seen by .+, and by anyone who can open this calendar in Google Calendar$/);
+  await expect(page.getByText(who)).toHaveCount(0);
+  expect(page.url()).toMatch(/\/calendar\/new$/);
+  await expectPhoneLayout(page);
+  await event.getByRole("button", { name: "Cancel" }).click();
+  await expect(coming.getByRole("listitem").filter({ hasText: who })).toBeVisible();
 
   // The Health page says with whom and when, and not what was written.
   await page.getByRole("link", { name: "Overview" }).click();

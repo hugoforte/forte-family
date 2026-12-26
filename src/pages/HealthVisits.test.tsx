@@ -654,6 +654,185 @@ describe("a Child's Visits", () => {
   });
 });
 
+describe("a Visit put on the Calendar", () => {
+  const today = Math.floor(Date.UTC(2026, 11, 26) / 86_400_000);
+  const calendar = (_id: string, name: string, seenBy: unknown, over = {}) => ({ _id, name, color: "teal", seenBy, readFrom: today - 35, readTo: today + 400, waits: "nothing", ...over });
+  const MEMBERS = [
+    { _id: "dana", name: "Dana Marlowe", role: "parent" },
+    { _id: "alex", name: "Alex Marlowe", role: "parent" },
+    { _id: "theo", name: "Theo Marlowe", role: "child" },
+    { _id: "wren", name: "Wren Marlowe", role: "child" },
+  ];
+  const GOOGLE = ", and by anyone who can open this calendar in Google Calendar";
+  const put = () => screen.queryByRole("button", { name: /^Put on the Calendar/ });
+  const typed = () => ["What", "Starts", "Ends", "Place", "Note", "Calendar"].map((label) => field(label).value);
+  const isFor = () => screen.getAllByRole("checkbox", { checked: true }).map((box) => box.closest("label")!.textContent);
+  const here = (router: ReturnType<typeof show>) => router.state.location.pathname + router.state.location.search;
+  const press = (name: string | RegExp) => act(async () => void fireEvent.click(button(name)));
+  const theirs = { pathname: "/health/visits", state: { whose: "theo" } };
+  beforeEach(() => {
+    state.visits.dana[0].note = "Ask about the knee.";
+    state.answers = {
+      "calendar:addTo": [calendar("fam", "Family", "everyone"), calendar("par", "Parents", "parents"), calendar("two", "Soccer", [MEMBERS[0], MEMBERS[2]])],
+      "members:list": MEMBERS,
+    };
+  });
+
+  it("fills in its day and its time, and nothing else", async () => {
+    show();
+    expect(put()).toHaveAccessibleName(expect.stringMatching(/^Put on the Calendar: Doctor, Dr\. Chen, Tue, Jan 12, 9:30\sAM/));
+    await press(/^Put on the Calendar/);
+    expect(screen.getByRole("heading", { level: 1, name: "Add an Event" })).toHaveFocus();
+    expect(typed()).toEqual(["", "2027-01-12T09:30", "2027-01-12T10:30", "", "", "fam"]);
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/doctor|Chen|knee/i);
+  });
+
+  it("asks for the Event as it was typed, and tells the Calendar of no Visit", async () => {
+    show();
+    await press(/^Put on the Calendar/);
+    type("What", "Dana is away");
+    await press("Add");
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const [start, end] = [9.5, 10.5].map((hour) => ({ day: today + 17, minutes: hour * 60 }));
+    // The whole of what goes to the backend.
+    expect(state.calls).toEqual([["calendar:add", { calendarId: "fam", event: { title: "Dana is away", when: { start, end, timeZone: zone }, memberIds: [] } }]]);
+  });
+
+  it("leaves nothing of the Visit in the address, the title, the history, the storage or the log", async () => {
+    const written = [vi.spyOn(Storage.prototype, "setItem"), vi.spyOn(history, "pushState"), vi.spyOn(history, "replaceState")];
+    const router = show();
+    await press(/^Put on the Calendar/);
+    expect([here(router), router.state.location.state]).toEqual(["/calendar/new", { isFilled: true }]);
+    const kept = leftBehind(document.title, router.state.location, { ...localStorage }, { ...sessionStorage }, written.map((spy) => spy.mock.calls), logged.mock.calls);
+    expect(kept).not.toMatch(new RegExp(`v1|visit|health|knee|chen|doctor|01-12|9:30|${day(1, 12, 9, 30, 2027)}`, "i"));
+  });
+
+  it("names everyone who will see the Event, by the calendar that is picked", async () => {
+    show();
+    await press(/^Put on the Calendar/);
+    expect(field("Calendar")).toHaveAccessibleDescription(`Seen by Dana, Alex, Theo, Wren${GOOGLE}`);
+    type("Calendar", "par");
+    expect(field("Calendar")).toHaveAccessibleDescription(`Seen by Dana, Alex${GOOGLE}`);
+    type("Calendar", "two");
+    expect(field("Calendar")).toHaveAccessibleDescription(`Seen by Dana, Theo${GOOGLE}`);
+  });
+
+  const COPY = "Only the day and the time are from the Visit. Everyone who sees the calendar can read what you write here, maybe on a locked phone too. The Event is a copy: it stays as it is when the Visit is changed or deleted.";
+  it("says that it is a copy, for as long as that form is open, and of no other Event", async () => {
+    const router = show();
+    await press(/^Put on the Calendar/);
+    expect(screen.getByText(COPY)).toBeInTheDocument();
+    type("What", "Dana is away");
+    await act(async () => void router.navigate("/calendar/new?day=2027-01-20"));
+    expect([screen.queryByText(COPY) !== null, field("Starts").value]).toEqual([true, "2027-01-12T09:30"]);
+    await press("Cancel");
+    await act(async () => void router.navigate("/calendar/new?day=2027-01-21"));
+    expect([screen.queryByText(COPY), field("Starts").value]).toEqual([null, "2027-01-21T09:00"]);
+    expect(field("Calendar")).toHaveAccessibleDescription("Seen by everyone");
+  });
+
+  it("is forgotten when nothing was typed: the next new Event starts on its own day", async () => {
+    const router = show();
+    await press(/^Put on the Calendar/);
+    await act(async () => void router.navigate("/chores"));
+    await act(async () => void router.navigate("/calendar/new?day=2027-01-21"));
+    expect([screen.queryByText(COPY), field("Starts").value]).toEqual([null, "2027-01-21T09:00"]);
+  });
+
+  it("is gone with a reload, which leaves an empty form of today", () => {
+    show({ pathname: "/calendar/new", state: { isFilled: true } });
+    expect([typed()[0], typed()[1].slice(0, 10), screen.queryByText(COPY)]).toEqual(["", "2026-12-26", null]);
+  });
+
+  it("goes back to the Visits of the same Member with Cancel", async () => {
+    const router = show(theirs);
+    await press(/^Put on the Calendar/);
+    await press("Cancel");
+    expect([here(router), router.state.location.state]).toEqual(["/health/visits", { whose: "theo" }]);
+    expect(rows("Coming up for Theo")).toHaveLength(1);
+  });
+
+  it("does not take the place of an Event that is being written, and says so", async () => {
+    const router = show({ pathname: "/calendar/new", state: null });
+    type("What", "Picnic");
+    const starts = field("Starts").value;
+    await act(async () => void router.navigate("/health/visits"));
+    await press(/^Put on the Calendar/);
+    expect([field("What").value, field("Starts").value]).toEqual(["Picnic", starts]);
+    expect(screen.getByText("You wrote this and did not add it yet. Its day and time are as you left them.")).toBeInTheDocument();
+    expect(screen.queryByText(COPY)).toBeNull();
+  });
+
+  it("is for the Owner, and for a Parent beside a Child's", async () => {
+    show(theirs);
+    await press(/^Put on the Calendar/);
+    expect(typed().slice(0, 3)).toEqual(["", "2026-12-26T15:00", "2026-12-26T16:00"]);
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toEqual([]);
+  });
+
+  it("starts for a Child as their own, and asks a Parent once it is for others too, with no word of a Visit", async () => {
+    state.answers["calendar:addTo"] = [calendar("fam", "Family", "everyone", { waits: "forOthers" })];
+    show("/health/visits", theo);
+    await press(/^Put on the Calendar/);
+    expect(isFor()).toEqual(["Theo Marlowe"]);
+    expect(button("Add")).toBeInTheDocument();
+    type("What", "Theo is away");
+    fireEvent.click(field("Dana Marlowe"));
+    await press("Ask a Parent");
+    expect(state.calls).toEqual([["calendar:add", { calendarId: "fam", ask: true, event: { title: "Theo is away", when: expect.anything(), memberIds: ["theo", "dana"] } }]]);
+    expect(JSON.stringify(state.calls)).not.toMatch(/visit|health|dentist|alvarez|t1/i);
+  });
+
+  it("is offered for one that is coming up, and not once it is over", () => {
+    show();
+    expect(screen.getAllByRole("button", { name: /^Put on the Calendar/ })).toHaveLength(1);
+    cleanup();
+    vi.setSystemTime(day(1, 12, 10, 29, 2027));
+    show();
+    expect(put()).toBeInTheDocument();
+    cleanup();
+    vi.setSystemTime(day(1, 12, 10, 30, 2027));
+    show();
+    expect(put()).toBeNull();
+  });
+
+  it("is not offered without a calendar to add to, nor while that is not known, and the Visits stand", () => {
+    for (const addTo of [[], "loading", new Error("Server Error"), new ConvexError("No Access to Calendar")]) {
+      state.answers["calendar:addTo"] = addTo;
+      show();
+      expect([put(), rows("Coming up").length, screen.queryByText(/Too far ahead/)]).toEqual([null, 1, null]);
+      cleanup();
+    }
+  });
+
+  it("is on the first calendar that shows its day, and says so when none does", async () => {
+    const [at, before] = [today + 17, { readTo: today + 16 }];
+    state.answers["calendar:addTo"] = [calendar("fam", "Family", "everyone", before), calendar("par", "Parents", "parents", { readTo: at })];
+    show();
+    await press(/^Put on the Calendar/);
+    expect(field("Calendar").value).toBe("par");
+    cleanup();
+    state.answers["calendar:addTo"] = [calendar("fam", "Family", "everyone", before)];
+    show();
+    expect([put(), screen.queryByText("Too far ahead for the Calendar") !== null]).toEqual([null, true]);
+  });
+
+  it("is nowhere beside what waits for a Parent, on the Health page, or beside what somebody shares", () => {
+    state.visits.theo = [];
+    state.asked.theo = [{ proposalId: "p1", ask: "add", then: { kind: "doctor", with: "Dr. Chen", at: day(1, 5, 8, 0, 2027) } }];
+    show(theirs);
+    expect([heading("Theo asked to add") !== null, put()]).toEqual([true, null]);
+    cleanup();
+    show("/health");
+    expect([heading("Visits") !== null, put()]).toEqual([true, null]);
+    const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*"], { query: "?raw", import: "default", eager: true });
+    const users = (what: RegExp) => Object.keys(sources).filter((file) => what.test(sources[file])).sort();
+    expect(users(/<PutOnCalendar\b/)).toEqual(["./HealthVisits.tsx"]);
+    expect(users(/\bopener: FROM_VISIT\b/)).toEqual(["./PutOnCalendar.tsx"]);
+  });
+});
+
 describe("Visits on the Health page", () => {
   it("show the next one and ask what came of the last, without a note", () => {
     state.visits.dana[0].note = "Ask about the knee.";
