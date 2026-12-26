@@ -14,9 +14,10 @@ import { MAX_MEMBERS } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
 import type { ObservationFields } from "./observationRules";
 import { EMPTIED_ARGS, MAX_WAITING_PER_PROPOSER } from "./proposals";
+import type { VisitFields } from "./visitRules";
 
 // Every table that holds Health. A new one is added here, or its test fails.
-export const HEALTH_TABLES = ["observations"] as const;
+export const HEALTH_TABLES = ["observations", "visits"] as const;
 
 export const NO_SUCH_RECORD = "There is no such Health record, or you may not open it";
 
@@ -173,26 +174,86 @@ export async function deleteObservation(
   return opened;
 }
 
-type RecordOf = { _id: Id<"observations">; memberId: Id<"members"> };
+// One Member's Visits before a time, newest first.
+export async function readVisits(ctx: QueryCtx, caller: Caller, memberId: string, before: number, paginationOpts: PaginationOptions): Promise<PaginationResult<Doc<"visits">>> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  return await ctx.db
+    .query("visits")
+    .withIndex("by_member_at", (q) => q.eq("memberId", member._id).lt("at", before))
+    .order("desc")
+    .paginate(paginationOpts);
+}
+
+// One Member's Visits from a time on, soonest first, at most `limit` of them.
+export async function readVisitsSince(ctx: QueryCtx, caller: Caller, memberId: string, since: number, limit: number): Promise<Doc<"visits">[]> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  return await ctx.db
+    .query("visits")
+    .withIndex("by_member_at", (q) => q.eq("memberId", member._id).gte("at", since))
+    .take(limit);
+}
+
+// One Visit and whose it is, as openObservation does it.
+export async function openVisit(ctx: QueryCtx | MutationCtx, caller: Caller, visitId: string, version?: number): Promise<{ visit: Doc<"visits">; member: Doc<"members"> }> {
+  const id = ctx.db.normalizeId("visits", visitId);
+  const visit = id ? await ctx.db.get("visits", id) : null;
+  const member = await openHealthOf(ctx, caller, visit?.memberId ?? "");
+  if (!visit) throw new ConvexError(NO_SUCH_RECORD);
+  if (version !== undefined && visit.version !== version) throw new ConvexError("That Visit changed since; look at it again");
+  return { visit, member };
+}
+
+export async function insertVisit(ctx: MutationCtx, caller: Caller, memberId: string, fields: VisitFields): Promise<Doc<"members">> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  await ctx.db.insert("visits", { ...fields, memberId: member._id, version: 1 });
+  return member;
+}
+
+export async function changeVisit(ctx: MutationCtx, caller: Caller, visitId: string, version: number, { kind, with: who, at, note }: VisitFields): Promise<Doc<"members">> {
+  const { visit, member } = await openVisit(ctx, caller, visitId, version);
+  await ctx.db.patch("visits", visit._id, { kind, with: who, at, note, version: visit.version + 1 });
+  await emptyStaleProposals(ctx, visit);
+  return member;
+}
+
+export async function deleteVisit(ctx: MutationCtx, caller: Caller, visitId: string, version: number): Promise<Doc<"members">> {
+  const { visit, member } = await openVisit(ctx, caller, visitId, version);
+  await ctx.db.delete("visits", visit._id);
+  await emptyStaleProposals(ctx, visit);
+  return member;
+}
+
+type RecordOf = { _id: Id<"observations"> | Id<"visits">; memberId: Id<"members"> };
 
 // A waiting Proposal about a record that has changed or gone can never be
 // applied, so what it asked for is emptied at once. It stays in the queue for
 // a Parent to decline.
-async function emptyStaleProposals(ctx: MutationCtx, observation: RecordOf): Promise<void> {
-  for (const proposal of await waitingAbout(ctx, observation)) {
+async function emptyStaleProposals(ctx: MutationCtx, record: RecordOf): Promise<void> {
+  for (const proposal of await waitingAbout(ctx, record)) {
     await ctx.db.patch("proposals", proposal._id, { args: EMPTIED_ARGS });
   }
 }
 
-// The waiting Proposals about a record. Only the Member themselves ever
-// proposes a change to their own record: a Parent makes theirs directly, and
-// no Agent gets in.
-export async function waitingAbout(ctx: MutationCtx, observation: RecordOf): Promise<Doc<"proposals">[]> {
+// The waiting Proposals about one Member's Health that still ask for
+// something, oldest first. Only the Member themselves ever proposes a change
+// to their own record: a Parent makes theirs directly, and no Agent gets in.
+async function waitingOf(ctx: QueryCtx | MutationCtx, memberId: Id<"members">): Promise<Doc<"proposals">[]> {
   const waiting = await ctx.db
     .query("proposals")
-    .withIndex("by_proposer_status", (q) => q.eq("proposerKind", "member").eq("proposerId", observation.memberId).eq("status", "pending"))
+    .withIndex("by_proposer_status", (q) => q.eq("proposerKind", "member").eq("proposerId", memberId).eq("status", "pending"))
     .take(MAX_WAITING_PER_PROPOSER);
-  return waiting.filter(
-    (proposal) => proposal.area === "health" && (JSON.parse(proposal.args) as { observationId?: unknown }).observationId === observation._id,
-  );
+  return waiting.filter((proposal) => proposal.area === "health" && proposal.args !== EMPTIED_ARGS);
+}
+
+// Those about one record.
+export async function waitingAbout(ctx: MutationCtx, record: RecordOf): Promise<Doc<"proposals">[]> {
+  return (await waitingOf(ctx, record.memberId)).filter((proposal) => {
+    const { observationId, visitId } = JSON.parse(proposal.args) as { observationId?: unknown; visitId?: unknown };
+    return (observationId ?? visitId) === record._id;
+  });
+}
+
+// Those of one Member whose Health the caller may open.
+export async function readWaiting(ctx: QueryCtx, caller: Caller, memberId: string): Promise<Doc<"proposals">[]> {
+  return await waitingOf(ctx, (await openHealthOf(ctx, caller, memberId))._id);
 }

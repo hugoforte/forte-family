@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Link, matchPath, useLocation, useNavigationType } from "react-router-dom";
+import { flushSync } from "react-dom";
+import { Link, matchPath, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../../convex/_generated/api";
@@ -17,6 +18,8 @@ import { MainNav } from "./MainNav";
 import { SignInSetupWarning } from "./SignInSetupWarning";
 import { ThemeSync } from "./ThemeSync";
 import { WorkerWarning } from "./WorkerWarning";
+import { useUnsavedVisit } from "../pages/openVisit";
+import { UnsavedVisit } from "../pages/UnsavedVisit";
 
 // The page a page without a tab was reached from.
 const BACK = [
@@ -27,6 +30,7 @@ const BACK = [
   { from: "/health", to: "/more", label: "More" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
+  { from: "/health/visits", to: "/health", label: "Health" },
   { from: "/access", to: "/family", label: "Family" },
   { from: "/training/import", to: "/training", label: "Training" },
 ];
@@ -72,9 +76,20 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         rememberSignOut();
       });
   }
+
+  // A sign-out that would lose something asks first, with the page hidden.
+  const visit = useUnsavedVisit();
+  const [asking, setAsking] = useState(false);
+  const signOutButton = useRef<HTMLButtonElement>(null);
+  const navigate = useNavigate();
+  function goBack() {
+    flushSync(() => setAsking(false));
+    signOutButton.current?.focus();
+    if (pathname !== "/health/visits") void navigate("/health/visits");
+  }
   if (leaving) return <Loading doing="Signing out…" />;
 
-  return (
+  const page = (
     <div className="shell" data-area={areaOf(pathname)}>
       <a
         href="#content"
@@ -107,7 +122,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
               <span className="family">{family?.name ?? "ForteFamily"}</span>
             </span>
           )}
-          <button type="button" onClick={leave} className="btn btn-quiet btn-neutral shrink-0">
+          <button ref={signOutButton} type="button" onClick={() => (visit?.unsaved ? setAsking(true) : leave())} className="btn btn-quiet btn-neutral shrink-0">
             Sign out
           </button>
         </header>
@@ -125,5 +140,12 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         </main>
       </div>
     </div>
+  );
+  return (
+    <>
+      {asking && visit && <UnsavedVisit unsaved={visit.unsaved} onBack={goBack} onLose={visit.close} onSignOut={leave} />}
+      {/* Around .shell, which has a display of its own on a laptop. */}
+      <div hidden={asking}>{page}</div>
+    </>
   );
 }

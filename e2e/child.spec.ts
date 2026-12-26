@@ -133,6 +133,22 @@ test("a Child sees their own Health, no one else's, and only asks to delete", as
   await expectPhoneLayout(page);
 });
 
+test("a Child sees their Visits, and sends each change to a Parent first", async ({ page }) => {
+  await page.goto("/health/visits");
+  await expect(page.getByRole("heading", { level: 1, name: "Visits" })).toBeVisible();
+  // The made-up Visits of the seed (convex/seedData.ts).
+  await expect(page.getByRole("list", { name: "Earlier" }).getByText("Yearly check-up. All well.")).toBeVisible();
+  await expectPhoneLayout(page);
+  await page.getByRole("button", { name: "Add a Visit" }).click();
+  const form = page.getByRole("form", { name: "Add a Visit" });
+  await expect(form.getByRole("button", { name: "Send to a Parent" })).toBeVisible();
+  await expect(form.getByText("Nothing changes until a Parent says yes.")).toBeVisible();
+  await expect(form.getByLabel("Whose")).toHaveCount(0);
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Add a Visit" })).toBeFocused();
+});
+
 test("a Child has no Activity", async ({ page }) => {
   await page.goto("/more");
   await expect(page.getByRole("main").getByRole("link", { name: /^Family/ })).toBeVisible();

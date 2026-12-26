@@ -4,8 +4,8 @@
 //
 // Convex logs the whole value when a validator refuses it (ADR-0012), so no
 // validator here ever gets a health value: a change takes its arguments
-// unchecked and lib/observations.ts parses them, with refusals that never
-// repeat what was sent; a read declares no `returns`.
+// unchecked and lib/observations.ts or lib/visits.ts parses them, with refusals
+// that never repeat what was sent; a read declares no `returns`.
 import { paginationOptsValidator } from "convex/server";
 import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
@@ -24,6 +24,19 @@ import {
   type EditObservation,
   type RemoveObservation,
 } from "./lib/observations";
+import {
+  addVisit as addOneVisit,
+  askedVisits,
+  editVisit as editOneVisit,
+  listVisits,
+  proposedVisit as proposedVisitChange,
+  removeVisit as removeOneVisit,
+  visitOf,
+  visitsSince as listVisitsSince,
+  type AddVisit,
+  type EditVisit,
+  type RemoveVisit,
+} from "./lib/visits";
 
 // Arguments that the app's code sees as T and Convex does not check. A handler
 // takes them as unknown, so the compiler lets it do nothing but parse them.
@@ -94,4 +107,54 @@ export const removeObservation = mutation({
   args: unchecked<RemoveObservation>(),
   returns: outcome,
   handler: async (ctx, args: unknown) => await remove(ctx, await getCaller(ctx), args),
+});
+
+// One Member's Visits before a time, newest first.
+export const visits = query({
+  args: { memberId: v.string(), before: v.number(), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args) => await listVisits(ctx, await getCaller(ctx), args),
+});
+
+// One Member's Visits from a time on, soonest first. The app picks the time: a
+// query that asked for it itself would never be answered from the cache.
+export const visitsSince = query({
+  args: { memberId: v.string(), since: v.number() },
+  handler: async (ctx, args) => await listVisitsSince(ctx, await getCaller(ctx), args),
+});
+
+// One Visit as it is now, for the form that changes it.
+export const visit = query({
+  args: { visitId: v.string() },
+  handler: async (ctx, { visitId }) => await visitOf(ctx, await getCaller(ctx), visitId),
+});
+
+// What a Child asked for about their Visits that still waits for a Parent.
+export const visitsAsked = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await askedVisits(ctx, await getCaller(ctx), memberId),
+});
+
+// What a waiting Proposal about a Visit is about.
+export const proposedVisit = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await proposedVisitChange(ctx, await getCaller(ctx), proposalId),
+});
+
+// Each of these waits as a Proposal when a Child asks for it.
+export const addVisit = mutation({
+  args: unchecked<AddVisit>(),
+  returns: outcome,
+  handler: async (ctx, args: unknown) => await addOneVisit(ctx, await getCaller(ctx), args),
+});
+
+export const editVisit = mutation({
+  args: unchecked<EditVisit>(),
+  returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
+  handler: async (ctx, args: unknown) => await editOneVisit(ctx, await getCaller(ctx), args),
+});
+
+export const removeVisit = mutation({
+  args: unchecked<RemoveVisit>(),
+  returns: outcome,
+  handler: async (ctx, args: unknown) => await removeOneVisit(ctx, await getCaller(ctx), args),
 });

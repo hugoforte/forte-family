@@ -101,7 +101,7 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
     // Access and the form to add an Observation.
@@ -294,6 +294,44 @@ test("a Parent sees a trend, of another kind and of a Child, and comes back to t
   await expect(page).toHaveURL(/\/health\/trends$/);
   await page.getByRole("link", { name: "Back to Health" }).click();
   await expect(page.getByRole("heading", { name: "Latest for Robin" })).toBeVisible();
+});
+
+test("a Parent adds a Visit, does not lose what they wrote about it on another page, and deletes it", async ({ page }) => {
+  const said = (what: string) => page.getByRole("status").filter({ hasText: what });
+  const who = `Dr. Example ${Date.now()}`;
+  const coming = page.getByRole("list", { name: "Coming up" });
+  await page.goto("/health");
+  await page.getByRole("navigation", { name: "Pages of Health" }).getByRole("link", { name: "Visits" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Visits" })).toBeVisible();
+  await page.getByRole("button", { name: "Add a Visit" }).click();
+  const add = page.getByRole("form", { name: "Add a Visit" });
+  await add.getByRole("combobox", { name: "What", exact: true }).selectOption({ label: "Dentist" });
+  await add.getByLabel("With whom").fill(who);
+  await add.getByLabel("When").fill(`${new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString().slice(0, 10)}T09:30`);
+  await add.getByLabel("What came of it").fill("Made up.");
+  await expectPhoneLayout(page);
+
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: "Chores" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Chores" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText("You wrote this and did not save it yet.")).toBeVisible();
+  await expect(add.getByLabel("What came of it")).toHaveValue("Made up.");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(said("Visit added.")).toBeVisible();
+  await expect(coming.getByRole("listitem").filter({ hasText: who })).toContainText("Made up.");
+  await expectPhoneLayout(page);
+
+  // The Health page says with whom and when, and not what was written.
+  await page.getByRole("link", { name: "Overview" }).click();
+  await expect(page.getByRole("list", { name: "Visits" })).toBeVisible();
+  await expect(page.getByText("Made up.")).toHaveCount(0);
+  await page.getByRole("link", { name: "All Visits" }).click();
+  await coming.getByRole("button", { name: new RegExp(`^Edit Dentist, ${who}`) }).click();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("form", { name: "Edit a Visit" }).getByRole("button", { name: "Delete" }).click();
+  await expect(said("Visit deleted.")).toBeVisible();
+  await expect(page.getByText(who)).toHaveCount(0);
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

@@ -14,6 +14,9 @@ const proposalEntry = v.object({
   _id: v.id("proposals"),
   at: v.number(),
   area: areaValidator,
+  // A key of the kinds of change (lib/proposals.ts). It says no more than the
+  // summary does, and the app needs it to ask for the record of a Health one.
+  kind: v.string(),
   summary: v.string(),
   // Who asked: "Sam", "Sam's Agent" or "The Family Agent".
   proposer: v.string(),
@@ -26,6 +29,7 @@ function entry(p: Doc<"proposals">) {
     _id: p._id,
     at: p._creationTime,
     area: p.area,
+    kind: p.kind,
     summary: p.summary,
     proposer: proposerLabel(p.proposerKind, p.proposerName),
     status: p.status,

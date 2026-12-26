@@ -57,15 +57,32 @@ export function formatDayNumber(day: number): string {
   return new Date(day * 24 * 60 * 60_000).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
+// How many midnights are between a time and now, on this device: 1 for any time
+// yesterday, -1 for any time tomorrow.
+function daysSince(at: number, now: number): number {
+  const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
+  // Rounded: a day on which the clocks change is an hour shorter or longer.
+  return Math.round((midnight(now) - midnight(at)) / (24 * 60 * 60_000));
+}
+
+// "Today, 3:30 PM", "Tomorrow, 9:00 AM", or the date, for a month either way
+// with how far off it is: "Thu, Jan 15, 3:30 PM · in 17 days".
+export function dayText(at: number, now: number): string {
+  const days = daysSince(at, now);
+  const near = days === 0 ? "Today" : days === 1 ? "Yesterday" : days === -1 ? "Tomorrow" : undefined;
+  if (near) return `${near}, ${new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  if (Math.abs(days) > 30) return formatWhenInYears(at, now);
+  // How far off stays on one line, in a narrow row too.
+  return `${formatWhen(at)}\u00a0· ${days > 0 ? `${days}\u00a0days\u00a0ago` : `in\u00a0${-days}\u00a0days`}`;
+}
+
 // "just now", "5 min ago", "3 h ago", then "yesterday" and "6 days ago" by the
 // calendar, and after a month the day itself.
 export function agoText(at: number, now: number): string {
   const minutes = Math.floor((now - at) / 60_000);
   if (minutes < 1) return minutes < -1 ? formatWhenInYears(at, now) : "just now";
   if (minutes < 60) return `${minutes} min ago`;
-  const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
-  // Rounded: a day on which the clocks change is an hour shorter or longer.
-  const days = Math.round((midnight(now) - midnight(at)) / (24 * 60 * 60_000));
+  const days = daysSince(at, now);
   if (days === 0) return `${Math.floor(minutes / 60)} h ago`;
   if (days === 1) return "yesterday";
   if (days <= 30) return `${days} days ago`;

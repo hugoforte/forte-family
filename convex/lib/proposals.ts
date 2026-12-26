@@ -13,6 +13,7 @@ import { EXERCISE_KINDS } from "./exercises";
 import { OBSERVATION_CHANGES } from "./observations";
 import { PROGRAM_KINDS } from "./programs";
 import { REWARD_KINDS } from "./rewards";
+import { VISIT_CHANGES } from "./visits";
 import { WORKOUT_KINDS } from "./workouts";
 
 // So a Parent can read through the queue, and a runaway Agent cannot flood it.
@@ -64,7 +65,7 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
 // modules that import this one, so at load time their kinds may not exist yet.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
 export function proposalKinds(): ProposalKinds {
-  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES };
+  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES, ...VISIT_CHANGES };
 }
 
 function kindOf(kinds: ProposalKinds, kind: string) {
