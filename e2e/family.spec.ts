@@ -1,5 +1,5 @@
-import type { Browser, Page } from "@playwright/test";
-import { expect, letThrough, test } from "./test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
+import { expect, keepSession, letThrough, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 
 // The test Parent and the test Child at once, each in a browser of their own,
@@ -8,8 +8,13 @@ import { expectPhoneLayout } from "./phone-layout";
 // Points and check exact amounts, so they run one after the other.
 test.describe.configure({ mode: "serial" });
 
+// The browsers of the running test, each with the file its session is from.
+let signedInBrowsers: { context: BrowserContext; path: string }[] = [];
+
 async function signedIn(browser: Browser, baseURL: string | undefined, who: "parent" | "child"): Promise<Page> {
-  const context = await browser.newContext({ storageState: `.auth/${who}.json` });
+  const path = `.auth/family-${who}.json`;
+  const context = await browser.newContext({ storageState: path });
+  signedInBrowsers.push({ context, path });
   await letThrough(context, baseURL);
   return await context.newPage();
 }
@@ -56,9 +61,14 @@ test("a Child marks a Chore done, a Parent confirms it, and the Child earns its 
 // it fails; afterEach reports a failed clean-up apart from the test's own.
 let cleanUps: (() => Promise<void>)[] = [];
 test.afterEach(async () => {
-  const pending = cleanUps;
+  const [pending, browsers] = [cleanUps, signedInBrowsers];
   cleanUps = [];
-  for (const cleanUp of pending) await cleanUp();
+  signedInBrowsers = [];
+  try {
+    for (const cleanUp of pending) await cleanUp();
+  } finally {
+    for (const { context, path } of browsers) await keepSession(context, path);
+  }
 });
 
 test("a Child buys a Reward with Points they earned, and a Parent gives it", async ({ browser, baseURL }) => {
