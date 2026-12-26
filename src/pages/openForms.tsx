@@ -1,16 +1,20 @@
 import { useEffect, type ReactNode } from "react";
+import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
 import type { Unsaved } from "./openForm";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
 
-// Every form of Health that waits for a Member who left its page, around the
-// pages of a signed-in Member, so it goes with them.
+// Every form of Health that waits for a Member who left its page, and every
+// change of a Dose that is not saved, around the pages of a signed-in Member,
+// so it goes with them.
 export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolean) => void; children: ReactNode }) {
   return (
     <OpenVisitProvider>
       <OpenMedicationProvider>
-        <Watch onUnsaved={onUnsaved} />
-        {children}
+        <DoseChangesProvider>
+          <Watch onUnsaved={onUnsaved} />
+          {children}
+        </DoseChangesProvider>
       </OpenMedicationProvider>
     </OpenVisitProvider>
   );
@@ -25,16 +29,23 @@ function Watch({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
 }
 
 // For the frame around the pages, which asks before a sign-out loses something:
-// what of, on which pages it waits, and how to let all of it go.
-export function useUnsavedForms(): Unsaved & { what: string; paths: string[] } {
+// what is not saved, where it waits, and how to let all of it go.
+export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const forms = [
-    { form: useUnsavedVisit(), what: "a Visit", path: "/health/visits" },
-    { form: useUnsavedMedication(), what: "a Medication", path: "/health/medications" },
+    { form: useUnsavedVisit(), what: "a Visit", pathname: "/health/visits" },
+    { form: useUnsavedMedication(), what: "a Medication", pathname: "/health/medications" },
   ].filter(({ form }) => form?.unsaved);
+  const doses = useDoseChanges();
+  const what: string[] = [];
+  if (forms.length > 0) what.push(`What you wrote about ${forms.map(({ what }) => what).join(" and ")} is not saved.`);
+  if (doses.unsaved) what.push("A change to a Dose is not saved.");
   return {
-    unsaved: forms.length > 0,
-    what: forms.map(({ what }) => what).join(" and "),
-    paths: forms.map(({ path }) => path),
-    close: () => forms.forEach(({ form }) => form?.close()),
+    unsaved: what.length > 0,
+    what: what.join(" "),
+    places: [...forms.map(({ pathname }) => ({ pathname })), ...[...doses.changes.values()].map(({ place }) => place)],
+    close: () => {
+      forms.forEach(({ form }) => form?.close());
+      doses.close();
+    },
   };
 }

@@ -71,6 +71,22 @@ export function useSignedOutSince(): boolean {
   return useSyncExternalStore(subscribe, () => signedOut);
 }
 
+// From here on this page is left without the browser asking: the app asked
+// before, or it hides everything and loads anew. The browser's own question
+// would hold that up until somebody answers it. The Convex client has it asked
+// while any change is on its way, also one that the app does not ask about.
+export function leaveUnasked(): void {
+  isUnasked = true;
+}
+let isUnasked = false;
+// Listens from the start, because it must come before whoever has the browser
+// ask: Chromium calls the listeners of this event in the order they were
+// added, also those that capture.
+window.addEventListener("beforeunload", (event) => {
+  if (isUnasked) event.stopImmediatePropagation();
+});
+
 export function loadAnew(): void {
+  leaveUnasked();
   window.location.reload();
 }

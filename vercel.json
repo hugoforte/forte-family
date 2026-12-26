@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npx convex deploy --cmd 'npm run build' --preview-run seed:preview",
+  "buildCommand": "node scripts/ci/deploy.mjs",
   "outputDirectory": "dist",
   "ignoreCommand": "node scripts/ci/vercel-ignore-build.mjs",
   "rewrites": [

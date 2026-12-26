@@ -9,6 +9,7 @@ import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { atText, byDay, canChange, canUndo, dueText, isJustNow, sinceText, standingOf, whoText, type AsNeeded, type DueDose, type Mark } from "../lib/medications";
 import { agoText, formatDay, startOfDay } from "../lib/time";
+import { useChangeOf } from "./doseChanges";
 import { useOpenMedication } from "./openMedication";
 
 // What is due today, and a button to mark each. A wrong mark can harm, and so
@@ -152,9 +153,15 @@ const Doses = ({ title, aside, children }: { title: string; aside?: ReactNode; c
 
 export const ParentMarks = ({ person }: { person: Person }) => <p className="meta">{person.isMe ? "A Parent marks your Doses." : "You can look at these Doses, not mark them."}</p>;
 
+// A mark taken back and made again is another one.
+const markName = ({ _id, at }: Mark) => `${_id} ${at}`;
+
 // One change of a row at a time, and what came of it. With `ask`, the Member
-// is asked first. `stands` is what the row says, in a word.
-function usePress(isSameDay: () => boolean, stands: string, during: During) {
+// is asked first. `stands` is what the row says, in a word. `marks` are those
+// that stand, and with `takesMore` one more can be added to them: a mark that
+// came too late is then not made, rather than made by someone else.
+function usePress(dose: string, isSameDay: () => boolean, stands: string, during: During, marks: Mark[], takesMore = false) {
+  const keep = useChangeOf(dose, marks.map(markName), takesMore);
   const row = useRef<HTMLLIElement>(null);
   const line = useRef<HTMLParagraphElement>(null);
   const seen = useRef({ top: NaN, stands, movedAt: 0 });
@@ -181,7 +188,7 @@ function usePress(isSameDay: () => boolean, stands: string, during: During) {
     if (document.activeElement?.contains(row.current) ?? true) line.current?.focus({ preventScroll: true });
   }, [saving]);
 
-  async function press(send: () => Promise<{ status: string }>, ask?: string) {
+  async function press(send: () => Promise<{ status: string }>, ask?: string, undoes?: Mark) {
     if (saving || !isSameDay()) return;
     if (performance.now() - seen.current.movedAt < SETTLES) {
       setProblem("The list changed just as you tapped, so that tap did not count. Look at it, then tap again.");
@@ -190,18 +197,25 @@ function usePress(isSameDay: () => boolean, stands: string, during: During) {
     if (ask !== undefined && !(window.confirm(ask) && isSameDay())) return;
     setProblem(null);
     setAlready(false);
+    const change = { undoes: undoes && markName(undoes) };
+    const failed = () => keep({ ...change, isRunning: false });
     // It would wait in this page for the connection, and be lost with it.
     if (!isWebSocketConnected) {
       setProblem("No connection, so nothing is marked. Try again once there is one.");
+      failed();
       return;
     }
     pressed.current = true;
     setSaving(true);
+    keep({ ...change, isRunning: true });
     try {
       const { status } = await during(send());
       setAlready(status === "already");
+      if (status === "already" && takesMore) failed();
+      else keep(null);
     } catch (err) {
       setProblem(userMessage(err));
+      failed();
     } finally {
       setSaving(false);
     }
@@ -231,8 +245,8 @@ export function DueRow({ d, now, mayMark, isSameDay, day, isUnderDay = false, du
   const mark = useMutation(api.health.markDose);
   const takeBack = useMutation(api.health.takeBackDose);
   const standing = standingOf(d, now);
-  const { row, line, press, saving, already, said } = usePress(isSameDay, standing, during);
   const isMarked = standing === "taken" || standing === "missed";
+  const { row, line, press, saving, already, said } = usePress(`${medicationId} ${dueAt}`, isSameDay, standing, during, dose && isMarked ? [dose] : []);
   const due = `${day === undefined ? "" : `${day}, `}${dueText(d)}`;
   const what = `${name}${amount === undefined ? "" : ` ${amount}`}, ${due}`;
   const markAs = (status: "taken" | "missed", ask?: string) => () => void press(() => mark({ medicationId, dueAt, status }), ask);
@@ -251,7 +265,7 @@ export function DueRow({ d, now, mayMark, isSameDay, day, isUnderDay = false, du
           {dose && !isMarked && `Not marked now. ${whoText(dose, true)} took the mark back ${atText(dose.at, now)}.`}
           {!dose && "Not marked yet"}
         </p>
-        {mayMark && dose && isMarked && <Back dose={dose} what={what} now={now} saving={saving} onBack={(ask) => void press(() => takeBack({ doseId: dose._id, at: dose.at }), ask)} />}
+        {mayMark && dose && isMarked && <Back dose={dose} what={what} now={now} saving={saving} onBack={(ask) => void press(() => takeBack({ doseId: dose._id, at: dose.at }), ask, dose)} />}
         {mayMark && standing === "over" && (
           <button type="button" aria-disabled={saving} onClick={markAs("missed")} aria-label={`Mark as missed: ${what}`} className="btn btn-quiet btn-inline">
             Mark as missed
@@ -304,7 +318,7 @@ function AsNeededRow({ d, now, mayMark, isSameDay, during }: RowProps & { d: AsN
   const [newest, ...before] = last;
   const mark = useMutation(api.health.markDose);
   const takeBack = useMutation(api.health.takeBackDose);
-  const { row, line, press, saving, already, said } = usePress(isSameDay, newest?._id ?? "", during);
+  const { row, line, press, saving, already, said } = usePress(medicationId, isSameDay, newest?._id ?? "", during, last, true);
   const what = `${name}${amount === undefined ? "" : ` ${amount}`}`;
   const ask = newest && isJustNow(newest.at, now) ? `${whoText(newest, true)} marked one ${agoText(newest.at, now)}. Mark another one?` : undefined;
   return (
@@ -322,7 +336,7 @@ function AsNeededRow({ d, now, mayMark, isSameDay, during }: RowProps & { d: AsN
         )}
         {before.length > 0 && <p className="meta">Before that: {before.map((m) => `${atText(m.at, now)} by ${whoText(m)}`).join("; ")}</p>}
         {mayMark && newest && canChange(newest.at, now) && (
-          <Back dose={newest} what={`${what}, the last one`} now={now} saving={false} onBack={(question) => void press(() => takeBack({ doseId: newest._id, at: newest.at }), question)} />
+          <Back dose={newest} what={`${what}, the last one`} now={now} saving={false} onBack={(question) => void press(() => takeBack({ doseId: newest._id, at: newest.at }), question, newest)} />
         )}
       </div>
       {mayMark && (
