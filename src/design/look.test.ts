@@ -146,6 +146,21 @@ describe("the look of a screen", () => {
     expect(wrong).toEqual([]);
   });
 
+  // No test here draws a page, so this holds the rule that keeps one from going sideways:
+  // the name of a calendar or a Member can be one word that is longer than a phone is wide.
+  it("breaks a long word beside its name, and no theme takes that back", () => {
+    const breaks = (css: string) => {
+      const found: string[] = [];
+      postcss.parse(css).walkRules((rule) => {
+        if (rule.selectors.some((s) => /\.kv dd$/.test(s))) rule.walkDecls(/^(overflow-wrap|word-wrap|word-break|white-space(-collapse)?|text-wrap(-mode)?)$/, (d) => void found.push(`${d.prop}: ${d.value}`));
+      });
+      return found;
+    };
+    const themes = readdirSync(path.join(SRC, "design/themes"), { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".css"));
+    expect(themes.length).toBeGreaterThan(3);
+    expect([breaks(PARTS), ...themes.map((file) => breaks(readFileSync(path.join(SRC, "design/themes", file), "utf8")))]).toEqual([["overflow-wrap: anywhere"], ...themes.map(() => [])]);
+  });
+
   it("takes every color of a part from a token", () => {
     const [tokens, parts] = [PARTS.slice(0, PARTS.indexOf("@layer components")), PARTS.slice(PARTS.indexOf("@layer components"))];
     expect(tokens).toMatch(COLOR);
