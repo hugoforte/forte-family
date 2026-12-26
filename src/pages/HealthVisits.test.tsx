@@ -10,6 +10,7 @@ import { toLocalInput } from "../lib/time";
 type Visit = { _id: string; kind: string; with: string; at: number; note?: string; version: number };
 
 const state = vi.hoisted(() => ({
+  signedIn: true,
   viewer: undefined as unknown,
   people: undefined as unknown,
   visits: {} as Record<string, Visit[]>,
@@ -61,7 +62,10 @@ const thrown = (value: unknown) => {
 };
 type Query = Parameters<typeof getFunctionName>[0];
 vi.mock("convex/react", () => ({
-  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+  useConvexAuth: () => {
+    useLive();
+    return { isLoading: false, isAuthenticated: state.signedIn };
+  },
   useAction: () => vi.fn(),
   useQuery: (query: Query, args: Args) => {
     useLive();
@@ -129,6 +133,7 @@ beforeEach(() => {
   confirmed = vi.spyOn(window, "confirm").mockReturnValue(true);
   localStorage.clear();
   Object.assign(state, {
+    signedIn: true,
     people: FAMILY,
     visits: {
       dana: [
@@ -443,28 +448,116 @@ describe("a note that is not saved", () => {
     expect(leaves()).toBe(false);
   });
 
-  it("asks before a sign-out, and is gone after it", async () => {
+  const QUESTION = "Sign out without saving?";
+  // What hides it is around it: .shell has a display of its own on a laptop.
+  const page = () => document.querySelector(".shell")!.parentElement;
+
+  it("hides the page at a sign-out and asks, and is gone after it", async () => {
+    show();
+    write();
+    fireEvent.click(button("Sign out"));
+    expect(heading(QUESTION)).toHaveFocus();
+    expect(page()).not.toBeVisible();
+    expect(state.signOut).not.toHaveBeenCalled();
+    // Still asked for by the browser, until the Member lets it go.
+    expect(leaves()).toBe(true);
+
+    let asks = true;
+    state.signOut.mockImplementation(() => void (asks = leaves()));
+    fireEvent.click(button("Sign out and lose it"));
+    expect(document.body.innerHTML).not.toContain(NOTE);
+    await waitFor(() => expect(state.signOut).toHaveBeenCalledOnce());
+    expect(asks).toBe(false);
+    expect(document.body.innerHTML).not.toContain(NOTE);
+  });
+
+  it("is there again when the Member goes back to it from the question, on any page", async () => {
     const router = show();
     write();
-    act(() => void router.navigate("/chores"));
-    confirmed.mockReturnValueOnce(false);
     fireEvent.click(button("Sign out"));
-    expect(confirmed).toHaveBeenLastCalledWith("What you wrote about a Visit is not saved. Go on, and lose it?");
-    expect(button("Sign out")).toBeInTheDocument();
-    act(() => void router.navigate("/health/visits"));
+    fireEvent.click(button("Go back to it"));
+    expect(heading(QUESTION)).toBeNull();
+    expect(page()).toBeVisible();
+    expect(button("Sign out")).toHaveFocus();
     expect(field("What came of it").value).toBe(NOTE);
 
+    await act(async () => router.navigate("/chores"));
     fireEvent.click(button("Sign out"));
-    await waitFor(() => expect(state.signOut).toHaveBeenCalledOnce());
+    await act(async () => fireEvent.click(button("Go back to it")));
+    expect(router.state.location.pathname).toBe("/health/visits");
+    expect(field("What came of it").value).toBe(NOTE);
+    expect(state.signOut).not.toHaveBeenCalled();
+  });
+
+  it("does not hold up a sign-out that nobody answers for", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout"] });
+    show();
+    write();
+    // An answer in time ends the wait.
+    fireEvent.click(button("Sign out"));
+    await act(() => vi.advanceTimersByTimeAsync(29_000));
+    fireEvent.click(button("Go back to it"));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(state.signOut).not.toHaveBeenCalled();
+
+    fireEvent.click(button("Sign out"));
+    expect(screen.getByText(/With no answer, you are signed out in 30 seconds/)).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(29_000));
+    expect(state.signOut).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(state.signOut).toHaveBeenCalledOnce();
     expect(leaves()).toBe(false);
     expect(document.body.innerHTML).not.toContain(NOTE);
+  });
+
+  it("signs out without an answer once a save that was under way is through", async () => {
+    let saved = () => {};
+    state.answer = new Promise((resolve) => (saved = resolve));
+    show();
+    write();
+    fireEvent.click(button("Save"));
+    fireEvent.click(button("Sign out"));
+    expect(heading(QUESTION)).toBeInTheDocument();
+    expect(state.signOut).not.toHaveBeenCalled();
+    await act(async () => saved());
+    await waitFor(() => expect(state.signOut).toHaveBeenCalledOnce());
+    expect(state.calls).toHaveLength(1);
   });
 
   it("does not ask at a sign-out with nothing typed", async () => {
     show();
     fireEvent.click(button("Sign out"));
+    expect(heading(QUESTION)).toBeNull();
     await waitFor(() => expect(state.signOut).toHaveBeenCalledOnce());
-    expect(confirmed).not.toHaveBeenCalled();
+  });
+
+  // As when the session could not be renewed.
+  const endSession = () => {
+    state.signedIn = false;
+    refresh();
+  };
+
+  it("is lost with a word when the session ends, which says nothing of Health", () => {
+    show();
+    write();
+    vi.mocked(window.scrollTo).mockClear();
+    endSession();
+    expect(button("Sign in")).toBeInTheDocument();
+    // The form it ended on may have been scrolled down.
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(screen.getByRole("alert")).toHaveTextContent("Your session ended before what you wrote was saved, so it is gone. Sign in to write it again.");
+    expect(document.body.textContent).not.toMatch(/Visit|Health|Chen|knee/);
+    expect(leaves()).toBe(false);
+  });
+
+  it("is not said to be lost when nothing was, or when it was saved", async () => {
+    show();
+    write();
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(heading("Edit a Visit")).toBeNull());
+    endSession();
+    expect(button("Sign in")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("is lost with a word when the Access goes, and never moves to another Member's Health", () => {

@@ -51,8 +51,13 @@ export function useOpenVisit(): OpenVisit {
   return open;
 }
 
+// For the frame around the pages, which asks before a sign-out loses something.
+export function useUnsavedVisit(): { unsaved: boolean; close: () => void } | null {
+  return useContext(Context);
+}
+
 // Around the pages of a signed-in Member, so it goes with them.
-export function OpenVisitProvider({ children }: { children: ReactNode }) {
+export function OpenVisitProvider({ onUnsaved, children }: { onUnsaved?: (unsaved: boolean) => void; children: ReactNode }) {
   const [form, setForm] = useState<VisitForm | null>(null);
   const unsaved = form !== null && isUnsaved(form);
 
@@ -60,25 +65,13 @@ export function OpenVisitProvider({ children }: { children: ReactNode }) {
     if (!unsaved) return;
     // Closing the tab or loading it anew: the browser asks in its own words.
     const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    // Signing out is the one button outside the page itself (AppShell). It asks
-    // first, since after it the form has to be gone without a question.
-    const onClick = (e: MouseEvent) => {
-      const button = e.target instanceof Element ? e.target.closest("button") : null;
-      if (!button || document.getElementById("content")?.contains(button)) return;
-      if (window.confirm("What you wrote about a Visit is not saved. Go on, and lose it?")) {
-        setForm(null);
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-    };
     window.addEventListener("beforeunload", onUnload);
-    document.addEventListener("click", onClick, true);
-    return () => {
-      window.removeEventListener("beforeunload", onUnload);
-      document.removeEventListener("click", onClick, true);
-    };
+    return () => window.removeEventListener("beforeunload", onUnload);
   }, [unsaved]);
+
+  // Kept up to date above, where it outlives this: the session can end while
+  // something is not saved, and all of this goes at once then.
+  useEffect(() => onUnsaved?.(unsaved), [unsaved, onUnsaved]);
 
   const value = useMemo(
     (): OpenVisit => ({
