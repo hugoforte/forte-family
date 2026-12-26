@@ -1,7 +1,9 @@
 import { EVERY_DAY, type MedicationFields } from "./lib/medicationRules";
 import type { ObservationKind } from "./lib/observationRules";
 import { dayOf } from "./lib/repeat";
+import type { DocumentKind } from "./lib/documentRules";
 import type { VisitKind } from "./lib/visitRules";
+import { demoPdf } from "./seedFiles";
 
 // Made-up Members for preview deployments and end-to-end tests. The test
 // accounts are WorkOS users that scripts/e2e/ensure-test-accounts.mjs keeps in
@@ -94,6 +96,32 @@ export function demoMedications(email: (typeof DEMO_MEMBERS)[number]["email"], n
     timeZone: DEMO_TIME_ZONE,
     remind: hours.length > 0,
   }));
+}
+
+// Made-up reports from a lab that does not exist, by how many days ago.
+const DEMO_DOCUMENTS: Record<(typeof DEMO_MEMBERS)[number]["email"], { kind: DocumentKind; title: string; from: string; days: number; pages: string[][] }[]> = {
+  "e2e-parent@example.org": [
+    {
+      kind: "labReport",
+      title: "Lipid panel",
+      from: "Example Lab",
+      days: 7,
+      pages: [
+        ["EXAMPLE LAB (MADE UP)", "Name: Pat Example", "", "LDL cholesterol .... 142 mg/dL (under 100)", "HDL cholesterol .... 52 mg/dL (over 40)", "Triglycerides ...... 118 mg/dL (under 150)"],
+        ["EXAMPLE LAB (MADE UP)", "Name: Pat Example", "", "Glucose, fasting ... 91 mg/dL (65 to 99)", "Vitamin D .......... 24 ng/mL (30 to 100)"],
+      ],
+    },
+    { kind: "bodyScan", title: "Body composition", from: "Example Imaging", days: 20, pages: [["EXAMPLE IMAGING (MADE UP)", "Name: Pat Example", "", "Body fat ........... 24.1 %", "Lean mass .......... 104.2 lb"]] },
+  ],
+  "alex@example.org": [],
+  "e2e-child@example.org": [
+    { kind: "labReport", title: "Iron", from: "Example Lab", days: 30, pages: [["EXAMPLE LAB (MADE UP)", "Name: Sam Example", "", "Ferritin ........... 38 ng/mL (15 to 150)"]] },
+  ],
+  "robin@example.org": [],
+};
+
+export function demoDocuments(email: (typeof DEMO_MEMBERS)[number]["email"], now: number) {
+  return DEMO_DOCUMENTS[email].map(({ days, pages, ...typed }) => ({ ...typed, at: now - days * DAY, file: demoPdf(pages) }));
 }
 
 const DEMO_POINTS = 10;

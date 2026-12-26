@@ -9,6 +9,7 @@ import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { ACCESS_LEVEL_NAMES, AREA_NAMES, type Area, type Change } from "./accessRules";
 import { recordActivity } from "./activity";
 import { CHORE_KINDS } from "./chores";
+import { DOCUMENT_CHANGES, forgetDeclined } from "./documents";
 import { EXERCISE_KINDS } from "./exercises";
 import { MEDICATION_CHANGES } from "./medications";
 import { OBSERVATION_CHANGES } from "./observations";
@@ -66,7 +67,7 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
 // modules that import this one, so at load time their kinds may not exist yet.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
 export function proposalKinds(): ProposalKinds {
-  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES, ...VISIT_CHANGES, ...MEDICATION_CHANGES };
+  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES, ...VISIT_CHANGES, ...MEDICATION_CHANGES, ...DOCUMENT_CHANGES };
 }
 
 function kindOf(kinds: ProposalKinds, kind: string) {
@@ -138,6 +139,8 @@ export async function markDecided(
   approve: boolean,
   parent: Doc<"members">,
 ): Promise<void> {
+  // The file that a Child asked to add is stored already, and goes with a no.
+  if (!approve) await forgetDeclined(ctx, proposal);
   await ctx.db.patch("proposals", proposal._id, {
     status: approve ? "approved" : "declined",
     decidedById: parent._id,

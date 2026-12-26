@@ -55,7 +55,7 @@ export type Operation = "read" | Change;
 // Rewards that keeps a Child from setting their own Points; in Training, from
 // changing anyone's Workouts or Program but their own; in Health, from
 // deleting a record their Parents must see (ADR-0010), and from any change to
-// their Visits and Medications.
+// their Visits, Medications and Health Documents.
 export const CHILD_MAY_ONLY: Partial<Record<Area, readonly Change[]>> = {
   choresAndRewards: ["doOwn"],
   training: ["doOwn"],
