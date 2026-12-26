@@ -272,7 +272,7 @@ function PastRow({ d, day, dayName, now, mayMark, corrects, whose, isChild, onGo
             {isChild ? "You asked a Parent" : `${whose} asked`} to correct this to {statusWord(asked)}. {!isChild && <ToProposals />}
           </p>
         )}
-        {isChild && askedIn && <TakeBackAsk proposalId={askedIn} name={what} onTakenBack={() => setTakenBack(true)} />}
+        {isChild && askedIn && <TakeBackAsk proposalId={askedIn} name={what} onTakenBack={(message) => setTakenBack(message !== "")} />}
         {corrects && isToCorrect(d, now) && to && !(isChild && asked) && (
           <button type="button" aria-disabled={saving} aria-label={saving ? undefined : `${isChild ? "Ask to correct" : "Correct"} to ${STATUS_WORDS[to]}: ${what}`} onClick={correctIt} className="btn btn-quiet btn-inline">
             {saving ? "Saving…" : `${isChild ? "Ask to correct" : "Correct"} to ${STATUS_WORDS[to]}`}

@@ -522,6 +522,22 @@ describe("the page of Sharing", () => {
       expect(screen.getByRole("status")).toHaveFocus();
     });
 
+    it("and says so anew for a second one of the same name", async () => {
+      state.shares.theo = { shares: [], asked: [asks[1], { ...asks[1], proposalId: "p3" }] };
+      show(sharing("theo"), theo);
+      for (const left of [1, 0]) {
+        const next = screen.getAllByRole("button", { name: taken })[0];
+        next.focus();
+        fireEvent.click(next);
+        expect(screen.queryByRole("status")).toBeNull();
+        state.shares.theo = { shares: [], asked: [{ ...asks[1], proposalId: "p3" }].slice(0, left) };
+        refresh();
+        await act(async () => {});
+        expect(screen.getByRole("status")).toHaveTextContent("Taken back: Dentist, Dr. Alvarez with Wren Marlowe.");
+        expect(screen.getByRole("status")).toHaveFocus();
+      }
+    });
+
     it("and offers it to no Parent", () => {
       show(sharing("theo"));
       expect(screen.getAllByRole("link", { name: "Decide in Proposals" })).toHaveLength(2);
@@ -570,6 +586,22 @@ describe("the page of Sharing", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Off your list: Lab Report Cholesterol of Wren Marlowe.");
     expect(screen.getByRole("status")).toHaveFocus();
     expect(list("Shared with you").getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("says anew that one is off the list, for a second one of the same name", async () => {
+    const [first, second] = ["a", "b"].map((shareId) => ({ shareId, owner: "Avery Marlowe", since: day(12, 24), seen: VISIT }));
+    state.withMe = [first, second];
+    show(sharing());
+    for (const left of [[second], []]) {
+      const next = screen.getAllByRole("button", { name: /^Take off my list/ })[0];
+      next.focus();
+      fireEvent.click(next);
+      expect(screen.queryByText(/^Off your list/)).toBeNull();
+      state.withMe = left;
+      refresh();
+      await act(async () => {});
+      expect(screen.getByText("Off your list: Dentist, Dr. Alvarez of Avery Marlowe.")).toHaveFocus();
+    }
   });
 
   it("is reached from the Health page, which says how much is shared with the Member, and not what", () => {

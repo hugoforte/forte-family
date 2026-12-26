@@ -8,7 +8,8 @@ import { userMessage } from "../lib/errors";
 // Beside what a Child asked for and no Parent answered yet: the Child takes it
 // back. `name` tells it from the others on the page, and `isReport` says that a
 // report goes with it. The ask leaves the page with this button, taken back or
-// answered, so `onTakenBack` says which it was, or takes the focus.
+// answered, so `onTakenBack` says which it was, or takes the focus. It gets
+// nothing to say first, so that the same words twice are news both times.
 export function TakeBackAsk({ proposalId, name, isReport = false, onTakenBack }: { proposalId: string; name: string; isReport?: boolean; onTakenBack: (message: string) => void }) {
   const takeBack = useMutation(api.health.takeBackAsk);
   const [taking, setTaking] = useState(false);
@@ -19,6 +20,7 @@ export function TakeBackAsk({ proposalId, name, isReport = false, onTakenBack }:
     const after = isReport ? "The report is deleted with its file, and no Parent sees it any more." : "No Parent sees it any more. You can ask again.";
     if (!window.confirm(`Take this back: ${name}? ${after}`)) return;
     setError(null);
+    onTakenBack("");
     setTaking(true);
     takeBack({ proposalId })
       .then(() => onTakenBack(`Taken back: ${name}.`))

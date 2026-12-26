@@ -233,6 +233,8 @@ function SharedWithMe({ notify }: { notify: Notify }) {
     if (leaving !== null) return;
     if (!window.confirm(`Take ${what} of ${owner} off your list? You no longer see it, and ${owner} sees that it is off your list. They can share it with you again.`)) return;
     setError(null);
+    // The same words twice are news both times.
+    notify("");
     setLeaving(shareId);
     leave({ shareId })
       .then(() => notify(`Off your list: ${what} of ${owner}.`))
