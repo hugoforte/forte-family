@@ -10,6 +10,7 @@ import {
   insertObservation,
   insertVisit,
   keepDocument,
+  putValues,
   readDocuments,
   readMedications,
   readObservations,
@@ -57,7 +58,7 @@ export const preview = internalMutation({
 // How long a made-up Member has taken their Medications.
 const TAKEN_FOR = 30 * 24 * 60 * 60 * 1000;
 
-// A made-up Member's Observations, Visits, Medications and Health Documents,
+// A made-up Member's Observations, Visits, Medications and Health Documents with their values,
 // each as if they had added it themselves. None of a kind for one who has some of it, and none at
 // all for one whose Access to Health was turned Off.
 async function seedHealth(ctx: MutationCtx, member: Doc<"members">, email: (typeof DEMO_MEMBERS)[number]["email"]): Promise<void> {
@@ -82,9 +83,10 @@ async function seedHealth(ctx: MutationCtx, member: Doc<"members">, email: (type
     }
   }
   if ((await readDocuments(ctx, caller, member._id)).length === 0) {
-    for (const { file, ...typed } of demoDocuments(email, now)) {
+    for (const { file, values, ...typed } of demoDocuments(email, now)) {
       const { documentId, version } = await storeDocument(ctx, caller, member._id, parseDocument(typed), keptFile(file));
       await keepDocument(ctx, caller, documentId, version);
+      await putValues(ctx, caller, documentId, values);
     }
   }
 }

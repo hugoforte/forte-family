@@ -21,6 +21,7 @@ import {
   openHealthOf,
   readDocuments,
   readRoom,
+  readValues,
   readWaiting,
   storeDocument,
   waitingAbout,
@@ -43,7 +44,7 @@ async function askedOnce(ctx: MutationCtx, args: AboutDocument, caller: Caller):
   const { document, member } = await openDocument(ctx, caller, args.documentId, args.version);
   const isTheirOwn = member.role === "child" && caller.kind === "member" && caller.member._id === member._id;
   if (document.status !== KEPT && !isTheirOwn) throw new ConvexError("This report waits for a Parent. Decide about it in Proposals first.");
-  if (document.status !== KEPT || (isTheirOwn && (await waitingAbout(ctx, document)).length > 0)) {
+  if (document.status !== KEPT || (isTheirOwn && (await waitingAbout(ctx, document)).some(({ kind }) => Object.hasOwn(DOCUMENT_CHANGES, kind)))) {
     throw new ConvexError("You already asked a Parent about this report. It waits for their answer.");
   }
 }
@@ -152,15 +153,18 @@ export async function askedDocuments(ctx: QueryCtx, caller: Caller, memberId: st
 
 // What a waiting Proposal about a Health Document is about, as proposedVisit
 // says it of one about a Visit, and which one, to open its file.
-export async function proposedDocument(ctx: QueryCtx, caller: Caller, proposalId: string): Promise<{ documentId: string; now?: DocumentFields; then?: DocumentFields } | null> {
+export async function proposedDocument(ctx: QueryCtx, caller: Caller, proposalId: string): Promise<{ documentId: string; now?: DocumentFields; then?: DocumentFields; values: number } | null> {
   const proposal = await openProposal(ctx, caller, proposalId);
   if (!Object.hasOwn(DOCUMENT_CHANGES, proposal.kind)) throw new ConvexError(NO_SUCH_RECORD);
   if (proposal.args === EMPTIED_ARGS) return null;
   const raw: unknown = JSON.parse(proposal.args);
   const { documentId, version } = parseAbout(raw);
-  const now = fieldsOf((await openDocument(ctx, caller, documentId, version)).document);
-  if (proposal.kind === "document.add") return { documentId, then: now };
-  return proposal.kind === "document.edit" ? { documentId, now, then: fieldsOf(edit.parse(raw)) } : { documentId, now };
+  const { document } = await openDocument(ctx, caller, documentId, version);
+  const now = fieldsOf(document);
+  // How many values go with it, or get its new day.
+  const values = (await readValues(ctx, document)).length;
+  if (proposal.kind === "document.add") return { documentId, then: now, values };
+  return proposal.kind === "document.edit" ? { documentId, now, then: fieldsOf(edit.parse(raw)), values } : { documentId, now, values };
 }
 
 // The file, its row and, for a Child, the Proposal are stored in one

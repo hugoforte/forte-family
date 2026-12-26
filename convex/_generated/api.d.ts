@@ -55,6 +55,8 @@ import type * as lib_programs from "../lib/programs.js";
 import type * as lib_proposals from "../lib/proposals.js";
 import type * as lib_pushConfig from "../lib/pushConfig.js";
 import type * as lib_repeat from "../lib/repeat.js";
+import type * as lib_reportValueRules from "../lib/reportValueRules.js";
+import type * as lib_reportValues from "../lib/reportValues.js";
 import type * as lib_rewards from "../lib/rewards.js";
 import type * as lib_sealing from "../lib/sealing.js";
 import type * as lib_themes from "../lib/themes.js";
@@ -133,6 +135,8 @@ declare const fullApi: ApiFromModules<{
   "lib/proposals": typeof lib_proposals;
   "lib/pushConfig": typeof lib_pushConfig;
   "lib/repeat": typeof lib_repeat;
+  "lib/reportValueRules": typeof lib_reportValueRules;
+  "lib/reportValues": typeof lib_reportValues;
   "lib/rewards": typeof lib_rewards;
   "lib/sealing": typeof lib_sealing;
   "lib/themes": typeof lib_themes;

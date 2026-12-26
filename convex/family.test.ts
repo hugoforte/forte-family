@@ -99,7 +99,7 @@ describe("seed.preview", () => {
     const members = await t.run(async (ctx) => ctx.db.query("members").collect());
     expect(members).toHaveLength(4);
     const observations = await t.run(async (ctx) => ctx.db.query("observations").collect());
-    expect(members.map((m) => observations.filter((o) => o.memberId === m._id).length)).toEqual([65, 30, 20, 55]);
+    expect(members.map((m) => observations.filter((o) => o.memberId === m._id).length)).toEqual([71, 30, 21, 55]);
     // One Baseline with an Alert to look at, and one without.
     const theirs = (m: (typeof members)[number], kind: string) => observations.flatMap(({ value, ...o }) => (o.memberId === m._id && o.kind === kind && value !== undefined ? [{ ...o, value }] : []));
     const [pat, , , robin] = members;

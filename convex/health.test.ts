@@ -41,15 +41,16 @@ import {
 } from "./lib/medications";
 import { OBSERVATION_KINDS } from "./lib/observationRules";
 import { MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
+import { memberValuesOf, proposedValuesOf, saveValues, valuesOf } from "./lib/reportValues";
 import { addVisit, askedVisits, editVisit, listVisits, MAX_VISITS_SINCE, proposedVisit, removeVisit, visitOf, VISITS_PAGE, visitsSince } from "./lib/visits";
 import { describeActivity } from "../src/lib/activity";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
 type T = ReturnType<typeof newTest>;
 type As = Pick<T, "query" | "mutation" | "action">;
-// proposalId, visitProposalId, medicationProposalId and documentProposalId: a
-// waiting Proposal to delete the Observation, the Visit, the Medication and the
-// Health Document, in the tests that ask for them.
+// proposalId, visitProposalId, medicationProposalId, documentProposalId and
+// valuesProposalId: a waiting Proposal to delete the Observation, the Visit, the
+// Medication, the Health Document and its value, in the tests that ask for them.
 type Target = {
   memberId: string;
   observationId: string;
@@ -57,12 +58,14 @@ type Target = {
   medicationId: string;
   doseId: string;
   documentId: string;
+  valueId: string;
   proposalId: string;
   visitProposalId: string;
   medicationProposalId: string;
   documentProposalId: string;
+  valuesProposalId: string;
 };
-const NO_PROPOSALS = { proposalId: "", visitProposalId: "", medicationProposalId: "", documentProposalId: "" };
+const NO_PROPOSALS = { proposalId: "", visitProposalId: "", medicationProposalId: "", documentProposalId: "", valuesProposalId: "" };
 
 const AT = Date.UTC(2026, 0, 15, 8, 0);
 // Values no other text in the database holds, so a leak is found by its digits.
@@ -78,6 +81,8 @@ const MEDICATION = { name: "Tablet 61.237", amount: "61.237 mg", times: [8 * 60]
 const TYPED_MEDICATION = { name: "Drops 62.519", amount: "62.519 ml", times: [8 * 60, 20 * 60], days: EVERY_DAY, timeZone: "America/New_York" };
 const DOCUMENT = { kind: "labReport", title: "Ferritin 61.237", from: "Lab 61.237", at: AT };
 const TYPED_DOCUMENT = { kind: "bodyScan", title: "Bone 62.519", from: "Imaging 62.519", at: AT + 60_000 };
+const LINE = { name: "Ferritin 61.237", result: "61.237", unit: "61.237 ng", range: "over 61.237" };
+const TYPED_LINE = { name: "Iron 62.519", result: "<62.519", unit: "62.519 ug", range: "under 62.519" };
 // The file of the Health Document of each Member, and one to add.
 const fileFor = (memberId: string) => `%PDF-1.4 61.237 of ${memberId}`;
 const asBytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
@@ -114,6 +119,7 @@ const takeBack = ({ doseId }: Target) => ({ doseId, at: AT });
 const addDoc = ({ memberId }: Target) => ({ memberId, ...TYPED_DOCUMENT, file: asBytes("%PDF-1.4 62.519") });
 const editDoc = ({ documentId }: Target) => ({ documentId, version: 1, ...TYPED_DOCUMENT });
 const aboutDoc = ({ documentId }: Target) => ({ documentId, version: 1 });
+const saveAll = ({ documentId, valueId }: Target) => ({ documentId, seen: [{ id: valueId, version: 1 }], lines: [{ id: valueId, ...TYPED_LINE }, LINE] });
 const MARKS_NONE = "Your changes to Health wait for a Parent, so a Parent marks your Doses";
 
 const FUNCTIONS: Record<string, HealthFunction> = {
@@ -366,6 +372,35 @@ const FUNCTIONS: Record<string, HealthFunction> = {
     parent: "applied",
     child: "proposed",
   },
+  "health:values": {
+    call: (as, { documentId }) => as.query(api.health.values, { documentId }),
+    core: (ctx, caller, { documentId }) => valuesOf(ctx, caller, documentId),
+    parent: "read",
+    child: "read",
+    shows: ({ valueId, valuesProposalId }) => ({ values: [{ id: valueId, ...LINE, version: 1 }], asked: { proposalId: valuesProposalId, lines: [] } }),
+    ofProposals: true,
+  },
+  "health:memberValues": {
+    call: (as, { memberId }) => as.query(api.health.memberValues, { memberId }),
+    core: (ctx, caller, { memberId }) => memberValuesOf(ctx, caller, memberId),
+    parent: "read",
+    child: "read",
+    shows: ({ valueId, documentId }) => ({ values: [{ id: valueId, ...LINE, documentId, at: AT }], more: false }),
+  },
+  "health:proposedValues": {
+    call: (as, { valuesProposalId: proposalId }) => as.query(api.health.proposedValues, { proposalId }),
+    core: (ctx, caller, { valuesProposalId }) => proposedValuesOf(ctx, caller, valuesProposalId),
+    parent: "read",
+    child: "read",
+    shows: ({ documentId, valueId }) => ({ documentId, document: DOCUMENT, now: [{ id: valueId, ...LINE }], then: [] }),
+    ofProposals: true,
+  },
+  "health:saveValues": {
+    call: (as, target) => as.mutation(api.health.saveValues, saveAll(target)),
+    core: (ctx, caller, target) => saveValues(ctx, caller, saveAll(target)),
+    parent: "applied",
+    child: "proposed",
+  },
 };
 
 // Those that take no Member and no record. They have tests of their own.
@@ -411,10 +446,15 @@ async function family(t: T, { proposals = false } = {}) {
       const storageId = await ctx.storage.store(new Blob([file], { type: "application/pdf" }));
       return await ctx.db.insert("healthDocuments", { memberId, ...DOCUMENT, storageId, contentType: "application/pdf", size: file.length, status: "kept", uploadedById: memberId, version: 1 });
     });
+  const value = async (memberId: Id<"members">, documentId: string) => {
+    const { name, result: text, unit, range: rangeText } = LINE;
+    return await t.run(async (ctx) => ctx.db.insert("observations", { memberId, kind: "reportValue", at: AT, documentId, name, text, value: VALUE, unit, rangeText, version: 1 }));
+  };
   const target = async (memberId: Id<"members">) => {
     const medicationId = await medication(memberId);
+    const documentId = await document(memberId);
     await t.run(async (ctx) => ctx.db.insert("doseReminders", { memberId, medicationId, at: DUE + 2 * DAY }));
-    return { memberId, observationId: await weight(memberId), visitId: await visit(memberId), medicationId, doseId: await dose(memberId, medicationId), documentId: await document(memberId), ...NO_PROPOSALS };
+    return { memberId, observationId: await weight(memberId), visitId: await visit(memberId), medicationId, doseId: await dose(memberId, medicationId), documentId, valueId: await value(memberId, documentId), ...NO_PROPOSALS };
   };
   const targets = {
     pat: await target(pat),
@@ -441,7 +481,7 @@ async function family(t: T, { proposals = false } = {}) {
   await asParent.mutation(api.members.remove, { memberId: ids.kim });
   if (proposals) {
     for (const target of Object.values(targets)) {
-      const { memberId, observationId, visitId, medicationId, documentId } = target;
+      const { memberId, observationId, visitId, medicationId, documentId, valueId } = target;
       const waiting = async (kind: string, args: object, summary: string) =>
         await t.run(async (ctx) =>
           ctx.db.insert("proposals", { area: "health", kind, args: JSON.stringify(args), summary, proposerKind: "member", proposerId: memberId, status: "pending" }),
@@ -450,6 +490,7 @@ async function family(t: T, { proposals = false } = {}) {
       target.visitProposalId = await waiting("visit.delete", { visitId, version: 1 }, "Delete a Visit");
       target.medicationProposalId = await waiting("medication.delete", { medicationId, version: 1 }, "Delete a Medication");
       target.documentProposalId = await waiting("document.delete", { documentId, version: 1 }, "Delete a Health Document");
+      target.valuesProposalId = await waiting("values.save", { documentId, seen: [{ id: valueId, version: 1 }], lines: [] }, "Change the values of a Health Document");
     }
   }
   const as = {
@@ -466,7 +507,7 @@ async function family(t: T, { proposals = false } = {}) {
     as,
     targets: {
       ...targets,
-      gone: { memberId: ids.kim, observationId: gone, visitId: goneVisit, medicationId: goneMedication, doseId: goneDose, documentId: goneDocument, ...NO_PROPOSALS },
+      gone: { memberId: ids.kim, observationId: gone, visitId: goneVisit, medicationId: goneMedication, doseId: goneDose, documentId: goneDocument, valueId: gone, ...NO_PROPOSALS },
       // An id of another Health table among them.
       anotherTable: {
         memberId: targets.pat.observationId,
@@ -475,10 +516,12 @@ async function family(t: T, { proposals = false } = {}) {
         medicationId: targets.pat.doseId,
         doseId: targets.pat.medicationId,
         documentId: targets.pat.visitId,
+        valueId: targets.pat.valueId,
         proposalId: pat,
         visitProposalId: pat,
         medicationProposalId: pat,
         documentProposalId: pat,
+        valuesProposalId: pat,
       },
       noIdAtAll: {
         memberId: "no such id",
@@ -487,10 +530,12 @@ async function family(t: T, { proposals = false } = {}) {
         medicationId: "",
         doseId: "",
         documentId: "",
+        valueId: "",
         proposalId: "no such id",
         visitProposalId: "no such id",
         medicationProposalId: "no such id",
         documentProposalId: "no such id",
+        valuesProposalId: "no such id",
       },
     } as Record<string, Target>,
   };
@@ -524,7 +569,7 @@ const everything = async (t: T) =>
 // The Convex functions of every file about Health, in a folder too: Convex
 // makes one of any file's export, those in lib/ included.
 // lib/healthAccess.test.ts keeps any other file from reaching Health.
-const modules = import.meta.glob<Record<string, unknown>>(["./**/health*.ts", "./**/health/**/*.ts", "./**/observation*.ts", "./**/visit*.ts", "./**/medication*.ts", "./**/dose*.ts", "./**/document*.ts", "!./**/*.test.ts"], { eager: true });
+const modules = import.meta.glob<Record<string, unknown>>(["./**/health*.ts", "./**/health/**/*.ts", "./**/observation*.ts", "./**/visit*.ts", "./**/medication*.ts", "./**/dose*.ts", "./**/document*.ts", "./**/report*.ts", "!./**/*.test.ts"], { eager: true });
 type Registered = { isPublic?: boolean; isInternal?: boolean; isMutation?: boolean; exportArgs: () => string; exportReturns: () => string };
 const functions = Object.entries(modules).flatMap(([path, exports]) =>
   Object.entries(exports)
@@ -550,6 +595,9 @@ const BROKEN: unknown[] = [
   { memberId: { id: "62.519" }, medicationId: "62.519".repeat(1000), doseId: "62.519".repeat(1000), version: 1, starts: "62.519", dueAt: "62.519", status: "62.519", at: "62.519", ...TYPED_MEDICATION },
   { documentId: 62.519, version: 1, ...TYPED_DOCUMENT, file: "%PDF-62.519" },
   { memberId: { id: "62.519" }, documentId: "62.519".repeat(1000), version: 1, ...TYPED_DOCUMENT, file: { bytes: 62.519 } },
+  { documentId: "62.519", seen: "62.519", lines: [{ ...TYPED_LINE, id: 62.519 }] },
+  { documentId: "62.519", seen: [], lines: [{ ...TYPED_LINE, result: 62.519 }] },
+  { documentId: "62.519", seen: ["62.519"], lines: ["62.519"] },
 ];
 
 describe("every Health function", () => {
@@ -1138,7 +1186,7 @@ describe("a Child's delete", () => {
     expect(await refusal(approve(as.sam, proposalId))).toBe("Only a Parent can do this");
     expect(await refusal(approve(as.stranger, proposalId))).toBe("Not signed in, or not a Member of this Family");
     await approve(as.pat, proposalId);
-    const left = (await everything(t)).observations;
+    const left = (await everything(t)).observations.filter((o) => o.kind !== "reportValue");
     expect(left.map((o) => o._id)).not.toContain(observationId);
     expect(left.filter((o) => o.memberId === memberId)).toMatchObject([{ _id: other._id, value: TYPED }]);
   });
@@ -1258,7 +1306,7 @@ describe("a Child at Suggest", () => {
       ["declined", "{}"],
     ]);
     expect(JSON.stringify([proposals, activity])).not.toMatch(DIGITS);
-    expect(observations.filter((o) => o.memberId === memberId).map((o) => o.value)).toEqual([VALUE, TYPED]);
+    expect(observations.filter((o) => o.memberId === memberId && o.kind !== "reportValue").map((o) => o.value)).toEqual([VALUE, TYPED]);
   });
 
   it("has a waiting edit emptied when the record changes before a Parent decides", async () => {

@@ -4,8 +4,8 @@
 //
 // Convex logs the whole value when a validator refuses it (ADR-0012), so no
 // validator here ever gets a health value: a change takes its arguments
-// unchecked and lib/observations.ts, lib/visits.ts, lib/medications.ts or
-// lib/documents.ts parses them, with refusals that never repeat what was sent; a
+// unchecked and lib/observations.ts, lib/visits.ts, lib/medications.ts,
+// lib/documents.ts or lib/reportValues.ts parses them, with refusals that never repeat what was sent; a
 // read declares no `returns`.
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v, type Validator } from "convex/values";
@@ -59,6 +59,7 @@ import {
   type EditObservation,
   type RemoveObservation,
 } from "./lib/observations";
+import { memberValuesOf, proposedValuesOf, saveValues as saveAllValues, valuesOf, type SaveValues } from "./lib/reportValues";
 import {
   addVisit as addOneVisit,
   askedVisits,
@@ -257,6 +258,31 @@ export const removeDocument = mutation({
   args: unchecked<AboutDocument>(),
   returns: outcome,
   handler: async (ctx, args: unknown) => await removeOneDocument(ctx, await getCaller(ctx), args),
+});
+
+// The values that were typed in from the file of one Health Document.
+export const values = query({
+  args: { documentId: v.string() },
+  handler: async (ctx, { documentId }) => await valuesOf(ctx, await getCaller(ctx), documentId),
+});
+
+// One Member's values from every report, each with the one it is from.
+export const memberValues = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await memberValuesOf(ctx, await getCaller(ctx), memberId),
+});
+
+// What a waiting Proposal about the values of a report is about.
+export const proposedValues = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await proposedValuesOf(ctx, await getCaller(ctx), proposalId),
+});
+
+// All lines of one report at once. It waits as a Proposal when a Child asks.
+export const saveValues = mutation({
+  args: unchecked<SaveValues>(),
+  returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
+  handler: async (ctx, args: unknown) => await saveAllValues(ctx, await getCaller(ctx), args),
 });
 
 // Whether the caller themselves has Reminders of Doses, for the page that a
