@@ -7,14 +7,15 @@ import { userMessage } from "../lib/errors";
 import { BLOCKED, forgetDeviceOwner, PushProblem, rememberDeviceOwner, subscribeDevice, unsubscribeDevice } from "../lib/push";
 import { useThisDevice } from "../lib/thisDevice";
 
-// Push notifications are turned on per device: a Chore due, a Chore done, Points
-// earned and a Reward bought.
+// Push notifications are turned on per device: a Reminder, a Chore done, Points
+// earned and a Reward bought. A device can be shared, so the page does not say
+// that a Reminder can be about a Dose.
 export function Notifications({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <section className="page">
       <div className="page-head gap-6">
         <h1>Notifications</h1>
-        <p className="lede">On this device: a Reminder when a Chore is due, and word when a Chore is done, Points are earned or a Reward is bought.</p>
+        <p className="lede">On this device: your Reminders, such as a Chore that is due, and word when a Chore is done, Points are earned or a Reward is bought.</p>
       </div>
       <ShowErrorMessage>
         <NotificationsContent memberId={viewer._id} />
