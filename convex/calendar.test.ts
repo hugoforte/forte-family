@@ -146,7 +146,7 @@ const FUNCTIONS: Record<string, CalendarFunction> = {
 };
 
 // Those that run by themselves. No caller reaches them.
-const INTERNAL = ["calendarSync:forget"];
+const INTERNAL = ["begin", "believe", "drop", "fail", "finish", "forget", "keep", "read"].map((name) => `calendarSync:${name}`);
 
 async function refusal(run: Promise<unknown>): Promise<unknown> {
   try {
@@ -159,7 +159,7 @@ async function refusal(run: Promise<unknown>): Promise<unknown> {
 
 // The Convex functions of every file about the Calendar.
 // lib/calendarAccess.test.ts keeps any other file from reaching an Event.
-const modules = import.meta.glob<Record<string, unknown>>(["./**/calendar*.ts", "./**/event*.ts", "./**/*-calendar/**/*.ts", "!./**/*.test.ts"], { eager: true });
+const modules = import.meta.glob<Record<string, unknown>>(["./**/calendar*.ts", "./**/event*.ts", "./connectors/*Calendar/**/*.ts", "!./**/*.test.ts"], { eager: true });
 type Registered = { isPublic?: boolean; isInternal?: boolean; exportArgs: () => string; exportReturns: () => string };
 const functions = Object.entries(modules).flatMap(([path, exports]) =>
   Object.entries(exports)

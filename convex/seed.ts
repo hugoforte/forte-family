@@ -1,7 +1,9 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { env, internalMutation, type MutationCtx } from "./_generated/server";
+import { pretendCalendar } from "./connectors/pretendCalendar";
 import { recordActivity } from "./lib/activity";
+import { addCalendar, hasCalendars } from "./lib/calendarCopy";
 import { keptFile, parseDocument } from "./lib/documentRules";
 import { syncDoseReminder } from "./lib/doseReminders";
 import {
@@ -24,12 +26,12 @@ import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_FAMILY_NAME, DEMO_MEMBERS, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoVisits } from "./seedData";
+import { DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_MEMBERS, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
-// Observations, Visits, Medications and reports, whose test accounts the
-// end-to-end tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is
+// Observations, Visits, Medications, reports and calendars, whose test accounts
+// the end-to-end tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is
 // "true", which only previews and dev have. On a deployment whose Family has
 // started it only gives the made-up Members what they lack of these.
 export const preview = internalMutation({
@@ -55,9 +57,38 @@ export const preview = internalMutation({
       }
     }
     await seedShares(ctx);
+    await seedCalendars(ctx);
     return null;
   },
 });
+
+const memberOf = async (ctx: MutationCtx, email: string) =>
+  await ctx.db
+    .query("members")
+    .withIndex("by_email", (q) => q.eq("email", email))
+    .unique();
+
+// The made-up calendars, when the app has none, for the Members who are there.
+// Their Events come from the pretend Connector, as a real one's do.
+async function seedCalendars(ctx: MutationCtx): Promise<void> {
+  if (await hasCalendars(ctx)) return;
+  const parent = await memberOf(ctx, DEMO_MEMBERS[0].email);
+  if (!parent) return;
+  for (const { shownTo, owner, ...calendar } of DEMO_CALENDARS) {
+    const named = typeof shownTo === "string" ? [] : (await Promise.all(shownTo.map((email) => memberOf(ctx, email)))).flatMap((m) => m?._id ?? []);
+    const ownerId = owner && (await memberOf(ctx, owner))?._id;
+    if (owner && !ownerId) continue;
+    await addCalendar(ctx, {
+      ...calendar,
+      connectorId: pretendCalendar.id,
+      timeZone: DEMO_CALENDAR_ZONE,
+      right: "read",
+      shownTo: typeof shownTo === "string" ? shownTo : named,
+      ...(ownerId && { ownerId }),
+      addedById: parent._id,
+    });
+  }
+}
 
 // How long a made-up Member has taken their Medications.
 const TAKEN_FOR = 30 * 24 * 60 * 60 * 1000;
@@ -98,14 +129,9 @@ async function seedHealth(ctx: MutationCtx, member: Doc<"members">, email: (type
 // What the made-up Members share, for each who shares nothing yet, with those
 // who are there and have Access to Health. A Child's has a Parent's yes.
 async function seedShares(ctx: MutationCtx): Promise<void> {
-  const memberOf = async (email: string) =>
-    await ctx.db
-      .query("members")
-      .withIndex("by_email", (q) => q.eq("email", email))
-      .unique();
-  const parent = await memberOf(DEMO_MEMBERS[0].email);
+  const parent = await memberOf(ctx, DEMO_MEMBERS[0].email);
   for (const demo of DEMO_SHARES) {
-    const [owner, other] = [await memberOf(demo.owner), await memberOf(demo.with)];
+    const [owner, other] = [await memberOf(ctx, demo.owner), await memberOf(ctx, demo.with)];
     if (!parent || !owner || !other) continue;
     const caller = { kind: "member", member: owner } as const;
     if ((await healthPeople(ctx, caller)).length === 0 || (await readShares(ctx, caller, owner._id)).length > 0) continue;

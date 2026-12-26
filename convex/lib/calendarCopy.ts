@@ -1,16 +1,76 @@
 // The app's copy of the Family's calendars (ADR-0013): the only code that writes
 // the tables of the Calendar. It gives no Event to anyone; calendarAccess.ts
-// does that.
-import { v } from "convex/values";
+// does that. convex/calendarSync.ts reads the service and calls this.
+//
+// One read of a calendar is the current one: the newest that began (readRun). An
+// older one, or one of a calendar that was taken out, writes nothing any more.
+import { ConvexError, v } from "convex/values";
+import { env, type MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
-import type { MutationCtx } from "../_generated/server";
-import type { Id } from "../_generated/dataModel";
-import { MAX_CALENDARS } from "./calendarRules";
+import type { Doc, Id } from "../_generated/dataModel";
+import { enabledCalendarConnectors } from "../connectors";
+import type { CalendarConnector, CalendarRefusalKind, ReadFrom } from "../connectors/types";
+import type { EventChange } from "./calendarEvents";
+import { CALENDAR_COLORS, MAX_CALENDARS, MAX_EVENTS, NEW_CALENDAR_SHOWN_TO, type CalendarColor, type CalendarRight } from "./calendarRules";
+import { normalizeEmail, requireName } from "./email";
+import { MAX_MEMBERS } from "../members";
+import { atMinutes, dayOf, isTimeZone } from "./repeat";
 
 export const calendarIdValidator = v.id("calendars");
+export type CalendarId = Id<"calendars">;
 
-// Events deleted at once: as many as a function can read, with their notes.
+const MINUTE = 60_000;
+const DAY_MS = 24 * 60 * MINUTE;
+
+// The days of the copy, before today and after it.
+export const DAYS_BACK = 35;
+export const DAYS_AHEAD = 400;
+// The whole of them is read again once the copy begins this many days too early,
+// so that a change the service did not tell cannot stay, and the days move on.
+const WHOLE_EVERY_DAYS = 7;
+// A service that says a calendar with more Events than this is empty has to say
+// it twice.
+export const EMPTY_BELIEVED_UP_TO = 20;
+// How long the copy of a calendar that is no longer shared stays, for one that
+// comes back.
+const NOT_SHARED_DAYS = 7;
+
+// Events written, and Events looked through, at once: as many as a function can
+// read, with their notes.
+export const KEPT_AT_ONCE = 100;
 export const FORGOTTEN_AT_ONCE = 200;
+
+// --- Calendars. -------------------------------------------------------------
+
+export type NewCalendar = {
+  connectorId: string;
+  externalId: string;
+  name: string;
+  color: CalendarColor;
+  timeZone: string;
+  right: CalendarRight;
+  ownerId?: Id<"members">;
+  shownTo?: "everyone" | "parents" | Id<"members">[];
+  addedById?: Id<"members">;
+};
+
+export const hasCalendars = async (ctx: MutationCtx): Promise<boolean> => (await ctx.db.query("calendars").first()) !== null;
+
+// Puts a calendar in the app, and reads it at once. The app may not change it.
+export async function addCalendar(ctx: MutationCtx, { shownTo = NEW_CALENDAR_SHOWN_TO, ...c }: NewCalendar): Promise<Id<"calendars">> {
+  if (!isTimeZone(c.timeZone)) throw new ConvexError("That is not a time zone");
+  if (!CALENDAR_COLORS.includes(c.color)) throw new ConvexError("That is not a color for a calendar");
+  if ((await ctx.db.query("calendars").take(MAX_CALENDARS)).length === MAX_CALENDARS) throw new ConvexError(`The app shows at most ${MAX_CALENDARS} calendars`);
+  const same = await ctx.db
+    .query("calendars")
+    .withIndex("by_connector_external", (q) => q.eq("connectorId", c.connectorId).eq("externalId", c.externalId))
+    .first();
+  if (same) throw new ConvexError("That calendar is in the app already");
+  const calendarId = await ctx.db.insert("calendars", { ...c, name: requireName(c.name), shownTo, mayWrite: false, held: 0, failures: 0, nextReadAt: Date.now() });
+  const connector = connectorOf(c.connectorId);
+  if (connector) await startRead(ctx, calendarId, connector);
+  return calendarId;
+}
 
 // Takes a calendar out of the app. Its Events open for nobody from here on, and
 // their rows go in runs of their own, because one function cannot read those of
@@ -40,4 +100,202 @@ export async function dropCalendarsOf(ctx: MutationCtx, memberId: Id<"members">)
       await ctx.db.patch("calendars", c._id, { shownTo: c.shownTo.filter((id) => id !== memberId) });
     }
   }
+}
+
+// --- When a calendar is read. -----------------------------------------------
+
+const connectorOf = (connectorId: string): CalendarConnector | undefined => enabledCalendarConnectors(env).find((c) => c.id === connectorId);
+
+async function startRead(ctx: MutationCtx, calendarId: Id<"calendars">, connector: CalendarConnector): Promise<void> {
+  await ctx.db.patch("calendars", calendarId, { nextReadAt: Date.now() + connector.arrives.everyMinutes * MINUTE });
+  await ctx.scheduler.runAfter(0, internal.calendarSync.read, { calendarId });
+}
+
+// Starts a read of each calendar that is due, in an action of its own. One of a
+// Connector that is off here is left as it is, so a deployment without it (a
+// restore drill's) asks for nothing and writes nothing.
+export async function startDueReads(ctx: MutationCtx): Promise<void> {
+  const now = Date.now();
+  for (const connector of enabledCalendarConnectors(env)) {
+    const due = await ctx.db
+      .query("calendars")
+      .withIndex("by_connector_next_read", (q) => q.eq("connectorId", connector.id).lte("nextReadAt", now))
+      .take(MAX_CALENDARS);
+    for (const c of due) await startRead(ctx, c._id, connector);
+  }
+}
+
+export type Days = { from: number; to: number };
+
+// What a read needs to know. It has the calendar's address, so a function that
+// returns it declares no `returns`.
+export type BegunRead = {
+  run: number;
+  connectorId: string;
+  externalId: string;
+  timeZone: string;
+  right: string;
+  // What to ask for: the changes since a token, for the days that the copy holds,
+  // or the whole of `whole`, which holds good also when the token does not.
+  since?: { token: string; days: Days };
+  whole: Days;
+};
+
+export const timeOf = (days: Days, timeZone: string): ReadFrom => ({ startAt: atMinutes(days.from, 0, timeZone), endAt: atMinutes(days.to + 1, 0, timeZone) });
+
+export async function beginRead(ctx: MutationCtx, calendarId: Id<"calendars">): Promise<BegunRead | null> {
+  const c = await ctx.db.get("calendars", calendarId);
+  if (!c || !connectorOf(c.connectorId)) return null;
+  const now = Date.now();
+  const run = Math.max(now, (c.readRun ?? 0) + 1);
+  await ctx.db.patch("calendars", calendarId, { readRun: run });
+  const today = dayOf(now, c.timeZone);
+  const whole = { from: today - DAYS_BACK, to: today + DAYS_AHEAD };
+  const { connectorId, externalId, timeZone, right, syncToken: token, readFrom: from, readTo: to } = c;
+  const isWhole = token === undefined || from === undefined || to === undefined || Math.abs(whole.from - from) >= WHOLE_EVERY_DAYS;
+  return { run, connectorId, externalId, timeZone, right, whole, ...(!isWhole && { since: { token, days: { from, to } } }) };
+}
+
+// The calendar, while this read is the current one.
+async function currentRead(ctx: MutationCtx, calendarId: Id<"calendars">, run: number): Promise<Doc<"calendars"> | null> {
+  const c = await ctx.db.get("calendars", calendarId);
+  return c && c.readRun === run ? c : null;
+}
+
+// --- What a read writes. ----------------------------------------------------
+
+type EventFields = Omit<Doc<"events">, "_id" | "_creationTime">;
+
+// Whom an Event is for: whom the app wrote on it, else the Members among its
+// guests, else the Member whose calendar it is, else nobody, which means that
+// the app cannot tell. A Busy one says no more than whose calendar it is on.
+async function whoOf(ctx: MutationCtx, c: Doc<"calendars">): Promise<(change: EventChange) => Id<"members">[]> {
+  const members = await ctx.db.query("members").take(MAX_MEMBERS);
+  const owner = members.filter((m) => m._id === c.ownerId);
+  return ({ isFor, guests }) => {
+    if (isFor) return members.filter((m) => isFor.includes(m._id)).map((m) => m._id);
+    const addresses = new Set(guests?.map(normalizeEmail));
+    const invited = members.filter((m) => addresses.has(normalizeEmail(m.email)));
+    return (invited.length > 0 ? invited : owner).map((m) => m._id);
+  };
+}
+
+function isSame(row: Doc<"events">, fields: EventFields): boolean {
+  const { _id, _creationTime, ...old } = row;
+  const text = (o: object) => JSON.stringify(Object.entries(o).filter(([, value]) => value !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
+  return text(old) === text(fields);
+}
+
+// Writes some changes. "stale": this read is no longer the current one. "full":
+// the calendar would hold too many, and nothing was written.
+export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">, run: number, changes: EventChange[]): Promise<"kept" | "stale" | "full"> {
+  const c = await currentRead(ctx, calendarId, run);
+  if (!c) return "stale";
+  const rows = await Promise.all(
+    changes.map((change) =>
+      ctx.db
+        .query("events")
+        .withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId).eq("externalId", change.externalId))
+        .unique(),
+    ),
+  );
+  // An older answer never replaces a newer one, but for one that shows less.
+  const applies = changes.map(({ updatedAt, event }, i) => {
+    const row = rows[i];
+    return !row || updatedAt === undefined || updatedAt >= row.updatedAt || (event?.isBusy === true && !row.isBusy);
+  });
+  const held = changes.reduce((n, { event }, i) => n + (applies[i] ? Number(event !== undefined) - Number(rows[i] !== null) : 0), c.held);
+  if (held > MAX_EVENTS && held > c.held) return "full";
+  const who = await whoOf(ctx, c);
+  for (const [i, change] of changes.entries()) {
+    const row = rows[i];
+    if (!applies[i]) continue;
+    if (!change.event) {
+      if (row) await ctx.db.delete("events", row._id);
+      continue;
+    }
+    const fields: EventFields = { calendarId, externalId: change.externalId, ...change.event, memberIds: who(change) };
+    if (!row) await ctx.db.insert("events", fields);
+    else if (!isSame(row, fields)) await ctx.db.replace("events", row._id, fields);
+  }
+  if (held !== c.held) await ctx.db.patch("calendars", calendarId, { held });
+  return "kept";
+}
+
+// Deletes the Events that a whole read did not bring, some at a time: those after
+// an id, and says after which one to go on.
+export async function dropOthers(ctx: MutationCtx, calendarId: Id<"calendars">, run: number, kept: readonly string[], after: string): Promise<{ isCurrent: boolean; after?: string }> {
+  const c = await currentRead(ctx, calendarId, run);
+  if (!c) return { isCurrent: false };
+  const rows = await ctx.db
+    .query("events")
+    .withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId).gt("externalId", after))
+    .take(FORGOTTEN_AT_ONCE);
+  const ids = new Set(kept);
+  const gone = rows.filter((e) => !ids.has(e.externalId));
+  for (const e of gone) await ctx.db.delete("events", e._id);
+  // From here on the copy does not hold the days it says. If this read breaks off,
+  // the changes since the token would not bring back what went, so the next one is
+  // whole too.
+  if (gone.length > 0) await ctx.db.patch("calendars", calendarId, { held: c.held - gone.length, syncToken: undefined });
+  return { isCurrent: true, after: rows.length === FORGOTTEN_AT_ONCE ? rows[rows.length - 1].externalId : undefined };
+}
+
+// Whether a whole read that found no Event is to be believed. A calendar that
+// held many is not emptied on one answer: the next read has to say it again. That
+// one is whole too, because what made this one so holds until a read ends.
+export async function believesEmpty(ctx: MutationCtx, calendarId: Id<"calendars">, run: number): Promise<boolean> {
+  const c = await currentRead(ctx, calendarId, run);
+  if (!c) return false;
+  if (c.held <= EMPTY_BELIEVED_UP_TO || c.wasEmpty === true) return true;
+  await ctx.db.patch("calendars", calendarId, { wasEmpty: true });
+  return false;
+}
+
+export type ReadResult = { token?: string; right: string; days: Days };
+
+// The end of a read, once everything it brought is written: only now does the
+// next one start from its token.
+export async function finishRead(ctx: MutationCtx, calendarId: Id<"calendars">, run: number, { token, right, days }: ReadResult): Promise<void> {
+  if (!(await currentRead(ctx, calendarId, run))) return;
+  await ctx.db.patch("calendars", calendarId, {
+    syncToken: token,
+    right,
+    readFrom: days.from,
+    readTo: days.to,
+    lastReadAt: Date.now(),
+    failures: 0,
+    error: undefined,
+    notSharedSince: undefined,
+    wasEmpty: undefined,
+  });
+}
+
+// "fault": anything but a refusal of the service.
+export type ReadFailure = Exclude<CalendarRefusalKind, "tokenEnded"> | "fault";
+
+// A read that failed leaves the copy as it is, and the next one waits longer each
+// time, up to a day. When the service does not share the calendar any more, its
+// Events are shown to nobody from now on; true once their copy is to go as well.
+export async function failRead(ctx: MutationCtx, calendarId: Id<"calendars">, run: number, failure: ReadFailure, waitMs = 0): Promise<boolean> {
+  const c = await currentRead(ctx, calendarId, run);
+  if (!c) return false;
+  const now = Date.now();
+  const failures = c.failures + 1;
+  const every = (connectorOf(c.connectorId)?.arrives.everyMinutes ?? 60) * MINUTE;
+  const needsAPerson = failure === "notShared" || failure === "signInRefused";
+  // A calendar whose next read is at no number would never be due again.
+  const wait = needsAPerson ? DAY_MS : Math.min(Math.max(every * 2 ** failures, Number.isNaN(waitMs) ? 0 : waitMs), DAY_MS);
+  const notSharedSince = failure === "notShared" ? (c.notSharedSince ?? now) : c.notSharedSince;
+  const isForgotten = notSharedSince !== undefined && now - notSharedSince >= NOT_SHARED_DAYS * DAY_MS;
+  await ctx.db.patch("calendars", calendarId, {
+    failures,
+    error: failure,
+    nextReadAt: now + wait,
+    notSharedSince,
+    // Whatever changed while it was not shared is in no list of changes.
+    ...(failure === "notShared" && { syncToken: undefined }),
+    ...(isForgotten && { readFrom: undefined, readTo: undefined }),
+  });
+  return isForgotten && c.held > 0;
 }

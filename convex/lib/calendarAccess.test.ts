@@ -29,10 +29,24 @@ describe("the way to a table of the Calendar", () => {
   it("is asked for by these files only", () => {
     const importers = (name: string) => Object.keys(sources).filter((path) => new RegExp(`from "(\\./|\\.\\./)*(lib/)?${name}"`).test(sources[path]));
     expect(importers("calendarAccess")).toEqual(["calendar.ts"]);
-    expect(importers("calendarCopy").sort()).toEqual(["calendarSync.ts", "members.ts"]);
-    expect(importers("calendar")).toEqual([]);
+    expect(importers("calendarCopy").sort()).toEqual(["calendarSync.ts", "connections.ts", "members.ts", "seed.ts"]);
+    expect(importers("calendarEvents").sort()).toEqual(["calendarSync.ts", "lib/calendarCopy.ts"]);
+    expect([...importers("calendar"), ...importers("calendarSync")]).toEqual([]);
     const calls = Object.keys(sources).filter((path) => /\b(api|internal)\s*\.\s*(calendar|calendarSync)\b/.test(sources[path]));
-    expect(calls).toEqual(["lib/calendarCopy.ts"]);
+    expect(calls.sort()).toEqual(["calendarSync.ts", "lib/calendarCopy.ts"]);
+  });
+
+  // The core works with any service, and only a Connector knows one.
+  it("names no service on the way from a Connector to the copy", () => {
+    const core = Object.keys(sources).filter((path) => /^(lib\/)?calendar/.test(path));
+    expect(core).toContain("calendarSync.ts");
+    for (const path of [...core, "connectors/types.ts"]) expect([path, /google|ical|caldav|etag|outlook/i.exec(sources[path])?.[0]]).toEqual([path, undefined]);
+  });
+
+  it("sends no request: only a Connector would, and the pretend one has nobody to ask", () => {
+    const files = Object.keys(sources).filter((path) => /^(lib\/)?calendar|^connectors\/(index|types|\w*Calendar)/.test(path));
+    expect(files).toContain("connectors/pretendCalendar/index.ts");
+    for (const path of files) expect([path, /\bfetch\b|"use node"|XMLHttpRequest|WebSocket/.exec(sources[path])?.[0]]).toEqual([path, undefined]);
   });
 
   it("knows every table of the Calendar", () => {
