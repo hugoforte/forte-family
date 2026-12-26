@@ -1,4 +1,6 @@
 import type { Page } from "@playwright/test";
+import { TEST_ACCOUNTS } from "../convex/seedData";
+import { signInAs } from "./auth";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 
@@ -190,4 +192,52 @@ test("a Child's new Chore waits as a Proposal for a Parent", async ({ signedIn }
   expect(decide.y - (text.y + text.height)).toBeLessThanOrEqual(16);
   await proposal.getByRole("button", { name: "Decline" }).click();
   await expect(proposal).toHaveCount(0);
+});
+
+test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {
+  // No change of Health gets through to the backend.
+  const held: string[] = [];
+  await page.routeWebSocket(/\.convex\.cloud\//, (socket) => {
+    const backend = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { type, udfPath } = JSON.parse(String(message)) as { type: string; udfPath?: string };
+      if (type === "Mutation" && udfPath?.startsWith("health")) held.push(udfPath);
+      else backend.send(message);
+    });
+  });
+  // Playwright presses "Leave" when the browser asks before a page goes.
+  let asked = 0;
+  page.on("dialog", (dialog) => (asked++, dialog.accept()));
+
+  // Sessions of their own, because this one ends.
+  await signInAs(page, TEST_ACCOUNTS.parent.email);
+  await page.goto("/health/medications");
+  const drops = page.getByRole("button", { name: /^Mark as taken: Example drops/ });
+  // A tap does not count while the list has just moved.
+  await expect(async () => {
+    await drops.click({ timeout: 1000 });
+    await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByText(/^A change to a Dose is not saved\./)).toBeVisible();
+  await expect(drops).toBeHidden();
+  await expectPhoneLayout(page);
+
+  asked = 0;
+  const ended = page.waitForResponse((res) => new URL(res.url()).pathname === "/user_management/sessions/logout");
+  await page.getByRole("button", { name: "Sign out and lose it" }).click();
+  await ended;
+  expect(asked).toBe(0);
+
+  // The browser may still be on its way back from WorkOS.
+  await expect(async () => {
+    await page.goto("/health/medications");
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  }).toPass({ timeout: 15_000 });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await signInAs(page, TEST_ACCOUNTS.child.email);
+  await page.goto("/health/medications");
+  await expect(page.getByText("Example syrup").first()).toBeVisible();
+  await expect(page.getByText("Example drops")).toHaveCount(0);
+  expect(held).toHaveLength(1);
 });

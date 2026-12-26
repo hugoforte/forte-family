@@ -108,7 +108,8 @@ export function newestPreviewByBranch(deployments) {
 /**
  * The Convex preview deployments to delete. Convex keeps one preview per
  * branch (previewIdentifier, the branch name) and every push of the branch
- * reuses it, so the branch's Vercel previews say whether it is still in use:
+ * puts a new one in its place (deploy.mjs), so the branch's Vercel previews
+ * say whether it is still in use:
  * - with cutoffs (a branch and the time its pull request merged, or Infinity
  *   for a branch cleaned by hand), the previews of exactly those branches
  *   whose newest Vercel preview is not after the cutoff, so a branch pushed
