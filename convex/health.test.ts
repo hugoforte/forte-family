@@ -1,6 +1,7 @@
 // Every public Health function, called by every kind of caller about every
 // kind of record. A new function is added to FUNCTIONS, or the first test
 // here fails. All Members and values are made up.
+import { makeFunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import { api } from "./_generated/api";
@@ -138,26 +139,63 @@ const everything = async (t: T) =>
     jobs: await ctx.db.system.query("_scheduled_functions").collect(),
   }));
 
-// The public functions of every health*.ts. lib/healthAccess.test.ts keeps
-// any other file from reaching Health.
-const modules = import.meta.glob<Record<string, unknown>>(["./health*.ts", "!./*.test.ts"], { eager: true });
-type Registered = { isPublic?: boolean; isMutation?: boolean; exportArgs: () => string; exportReturns: () => string };
-const publicFunctions = Object.entries(modules).flatMap(([path, exports]) =>
+// The Convex functions of every file about Health, in a folder too: Convex
+// makes one of any file's export, those in lib/ included.
+// lib/healthAccess.test.ts keeps any other file from reaching Health.
+const modules = import.meta.glob<Record<string, unknown>>(["./**/health*.ts", "./**/health/**/*.ts", "./**/observation*.ts", "!./**/*.test.ts"], { eager: true });
+type Registered = { isPublic?: boolean; isInternal?: boolean; isMutation?: boolean; exportArgs: () => string; exportReturns: () => string };
+const functions = Object.entries(modules).flatMap(([path, exports]) =>
   Object.entries(exports)
-    .filter(([, f]) => (f as Registered).isPublic === true)
+    .filter(([, f]) => (f as Registered).isPublic === true || (f as Registered).isInternal === true)
     .map(([name, f]) => ({ name: `${path.slice(2, -3)}:${name}`, f: f as Registered })),
 );
+const publicFunctions = functions.filter(({ f }) => f.isPublic === true);
 
-describe("every public Health function", () => {
-  it("is in the table below", () => {
-    expect(publicFunctions.map((p) => p.name).sort()).toEqual(Object.keys(FUNCTIONS).sort());
+// What a hand-made request might send for a change. Each lacks something that
+// every change needs, or has it in the wrong shape.
+const BROKEN: unknown[] = [
+  {},
+  { "62.519": true },
+  { value: 62.519 },
+  { constructor: "62.519", toString: "62.519" },
+  { memberId: 62.519, observationId: 62.519, kind: 62.519, version: 62.519, at: 62.519, value: "62.519" },
+  { memberId: ["62.519"], observationId: { id: "62.519" }, kind: ["weight"], version: "1", at: null, value: { kg: 62.519 } },
+  { memberId: "62.519".repeat(1000), observationId: "62.519".repeat(1000), kind: "weight", version: 1, at: AT, value: 62.519 },
+];
+
+describe("every Health function", () => {
+  // An internal one would take its caller from whichever code runs it, so
+  // none of the tests below could say who gets in.
+  it("is public, and in the table above", () => {
+    expect(functions.map((p) => p.name).sort()).toEqual(Object.keys(FUNCTIONS).sort());
+    expect(publicFunctions).toEqual(functions);
+  });
+
+  it("that makes a change refuses arguments it cannot read, in words that never repeat them", async () => {
+    const t = newTest();
+    const { as } = await family(t);
+    const start = await everything(t);
+    for (const { name, f } of publicFunctions) {
+      if (!f.isMutation) continue;
+      for (const [i, args] of BROKEN.entries()) {
+        // A ConvexError is a refusal of our own; anything else is a fault that
+        // got past the parsing.
+        const err = await as.pat.mutation(makeFunctionReference<"mutation">(name), args as never).then(() => "no refusal", (e: unknown) => e);
+        expect([name, i, err]).toEqual([name, i, expect.any(ConvexError)]);
+        expect([name, i, String((err as ConvexError<string>).data)]).toEqual([name, i, expect.not.stringMatching(DIGITS)]);
+      }
+    }
+    expect(await everything(t)).toEqual(start);
   });
 
   // Convex puts the whole value in the log when a validator refuses it.
   it("gives Convex no health value to check, going in or out", () => {
     for (const { name, f } of publicFunctions) {
-      if (f.isMutation) expect([name, f.exportArgs()]).toEqual([name, '{"type":"any"}']);
-      else {
+      if (f.isMutation) {
+        expect([name, f.exportArgs()]).toEqual([name, '{"type":"any"}']);
+        // What a change answers is a status and an id, never a value.
+        expect([name, f.exportReturns()]).toEqual([name, expect.not.stringMatching(/"type":"(number|bigint|string|any|record|bytes)"/)]);
+      } else {
         expect([name, f.exportReturns()]).toEqual([name, "null"]);
         const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
         expect([name, args.filter((arg) => !["memberId", "kind", "paginationOpts"].includes(arg))]).toEqual([name, []]);
@@ -542,6 +580,23 @@ describe("a Proposal no one should have made", () => {
       expect(await refusal(as.alex.mutation(api.proposals.decide, { proposalId, approve: true }))).toBe(why);
     }
     expect((await everything(t)).observations).toEqual(start);
+  });
+});
+
+describe("a Member whose role changes", () => {
+  it("opens and closes at once to the other Parent, and opens a sibling's only as a Parent", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const read = (who: As, whose: string) => who.query(api.health.observations, { memberId: targets[whose].memberId, paginationOpts: page });
+    const become = async (role: "parent" | "child") => t.run(async (ctx) => ctx.db.patch("members", targets.sam.memberId as Id<"members">, { role }));
+    await become("parent");
+    expect(await refusal(read(as.pat, "sam"))).toBe(NO_SUCH_RECORD);
+    expect(await refusal(as.pat.mutation(api.health.removeObservation, remove(targets.sam)))).toBe(NO_SUCH_RECORD);
+    expect((await read(as.sam, "robin")).page).toHaveLength(1);
+    expect(await refusal(read(as.sam, "pat"))).toBe(NO_SUCH_RECORD);
+    await become("child");
+    expect((await read(as.pat, "sam")).page).toHaveLength(1);
+    expect(await refusal(read(as.sam, "robin"))).toBe(NO_SUCH_RECORD);
   });
 });
 

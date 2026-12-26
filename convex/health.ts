@@ -20,7 +20,8 @@ import {
   type RemoveObservation,
 } from "./lib/observations";
 
-// Arguments that the app's code sees as T and Convex does not check.
+// Arguments that the app's code sees as T and Convex does not check. A handler
+// takes them as unknown, so the compiler lets it do nothing but parse them.
 const unchecked = <T>() => v.any() as unknown as Validator<T, "required", string>;
 
 const outcome = v.union(
@@ -38,18 +39,18 @@ export const observations = query({
 export const addObservation = mutation({
   args: unchecked<AddObservation>(),
   returns: outcome,
-  handler: async (ctx, args) => await add(ctx, await getCaller(ctx), args),
+  handler: async (ctx, args: unknown) => await add(ctx, await getCaller(ctx), args),
 });
 
 export const editObservation = mutation({
   args: unchecked<EditObservation>(),
   returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
-  handler: async (ctx, args) => await edit(ctx, await getCaller(ctx), args),
+  handler: async (ctx, args: unknown) => await edit(ctx, await getCaller(ctx), args),
 });
 
 // A Child's waits as a Proposal, for a Parent to see what goes.
 export const removeObservation = mutation({
   args: unchecked<RemoveObservation>(),
   returns: outcome,
-  handler: async (ctx, args) => await remove(ctx, await getCaller(ctx), args),
+  handler: async (ctx, args: unknown) => await remove(ctx, await getCaller(ctx), args),
 });

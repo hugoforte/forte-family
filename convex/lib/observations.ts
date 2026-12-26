@@ -20,8 +20,8 @@ import { applyOrPropose, type ProposalKind } from "./proposals";
 
 export const OBSERVATIONS_PAGE = 50;
 
-// What a caller sends. The public functions take a change unchecked and the
-// kinds below parse it (health.ts says why).
+// What a caller should send. The public functions take a change unchecked
+// (health.ts says why), so it is unknown here until the kinds below parse it.
 export type ListObservations = { memberId: string; kind?: string; paginationOpts: PaginationOptions };
 export type AddObservation = { memberId: string; kind: string; at: number; value: number; second?: number };
 export type RemoveObservation = { observationId: string; version: number };
@@ -117,12 +117,12 @@ export async function listObservations(ctx: QueryCtx, caller: Caller, { memberId
   return { ...result, page: result.page.map(({ _id, kind, at, value, second, version }) => ({ _id, kind, at, value, second, version })) };
 }
 
-export async function addObservation(ctx: MutationCtx, caller: Caller, args: AddObservation) {
+export async function addObservation(ctx: MutationCtx, caller: Caller, args: unknown) {
   return await applyOrPropose(ctx, caller, "observation.add", args);
 }
 
 // A save that changes nothing makes no Proposal and no Activity.
-export async function editObservation(ctx: MutationCtx, caller: Caller, args: EditObservation) {
+export async function editObservation(ctx: MutationCtx, caller: Caller, args: unknown) {
   const parsed = edit.parse(args);
   const { observation } = await openObservation(ctx, caller, parsed.observationId, parsed.version);
   const { at, value, second } = parseObservation(observation.kind, parsed);
@@ -130,6 +130,6 @@ export async function editObservation(ctx: MutationCtx, caller: Caller, args: Ed
   return await applyOrPropose(ctx, caller, "observation.edit", args);
 }
 
-export async function removeObservation(ctx: MutationCtx, caller: Caller, args: RemoveObservation) {
+export async function removeObservation(ctx: MutationCtx, caller: Caller, args: unknown) {
   return await applyOrPropose(ctx, caller, "observation.delete", args);
 }
