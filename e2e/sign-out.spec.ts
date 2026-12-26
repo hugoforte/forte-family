@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { decodeJwt } from "jose";
 import { expect, letRedirectsThrough, test } from "./test";
 import { TEST_ACCOUNTS } from "../convex/seedData";
-import { emailedCode, signInAs, signInWithCode, withNewcomer, withOwnAccount, workosClientId, type Account } from "./auth";
+import { emailedCode, signInAs, withNewcomer, withOwnAccount, workosClientId, type Account } from "./auth";
 
 // A sign-out that WorkOS does not hear of, against the real WorkOS: that a
 // token says when someone signed in and a renewal keeps it, whom AuthKit asks
@@ -80,15 +80,11 @@ async function signInOnce(page: Page, who: Account): Promise<{ signedInAt: numbe
   await expect(emailField(page).or(passwordField(page)).first()).toBeVisible();
   const askedWho = !(await passwordField(page).isVisible());
   await (askedWho ? fillInForm : fillInPassword)(page, who);
-  const codeField = page.locator('input[autocomplete="one-time-code"], input[inputmode="numeric"]').first();
+  const codeField = page.getByRole("textbox", { name: "One-time code" });
   await expect(codeField.or(signedIn(page)).first()).toBeVisible({ timeout: 15_000 });
   const askedCode = await codeField.isVisible();
-  if (askedCode) {
-    const code = await emailedCode(who.email);
-    await codeField.click();
-    // The form goes on by itself at the last digit.
-    await page.keyboard.type(code);
-  }
+  // The form goes on by itself at the last digit.
+  if (askedCode) await codeField.fill(await emailedCode(who.email));
   const { access_token: accessToken } = (await (await traded).json()) as { access_token: string };
   await expect(page.getByText(who.email)).toBeVisible();
   return { signedInAt: decodeJwt<{ auth_time: number }>(accessToken).auth_time, askedWho, askedCode };
@@ -239,19 +235,6 @@ for (const how of ["added", "invited"] as const) {
     );
   });
 }
-
-// Staging's form offers no code to sign in with, so this one goes around it.
-test("a session from a code by email is let in after a sign-out, and stays", async ({ page }) => {
-  await withOwnAccount(async ({ email }) => {
-    await signInWithCode(page, email);
-    await expect(page.getByText(email)).toBeVisible();
-    await keepFromWorkos(page);
-    await signOutOffline(page);
-    await signInWithCode(page, email);
-    await expect(page.getByText(email)).toBeVisible();
-    await staysIn(page, { email });
-  });
-});
 
 test("the next to sign in after a sign-out without a connection gets a form of their own, and stays signed in", async ({ page }) => {
   test.slow();

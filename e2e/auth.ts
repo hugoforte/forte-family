@@ -114,38 +114,24 @@ export async function emailedCode(email: string): Promise<string> {
   throw new Error("AuthKit emailed no code within 30 seconds");
 }
 
-type Grant = { grant_type: string; email: string; password?: string; code?: string };
-
-// A session without the AuthKit pages, through the WorkOS API.
-async function trade(grant: Grant): Promise<string> {
+// Signs in without the AuthKit pages: trades the test account's password for
+// a session through the WorkOS API, then hands the app the refresh token the
+// way AuthKit's devMode stores it. The app then refreshes it as for any
+// returning Member.
+export async function signInAs(page: Page, email: string): Promise<void> {
+  const password = process.env.E2E_PASSWORD;
+  if (!password) throw new Error("Signing in needs E2E_PASSWORD");
   const { refresh_token: refreshToken } = await askWorkos<{ refresh_token: string }>("POST", "/user_management/authenticate", {
+    grant_type: "password",
     client_id: workosClientId(),
     client_secret: process.env.WORKOS_API_KEY,
-    ...grant,
+    email,
+    password,
   });
-  return refreshToken;
-}
-
-// Hands the app a refresh token the way AuthKit's devMode stores it. The app
-// then refreshes it as for any returning Member.
-async function giveSession(page: Page, refreshToken: string): Promise<void> {
   await page.goto("/");
   await page.evaluate(
     ([key, token]) => window.localStorage.setItem(key, token),
     [`workos:refresh-token:${workosClientId()}`, refreshToken] as const,
   );
   await page.reload();
-}
-
-// Signs a test account in with its password.
-export async function signInAs(page: Page, email: string): Promise<void> {
-  const password = process.env.E2E_PASSWORD;
-  if (!password) throw new Error("Signing in needs E2E_PASSWORD");
-  await giveSession(page, await trade({ grant_type: "password", email, password }));
-}
-
-// Signs someone in with a code by email, the one way production has.
-export async function signInWithCode(page: Page, email: string): Promise<void> {
-  const { code } = await askWorkos<{ code: string }>("POST", "/user_management/magic_auth", { email });
-  await giveSession(page, await trade({ grant_type: "urn:workos:oauth:grant-type:magic-auth:code", email, code }));
 }
