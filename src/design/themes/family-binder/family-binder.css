@@ -27,8 +27,6 @@
 
 /* ---------- Tokens ---------- */
 html[data-ff-theme="family-binder"] {
-  color-scheme: light;
-
   --ff-page: #f5efe4;
   --ff-card: #fffdf8;
   --ff-field: #fffefb;
@@ -89,8 +87,6 @@ html[data-ff-theme="family-binder"] {
 /* Paper is light. */
 @media not print {
   html[data-ff-theme="family-binder"][data-theme="dark"] {
-    color-scheme: dark;
-
     --ff-page: #15110d;
     --ff-card: #2a231c;
     --ff-field: #18130f;
@@ -170,7 +166,7 @@ html[data-ff-theme="family-binder"] main h2::before {
 }
 html[data-ff-theme="family-binder"] ::selection { background: color-mix(in srgb, var(--tone) 28%, transparent); }
 html[data-ff-theme="family-binder"] :is(main a:not([class]), .text-link) { color: var(--tone); }
-html[data-ff-theme="family-binder"] :is(main a:not([class]), .text-link, .notice a) { text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+html[data-ff-theme="family-binder"] :is(main a:not([class]), .text-link, .notice a) { text-decoration-thickness: 1.5px; }
 
 /* ---------- The divider a page opens on ----------
    Its tab stands out above it. Its sign is printed at its far edge, large and
@@ -190,7 +186,6 @@ html[data-ff-theme="family-binder"] .page-head::after {
 }
 /* Over words that fill the lines it stands beside the title, small. */
 html[data-ff-theme="family-binder"] .page:not(.page-home) > .page-head:has(.lede)::after { -webkit-mask-position: right 14px top 14px; mask-position: right 14px top 14px; -webkit-mask-size: 40px; mask-size: 40px; }
-html[data-ff-theme="family-binder"] .page-head > * { overflow-wrap: anywhere; }
 html[data-ff-theme="family-binder"] .page-head h1 { color: var(--tone); }
 html[data-ff-theme="family-binder"] .lede { color: var(--ff-ink-soft); }
 
@@ -244,7 +239,7 @@ html[data-ff-theme="family-binder"] .chev { font-size: 1.5rem; line-height: 1; c
 /* ---------- Home: each count and each Area has its tab ---------- */
 /* A count is as large as its card lets "50+" stay in one piece, and the card's
    sides give way where it is narrow. */
-html[data-ff-theme="family-binder"] .stat { container-type: inline-size; position: relative; overflow: hidden; gap: 0.25rem; padding: 1rem clamp(6px, 12.5vw - 33px, 0.75rem) 0.75rem; border-radius: 18px; }
+html[data-ff-theme="family-binder"] .stat { position: relative; overflow: hidden; gap: 0.25rem; padding: 1rem clamp(6px, 12.5vw - 33px, 0.75rem) 0.75rem; border-radius: 18px; }
 html[data-ff-theme="family-binder"] .stat::before { content: ""; position: absolute; left: 12px; top: 0; width: 30px; height: 7px; border-radius: 0 0 5px 5px; background: var(--tone); }
 html[data-ff-theme="family-binder"] .stat .num { font-size: min(2.5rem, 53cqi); line-height: 1; font-variant-numeric: lining-nums; }
 html[data-ff-theme="family-binder"] .stat .lbl { font-size: 0.8125rem; line-height: 1.2; color: var(--ff-ink-soft); }
@@ -293,7 +288,6 @@ html[data-ff-theme="family-binder"] .btn-secondary { border-color: var(--edge); 
 html[data-ff-theme="family-binder"] .btn-quiet { color: var(--tone); }
 html[data-ff-theme="family-binder"] .btn-neutral { color: var(--ff-ink-2); }
 html[data-ff-theme="family-binder"] .btn-danger { color: var(--ff-alert); }
-html[data-ff-theme="family-binder"] .btn-inline:is(.btn-quiet, .btn-danger) { text-decoration: underline; text-underline-offset: 3px; }
 html[data-ff-theme="family-binder"] .btn:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; box-shadow: none; }
 
 /* ---------- Forms ---------- */
@@ -429,7 +423,6 @@ html[data-ff-theme="family-binder"] .btn:not(:disabled, [aria-disabled="true"], 
    marked with its highlight color, and what the paper marked gets an edge. */
 @media (forced-colors: active) {
   html[data-ff-theme="family-binder"] :is(.page-head, .callout, .form-msg, .seg, .tabbar ul, .tabbar a, .btn-primary, .theme-pick) { border: 1px solid; }
-  html[data-ff-theme="family-binder"],
   html[data-ff-theme="family-binder"] :is(.shell, .bare-main) { background-image: none; }
   html[data-ff-theme="family-binder"] .shell::before { content: none; }
   html[data-ff-theme="family-binder"] :is(.page-head, .stat, .bare-main, .theme-pick, h2)::before,
