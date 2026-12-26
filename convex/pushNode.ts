@@ -13,6 +13,10 @@ const TTL_SECONDS = 12 * 60 * 60;
 // again later, to the devices that missed it: Convex does not retry actions.
 export const MAX_ATTEMPTS = 4;
 export const RETRY_AFTER_MS = 30_000;
+// How long a Reminder of a Dose waits for a push service's answer. The next try
+// begins once every device has its answer, so one that never answers would
+// keep it from the others.
+const ANSWER_WITHIN_MS = 10_000;
 
 const retryable = (err: unknown) => !(err instanceof webpush.WebPushError) || err.statusCode === 429 || err.statusCode >= 500;
 
@@ -54,7 +58,7 @@ export const send = internalAction({
             vapidDetails: { subject: keys.subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
             TTL: ttl,
             // A phone that sleeps gets it now, not with its next look.
-            ...(doses ? { urgency: "high" as const } : {}),
+            ...(doses ? { urgency: "high" as const, timeout: ANSWER_WITHIN_MS } : {}),
           });
         } catch (err) {
           // 404 and 410: the device dropped the subscription for good.

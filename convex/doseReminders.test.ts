@@ -10,7 +10,9 @@ import { EVERY_DAY, type MedicationFields } from "./lib/medicationRules";
 import { RETRY_AFTER_MS } from "./pushNode";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
-const service = vi.hoisted(() => ({ got: [] as { at: number; endpoint: string; payload: string; options: Record<string, unknown> }[], status: new Map<string, number>() }));
+// A status is what it answers a device with; "none" is no answer at all, which
+// ends only for a sender that said how long it waits.
+const service = vi.hoisted(() => ({ got: [] as { at: number; endpoint: string; payload: string; options: Record<string, unknown> }[], status: new Map<string, number | "none">() }));
 
 vi.mock("web-push", () => {
   class WebPushError extends Error {
@@ -23,6 +25,8 @@ vi.mock("web-push", () => {
       WebPushError,
       sendNotification: async ({ endpoint }: { endpoint: string }, payload: string, options: Record<string, unknown>) => {
         const status = service.status.get(endpoint);
+        if (status === "none" && options.timeout === undefined) await new Promise(() => {});
+        if (status === "none") throw new Error("Socket timeout");
         if (status) throw new WebPushError(status);
         service.got.push({ at: Date.now(), endpoint, payload, options });
       },
@@ -125,7 +129,8 @@ describe("a Dose's Reminder", () => {
     // The whole of it: a new field in here is a new thing that a lock screen or
     // a push service could show.
     expect(JSON.parse(payload)).toEqual({ title: "ForteFamily", body: "You have a Reminder. Open the app to see it.", url: "/reminder" });
-    expect(Object.keys(options).sort()).toEqual(["TTL", "urgency", "vapidDetails"]);
+    // The timeout is how long we wait, and is not sent.
+    expect(Object.keys(options).sort()).toEqual(["TTL", "timeout", "urgency", "vapidDetails"]);
     const known = JSON.stringify([payload, options, await jobs(f.t), await rows(f.t)]);
     expect(known).not.toMatch(/white|tablet|10 mg|health\/|dose of|taken/i);
   });
@@ -471,6 +476,21 @@ describe("one Dose gives one push", () => {
     await clockTo(f.t, at(12));
     expect(service.got.map(({ at: time, endpoint }) => [time - at(8), endpoint])).toEqual([
       [0, endpointOf(2)],
+      [RETRY_AFTER_MS, endpointOf(3)],
+    ]);
+  });
+
+  it("to a device that missed it, also when another one's push service never answers", async () => {
+    const f = await family();
+    await f.sam.mutation(api.push.subscribe, device(3));
+    await added(f);
+    service.status.set(endpointOf(2), "none");
+    service.status.set(endpointOf(3), 503);
+    await clockTo(f.t, at(8));
+    service.status.clear();
+    await clockTo(f.t, at(12));
+    expect(service.got.map(({ at: time, endpoint }) => [time - at(8), endpoint]).sort()).toEqual([
+      [RETRY_AFTER_MS, endpointOf(2)],
       [RETRY_AFTER_MS, endpointOf(3)],
     ]);
   });
