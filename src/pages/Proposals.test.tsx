@@ -210,6 +210,17 @@ describe("a Proposal about a Child's Health", () => {
     const was = { name: "White tablet", amount: "10 mg", times: [480], days: [0, 1, 2, 3, 4, 5, 6], timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
     it.each([
       ["medication.add", { then: was }, "This would be addedWhite tablet 10 mgEvery day at 8:00 AM"],
+      // Days are said from the one on which it starts.
+      ...(
+        [
+          ["now", "Dec 25, Dec 27, …", "It starts as soon as you approve it: what is still to come today follows it."],
+          ["tomorrow", "Dec 27, Dec 29, …", "It starts the day after you approve it."],
+        ] as const
+      ).map(([starts, days, says]): [string, object, string] => [
+        "medication.edit",
+        { now: was, then: { ...was, days: [], every: { days: 2, first: Date.UTC(2026, 11, 25) / 86_400_000 } }, starts },
+        `Changes when.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeWhite tablet 10 mgEvery other day (${days}) at 8:00 AM${says}`,
+      ]),
       ["medication.stop", { now: was }, "This would be stopped, and no Dose of it is due from then onWhite tablet 10 mgEvery day at 8:00 AM"],
       ["medication.delete", { now: was }, "This would be deleted, with every Dose marked for itWhite tablet 10 mgEvery day at 8:00 AM"],
       [

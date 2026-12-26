@@ -21,6 +21,7 @@ import {
   listMedications,
   markDose as markOneDose,
   medicationOf,
+  pastDosesOf,
   proposedMedication as proposedMedicationChange,
   removeMedication as removeOneMedication,
   stopMedication as stopOneMedication,
@@ -203,6 +204,13 @@ export const medication = query({
 export const doses = query({
   args: { memberId: v.string(), from: v.number(), until: v.number() },
   handler: async (ctx, args) => await dosesOf(ctx, await getCaller(ctx), args),
+});
+
+// The same for the weeks before, a stopped Medication's too. The app asks for a
+// few weeks at a time, and for those before them when the Member does.
+export const pastDoses = query({
+  args: { memberId: v.string(), from: v.number(), until: v.number() },
+  handler: async (ctx, args) => await pastDosesOf(ctx, await getCaller(ctx), args),
 });
 
 // What a Child asked for about their Medications that still waits for a Parent.

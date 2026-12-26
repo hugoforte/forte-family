@@ -491,9 +491,13 @@ export default defineSchema({
         until: v.optional(v.number()),
         amount: v.optional(v.string()),
         // Minutes past midnight in the time zone, and none when it is taken as
-        // needed. Days of the week from 0, Sunday.
+        // needed. Days of the week from 0, Sunday; none for one that is taken
+        // every few days, from a first day by its number (lib/repeat.ts).
         times: v.array(v.number()),
         days: v.array(v.number()),
+        // Stays here, also when the code that reads it goes: a deploy refuses a
+        // schema that does not know a field some row has.
+        every: v.optional(v.object({ days: v.number(), first: v.number() })),
         timeZone: v.string(),
       }),
     ),

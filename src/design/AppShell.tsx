@@ -32,6 +32,7 @@ const BACK = [
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },
   { from: "/health/medications", to: "/health", label: "Health" },
+  { from: "/health/medications/past", to: "/health/medications", label: "Medications" },
   { from: "/access", to: "/family", label: "Family" },
   { from: "/training/import", to: "/training", label: "Training" },
 ];
@@ -109,7 +110,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         <header className="topbar">
           {back ? (
             // Back to the same Member's Health, whose id the pages of Health hand on.
-            <Link to={back.to} state={back.to === "/health" ? state : undefined} className="back">
+            <Link to={back.to} state={back.to.startsWith("/health") ? state : undefined} className="back">
               <span aria-hidden="true">‹</span>
               <span>
                 <span className="sr-only">Back to</span> {back.label}

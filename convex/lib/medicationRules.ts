@@ -16,18 +16,37 @@ const MAX_SCHEDULES = 20;
 // The days of the week as numbers, from Sunday.
 export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
+// Every so many days, counted on the calendar from a first day: its number
+// (dayOf), which is the same date on any clock.
+export type EveryFew = { days: number; first: number };
+const MIN_EVERY = 2;
+export const MAX_EVERY = 31;
+// Later than any day that someone means, in the year 2243.
+const MAX_DAY = 100_000;
+
 // When it is taken and how much. No times: as needed.
 export type Timing = {
   amount?: string;
   // Minutes past midnight, on the clock of its time zone.
   times: number[];
+  // The days of the week, and none where `every` says the days. So an app from
+  // before that shows no days for it, never "Every day", and saves none.
   days: number[];
+  every?: EveryFew;
   timeZone: string;
 };
 // remind: whether each Dose has a Reminder. Absent from what an app from before
 // Reminders sends, and then a new Medication has none and another one stays as
 // it is.
-export type MedicationFields = Timing & { name: string; remind?: boolean };
+// every: null where the days of the week say it. Absent from what an app from
+// before it sends, which may not change a Medication that has it.
+export type MedicationFields = Omit<Timing, "every"> & { name: string; every?: EveryFew | null; remind?: boolean };
+type Sent = Omit<MedicationFields, "name">;
+// When a change of the amount or the times starts: at once, or with the next
+// day, so that today's Doses stay as they are.
+export type Starts = "now" | "tomorrow";
+// How long after it was due a Dose can still be marked, or its mark taken back.
+export const CHANGES_FOR = 3 * 24 * 60 * 60_000;
 // A Timing from one instant to another. A Medication has one after the other,
 // so that a change never says something else of a Dose that was already due.
 export type Schedule = Timing & { from: number; until?: number };
@@ -41,13 +60,22 @@ export function parseMedication(raw: Record<string, unknown>): MedicationFields 
   const amount = parseAmount(raw.amount);
   const times = parseNumbers(raw.times, 24 * 60, "A Medication's times are times of a day");
   if (times.length > MAX_TIMES) throw new ConvexError(`A Medication has at most ${MAX_TIMES} times a day`);
-  const days = times.length === 0 ? [] : parseNumbers(raw.days, 7, "A Medication's days are days of the week");
-  if (times.length > 0 && days.length === 0) throw new ConvexError("Pick at least one day of the week");
+  const every = raw.every === undefined ? undefined : times.length === 0 ? null : parseEvery(raw.every);
+  const days = times.length === 0 || every ? [] : parseNumbers(raw.days, 7, "A Medication's days are days of the week");
+  if (times.length > 0 && !every && days.length === 0) throw new ConvexError("Pick at least one day of the week");
   if (typeof raw.timeZone !== "string" || raw.timeZone.length > 64 || !isTimeZone(raw.timeZone)) {
     throw new ConvexError("A Medication's times need a time zone");
   }
   if (raw.remind !== undefined && typeof raw.remind !== "boolean") throw new ConvexError("A Medication's Reminder is on or off");
-  return { name, amount, times, days, timeZone: raw.timeZone, remind: raw.remind };
+  return { name, amount, times, days, every, timeZone: raw.timeZone, remind: raw.remind };
+}
+
+function parseEvery(raw: unknown): EveryFew | null {
+  if (raw === null) return null;
+  const { days, first } = Object(raw) as Partial<Record<keyof EveryFew, unknown>>;
+  if (typeof days !== "number" || !Number.isInteger(days) || days < MIN_EVERY || days > MAX_EVERY) throw new ConvexError(`Pick from every ${MIN_EVERY} to every ${MAX_EVERY} days`);
+  if (typeof first !== "number" || !Number.isInteger(first) || first < 0 || first > MAX_DAY) throw new ConvexError("Every few days needs its first day");
+  return { days, first };
 }
 
 const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
@@ -66,10 +94,13 @@ function parseNumbers(raw: unknown, below: number, refusal: string): number[] {
   return [...new Set(raw as number[])].sort((a, b) => a - b);
 }
 
-export const timingOf = ({ amount, times, days, timeZone }: Timing): Timing => ({ amount, times, days, timeZone });
+export const timingOf = ({ amount, times, days, every, timeZone }: Sent): Timing => ({ amount, times, days, every: every ?? undefined, timeZone });
 
-export function sameTiming(a: Timing, b: Timing): boolean {
-  return a.amount === b.amount && a.timeZone === b.timeZone && a.times.join() === b.times.join() && a.days.join() === b.days.join();
+export const sameDays = (a: Pick<Sent, "days" | "every">, b: Pick<Sent, "days" | "every">): boolean =>
+  a.days.join() === b.days.join() && a.every?.days === b.every?.days && a.every?.first === b.every?.first;
+
+export function sameTiming(a: Sent, b: Sent): boolean {
+  return a.amount === b.amount && a.timeZone === b.timeZone && a.times.join() === b.times.join() && sameDays(a, b);
 }
 
 // Whether a Medication stays the same with what was sent for it.
@@ -83,7 +114,7 @@ export function endedAt(schedules: Schedule[], at: number): Schedule[] {
 }
 
 // The schedules once another one starts at an instant.
-export function startedAt(schedules: Schedule[], next: Timing, at: number): Schedule[] {
+export function startedAt(schedules: Schedule[], next: Sent, at: number): Schedule[] {
   return [...endedAt(schedules, at), { ...timingOf(next), from: at }].slice(-MAX_SCHEDULES);
 }
 
@@ -97,6 +128,28 @@ export function withoutWaiting(schedules: Schedule[], now: number): Schedule[] {
 // The midnight that ends this day, on the clock of a time zone.
 export const nextDayIn = (at: number, timeZone: string): number => atMinutes(dayOf(at, timeZone) + 1, 0, timeZone);
 
+// Whether an edit changes when it is taken or how much: a new name, or a
+// Reminder turned on or off, does not, and counts at once. One that waits for
+// tomorrow can also be made to start now.
+export function restarts(schedules: Schedule[], next: Sent, starts: Starts, now: number): boolean {
+  const last = schedules[schedules.length - 1];
+  return !sameTiming(last, next) || (starts === "now" && last.from > now);
+}
+
+// The schedules after an edit. The form shows the days that come of it before
+// it is saved.
+export function changedAt(schedules: Schedule[], next: Sent, starts: Starts, now: number): Schedule[] {
+  if (!restarts(schedules, next, starts, now)) return schedules;
+  const before = withoutWaiting(schedules, now);
+  // Tomorrow on both clocks, where it goes over to another one: the midnight
+  // of a place far to the east is in the middle of today.
+  const tomorrow = Math.max(...[next, before[before.length - 1]].map(({ timeZone }) => nextDayIn(now, timeZone)));
+  return startedAt(before, next, starts === "now" ? now : tomorrow);
+}
+
+// The first of its days from a day on, by their numbers.
+export const dayInTurn = ({ days, first }: EveryFew, from: number): number => first + Math.ceil(Math.max(0, from - first) / days) * days;
+
 // A Dose that is due, by the instant that names it: what a schedule gives for
 // one instant stays the same, so a mark finds its Dose again.
 export type Due = { dueAt: number; amount?: string; timeZone: string };
@@ -108,9 +161,12 @@ export function dueIn(schedules: Schedule[], from: number, until: number): Due[]
     const end = Math.min(until, s.until ?? until);
     if (first >= end || isAsNeeded(s)) return [];
     const found: Due[] = [];
-    for (let day = dayOf(first, s.timeZone); day <= dayOf(end, s.timeZone); day++) {
+    const { every } = s;
+    const start = dayOf(first, s.timeZone);
+    const lastDay = dayOf(end, s.timeZone);
+    for (let day = every ? dayInTurn(every, start) : start; day <= lastDay; day += every ? every.days : 1) {
       // Day 0 was a Thursday.
-      if (!s.days.includes((day + 4) % 7)) continue;
+      if (!every && !s.days.includes((day + 4) % 7)) continue;
       let last = -Infinity;
       // Where the clocks skip an hour, a time in it moves past the ones after
       // it, or onto one of them. A millisecond keeps those two Doses.
@@ -123,4 +179,17 @@ export function dueIn(schedules: Schedule[], from: number, until: number): Due[]
     }
     return found;
   });
+}
+
+// When the first Dose from an instant on is due, however far that is.
+export function nextDueAt(schedules: Schedule[], from: number): number | undefined {
+  for (const s of schedules) {
+    const start = Math.max(from, s.from);
+    const day = dayOf(start, s.timeZone);
+    // Its times on the first of its days can have passed: then the next one.
+    const last = s.every ? dayInTurn(s.every, day) + s.every.days : day + 7;
+    const [next] = dueIn([s], start, atMinutes(last + 1, 0, s.timeZone));
+    if (next) return next.dueAt;
+  }
+  return undefined;
 }

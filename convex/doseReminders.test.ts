@@ -8,6 +8,7 @@ import crons from "./crons";
 import { REMINDS_FOR } from "./lib/doseReminders";
 import { MAX_MEDICATIONS } from "./lib/healthAccess";
 import { EVERY_DAY, type MedicationFields } from "./lib/medicationRules";
+import { dayOf } from "./lib/repeat";
 import { RETRY_AFTER_MS } from "./pushNode";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
@@ -391,6 +392,16 @@ describe("a Reminder is set again", () => {
     expect((crons as unknown as { crons: object }).crons).toMatchObject({ "mend Reminders of Doses": { name: "doseReminders:mend", schedule: { type: "interval", hours: 1 } } });
   });
 
+  it("by itself, for its own day, for one of every few days", async () => {
+    const f = await family();
+    await added(f, { ...TABLET, days: [], every: { days: 3, first: dayOf(at(0), NY) } });
+    await clockTo(f.t, at(21));
+    await restored(f.t);
+    await f.t.mutation(internal.doseReminders.mend, {});
+    expect(await pending(f.t)).toHaveLength(1);
+    expect((await rows(f.t)).map((r) => r.at)).toEqual([at(8, 0, 3)]);
+  });
+
   it("not by itself on a deployment for made-up data, where a restore drill puts the Family's for a while", async () => {
     const f = await family();
     await added(f);
@@ -599,6 +610,20 @@ describe("the time of a Reminder", () => {
     await clockTo(f.t, at(0, 1, 14));
     expect(got()).toEqual(["Mon 00:00 on 2", "Mon 00:00 on 2"]);
     expect(service.got.map((push) => (push.at - MONDAY) / DAY)).toEqual([7, 14]);
+  });
+
+  it("is on every few days, also with a month between two or before the first", async () => {
+    const f = await family();
+    const first = dayOf(at(0), NY);
+    await added(f, { ...TABLET, times: [8 * 60], days: [], every: { days: 2, first } });
+    await clockTo(f.t, at(12, 0, 5));
+    expect(got()).toEqual(["Mon 08:00 on 2", "Wed 08:00 on 2", "Fri 08:00 on 2"]);
+    const { taken: [{ _id }] } = await medicationsOf(f.pat, f.samId);
+    // Sunday was next. From now on it is every 31 days, from Monday, January 5.
+    await edited(f, _id, { ...TABLET, times: [8 * 60], days: [], every: { days: 31, first } }, "now");
+    expect((await rows(f.t)).map((r) => r.at)).toEqual([at(8, 0, 31)]);
+    await edited(f, _id, { ...TABLET, times: [8 * 60], days: [], every: { days: 31, first: first + 360 } }, "tomorrow");
+    expect((await rows(f.t)).map((r) => r.at)).toEqual([at(8, 0, 360)]);
   });
 
   it("starts tomorrow and is due on the day of the week before: more than a week ahead", async () => {

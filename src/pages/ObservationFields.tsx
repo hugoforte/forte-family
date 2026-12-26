@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ConvexError } from "convex/values";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { ObservationKind } from "../../convex/lib/observationRules";
@@ -14,6 +16,18 @@ export function nameOf(person: Person, people: Person[]): string {
   if (person.isMe) return "Mine";
   const shared = people.some((p) => p._id !== person._id && firstName(p.name) === firstName(person.name));
   return shared ? person.name : firstName(person.name);
+}
+
+// Whose Health a page shows. It stays with the address, for the way back to the
+// same Health: an id says nothing of it.
+export function useWhose(): [string | undefined, (id: string) => void] {
+  const carried = useLocation().state as { whose?: string } | null;
+  const [whose, setWhose] = useState(carried?.whose);
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (carried?.whose !== whose) void navigate(".", { replace: true, state: { whose } });
+  }, [carried, whose, navigate]);
+  return [whose, setWhose];
 }
 
 // A button for each Member whose Health the viewer may open, the shown one on.

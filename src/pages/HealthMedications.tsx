@@ -1,9 +1,10 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { isAsNeeded } from "../../convex/lib/medicationRules";
+import { isAsNeeded, nextDayIn } from "../../convex/lib/medicationRules";
 import type { MedicationAsk } from "../../convex/lib/medications";
 import type { Notify } from "../design/changedSince";
 import { Empty } from "../design/Empty";
@@ -18,7 +19,7 @@ import { ToProposals } from "./HealthVisits";
 import { MedicationForm } from "./MedicationForm";
 import { MedicationText } from "./MedicationText";
 import { nameOf, WhoSees } from "./ObservationFields";
-import { lastSchedule, typedOf, useOpenMedication, type Medication } from "./openMedication";
+import { lastSchedule, typedAgain, useOpenMedication, type Medication } from "./openMedication";
 import { RemindersArrive } from "./RemindersArrive";
 
 // A Member's Medications: today's Doses first, then the list of what they
@@ -45,7 +46,7 @@ export function HealthMedications({ viewer }: { viewer: Doc<"members"> }) {
           }}
           onAddAgain={(stopped) => {
             clear();
-            medication.open(person._id, null, { start: typedOf(stopped), opener: stopped._id });
+            medication.open(person._id, null, { start: typedAgain(stopped), opener: stopped._id });
           }}
         />
       )}
@@ -86,6 +87,11 @@ function Lists({
         <PagePart what="The Doses" failed={(text) => text}>
           <DosesToday of={of} person={person} hasMedications={taken.length > 0} during={during} />
         </PagePart>
+        {taken.length + stopped.length > 0 && (
+          <Link to="/health/medications/past" state={{ whose: person._id }} className="btn btn-secondary btn-block">
+            Past Doses
+          </Link>
+        )}
       </div>
       <div className="col">
         {news.length > 0 && (
@@ -159,7 +165,7 @@ function TakenRow({ viewer, person, people, now, medication, ask, onOpen }: RowP
       {next && (
         <p className="note w-full">
           From {startOfDay(next.from, 0) === startOfDay(now, -1) ? "tomorrow" : formatDate(next.from, now)}: {next.amount !== undefined && `${next.amount}, `}
-          {timingText(next, now).replace(/^(Every|As)/, (word) => word.toLowerCase())}
+          {timingText(next, now, next.from).replace(/^(Every|As)/, (word) => word.toLowerCase())}
         </p>
       )}
       <Asked viewer={viewer} person={person} people={people} now={now} ask={ask} />
@@ -219,7 +225,7 @@ function Asked({ viewer, person, people, now, ask }: { viewer: Doc<"members">; p
   return (
     <div className="visit-asked">
       <p className="meta">{ask.ask === "stop" ? `${who} to stop it.` : ask.ask === "delete" ? `${who} to delete it.` : `${who} to change it to this:`}</p>
-      {ask.then && <MedicationText medication={ask.then} now={now} isChoice />}
+      {ask.then && <MedicationText medication={ask.then} now={now} starts={ask.starts === "tomorrow" ? nextDayIn(now, ask.then.timeZone) : undefined} isChoice />}
       {viewer.role === "parent" && <ToProposals />}
     </div>
   );

@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { nextDayIn } from "../../convex/lib/medicationRules";
 import type { WeightUnit } from "../../convex/lib/trainingRules";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
@@ -133,7 +134,9 @@ function MedicationChange({ now, then, starts, isStop }: OfMedication & { isStop
         // What it leaves unsaid of the Reminder stays as it is.
         then={then && { ...then, remind: then.remind ?? now?.remind }}
         gone={isStop ? "This would be stopped, and no Dose of it is due from then on" : "This would be deleted, with every Dose marked for it"}
-        text={(medication) => <MedicationText medication={medication} now={today} isChoice={then !== undefined} />}
+        text={(medication) => (
+          <MedicationText medication={medication} now={today} starts={medication !== now && starts === "tomorrow" ? nextDayIn(today, medication.timeZone) : undefined} isChoice={then !== undefined} />
+        )}
       />
       {now && then && starts && <p className="meta">{startsText}</p>}
     </>

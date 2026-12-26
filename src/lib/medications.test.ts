@@ -1,7 +1,31 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EVERY_DAY, type MedicationFields } from "../../convex/lib/medicationRules";
-import { atText, byDay, canUndo, changedInMedication, dueText, reminderText, schedulesAt, sinceText, standingOf, timingText, weekdayName, whoText, zoneName, zonesToPick, type DueDose, type Mark } from "./medications";
-import { deviceTimeZone } from "./time";
+import { dayOf } from "../../convex/lib/repeat";
+import {
+  atText,
+  byDay,
+  canChange,
+  canUndo,
+  changedInMedication,
+  daysOf,
+  dueText,
+  markedText,
+  nextDaysText,
+  reminderText,
+  schedulesAt,
+  sinceText,
+  standingOf,
+  timingText,
+  weekdayName,
+  whenOf,
+  whoText,
+  zoneName,
+  zonesToPick,
+  type DueDose,
+  type Mark,
+  type PastDoses,
+} from "./medications";
+import { deviceTimeZone, fromDateInput, toDateInput } from "./time";
 
 // All made up.
 const MIN = 60_000;
@@ -9,7 +33,8 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const NOW = new Date(2026, 11, 26, 10, 0).getTime();
 const here = deviceTimeZone();
-const TABLET: MedicationFields = { name: "White tablet", amount: "10 mg", times: [480, 1200], days: EVERY_DAY, timeZone: here };
+const TODAY = dayOf(NOW, here);
+const TABLET: MedicationFields & { every?: undefined } = { name: "White tablet", amount: "10 mg", times: [480, 1200], days: EVERY_DAY, timeZone: here };
 const mark = (over: object = {}): Mark => ({ _id: "d1", status: "taken", at: NOW - HOUR, by: { name: "Avery Marlowe", isMe: false }, ...over }) as Mark;
 const due = (dueAt: number, dose?: Mark): DueDose => ({ medicationId: "m1", name: "White tablet", amount: "10 mg", timeZone: here, dueAt, dose }) as DueDose;
 
@@ -27,6 +52,31 @@ describe("when a Medication is taken", () => {
     [{ times: [], days: [] }, "As needed"],
   ])("%o reads as %s", (over, text) => {
     expect(timingText({ ...TABLET, ...over }, NOW)).toBe(text);
+  });
+
+  it("says two of its days where it is taken every few, from today on or from when it starts", () => {
+    const every = (days: number, first: number, starts?: number) => timingText({ ...TABLET, times: [480], days: [], every: { days, first: TODAY + first } }, NOW, starts);
+    expect(every(2, 0)).toBe("Every other day (Dec 26, Dec 28, …) at 8:00 AM");
+    expect(every(2, -3)).toBe("Every other day (Dec 27, Dec 29, …) at 8:00 AM");
+    expect(every(3, 0, NOW + DAY)).toBe("Every 3 days (Dec 29, Jan 1, …) at 8:00 AM");
+    // What started long ago goes on from today.
+    expect(every(31, 0, NOW - 90 * DAY)).toBe("Every 31 days (Dec 26, Jan 26, …) at 8:00 AM");
+    // Half a year off, the year is no longer clear.
+    expect(every(2, 200)).toBe("Every other day (Jul 14, 2027, Jul 16, 2027, …) at 8:00 AM");
+  });
+
+  it("says the next days on its own clock, each once, with a change that starts between them", () => {
+    const schedule = (first: number, over: object = {}) => ({ ...TABLET, days: [], every: { days: 2, first: TODAY + first }, from: NOW - DAY, ...over });
+    // 8:00 AM is over, 8:00 PM is not.
+    expect(nextDaysText([schedule(0)], here, NOW)).toBe("today, then Mon, Dec 28, then Wed, Dec 30");
+    expect(nextDaysText([schedule(0, { times: [480] })], here, NOW)).toBe("Mon, Dec 28, then Wed, Dec 30, then Fri, Jan 1");
+    expect(nextDaysText([schedule(1)], here, NOW)).toBe("tomorrow, then Tue, Dec 29, then Thu, Dec 31");
+    const [a, b] = [{ ...TABLET, from: NOW - DAY, until: NOW + 14 * HOUR }, schedule(3, { from: NOW + 14 * HOUR })];
+    expect(nextDaysText([a, b], here, NOW)).toBe("today, then Tue, Dec 29, then Thu, Dec 31");
+    // Today in Tokyo is another date.
+    const tokyo = "Asia/Tokyo";
+    const there = dayOf(NOW, tokyo);
+    expect(nextDaysText([schedule(0, { timeZone: tokyo, times: [1439], every: { days: 2, first: there } })], tokyo, NOW)).toMatch(/^today, then /);
   });
 
   it("names the clock it goes by where this device shows another", () => {
@@ -63,6 +113,9 @@ it("says what a change changes", () => {
   expect(says({ amount: "20 mg" })).toBe("how much");
   expect(says({ days: [1] })).toBe("when");
   expect(says({ timeZone: "Asia/Tokyo" })).toBe("when");
+  expect(says({ days: [], every: { days: 2, first: TODAY } })).toBe("when");
+  expect(changedInMedication({ ...TABLET, days: [], every: { days: 2, first: TODAY } }, { ...TABLET, days: [], every: { days: 2, first: TODAY + 1 } })).toBe("when");
+  expect(says({ every: null as never, amount: "20 mg" })).toBe("how much");
   expect(says({ name: "Oval tablet", amount: undefined, times: [540] })).toBe("the name, how much, and when");
   const reminded = { ...TABLET, remind: true };
   expect(says({ remind: false }, reminded)).toBe("the Reminder");
@@ -122,4 +175,35 @@ describe("a Dose", () => {
   it("says in hours how long ago the last one was, also over midnight, and in days after two", () => {
     expect([0, 5 * MIN, 3 * HOUR, 11 * HOUR, 47 * HOUR, 49 * HOUR].map((ago) => sinceText(NOW - ago, NOW))).toEqual(["just now", "5 min ago", "3 h ago", "11 h ago", "47 h ago", "2 days ago"]);
   });
+});
+
+describe("past Doses", () => {
+  const dayAt = (date: number, hour: number) => new Date(2026, 11, date, hour).getTime();
+  const taken = (at: number, _id: string) => ({ medicationId: "m2", name: "Blue drops", dose: mark({ _id, at }) }) as PastDoses["asNeeded"][number];
+
+  it("are in days, the newest first and each from its morning on, those taken as needed among them", () => {
+    const days = daysOf({ scheduled: [due(dayAt(23, 8)), due(dayAt(23, 20)), due(dayAt(24, 0))], asNeeded: [taken(dayAt(23, 12), "a"), taken(dayAt(21, 23), "b")] });
+    expect(days.map(({ day, doses }) => [new Date(day).getDate(), doses.map((d) => new Date(whenOf(d)).getHours())])).toEqual([
+      [24, [0]],
+      [23, [8, 12, 20]],
+      [21, [23]],
+    ]);
+    expect(daysOf({ scheduled: [], asNeeded: [] })).toEqual([]);
+  });
+
+  it("say when one was marked, with the date where that was another day", () => {
+    const day = dayAt(23, 0);
+    expect(markedText(dayAt(23, 8), day, NOW)).toBe("at 8:00 AM");
+    expect(markedText(dayAt(24, 0), day, NOW)).toBe("on Thu, Dec 24, 12:00 AM");
+    expect(markedText(new Date(2025, 11, 23, 8).getTime(), day, NOW)).toBe("on Dec 23, 2025, 8:00 AM");
+  });
+
+  it("can be changed for three days", () => {
+    expect([0, 3 * DAY, 3 * DAY + 1].map((ago) => canChange(NOW - ago, NOW))).toEqual([true, true, false]);
+  });
+});
+
+it("reads the date of a date input as a day of the calendar, and gives it back", () => {
+  expect([fromDateInput(""), fromDateInput("2026-13-01"), fromDateInput("1970-01-02")]).toEqual([undefined, undefined, 1]);
+  for (const date of ["2026-12-26", "2028-02-29", "1999-12-31"]) expect(toDateInput(fromDateInput(date)!)).toBe(date);
 });

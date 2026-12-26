@@ -173,7 +173,7 @@ A medicine or supplement a Member takes, on a Schedule.
 _Avoid_: Med, drug, prescription
 
 **Schedule**:
-When a Medication is meant to be taken.
+When a Medication is meant to be taken: at times of the day, on every day, on days of the week or every few days, or as needed.
 _Avoid_: Regimen
 
 **Dose**:

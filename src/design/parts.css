@@ -347,7 +347,8 @@
   .dose > .btn { flex: none; min-width: min(7rem, 100%); max-width: min(8rem, 100%); line-height: 1.25rem; text-wrap: balance; }
   .dose-mark { display: inline-flex; flex: none; align-items: center; gap: 0.375rem; min-height: 3rem; font-size: 1.0625rem; font-weight: var(--ff-bold); color: var(--ff-accent); }
   .dose-mark > svg { flex: none; padding: 0.1875rem; border: 1.5px solid var(--ff-accent); border-radius: 999px; background: var(--ff-accent); color: var(--ff-on-accent); }
-  .dose-mark.is-missed { color: var(--ff-ink-2); }
+  .dose-mark:is(.is-missed, .is-none) { color: var(--ff-ink-2); }
+  .dose-mark.is-none { font-size: 0.875rem; font-weight: 400; }
   .dose-mark.is-missed > svg { border-color: var(--ff-ink-2); background: none; color: inherit; }
   /* A time of the day, and the × that takes it away: below it when large text
      needs the room, which then leaves no place for the browser's clock. */
@@ -359,8 +360,15 @@
     .dose-time > .input { padding-right: 0.5rem; padding-left: 0.5rem; }
     .dose-time > .input::-webkit-calendar-picker-indicator { display: none; }
   }
+  /* A date is whole there too, and a tap on it still opens the calendar. */
+  .field:has(> [type="date"]) { container-type: inline-size; }
+  @container (max-width: 8rem) {
+    .field > .input[type="date"] { padding-right: 0.25rem; padding-left: 0.5rem; }
+    .field > .input[type="date"]::-webkit-calendar-picker-indicator { display: none; }
+  }
   /* The days of the week, as wide as each other however many share a line. */
   .day-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.25rem, 1fr)); gap: 0.375rem; }
+  .next-days { font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; text-wrap: balance; }
   .visit-asked { display: grid; gap: 0.25rem; flex: 1 1 100%; min-width: 0; padding-left: 0.75rem; border-left: 3px solid var(--ff-hair); }
   .row-title > .meta { font-size: inherit; line-height: inherit; font-weight: 400; }
   .subline { display: block; }

@@ -1,5 +1,6 @@
 import { EVERY_DAY, type MedicationFields } from "./lib/medicationRules";
 import type { ObservationKind } from "./lib/observationRules";
+import { dayOf } from "./lib/repeat";
 import type { VisitKind } from "./lib/visitRules";
 
 // Made-up Members for preview deployments and end-to-end tests. The test
@@ -71,22 +72,25 @@ export function demoVisits(email: (typeof DEMO_MEMBERS)[number]["email"], now: n
 // Made-up Medications: nothing with these names is sold. No Dose of them is
 // marked yet, so there is one to mark at any time of the day.
 const DEMO_TIME_ZONE = "America/New_York";
-const DEMO_MEDICATIONS: Record<(typeof DEMO_MEMBERS)[number]["email"], { name: string; amount: string; hours: number[] }[]> = {
+const DEMO_MEDICATIONS: Record<(typeof DEMO_MEMBERS)[number]["email"], { name: string; amount: string; hours: number[]; everyDays?: number }[]> = {
   "e2e-parent@example.org": [
     { name: "Example tablet", amount: "1 tablet", hours: [8, 20] },
     { name: "Example drops", amount: "2 drops", hours: [] },
+    // Due today, whichever day that is.
+    { name: "Example capsule", amount: "1 capsule", hours: [9], everyDays: 2 },
   ],
   "alex@example.org": [],
   "e2e-child@example.org": [{ name: "Example syrup", amount: "5 ml", hours: [7, 13, 19] }],
   "robin@example.org": [],
 };
 
-export function demoMedications(email: (typeof DEMO_MEMBERS)[number]["email"]): MedicationFields[] {
-  return DEMO_MEDICATIONS[email].map(({ name, amount, hours }) => ({
+export function demoMedications(email: (typeof DEMO_MEMBERS)[number]["email"], now: number): MedicationFields[] {
+  return DEMO_MEDICATIONS[email].map(({ name, amount, hours, everyDays }) => ({
     name,
     amount,
     times: hours.map((hour) => hour * 60),
-    days: hours.length === 0 ? [] : EVERY_DAY,
+    days: hours.length === 0 || everyDays ? [] : EVERY_DAY,
+    every: everyDays ? { days: everyDays, first: dayOf(now, DEMO_TIME_ZONE) } : null,
     timeZone: DEMO_TIME_ZONE,
     remind: hours.length > 0,
   }));

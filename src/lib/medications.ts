@@ -2,10 +2,12 @@
 // of Health say it. None of it says what someone should take, or when.
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
-import { EVERY_DAY, isAsNeeded, type MedicationFields, type Schedule, type Timing } from "../../convex/lib/medicationRules";
-import { agoText, dayText, deviceTimeZone, startOfDay } from "./time";
+import { CHANGES_FOR, dayInTurn, EVERY_DAY, isAsNeeded, nextDueAt, sameDays, type EveryFew, type MedicationFields, type Schedule } from "../../convex/lib/medicationRules";
+import { dayOf } from "../../convex/lib/repeat";
+import { agoText, dayText, deviceTimeZone, formatWhenInYears, startOfDay } from "./time";
 
 export type Doses = FunctionReturnType<typeof api.health.doses>;
+export type PastDoses = FunctionReturnType<typeof api.health.pastDoses>;
 export type DueDose = Doses["scheduled"][number];
 export type AsNeeded = Doses["asNeeded"][number];
 export type Mark = NonNullable<DueDose["dose"]>;
@@ -30,6 +32,34 @@ function daysText(days: number[]): string {
   return and(days.map((day) => weekdayName(day)));
 }
 
+// "Every other day", or "Every 3 days".
+const everyText = (days: number): string => (days === 2 ? "Every other day" : `Every ${days} days`);
+
+// "Dec 28" or "Mon, Dec 28", by the number of the day (dayOf). With the year
+// where one this far from today could be taken for another year's.
+function dateText(day: number, today: number, weekday?: "short"): string {
+  const year = Math.abs(day - today) > 180 ? "numeric" : undefined;
+  return new Date(day * 24 * HOUR).toLocaleDateString(undefined, { weekday, year, month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+// Two of its days say which ones they are, as "every other day" alone does not.
+function everyFewText(every: EveryFew, from: number, today: number): string {
+  const next = dayInTurn(every, from);
+  return `${everyText(every.days)} (${dateText(next, today)}, ${dateText(next + every.days, today)}, …)`;
+}
+
+// "today, then Mon, Dec 28, then Wed, Dec 30": the next days on which a Dose is
+// due by these schedules, on the clock of the time zone.
+export function nextDaysText(schedules: Schedule[], timeZone: string, now: number): string {
+  const today = dayOf(now, timeZone);
+  const days: number[] = [];
+  for (let at = nextDueAt(schedules, now); at !== undefined && days.length < 3; at = nextDueAt(schedules, at + 1)) {
+    const day = dayOf(at, timeZone);
+    if (!days.includes(day)) days.push(day);
+  }
+  return days.map((day) => (day === today ? "today" : day === today + 1 ? "tomorrow" : dateText(day, today, "short"))).join(", then ");
+}
+
 // "New York", from "America/New_York".
 export const zoneName = (timeZone: string): string => timeZone.split("/").pop()!.replace(/_/g, " ");
 
@@ -46,11 +76,14 @@ export function zonesToPick(used: string[], now: number): string[] {
   return zones;
 }
 
-// "Every day at 8:00 AM and 8:00 PM", in the time zone it is taken by.
-export function timingText(timing: Timing, now: number): string {
+// "Every day at 8:00 AM and 8:00 PM", in the time zone it is taken by. One that
+// is taken every few days says its days from now on, or from when it starts.
+export function timingText(timing: Pick<MedicationFields, "times" | "days" | "every" | "timeZone">, now: number, starts = now): string {
   if (isAsNeeded(timing)) return "As needed";
-  const zone = sameClock(timing.timeZone, deviceTimeZone(), now) ? "" : ` (${zoneName(timing.timeZone)} time)`;
-  return `${daysText(timing.days)} at ${and(timing.times.map(minutesText))}${zone}`;
+  const { every, timeZone } = timing;
+  const zone = sameClock(timeZone, deviceTimeZone(), now) ? "" : ` (${zoneName(timeZone)} time)`;
+  const days = every ? everyFewText(every, dayOf(Math.max(now, starts), timeZone), dayOf(now, timeZone)) : daysText(timing.days);
+  return `${days} at ${and(timing.times.map(minutesText))}${zone}`;
 }
 
 // ", with a Reminder", after its times. That it has none is said only where
@@ -81,7 +114,7 @@ export function changedInMedication(now: MedicationFields, then: MedicationField
     [
       now.name !== then.name && "the name",
       now.amount !== then.amount && "how much",
-      (now.times.join() !== then.times.join() || now.days.join() !== then.days.join() || now.timeZone !== then.timeZone) && "when",
+      (now.times.join() !== then.times.join() || !sameDays(now, then) || now.timeZone !== then.timeZone) && "when",
       then.remind !== undefined && !isAsNeeded(then) && now.remind !== then.remind && "the Reminder",
     ].filter((part) => part !== false),
   );
@@ -111,6 +144,26 @@ export function byDay(scheduled: DueDose[], now: number): { today: DueDose[]; ye
     marked: before.filter(wasMarked),
   };
 }
+
+// Whether a Dose can still be marked, or its mark be taken back, by when it was
+// due or, as needed, when it was taken.
+export const canChange = (at: number, now: number): boolean => at >= now - CHANGES_FOR;
+
+// Doses of the past, the newest day first and each day from its morning on.
+export type PastDose = DueDose | PastDoses["asNeeded"][number];
+export const whenOf = (d: PastDose): number => ("dueAt" in d ? d.dueAt : d.dose.at);
+export function daysOf({ scheduled, asNeeded }: Pick<PastDoses, "scheduled" | "asNeeded">): { day: number; doses: PastDose[] }[] {
+  const days = new Map<number, PastDose[]>();
+  for (const d of [...scheduled, ...asNeeded].sort((a, b) => whenOf(a) - whenOf(b))) {
+    const day = startOfDay(whenOf(d), 0);
+    days.set(day, [...(days.get(day) ?? []), d]);
+  }
+  return [...days].map(([day, doses]) => ({ day, doses })).reverse();
+}
+
+// When it was marked, under the heading of a day: the time alone, or the date
+// with it where that was another day.
+export const markedText = (at: number, day: number, now: number): string => (startOfDay(at, 0) === day ? `at ${clockText(at)}` : `on ${formatWhenInYears(at, now)}`);
 
 // With `first`, as a sentence begins.
 export function whoText({ by }: Pick<Mark, "by">, first = false): string {
