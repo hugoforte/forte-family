@@ -9,7 +9,13 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
 import { getCaller } from "./lib/access";
-import { openEvent, readCopies, readWeek } from "./lib/calendarAccess";
+import { hasCalendar, openEvent, readCopies, readWeek } from "./lib/calendarAccess";
+
+// Whether the caller has a calendar to see. The app shows the Calendar only then.
+export const isShown = query({
+  args: {},
+  handler: async (ctx) => await hasCalendar(ctx, await getCaller(ctx)),
+});
 
 // The calendars that the caller may see, with their Events of the seven days
 // from `first`, a day by its number (lib/repeat.ts).

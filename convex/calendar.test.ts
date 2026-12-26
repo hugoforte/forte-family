@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
+import { CALENDAR_CONNECTORS } from "./connectors";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
-import { MAX_WEEK_ROWS, NO_SUCH_EVENT, openEvent, readCopies, readWeek } from "./lib/calendarAccess";
+import { hasCalendar, MAX_WEEK_ROWS, NO_SUCH_EVENT, openEvent, readCopies, readWeek } from "./lib/calendarAccess";
 import { FORGOTTEN_AT_ONCE } from "./lib/calendarCopy";
 import { proposalKinds } from "./lib/proposals";
 import { familyWithParentAndChild, newTest } from "./test.setup";
@@ -127,11 +128,17 @@ type CalendarFunction = {
   call: (as: As, eventId: string) => Promise<unknown>;
   core: (ctx: MutationCtx, caller: Caller, eventId: string) => Promise<unknown>;
   // One that opens one Event refuses the rest; one that lists leaves them out;
-  // one tells of the calendars alone, by their ids.
-  opens: "one" | "all" | "none";
+  // one tells of the calendars alone, by their ids; one says yes or no, and
+  // nothing else.
+  opens: "one" | "all" | "ids" | "yes";
 };
 
 const FUNCTIONS: Record<string, CalendarFunction> = {
+  "calendar:isShown": {
+    call: (as) => as.query(api.calendar.isShown, {}),
+    core: (ctx, caller) => hasCalendar(ctx, caller),
+    opens: "yes",
+  },
   "calendar:week": {
     call: (as) => as.query(api.calendar.week, { first: FIRST }),
     core: (ctx, caller) => readWeek(ctx, caller, FIRST),
@@ -140,7 +147,7 @@ const FUNCTIONS: Record<string, CalendarFunction> = {
   "calendar:copies": {
     call: (as) => as.query(api.calendar.copies, {}),
     core: (ctx, caller) => readCopies(ctx, caller),
-    opens: "none",
+    opens: "ids",
   },
   "calendar:event": {
     call: (as, eventId) => as.query(api.calendar.event, { eventId }),
@@ -204,12 +211,16 @@ describe("every Calendar function", () => {
           const { as, made } = await family(t);
           for (const key of KEYS) {
             const result = JSON.stringify(await fn.call(as[person], made[key].eventId).catch((err: ConvexError<string>) => ({ refused: err.data })));
+            if (fn.opens === "yes") {
+              expect(result).toBe("true");
+              continue;
+            }
             if (fn.opens === "one") {
               if (mayOpen(person, key)) for (const word of Object.values(words(key))) expect(result).toContain(word);
               else expect([key, result]).toEqual([key, JSON.stringify({ refused: NO_SUCH_EVENT })]);
               continue;
             }
-            if (fn.opens === "none") {
+            if (fn.opens === "ids") {
               for (const word of Object.values(words(key))) expect(result).not.toContain(word);
               expect([key, result.includes(made[key].calendarId)]).toEqual([key, mayOpen(person, key) || key === "notShared"]);
               continue;
@@ -253,7 +264,7 @@ describe("every Calendar function", () => {
         const usual = await all();
         for (const level of ACCESS_LEVELS) {
           await as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: ids.sam }, area: "calendar", level });
-          expect([level, await all()]).toEqual([level, level === "off" ? KEYS.map(() => "No Access to Calendar") : usual]);
+          expect([level, await all()]).toEqual([level, level === "off" ? KEYS.map(() => (fn.opens === "yes" ? false : "No Access to Calendar")) : usual]);
         }
       });
     });
@@ -284,6 +295,8 @@ describe("one answer for no", () => {
     expect(await asNone.sam.query(api.calendar.week, { first: FIRST })).toEqual(empty);
     expect(await as.sam.query(api.calendar.week, { first: FIRST })).toEqual(empty);
     expect([await asNone.sam.query(api.calendar.copies, {}), await as.sam.query(api.calendar.copies, {})]).toEqual([[], []]);
+    const isShown = async (who: As) => await who.query(api.calendar.isShown, {});
+    expect([await isShown(asNone.pat), await isShown(asNone.sam), await isShown(as.sam), await isShown(as.pat)]).toEqual([false, false, false, true]);
     expect((await as.pat.query(api.calendar.week, { first: FIRST })).calendars).toHaveLength(1);
   });
 
@@ -417,14 +430,25 @@ describe("calendar.week", () => {
 });
 
 describe("calendar.copies", () => {
-  it("says when each was last read, and of one that never was, nothing", async () => {
-    const t = newTest();
-    const { as } = await members(t);
-    const [read, never] = [await add(t, "read"), await add(t, "never", { readFrom: undefined, readTo: undefined, reads: { lastReadAt: undefined } })];
-    expect(await as.sam.query(api.calendar.copies, {})).toEqual([
-      { _id: read.calendarId, lastReadAt: at(0, 9), trouble: undefined },
-      { _id: never.calendarId, lastReadAt: undefined, trouble: undefined },
-    ]);
+  // The page says that a copy is old, also when no read is tried or none ends.
+  it.each([
+    [15, 60],
+    [60, 180],
+  ])("says when each was read, and until when that holds good: read every %d minutes, for %d", async (everyMinutes, minutes) => {
+    CALENDAR_CONNECTORS.fake = { id: "fake", name: "Fake Calendar", area: "calendar", arrives: { kind: "poll", everyMinutes }, read: async () => ({ changes: [] }) };
+    try {
+      vi.stubEnv("CONNECTORS", "fake");
+      const t = newTest();
+      const { as } = await members(t);
+      const read = await add(t, "read");
+      const never = await add(t, "never", { readFrom: undefined, readTo: undefined, reads: { lastReadAt: undefined } });
+      expect(await as.sam.query(api.calendar.copies, {})).toEqual([
+        { _id: read.calendarId, lastReadAt: at(0, 9), freshUntil: at(0, 9) + minutes * 60_000, trouble: undefined },
+        { _id: never.calendarId, lastReadAt: undefined, freshUntil: undefined, trouble: undefined },
+      ]);
+    } finally {
+      delete CALENDAR_CONNECTORS.fake;
+    }
   });
 
   it("says that a calendar could not be read, or is no longer shared, and in no other words", async () => {
@@ -477,14 +501,43 @@ describe("calendar.event", () => {
       isCut: true,
       link: "https://calendar.example.com/one",
       who: [{ _id: ids.sam, name: "Sam" }],
-      calendar: { _id: calendarId, name: words("one").calendar, color: "green" },
-      seenBy: [
-        { _id: ids.pat, name: "Pat" },
-        { _id: ids.sam, name: "Sam" },
+      calendars: [
+        {
+          _id: calendarId,
+          name: words("one").calendar,
+          color: "green",
+          seenBy: [
+            { _id: ids.pat, name: "Pat" },
+            { _id: ids.sam, name: "Sam" },
+          ],
+        },
       ],
     });
     await t.run(async (ctx) => void (await ctx.db.patch("calendars", calendarId, { shownTo: "everyone" })));
-    expect(await as.robin.query(api.calendar.event, { eventId })).toMatchObject({ seenBy: "everyone", isCut: true });
+    expect(await as.robin.query(api.calendar.event, { eventId })).toMatchObject({ calendars: [{ seenBy: "everyone" }], isCut: true });
+  });
+
+  it("names both calendars of the same Event, and to who may see one of them that one alone", async () => {
+    const t = newTest();
+    const { as, ids } = await members(t);
+    const [{ calendarId: parents, eventId }, all] = [
+      await add(t, "one", { shownTo: "parents" }, { uid: "same", memberIds: [ids.robin] }),
+      await add(t, "two", {}, { uid: "same", memberIds: [ids.sam] }, { uid: "another" }),
+    ];
+    // Gone from the service, moved to another time, or Busy: no part of it.
+    await add(t, "gone", { notSharedSince: at(0, 9) }, { uid: "same" });
+    await add(t, "moved", {}, { uid: "same", startAt: at(1, 17) });
+    await add(t, "busy", {}, { uid: "same", isBusy: true });
+    for (const id of [eventId, all.eventId]) {
+      const { calendars, who } = await as.pat.query(api.calendar.event, { eventId: id });
+      expect(calendars.map((c) => [c._id, c.seenBy])).toEqual([
+        [parents, "parents"],
+        [all.calendarId, "everyone"],
+      ]);
+      expect(who.map(({ name }) => name).sort()).toEqual(["Robin", "Sam"]);
+    }
+    const sams = await as.sam.query(api.calendar.event, { eventId: all.eventId });
+    expect([sams.calendars.map((c) => c._id), sams.who.map(({ name }) => name)]).toEqual([[all.calendarId], ["Sam"]]);
   });
 });
 
