@@ -274,7 +274,7 @@ it("is worked out by the pages of Health and by nothing else", () => {
   const users = (what: RegExp) => Object.keys(sources).filter((file) => what.test(sources[file])).sort();
   expect(users(/\bworksOut\(/)).toEqual(["../../convex/lib/healthRules.ts", "../design/healthUi.tsx"]);
   expect(users(/\buseRecent\(|<Alerts\b/)).toEqual(["../design/healthUi.tsx", "./Health.tsx", "./HealthTrends.tsx"]);
-  expect(users(/\bhealth\.recent\b/)).toEqual(["../design/healthUi.tsx"]);
+  expect(users(/\bhealth\.recent\b/)).toEqual(["../design/healthUi.tsx", "../lib/summary.ts", "./HealthSummary.tsx"]);
 });
 
 describe("while it loads, and when it fails", () => {

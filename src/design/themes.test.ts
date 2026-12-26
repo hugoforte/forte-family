@@ -91,9 +91,11 @@ it("works out contrast as WCAG does", () => {
 
 // A browser prints what is fixed to the window on every page, over the words.
 // Of a report it prints the whole page, and not the one made for the screen.
-it("prints neither the tab bar, the link to skip it, nor what moves a report", () => {
+// Of a page with a doctor's summary it prints the summary and nothing beside it,
+// and nothing at all while a sign-out asks its question.
+it("prints neither the tab bar, the link to skip it, what moves a report, nor what is beside a summary", () => {
   const hidden = rulesOf(parts).filter((rule) => (rule.parent as AtRule).params === "print" && rule.nodes.some((d) => d.toString() === "display: none"));
-  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link", ".doc-tools", ".beside-switch", ".doc-page > .doc-whole + canvas"]);
+  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link", ".doc-tools", ".beside-switch", ".doc-page > .doc-whole + canvas", ".paper-out > .paper-measure", "body:has([hidden] > .shell) > .paper-out", "body:has(> .paper-out):not(:has([hidden] > .shell)) > :not(.paper-out)"]);
 });
 
 // One that is larger than its column on the screen would lose its right side.
@@ -238,7 +240,8 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
       const colors: string[] = [];
       parts.walkDecls(/^--ff-/, (d) => void (/^(#|rgb)/.test(d.value) && colors.push(d.prop)));
       expect(colors.length).toBeGreaterThan(15);
-      expect(colors.filter((token) => !tokens.has(token))).toEqual([]);
+      // But for a summary's paper, which looks the same in every theme.
+      expect(colors.filter((token) => !tokens.has(token))).toEqual(["--ff-paper", "--ff-paper-ink", "--ff-paper-line"]);
       expect(valueOf(tokens.get("--ff-page")!, tokens) === valueOf(light.get("--ff-page")!, light)).toBe(mode === "light");
     });
 
