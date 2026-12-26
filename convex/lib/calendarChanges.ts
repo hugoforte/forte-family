@@ -29,7 +29,8 @@ const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 
 // Of the whole Family together. Each try counts, also one that came to nothing, so
-// that a fault that writes again and again ends here.
+// that a fault that writes again and again ends here. What Children do without a Parent's
+// yes takes up half at most: a Parent can still write, say yes, and take back.
 export const MAX_AN_HOUR = 20;
 export const MAX_A_DAY = 50;
 const FORGOTTEN_AT_ONCE = 100;
@@ -94,6 +95,7 @@ const countSince = async (ctx: MutationCtx, since: number, limit: number) =>
     .take(limit);
 
 export const TOO_MANY = `The app has changed the calendars as often as it may for now: at most ${MAX_AN_HOUR} times in an hour and ${MAX_A_DAY} in a day, for all of you together. Try again later.`;
+export const TOO_MANY_OF_CHILDREN = `Children may change the calendars at most ${MAX_AN_HOUR / 2} times in an hour and ${MAX_A_DAY / 2} in a day, all Children together. Try again later.`;
 
 export type EventChangeRow = Doc<"eventChanges">;
 export type Write = Pick<EventChangeRow, "calendarId" | "externalId" | "kind" | "takesBackId" | "mark" | "asked" | "version" | "before" | "fields" | "isTheirs" | "proposalId">;
@@ -106,6 +108,11 @@ export async function putChange(ctx: MutationCtx, asking: Caller, change: Write)
   const today = await countSince(ctx, now - DAY_MS, MAX_A_DAY);
   const thisHour = today.filter((row) => row.at > now - HOUR_MS);
   if (today.length >= MAX_A_DAY || thisHour.length >= MAX_AN_HOUR) throw new ConvexError(TOO_MANY);
+  if (by.role === "child" && !change.proposalId) {
+    const parents = await parentIds(ctx);
+    const doneAlone = (rows: EventChangeRow[]) => rows.filter((row) => !row.proposalId && !parents.includes(row.byId)).length;
+    if (doneAlone(today) >= MAX_A_DAY / 2 || doneAlone(thisHour) >= MAX_AN_HOUR / 2) throw new ConvexError(TOO_MANY_OF_CHILDREN);
+  }
   const isLast = today.length + 1 === MAX_A_DAY || thisHour.length + 1 === MAX_AN_HOUR;
   const toldParents = isLast && !thisHour.some((row) => row.toldParents) ? true : undefined;
   const changeId = await ctx.db.insert("eventChanges", { ...change, status: "waiting", byId: by._id, at: now, toldParents });
@@ -377,18 +384,23 @@ export async function settleWrite(ctx: MutationCtx, changeId: ChangeId, result: 
   await recordChangeIn(ctx, "calendar", "event.changed", { kind: "member", member }, isFor.length === 1 ? isFor[0]._id : undefined, `${wordsFor(change)}${names && ` for ${names}`}`);
 }
 
-// A Parent said yes to it, and it was not done, or nobody knows: whoever asked and that
-// Parent have left the page by then, so both are told, if they see its calendar still.
-// So is every Parent, by the Activity, which has the yes.
+// It was not done, or nobody knows. Of what a Parent said yes to, whoever asked and that
+// Parent have left the page by then, so both are told, if they see its calendar still. So
+// is every Parent, by the Activity, which has the yes. Of what a Child did alone, the
+// Child is told: they may have left too, and only Parents have the list of the writes.
 async function tellOfFailure(ctx: MutationCtx, { _id, calendarId, byId, proposalId }: EventChangeRow): Promise<void> {
   const proposal = proposalId && (await ctx.db.get("proposals", proposalId));
-  if (!proposal) return;
-  const [child, parent] = await Promise.all([byId, proposal.decidedById].map(async (id) => (id ? await ctx.db.get("members", id) : null)));
+  const [child, parent] = await Promise.all([byId, proposal?.decidedById].map(async (id) => (id ? await ctx.db.get("members", id) : null)));
   const tell = async (member: Doc<"members"> | null, body: string, url: string) => {
     if (member && (await calendarsOf(ctx, member)).has(calendarId)) await sendTo(ctx, [member._id], { title: "Calendar", body, url });
   };
-  const { status } = (await ctx.db.get("eventChanges", _id))!;
-  const how = status === "notKnown" ? "nobody knows if it got to the calendar" : "it did not get to the calendar";
+  const isNotKnown = (await ctx.db.get("eventChanges", _id))!.status === "notKnown";
+  if (!proposal) {
+    const what = isNotKnown ? "Nobody knows if what you did in the Calendar got there." : "What you did in the Calendar did not get there.";
+    if (child?.role === "child") await tell(child, `${what} Look in the Calendar.`, "/calendar");
+    return;
+  }
+  const how = isNotKnown ? "nobody knows if it got to the calendar" : "it did not get to the calendar";
   await tell(child, `A Parent said yes to what you asked for, but ${how}. Look in the Calendar.`, "/calendar/asked");
   await tell(parent, `You said yes to what ${proposal.proposerName ?? "a Child"} asked for, but ${how}.`, "/calendar/changes");
   if (child && (await isInActivity(ctx, calendarId))) await recordChangeIn(ctx, "calendar", "event.changed", { kind: "member", member: child }, undefined, `asked for something in the Calendar, a Parent said yes, but ${how}`);

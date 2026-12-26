@@ -12,7 +12,7 @@ import { googleCalendar } from "./connectors/googleCalendar";
 import { answer, MadeUpGoogle, type Fields } from "./connectors/googleCalendar/test.google";
 import { PROPOSAL_ANSWERED } from "./lib/accessRules";
 import { CHANGED_SINCE } from "./lib/calendarAccess";
-import { MAX_AN_HOUR, NO_SUCH_CHANGE, TOO_MANY } from "./lib/calendarChanges";
+import { MAX_A_DAY, MAX_AN_HOUR, NO_SUCH_CHANGE, TOO_MANY, TOO_MANY_OF_CHILDREN } from "./lib/calendarChanges";
 import { addCalendar, dropCalendar, keepWritten } from "./lib/calendarCopy";
 import { KEPT_FOR_DAYS } from "./lib/calendarRules";
 import { ASK_FIRST, ASKED_ALREADY, NO_SUCH_WISH, NOBODY_TO_ASK } from "./lib/calendarWishes";
@@ -323,6 +323,54 @@ describe("an Event of a Child's own", () => {
     }
   });
 
+  // The form says it too, but the Child may have closed the app by then, and has no list of
+  // what the app wrote.
+  it("is told to the Child alone when it did not get there, and to nobody who does not see the calendar", async () => {
+    const s = await setup();
+    s.google.onTheWay = (request, own) => (request.method === "POST" || !request.url.pathname.endsWith("/events") ? answer(500, "secret Title") : own);
+    await add(s, [s.sam]);
+    await settle(s, 180);
+    s.google.onTheWay = undefined;
+    await add(s, [s.sam]);
+    // A Parent has the list of what the app changed.
+    await add(s, [], { as: s.asPat });
+    await patchCalendar(s, { mayWrite: false });
+    await settle(s);
+    const told = [
+      [[s.sam], "Nobody knows if what you did in the Calendar got there. Look in the Calendar.", "/calendar"],
+      [[s.sam], "What you did in the Calendar did not get there. Look in the Calendar.", "/calendar"],
+    ];
+    expect([(await written(s)).map((row) => row.status), await pushes(s)]).toEqual([["notKnown", "failed", "failed"], told]);
+    await s.t.run(async (ctx) => await ctx.db.patch("calendars", s.calendarId, { mayWrite: true }));
+    await add(s, [s.sam]);
+    await patchCalendar(s, { shownTo: "parents" });
+    await settle(s);
+    expect([(await written(s)).at(-1)!.status, await pushes(s)]).toEqual(["failed", told]);
+  });
+
+  it("leaves room for the Parents: what Children do alone takes up half of the limits at most", async () => {
+    const s = await setup();
+    const proposalId = await asked(s);
+    const { changeId } = await add(s, [s.sam]);
+    await settle(s);
+    for (let i = 1; i < MAX_AN_HOUR / 2; i++) await add(s, i % 2 ? [s.robin] : [s.sam], { as: i % 2 ? s.asRobin : s.asSam });
+    expect([await refusal(add(s, [s.sam])), await refusal(add(s, [s.robin], { as: s.asRobin })), (await written(s)).length]).toEqual([TOO_MANY_OF_CHILDREN, TOO_MANY_OF_CHILDREN, MAX_AN_HOUR / 2]);
+    // A Parent takes one back, says yes, and adds, up to the limit of all.
+    await s.asPat.mutation(api.calendar.takeBack, { changeId: changeId! });
+    await decide(s, proposalId, true);
+    for (let i = 2; i < MAX_AN_HOUR / 2; i++) await add(s, [], { as: s.asPat });
+    expect([await refusal(add(s, [], { as: s.asPat })), (await written(s)).length]).toEqual([TOO_MANY, MAX_AN_HOUR]);
+    // What a Parent said yes to is not of that half.
+    vi.setSystemTime(Date.now() + 61 * MINUTE);
+    for (let i = 0; i < 5; i++) await decide(s, (await add(s, [], { ask: true })).proposalId!, true);
+    for (let i = 0; i < MAX_AN_HOUR / 2; i++) await add(s, [s.sam]);
+    expect(await refusal(add(s, [s.sam]))).toBe(TOO_MANY_OF_CHILDREN);
+    // Ten and ten are twenty, and five more are half of a day's.
+    vi.setSystemTime(Date.now() + 61 * MINUTE);
+    for (let i = 0; i < MAX_A_DAY / 2 - MAX_AN_HOUR; i++) await add(s, [s.sam]);
+    expect([await refusal(add(s, [s.sam])), await refusal(add(s, [], { as: s.asPat }))]).toEqual([TOO_MANY_OF_CHILDREN, "no refusal"]);
+  });
+
   it("is a Parent's to take back, and not the Child's", async () => {
     const s = await setup();
     const id = await samsOwn(s);
@@ -610,7 +658,7 @@ describe("a yes whose write does not get there", () => {
   it("is held up by the limits of the whole Family, and waits on", async () => {
     const s = await setup();
     const proposalId = await asked(s);
-    for (let i = 0; i < MAX_AN_HOUR; i++) await add(s, [s.sam]);
+    for (let i = 0; i < MAX_AN_HOUR; i++) await add(s, [], { as: s.asPat });
     expect([await refusal(decide(s, proposalId, true)), await refusal(add(s, [s.sam])), (await proposals(s))[0].status]).toEqual([TOO_MANY, TOO_MANY, "pending"]);
     vi.setSystemTime(Date.now() + 61 * MINUTE);
     expect(await refusal(decide(s, proposalId, true))).toBe("no refusal");
@@ -630,11 +678,6 @@ describe("a yes whose write does not get there", () => {
       [[s.pat], "You said yes to what Sam asked for, but it did not get to the calendar.", "/calendar/changes"],
     ]);
     expect((await activity(s)).at(-1)).toEqual(["event.changed", "Sam", "asked for something in the Calendar, a Parent said yes, but it did not get to the calendar"]);
-    // A write that the Child did alone is told on its own page, and a Parent's too.
-    await add(s, [s.sam]);
-    await patchCalendar(s, { mayWrite: false });
-    await settle(s);
-    expect(await pushes(s)).toHaveLength(2);
   });
 
   it("is told when the Event became private between the yes and the write", async () => {
