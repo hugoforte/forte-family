@@ -13,7 +13,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import type { Change } from "./accessRules";
 import { recordChangeIn } from "./activity";
-import { changeObservation, deleteObservation, insertObservation, NO_SUCH_RECORD, openHealthOf, openObservation, readNewest, readObservations } from "./healthAccess";
+import { changeObservation, deleteObservation, insertObservation, NO_SUCH_RECORD, openHealthOf, openObservation, readNewest, readObservations, waitingAbout } from "./healthAccess";
 import { OBSERVATION_KINDS, oneOf, parseObservation, type ObservationFields } from "./observationRules";
 import { asObject, parseVersion } from "./parse";
 import { applyOrPropose, EMPTIED_ARGS, type ProposalKind } from "./proposals";
@@ -95,7 +95,13 @@ const remove: ProposalKind<RemoveObservation> = {
     return { observationId: idOf(o.observationId), version: parseVersion(o.version) };
   },
   check: async (ctx, args, caller) => {
-    await openObservation(ctx, caller, args.observationId, args.version);
+    const { observation, member } = await openObservation(ctx, caller, args.observationId, args.version);
+    // A Child's delete always waits for a Parent. A second one could only ever
+    // be declined: the first, approved, takes the record.
+    if (member.role !== "child" || caller.kind !== "member" || caller.member._id !== member._id) return;
+    if ((await waitingAbout(ctx, observation)).some((proposal) => proposal.kind === "observation.delete")) {
+      throw new ConvexError("You already asked a Parent to delete this. It waits for their answer.");
+    }
   },
   summarize: async (args, ctx, caller) => {
     const { observation, member } = await openObservation(ctx, caller, args.observationId);

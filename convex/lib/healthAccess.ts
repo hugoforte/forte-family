@@ -146,18 +146,26 @@ export async function deleteObservation(
   return opened;
 }
 
+type RecordOf = { _id: Id<"observations">; memberId: Id<"members"> };
+
 // A waiting Proposal about a record that has changed or gone can never be
 // applied, so what it asked for is emptied at once. It stays in the queue for
-// a Parent to decline. Only the Member themselves ever proposes a change to
-// their own record: a Parent makes theirs directly, and no Agent gets in.
-async function emptyStaleProposals(ctx: MutationCtx, observation: { _id: Id<"observations">; memberId: Id<"members"> }): Promise<void> {
+// a Parent to decline.
+async function emptyStaleProposals(ctx: MutationCtx, observation: RecordOf): Promise<void> {
+  for (const proposal of await waitingAbout(ctx, observation)) {
+    await ctx.db.patch("proposals", proposal._id, { args: EMPTIED_ARGS });
+  }
+}
+
+// The waiting Proposals about a record. Only the Member themselves ever
+// proposes a change to their own record: a Parent makes theirs directly, and
+// no Agent gets in.
+export async function waitingAbout(ctx: MutationCtx, observation: RecordOf): Promise<Doc<"proposals">[]> {
   const waiting = await ctx.db
     .query("proposals")
     .withIndex("by_proposer_status", (q) => q.eq("proposerKind", "member").eq("proposerId", observation.memberId).eq("status", "pending"))
     .take(MAX_WAITING_PER_PROPOSER);
-  for (const proposal of waiting) {
-    if (proposal.area !== "health") continue;
-    const { observationId } = JSON.parse(proposal.args) as { observationId?: unknown };
-    if (observationId === observation._id) await ctx.db.patch("proposals", proposal._id, { args: EMPTIED_ARGS });
-  }
+  return waiting.filter(
+    (proposal) => proposal.area === "health" && (JSON.parse(proposal.args) as { observationId?: unknown }).observationId === observation._id,
+  );
 }

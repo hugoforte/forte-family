@@ -3,7 +3,7 @@ import { mutation, query } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { levelFor, requireMember, requireParent } from "./lib/access";
 import { AREAS, areaValidator, type Area } from "./lib/accessRules";
-import { decideProposal, proposerLabel } from "./lib/proposals";
+import { decideProposal, proposalKinds, proposerLabel } from "./lib/proposals";
 import { proposalStatusValidator } from "./schema";
 
 // What one read of the lists shows at most.
@@ -79,14 +79,14 @@ export const mine = query({
 
 // A Parent approves or declines a waiting Proposal. The summary of one about
 // Health names no more than the kind, so the app shows its record beside
-// "Approve" (health.proposed). What the Parent saw is what they approve: such
-// a Proposal is about one record at one version, and is emptied when that
-// record changes (ADR-0012).
+// "Approve" (health.proposed), and says that it did: recordSeen. What the
+// Parent saw is what they approve: such a Proposal is about one record at one
+// version, and is emptied when that record changes (ADR-0012).
 export const decide = mutation({
-  args: { proposalId: v.id("proposals"), approve: v.boolean() },
+  args: { proposalId: v.id("proposals"), approve: v.boolean(), recordSeen: v.optional(v.boolean()) },
   returns: v.null(),
-  handler: async (ctx, { proposalId, approve }) => {
-    await decideProposal(ctx, proposalId, approve);
+  handler: async (ctx, { proposalId, approve, recordSeen }) => {
+    await decideProposal(ctx, proposalId, approve, proposalKinds(), recordSeen);
     return null;
   },
 });

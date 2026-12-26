@@ -120,7 +120,8 @@ describe("a Proposal about a Child's Health", () => {
     expect(record()).toHaveTextContent(/^This would be deletedWeight 91\.49 lb.*24/);
     expect(buttons()).toEqual(["Approve", "Decline"]);
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "a", approve: true });
+    // The backend refuses an app that does not say so.
+    expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "a", approve: true, recordSeen: true });
   });
 
   it("approves the one of two alike whose record it shows", () => {
@@ -132,7 +133,7 @@ describe("a Proposal about a Child's Health", () => {
     expect(second.getByRole("group")).toHaveTextContent("Weight 43 kg");
     expect(state.asked.filter((q) => q.startsWith("health"))).toEqual(expect.not.arrayContaining(["health:proposed a"]));
     fireEvent.click(second.getByRole("button", { name: "Approve" }));
-    expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "b", approve: true });
+    expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "b", approve: true, recordSeen: true });
   });
 
   it("shows what a Child who may only suggest typed, beside what it would replace", () => {

@@ -19,12 +19,14 @@ export function HealthProposal({
   proposalId,
   unit,
   disabled,
-  onDecide,
+  onApproveSeen,
+  onDecline,
 }: {
   proposalId: Id<"proposals">;
   unit: WeightUnit;
   disabled: boolean;
-  onDecide: (approve: boolean) => void;
+  onApproveSeen: () => void;
+  onDecline: () => void;
 }) {
   const [open, setOpen] = useState(false);
   // Not useQuery, which throws: a Proposal whose record cannot load can still
@@ -57,7 +59,7 @@ export function HealthProposal({
       )}
       <div className="btn-row">
         {open ? (
-          <button type="button" disabled={disabled || !ready} onClick={() => onDecide(true)} className="btn btn-primary">
+          <button type="button" disabled={disabled || !ready} onClick={onApproveSeen} className="btn btn-primary">
             Approve
           </button>
         ) : (
@@ -65,7 +67,7 @@ export function HealthProposal({
             See the record
           </button>
         )}
-        <button type="button" disabled={disabled} onClick={() => onDecide(false)} className="btn btn-secondary">
+        <button type="button" disabled={disabled} onClick={onDecline} className="btn btn-secondary">
           Decline
         </button>
       </div>

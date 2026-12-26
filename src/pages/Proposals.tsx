@@ -20,11 +20,11 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
   const [error, setError] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<Id<"proposals"> | null>(null);
 
-  async function run(proposalId: Id<"proposals">, approve: boolean) {
+  async function run(proposalId: Id<"proposals">, approve: boolean, recordSeen?: true) {
     setError(null);
     setDeciding(proposalId);
     try {
-      await decide({ proposalId, approve });
+      await decide({ proposalId, approve, ...(recordSeen && { recordSeen }) });
     } catch (err) {
       setError(userMessage(err));
     } finally {
@@ -49,7 +49,13 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                   <li key={p._id} className="card">
                     <ProposalText p={p} />
                     {p.area === "health" ? (
-                      <HealthProposal proposalId={p._id} unit={viewer.weightUnit ?? "kg"} disabled={deciding !== null} onDecide={(approve) => void run(p._id, approve)} />
+                      <HealthProposal
+                        proposalId={p._id}
+                        unit={viewer.weightUnit ?? "kg"}
+                        disabled={deciding !== null}
+                        onApproveSeen={() => void run(p._id, true, true)}
+                        onDecline={() => void run(p._id, false)}
+                      />
                     ) : (
                       <div className="btn-row">
                         <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, true)} className="btn btn-primary">

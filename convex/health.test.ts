@@ -308,8 +308,6 @@ describe("every Health function", () => {
       });
 
       it("gives a Child what their Access allows, for their own Health only", async () => {
-        const t = newTest();
-        const { as, targets } = await family(t, { proposals: fn.ofProposals });
         const reads = fn.parent === "read";
         const expected = {
           off: "No Access to Health",
@@ -318,6 +316,8 @@ describe("every Health function", () => {
           act: fn.child,
         };
         for (const level of ACCESS_LEVELS) {
+          const t = newTest();
+          const { as, targets } = await family(t, { proposals: fn.ofProposals });
           await as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: targets.sam.memberId as Id<"members"> }, area: "health", level });
           for (const [whose, target] of Object.entries(targets)) {
             const others = level === "off" || (level === "see" && !reads);
@@ -485,7 +485,7 @@ describe("health.proposed", () => {
     expect(await as.pat.query(api.health.proposed, { proposalId: stale })).toBeNull();
     expect(await refusal(as.robin.query(api.health.proposed, { proposalId: stale }))).toBe(NO_SUCH_RECORD);
     const decided = (await proposalId(as.sam.mutation(api.health.removeObservation, { observationId, version: 2 }))) as Id<"proposals">;
-    await as.pat.mutation(api.proposals.decide, { proposalId: decided, approve: true });
+    await approve(as.pat, decided);
     expect(await as.pat.query(api.health.proposed, { proposalId: decided })).toBeNull();
     expect((await as.pat.query(api.health.latest, { memberId })).length).toBe(0);
   });
@@ -620,7 +620,7 @@ describe("a Child's Health in the Activity", () => {
   });
 });
 
-const approve = (as: As, proposalId: Id<"proposals">) => as.mutation(api.proposals.decide, { proposalId, approve: true });
+const approve = (as: As, proposalId: Id<"proposals">) => as.mutation(api.proposals.decide, { proposalId, approve: true, recordSeen: true });
 
 describe("a Child's delete", () => {
   const proposal = async (t: T) => (await everything(t)).proposals[0];
@@ -663,6 +663,45 @@ describe("a Child's delete", () => {
     const left = (await everything(t)).observations;
     expect(left.map((o) => o._id)).not.toContain(observationId);
     expect(left.filter((o) => o.memberId === memberId)).toMatchObject([{ _id: other._id, value: TYPED }]);
+  });
+
+  it("is not approved by an app that does not say it showed the record", async () => {
+    const t = newTest();
+    const { as, proposalId } = await waiting(t);
+    const start = await everything(t);
+    const blind = (who: As) => who.mutation(api.proposals.decide, { proposalId, approve: true });
+    expect(await refusal(blind(as.pat))).toBe('Look at the record first: close the app, open it again, and choose "See the record"');
+    expect(await refusal(blind(as.sam))).toBe("Only a Parent can do this");
+    expect(await everything(t)).toEqual(start);
+    // Declining takes nothing away, so it needs no look.
+    await as.pat.mutation(api.proposals.decide, { proposalId, approve: false });
+    expect(await proposal(t)).toMatchObject({ status: "declined", args: "{}" });
+  });
+
+  it("is asked for once: a second ask says that the first one waits", async () => {
+    const t = newTest();
+    const { as, targets, observationId, proposalId } = await waiting(t);
+    const start = await everything(t);
+    const ask = (version: number) => as.sam.mutation(api.health.removeObservation, { observationId, version });
+    expect(await refusal(ask(1))).toBe("You already asked a Parent to delete this. It waits for their answer.");
+    expect(await everything(t)).toEqual(start);
+    // Another record of theirs is another matter.
+    await as.sam.mutation(api.health.addObservation, { memberId: targets.sam.memberId, kind: "pulse", at: AT, value: 60 });
+    const pulse = (await everything(t)).observations.find((o) => o.kind === "pulse")!;
+    expect((await as.sam.mutation(api.health.removeObservation, { observationId: pulse._id, version: 1 })).status).toBe("proposed");
+    // So is the same one after a no, and after a change that ended the first ask.
+    await as.pat.mutation(api.proposals.decide, { proposalId, approve: false });
+    expect((await ask(1)).status).toBe("proposed");
+    await as.sam.mutation(api.health.editObservation, { observationId, version: 1, at: AT, value: TYPED });
+    expect((await ask(2)).status).toBe("proposed");
+  });
+
+  it("that still waits does not stop the Child, now a Parent, from deleting it", async () => {
+    const t = newTest();
+    const { as, targets, observationId } = await waiting(t);
+    await t.run(async (ctx) => ctx.db.patch("members", targets.sam.memberId as Id<"members">, { role: "parent" }));
+    expect((await as.sam.mutation(api.health.removeObservation, { observationId, version: 1 })).status).toBe("applied");
+    expect(await proposal(t)).toMatchObject({ status: "pending", args: "{}" });
   });
 
   it("takes no other version than the one the Parent saw", async () => {
