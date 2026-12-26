@@ -230,6 +230,8 @@ test("a Parent sets an Agent's Access and sees it in Activity", async ({ page })
 });
 
 test("a Parent adds an Observation of their own, changes it and deletes it, and sees a Child's", async ({ page }) => {
+  // Each part of the page that still loads is a status too.
+  const said = (what: string) => page.getByRole("status").filter({ hasText: what });
   await openHealth();
   await expect(page.getByText("Only you see your Health.")).toBeVisible();
   await page.getByRole("link", { name: "Add an Observation" }).click();
@@ -239,7 +241,7 @@ test("a Parent adds an Observation of their own, changes it and deletes it, and 
   await add.getByLabel("Beats a minute").fill("61");
   await expectPhoneLayout(page);
   await add.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Pulse added.");
+  await expect(said("Pulse added.")).toBeVisible();
 
   // The newest is first, also when an earlier run left one.
   const history = page.getByRole("list", { name: "History" });
@@ -248,13 +250,13 @@ test("a Parent adds an Observation of their own, changes it and deletes it, and 
   await expect(edit.getByLabel("Beats a minute")).toHaveValue("61");
   await edit.getByLabel("Beats a minute").fill("63");
   await edit.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("status")).toHaveText("Pulse saved.");
+  await expect(said("Pulse saved.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Latest" }).getByText(/^63/)).toBeVisible();
 
   await history.getByRole("button", { name: /^Edit Pulse/ }).first().click();
   page.once("dialog", (dialog) => void dialog.accept());
   await edit.getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByRole("status")).toHaveText("Pulse deleted.");
+  await expect(said("Pulse deleted.")).toBeVisible();
 
   await page.getByRole("group", { name: "Whose Health" }).getByRole("button", { name: "Robin" }).click();
   await expect(page.getByRole("list", { name: "Latest for Robin" }).getByText("Height")).toBeVisible();
