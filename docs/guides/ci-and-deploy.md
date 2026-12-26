@@ -51,7 +51,11 @@ npm run check
 npm test
 ```
 
-For the end-to-end tests against your dev deployment, seed it once with `npx convex run seed:preview` (dev needs `ALLOW_DEMO_SEED=true`), then run `node scripts/e2e/ensure-test-accounts.mjs` and `npx playwright test --project=guest --project=parent --project=child --project=family` with `WORKOS_API_KEY` (the staging environment's) and `E2E_PASSWORD` set. Playwright reads `VITE_WORKOS_CLIENT_ID` from `.env.local`.
+For the end-to-end tests against your dev deployment, seed it once with `npx convex run seed:preview` (dev needs `ALLOW_DEMO_SEED=true`), then run `node scripts/e2e/ensure-test-accounts.mjs` and `npm run test:e2e -- --project=guest --project=parent --project=child --project=family` with `WORKOS_API_KEY` (the staging environment's) and `E2E_PASSWORD` set. Playwright reads `VITE_WORKOS_CLIENT_ID` from `.env.local`.
+
+`npm test` and `npm run test:e2e` stop with exit code 124 when all their processes together take more than 4 GB of memory, or after 10 minutes. `npm run limited -- [--memory=<MB>] [--minutes=<n>] <command>` puts any other command under such limits, for example a local Convex backend, and each run ends with a line that tells how close it came. In PowerShell, quote the two dashes (`npm run limited '--' --minutes=20 <command>`, `npm run test:e2e '--' --project=guest`): it drops them otherwise, and npm then keeps the options for itself, so that Playwright runs every project.
+
+Without these limits are `npx vitest` as a whole (each of its workers still has a heap limit), `npx playwright`, `npm run dev`, `npm run check` and the Pester tests. On Windows, memory that processes share through a mapping is not counted, and what a service such as Docker starts is not held. On Linux, a run goes on without limits when `limited.mjs` itself is killed with SIGKILL. On macOS, only the time is limited.
 
 ## Deploy your own
 

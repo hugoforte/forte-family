@@ -24,8 +24,9 @@ This file is the single source of truth for how people and coding agents work in
 
 - `npm run dev`: the app on http://localhost:5173 and the Convex dev deployment, both watching.
 - `npm run check`: typecheck the backend, the app, the tests and the backup scripts, then build. CI runs it.
-- `npm test`: unit tests (Vitest; the backend through `convex-test`).
-- `npx playwright test --project=<name>`: end-to-end tests against `PLAYWRIGHT_BASE_URL`; see [docs/guides/ci-and-deploy.md](docs/guides/ci-and-deploy.md) for the projects and how they sign in.
+- `npm test`: unit tests (Vitest; the backend through `convex-test`). For some of them, `npm test -- <path>`.
+- `npm run limited -- <command>`: runs a command under a memory limit and a time limit, and stops all its processes at a limit (`scripts/limits/limited.mjs`). `npm test` and `npm run test:e2e` use it. A local Convex backend for a test on a PC that others use runs only through it, for example `npm run limited -- --minutes=20 npx convex dev`: no limit of Node or Vitest reaches a backend's memory. In PowerShell, write `'--'` with its quotes, here and for every script: npm does not get a bare one.
+- `npm run test:e2e -- --project=<name>`: end-to-end tests against `PLAYWRIGHT_BASE_URL`; see [docs/guides/ci-and-deploy.md](docs/guides/ci-and-deploy.md) for the projects and how they sign in.
 - Every branch gets its own preview deployment with seeded made-up Members; verify a change there, not in production.
 
 ## ADRs
