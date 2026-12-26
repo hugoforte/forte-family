@@ -127,7 +127,7 @@ describe("the fonts that themes share", () => {
   });
 });
 
-describe.each(themes)("the theme $name",({ name, file, css, root }) => {
+describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
   const html = `html[data-ff-theme="${name}"]`;
   const rules = rulesOf(root);
 

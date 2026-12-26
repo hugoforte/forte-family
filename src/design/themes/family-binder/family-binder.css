@@ -169,7 +169,8 @@ html[data-ff-theme="family-binder"] main h2::before {
   border-radius: 3px; background: var(--tone); vertical-align: -1px;
 }
 html[data-ff-theme="family-binder"] ::selection { background: color-mix(in srgb, var(--tone) 28%, transparent); }
-html[data-ff-theme="family-binder"] :is(main a:not([class]), .text-link, .notice a) { color: var(--tone); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+html[data-ff-theme="family-binder"] :is(main a:not([class]), .text-link) { color: var(--tone); }
+html[data-ff-theme="family-binder"] :is(main a:not([class]), .text-link, .notice a) { text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
 
 /* ---------- The divider a page opens on ----------
    Its tab stands out above it. Its sign is printed at its far edge, large and
