@@ -57,8 +57,21 @@ export const usePickedFile = (file: File): ShownFile => useFile(file, () => prep
 const ZOOMS = 4;
 
 // One page of the file at a time, as wide as its column, or larger and then
-// scrolled within it. `onSeen` once the first page is drawn.
-export function FileView({ file: { opened, error, retry }, label, canRetry = true, onSeen }: { file: ShownFile; label: string; canRetry?: boolean; onSeen?: () => void }) {
+// scrolled within it. `onSeen` once the first page is drawn. It has no width
+// while something around it hides it, which `isShown` says.
+export function FileView({
+  file: { opened, error, retry },
+  label,
+  canRetry = true,
+  isShown = true,
+  onSeen,
+}: {
+  file: ShownFile;
+  label: string;
+  canRetry?: boolean;
+  isShown?: boolean;
+  onSeen?: () => void;
+}) {
   if (error !== undefined) {
     return (
       <div className="doc-file">
@@ -72,7 +85,7 @@ export function FileView({ file: { opened, error, retry }, label, canRetry = tru
     );
   }
   if (!opened) return <p role="status" className="meta">Opening the file…</p>;
-  return <Pages opened={opened} label={label} onSeen={onSeen} />;
+  return <Pages opened={opened} label={label} isShown={isShown} onSeen={onSeen} />;
 }
 
 // Draws a whole page again, as wide as `shown` is on this screen: a browser that
@@ -87,7 +100,7 @@ function fit(whole: HTMLCanvasElement, shown: HTMLCanvasElement) {
   pen.drawImage(whole, 0, 0, shown.width, shown.height);
 }
 
-function Pages({ opened, label, onSeen }: { opened: OpenedFile; label: string; onSeen?: () => void }) {
+function Pages({ opened, label, isShown, onSeen }: { opened: OpenedFile; label: string; isShown: boolean; onSeen?: () => void }) {
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(0);
   const [drawn, setDrawn] = useState<{ page: number; text: string } | { page: number; failed: true } | null>(null);
@@ -124,7 +137,7 @@ function Pages({ opened, label, onSeen }: { opened: OpenedFile; label: string; o
     again();
     window.addEventListener("resize", again);
     return () => window.removeEventListener("resize", again);
-  }, [isDrawn, page, zoom]);
+  }, [isDrawn, page, zoom, isShown]);
   const failed = isDrawn && "failed" in drawn;
   const text = isDrawn && "text" in drawn ? drawn.text : "";
   const ofPages = opened.pages > 1 ? `Page ${page} of ${opened.pages}` : "";

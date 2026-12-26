@@ -15,6 +15,7 @@ import { levelFor, requireAccess, type Caller } from "./access";
 import { MAX_DOCUMENTS, MAX_FAMILY, MAX_WAITING, MB, type DocumentFields, type KeptFile } from "./documentRules";
 import type { ObservationFields } from "./observationRules";
 import { EMPTIED_ARGS, MAX_WAITING_PER_PROPOSER } from "./proposals";
+import { readResult, sameLine, VALUE_KIND, type ValueLine } from "./reportValueRules";
 import type { VisitFields } from "./visitRules";
 
 // Every table that holds Health. A new one is added here, or its test fails.
@@ -319,7 +320,10 @@ export async function keepDocument(ctx: MutationCtx, caller: Caller, documentId:
 export async function changeDocument(ctx: MutationCtx, caller: Caller, documentId: string, version: number, { kind, title, from, at }: DocumentFields): Promise<Doc<"members">> {
   const { document, member } = await openDocument(ctx, caller, documentId, version);
   await ctx.db.patch("healthDocuments", document._id, { kind, title, from, at, version: document.version + 1 });
-  await emptyStaleProposals(ctx, document);
+  // Its values are of its day.
+  if (at !== document.at) for (const value of await readValues(ctx, document)) await ctx.db.patch("observations", value._id, { at });
+  // What a Child typed in from its file stays true under another title.
+  await emptyStaleProposals(ctx, document, (proposal) => proposal.kind.startsWith("document."));
   return member;
 }
 
@@ -354,6 +358,53 @@ const rowsFrom = async (ctx: QueryCtx | MutationCtx, document: HealthDocument): 
     .query("observations")
     .withIndex("by_document", (q) => q.eq("documentId", document._id))
     .collect();
+
+// A value that was typed in from a Health Document: an Observation of a kind of
+// its own, with the lab's words. It goes with its report.
+export type ReportValue = Doc<"observations"> & { documentId: string; name: string; text: string };
+const isFromReport = (o: Doc<"observations">): o is ReportValue => o.kind === VALUE_KIND && o.documentId !== undefined && o.name !== undefined && o.text !== undefined;
+
+// The values of one Health Document, in the order they were typed. Only for one
+// that was opened above.
+export async function readValues(ctx: QueryCtx | MutationCtx, document: HealthDocument): Promise<ReportValue[]> {
+  return (await rowsFrom(ctx, document)).filter(isFromReport).filter(({ memberId }) => memberId === document.memberId);
+}
+
+// One Member's values from every report of theirs, at most `limit`, those of
+// the newest report first, each with the day of its report.
+export async function readMemberValues(ctx: QueryCtx, caller: Caller, memberId: string, limit: number): Promise<{ value: ReportValue; at: number }[]> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  const days = new Map<string, number>((await readDocuments(ctx, caller, memberId)).map(({ _id, at }) => [_id, at]));
+  const rows = await ctx.db
+    .query("observations")
+    .withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", VALUE_KIND))
+    .order("desc")
+    .take(limit);
+  return rows.filter(isFromReport).flatMap((value) => {
+    const at = days.get(value.documentId);
+    return at === undefined ? [] : [{ value, at }];
+  });
+}
+
+// Makes the values of a Health Document these: a line with an id is one that is
+// there, one without is new, and what has no line goes.
+export async function putValues(ctx: MutationCtx, caller: Caller, documentId: string, lines: ValueLine[]): Promise<Doc<"members">> {
+  const { document, member } = await openDocument(ctx, caller, documentId);
+  const now = await readValues(ctx, document);
+  for (const value of now) if (!lines.some(({ id }) => id === value._id)) await ctx.db.delete("observations", value._id);
+  for (const line of lines) {
+    const { name, result, unit, range } = line;
+    const { text, value } = readResult(result);
+    const fields = { name, text, value, unit, rangeText: range };
+    const there = now.find(({ _id }) => _id === line.id);
+    if (!there) await ctx.db.insert("observations", { ...fields, memberId: member._id, kind: VALUE_KIND, at: document.at, documentId: document._id, version: 1 });
+    else if (!sameLine({ name: there.name, result: there.text, unit: there.unit, range: there.rangeText }, line)) {
+      await ctx.db.patch("observations", there._id, { ...fields, version: there.version + 1 });
+    }
+  }
+  await emptyStaleProposals(ctx, document, (proposal) => proposal.kind.startsWith("values."));
+  return member;
+}
 
 // What other files may hold of these tables, once it was opened here.
 export type Medication = Doc<"medications">;
@@ -568,8 +619,8 @@ type RecordOf = { _id: Id<"observations"> | Id<"visits"> | Id<"medications"> | I
 // A waiting Proposal about a record that has changed or gone can never be
 // applied, so what it asked for is emptied at once. It stays in the queue for
 // a Parent to decline.
-async function emptyStaleProposals(ctx: MutationCtx, record: RecordOf): Promise<void> {
-  for (const proposal of await waitingAbout(ctx, record)) {
+async function emptyStaleProposals(ctx: MutationCtx, record: RecordOf, isStale = (_: Doc<"proposals">) => true): Promise<void> {
+  for (const proposal of (await waitingAbout(ctx, record)).filter(isStale)) {
     await ctx.db.patch("proposals", proposal._id, { args: EMPTIED_ARGS });
   }
 }
@@ -586,7 +637,7 @@ async function waitingOf(ctx: QueryCtx | MutationCtx, memberId: Id<"members">): 
 }
 
 // Those about one record.
-export async function waitingAbout(ctx: MutationCtx, record: RecordOf): Promise<Doc<"proposals">[]> {
+export async function waitingAbout(ctx: QueryCtx | MutationCtx, record: RecordOf): Promise<Doc<"proposals">[]> {
   return (await waitingOf(ctx, record.memberId)).filter((proposal) => {
     const { observationId, visitId, medicationId, documentId } = JSON.parse(proposal.args) as Record<string, unknown>;
     return (observationId ?? visitId ?? medicationId ?? documentId) === record._id;

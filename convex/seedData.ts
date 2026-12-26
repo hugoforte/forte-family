@@ -2,6 +2,7 @@ import { EVERY_DAY, type MedicationFields } from "./lib/medicationRules";
 import type { ObservationKind } from "./lib/observationRules";
 import { dayOf } from "./lib/repeat";
 import type { DocumentKind } from "./lib/documentRules";
+import type { ValueLine } from "./lib/reportValueRules";
 import type { VisitKind } from "./lib/visitRules";
 import { demoPdf } from "./seedFiles";
 
@@ -99,7 +100,7 @@ export function demoMedications(email: (typeof DEMO_MEMBERS)[number]["email"], n
 }
 
 // Made-up reports from a lab that does not exist, by how many days ago.
-const DEMO_DOCUMENTS: Record<(typeof DEMO_MEMBERS)[number]["email"], { kind: DocumentKind; title: string; from: string; days: number; pages: string[][] }[]> = {
+const DEMO_DOCUMENTS: Record<(typeof DEMO_MEMBERS)[number]["email"], { kind: DocumentKind; title: string; from: string; days: number; pages: string[][]; values: ValueLine[] }[]> = {
   "e2e-parent@example.org": [
     {
       kind: "labReport",
@@ -110,12 +111,18 @@ const DEMO_DOCUMENTS: Record<(typeof DEMO_MEMBERS)[number]["email"], { kind: Doc
         ["EXAMPLE LAB (MADE UP)", "Name: Pat Example", "", "LDL cholesterol .... 142 mg/dL (under 100)", "HDL cholesterol .... 52 mg/dL (over 40)", "Triglycerides ...... 118 mg/dL (under 150)"],
         ["EXAMPLE LAB (MADE UP)", "Name: Pat Example", "", "Glucose, fasting ... 91 mg/dL (65 to 99)", "Vitamin D .......... 24 ng/mL (30 to 100)"],
       ],
+      values: [
+        { name: "LDL cholesterol", result: "142", unit: "mg/dL", range: "under 100" },
+        { name: "HDL cholesterol", result: "52", unit: "mg/dL", range: "over 40" },
+        { name: "Triglycerides", result: "118", unit: "mg/dL", range: "under 150" },
+        { name: "Glucose, fasting", result: "91", unit: "mg/dL", range: "65 to 99" },
+      ],
     },
-    { kind: "bodyScan", title: "Body composition", from: "Example Imaging", days: 20, pages: [["EXAMPLE IMAGING (MADE UP)", "Name: Pat Example", "", "Body fat ........... 24.1 %", "Lean mass .......... 104.2 lb"]] },
+    { kind: "bodyScan", title: "Body composition", from: "Example Imaging", days: 20, pages: [["EXAMPLE IMAGING (MADE UP)", "Name: Pat Example", "", "Body fat ........... 24.1 %", "Lean mass .......... 104.2 lb"]], values: [{ name: "Body fat", result: "24.1", unit: "%" }, { name: "Lean mass", result: "104.2", unit: "lb" }] },
   ],
   "alex@example.org": [],
   "e2e-child@example.org": [
-    { kind: "labReport", title: "Iron", from: "Example Lab", days: 30, pages: [["EXAMPLE LAB (MADE UP)", "Name: Sam Example", "", "Ferritin ........... 38 ng/mL (15 to 150)"]] },
+    { kind: "labReport", title: "Iron", from: "Example Lab", days: 30, pages: [["EXAMPLE LAB (MADE UP)", "Name: Sam Example", "", "Ferritin ........... 38 ng/mL (15 to 150)"]], values: [{ name: "Ferritin", result: "38", unit: "ng/mL", range: "15 to 150" }] },
   ],
   "robin@example.org": [],
 };

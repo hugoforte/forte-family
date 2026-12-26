@@ -188,7 +188,7 @@ html[data-ff-theme="sticker-chart"] .tabbar .dot { border: 2px solid var(--ff-li
 
 /* ---------- Cards and lists ---------- */
 html[data-ff-theme="sticker-chart"] :is(.card, .link-row, .stat, .area-tile, .callout),
-html[data-ff-theme="sticker-chart"] .list:not(.card *) {
+html[data-ff-theme="sticker-chart"] .list:not(.card *, .value-earlier *) {
   border: 2px solid var(--ff-line); border-radius: var(--ff-r); box-shadow: 3px 3px 0 var(--shadow);
 }
 html[data-ff-theme="sticker-chart"] .card h2 { font-size: 1.1875rem; }

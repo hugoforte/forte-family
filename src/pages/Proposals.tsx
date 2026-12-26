@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Component, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
@@ -49,14 +49,16 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                   <li key={p._id} className="card">
                     <ProposalText p={p} />
                     {p.area === "health" ? (
-                      <HealthProposal
-                        proposalId={p._id}
-                        kind={p.kind}
-                        unit={viewer.weightUnit ?? "kg"}
-                        disabled={deciding !== null}
-                        onApproveSeen={() => void run(p._id, true, true)}
-                        onDecline={() => void run(p._id, false)}
-                      />
+                      <OnlyDeclineOnError disabled={deciding !== null} onDecline={() => void run(p._id, false)}>
+                        <HealthProposal
+                          proposalId={p._id}
+                          kind={p.kind}
+                          unit={viewer.weightUnit ?? "kg"}
+                          disabled={deciding !== null}
+                          onApproveSeen={() => void run(p._id, true, true)}
+                          onDecline={() => void run(p._id, false)}
+                        />
+                      </OnlyDeclineOnError>
                     ) : (
                       <div className="btn-row">
                         <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, true)} className="btn btn-primary">
@@ -94,6 +96,35 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
       </div>
     </section>
   );
+}
+
+// A record that the page cannot show takes no other Proposal down with it, and
+// nobody approves what they could not see.
+class OnlyDeclineOnError extends Component<{ disabled: boolean; onDecline: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error("The record of a Proposal could not be shown:", error);
+  }
+
+  render() {
+    const { disabled, onDecline, children } = this.props;
+    if (!this.state.failed) return children;
+    return (
+      <>
+        <p role="alert" className="refusal">The record could not be shown. This can only be declined.</p>
+        <div className="btn-row">
+          <button type="button" disabled={disabled} onClick={onDecline} className="btn btn-secondary">
+            Decline
+          </button>
+        </div>
+      </>
+    );
+  }
 }
 
 function ProposalText({ p }: { p: Entry }) {

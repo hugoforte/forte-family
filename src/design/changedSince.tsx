@@ -11,7 +11,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 // and how often the form was started again from that (loads). Key the form by
 // loads, so each load starts it afresh.
 export type Editing<T> = { opened: T; now: T; loads: number; load: () => void };
-type What = "Chore" | "Reward" | "Workout" | "Program" | "Observation" | "Visit" | "Medication" | "report";
+type What = "Chore" | "Reward" | "Workout" | "Program" | "Observation" | "Visit" | "Medication" | "report" | "list of values";
 
 // What came of a form that has closed, or of a field that saves at once: saved,
 // or lost with what was typed.

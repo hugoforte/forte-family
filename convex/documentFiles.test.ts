@@ -217,7 +217,7 @@ describe("a file that a Child adds", () => {
     expect(await asSam.query(api.health.documentsAsked, { memberId: sam })).toEqual([{ proposalId, ask: "add", documentId: waiting._id }]);
     for (const as of [asPat, asAlex, asSam]) {
       expect(await textOf(as, waiting._id)).toContain("Asked for");
-      expect(await as.query(api.health.proposedDocument, { proposalId })).toEqual({ documentId: waiting._id, then: REPORT });
+      expect(await as.query(api.health.proposedDocument, { proposalId })).toEqual({ documentId: waiting._id, then: REPORT, values: 0 });
     }
     expect(await refusal(asRobin.action(api.health.file, { documentId: waiting._id }))).toBe(NO_SUCH_RECORD);
     await decide(asAlex, proposalId, true);
@@ -262,14 +262,14 @@ describe("a file that a Child adds", () => {
     const about = { documentId: before.rows[0]._id, version: 1 };
     const change = await asSam.mutation(api.health.editDocument, { ...about, ...REPORT, title: "Iron" });
     if (change.status !== "proposed") throw new Error("expected a Proposal");
-    expect(await asPat.query(api.health.proposedDocument, { proposalId: change.proposalId })).toEqual({ documentId: about.documentId, now: REPORT, then: { ...REPORT, title: "Iron" } });
+    expect(await asPat.query(api.health.proposedDocument, { proposalId: change.proposalId })).toEqual({ documentId: about.documentId, now: REPORT, then: { ...REPORT, title: "Iron" }, values: 0 });
     expect(await asPat.query(api.health.documentsAsked, { memberId: sam })).toEqual([{ proposalId: change.proposalId, ask: "change", documentId: about.documentId, then: { ...REPORT, title: "Iron" } }]);
     expect(await refusal(asSam.mutation(api.health.removeDocument, about))).toMatch(/^You already asked/);
     await decide(asPat, change.proposalId, false);
     expect(await stored(t)).toEqual(before);
     const removal = await asSam.mutation(api.health.removeDocument, about);
     if (removal.status !== "proposed") throw new Error("expected a Proposal");
-    expect(await asPat.query(api.health.proposedDocument, { proposalId: removal.proposalId })).toEqual({ documentId: about.documentId, now: REPORT });
+    expect(await asPat.query(api.health.proposedDocument, { proposalId: removal.proposalId })).toEqual({ documentId: about.documentId, now: REPORT, values: 0 });
     expect(await stored(t)).toEqual(before);
     await decide(asPat, removal.proposalId, true);
     expect(await stored(t)).toEqual({ rows: [], files: [] });

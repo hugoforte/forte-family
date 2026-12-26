@@ -243,10 +243,14 @@ test("a sign-out asks about a mark of a Dose on its way, and the next Member on 
   expect(held).toHaveLength(1);
 });
 
-test("a Child's report waits for a Parent, who sees its file first, and is gone for both once deleted", async ({ signedIn }) => {
+test("a Child's report and then its values wait for a Parent, who sees the file first, and are gone for both once deleted", async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const child = await signedIn("child");
-  parent.on("dialog", (dialog) => dialog.accept());
+  const asked: string[] = [];
+  parent.on("dialog", (dialog) => {
+    asked.push(dialog.message());
+    void dialog.accept();
+  });
   // Each run has a file of its own: the same one is refused a second time.
   const title = `Made-up test ${Date.now()}`;
   const pages = [["EXAMPLE LAB (MADE UP)", title], ["The second page"]];
@@ -281,15 +285,53 @@ test("a Child's report waits for a Parent, who sees its file first, and is gone 
   const drawn = await child.locator("canvas[role=img]").evaluate((canvas: HTMLCanvasElement) => canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some((byte) => byte < 100));
   expect(drawn).toBe(true);
   await expectPhoneLayout(child);
+
+  // Its values, with the keyboard alone: the unit of the first is filled in for
+  // the second, and a point in the wrong place is asked about.
+  await child.getByRole("button", { name: "Type in the values" }).click();
+  await expect(child.getByLabel("What was measured")).toBeFocused();
+  const type = async (...fields: string[]) => {
+    for (const field of fields) {
+      await child.keyboard.type(field);
+      await child.keyboard.press("Enter");
+    }
+  };
+  await type("LDL cholesterol", "98,5", "mg/dL", "under 130", "HDL cholesterol", "520", "", "");
+  await expect(child.getByRole("alert")).toContainText("520 mg/dL is hardly possible for HDL cholesterol.");
+  await child.getByLabel("Result").fill("52");
+  await type("", "", "", "CRP", "<5", "mg/L", "");
+  await expect(child.getByRole("list", { name: "The list: 3 values" }).getByRole("listitem")).toHaveCount(3);
+  await expectPhoneLayout(child);
+  await child.getByRole("button", { name: "The file", exact: true }).click();
+  await expect(child.locator("canvas[role=img]")).toBeVisible();
+  await expect(child.getByLabel("Result")).toBeHidden();
+  await child.getByRole("button", { name: "The values", exact: true }).click();
+  await child.getByRole("button", { name: "Send 3 values to a Parent" }).click();
+  await expect(child.getByText("Sent to a Parent as a Proposal.")).toBeVisible();
+
+  const values = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: "Add the values of a Health Document for Sam Example" }).first();
+  await values.getByRole("button", { name: "See the record" }).click();
+  await expect(parent.getByRole("list", { name: "3 values to add" })).toContainText("LDL cholesterol 98.5 mg/dL");
+  await expect(parent.getByRole("region", { name: "The file, page 1 of 2" })).toContainText(title);
+  await expectPhoneLayout(parent);
+  await parent.getByRole("button", { name: "Approve" }).first().click();
+  await expect(parent.getByRole("list", { name: "3 values to add" })).toHaveCount(0);
+  await expect(child.getByRole("list", { name: "Values" }).getByRole("listitem")).toHaveText([/^LDL cholesterol 98\.5 mg\/dL.*under 130$/, "HDL cholesterol 52 mg/dL", "CRP <5 mg/L"]);
+
   // It is in the page's memory alone.
   const left = await child.evaluate(async () => JSON.stringify([document.title, location.href, history.state, { ...localStorage }, { ...sessionStorage }, await caches.keys()]));
   expect(left).not.toContain(title);
+  expect(left).not.toMatch(/cholesterol|98[.,]5/);
 
   await parent.goto("/health/reports");
   await parent.getByRole("button", { name: "Sam", exact: true }).click();
   await openRow(parent);
+  // Until the page knows them, its question cannot say how many they are.
+  await expect(parent.getByRole("list", { name: "Values" }).getByRole("listitem")).toHaveCount(3);
   await parent.getByRole("button", { name: "Delete" }).click();
   await expect(parent.getByText("Report deleted, and its file with it.")).toBeVisible();
+  expect(asked).toEqual([expect.stringMatching(/^Delete this report, its file and its 3 values\?/)]);
+  await expect(parent.getByText("LDL cholesterol 98.5")).toHaveCount(0);
   await expect(child.getByText("This report is gone.")).toBeVisible();
   await expect(child.locator("canvas")).toHaveCount(0);
 });

@@ -219,7 +219,7 @@ describe("a Proposal about a Child's Health", () => {
     });
     const seeReport = (kind: string, change: object) => {
       state.pending = [entry("d", "pending", { area: "health", kind, summary: "Change a Health Document for Robin" })];
-      state.proposed = { d: { documentId: "d1", ...change } };
+      state.proposed = { d: { documentId: "d1", values: 0, ...change } };
       render(<Proposals viewer={parent} />);
       expect(document.body.textContent).not.toMatch(/Allergy/);
       expect(state.read).not.toHaveBeenCalled();
@@ -244,6 +244,62 @@ describe("a Proposal about a Child's Health", () => {
       await waitFor(() => expect(approve()).toBeEnabled());
       fireEvent.click(approve());
       expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "d", approve: true, recordSeen: true });
+    });
+
+    it.each([
+      ["document.delete", { now: was, values: 12 }, /^This would be deleted, with its file and its 12 values/],
+      ["document.edit", { now: was, then: { ...was, at: AT - 86_400_000 }, values: 1 }, /Its value gets the new date too\./],
+      ["document.edit", { now: was, then: { ...was, at: AT - 86_400_000 }, values: 12 }, /Its 12 values get the new date too\./],
+      ["document.edit", { now: was, then: { ...was, title: "Allergies" }, values: 12 }, /^(?!.*new date)/],
+    ])("says of %s %o which values go with it, or get its new date", (kind, change, says) => {
+      seeReport(kind, change);
+      expect(record()).toHaveTextContent(says);
+    });
+
+    it("shows the values that a Child typed in beside the file, and where to look twice", async () => {
+      const value = (id: string | undefined, name: string, result: string, unit?: string, range?: string) => ({ id, name, result, unit, range });
+      const [ldl, crp, iron, zinc] = [value("1", "LDL cholesterol", "142", "mg/dL", "under 100"), value("2", "CRP", "<5", "mg/L"), value("3", "Iron", "90", "µg/dL"), value("4", "Zinc", "80")];
+      state.pending = [entry("d", "pending", { area: "health", kind: "values.save", summary: "Change the values of a Health Document for Robin" })];
+      state.proposed = { d: { documentId: "d1", document: was, now: [ldl, crp, iron, zinc], then: [{ ...ldl, result: "1420" }, { ...crp, range: "0 to 5" }, iron, value(undefined, "Ferritin", "38", "ng/mL")] } };
+      render(<Proposals viewer={parent} />);
+      see();
+      expect(state.asked.filter((q) => q.startsWith("health"))).toEqual(["health:proposedValues d"]);
+      const list = (name: string) => within(record()).getByRole("list", { name }).textContent;
+      expect(list("1 value to add")).toBe("Ferritin 38 ng/mL");
+      expect(list("2 values to change")).toBe(
+        "LDL cholesterol 1420 mg/dLThe lab's range: under 100It is now LDL cholesterol 142 mg/dL, the lab's range: under 100" +
+          "1420 mg/dL is hardly possible for LDL cholesterol. Look at the point and at the unit.That is far from the range beside it. Look at the point, and at the range." +
+          "CRP <5 mg/LThe lab's range: 0 to 5It is now CRP <5 mg/L",
+      );
+      expect(list("1 value to delete")).toBe("Zinc 80");
+      expect(record()).toHaveTextContent("1 other value stays as it is.");
+      expect(record()).toHaveTextContent("Allergy testLab Report · Dec 24 · Harbor Clinic");
+      // Not before the file is in sight too.
+      expect(approve()).toBeDisabled();
+      expect(state.read).toHaveBeenCalledExactlyOnceWith({ documentId: "d1" });
+      await waitFor(() => expect(approve()).toBeEnabled());
+      fireEvent.click(approve());
+      expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "d", approve: true, recordSeen: true });
+    });
+
+    it("can only be declined when it cannot be shown, and the others stay", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      state.pending = [
+        entry("d", "pending", { area: "health", kind: "values.save", summary: "Add the values of a Health Document for Robin" }),
+        entry("e", "pending", { area: "health", kind: "document.add", summary: "Add a Health Document for Robin" }),
+      ];
+      // Of a newer backend, say: this page cannot read it.
+      state.proposed = { d: { documentId: "d1", document: was, now: [], then: [{ name: "Iron", result: "62.519.1" }] } };
+      render(<Proposals viewer={parent} />);
+      fireEvent.click(screen.getAllByRole("button", { name: "See the record" })[0]);
+      expect(await screen.findByRole("alert")).toHaveTextContent("The record could not be shown. This can only be declined.");
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+      expect(screen.getByText("Add a Health Document for Robin")).toBeVisible();
+      expect(screen.getByRole("button", { name: "See the record" })).toBeEnabled();
+      expect(JSON.stringify(logged.mock.calls.map((call: unknown[]) => call.map(String)))).not.toContain("62.519");
+      fireEvent.click(screen.getAllByRole("button", { name: "Decline" })[0]);
+      expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "d", approve: false });
+      logged.mockRestore();
     });
 
     it("can be approved only once the file is in sight, and declined before", async () => {
