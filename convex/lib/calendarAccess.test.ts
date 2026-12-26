@@ -75,8 +75,21 @@ describe("the way to a table of the Calendar", () => {
     const health = Object.keys(sources).filter((path) => /^(lib\/)?(health|dose|observation|visit|medication|document|reportValue|share)/.test(path));
     expect(health).toEqual(expect.arrayContaining(["health.ts", "healthShares.ts", "lib/healthAccess.ts", "lib/visits.ts"]));
     for (const path of health) expect([path, /(["'`]\.[./]*|\b(api|internal)\s*\.\s*)(lib\/)?(calendar|event)\w*/.exec(sources[path])?.[0]]).toEqual([path, undefined]);
-    // The two files that know both Areas give the Calendar these and no more.
-    const taken = (name: string) => [...new Set(calendar.flatMap((path) => [...sources[path].matchAll(new RegExp(`import (type )?\\{([^}]*)\\} from "[./]*${name}"`, "g"))].flatMap(([, , names]) => names.split(",").map((one) => one.trim()))))].sort();
+    // Another file could hand on what it has from Health under a name that says nothing.
+    // So these are all the files that the Calendar asks for anything, in whatever way,
+    // and a new one is looked at.
+    const plain = (file: string) => file.replace(/^[./]*(lib\/)?/, "");
+    const asked = calendar.flatMap((path) => [...sources[path].matchAll(/\b(?:from\s*["']|(?:import|require)\s*\(?\s*["'`])([^"'`]+)["'`]/g)].map(([, file]) => plain(file)));
+    expect([...new Set(asked)].filter((file) => !/^(calendar\w*|eventReminders)$/.test(file)).sort()).toEqual(
+      ["_generated/api", "_generated/dataModel", "_generated/server", "access", "accessRules", "activity", "connectors", "connectors/types", "convex/values", "email", "guestMark", "inTime", "members", "notify", "proposals", "pushConfig", "repeat", "sha256"],
+    );
+    // Two of them know both Areas. They give the Calendar these names and no more, and
+    // nobody asks them for all that they have.
+    const taken = (name: string) => {
+      const named = calendar.flatMap((path) => [...sources[path].matchAll(/import (?:type )?\{([^}]*)\} from "([^"]+)"/g)].filter(([, , file]) => plain(file) === name));
+      expect([name, named.length]).toEqual([name, asked.filter((file) => file === name).length]);
+      return [...new Set(named.flatMap(([, names]) => names.split(",").map((one) => one.trim())))].sort();
+    };
     expect(taken("members")).toEqual(["MAX_MEMBERS"]);
     expect(taken("proposals")).toEqual(["EMPTIED_ARGS", "MAX_WAITING_PER_PROPOSER", "TOO_LATE", "propose", "type ProposalKind"]);
   });
