@@ -112,15 +112,15 @@ type Over = Partial<{ title: string; place: string; notes: string; memberIds: st
 // What the form sends for an Event that was opened, with what somebody typed over it.
 const typed = ({ _id, title, place, notes, edit }: Opened, over: Over) => ({ eventId: _id, version: edit!.version, event: { title, place, notes, memberIds: edit!.memberIds, ...over } }) as never;
 async function change(s: Setup, externalId: string, over: Over, as: As = s.asPat): Promise<string> {
-  return (await as.mutation(api.calendar.edit, typed(await open(s, externalId), over))).changeId;
+  return (await as.mutation(api.calendar.edit, typed(await open(s, externalId), over))).changeId!;
 }
 async function remove(s: Setup, externalId: string, as: As = s.asPat): Promise<string> {
   const { _id, edit } = await open(s, externalId);
-  return (await as.mutation(api.calendar.remove, { eventId: _id, version: edit!.version })).changeId;
+  return (await as.mutation(api.calendar.remove, { eventId: _id, version: edit!.version })).changeId!;
 }
 async function add(s: Setup, over: object = {}): Promise<string> {
   const event = { title: "Title of party", when: { firstDay: TODAY + 3, lastDay: TODAY + 3 }, memberIds: [], ...over };
-  return (await s.asPat.mutation(api.calendar.add, { calendarId: s.calendarId, event })).changeId;
+  return (await s.asPat.mutation(api.calendar.add, { calendarId: s.calendarId, event })).changeId!;
 }
 const takeBack = async (s: Setup, changeId: string, as: As = s.asPat): Promise<string> => (await as.mutation(api.calendar.takeBack, { changeId })).changeId;
 const history = async (s: Setup, as: As = s.asPat, before?: number) => await as.query(api.calendar.changes, { before });
@@ -165,7 +165,7 @@ describe("a change to an Event", () => {
     const s = await setup();
     const opened = await open(s, "dentist");
     s.google.put("dentist", { summary: "Title of surgeon" });
-    const { changeId } = await s.asPat.mutation(api.calendar.edit, typed(opened, { place: "Place of hygienist" }));
+    const changeId = (await s.asPat.mutation(api.calendar.edit, typed(opened, { place: "Place of hygienist" }))).changeId!;
     let read: string | undefined;
     s.google.instead = async ({ url }) => void (url.pathname.endsWith("/events") && (read ??= (await rowOf(s, "dentist"))?.title));
     await settle(s);
@@ -187,7 +187,7 @@ describe("a change to an Event", () => {
       const s = await setup({ dentist }, { deletedKeeps, deletedSays });
       const opened = await open(s, "dentist");
       s.google.remove("dentist");
-      const { changeId } = await s.asPat.mutation(api.calendar.edit, typed(opened, { title: "Title of hygienist" }));
+      const changeId = (await s.asPat.mutation(api.calendar.edit, typed(opened, { title: "Title of hygienist" }))).changeId!;
       await settle(s);
       expect([await outcome(s, changeId), await rowOf(s, "dentist"), s.google.all()]).toEqual([{ status: "failed", reason: "gone" }, undefined, []]);
     }
@@ -209,7 +209,8 @@ describe("a change to an Event", () => {
       [days(readTo! + 1), tooFar],
     ];
     for (const [over, no] of refused) expect([over, await refusal(change(s, "dentist", over))]).toEqual([over, no]);
-    for (const args of [undefined, {}, { eventId: 5 }, { eventId: "secret", version: "1", event: {} }]) expect(await refusal(s.asPat.mutation(api.calendar.edit, args as never))).toBe(NOT_TO_CHANGE);
+    for (const args of [undefined, {}, { eventId: 5 }, { eventId: "secret", version: "1", event: {} }]) expect(await refusal(s.asPat.mutation(api.calendar.edit, args as never))).toBe("An Event is for the whole Family, or for up to 20 of you by name");
+    for (const args of [{ event: { memberIds: [] } }, { eventId: 5, event: { memberIds: [] } }, { eventId: "secret", version: "1", event: { memberIds: [] } }]) expect(await refusal(s.asPat.mutation(api.calendar.edit, args as never))).toBe(NOT_TO_CHANGE);
     expect(await written(s)).toEqual([]);
     expect([await refusal(change(s, "dentist", days(readFrom!))), (await written(s)).length]).toEqual(["no refusal", 1]);
   });
@@ -231,7 +232,7 @@ describe("the deletion of an Event", () => {
     const s = await setup({ dentist }, { deletedSays });
     const opened = await open(s, "dentist");
     s.google.remove("dentist");
-    const { changeId } = await s.asPat.mutation(api.calendar.remove, { eventId: opened._id, version: opened.edit!.version });
+    const changeId = (await s.asPat.mutation(api.calendar.remove, { eventId: opened._id, version: opened.edit!.version })).changeId!;
     await settle(s);
     expect([await outcome(s, changeId), await rowOf(s, "dentist")]).toEqual([SENT, undefined]);
   });
@@ -240,7 +241,7 @@ describe("the deletion of an Event", () => {
     const s = await setup();
     const opened = await open(s, "dentist");
     s.google.put("dentist", { summary: "Title of surgeon" });
-    const { changeId } = await s.asPat.mutation(api.calendar.remove, { eventId: opened._id, version: opened.edit!.version });
+    const changeId = (await s.asPat.mutation(api.calendar.remove, { eventId: opened._id, version: opened.edit!.version })).changeId!;
     await settle(s);
     expect([await outcome(s, changeId), (await rowOf(s, "dentist"))?.title]).toEqual([{ status: "failed", reason: "changed" }, "Title of surgeon"]);
     expect(await refusal(s.asPat.mutation(api.calendar.remove, { eventId: opened._id, version: opened.edit!.version }))).toBe(CHANGED_SINCE);
@@ -297,7 +298,8 @@ describe("an Event that the app does not change", () => {
     expect([sentWith(s, "PATCH"), sentWith(s, "DELETE"), await written(s)]).toEqual([[], [], []]);
   });
 
-  it("is any for a Child, on a calendar whose switch is off, that the service only shows, or that a restore brought back", async () => {
+  // calendarWishes.test.ts is about what a Child may do.
+  it("is any for a Child with See, on a calendar whose switch is off, that the service only shows, or that a restore brought back", async () => {
     const s = await setup();
     const both = async (as: As) => {
       const eventId = await idOf(s, "dentist");
@@ -305,6 +307,7 @@ describe("an Event that the app does not change", () => {
       return [(await as.query(api.calendar.event, { eventId })).edit, await refusal(as.mutation(api.calendar.remove, { eventId, version })), await refusal(as.mutation(api.calendar.edit, { eventId, version, event: { title: "Title", memberIds: [] } }))];
     };
     const none = [undefined, NOT_TO_CHANGE, NOT_TO_CHANGE];
+    await s.asPat.mutation(api.access.set, { subject: { kind: "member", memberId: s.sam }, area: "calendar", level: "see" });
     expect(await both(s.asSam)).toEqual(none);
     for (const closed of [{ mayWrite: false }, { right: "read" }, { writeJobId: "no such job" }]) {
       const { mayWrite, right, writeJobId } = (await s.t.run(async (ctx) => await ctx.db.get("calendars", s.calendarId)))!;
@@ -576,7 +579,7 @@ describe("a write that is taken back", () => {
     // The app was too late for this one, and then it went all the same.
     const opened = await open(s, "camp");
     s.google.put("camp", { summary: "Title of trip" });
-    const { changeId: failed } = await s.asPat.mutation(api.calendar.remove, { eventId: opened._id, version: opened.edit!.version });
+    const failed = (await s.asPat.mutation(api.calendar.remove, { eventId: opened._id, version: opened.edit!.version })).changeId!;
     await settle(s);
     s.google.remove("camp");
     await readNow(s);

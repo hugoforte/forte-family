@@ -11,8 +11,9 @@ import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { hasCalendar, openEvent, readAddTo, readCopies, readWeek } from "./lib/calendarAccess";
-import { addEvent, askAgain, changeEvent, deleteEvent, readChange, type AddArgs, type ChangeArgs } from "./lib/calendarChanges";
+import { askAgain, readChange } from "./lib/calendarChanges";
 import { readChanges, takeBack as takeItBack } from "./lib/calendarHistory";
+import { addEvent, changeEvent, deleteEvent, readProposed, readWishes, takeWishBack, type AddArgs, type ChangeArgs } from "./lib/calendarWishes";
 
 // Whether the caller has a calendar to see. The app shows the Calendar only then.
 export const isShown = query({
@@ -38,16 +39,18 @@ export const event = query({
   handler: async (ctx, { eventId }) => await openEvent(ctx, await getCaller(ctx), eventId),
 });
 
-// The calendars that the caller may add an Event to.
+// The calendars that the caller may add an Event to, or ask for one on, with what of it
+// waits for a Parent.
 export const addTo = query({
   args: {},
   handler: async (ctx) => await readAddTo(ctx, await getCaller(ctx)),
 });
 
-// Puts a new Event on its way to a calendar. `change` says what becomes of it.
+// Puts a new Event on its way to a calendar, and `change` says what becomes of it; or
+// asks a Parent for it, and `wishes` says what becomes of that.
 export const add = mutation({
   args: v.any() as unknown as Validator<AddArgs, "required", string>,
-  handler: async (ctx, args: unknown) => ({ changeId: await addEvent(ctx, await getCaller(ctx), args) }),
+  handler: async (ctx, args: unknown) => await addEvent(ctx, await getCaller(ctx), args),
 });
 
 export const change = query({
@@ -55,16 +58,33 @@ export const change = query({
   handler: async (ctx, { changeId }) => await readChange(ctx, await getCaller(ctx), changeId),
 });
 
-// Puts a change to an Event, or its deletion, on its way in the same manner: of the
-// version that the caller saw, and of an occurrence of a series that one alone.
+// The same for a change to an Event, or its deletion: of the version that the caller saw,
+// and of an occurrence of a series that one alone.
 export const edit = mutation({
   args: v.any() as unknown as Validator<ChangeArgs, "required", string>,
-  handler: async (ctx, args: unknown) => ({ changeId: await changeEvent(ctx, await getCaller(ctx), args) }),
+  handler: async (ctx, args: unknown) => await changeEvent(ctx, await getCaller(ctx), args),
 });
 
 export const remove = mutation({
-  args: { eventId: v.string(), version: v.string() },
-  handler: async (ctx, { eventId, version }) => ({ changeId: await deleteEvent(ctx, await getCaller(ctx), eventId, version) }),
+  args: { eventId: v.string(), version: v.string(), ask: v.optional(v.boolean()) },
+  handler: async (ctx, args) => await deleteEvent(ctx, await getCaller(ctx), args),
+});
+
+// What the caller asked a Parent for, and what came of it.
+export const wishes = query({
+  args: {},
+  handler: async (ctx) => await readWishes(ctx, await getCaller(ctx)),
+});
+
+export const takeWish = mutation({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await takeWishBack(ctx, await getCaller(ctx), proposalId),
+});
+
+// What a Proposal is about, for the Parent who decides it (convex/proposals.ts).
+export const proposed = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await readProposed(ctx, await getCaller(ctx), proposalId),
 });
 
 // Asks once more for a write of which nobody knows whether it was done.

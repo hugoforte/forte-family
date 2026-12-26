@@ -16,7 +16,7 @@ import { dayOf } from "./repeat";
 export const CHANGES_A_PAGE = 25;
 
 type Names = Awaited<ReturnType<typeof namesOf>>;
-function shown({ title, place, notes, when, isFor }: Told, c: Doc<"calendars">, names: Names) {
+export function shown({ title, place, notes, when, isFor }: Told, c: Doc<"calendars">, names: Names) {
   const times = "firstDay" in when ? { allDay: true, ...when } : { allDay: false, ...when, firstDay: dayOf(when.startAt, c.timeZone), lastDay: dayOf(Math.max(when.startAt, when.endAt - 1), c.timeZone) };
   return { title, place, notes, ...times, who: names(isFor as Doc<"members">["_id"][]) };
 }
@@ -84,6 +84,8 @@ export async function readChanges(ctx: QueryCtx, asking: Caller, before?: number
           kind: change.kind,
           takesBack: change.takesBackId !== undefined,
           by: names([change.byId])[0]?.name,
+          // The Parent who said yes, for one that a Child asked for.
+          approvedBy: change.proposalId && (await ctx.db.get("proposals", change.proposalId))?.decidedByName,
           calendar: { _id: c._id, name: c.name, color: c.color },
           status,
           reason: change.reason,

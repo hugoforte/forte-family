@@ -32,7 +32,7 @@ export function useSending<Opened, Typed extends { changeId?: string }>({ form, 
   // From the tap until the calendar's answer is known, whatever it is.
   const isSending = saving || stands === "waiting" || stands === "sent";
 
-  async function send(ask: () => Promise<{ changeId: string }>) {
+  async function send(ask: () => Promise<{ changeId?: string }>) {
     change({ saving: true, error: null });
     try {
       const { changeId } = await ask();
@@ -46,7 +46,7 @@ export function useSending<Opened, Typed extends { changeId?: string }>({ form, 
     // Asked for as it stands in the form, and it may be there: it can be sent again as
     // it is, and in no other way.
     isNotKnown: !isSending && stands === "notKnown",
-    send: (ask: () => Promise<{ changeId: string }>) => void send(ask),
+    send: (ask: () => Promise<{ changeId?: string }>) => void send(ask),
     sendAgain: () => void send(() => tryAgain({ changeId: typed.changeId! })),
   };
 }

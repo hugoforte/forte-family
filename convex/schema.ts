@@ -212,9 +212,12 @@ export default defineSchema({
     // A key of proposalKinds() (lib/proposals.ts): the code that applies the change.
     kind: v.string(),
     // The change's arguments as JSON, checked by the kind when it is made and
-    // again when it is applied. A Health Proposal's are emptied once it is
-    // decided or can no longer be applied (EMPTIED_ARGS).
+    // again when it is applied. Those of one about Health or the Calendar are
+    // emptied once it is decided or can no longer be applied (EMPTIED_ARGS).
     args: v.string(),
+    // The calendar that it is about, in the Calendar. Whoever does not see that
+    // calendar hears nothing of it.
+    calendarId: v.optional(v.id("calendars")),
     // What the change does, in words, written when it was proposed.
     summary: v.string(),
     proposerKind: proposerKindValidator,
@@ -732,6 +735,9 @@ export default defineSchema({
     memberIds: v.array(v.id("members")),
     // Whether the app may ever offer to change it (isPlainEvent).
     changeable: v.boolean(),
+    // The Member who added it here, and the version that they left it in. It says
+    // nothing any more once the Event has another version (adderOf).
+    addedBy: v.optional(v.object({ memberId: v.id("members"), version: v.string() })),
   })
     .index("by_calendar_external", ["calendarId", "externalId"])
     .index("by_calendar_long_first", ["calendarId", "isLong", "firstDay"])
@@ -809,10 +815,15 @@ export default defineSchema({
     jobId: v.optional(v.string()),
     byId: v.id("members"),
     at: v.number(),
+    // The Event was one that they had added, as they had left it.
+    isTheirs: v.optional(v.boolean()),
+    // The Proposal by which a Parent let it go, for one that a Child had to ask for.
+    proposalId: v.optional(v.id("proposals")),
     // This one reached a limit, and the Parents were told.
     toldParents: v.optional(v.boolean()),
   })
     .index("by_at", ["at"])
+    .index("by_proposal", ["proposalId"])
     .index("by_calendar", ["calendarId"])
     .index("by_calendar_external", ["calendarId", "externalId"]),
 

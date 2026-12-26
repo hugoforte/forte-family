@@ -36,11 +36,13 @@ describe("the way to a table of the Calendar", () => {
   // an Event. A new file here is looked at.
   it("is asked for by these files only", () => {
     const importers = (name: string) => Object.keys(sources).filter((path) => new RegExp(`from "(\\./|\\.\\./)*(lib/)?${name}"`).test(sources[path]));
-    expect(importers("calendarAccess").sort()).toEqual(["calendar.ts", "lib/calendarChanges.ts", "lib/calendarHistory.ts"]);
-    expect(importers("calendarHistory")).toEqual(["calendar.ts"]);
+    expect(importers("calendarAccess").sort()).toEqual(["calendar.ts", "lib/calendarChanges.ts", "lib/calendarHistory.ts", "lib/calendarWishes.ts"]);
+    expect(importers("calendarHistory").sort()).toEqual(["calendar.ts", "lib/calendarWishes.ts"]);
+    // Who hears of a Proposal about a calendar, and the copy, which empties one.
+    expect(importers("calendarWishes").sort()).toEqual(["calendar.ts", "lib/calendarCopy.ts", "lib/proposals.ts", "proposals.ts"]);
     expect(importers("calendarCopy").sort()).toEqual(["calendarSync.ts", "calendarWrites.ts", "connections.ts", "lib/calendarChanges.ts", "members.ts", "seed.ts"]);
     expect(importers("calendarEvents").sort()).toEqual(["calendarSync.ts", "calendarWrites.ts", "lib/calendarAsks.ts", "lib/calendarChanges.ts", "lib/calendarCopy.ts"]);
-    expect(importers("calendarChanges").sort()).toEqual(["calendar.ts", "calendarWrites.ts", "lib/calendarHistory.ts", "seed.ts"]);
+    expect(importers("calendarChanges").sort()).toEqual(["calendar.ts", "calendarWrites.ts", "lib/calendarHistory.ts", "lib/calendarWishes.ts", "seed.ts"]);
     expect([...importers("calendar"), ...importers("calendarSync"), ...importers("calendarWrites")]).toEqual([]);
     const calls = (name: string) => Object.keys(sources).filter((path) => new RegExp(`\\b(api|internal)\\s*\\.\\s*${name}\\b`).test(sources[path])).sort();
     expect(calls("(calendar|calendarSync)")).toEqual(["calendarSync.ts", "lib/calendarCopy.ts"]);

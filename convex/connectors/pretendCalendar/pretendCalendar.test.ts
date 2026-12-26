@@ -87,15 +87,15 @@ describe("the made-up Family's calendars", () => {
     expect(rows).toContain('"isCut":true');
   });
 
-  it("take an Event from each Parent who sees them, but for the band's, which shows what a refusal is", async () => {
+  it("take an Event from whoever sees them, but for the band's, which shows what a refusal is", async () => {
     const { t, ids, as } = await seeded();
     const open = async (who: keyof typeof as) => (await as[who].query(api.calendar.addTo, {})).map((c) => c.name);
-    expect([await open("pat"), await open("alex"), await open("sam"), await open("robin")]).toEqual([["Family", "Parents", "Robin's band"], ["Family", "Parents"], [], []]);
+    expect([await open("pat"), await open("alex"), await open("sam"), await open("robin")]).toEqual([["Family", "Parents", "Robin's band"], ["Family", "Parents"], ["Family"], ["Family", "Robin's band"]]);
     const time = { start: { day: MONDAY + 1, minutes: 9 * 60 }, end: { day: MONDAY + 1, minutes: 10 * 60 }, timeZone: "America/New_York" };
     const outcomes = [];
     for (const { _id: calendarId, name } of await as.pat.query(api.calendar.addTo, {})) {
       for (const when of [time, { firstDay: MONDAY + 1, lastDay: MONDAY + 2 }]) {
-        const { changeId } = await as.pat.mutation(api.calendar.add, { calendarId, event: { title: `New on ${name}`, when, memberIds: [ids.Sam] } });
+        const changeId = (await as.pat.mutation(api.calendar.add, { calendarId, event: { title: `New on ${name}`, when, memberIds: [ids.Sam] } })).changeId!;
         await settle(t);
         const { status, reason } = await as.pat.query(api.calendar.change, { changeId });
         outcomes.push([name, status, reason]);
@@ -117,7 +117,7 @@ describe("the made-up Family's calendars", () => {
     const open = async (title: string) => await as.pat.query(api.calendar.event, { eventId: (await inWeek()).find((e) => e.title === title)!._id });
     const rename = async (from: string, to: string) => {
       const { _id: eventId, place, notes, edit } = await open(from);
-      const { changeId } = await as.pat.mutation(api.calendar.edit, { eventId, version: edit!.version, event: { title: to, place, notes, memberIds: edit!.memberIds } });
+      const changeId = (await as.pat.mutation(api.calendar.edit, { eventId, version: edit!.version, event: { title: to, place, notes, memberIds: edit!.memberIds } })).changeId!;
       await settle(t);
       return { changeId, ...(await as.pat.query(api.calendar.change, { changeId })) };
     };
@@ -135,7 +135,7 @@ describe("the made-up Family's calendars", () => {
     const deleted = await as.pat.mutation(api.calendar.remove, { eventId, version: edit!.version });
     await settle(t);
     expect(await titles()).not.toContain("Trash goes out");
-    await as.alex.mutation(api.calendar.takeBack, { changeId: deleted.changeId });
+    await as.alex.mutation(api.calendar.takeBack, { changeId: deleted.changeId! });
     await settle(t);
     expect(await titles()).toContain("Trash goes out");
   });

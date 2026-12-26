@@ -13,6 +13,7 @@ import { enabledCalendarConnectors } from "../connectors";
 import type { CalendarConnector, CalendarRefusalKind, ReadFrom } from "../connectors/types";
 import type { EventChange } from "./calendarEvents";
 import { CALENDAR_COLORS, MAX_CALENDARS, MAX_EVENTS, NEW_CALENDAR_SHOWN_TO, type CalendarColor, type CalendarRight } from "./calendarRules";
+import { dropWishesOn, emptyWishesAbout } from "./calendarWishes";
 import { requireName } from "./email";
 import { guestMark } from "./guestMark";
 import { waitingJob } from "./notify";
@@ -84,6 +85,7 @@ export async function dropCalendar(ctx: MutationCtx, calendarId: Id<"calendars">
   const reads = await readsOf(ctx, calendarId);
   const job = await waitingJob(ctx, { jobId: (await ctx.db.get("calendars", calendarId))?.writeJobId });
   if (job) await ctx.scheduler.cancel(job);
+  await dropWishesOn(ctx, calendarId);
   await ctx.db.delete("calendars", calendarId);
   await ctx.db.delete("calendarReads", reads._id);
   await ctx.scheduler.runAfter(0, internal.calendarSync.forget, { calendarId });
@@ -229,19 +231,18 @@ function isSame(row: Doc<"events">, fields: EventFields): boolean {
 // in the place of one that is told nowhere.
 export type Kept = "kept" | "stale" | "full" | "unknown";
 
+const rowOf = async (ctx: MutationCtx, calendarId: Id<"calendars">, externalId: string): Promise<Doc<"events"> | null> =>
+  await ctx.db
+    .query("events")
+    .withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId).eq("externalId", externalId))
+    .unique();
+
 // Writes some changes, or nothing at all when they are not "kept".
 export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">, run: number, changes: EventChange[], isOfChanges: boolean): Promise<Kept> {
   const current = await currentRead(ctx, calendarId, run);
   if (!current) return "stale";
   const { c, reads } = current;
-  const rows = await Promise.all(
-    changes.map((change) =>
-      ctx.db
-        .query("events")
-        .withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId).eq("externalId", change.externalId))
-        .unique(),
-    ),
-  );
+  const rows = await Promise.all(changes.map((change) => rowOf(ctx, calendarId, change.externalId)));
   if (isOfChanges && changes.some(({ isGone, seriesId }, i) => !rows[i] && (isGone || seriesId !== undefined))) return "unknown";
   // An older answer never replaces a newer one, but for one that shows less.
   const applies = changes.map(({ updatedAt, event }, i) => {
@@ -251,18 +252,22 @@ export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">,
   const held = changes.reduce((n, { event }, i) => n + (applies[i] ? Number(event !== undefined) - Number(rows[i] !== null) : 0), reads.held);
   if (held > MAX_EVENTS && held > reads.held) return "full";
   const who = await whoOf(ctx, c);
+  // The Events that nobody can open from now on.
+  const closed: Id<"events">[] = [];
   for (const [i, change] of changes.entries()) {
     const row = rows[i];
     if (!applies[i]) continue;
+    if (row && !row.isBusy && change.event?.isBusy !== false) closed.push(row._id);
     if (!change.event) {
       if (row) await ctx.db.delete("events", row._id);
       continue;
     }
     if (change.event.isBusy && !row?.isBusy) await forgetWritten(ctx, calendarId, change.externalId);
-    const fields: EventFields = { calendarId, externalId: change.externalId, ...change.event, memberIds: who(change) };
+    const fields: EventFields = { calendarId, externalId: change.externalId, ...change.event, memberIds: who(change), addedBy: row?.addedBy };
     if (!row) await ctx.db.insert("events", fields);
     else if (!isSame(row, fields)) await ctx.db.replace("events", row._id, fields);
   }
+  await emptyWishesAbout(ctx, closed);
   if (held !== reads.held) await ctx.db.patch("calendarReads", reads._id, { held });
   return "kept";
 }
@@ -280,7 +285,10 @@ async function forgetWritten(ctx: MutationCtx, calendarId: Id<"calendars">, exte
 // Puts in the copy what the app itself has just put on the calendar, so that the
 // week shows it at once. A read that is on its way may have begun before that, and
 // would take it out again: it is the current one no more, and another starts.
-export async function keepWritten(ctx: MutationCtx, calendarId: Id<"calendars">, change: EventChange): Promise<void> {
+//
+// addedById: the Member whose Event it is and stays, because nobody else had a hand in
+// it. A read that was quicker than this may have brought it already.
+export async function keepWritten(ctx: MutationCtx, calendarId: Id<"calendars">, change: EventChange, addedById?: Id<"members">): Promise<void> {
   const c = await ctx.db.get("calendars", calendarId);
   const connector = c && connectorOf(c.connectorId);
   if (!connector) return;
@@ -289,6 +297,8 @@ export async function keepWritten(ctx: MutationCtx, calendarId: Id<"calendars">,
   await ctx.db.patch("calendarReads", reads._id, { readRun: run });
   // A copy that is full keeps it out. The read that starts now makes room for it.
   await keepChanges(ctx, calendarId, run, [change], false);
+  const row = addedById && (await rowOf(ctx, calendarId, change.externalId));
+  if (row && row.version === change.event?.version) await ctx.db.patch("events", row._id, { addedBy: { memberId: addedById, version: row.version } });
   await startRead(ctx, reads, connector);
 }
 
@@ -311,6 +321,7 @@ export async function dropOthers(ctx: MutationCtx, calendarId: Id<"calendars">, 
   const ids = new Set(kept);
   const gone = rows.filter((e) => !ids.has(e.externalId));
   for (const e of gone) await ctx.db.delete("events", e._id);
+  await emptyWishesAbout(ctx, gone.map((e) => e._id));
   // From here on the copy does not hold the days it says. If this read breaks off,
   // the changes since the token would not bring back what went, so the next one is
   // whole too.

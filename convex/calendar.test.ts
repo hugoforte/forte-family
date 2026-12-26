@@ -1,6 +1,8 @@
 // Every public Calendar function, called by every kind of caller about a calendar
 // shown in every way there is. A new function is added to FUNCTIONS, or the first
-// test here fails. All Members, calendars and Events are made up.
+// test here fails. That no tool of the MCP server gives an Event is in mcp.test.ts,
+// and that no other file can reach one in lib/calendarAccess.test.ts. All Members,
+// calendars and Events are made up.
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -8,12 +10,12 @@ import type { MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { CALENDAR_CONNECTORS } from "./connectors";
 import type { Caller } from "./lib/access";
-import { ACCESS_LEVELS } from "./lib/accessRules";
+import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import { hasCalendar, MAX_WEEK_ROWS, NO_SUCH_CALENDAR, NO_SUCH_EVENT, NOT_TO_CHANGE, openEvent, readAddTo, readCopies, readWeek } from "./lib/calendarAccess";
-import { addEvent, askAgain, changeEvent, deleteEvent, NO_SUCH_CHANGE, readChange } from "./lib/calendarChanges";
+import { askAgain, NO_SUCH_CHANGE, readChange } from "./lib/calendarChanges";
 import { FORGOTTEN_AT_ONCE } from "./lib/calendarCopy";
 import { readChanges, takeBack } from "./lib/calendarHistory";
-import { proposalKinds } from "./lib/proposals";
+import { addEvent, ASKED_ALREADY, changeEvent, deleteEvent, NO_SUCH_WISH, NOBODY_TO_ASK, readProposed, readWishes, takeWishBack } from "./lib/calendarWishes";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
 type T = ReturnType<typeof newTest>;
@@ -120,14 +122,15 @@ async function family(t: T) {
     unknown: "neighbors",
     notShared: "everyone",
   };
-  const made = {} as Record<Key, Awaited<ReturnType<typeof add>> & { changeId: Id<"eventChanges">; sentId: Id<"eventChanges"> }>;
+  const made = {} as Record<Key, Awaited<ReturnType<typeof add>> & { changeId: Id<"eventChanges">; sentId: Id<"eventChanges">; proposalId: Id<"proposals"> }>;
   for (const key of KEYS) {
     const own = await add(t, key, { shownTo: shownTo[key], right: "write", ...(key === "notShared" && { notSharedSince: at(0, 9), reads: { error: "notShared" } }) });
     // The app may write to each, and Pat asked it to: to add an Event, and nobody
     // knows what came of it; and to change the title of the one that is there, which
-    // it did.
+    // it did. Robin asked for another title for that one, back when each calendar was
+    // shown to them.
     const asked = await t.run(async (ctx) => {
-      const { calendarId } = own;
+      const { calendarId, eventId } = own;
       const writeJobId = await ctx.scheduler.runAfter(20 * DAY, internal.calendarWrites.renewSwitch, { calendarId, due: 0 });
       await ctx.db.patch("calendars", calendarId, { mayWrite: true, writeJobId });
       const byPat = { calendarId, byId: ids.pat, at: at(0, 9) };
@@ -135,6 +138,17 @@ async function family(t: T) {
       return {
         changeId: await ctx.db.insert("eventChanges", { ...byPat, externalId: `change-${key}`, mark: `change-${key}`, kind: "add", asked: { ...EVENT, title: words(key).title }, status: "notKnown" }),
         sentId: await ctx.db.insert("eventChanges", { ...byPat, externalId: `event-${key}-0`, mark: `mark-${key}`, kind: "change", version: "0", before, fields: { title: words(key).title }, status: "sent", newVersion: "1" }),
+        proposalId: await ctx.db.insert("proposals", {
+          area: "calendar",
+          kind: "event.change",
+          args: JSON.stringify({ eventId, version: "1", event: { title: `Wanted-on-${key}`, memberIds: [] } }),
+          calendarId,
+          summary: "Change an Event for the whole Family",
+          proposerKind: "member",
+          proposerId: ids.robin,
+          proposerName: "Robin",
+          status: "pending",
+        }),
       };
     });
     made[key] = { ...own, ...asked };
@@ -143,12 +157,14 @@ async function family(t: T) {
 }
 
 const EVENT = { title: "Dentist", when: { firstDay: FIRST + 1, lastDay: FIRST + 1 }, memberIds: [] };
-// Who may write to a calendar, and see what the app wrote to it: a Parent who sees it.
+// Who sees what the app wrote to a calendar, takes it back, and answers a Child: a Parent
+// who sees it.
 const isParent = (person: Person) => person === "pat" || person === "alex";
-const mayAdd = (person: Person, key: Key) => isParent(person) && mayOpen(person, key);
+const isParentOf = (person: Person, key: Key) => isParent(person) && mayOpen(person, key);
 const NOT_A_PARENT = "Only a Parent sees what the app changed";
+const NOT_TO_DECIDE = "Only a Parent decides what a Child asks for";
 
-type About = { eventId: string; calendarId: string; changeId: string; sentId: string };
+type About = { eventId: string; calendarId: string; changeId: string; sentId: string; proposalId: string };
 type CalendarFunction = {
   // As the app calls it, and what it does for any caller, an Agent too.
   call: (as: As, about: About) => Promise<unknown>;
@@ -157,7 +173,9 @@ type CalendarFunction = {
   // one tells of the calendars alone, by their ids; one says yes or no, and
   // nothing else. One lists the calendars to add to, one adds, two change an Event,
   // two are about what the caller asked for before, and two about what any Parent did.
-  opens: "one" | "all" | "ids" | "yes" | "addTo" | "adds" | "edits" | "own" | "ownAdds" | "history" | "takesBack";
+  // Of the three about what a Child asks a Parent for, one lists the caller's own, one
+  // takes one of them back, and one shows it to the Parent who decides.
+  opens: "one" | "all" | "ids" | "yes" | "addTo" | "adds" | "edits" | "own" | "ownAdds" | "history" | "takesBack" | "wishes" | "takesWish" | "proposed";
 };
 // Those that put a write on its way, or refuse, with the refusal of each.
 const WRITES: Partial<Record<CalendarFunction["opens"], (person: Person) => string>> = {
@@ -194,8 +212,8 @@ const FUNCTIONS: Record<string, CalendarFunction> = {
     opens: "addTo",
   },
   "calendar:add": {
-    call: (as, { calendarId }) => as.mutation(api.calendar.add, { calendarId, event: EVENT }),
-    core: (ctx, caller, { calendarId }) => addEvent(ctx, caller, { calendarId, event: EVENT }),
+    call: (as, { calendarId }) => as.mutation(api.calendar.add, { calendarId, event: EVENT, ask: true }),
+    core: (ctx, caller, { calendarId }) => addEvent(ctx, caller, { calendarId, event: EVENT, ask: true }),
     opens: "adds",
   },
   "calendar:change": {
@@ -209,14 +227,29 @@ const FUNCTIONS: Record<string, CalendarFunction> = {
     opens: "ownAdds",
   },
   "calendar:edit": {
-    call: (as, { eventId }) => as.mutation(api.calendar.edit, { eventId, version: "1", event: EVENT }),
-    core: (ctx, caller, { eventId }) => changeEvent(ctx, caller, { eventId, version: "1", event: EVENT }),
+    call: (as, { eventId }) => as.mutation(api.calendar.edit, { eventId, version: "1", event: EVENT, ask: true }),
+    core: (ctx, caller, { eventId }) => changeEvent(ctx, caller, { eventId, version: "1", event: EVENT, ask: true }),
     opens: "edits",
   },
   "calendar:remove": {
-    call: (as, { eventId }) => as.mutation(api.calendar.remove, { eventId, version: "1" }),
-    core: (ctx, caller, { eventId }) => deleteEvent(ctx, caller, eventId, "1"),
+    call: (as, { eventId }) => as.mutation(api.calendar.remove, { eventId, version: "1", ask: true }),
+    core: (ctx, caller, { eventId }) => deleteEvent(ctx, caller, { eventId, version: "1", ask: true }),
     opens: "edits",
+  },
+  "calendar:wishes": {
+    call: (as) => as.query(api.calendar.wishes, {}),
+    core: (ctx, caller) => readWishes(ctx, caller),
+    opens: "wishes",
+  },
+  "calendar:takeWish": {
+    call: (as, { proposalId }) => as.mutation(api.calendar.takeWish, { proposalId }),
+    core: (ctx, caller, { proposalId }) => takeWishBack(ctx, caller, proposalId),
+    opens: "takesWish",
+  },
+  "calendar:proposed": {
+    call: (as, { proposalId }) => as.query(api.calendar.proposed, { proposalId }),
+    core: (ctx, caller, { proposalId }) => readProposed(ctx, caller, proposalId),
+    opens: "proposed",
   },
   "calendar:changes": {
     call: (as) => as.query(api.calendar.changes, {}),
@@ -286,7 +319,7 @@ describe("every Calendar function", () => {
         continue;
       }
       const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
-      expect([name, args.filter((arg) => !["first", "eventId", "changeId", "version", "before"].includes(arg))]).toEqual([name, []]);
+      expect([name, args.filter((arg) => !["first", "eventId", "changeId", "proposalId", "version", "before", "ask"].includes(arg))]).toEqual([name, []]);
     }
     for (const { name, f } of functions.filter(({ f }) => !f.isPublic)) {
       expect([name, f.exportArgs()]).toEqual([name, expect.not.stringMatching(/"type":"(string|record|bytes)"/)]);
@@ -297,7 +330,11 @@ describe("every Calendar function", () => {
   for (const [name, fn] of Object.entries(FUNCTIONS)) {
     describe(name, () => {
       for (const person of PEOPLE) {
-        const mine = KEYS.filter((key) => (WRITES[fn.opens] || ["addTo", "history"].includes(fn.opens) ? mayAdd(person, key) : mayOpen(person, key)));
+        // A Child who may add asks a Parent, and a Parent does not have to.
+        const isForParents = ["ownAdds", "history", "takesBack", "proposed"].includes(fn.opens);
+        // What Robin asked for about a calendar that is no longer shared is theirs still.
+        const isRobins = (key: Key) => person === "robin" && (mayOpen(person, key) || key === "notShared");
+        const mine = KEYS.filter((key) => (["wishes", "takesWish"].includes(fn.opens) ? isRobins(key) : (isForParents ? isParentOf : mayOpen)(person, key)));
         it(`gives ${person} ${mine.join(", ") || "none"}, and nothing of the rest`, async () => {
           const t = newTest();
           const { as, made } = await family(t);
@@ -309,8 +346,28 @@ describe("every Calendar function", () => {
             }
             if (fn.opens === "addTo") {
               const { calendar } = words(key);
-              expect([key, result.includes(calendar), result.includes(made[key].calendarId)]).toEqual([key, mayAdd(person, key), mayAdd(person, key)]);
+              expect([key, result.includes(calendar), result.includes(made[key].calendarId)]).toEqual([key, mayOpen(person, key), mayOpen(person, key)]);
               expect(result).not.toMatch(/Title|Place|Notes|example\.com/);
+              continue;
+            }
+            const wanted = `Wanted-on-${key}`;
+            if (fn.opens === "wishes") {
+              const { calendar, title } = words(key);
+              const hasWords = isRobins(key) && key !== "notShared";
+              expect([key, result.includes(calendar), result.includes(made[key].proposalId), result.includes(title), result.includes(wanted)]).toEqual([key, isRobins(key), isRobins(key), hasWords, hasWords]);
+              expect(JSON.parse(result)).toHaveLength(mine.length);
+              continue;
+            }
+            if (fn.opens === "takesWish") {
+              const left = await t.run(async (ctx) => await ctx.db.get("proposals", made[key].proposalId));
+              expect([key, result, left === null]).toEqual([key, isRobins(key) ? "null" : JSON.stringify({ refused: NO_SUCH_WISH }), isRobins(key)]);
+              continue;
+            }
+            if (fn.opens === "proposed") {
+              if (isParentOf(person, key)) for (const word of [...Object.values(words(key)), wanted]) expect(result).toContain(word);
+              // Whoever sees the calendar hears that the Event is gone, and no word of it.
+              else if (isParent(person) && key === "notShared") expect(JSON.parse(result)).toEqual({ isAnswered: false, ask: "change", calendar: expect.objectContaining({ name: words(key).calendar }), stands: "gone" });
+              else expect([key, result]).toEqual([key, JSON.stringify({ refused: isParent(person) ? NO_SUCH_WISH : NOT_TO_DECIDE })]);
               continue;
             }
             if (fn.opens === "own") {
@@ -319,16 +376,27 @@ describe("every Calendar function", () => {
             }
             const refusedWith = WRITES[fn.opens]?.(person);
             if (refusedWith) {
-              const isDone = mayAdd(person, key) && (fn.opens !== "ownAdds" || person === "pat");
-              expect([key, result]).toEqual([key, isDone ? expect.stringMatching(/^\{"changeId":"[^"]+"\}$/) : JSON.stringify({ refused: refusedWith })]);
-              const kept = await t.run(async (ctx) => await ctx.db.query("eventChanges").withIndex("by_calendar_external", (q) => q.eq("calendarId", made[key].calendarId)).collect());
-              expect([key, kept.length]).toEqual([key, isDone ? 3 : 2]);
+              const isDone = isParentOf(person, key) && (fn.opens !== "ownAdds" || person === "pat");
+              // Of the calendar that Sam alone sees, there is no Parent to ask.
+              const isOpenToAsk = !isParent(person) && !isForParents && mayOpen(person, key);
+              // Robin has asked about each Event already.
+              const isAskedBefore = person === "robin" && fn.opens === "edits";
+              const isAsked = isOpenToAsk && key !== "sam" && !isAskedBefore;
+              const no = isOpenToAsk ? (isAskedBefore ? ASKED_ALREADY : NOBODY_TO_ASK) : refusedWith;
+              const answer = isDone || isAsked ? expect.stringMatching(isDone ? /^\{"changeId":"[^"]+"\}$/ : /^\{"proposalId":"[^"]+"\}$/) : JSON.stringify({ refused: no });
+              expect([key, result]).toEqual([key, answer]);
+              const { calendarId } = made[key];
+              const kept = await t.run(async (ctx) => [
+                (await ctx.db.query("eventChanges").withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId)).collect()).length,
+                (await ctx.db.query("proposals").collect()).filter((one) => one.calendarId === calendarId).length,
+              ]);
+              expect([key, kept]).toEqual([key, [isDone ? 3 : 2, isAsked ? 2 : 1]]);
               continue;
             }
             if (fn.opens === "history") {
               if (!isParent(person)) expect(result).toBe(JSON.stringify({ refused: NOT_A_PARENT }));
               const { calendar, title, notes } = words(key);
-              for (const word of [calendar, title, notes, `Before-on-${key}`, made[key].calendarId, made[key].eventId, made[key].sentId]) expect([key, word, result.includes(word)]).toEqual([key, word, mayAdd(person, key)]);
+              for (const word of [calendar, title, notes, `Before-on-${key}`, made[key].calendarId, made[key].eventId, made[key].sentId]) expect([key, word, result.includes(word)]).toEqual([key, word, isParentOf(person, key)]);
               // As many as there are for them to see, and no word of the rest.
               if (isParent(person)) expect((JSON.parse(result) as { changes: unknown[] }).changes).toHaveLength(2 * mine.length);
               expect(result).not.toMatch(/example\.com/);
@@ -368,7 +436,7 @@ describe("every Calendar function", () => {
           for (const kind of ["parentsAgent", "childsAgent", "familyAgent"] as const) {
             const memberId = kind === "parentsAgent" ? ids.pat : ids.sam;
             await as.pat.mutation(api.access.set, { subject: kind === "familyAgent" ? { kind } : { kind: "agent", memberId }, area: "calendar", level });
-            for (const about of [...KEYS.map((key) => made[key]), { eventId: "no such id", calendarId: "no such id", changeId: "no such id", sentId: "no such id" }]) {
+            for (const about of [...KEYS.map((key) => made[key]), { eventId: "no such id", calendarId: "no such id", changeId: "no such id", sentId: "no such id", proposalId: "no such id" }]) {
               const asked = t.run(async (ctx) => fn.core(ctx, kind === "familyAgent" ? { kind } : { kind: "agent", member: (await ctx.db.get("members", memberId))! }, about));
               expect([kind, level, await refusal(asked)]).toEqual([kind, level, "No Agent has Access to the Calendar yet"]);
             }
@@ -376,16 +444,29 @@ describe("every Calendar function", () => {
         }
       });
 
-      it("shows a Child with See, Suggest or Act the same, and nothing at Off", async () => {
-        const t = newTest();
-        const { as, ids, made } = await family(t);
-        const all = async () => await Promise.all(KEYS.map(async (key) => await fn.call(as.sam, made[key]).catch((err: ConvexError<string>) => err.data)));
-        const usual = await all();
+      it("shows a Child with See, Suggest or Act the same, but nothing to change at See, and nothing at all at Off", async () => {
+        const all = async (level: AccessLevel) => {
+          const t = newTest();
+          const { as, ids, made } = await family(t);
+          await as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: ids.robin }, area: "calendar", level });
+          const given = await Promise.all(KEYS.map(async (key) => await fn.call(as.robin, made[key]).catch((err: ConvexError<string>) => err.data)));
+          return fn.opens === "adds" ? given.map((one) => (typeof one === "string" ? one : Object.keys(one as object))) : given;
+        };
+        const usual = await all("act");
         const atOff = fn.opens === "yes" ? false : fn.opens === "addTo" ? [] : "No Access to Calendar";
-        for (const level of ACCESS_LEVELS) {
-          await as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: ids.sam }, area: "calendar", level });
-          expect([level, await all()]).toEqual([level, level === "off" ? KEYS.map(() => atOff) : usual]);
-        }
+        expect(await all("off")).toEqual(KEYS.map(() => atOff));
+        // Every Event of these is one that a Child asks a Parent about at Act too.
+        const waits = (calendar: object, waits: string) => expect.objectContaining({ ...calendar, waits });
+        expect(await all("suggest")).toEqual(fn.opens === "addTo" ? usual.map((list) => (list as object[]).map((c) => waits(c, "everything"))) : usual);
+        if (fn.opens === "addTo") expect(usual).toEqual(usual.map((list) => (list as object[]).map((c) => waits(c, "forOthers"))));
+        const seen = (given: unknown) => {
+          if (fn.opens === "addTo") return [];
+          if (fn.opens === "adds" || fn.opens === "edits") return WRITES[fn.opens]!("robin");
+          // A yes could do nothing for them now.
+          if (fn.opens === "wishes") return (given as object[]).map((one) => ({ ...one, stands: "gone" }));
+          return fn.opens === "one" && typeof given === "object" ? { ...given, edit: undefined } : given;
+        };
+        expect(await all("see")).toEqual(usual.map(seen));
       });
     });
   }
@@ -737,10 +818,4 @@ describe("a Member who leaves", () => {
     await t.mutation(internal.calendarSync.forget, { calendarId });
     expect(await t.run(async (ctx) => (await ctx.db.query("events").collect()).length)).toBe(1);
   });
-});
-
-// That no tool of the MCP server gives an Event is in mcp.test.ts, and that no
-// other file can reach one in lib/calendarAccess.test.ts.
-it("nobody can ask for a change yet, as a Proposal either", () => {
-  expect(Object.entries(proposalKinds()).filter(([kind, { area }]) => area === "calendar" || /calendar|event/i.test(kind))).toEqual([]);
 });

@@ -1,7 +1,7 @@
 // What is typed in the form of an Event that is there, and what the app is asked to
 // change of it (convex/lib/calendarAsks.ts): what is other than in the Event as the
 // form opened with it, and nothing else.
-import type { ChangeArgs } from "../../convex/lib/calendarChanges";
+import type { ChangeArgs } from "../../convex/lib/calendarWishes";
 import { dayOf, minutesOfDay } from "../../convex/lib/repeat";
 import { askedFrom, dayOfTyped, momentOfStart, wallInput, type TypedEvent } from "./newEvent";
 import { toDateInput } from "./time";

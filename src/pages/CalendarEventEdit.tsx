@@ -6,7 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { parseChange } from "../../convex/lib/calendarAsks";
-import type { ChangeArgs } from "../../convex/lib/calendarChanges";
+import type { ChangeArgs } from "../../convex/lib/calendarWishes";
 import { CalendarDot, OpenInCalendar, seenByWords } from "../design/calendarUi";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { EventFacts } from "../design/eventFacts";

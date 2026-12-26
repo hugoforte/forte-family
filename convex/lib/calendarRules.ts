@@ -52,14 +52,14 @@ export const isPlainEvent = (e: EventTraits): boolean => !(e.isBusy || e.isInvit
 
 // mayWrite: a Parent has turned on that the app may change it.
 type Writable = { shownTo: ShownTo; right: string; mayWrite: boolean };
-const mayWriteTo = (viewer: Viewer, calendar: Writable): boolean => maySeeCalendar(viewer, calendar.shownTo) && calendar.right === "write" && calendar.mayWrite;
 
-// Whether the app may offer to change an Event at all. Who may do it without a
-// yes is asked of Access, with what askAs says.
-export const mayChangeEvent = (viewer: Viewer, calendar: Writable, event: { changeable: boolean }): boolean => mayWriteTo(viewer, calendar) && event.changeable;
+// Who adds an Event to a calendar, or asks a Parent for one: whoever sees it, and may
+// do more than see. Who does it without a yes is asked of Access, with what askAs says.
+export const mayAddEvent = (viewer: Viewer, calendar: Writable): boolean =>
+  viewer.level !== "see" && maySeeCalendar(viewer, calendar.shownTo) && calendar.right === "write" && calendar.mayWrite;
 
-// Who adds an Event to a calendar: a Parent who sees it.
-export const mayAddEvent = (viewer: Viewer, calendar: Writable): boolean => viewer.role === "parent" && mayWriteTo(viewer, calendar);
+// The same for a change to an Event, or its deletion.
+export const mayChangeEvent = (viewer: Viewer, calendar: Writable, event: { changeable: boolean }): boolean => mayAddEvent(viewer, calendar) && event.changeable;
 
 // What someone asks to do with an Event: whom it is for, was for, and who added
 // it, where the app knows. For nobody means for the whole Family.
@@ -82,6 +82,13 @@ export function askAs(caller: { kind: CallerKind; memberId?: string }, e: EventA
 }
 
 const sameMembers = (a: readonly string[], b: readonly string[]) => a.every((id) => b.includes(id)) && b.every((id) => a.includes(id));
+
+// What of a new Event, or of a change to one, waits for a Parent when this Member asks
+// for it: nothing, all but one for themselves alone, or everything. The backend says
+// which of the three it is, and the form says on its button what a tap does.
+export type Waits = "nothing" | "forOthers" | "everything";
+export const isWaiting = (waits: Waits, memberId: string, isFor: readonly string[]): boolean =>
+  waits === "everything" || (waits === "forOthers" && askAs({ kind: "member", memberId }, { ask: "add", isFor }) !== "doOwn");
 
 // --- Days. Each is a day of the calendar by its number (repeat.ts). ---------
 

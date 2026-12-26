@@ -78,6 +78,14 @@ export function parseAsked(raw: unknown): AskedEvent {
   return { title: title!, ...rest, when: timesFrom(when) };
 }
 
+// An Event as somebody wants it who saw one that is there. Without `when` its times stay
+// as they are. parseChange says what is different in it.
+export type WantedEvent = Omit<AskedEvent, "when" | "title"> & Partial<Pick<AskedEvent, "when" | "title">>;
+export function parseWanted(raw: unknown): WantedEvent {
+  const { when } = partsOf(raw);
+  return { ...wordsFrom(partsOf(raw)), ...(when !== undefined && { when: timesFrom(when) }) };
+}
+
 // --- An Event that is there, and what somebody changes of it. ---------------
 
 // What the copy knows of an Event that people can read and change.

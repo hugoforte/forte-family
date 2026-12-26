@@ -15,7 +15,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { enabledCalendarConnectors } from "../connectors";
 import { MAX_MEMBERS } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { daysOfWeek, groupSameEvents, isDay, LONG_EVENT_DAYS, MAX_CALENDARS, mayAddEvent, mayChangeEvent, maySeeCalendar, type Viewer } from "./calendarRules";
+import { decide } from "./accessRules";
+import { askAs, daysOfWeek, groupSameEvents, isDay, LONG_EVENT_DAYS, MAX_CALENDARS, mayAddEvent, mayChangeEvent, maySeeCalendar, type EventAsk, type Viewer, type Waits } from "./calendarRules";
 
 // The tables of the Calendar. A new one is added here, or its test fails.
 export const CALENDAR_TABLES = ["calendars", "calendarReads", "events", "eventChanges"] as const;
@@ -33,7 +34,7 @@ async function viewerOf(ctx: QueryCtx | MutationCtx, caller: Caller): Promise<Vi
   return { kind: caller.kind, memberId: caller.member._id, role: caller.member.role, level: await levelFor(ctx, caller, "calendar") };
 }
 
-async function requireViewer(ctx: QueryCtx | MutationCtx, caller: Caller): Promise<Viewer> {
+export async function requireViewer(ctx: QueryCtx | MutationCtx, caller: Caller): Promise<Viewer> {
   const viewer = await viewerOf(ctx, caller);
   await requireAccess(ctx, caller, "calendar", "read");
   return viewer;
@@ -46,6 +47,18 @@ const calendarsSeenBy = async (ctx: QueryCtx, viewer: Viewer): Promise<Doc<"cale
 // way to it. No, and no more, also while their Access is Off.
 export async function hasCalendar(ctx: QueryCtx, asking: Caller): Promise<boolean> {
   return (await calendarsSeenBy(ctx, await viewerOf(ctx, asking))).length > 0;
+}
+
+// The calendars that a Member sees, by their ids, for what is about one of them and is
+// kept elsewhere: a Proposal about a calendar that is not among them is left out.
+export async function calendarsOf(ctx: QueryCtx, member: Doc<"members">): Promise<Set<Id<"calendars">>> {
+  return new Set((await calendarsSeenBy(ctx, await viewerOf(ctx, { kind: "member", member }))).map((c) => c._id));
+}
+
+// Whether there is a Parent who sees a calendar, and so could answer a wish about it.
+export async function isSeenByAParent(ctx: QueryCtx, calendarId: Id<"calendars">): Promise<boolean> {
+  const parents = (await ctx.db.query("members").take(MAX_MEMBERS)).filter((m) => m.role === "parent");
+  return (await Promise.all(parents.map((parent) => calendarsOf(ctx, parent)))).some((seen) => seen.has(calendarId));
 }
 
 // Until when a copy can be taken for what the service has: it has missed three
@@ -160,8 +173,8 @@ export async function isWritingOn(ctx: QueryCtx, c: Doc<"calendars">): Promise<b
 
 export type OpenCalendar = Doc<"calendars"> & { readFrom: number; readTo: number };
 
-// One that the app writes to for this viewer: they may add to it, the service still
-// shares it, and the copy has days for an Event to show on.
+// One that the app writes to for this viewer: they may add to it or ask to, the service
+// still shares it, and the copy has days for an Event to show on.
 async function isOpenTo(ctx: QueryCtx, viewer: Viewer, c: Doc<"calendars">): Promise<boolean> {
   const connector = enabledCalendarConnectors(env).find(({ id }) => id === c.connectorId);
   return connector?.writes !== undefined && c.notSharedSince === undefined && c.readFrom !== undefined && c.readTo !== undefined && mayAddEvent(viewer, c) && (await isWritingOn(ctx, c));
@@ -182,19 +195,31 @@ export async function calendarToAddTo(ctx: QueryCtx, asking: Caller, calendarId:
 type Names = Awaited<ReturnType<typeof namesOf>>;
 const namesSeeing = (c: Doc<"calendars">, names: Names) => (typeof c.shownTo === "string" ? c.shownTo : names(c.shownTo));
 // What the form of an Event needs to know of a calendar that it can go to.
-const calendarForForm = (c: Doc<"calendars">, names: Names) => ({ ...shownCalendar(c), seenBy: namesSeeing(c, names), readFrom: c.readFrom, readTo: c.readTo });
+const calendarForForm = (c: Doc<"calendars">, names: Names, waits: Waits) => ({ ...shownCalendar(c), seenBy: namesSeeing(c, names), readFrom: c.readFrom, readTo: c.readTo, waits });
 
-// The calendars that the caller may add an Event to, with who sees each, and the
-// days that it can be on. Empty for whoever may add to none.
+// The Member who added an Event here, while it is as they left it. Whoever changed it
+// since, here or at the service, gave it another version.
+export const adderOf = ({ addedBy, version }: Doc<"events">): Id<"members"> | undefined => (addedBy?.version === version ? addedBy.memberId : undefined);
+
+// What of an Event, or of a new one, waits for a Parent when this viewer asks for it.
+function waitsOf(viewer: Viewer, event?: Doc<"events">): Waits {
+  const waits = (e: EventAsk) => decide(viewer.kind, viewer.level, askAs(viewer, e), { area: "calendar", child: viewer.role === "child" }) !== "allow";
+  if (waits(event ? { ask: "delete", wasFor: event.memberIds, addedById: adderOf(event) } : { ask: "add", isFor: [viewer.memberId!] })) return "everything";
+  return waits({ ask: "add", isFor: [] }) ? "forOthers" : "nothing";
+}
+
+// The calendars that the caller may add an Event to, or ask for one on, with who sees
+// each, and the days that it can be on. Empty for whoever may do neither.
 export async function readAddTo(ctx: QueryCtx, asking: Caller) {
   const viewer = await viewerOf(ctx, asking);
   const names = await namesOf(ctx);
   const seen = await calendarsSeenBy(ctx, viewer);
   const open = await Promise.all(seen.map((c) => isOpenTo(ctx, viewer, c)));
-  return seen.filter((_, i) => open[i]).map((c) => calendarForForm(c, names));
+  return seen.filter((_, i) => open[i]).map((c) => calendarForForm(c, names, waitsOf(viewer)));
 }
 
-// Whether the viewer may change or delete an Event that is on a calendar of theirs.
+// Whether the viewer may change or delete an Event that is on a calendar of theirs, or
+// ask to.
 const isOpenForEdit = async (ctx: QueryCtx, viewer: Viewer, c: Doc<"calendars">, event: Doc<"events">): Promise<boolean> =>
   event.version !== "" && mayChangeEvent(viewer, c, event) && (await isOpenTo(ctx, viewer, c));
 
@@ -212,6 +237,21 @@ export async function eventToEdit(ctx: QueryCtx, asking: Caller, eventId: string
   if (!event || !c || !(await isOpenForEdit(ctx, viewer, c, event))) throw new ConvexError(NOT_TO_CHANGE);
   if (event.version !== version) throw new ConvexError(CHANGED_SINCE);
   return { event, c: c as OpenCalendar };
+}
+
+// A calendar that a Member sees, with an Event on it if one is named, as they are now:
+// for a Parent who decides about a Child's wish, and for the Child. Null for whoever
+// does not see that calendar. No `event` for one that is gone or private by now, and
+// hasWords is false where the app may show the words of no Event any more.
+export async function openForWish(ctx: QueryCtx, asking: Caller, calendarId: Id<"calendars">, eventId?: string) {
+  const viewer = await requireViewer(ctx, asking);
+  const c = (await calendarsSeenBy(ctx, viewer)).find(({ _id }) => _id === calendarId);
+  if (!c) return null;
+  const hasWords = c.right !== "busy" && c.notSharedSince === undefined;
+  const id = eventId === undefined ? null : ctx.db.normalizeId("events", eventId);
+  const event = id && (await ctx.db.get("events", id));
+  const names = await namesOf(ctx);
+  return { c, names, calendar: { ...shownCalendar(c), seenBy: namesSeeing(c, names) }, hasWords, event: (hasWords && event) || undefined };
 }
 
 // The calendars whose writes a Parent may look at, each with whether the app may write
@@ -260,10 +300,11 @@ export async function openEvent(ctx: QueryCtx, asking: Caller, eventId: string) 
   const own = calendars.find((c) => c._id === event.calendarId)!;
   return {
     ...shownEvent(event),
-    // What it takes to change or delete it, for whoever may, and nothing for the rest.
+    // What it takes to change or delete it, for whoever may or may ask to, and nothing
+    // for the rest.
     // Of one that has more text than the copy keeps, none of it can be changed here.
     edit: (await isOpenForEdit(ctx, viewer, own, event))
-      ? { version: event.version, mayChange: event.isCut !== true, isOccurrence: event.seriesId !== undefined, memberIds: event.memberIds, timeZone: own.timeZone, calendar: calendarForForm(own, names) }
+      ? { version: event.version, mayChange: event.isCut !== true, isOccurrence: event.seriesId !== undefined, memberIds: event.memberIds, timeZone: own.timeZone, calendar: calendarForForm(own, names, waitsOf(viewer, event)) }
       : undefined,
     place: event.place,
     notes: event.notes,

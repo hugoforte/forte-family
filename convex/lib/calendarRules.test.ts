@@ -2,7 +2,7 @@
 // for every way a calendar can be shown. All Members are made up.
 import { describe, expect, it } from "vitest";
 import { ACCESS_LEVELS, CALLER_KINDS, decide, type AccessLevel } from "./accessRules";
-import { askAs, daysOfWeek, groupSameEvents, isDay, isLongEvent, isPlainEvent, LONG_EVENT_DAYS, mayAddEvent, mayChangeEvent, maySeeCalendar, NEW_CALENDAR_SHOWN_TO, type EventAsk, type ShownTo, type Viewer } from "./calendarRules";
+import { askAs, daysOfWeek, groupSameEvents, isDay, isLongEvent, isPlainEvent, isWaiting, LONG_EVENT_DAYS, mayAddEvent, mayChangeEvent, maySeeCalendar, NEW_CALENDAR_SHOWN_TO, type EventAsk, type ShownTo, type Viewer } from "./calendarRules";
 import { atMinutes, dayOf } from "./repeat";
 
 const PEOPLE = { dana: "parent", sam: "parent", juniper: "child", theo: "child" } as const;
@@ -70,12 +70,14 @@ describe("which Event can be changed", () => {
 });
 
 describe("who adds an Event", () => {
-  const PARENTS: Person[] = ["dana", "sam"];
   for (const [name, shownTo, seenBy] of SEEN_BY) {
-    it(`to a calendar that is shown to ${name}: the Parents who see it, and nobody else`, () => {
-      const expected = PARENTS.filter((person) => seenBy.includes(person));
+    it(`to a calendar that is shown to ${name}, or asks to: whoever sees it and may do more than see`, () => {
       const calendar = { shownTo, right: "write", mayWrite: true };
-      expect(everyone.filter((person) => mayAddEvent(viewer(person), calendar))).toEqual(expected);
+      for (const level of ACCESS_LEVELS) {
+        const expected = level === "act" || level === "suggest" ? seenBy : [];
+        expect([level, everyone.filter((person) => mayAddEvent(viewer(person, { level }), calendar))]).toEqual([level, expected]);
+        expect([level, everyone.filter((person) => mayChangeEvent(viewer(person, { level }), calendar, { changeable: true }))]).toEqual([level, expected]);
+      }
       for (const kind of ["agent", "familyAgent"] as const) expect(everyone.filter((person) => mayAddEvent(viewer(person, { kind }), calendar))).toEqual([]);
     });
   }
@@ -116,6 +118,15 @@ describe("what may be done with an Event", () => {
       for (const level of ["see", "off"] as const) expect(answer(viewer("juniper"), ask, level)).toBe("refuse");
     });
   }
+
+  it("is on the button before the tap: what waits, as the backend then has it", () => {
+    const lists: string[][] = [["juniper"],["juniper", "theo"], ["theo"], []];
+    for (const isFor of lists) {
+      expect([isFor, isWaiting("forOthers", "juniper", isFor)]).toEqual([isFor, answer(viewer("juniper"), { ask: "add", isFor }) === "propose"]);
+      expect([isFor, isWaiting("forOthers", "juniper", isFor)]).toEqual([isFor, answer(viewer("juniper"), { ask: "change", isFor, wasFor: ["juniper"], addedById: "juniper" }) === "propose"]);
+      expect([isWaiting("everything", "juniper", isFor), isWaiting("nothing", "juniper", isFor)]).toEqual([true, false]);
+    }
+  });
 
   it("leaves an Agent's delete and an Event for someone else to a Parent, whatever its Access (ADR-0005)", () => {
     const danasAgent = viewer("dana", { kind: "agent" });

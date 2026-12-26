@@ -127,7 +127,7 @@ async function open(over: Partial<NewCalendar> = {}): Promise<Setup> {
 }
 
 type As = Pick<T, "query" | "mutation">;
-const ask = async (as: As, calendarId: string, over: object = {}) => (await as.mutation(api.calendar.add, { calendarId, event: { ...ASKED, ...over } })).changeId;
+const ask = async (as: As, calendarId: string, over: object = {}) => (await as.mutation(api.calendar.add, { calendarId, event: { ...ASKED, ...over } })).changeId!;
 const change = (as: As, changeId: string) => as.query(api.calendar.change, { changeId });
 const refusal = async (run: Promise<unknown>): Promise<unknown> =>
   await run.then(
@@ -325,7 +325,8 @@ describe("a new Event", () => {
     expect(refusals).toEqual(["An Event is for Members of this Family", "An Event is for Members of this Family", "An Event is for Members of this Family", "Give the Event a title", "A title is at most 300 characters", "That is not a time zone", "An Event has to end after it starts"]);
     for (const event of [null, 5, "secret", [], {}]) expect(await refusal(s.asPat.mutation(api.calendar.add, { calendarId: s.calendarId, event: event as never }))).toBe("Give the Event a title");
     // Convex checks none of the arguments, so none is where it should be.
-    for (const args of [{}, { event: ASKED }, { calendarId: 5, event: ASKED }]) expect(await refusal(s.asPat.mutation(api.calendar.add, args as never))).toBe(NO_SUCH_CALENDAR);
+    for (const args of [undefined, {}, { calendarId: s.calendarId }]) expect(await refusal(s.asPat.mutation(api.calendar.add, args as never))).toBe("Give the Event a title");
+    for (const args of [{ event: ASKED }, { calendarId: 5, event: ASKED }]) expect(await refusal(s.asPat.mutation(api.calendar.add, args as never))).toBe(NO_SUCH_CALENDAR);
     expect([service.asked, await changes(s.t)]).toEqual([[], []]);
   });
 

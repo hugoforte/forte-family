@@ -35,7 +35,7 @@ export function useDeletion(eventId: string) {
   const own = all.find((deletion) => deletion.eventId === eventId);
   const { stands, reason } = useSent(own?.changeId);
 
-  async function ask(before: Deletion, send: () => Promise<{ changeId: string }>) {
+  async function ask(before: Deletion, send: () => Promise<{ changeId?: string }>) {
     put({ ...before, isAsking: true, error: undefined });
     try {
       put({ ...before, isAsking: false, error: undefined, changeId: (await send()).changeId });
