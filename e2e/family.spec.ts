@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { TEST_ACCOUNTS } from "../convex/seedData";
+import { demoPdf } from "../convex/seedFiles";
 import { signInAs } from "./auth";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
@@ -240,4 +241,99 @@ test("a sign-out asks about a mark of a Dose on its way, and the next Member on 
   await expect(page.getByText("Example syrup").first()).toBeVisible();
   await expect(page.getByText("Example drops")).toHaveCount(0);
   expect(held).toHaveLength(1);
+});
+
+test("a Child's report waits for a Parent, who sees its file first, and is gone for both once deleted", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  parent.on("dialog", (dialog) => dialog.accept());
+  // Each run has a file of its own: the same one is refused a second time.
+  const title = `Made-up test ${Date.now()}`;
+  const pages = [["EXAMPLE LAB (MADE UP)", title], ["The second page"]];
+  const openRow = (page: Page) => page.getByRole("button", { name: `Open ${title}` }).click();
+
+  await child.goto("/health/reports");
+  await child.getByRole("button", { name: "Add a report" }).click();
+  // Its name says that it is a photo, and its content that it is a PDF.
+  await child.getByLabel("The file").setInputFiles({ name: "photo.jpg", mimeType: "image/jpeg", buffer: Buffer.from(demoPdf(pages)) });
+  await expect(child.getByRole("region", { name: "The file you chose, page 1 of 2" })).toContainText(title);
+  await child.getByLabel("Its date").fill("2026-01-15");
+  await child.getByLabel("Title").fill(title);
+  await expectPhoneLayout(child);
+  await child.getByRole("button", { name: "Send to a Parent" }).click();
+  await expect(child.getByText("Sent to a Parent as a Proposal.")).toBeVisible();
+  await expect(child.getByRole("list", { name: "Asked for" }).getByText(title)).toBeVisible();
+
+  // The Proposal names no report, so the newest one is this run's.
+  await parent.goto("/proposals");
+  const proposal = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: "Add a Health Document for Sam Example" }).first();
+  await proposal.getByRole("button", { name: "See the record" }).click();
+  const decided = parent.getByRole("listitem").filter({ hasText: title });
+  await expect(decided.getByRole("region", { name: "The file, page 1 of 2" })).toContainText(title);
+  await expectPhoneLayout(parent);
+  await decided.getByRole("button", { name: "Approve" }).click();
+  await expect(decided).toHaveCount(0);
+
+  await expect(child.getByRole("list", { name: "Reports" }).getByText(title)).toBeVisible();
+  await openRow(child);
+  await child.getByRole("button", { name: "Next page" }).click();
+  await expect(child.getByRole("region", { name: `The file of ${title}, page 2 of 2` })).toContainText("The second page");
+  const drawn = await child.locator("canvas[role=img]").evaluate((canvas: HTMLCanvasElement) => canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some((byte) => byte < 100));
+  expect(drawn).toBe(true);
+  await expectPhoneLayout(child);
+  // It is in the page's memory alone.
+  const left = await child.evaluate(async () => JSON.stringify([document.title, location.href, history.state, { ...localStorage }, { ...sessionStorage }, await caches.keys()]));
+  expect(left).not.toContain(title);
+
+  await parent.goto("/health/reports");
+  await parent.getByRole("button", { name: "Sam", exact: true }).click();
+  await openRow(parent);
+  await parent.getByRole("button", { name: "Delete" }).click();
+  await expect(parent.getByText("Report deleted, and its file with it.")).toBeVisible();
+  await expect(child.getByText("This report is gone.")).toBeVisible();
+  await expect(child.locator("canvas")).toHaveCount(0);
+});
+
+test("a photo is kept without the place and the time it was taken, and a file that is neither is refused", async ({ signedIn }) => {
+  const page = await signedIn("parent");
+  page.on("dialog", (dialog) => dialog.accept());
+  const title = `Made-up photo ${Date.now()}`;
+  await page.goto("/health/reports");
+  await page.getByRole("button", { name: "Add a report" }).click();
+  await page.getByLabel("The file").setInputFiles({ name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html><script>document.title = 'ran'</script></html>") });
+  await expect(page.getByText("This is neither a PDF nor a photo. Choose a PDF, a JPEG or a PNG.")).toBeVisible();
+
+  const drawn = await page.evaluate((words) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 3000, height: 4000 });
+    const pen = canvas.getContext("2d")!;
+    pen.fillStyle = "white";
+    pen.fillRect(0, 0, 3000, 4000);
+    pen.fillStyle = "black";
+    pen.font = "120px sans-serif";
+    pen.fillText(words, 100, 300);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  }, title);
+  // What a camera writes after the first two bytes, in short.
+  const jpeg = Buffer.from(drawn, "base64");
+  const note = Buffer.from("Exif\0\0GPS 41.8781 N 87.6298 W 2026:01:15");
+  const photo = Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, note.length + 2]), note, jpeg.subarray(2)]);
+  await page.getByLabel("The file").setInputFiles({ name: "photo.jpg", mimeType: "image/jpeg", buffer: photo });
+  await expect(page.getByText("This is how it is kept. Look whether you can read all of it.")).toBeVisible();
+  await page.getByLabel("Its date").fill("2026-01-15");
+  await page.getByLabel("Title").fill(title);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("Report added.")).toBeVisible();
+
+  await page.getByRole("button", { name: `Open ${title}` }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save a copy on this device" }).click();
+  expect((await download).suggestedFilename()).toBe("report.jpg");
+  const chunks: Buffer[] = [];
+  for await (const chunk of await (await download).createReadStream()) chunks.push(chunk as Buffer);
+  const copy = Buffer.concat(chunks);
+  expect([...copy.subarray(0, 2)]).toEqual([0xff, 0xd8]);
+  expect(copy.toString("latin1")).not.toMatch(/Exif|GPS|41\.8781|2026:01:15/);
+
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("Report deleted, and its file with it.")).toBeVisible();
 });

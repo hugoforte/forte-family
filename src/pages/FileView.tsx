@@ -11,23 +11,23 @@ export type ShownFile = { bytes?: FileBytes; opened?: OpenedFile; error?: string
 
 // `of` names the file: another one is read anew.
 function useFile(of: unknown, read: () => Promise<FileBytes>): ShownFile {
-  const [shown, setShown] = useState<{ of: unknown; bytes?: FileBytes; opened?: OpenedFile; error?: string }>({ of });
+  const [shown, setShown] = useState<{ bytes?: FileBytes; opened?: OpenedFile; error?: string }>({});
   const [tries, setTries] = useState(0);
   useEffect(() => {
     let isGone = false;
     let opened: OpenedFile | undefined;
-    setShown({ of });
+    setShown({});
     void (async () => {
       try {
         const bytes = await read();
         if (isGone) return;
         opened = await openFile(bytes);
         if (isGone) opened.close();
-        else setShown({ of, bytes, opened });
+        else setShown({ bytes, opened });
       } catch (err) {
         if (isGone) return;
         if (!(err instanceof ConvexError)) console.error("A file could not load:", err);
-        setShown({ of, error: err instanceof ConvexError ? userMessage(err) : "The file could not load." });
+        setShown({ error: err instanceof ConvexError ? userMessage(err) : "The file could not load." });
       }
     })();
     return () => {
@@ -35,8 +35,7 @@ function useFile(of: unknown, read: () => Promise<FileBytes>): ShownFile {
       opened?.close();
     };
   }, [of, tries]);
-  // Never the file of before while the next one loads.
-  return { ...(shown.of === of ? shown : {}), retry: () => setTries((n) => n + 1) };
+  return { ...shown, retry: () => setTries((n) => n + 1) };
 }
 
 // The file of a Health Document, asked for anew each time a page shows it.

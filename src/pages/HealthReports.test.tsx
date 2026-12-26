@@ -264,6 +264,8 @@ describe("an open report", () => {
     await screen.findByText("file of d1, page 2");
     expect(screen.getByRole("region", { name: "The file of Yearly blood test, page 2 of 2" })).toHaveAttribute("tabindex", "0");
     expect(button("Next page")).toHaveAttribute("aria-disabled", "true");
+    click("Next page");
+    expect(state.drawn).toEqual(["file of d1 1", "file of d1 2"]);
     expect(screen.getByText("Page 2 of 2")).toHaveAttribute("role", "status");
   });
 
@@ -495,6 +497,18 @@ describe("a report that is added", () => {
     expect(state.calls).toEqual([]);
   });
 
+  it("shows the file that was picked last", async () => {
+    show();
+    click("Add a report");
+    pick("first.pdf");
+    await screen.findByText("picked first.pdf, page 1");
+    state.prepare.mockReturnValue(new Promise(() => {}));
+    pick("second.pdf");
+    expect(screen.getByText("Opening the file…")).toBeVisible();
+    expect(state.closed).toEqual(["picked first.pdf"]);
+    expect(document.querySelector("canvas")).toBeNull();
+  });
+
   it("is sent once, and nothing of it changes on the way", async () => {
     let arrive = () => {};
     state.answer = new Promise((resolve) => (arrive = resolve));
@@ -692,6 +706,9 @@ describe("a Child's reports", () => {
     expect(screen.getByRole("heading", { name: "Theo asked to add" })).toBeVisible();
     click(/^Open Checkup/);
     expect(await screen.findByText("Theo asked to add it.")).toBeVisible();
+    // They decide about what was sent, and change nothing of it.
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     fireEvent.click(within(screen.getByRole("main")).getByRole("link", { name: /Proposals/ }));
     expect(router.state.location.pathname).toBe("/proposals");
   });

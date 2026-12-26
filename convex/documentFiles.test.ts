@@ -292,6 +292,19 @@ describe("what is said of a Health Document elsewhere", () => {
     expect(said).not.toContain(String(AT));
   });
 
+  it("is no more in what a Child asked for, once it is kept", async () => {
+    const t = newTest();
+    const { sam, asPat, asSam } = await family(t);
+    await decide(asPat, await asked(asSam, sam), true);
+    const about = { documentId: (await stored(t)).rows[0]._id, version: 1 };
+    const change = await asSam.mutation(api.health.editDocument, { ...about, ...REPORT, title: "Iron" });
+    if (change.status !== "proposed") throw new Error("expected a Proposal");
+    await decide(asPat, change.proposalId, false);
+    await asSam.mutation(api.health.removeDocument, about);
+    const summaries = await t.run(async (ctx) => (await ctx.db.query("proposals").collect()).map(({ summary }) => summary));
+    expect(summaries).toEqual(["Add a Health Document for Sam", "Change a Health Document for Sam", "Delete a Health Document for Sam"]);
+  });
+
   it("tells an app that is too old to show one to open again", async () => {
     const t = newTest();
     const { sam, asPat, asSam } = await family(t);

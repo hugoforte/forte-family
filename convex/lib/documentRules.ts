@@ -55,7 +55,7 @@ export type KeptFile = { contentType: "application/pdf" | "image/jpeg"; bytes: U
 // A file as it is kept, told by its content alone: never by its name, nor by
 // what a browser says it is. A PDF is kept as it is. A picture is kept as a
 // JPEG that holds the picture and nothing else; the app turns every picture
-// into one before it sends it (src/lib/pictures.ts).
+// into one before it sends it (src/lib/files.ts).
 export function keptFile(raw: unknown): KeptFile {
   if (!(raw instanceof ArrayBuffer) || raw.byteLength === 0) throw new ConvexError("Choose a file");
   if (raw.byteLength > MAX_FILE) throw new ConvexError("A file is at most 5 MB");
