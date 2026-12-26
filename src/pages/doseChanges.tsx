@@ -16,9 +16,11 @@ type DoseChanges = Unsaved & {
   changes: ReadonlyMap<string, Change & { place: Place }>;
   // One change for each Dose, by its name (medicationId, and when it was due).
   put: (dose: string, change: (Change & { place: Place }) | null) => void;
+  // Forgets this one change, and not one that took its place meanwhile.
+  forget: (dose: string, change: Change) => void;
 };
 
-const none: DoseChanges = { changes: new Map(), unsaved: false, put: () => {}, close: () => {} };
+const none: DoseChanges = { changes: new Map(), unsaved: false, put: () => {}, forget: () => {}, close: () => {} };
 const Context = createContext(none);
 export const useDoseChanges = (): DoseChanges => useContext(Context);
 
@@ -33,6 +35,7 @@ export function DoseChangesProvider({ children }: { children: ReactNode }) {
           const others = [...now].filter(([other]) => other !== dose);
           return new Map(change ? [...others, [dose, change]] : others);
         }),
+      forget: (dose, change) => setChanges((now) => (now.get(dose) === change ? new Map([...now].filter(([other]) => other !== dose)) : now)),
       close: () => setChanges(none.changes),
     }),
     [changes],
@@ -47,13 +50,13 @@ export function DoseChangesProvider({ children }: { children: ReactNode }) {
 // also holds for a row that is new because the Member left the page and came
 // back.
 export function useChangeOf(dose: string, marks: string[], takesMore: boolean): { isRunning: boolean; keep: (change: Change | null) => void } {
-  const { changes, put } = useDoseChanges();
+  const { changes, put, forget } = useDoseChanges();
   const { pathname, state } = useLocation();
   const change = changes.get(dose);
   const isMade = change?.undoes === undefined ? !takesMore && marks.length > 0 : !marks.includes(change.undoes);
-  const isPast = change !== undefined && !change.isRunning && isMade;
+  const past = change && !change.isRunning && isMade ? change : undefined;
   useEffect(() => {
-    if (isPast) put(dose, null);
-  }, [isPast, put, dose]);
+    if (past) forget(dose, past);
+  }, [past, forget, dose]);
   return { isRunning: change?.isRunning ?? false, keep: (next) => put(dose, next && { ...next, place: { pathname, state } }) };
 }
