@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
+import { Profiler } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
@@ -275,6 +276,31 @@ describe("a Child's Chores", () => {
     if (order === "after") leaves();
     expect(button).not.toBeInTheDocument();
     expect(refusal).toHaveFocus();
+  });
+
+  it.each(["the Chore leaves with it", "the Chore left before"])("hand the focus over as soon as the page says what came of it, when %s", async (order) => {
+    let refuse = (_: unknown) => {};
+    state.mutation.mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+    // React tells a Profiler of a drawing when it is on the page, before anything
+    // that comes later: where a key pressed right then would go.
+    const focused: (Element | null)[] = [];
+    const home = () => (
+      <MemoryRouter>
+        <Profiler id="Home" onRender={() => void (screen.queryByRole("alert") && focused.push(document.activeElement))}>
+          <Home viewer={theo} />
+        </Profiler>
+      </MemoryRouter>
+    );
+    const { rerender } = render(home());
+    const button = within(list()).getByRole("button", { name: "Done: Feed the fish" });
+    button.focus();
+    fireEvent.click(button);
+    state.answers["chores:list"] = { ...chores, chores: chores.chores.filter((c) => c._id !== "anyone") };
+    if (order === "the Chore left before") rerender(home());
+    refuse(new ConvexError("The Chore Feed the fish is already done"));
+    const refusal = await screen.findByRole("alert");
+    expect(button).not.toBeInTheDocument();
+    expect(focused[0]).toBe(refusal);
   });
 
   it("say when there are none", () => {
