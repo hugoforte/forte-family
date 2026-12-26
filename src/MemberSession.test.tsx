@@ -160,6 +160,56 @@ describe("after a sign-out without a connection", () => {
     expect(went.anew).toBe(0);
   });
 
+  it("AuthKit's form is for the next Member, also when they tap before WorkOS has heard", async () => {
+    await samSignsOutOffline();
+    workos.offline = false;
+    let letIn = () => {};
+    workos.logoutsHeld = new Promise((resolve) => (letIn = resolve));
+    const tab = await openTab();
+    const tapped = tab.tapSignIn();
+    await act(() => new Promise((resolve) => void setTimeout(resolve, 100)));
+    // AuthKit would still show the form that is for Sam.
+    expect(went.to).toHaveLength(1);
+    letIn();
+    const address = await tapped;
+    tab.close();
+    expect(workos.authorize(address).form).toBe(true);
+    isIn(await comeBack(address, workos.fillInForm("robin")), "robin");
+    expect(workos.logouts).toHaveLength(1);
+  });
+
+  it("Sign in goes on when WorkOS does not answer about the old session", async () => {
+    await samSignsOutOffline();
+    workos.offline = false;
+    workos.logoutsHeld = new Promise(() => {});
+    const givesUp = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(givesUp.signal);
+    const tab = await openTab();
+    const tapped = tab.tapSignIn();
+    givesUp.abort();
+    expect(maxAge(await tapped)).toBe("0");
+    expect(timeout).toHaveBeenCalledWith(3000);
+  });
+
+  it("the same Member's session goes on under its id, and the app does not end it", async () => {
+    await samSignsOutOffline();
+    const sams = workos.cookie!;
+    // The connection is back only for the way to AuthKit.
+    const tab = await openTab();
+    const address = await tab.tapSignIn();
+    tab.close();
+    workos.offline = false;
+    const sam = await comeBack(address, workos.fillInForm("sam"));
+    isIn(sam, "sam");
+    expect(workos.cookie).toBe(sams);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+    isOut(await openTab());
+    window.dispatchEvent(new Event("online"));
+    await sam.renew();
+    expect(workos.isLive(sams)).toBe(true);
+    expect(workos.logouts).toEqual([]);
+  });
+
   it("the same Member gets back in with a new sign-in, and is not asked again after that", async () => {
     await samSignsOutOffline();
     workos.offline = false;
@@ -194,6 +244,8 @@ describe("after a sign-out without a connection", () => {
     slow.close();
     expect(maxAge(address)).toBe("0");
     const code = workos.fillInForm("sam");
+    // AuthKit's pages know nobody here any more, and Robin gets the form.
+    workos.cookie = null;
     const robin = await signInAs("robin");
     workos.offline = true;
     robin.signOut();
@@ -347,6 +399,23 @@ describe("a sign-in is never locked out", () => {
     await sam.renew();
     isIn(sam, "sam");
     sam.close();
+    isIn(await openTab(), "sam");
+  });
+
+  it.each([
+    ["with", "1700000000000"],
+    ["without", null],
+  ])("by a mark that is wrong, %s a time of the sign-out: nobody is refused twice", async (_, signedOut) => {
+    const sam = await signInAs("sam");
+    sam.close();
+    localStorage.setItem("forteFamily.endedSignIn", "9999999999999");
+    if (signedOut) localStorage.setItem("forteFamily.signedOut", signedOut);
+    const later = await openTab();
+    isOut(later);
+    const again = await signInAs("sam", later);
+    isOut(again);
+    isIn(await signInAs("sam", again), "sam");
+    cleanup();
     isIn(await openTab(), "sam");
   });
 

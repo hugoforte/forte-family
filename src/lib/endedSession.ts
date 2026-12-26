@@ -74,11 +74,13 @@ export function onSession(accessToken: string): void {
 }
 
 // To be called when AuthKit sends someone back signed in, after onSession,
-// with what signInState gave when they left.
+// with the askedAnewAfter that SignIn gave when they left: the last sign-out
+// then, null when the device knows of none, or undefined when it did not ask.
 export function onSignedIn(askedAnewAfter: unknown): void {
   if (refused) {
     // Under way since before the sign-out: AuthKit did not ask for anything.
-    if (typeof askedAnewAfter !== "string" || askedAnewAfter !== lastSignOut()) return;
+    // The next tap makes it ask, so nobody is refused twice.
+    if (askedAnewAfter === undefined || askedAnewAfter !== lastSignOut()) return keep(ANEW_KEY, "1");
     // AuthKit was told to ask, so this one counts, whatever its time says.
     keep(ENDED_KEY, null);
     setRefused(false);
@@ -121,18 +123,31 @@ export function signOutHere(signOut: () => void): void {
   rememberSignOut();
 }
 
-async function endOldSession(): Promise<void> {
+async function tellWorkos(): Promise<void> {
   const id = read(TO_END_KEY);
   if (id === null) return;
   const url = new URL("https://api.workos.com/user_management/sessions/logout");
   url.searchParams.set("session_id", id);
   try {
     // Without the browser's cookies: it is about this one session only.
-    await fetch(url, { mode: "no-cors", credentials: "omit" });
+    await fetch(url, { mode: "no-cors", credentials: "omit", signal: AbortSignal.timeout(END_WAIT_MS) });
   } catch {
-    return; // No connection. It stays for the next time.
+    return; // No connection, or no answer. It stays for the next time.
   }
   if (read(TO_END_KEY) === id) keep(TO_END_KEY, null);
+}
+
+// How long "Sign in" waits at most for the old session to end.
+const END_WAIT_MS = 3000;
+let ending: Promise<void> | null = null;
+
+// Ends the old session at WorkOS, if there is one to end. To be waited for
+// before going to AuthKit: while that session is open, max_age=0 asks its
+// Member to sign in again, and not whoever is next, and the new sign-in keeps
+// the session's id, so a request that comes late would end it.
+export function endOldSession(): Promise<void> {
+  ending ??= tellWorkos().finally(() => (ending = null));
+  return ending;
 }
 
 // For the sign-in page. WorkOS heard of most sign-outs already, and then this

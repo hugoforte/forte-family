@@ -1,5 +1,5 @@
 import { useAuth } from "@workos-inc/authkit-react";
-import { mustSignInAnew, useEndOldSession } from "../lib/endedSession";
+import { endOldSession, mustSignInAnew, useEndOldSession } from "../lib/endedSession";
 import { goTo } from "../lib/goTo";
 import { lastSignOut } from "../lib/signedOut";
 
@@ -10,6 +10,7 @@ export function SignIn() {
   useEndOldSession();
   const returnTo = window.location.pathname === "/callback" ? "/" : window.location.pathname;
   async function signIn() {
+    await endOldSession();
     const anew = mustSignInAnew();
     const url = new URL(await getSignInUrl({ state: { returnTo, askedAnewAfter: anew ? lastSignOut() : undefined } }));
     // AuthKit then asks for a sign-in, also when it still knows this browser.

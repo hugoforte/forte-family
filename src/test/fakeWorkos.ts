@@ -9,7 +9,7 @@ type Claims = Record<string, unknown>;
 const base64url = (value: Claims) => btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 // WorkOS as the app's AuthKit library meets it, with a clock of its own. What
-// it does with max_age and auth_time is what WorkOS documents;
+// it does with max_age, auth_time and a session's id is what WorkOS documents;
 // e2e/sign-out.spec.ts checks the same against the real one.
 export class FakeWorkos {
   now = 1_800_000_000;
@@ -20,6 +20,8 @@ export class FakeWorkos {
   ignoresMaxAge = false;
   // Fails every request to end a session.
   refusesLogouts = false;
+  // While set, a request to end a session is on its way until this is done.
+  logoutsHeld: Promise<void> | null = null;
   sessions = new Map<string, Session>();
   // The session AuthKit's own pages know this browser by.
   cookie: string | null = null;
@@ -50,9 +52,16 @@ export class FakeWorkos {
     this.cookie = null;
   }
 
-  // Someone fills AuthKit's form in.
+  // Someone fills AuthKit's form in. While AuthKit knows the browser, the form
+  // is for the one it knows, and their session goes on under the same id.
   fillInForm(user: string): string {
     this.now += 10;
+    if (this.cookie && this.isLive(this.cookie)) {
+      const known = this.sessions.get(this.cookie)!;
+      if (known.user !== user) throw new Error(`AuthKit asks ${known.user} to sign in again, and not ${user}`);
+      known.authTime = this.now;
+      return this.#codeFor(this.cookie);
+    }
     const sid = this.#next("session");
     this.sessions.set(sid, { user, authTime: this.now, live: true });
     this.cookie = sid;
@@ -94,6 +103,12 @@ export class FakeWorkos {
     if (this.offline) throw new TypeError("Failed to fetch");
     if (url.pathname === "/user_management/sessions/logout") {
       if (this.refusesLogouts) throw new TypeError("Failed to fetch");
+      if (this.logoutsHeld) {
+        await new Promise<void>((resolve, reject) => {
+          void this.logoutsHeld!.then(resolve);
+          init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+        });
+      }
       const sid = url.searchParams.get("session_id")!;
       this.logouts.push(sid);
       const session = this.sessions.get(sid);
