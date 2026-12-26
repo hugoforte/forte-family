@@ -981,6 +981,37 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
     await signsOut();
   });
 
+  it("is still on its way after the Member left the page and came back, so it is not made twice", async () => {
+    state.asNeeded = { dana: [asNeeded([])] };
+    const router = show();
+    let answer = () => {};
+    state.answer = new Promise((resolve) => (answer = resolve));
+    fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
+    await act(async () => router.navigate("/chores"));
+    await act(async () => router.navigate("/health/medications"));
+    settle();
+    fireEvent.click(button("Saving…"));
+    expect(state.calls).toHaveLength(1);
+
+    await act(async () => answer());
+    expect(button("Mark as taken: Blue drops 2 drops")).toBeInTheDocument();
+    expect(state.calls).toHaveLength(1);
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(false);
+    await signsOut();
+  });
+
+  it("is still on its way when someone else's mark comes in first", async () => {
+    show();
+    const answer = markOnItsWay();
+    now(due("white", "White tablet", MORNING, mark(NOW, avery)));
+    refresh();
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(true);
+    await answer();
+    await signsOut();
+  });
+
   it("is nothing when someone else marked the Dose just before", async () => {
     state.result = { status: "already" };
     state.effect = () => now(due("white", "White tablet", MORNING, mark(NOW, avery)));
@@ -1103,11 +1134,11 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
     });
     const goBack = () => act(async () => fireEvent.click(button("Go back to it")));
 
-    it.each([
-      ["is on its way", () => void (state.answer = new Promise(() => {}))],
-      ["failed", () => void (state.failure = new Error("Server Error"))],
-      ["was refused without a connection", () => void (state.connection = { isWebSocketConnected: false, connectionRetries: 2 })],
-    ])("is a mark of a Child's Dose that %s, and leads back to it", async (_, meanwhile) => {
+    it.each<[string, string | RegExp, () => void]>([
+      ["is on its way", "Saving…", () => void (state.answer = new Promise(() => {}))],
+      ["failed", syrup, () => void (state.failure = new Error("Server Error"))],
+      ["was refused without a connection", syrup, () => void (state.connection = { isWebSocketConnected: false, connectionRetries: 2 })],
+    ])("is a mark of a Child's Dose that %s, and leads back to it", async (_, itsButton, meanwhile) => {
       meanwhile();
       const router = show({ pathname: PAST, state: { whose: "theo" } });
       await act(async () => fireEvent.click(button(syrup)));
@@ -1116,7 +1147,8 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
       expect(asks()).toBe(true);
       await goBack();
       expect(router.state.location).toMatchObject({ pathname: PAST, state: { whose: "theo" } });
-      expect(button(syrup)).toBeInTheDocument();
+      expect(screen.getByText("Cough syrup")).toBeInTheDocument();
+      expect(button(itsButton)).toBeInTheDocument();
       expect(state.signOut).not.toHaveBeenCalled();
     });
 
@@ -1824,6 +1856,25 @@ describe("past Doses", () => {
     // Not lost without a word at a sign-out.
     fireEvent.click(button("Sign out"));
     expect(button("Go back to it")).toBeInTheDocument();
+  });
+
+  it("say that a correction is on its way after the Parent left the page and came back, so it is not made twice", async () => {
+    theos(white(22, 8, mark(day(22, 8, 5), avery)));
+    const router = show(ofTheo);
+    let answer = () => {};
+    state.answer = new Promise((resolve) => (answer = resolve));
+    correct();
+    fireEvent.click(button(/^Correct to missed/));
+    await act(async () => router.navigate("/chores"));
+    await act(async () => router.navigate(PAST, { state: ofTheo.state }));
+    settle();
+    correct();
+    fireEvent.click(button("Saving…"));
+    expect(state.calls).toHaveLength(1);
+
+    await act(async () => answer());
+    expect(button(/^Correct to missed/)).toBeInTheDocument();
+    expect(state.calls).toHaveLength(1);
   });
 
   it("are for a Child to ask a Parent to correct, and say so to both until the answer", async () => {
