@@ -229,6 +229,15 @@ describe("another week", () => {
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Jan 11 to Jan 17");
     expect(said()).toEqual(Array(7).fill("Loading…"));
   });
+
+  // The Chores are there already, and alone they look like all of a day.
+  it("says that it loads also on a day that has a Chore", () => {
+    putChores(chore("c1", "Water the plants", { dueAt: at("2027-01-13", "18:00") }));
+    onlyThisWeek([SOCCER]);
+    show("/calendar");
+    fireEvent.click(link("Next week"));
+    expect(said()[2]).toBe("Water the plants Chore, Due 6:00 PMLoading…");
+  });
 });
 
 // A day says "Nothing" only when the app knows that there is nothing.
@@ -299,6 +308,14 @@ describe("a week the app does not know all of", () => {
     expect(said()).toEqual(Array(7).fill("Not known"));
   });
 
+  it("says that a day is not known while the Chores never came, without a connection", () => {
+    state.answers["chores:list"] = undefined;
+    state.connection = { isWebSocketConnected: false, connectionRetries: 2 };
+    show();
+    expect(said()[0]).toBe("Not known");
+    expect(said()[1]).toMatch(/^Soccer practice .*There may be more$/);
+  });
+
   it("says that the Chores are missing when they fail, and logs nothing of the answer", () => {
     state.answers["chores:list"] = new Error("Server Error: Feed the fish");
     show();
@@ -317,10 +334,12 @@ describe("a week the app does not know all of", () => {
 });
 
 describe("without a calendar", () => {
-  it("the address says that none is connected yet, and draws no week", () => {
+  // True when none is connected, and also for a Member who may see none of those
+  // that are: the backend gives both the same answer (ADR-0013).
+  it("the address says that none is shown to this Member, and draws no week", () => {
     putWeek([], { calendars: [] });
     show();
-    expect(screen.getByText("The Calendar is not connected yet.")).toBeInTheDocument();
+    expect(screen.getByText("No calendar is shown to you yet.")).toBeInTheDocument();
     expect(screen.queryByText("Nothing")).toBeNull();
     expect(screen.queryAllByRole("link")).toEqual([]);
   });

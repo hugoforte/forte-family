@@ -36,7 +36,7 @@ export function Calendar() {
     </section>
   );
   if (week instanceof Error) return page(<p role="alert" className="refusal">{isFailure(week) ? "The Calendar could not load. Try again in a moment." : userMessage(week)}</p>);
-  if (!hasCalendar.current) return page(week ? <Empty icon="calendar">The Calendar is not connected yet.</Empty> : <><NoConnection /><p className="meta">Loading…</p></>);
+  if (!hasCalendar.current) return page(week ? <Empty icon="calendar">No calendar is shown to you yet.</Empty> : <><NoConnection /><p className="meta">Loading…</p></>);
 
   const isThisWeek = first === weekStart(today);
   return page(
@@ -113,9 +113,9 @@ function Days({ week, chores, first, today, zone, now, isLost, backTo }: DaysPro
       <ol aria-label={`The week, ${weekName(first, today)}`} className="week">
         {days.map(({ day, events, chores: due }) => {
           const isEmpty = events.length + due.length === 0;
-          const gap = week ? gapOn({ week, day, now, isLost, choresFailed: isFailure(chores) }) : isLost ? "unknown" : undefined;
           // Loading, and not lost: what is not here yet is neither known nor unknown.
           const isLoading = !isLost && (!week || !chores);
+          const gap = week ? gapOn({ week, day, now, isLost, choresFailed: !chores || isFailure(chores) }) : "unknown";
           return (
             <li key={day} aria-current={day === today ? "date" : undefined} className="day">
               <h3 className="day-label">
@@ -155,7 +155,7 @@ function Days({ week, chores, first, today, zone, now, isLost, backTo }: DaysPro
                   </ul>
                 )}
                 {isLoading
-                  ? isEmpty && <p className="meta-minor">Loading…</p>
+                  ? <p className="meta-minor">Loading…</p>
                   : isEmpty
                     ? <p className="meta-minor">{EMPTY[gap ?? "none"]}</p>
                     : gap === "unknown" && <p className="meta-minor">There may be more</p>}
