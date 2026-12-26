@@ -278,13 +278,57 @@
   .chips { display: flex; flex-wrap: wrap; gap: 0.375rem; }
   /* The latest value of each kind, with its age on one line across a row of them. */
   .obs-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); gap: 0.75rem; }
-  .obs-cards > .card { gap: 0.25rem; }
-  .obs-cards > .card > :last-child { margin-top: auto; }
+  .obs-cards > li { display: flex; min-width: 0; }
+  .obs-card { flex: 1; gap: 0.25rem; }
+  .obs-card > :first-child { display: flex; justify-content: space-between; gap: 0.5rem; }
+  .obs-card > :last-child { margin-top: auto; }
+  /* Beside the first line of the name, however large a theme draws it. */
+  .obs-card .chev { display: grid; height: 1.25rem; margin-top: -0.0625rem; place-content: center; }
   .obs-value { font-family: var(--ff-display); font-size: 1.875rem; line-height: 1.1; font-weight: var(--ff-bold); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
   .obs-value .meta { font-family: var(--ff-font); font-weight: var(--ff-medium); letter-spacing: 0; }
   /* Of two numbers each stays with its unit; the unit of one alone may go under it. */
   .obs-part:not(:only-child) { white-space: nowrap; }
   .obs-part + .obs-part { margin-left: 0.1em; }
+
+  /* What has drifted: said on a card of its own, one under the other. */
+  .drifts { display: flex; flex-direction: column; gap: 0.75rem; }
+  .drift { display: flex; flex-direction: column; }
+  .drift + .drift { padding-top: 0.75rem; border-top: 1px solid var(--ff-hair); }
+  .drift > .note { text-wrap: pretty; }
+  .drift > .text-link { font-size: 0.9375rem; }
+
+  /* ---------- Charts ---------- */
+  /* The color of a line is that of the box around the drawing, so a device
+     with colors of its own sets it too. */
+  .spark, .chart-plot { display: block; color: var(--ff-accent); }
+  .spark { height: 2rem; margin: 0.375rem 0; }
+  .spark > svg, .chart-plot > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .chart-line, .chart-dots, .chart-newest, .chart-grid, .chart-edge { vector-effect: non-scaling-stroke; }
+  .chart-line { stroke-width: 2px; }
+  .chart-dots { stroke-width: 5px; }
+  .chart-newest { stroke-width: 9px; }
+  .spark .chart-newest { stroke-width: 6px; }
+  .chart-grid { stroke: var(--ff-hair); stroke-width: 1px; }
+  /* The usual range: a tint between two broken lines. */
+  .chart-band { fill: color-mix(in srgb, var(--ff-accent) 12%, transparent); stroke: none; }
+  .chart-edge { stroke: var(--ff-ink-3); stroke-width: 1.5px; stroke-dasharray: 4 4; stroke-linecap: butt; }
+  /* The numbers stand beside their lines: each line of text is a rem high, so
+     half of one is above the first line and under the last. */
+  .chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.625rem 0.5rem; font-size: 0.75rem; line-height: 1rem; color: var(--ff-ink-2); font-variant-numeric: tabular-nums; }
+  .card > .section-head:has(.chips) { gap: 0.5rem 0.75rem; }
+  .chart-unit { grid-column: 1 / -1; }
+  .chart-marks { display: flex; flex-direction: column; justify-content: space-between; margin: -0.5rem 0; text-align: right; }
+  .chart-plot { height: 12rem; }
+  .chart-dates { display: flex; flex-wrap: wrap; grid-column: 2; justify-content: space-between; gap: 0 0.5rem; }
+  /* As high as the chart that will be there. */
+  .chart-wait { display: grid; min-height: 15rem; place-items: center; }
+  .band-key { display: inline-block; width: 1.25rem; height: 0.75rem; margin-right: 0.375rem; border: 1.5px solid var(--ff-ink-3); border-width: 1.5px 0; border-style: dashed; background: color-mix(in srgb, var(--ff-accent) 12%, transparent); }
+  /* What a value is called, and the value beside it, or under it where the two
+     have no room side by side. */
+  .kv { display: flex; flex-direction: column; gap: 0.375rem; font-size: 0.9375rem; line-height: 1.375rem; }
+  .kv > div { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+  .kv dt { flex: 0 1 8.25rem; color: var(--ff-ink-2); }
+  .kv dd { flex: 1 1 6rem; font-weight: var(--ff-medium); font-variant-numeric: tabular-nums; }
 
   /* ---------- Text ---------- */
   .meta { font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
@@ -403,14 +447,16 @@
   .theme-picture > img { position: absolute; inset: 0; width: 100%; height: 100%; }
   .theme-picture > .theme-picture-dark { clip-path: polygon(100% 0, 100% 100%, 0 100%); }
 
-  /* ---------- Sub-tabs: pages that share one tab ---------- */
+  /* ---------- Sub-tabs: links to pages that share one tab, or buttons that
+     choose what one page shows ---------- */
   .seg { display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem; border-radius: var(--ff-r); background: var(--ff-sunken); }
-  .seg a {
+  .seg :is(a, button) {
     display: flex; flex: 1; align-items: center; justify-content: center; min-height: 2.75rem; border-radius: var(--ff-r-sm);
     font-size: 0.9375rem; line-height: 1.25rem; font-weight: var(--ff-medium); color: var(--ff-ink-2);
     transition: background-color 0.15s, color 0.15s;
   }
-  .seg a[aria-current="page"] { background: var(--ff-card); color: var(--ff-accent); box-shadow: var(--ff-shadow); }
+  .seg button { flex: 1 0 auto; max-width: 100%; padding: 0 0.75rem; }
+  .seg :is([aria-current="page"], [aria-pressed="true"]) { background: var(--ff-card); color: var(--ff-accent); box-shadow: var(--ff-shadow); }
 
   /* ---------- Tablet and up ---------- */
   @media (min-width: 700px) {
@@ -456,6 +502,9 @@
        other in the narrowest of these columns. */
     .obs-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
 
+    .chart-plot { height: 15rem; }
+    .chart-wait { min-height: 18rem; }
+
     /* Home: what waits shares its row with the next workout when there is
        one, each as high as the other, and there is room. Everything else
        takes a row. The 40% keeps it to two columns on a wide screen. */
@@ -480,6 +529,9 @@
   @media (forced-colors: active) {
     html { background-image: none !important; }
     .select { -webkit-appearance: auto; appearance: auto; background-image: none; }
+    .chart-band { fill: none !important; }
+    .chart-grid, .chart-edge { stroke: inherit !important; }
+    .chart-grid { opacity: 0.4; }
   }
   /* Paper is the page. */
   @media print {

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { MemoryRouter, useNavigate } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { RAIL_QUERY } from "../lib/wide";
@@ -237,10 +237,28 @@ describe("the way back", () => {
     ["/theme", "More", "/more"],
     ["/access", "Family", "/family"],
     ["/training/import", "Training", "/training"],
+    ["/health/trends", "Health", "/health"],
     ["/Family/", "More", "/more"],
   ])("from %s goes to %s", (path, label, to) => {
     showAt(path);
     expect(screen.getByRole("link", { name: `Back to ${label}` })).toHaveAttribute("href", to);
+  });
+
+  it("from a page of Health is to the same Member's, and hands on nothing elsewhere", () => {
+    const at = (pathname: string) => (
+      <MemoryRouter initialEntries={[{ pathname, state: { whose: "theo" } }]}>
+        <AppShell viewer={dana}>
+          <Carried />
+        </AppShell>
+      </MemoryRouter>
+    );
+    const Carried = () => <output>{JSON.stringify(useLocation())}</output>;
+    const back = () => fireEvent.click(screen.getByRole("link", { name: /^Back to/ }));
+    render(at("/health/trends"));
+    back();
+    expect(JSON.parse(screen.getByRole("status").textContent!)).toMatchObject({ pathname: "/health", state: { whose: "theo" } });
+    back();
+    expect(JSON.parse(screen.getByRole("status").textContent!)).toMatchObject({ pathname: "/more", state: null });
   });
 
   it("is not on a page with a tab, which shows the Family's name", () => {

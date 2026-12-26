@@ -125,6 +125,12 @@ test("a Child sees their own Health, no one else's, and only asks to delete", as
   await expect(form.getByRole("button", { name: "Ask a Parent to delete it" })).toBeVisible();
   await expect(form.getByText("It stays here until a Parent says yes.")).toBeVisible();
   await expectPhoneLayout(page);
+
+  await page.getByRole("list", { name: "Latest" }).getByRole("link", { name: /^Height/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Trends" })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Height: \d+ Observations / })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Whose Health" })).toHaveCount(0);
+  await expectPhoneLayout(page);
 });
 
 test("a Child has no Activity", async ({ page }) => {

@@ -1,10 +1,16 @@
-import { Fragment } from "react";
-import { useConvexConnectionState, useQuery } from "convex/react";
+import { Fragment, useEffect, useMemo } from "react";
+import { Link } from "react-router-dom";
+import { useConvexConnectionState, useQueries, useQuery, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
+import { BASELINE_DAYS, worksOut } from "../../convex/lib/healthRules";
 import type { WeightUnit } from "../../convex/lib/trainingRules";
 import type { IconName } from "./Icon";
-import { valueParts, type Value } from "../lib/health";
+import { kindName, valueParts, type Value } from "../lib/health";
+import { deviceTimeZone, startOfDay } from "../lib/time";
+import { alertNote, alertWords, type Reader } from "../lib/trends";
 
 export type Person = FunctionReturnType<typeof api.health.people>[number];
 
@@ -32,6 +38,68 @@ export function ObservationValue({ o, unit }: { o: Value; unit: WeightUnit }) {
         </Fragment>
       ))}
     </p>
+  );
+}
+
+// The last 90 days of each kind that has any then: the value of each day, the
+// Baseline and the Alerts. Health and Trends both take them from here, so they
+// never say two different things. An Error when it failed: the rest of the
+// page does not need it.
+export type Recent = Map<string, ReturnType<typeof worksOut>>;
+export function useRecent(viewer: Doc<"members">, person: Person, now: number): Recent | Error | undefined {
+  const since = startOfDay(now, BASELINE_DAYS - 1);
+  const queries = useMemo((): RequestForQueries => ({ recent: { query: api.health.recent, args: { memberId: person._id, since } } }), [person._id, since]);
+  const recent = useQueries(queries).recent as FunctionReturnType<typeof api.health.recent> | undefined | Error;
+  // A Parent opens nobody else's but a Child's.
+  const isChild = !person.isMe || viewer.role === "child";
+  useEffect(() => {
+    if (recent instanceof Error && !(recent instanceof ConvexError)) console.error("The Alerts could not load:", recent);
+  }, [recent]);
+  return useMemo(() => {
+    if (!recent || recent instanceof Error) return recent;
+    return new Map(recent.map(({ kind, points }) => [kind, worksOut({ kind, isChild, timeZone: deviceTimeZone(), now }, points)]));
+  }, [recent, isChild, now]);
+}
+
+// Where a card or an Alert leads: whose, and which kind. In the state of the
+// navigation, not in the address, which a browser keeps after a sign-out.
+export type ToTrends = { whose: string; kind: string };
+
+// What has drifted, in words, and nothing when nothing has. Only pages of
+// Health show it.
+export function Alerts({ title, recent, reader, unit, toTrends }: { title: string; recent: Recent | Error | undefined; reader: Reader; unit: WeightUnit; toTrends?: (kind: string) => ToTrends }) {
+  const alerts = recent instanceof Map ? [...recent].flatMap(([kind, { alerts }]) => alerts.map((alert) => ({ kind, alert }))) : [];
+  const failed = recent instanceof Error && !(recent instanceof ConvexError);
+  if (alerts.length === 0 && !failed) return null;
+  return (
+    <div className="section gap-3">
+      <div className="section-head">
+        <h2>{title}</h2>
+      </div>
+      {failed ? (
+        <p role="alert" className="refusal">The Alerts could not load.</p>
+      ) : (
+        <div className="card">
+          <ul aria-label={title} className="drifts">
+            {alerts.map(({ kind, alert }) => {
+              const { title, text } = alertWords(kind, alert, reader, unit);
+              return (
+                <li key={`${kind} ${alert.part}`} className="drift">
+                  <p className="row-title">{title}</p>
+                  <p className="note">{text}</p>
+                  {toTrends && (
+                    <Link to="/health/trends" state={toTrends(kind)} aria-label={`See the trend of ${kindName(kind)}`} className="text-link">
+                      See the trend
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="meta">{alertNote(reader)}</p>
+        </div>
+      )}
+    </div>
   );
 }
 

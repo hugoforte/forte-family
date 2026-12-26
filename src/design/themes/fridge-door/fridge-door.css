@@ -256,6 +256,9 @@ html[data-ff-theme="fridge-door"] .callout { border: 1px solid var(--tone-line);
 html[data-ff-theme="fridge-door"] .callout strong { font-size: 1.375rem; font-weight: 800; color: var(--tone-ink); }
 html[data-ff-theme="fridge-door"] .callout-star { width: 48px; height: 48px; border-radius: 16px; background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
 html[data-ff-theme="fridge-door"] .callout-star svg { width: 26px; height: 26px; fill: currentColor; }
+html[data-ff-theme="fridge-door"] .chart-band { fill: var(--good-soft); }
+html[data-ff-theme="fridge-door"] .chart-edge { stroke: var(--good); }
+html[data-ff-theme="fridge-door"] .band-key { border-color: var(--good); background: var(--good-soft); }
 html[data-ff-theme="fridge-door"] .points-plus { color: var(--good); }
 html[data-ff-theme="fridge-door"] .number { font-weight: 750; font-variant-numeric: tabular-nums; }
 html[data-ff-theme="fridge-door"] .bullets li::marker { color: var(--tone); }
@@ -316,8 +319,8 @@ html[data-ff-theme="fridge-door"] .theme-picture { box-shadow: 0 0 0 1px var(--f
 
 /* ---------- Sub-tabs ---------- */
 html[data-ff-theme="fridge-door"] .seg { border: 1px solid var(--ff-hair); border-radius: 1.625rem; background: var(--ff-card); box-shadow: var(--ff-shadow); }
-html[data-ff-theme="fridge-door"] .seg a { padding: 0 0.625rem; border-radius: 1.375rem; font-weight: 700; }
-html[data-ff-theme="fridge-door"] .seg a[aria-current="page"] { background: var(--tone); color: var(--on-tone); box-shadow: none; }
+html[data-ff-theme="fridge-door"] .seg :is(a, button) { padding: 0 0.625rem; border-radius: 1.375rem; font-weight: 700; }
+html[data-ff-theme="fridge-door"] .seg :is([aria-current="page"], [aria-pressed="true"]) { background: var(--tone); color: var(--on-tone); box-shadow: none; }
 
 /* ---------- Signed out: the door itself ----------
    Home's color comes down from the top, and magnets in the Areas' colors
@@ -336,14 +339,14 @@ html[data-ff-theme="fridge-door"] .signin-logo { content: url("./icon.svg"); wid
   html[data-ff-theme="fridge-door"] .topbar .btn-quiet:hover { background: color-mix(in srgb, var(--tone) 12%, transparent); }
   html[data-ff-theme="fridge-door"] .section-head > a:not([class]):hover { text-decoration: underline; text-underline-offset: 3px; }
   html[data-ff-theme="fridge-door"] .tabbar a:not([aria-current="page"]):hover { background: var(--tone-soft); color: var(--ff-ink); }
-  html[data-ff-theme="fridge-door"] :is(.link-row, .area-tile, .stat, .theme-pick:not(:has(input:checked))):hover { box-shadow: var(--lift); }
+  html[data-ff-theme="fridge-door"] :is(.link-row, .area-tile, .stat, .obs-card, .theme-pick:not(:has(input:checked))):hover { box-shadow: var(--lift); }
   html[data-ff-theme="fridge-door"] .btn-primary:not(:disabled, [aria-disabled="true"]):hover { background: color-mix(in srgb, var(--tone) 88%, var(--ff-ink)); }
   html[data-ff-theme="fridge-door"] :is(.btn-secondary, main .btn-quiet):not(:disabled, [aria-disabled="true"]):hover { background: var(--tone-soft); }
   html[data-ff-theme="fridge-door"] .btn-danger:not(:disabled, [aria-disabled="true"]):hover { background: var(--alert-soft); }
-  html[data-ff-theme="fridge-door"] .seg a:not([aria-current="page"]):hover { background: var(--tone-soft); color: var(--ff-ink); }
+  html[data-ff-theme="fridge-door"] .seg :is(a, button):not([aria-current="page"], [aria-pressed="true"]):hover { background: var(--tone-soft); color: var(--ff-ink); }
 }
-html[data-ff-theme="fridge-door"] :is(.area-tile, .stat) { transition: transform 0.12s, box-shadow 0.15s; }
-html[data-ff-theme="fridge-door"] :is(.area-tile, .stat):active,
+html[data-ff-theme="fridge-door"] :is(.area-tile, .stat, .obs-card) { transition: transform 0.12s, box-shadow 0.15s; }
+html[data-ff-theme="fridge-door"] :is(.area-tile, .stat, .obs-card):active,
 html[data-ff-theme="fridge-door"] .btn:not(:disabled, [aria-disabled="true"], .btn-quiet, .btn-danger):active { transform: scale(0.97); }
 
 /* ---------- Wider than a phone: the page is a door with round corners, and
@@ -407,7 +410,7 @@ html[data-ff-theme="fridge-door"] .btn:not(:disabled, [aria-disabled="true"], .b
   html[data-ff-theme="fridge-door"] :is(.tabbar .tab-icon, .area-tile > svg, .row-icon) { background: none; color: inherit; }
   html[data-ff-theme="fridge-door"][data-theme] .tabbar a[aria-current="page"] .tab-icon,
   html[data-ff-theme="fridge-door"] .chips [aria-pressed="true"],
-  html[data-ff-theme="fridge-door"][data-theme] .seg a[aria-current="page"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="fridge-door"][data-theme] .seg :is([aria-current="page"], [aria-pressed="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   html[data-ff-theme="fridge-door"] :is(.btn-quiet, .btn-danger) { border-color: Canvas; }
   html[data-ff-theme="fridge-door"] .theme-pick:has(input:checked) { outline: 2px solid Highlight; }
 }
@@ -417,6 +420,6 @@ html[data-ff-theme="fridge-door"] .btn:not(:disabled, [aria-disabled="true"], .b
   html[data-ff-theme="fridge-door"] :is(.page-home > .page-head, .stat .num)::after { display: none; }
   html[data-ff-theme="fridge-door"] :is(.page-head, .page-head:has(+ .seg), .page-home > .page-head) { min-height: 0; margin-top: 0; padding: 0; }
   html[data-ff-theme="fridge-door"] .page-head + .seg { margin-top: 0; }
-  html[data-ff-theme="fridge-door"] :is(.btn-primary, .seg a[aria-current="page"]) { border-color: var(--tone); background: none; color: var(--tone-ink); box-shadow: none; }
+  html[data-ff-theme="fridge-door"] :is(.btn-primary, .seg :is([aria-current="page"], [aria-pressed="true"])) { border-color: var(--tone); background: none; color: var(--tone-ink); box-shadow: none; }
   html[data-ff-theme="fridge-door"] :is(.family-mark, .callout-star, .area-tile > svg, .row-icon, [data-area="chores"] > .row-icon, [data-area="training"] > .row-icon, [data-area="health"] > .row-icon) { background: none; color: var(--tone-ink); box-shadow: none; }
 }

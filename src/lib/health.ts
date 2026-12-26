@@ -17,7 +17,7 @@ export const kindName = (kind: string): string => (isKnown(kind) ? OBSERVATION_K
 
 // The kinds a Member may type in another unit than the stored one: how much of
 // the stored unit one of theirs is.
-function measureOf(kind: ObservationKind, unit: WeightUnit): { size: number; short: string; long: string } | null {
+export function measureOf(kind: string, unit: WeightUnit): { size: number; short: string; long: string } | null {
   if (kind === "weight") return unit === "lb" ? { size: KG_PER_LB, short: "lb", long: "lb" } : { size: 1, short: "kg", long: "kg" };
   if (kind === "height") return unit === "lb" ? { size: CM_PER_INCH, short: "in", long: "inches" } : { size: 1, short: "cm", long: "cm" };
   return null;

@@ -101,7 +101,7 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
     // Access and the form to add an Observation.
@@ -271,6 +271,29 @@ test("a Parent adds an Observation of their own, changes it and deletes it, and 
     await expect(page.getByRole("heading", { level: 1, name: "Health" })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
   }
+});
+
+// Whether there is an Alert depends on how old the preview is, so none is
+// expected here: the seeded Observations end on the day it was made.
+test("a Parent sees a trend, of another kind and of a Child, and comes back to the same Health", async ({ page }) => {
+  const kinds = page.getByRole("group", { name: "Which kind" });
+  await page.goto("/health");
+  await page.getByRole("list", { name: "Latest" }).getByRole("link", { name: /^Pulse/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Trends" })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Pulse: \d+ Observations from .* The Baseline is \d+ to \d+ bpm\.$/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Observations" }).getByRole("listitem")).toHaveCount(20);
+  await expectPhoneLayout(page);
+  await page.getByRole("button", { name: "A year" }).click();
+  await kinds.getByRole("button", { name: "Blood pressure" }).click();
+  await expect(page.getByRole("img", { name: /^Blood pressure: \d+ Observations .*upper .*, lower .* mmHg/ })).toBeVisible();
+
+  await page.getByRole("group", { name: "Whose Health" }).getByRole("button", { name: "Robin" }).click();
+  await kinds.getByRole("button", { name: "Height" }).click();
+  await expect(page.getByRole("img", { name: /^Height: \d+ Observations .* cm/ })).toBeVisible();
+  await expectPhoneLayout(page);
+  await expect(page).toHaveURL(/\/health\/trends$/);
+  await page.getByRole("link", { name: "Back to Health" }).click();
+  await expect(page.getByRole("heading", { name: "Latest for Robin" })).toBeVisible();
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

@@ -35,6 +35,8 @@ const LEAST_DRIFT = new Map<string, number>([
 // call growing a drift.
 const GROWS = new Set<string>(["weight", "bodyFat"] satisfies ObservationKind[]);
 
+export const hasBaseline = (kind: string, isChild: boolean): boolean => LEAST_DRIFT.has(kind) && !(isChild && GROWS.has(kind));
+
 export type Range = { low: number; high: number };
 // A calendar day (repeat.ts), and its one value.
 export type DayValue = { day: number; value: number; second?: number };
@@ -62,7 +64,7 @@ function quantile(sorted: number[], share: number): number {
 // slip among several does not count. For Sleep the longest, because a nap does
 // not make the night shorter. The two numbers of a blood pressure are each
 // taken on their own.
-function dayValues(kind: string, observations: ObservationFields[], timeZone: string): DayValue[] {
+export function dayValues(kind: string, observations: ObservationFields[], timeZone: string): DayValue[] {
   const days = new Map<number, ObservationFields[]>();
   for (const o of observations) {
     const day = dayOf(o.at, timeZone);
@@ -122,11 +124,9 @@ export function worksOut(
 ): { days: DayValue[]; baseline?: Baseline; alerts: Alert[] } {
   const today = dayOf(now, timeZone);
   const days = dayValues(kind, observations, timeZone).filter(({ day }) => day > today - BASELINE_DAYS && day <= today);
-  const least = LEAST_DRIFT.get(kind);
-  if (least === undefined || (isChild && GROWS.has(kind))) return { days, alerts: [] };
-  const value = usualOf(days.map((d) => d.value));
+  const value = hasBaseline(kind, isChild) ? usualOf(days.map((d) => d.value)) : undefined;
   if (!value) return { days, alerts: [] };
   const second = usualOf(days.flatMap((d) => (d.second === undefined ? [] : [d.second])));
   const baseline = second ? { value, second } : { value };
-  return { days, baseline, alerts: alertsOf(least, baseline, days, today) };
+  return { days, baseline, alerts: alertsOf(LEAST_DRIFT.get(kind)!, baseline, days, today) };
 }
