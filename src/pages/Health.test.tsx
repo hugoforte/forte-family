@@ -75,6 +75,7 @@ function show(viewer: Doc<"members">, at: string | { pathname: string; state: un
     [
       { path: "/health", element: <Health viewer={viewer} /> },
       { path: "/health/add", element: <HealthAdd viewer={viewer} /> },
+      { path: "/chores", element: null },
     ],
     { initialEntries: [at] },
   );
@@ -331,6 +332,33 @@ describe("changing an Observation", () => {
     expect(within(history()).getByText("Weight 61.2 kg")).toBeInTheDocument();
   });
 
+  // What comes of a change is said on this Member's own part of the page.
+  for (const [what, start] of [
+    ["delete", () => fireEvent.click(button("Delete"))],
+    ["save", () => (type("Weight in kg", "62"), fireEvent.click(button("Save")))],
+  ] as const) {
+    for (const [end, failure] of [
+      ["is done", null],
+      ["is refused", new ConvexError("This was changed since. Look at it again first.")],
+    ] as const) {
+      it(`stays with the Member until a ${what} ${end}`, async () => {
+        let go = () => {};
+        state.answer = new Promise((resolve) => (go = resolve));
+        state.failure = failure;
+        show(dana);
+        edit();
+        start();
+        expect(button("Mine")).toBeDisabled();
+        expect(button("Theo")).toBeDisabled();
+        await act(async () => go());
+        if (failure) expect(screen.getByRole("alert")).toHaveTextContent("This was changed since.");
+        else expect(screen.getByText(`Weight ${what}d.`)).toBeInTheDocument();
+        fireEvent.click(button("Theo"));
+        expect(screen.getByRole("heading", { name: "Latest for Theo" })).toBeInTheDocument();
+      });
+    }
+  }
+
   it("tells a Child that a delete waits for a Parent, before and after", async () => {
     state.people = [{ ...FAMILY[1], isMe: true }];
     state.result = { status: "proposed", proposalId: "p1" };
@@ -399,6 +427,18 @@ describe("adding an Observation", () => {
     type("Weight in kg", "41.5");
     fireEvent.click(button("Add"));
     expect(await screen.findByText("Sent to a Parent as a Proposal.")).toBeInTheDocument();
+  });
+
+  it("leaves a Member where they went while it was saving", async () => {
+    let go = () => {};
+    state.answer = new Promise((resolve) => (go = resolve));
+    const router = add();
+    type("Weight in kg", "61");
+    fireEvent.click(button("Add"));
+    await act(async () => router.navigate("/chores"));
+    await act(async () => go());
+    expect(state.calls).toHaveLength(1);
+    expect(router.state.location.pathname).toBe("/chores");
   });
 
   it("never moves what is typed to another Member when a Parent loses sight of the one picked", () => {

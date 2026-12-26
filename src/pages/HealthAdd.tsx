@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
@@ -52,6 +52,14 @@ function AddForm({ viewer, people }: { viewer: Doc<"members">; people: Person[] 
   const [pending, setPending] = useState(false);
   // As it was when the form opened: the value is typed in that unit.
   const [unit] = useState(viewer.weightUnit ?? "kg");
+  // A Member who left while it was saving stays where they went.
+  const isShown = useRef(true);
+  useEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
   const person = people.find((p) => p._id === whose);
   // Never another Member's in their place: the value typed is not theirs.
   if (!person) return <p role="alert" className="refusal">You no longer have Access to this Health</p>;
@@ -72,6 +80,7 @@ function AddForm({ viewer, people }: { viewer: Doc<"members">; people: Person[] 
     setPending(true);
     try {
       const { status } = await add(args);
+      if (!isShown.current) return;
       const added = person.isMe ? `${kindName(kind)} added.` : `${kindName(kind)} added for ${nameOf(person, people)}.`;
       toHealth({ whose: person._id, message: status === "proposed" ? "Sent to a Parent as a Proposal." : added });
     } catch (err) {

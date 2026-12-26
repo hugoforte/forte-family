@@ -21,6 +21,9 @@ type Observation = FunctionReturnType<typeof api.health.latest>[number];
 // with the address, so it says whose it was and what was done, and no value.
 export type FromAdd = { whose: string; message?: string };
 
+// Tells the page that a change runs, and gives back what comes of it.
+type During = <T>(change: Promise<T>) => Promise<T>;
+
 const PAGE = 20;
 const PROPOSED = "Sent to a Parent as a Proposal.";
 
@@ -47,6 +50,17 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
   const [whose, setWhose] = useState(carried?.whose);
   const [message, setMessage] = useState<Message | null>(carried?.message ?? null);
   const unit: WeightUnit = viewer.weightUnit ?? "kg";
+  // What comes of a change is said on the page of the Member it is about, so
+  // the page stays with them while one runs.
+  const [running, setRunning] = useState(0);
+  const during: During = async (change) => {
+    setRunning((n) => n + 1);
+    try {
+      return await change;
+    } finally {
+      setRunning((n) => n - 1);
+    }
+  };
 
   // Taken over once, or a reload would say it again.
   const navigate = useNavigate();
@@ -75,6 +89,7 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
               key={p._id}
               type="button"
               aria-pressed={p === person}
+              disabled={running > 0}
               onClick={() => {
                 setWhose(p._id);
                 setMessage(null);
@@ -116,7 +131,7 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
               </select>
             </div>
             <PagePart key={person._id} what="The history" failed={(text) => text}>
-              <History viewer={viewer} person={person} unit={unit} notify={setMessage} />
+              <History viewer={viewer} person={person} unit={unit} notify={setMessage} during={during} />
             </PagePart>
           </div>
         </div>
@@ -162,7 +177,7 @@ function LatestValues({ title, person, unit }: { title: string; person: Person; 
 }
 
 // Every Observation, newest first, a page more each time the Member asks.
-function History({ viewer, person, unit, notify }: { viewer: Doc<"members">; person: Person; unit: WeightUnit; notify: Notify }) {
+function History({ viewer, person, unit, notify, during }: { viewer: Doc<"members">; person: Person; unit: WeightUnit; notify: Notify; during: During }) {
   const now = useNow();
   const { results, status, loadMore } = usePaginatedQuery(api.health.observations, { memberId: person._id }, { initialNumItems: PAGE });
   const notifyWhileShown = useNotifyWhileShown(notify, status !== "LoadingFirstPage");
@@ -172,7 +187,7 @@ function History({ viewer, person, unit, notify }: { viewer: Doc<"members">; per
     <>
       <ul aria-label="History" className="list">
         {results.map((o) => (
-          <ObservationRow key={o._id} o={o} viewer={viewer} unit={unit} now={now} notify={notifyWhileShown} />
+          <ObservationRow key={o._id} o={o} viewer={viewer} unit={unit} now={now} notify={notifyWhileShown} during={during} />
         ))}
       </ul>
       {(status === "CanLoadMore" || status === "LoadingMore") && (
@@ -195,7 +210,21 @@ function ObservationText({ o, unit, now }: { o: Observation; unit: WeightUnit; n
   );
 }
 
-function ObservationRow({ o, viewer, unit, now, notify }: { o: Observation; viewer: Doc<"members">; unit: WeightUnit; now: number; notify: Notify }) {
+function ObservationRow({
+  o,
+  viewer,
+  unit,
+  now,
+  notify,
+  during,
+}: {
+  o: Observation;
+  viewer: Doc<"members">;
+  unit: WeightUnit;
+  now: number;
+  notify: Notify;
+  during: During;
+}) {
   const name = kindName(o.kind);
   const isChild = viewer.role === "child";
   const { editing, edit, stop } = useEditing("Observation", { ...o, title: name }, notify);
@@ -218,7 +247,7 @@ function ObservationRow({ o, viewer, unit, now, notify }: { o: Observation; view
     stop();
     setError(null);
     setDeleting(true);
-    remove({ observationId: seen._id, version: seen.version })
+    during(remove({ observationId: seen._id, version: seen.version }))
       .then(({ status }) => notify(status === "proposed" ? `You asked a Parent to delete the ${name}. It stays here until a Parent says yes.` : `${name} deleted.`))
       .catch((err: unknown) => setError(userMessage(err)))
       .finally(() => setDeleting(false));
@@ -227,7 +256,17 @@ function ObservationRow({ o, viewer, unit, now, notify }: { o: Observation; view
   if (editing) {
     return (
       <li className="stack">
-        <EditForm key={editing.loads} editing={editing} isChild={isChild} unit={unit} now={now} onClose={stop} onDelete={() => deleteAsSeen(editing.opened)} notify={notify} />
+        <EditForm
+          key={editing.loads}
+          editing={editing}
+          isChild={isChild}
+          unit={unit}
+          now={now}
+          onClose={stop}
+          onDelete={() => deleteAsSeen(editing.opened)}
+          notify={notify}
+          during={during}
+        />
       </li>
     );
   }
@@ -264,6 +303,7 @@ function EditForm({
   onClose,
   onDelete,
   notify,
+  during,
 }: {
   editing: Editing<Observation & { title: string }>;
   isChild: boolean;
@@ -272,6 +312,7 @@ function EditForm({
   onClose: () => void;
   onDelete: () => void;
   notify: Notify;
+  during: During;
 }) {
   const save = useMutation(api.health.editObservation);
   const { opened } = editing;
@@ -302,7 +343,7 @@ function EditForm({
       const args = { at: timeOf(when, opened.at), ...fromTyped(kind, typed, unit, opened) };
       // The version the form opened with, so a change made while it is open is
       // refused rather than overwritten.
-      const { status } = await save({ observationId: opened._id, version: opened.version, ...args });
+      const { status } = await during(save({ observationId: opened._id, version: opened.version, ...args }));
       onClose();
       notify(status === "proposed" ? PROPOSED : status === "unchanged" ? "Nothing changed." : `${name} saved.`);
     } catch (err) {
