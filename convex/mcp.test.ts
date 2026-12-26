@@ -297,11 +297,21 @@ describe("Health over MCP", () => {
       for (const area of AREAS) await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId }, area, level: "act" });
       await asParent.mutation(api.health.addObservation, { memberId, kind: "weight", at: Date.UTC(2026, 0, 15), value: 61.237 });
       await asParent.mutation(api.health.addVisit, { memberId, kind: "dentist", with: "Dr. 61.237", at: Date.UTC(2026, 0, 15), note: "61.237" });
+      await asParent.mutation(api.health.addMedication, { memberId, name: "Tablet 61.237", amount: "61.237", times: [], days: [], timeZone: "UTC" });
+      const [{ medicationId }] = (await asParent.query(api.health.doses, { memberId, from: Date.now(), until: Date.now() + 1000 })).asNeeded;
+      await asParent.mutation(api.health.markDose, { medicationId, status: "taken" });
     }
     const [own] = (await asChild.query(api.health.observations, { memberId: childId, paginationOpts: { numItems: 1, cursor: null } })).page;
     await asChild.mutation(api.health.removeObservation, { observationId: own._id, version: 1 });
     await asChild.mutation(api.health.addVisit, { memberId: childId, kind: "dentist", with: "Dr. 61.237", at: Date.UTC(2026, 0, 16) });
-    const health = () => t.run(async (ctx) => [await ctx.db.query("observations").collect(), await ctx.db.query("visits").collect()]);
+    await asChild.mutation(api.health.addMedication, { memberId: childId, name: "Tablet 61.237", times: [], days: [], timeZone: "UTC" });
+    const health = () =>
+      t.run(async (ctx) => [
+        await ctx.db.query("observations").collect(),
+        await ctx.db.query("visits").collect(),
+        await ctx.db.query("medications").collect(),
+        await ctx.db.query("doses").collect(),
+      ]);
     const start = await health();
 
     for (const sub of ["user_parent", "user_child"]) {
@@ -309,12 +319,12 @@ describe("Health over MCP", () => {
       const list = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/list" });
       const { tools } = ((await list.json()) as { result: { tools: { name: string; description: string }[] } }).result;
       expect(tools.length).toBeGreaterThan(10);
-      expect(JSON.stringify(tools)).not.toMatch(/health|observation|\bvisits?\b/i);
+      expect(JSON.stringify(tools)).not.toMatch(/health|observation|medication|\bdoses?\b|\bvisits?\b/i);
       for (const { name } of tools) {
         for (const args of [{}, { member: "Sam" }, { member: "Pat" }]) {
           const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
           expect([name, res.status]).toEqual([name, 200]);
-          expect([name, await res.text()]).toEqual([name, expect.not.stringMatching(/61\.237|a Weight|observation|visit/i)]);
+          expect([name, await res.text()]).toEqual([name, expect.not.stringMatching(/61\.237|a Weight|observation|visit|medication/i)]);
         }
       }
     }

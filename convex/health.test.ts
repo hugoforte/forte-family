@@ -24,6 +24,19 @@ import {
   TREND_POINTS,
   trendOf,
 } from "./lib/observations";
+import {
+  addMedication,
+  askedMedications,
+  dosesOf,
+  editMedication,
+  listMedications,
+  markDose,
+  medicationOf,
+  proposedMedication,
+  removeMedication,
+  stopMedication,
+  takeBackDose,
+} from "./lib/medications";
 import { OBSERVATION_KINDS } from "./lib/observationRules";
 import { MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
 import { addVisit, askedVisits, editVisit, listVisits, MAX_VISITS_SINCE, proposedVisit, removeVisit, visitOf, VISITS_PAGE, visitsSince } from "./lib/visits";
@@ -32,9 +45,20 @@ import { familyWithParentAndChild, newTest } from "./test.setup";
 
 type T = ReturnType<typeof newTest>;
 type As = Pick<T, "query" | "mutation">;
-// proposalId and visitProposalId: a waiting Proposal to delete the Observation
-// and one to delete the Visit, in the tests that ask for them.
-type Target = { memberId: string; observationId: string; visitId: string; proposalId: string; visitProposalId: string };
+// proposalId, visitProposalId and medicationProposalId: a waiting Proposal to
+// delete the Observation, one to delete the Visit and one to delete the
+// Medication, in the tests that ask for them.
+type Target = {
+  memberId: string;
+  observationId: string;
+  visitId: string;
+  medicationId: string;
+  doseId: string;
+  proposalId: string;
+  visitProposalId: string;
+  medicationProposalId: string;
+};
+const NO_PROPOSALS = { proposalId: "", visitProposalId: "", medicationProposalId: "" };
 
 const AT = Date.UTC(2026, 0, 15, 8, 0);
 // Values no other text in the database holds, so a leak is found by its digits.
@@ -43,6 +67,13 @@ const TYPED = 62.519;
 const DIGITS = /61[.,]?237|62[.,]?519/;
 const VISIT = { kind: "doctor", with: "Dr. Ada 61.237", at: AT, note: "Ferritin 61.237.\nCome back in June." };
 const TYPED_VISIT = { kind: "dentist", with: "Dr. Bo 62.519", at: AT + 60_000, note: "Gap of 62.519 mm." };
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+const MEDICATION = { name: "Tablet 61.237", amount: "61.237 mg", times: [8 * 60], days: EVERY_DAY, timeZone: "UTC" };
+const TYPED_MEDICATION = { name: "Drops 62.519", amount: "62.519 ml", times: [8 * 60, 20 * 60], days: EVERY_DAY, timeZone: "America/New_York" };
+// 8:00 yesterday, when each Medication here had a Dose that is marked. Today's is not.
+const DUE = Math.floor(Date.now() / DAY) * DAY - DAY + 8 * HOUR;
 const page = { numItems: 10, cursor: null };
 
 type HealthFunction = {
@@ -50,8 +81,10 @@ type HealthFunction = {
   call: (as: As, target: Target) => Promise<unknown>;
   core: (ctx: MutationCtx, caller: Caller, target: Target) => Promise<unknown>;
   // What a Parent, and a Child at Act, get for a record they may open.
-  parent: "read" | "applied";
-  child: "read" | "applied" | "proposed";
+  parent: "read" | "applied" | "marked" | "takenBack";
+  child: "read" | "applied" | "proposed" | "marked" | "takenBack";
+  // What a Child at Suggest gets for a change, where it is no Proposal.
+  suggested?: string;
   // What one that reads shows of the record.
   shows?: (target: Target) => object;
   // Asks about a waiting Proposal, so each record needs one.
@@ -64,6 +97,12 @@ const remove = ({ observationId }: Target) => ({ observationId, version: 1 });
 const addOne = ({ memberId }: Target) => ({ memberId, ...TYPED_VISIT });
 const editOne = ({ visitId }: Target) => ({ visitId, version: 1, ...TYPED_VISIT });
 const removeOne = ({ visitId }: Target) => ({ visitId, version: 1 });
+const addMed = ({ memberId }: Target) => ({ memberId, ...TYPED_MEDICATION });
+const editMed = ({ medicationId }: Target) => ({ medicationId, version: 1, starts: "now" as const, ...TYPED_MEDICATION });
+const aboutMed = ({ medicationId }: Target) => ({ medicationId, version: 1 });
+const mark = ({ medicationId }: Target) => ({ medicationId, dueAt: DUE + DAY, status: "taken" as const });
+const takeBack = ({ doseId }: Target) => ({ doseId, at: AT });
+const MARKS_NONE = "Your changes to Health wait for a Parent, so a Parent marks your Doses";
 
 const FUNCTIONS: Record<string, HealthFunction> = {
   "health:observations": {
@@ -175,6 +214,81 @@ const FUNCTIONS: Record<string, HealthFunction> = {
     parent: "applied",
     child: "proposed",
   },
+  "health:medications": {
+    call: (as, { memberId }) => as.query(api.health.medications, { memberId }),
+    core: (ctx, caller, { memberId }) => listMedications(ctx, caller, memberId),
+    parent: "read",
+    child: "read",
+    shows: ({ medicationId }) => ({ taken: [{ _id: medicationId, name: MEDICATION.name, version: 1 }], stopped: [] }),
+  },
+  "health:medication": {
+    call: (as, { medicationId }) => as.query(api.health.medication, { medicationId }),
+    core: (ctx, caller, { medicationId }) => medicationOf(ctx, caller, medicationId),
+    parent: "read",
+    child: "read",
+    shows: ({ medicationId }) => ({ _id: medicationId, name: MEDICATION.name, schedules: [{ amount: MEDICATION.amount }] }),
+  },
+  "health:doses": {
+    call: (as, { memberId }) => as.query(api.health.doses, { memberId, from: DUE, until: DUE + 1 }),
+    core: (ctx, caller, { memberId }) => dosesOf(ctx, caller, { memberId, from: DUE, until: DUE + 1 }),
+    parent: "read",
+    child: "read",
+    shows: ({ medicationId, doseId }) => ({ scheduled: [{ medicationId, name: MEDICATION.name, dueAt: DUE, dose: { _id: doseId } }], mayMark: true }),
+  },
+  "health:medicationsAsked": {
+    call: (as, { memberId }) => as.query(api.health.medicationsAsked, { memberId }),
+    core: (ctx, caller, { memberId }) => askedMedications(ctx, caller, memberId),
+    parent: "read",
+    child: "read",
+    shows: ({ medicationId, medicationProposalId }) => [{ proposalId: medicationProposalId, ask: "delete", medicationId }],
+    ofProposals: true,
+  },
+  "health:proposedMedication": {
+    call: (as, { medicationProposalId: proposalId }) => as.query(api.health.proposedMedication, { proposalId }),
+    core: (ctx, caller, { medicationProposalId }) => proposedMedication(ctx, caller, medicationProposalId),
+    parent: "read",
+    child: "read",
+    shows: () => ({ now: MEDICATION }),
+    ofProposals: true,
+  },
+  "health:addMedication": {
+    call: (as, target) => as.mutation(api.health.addMedication, addMed(target)),
+    core: (ctx, caller, target) => addMedication(ctx, caller, addMed(target)),
+    parent: "applied",
+    child: "proposed",
+  },
+  "health:editMedication": {
+    call: (as, target) => as.mutation(api.health.editMedication, editMed(target)),
+    core: (ctx, caller, target) => editMedication(ctx, caller, editMed(target)),
+    parent: "applied",
+    child: "proposed",
+  },
+  "health:stopMedication": {
+    call: (as, target) => as.mutation(api.health.stopMedication, aboutMed(target)),
+    core: (ctx, caller, target) => stopMedication(ctx, caller, aboutMed(target)),
+    parent: "applied",
+    child: "proposed",
+  },
+  "health:removeMedication": {
+    call: (as, target) => as.mutation(api.health.removeMedication, aboutMed(target)),
+    core: (ctx, caller, target) => removeMedication(ctx, caller, aboutMed(target)),
+    parent: "applied",
+    child: "proposed",
+  },
+  "health:markDose": {
+    call: (as, target) => as.mutation(api.health.markDose, mark(target)),
+    core: (ctx, caller, target) => markDose(ctx, caller, mark(target)),
+    parent: "marked",
+    child: "marked",
+    suggested: MARKS_NONE,
+  },
+  "health:takeBackDose": {
+    call: (as, target) => as.mutation(api.health.takeBackDose, takeBack(target)),
+    core: (ctx, caller, target) => takeBackDose(ctx, caller, takeBack(target)),
+    parent: "takenBack",
+    child: "takenBack",
+    suggested: MARKS_NONE,
+  },
 };
 
 // Those that take no Member and no record. They have tests of their own.
@@ -204,7 +318,14 @@ async function family(t: T, { proposals = false } = {}) {
   });
   const weight = async (memberId: Id<"members">) => await t.run(async (ctx) => ctx.db.insert("observations", { memberId, kind: "weight", at: AT, value: VALUE, version: 1 }));
   const visit = async (memberId: Id<"members">) => await t.run(async (ctx) => ctx.db.insert("visits", { memberId, ...VISIT, version: 1 }));
-  const target = async (memberId: Id<"members">) => ({ memberId, observationId: await weight(memberId), visitId: await visit(memberId), proposalId: "", visitProposalId: "" });
+  const { name, ...timing } = MEDICATION;
+  const medication = async (memberId: Id<"members">) => await t.run(async (ctx) => ctx.db.insert("medications", { memberId, name, schedules: [{ ...timing, from: AT - 30 * DAY }], version: 1 }));
+  const dose = async (memberId: Id<"members">, medicationId: Id<"medications">) =>
+    await t.run(async (ctx) => ctx.db.insert("doses", { memberId, medicationId, dueAt: DUE, status: "taken", at: AT, byId: memberId }));
+  const target = async (memberId: Id<"members">) => {
+    const medicationId = await medication(memberId);
+    return { memberId, observationId: await weight(memberId), visitId: await visit(memberId), medicationId, doseId: await dose(memberId, medicationId), ...NO_PROPOSALS };
+  };
   const targets = {
     pat: await target(pat),
     alex: await target(ids.alex),
@@ -215,21 +336,26 @@ async function family(t: T, { proposals = false } = {}) {
   };
   const gone = await weight(sam);
   const goneVisit = await visit(sam);
+  const goneMedication = await medication(sam);
+  const goneDose = await dose(sam, goneMedication);
   await t.run(async (ctx) => {
     await ctx.db.delete("observations", gone);
     await ctx.db.delete("visits", goneVisit);
+    await ctx.db.delete("medications", goneMedication);
+    await ctx.db.delete("doses", goneDose);
   });
   await asParent.mutation(api.members.remove, { memberId: ids.max });
   await asParent.mutation(api.members.remove, { memberId: ids.kim });
   if (proposals) {
     for (const target of Object.values(targets)) {
-      const { memberId, observationId, visitId } = target;
+      const { memberId, observationId, visitId, medicationId } = target;
       const waiting = async (kind: string, args: object, summary: string) =>
         await t.run(async (ctx) =>
           ctx.db.insert("proposals", { area: "health", kind, args: JSON.stringify(args), summary, proposerKind: "member", proposerId: memberId, status: "pending" }),
         );
       target.proposalId = await waiting("observation.delete", { observationId, version: 1 }, "Delete a Weight");
       target.visitProposalId = await waiting("visit.delete", { visitId, version: 1 }, "Delete a Visit");
+      target.medicationProposalId = await waiting("medication.delete", { medicationId, version: 1 }, "Delete a Medication");
     }
   }
   const as = {
@@ -246,10 +372,19 @@ async function family(t: T, { proposals = false } = {}) {
     as,
     targets: {
       ...targets,
-      gone: { memberId: ids.kim, observationId: gone, visitId: goneVisit, proposalId: "", visitProposalId: "" },
-      // An id of the other Health table among them.
-      anotherTable: { memberId: targets.pat.observationId, observationId: targets.pat.visitId, visitId: targets.pat.observationId, proposalId: pat, visitProposalId: pat },
-      noIdAtAll: { memberId: "no such id", observationId: "", visitId: "", proposalId: "no such id", visitProposalId: "no such id" },
+      gone: { memberId: ids.kim, observationId: gone, visitId: goneVisit, medicationId: goneMedication, doseId: goneDose, ...NO_PROPOSALS },
+      // An id of another Health table among them.
+      anotherTable: {
+        memberId: targets.pat.observationId,
+        observationId: targets.pat.visitId,
+        visitId: targets.pat.observationId,
+        medicationId: targets.pat.doseId,
+        doseId: targets.pat.medicationId,
+        proposalId: pat,
+        visitProposalId: pat,
+        medicationProposalId: pat,
+      },
+      noIdAtAll: { memberId: "no such id", observationId: "", visitId: "", medicationId: "", doseId: "", proposalId: "no such id", visitProposalId: "no such id", medicationProposalId: "no such id" },
     } as Record<string, Target>,
   };
 }
@@ -267,6 +402,8 @@ const everything = async (t: T) =>
   await t.run(async (ctx) => ({
     observations: await ctx.db.query("observations").collect(),
     visits: await ctx.db.query("visits").collect(),
+    medications: await ctx.db.query("medications").collect(),
+    doses: await ctx.db.query("doses").collect(),
     proposals: await ctx.db.query("proposals").collect(),
     activity: await ctx.db.query("activity").collect(),
     earlierVersions: await ctx.db.query("earlierVersions").collect(),
@@ -277,7 +414,7 @@ const everything = async (t: T) =>
 // The Convex functions of every file about Health, in a folder too: Convex
 // makes one of any file's export, those in lib/ included.
 // lib/healthAccess.test.ts keeps any other file from reaching Health.
-const modules = import.meta.glob<Record<string, unknown>>(["./**/health*.ts", "./**/health/**/*.ts", "./**/observation*.ts", "./**/visit*.ts", "!./**/*.test.ts"], { eager: true });
+const modules = import.meta.glob<Record<string, unknown>>(["./**/health*.ts", "./**/health/**/*.ts", "./**/observation*.ts", "./**/visit*.ts", "./**/medication*.ts", "./**/dose*.ts", "!./**/*.test.ts"], { eager: true });
 type Registered = { isPublic?: boolean; isInternal?: boolean; isMutation?: boolean; exportArgs: () => string; exportReturns: () => string };
 const functions = Object.entries(modules).flatMap(([path, exports]) =>
   Object.entries(exports)
@@ -298,6 +435,8 @@ const BROKEN: unknown[] = [
   { memberId: "62.519".repeat(1000), observationId: "62.519".repeat(1000), kind: "weight", version: 1, at: AT, value: 62.519 },
   { visitId: 62.519, version: 1, ...TYPED_VISIT },
   { memberId: { id: "62.519" }, visitId: "62.519".repeat(1000), version: 1, ...TYPED_VISIT },
+  { medicationId: 62.519, doseId: 62.519, version: 1, starts: "now", dueAt: DUE, status: "taken", at: AT, ...TYPED_MEDICATION },
+  { memberId: { id: "62.519" }, medicationId: "62.519".repeat(1000), doseId: "62.519".repeat(1000), version: 1, starts: "62.519", dueAt: "62.519", status: "62.519", at: "62.519", ...TYPED_MEDICATION },
 ];
 
 describe("every Health function", () => {
@@ -335,7 +474,7 @@ describe("every Health function", () => {
       } else {
         expect([name, f.exportReturns()]).toEqual([name, "null"]);
         const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
-        expect([name, args.filter((arg) => !["memberId", "visitId", "kind", "since", "before", "paginationOpts", "proposalId"].includes(arg))]).toEqual([name, []]);
+        expect([name, args.filter((arg) => !["memberId", "visitId", "medicationId", "kind", "since", "before", "from", "until", "paginationOpts", "proposalId"].includes(arg))]).toEqual([name, []]);
       }
     }
   });
@@ -405,7 +544,7 @@ describe("every Health function", () => {
         const expected = {
           off: "No Access to Health",
           see: reads ? "read" : "Access to Health is See: no changes",
-          suggest: reads ? "read" : "proposed",
+          suggest: reads ? "read" : (fn.suggested ?? "proposed"),
           act: fn.child,
         };
         for (const level of ACCESS_LEVELS) {
@@ -465,9 +604,6 @@ describe("health.observations", () => {
     expect(result.isDone).toBe(false);
   });
 });
-
-const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
 
 // Sam's pulse, `every` milliseconds up to AT, each value its place in time.
 async function many(t: T, kinds: string[], n: number, every: number) {

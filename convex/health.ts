@@ -4,13 +4,32 @@
 //
 // Convex logs the whole value when a validator refuses it (ADR-0012), so no
 // validator here ever gets a health value: a change takes its arguments
-// unchecked and lib/observations.ts or lib/visits.ts parses them, with refusals
-// that never repeat what was sent; a read declares no `returns`.
+// unchecked and lib/observations.ts, lib/visits.ts or lib/medications.ts parses
+// them, with refusals that never repeat what was sent; a read declares no
+// `returns`.
 import { paginationOptsValidator } from "convex/server";
 import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { healthPeople } from "./lib/healthAccess";
+import {
+  addMedication as addOneMedication,
+  askedMedications,
+  dosesOf,
+  editMedication as editOneMedication,
+  listMedications,
+  markDose as markOneDose,
+  medicationOf,
+  proposedMedication as proposedMedicationChange,
+  removeMedication as removeOneMedication,
+  stopMedication as stopOneMedication,
+  takeBackDose as takeBackOneDose,
+  type AboutMedication,
+  type AddMedication,
+  type EditMedication,
+  type MarkDose,
+  type TakeBackDose,
+} from "./lib/medications";
 import {
   addObservation as add,
   editObservation as edit,
@@ -157,4 +176,73 @@ export const removeVisit = mutation({
   args: unchecked<RemoveVisit>(),
   returns: outcome,
   handler: async (ctx, args: unknown) => await removeOneVisit(ctx, await getCaller(ctx), args),
+});
+
+// One Member's Medications: those they take, and those they stopped.
+export const medications = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await listMedications(ctx, await getCaller(ctx), memberId),
+});
+
+// One Medication as it is now, for the form that changes it.
+export const medication = query({
+  args: { medicationId: v.string() },
+  handler: async (ctx, { medicationId }) => await medicationOf(ctx, await getCaller(ctx), medicationId),
+});
+
+// One Member's Doses of a few days, with who marked each. The app picks the
+// days, as it does for Visits.
+export const doses = query({
+  args: { memberId: v.string(), from: v.number(), until: v.number() },
+  handler: async (ctx, args) => await dosesOf(ctx, await getCaller(ctx), args),
+});
+
+// What a Child asked for about their Medications that still waits for a Parent.
+export const medicationsAsked = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await askedMedications(ctx, await getCaller(ctx), memberId),
+});
+
+// What a waiting Proposal about a Medication is about.
+export const proposedMedication = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await proposedMedicationChange(ctx, await getCaller(ctx), proposalId),
+});
+
+// Each of these four waits as a Proposal when a Child asks for it.
+export const addMedication = mutation({
+  args: unchecked<AddMedication>(),
+  returns: outcome,
+  handler: async (ctx, args: unknown) => await addOneMedication(ctx, await getCaller(ctx), args),
+});
+
+export const editMedication = mutation({
+  args: unchecked<EditMedication>(),
+  returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
+  handler: async (ctx, args: unknown) => await editOneMedication(ctx, await getCaller(ctx), args),
+});
+
+export const stopMedication = mutation({
+  args: unchecked<AboutMedication>(),
+  returns: outcome,
+  handler: async (ctx, args: unknown) => await stopOneMedication(ctx, await getCaller(ctx), args),
+});
+
+export const removeMedication = mutation({
+  args: unchecked<AboutMedication>(),
+  returns: outcome,
+  handler: async (ctx, args: unknown) => await removeOneMedication(ctx, await getCaller(ctx), args),
+});
+
+// Marks a Dose, a Child's own too, or says that it was marked already.
+export const markDose = mutation({
+  args: unchecked<MarkDose>(),
+  returns: v.object({ status: v.union(v.literal("marked"), v.literal("already")) }),
+  handler: async (ctx, args: unknown) => await markOneDose(ctx, await getCaller(ctx), args),
+});
+
+export const takeBackDose = mutation({
+  args: unchecked<TakeBackDose>(),
+  returns: v.object({ status: v.literal("takenBack") }),
+  handler: async (ctx, args: unknown) => await takeBackOneDose(ctx, await getCaller(ctx), args),
 });

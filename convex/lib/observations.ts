@@ -192,10 +192,11 @@ export async function proposedChange(
   proposalId: string,
 ): Promise<{ kind: string; now?: ObservationFields; then?: ObservationFields } | null> {
   const proposal = await openProposal(ctx, caller, proposalId);
-  // An app opened before there were Visits asks here for every Health
-  // Proposal. An answer it cannot show would let a Parent approve it unseen.
+  // An app opened before there were Visits, or Medications, asks here for each
+  // Proposal it does not know. An answer it cannot show would let a Parent
+  // approve it unseen.
   if (!Object.hasOwn(OBSERVATION_CHANGES, proposal.kind)) {
-    throw new ConvexError("This is about a Visit. Close the app and open it again to see it.");
+    throw new ConvexError(`This is about a ${proposal.kind.startsWith("visit.") ? "Visit" : "Medication"}. Close the app and open it again to see it.`);
   }
   if (proposal.args === EMPTIED_ARGS) return null;
   const args: unknown = JSON.parse(proposal.args);

@@ -477,6 +477,46 @@ export default defineSchema({
     version: v.number(),
   }).index("by_member_at", ["memberId", "at"]),
 
+  // Medications (glossary): what a Member takes, and when. Read and written
+  // only through lib/healthAccess.ts (ADR-0012), as Observations are.
+  medications: defineTable({
+    memberId: v.id("members"),
+    name: v.string(),
+    // One after the other, the last one the newest (lib/medicationRules.ts): a
+    // change of the amount or the times starts another, so that it says nothing
+    // else of a Dose that was already due.
+    schedules: v.array(
+      v.object({
+        from: v.number(),
+        until: v.optional(v.number()),
+        amount: v.optional(v.string()),
+        // Minutes past midnight in the time zone, and none when it is taken as
+        // needed. Days of the week from 0, Sunday.
+        times: v.array(v.number()),
+        days: v.array(v.number()),
+        timeZone: v.string(),
+      }),
+    ),
+    // Absent while it is taken.
+    stoppedAt: v.optional(v.number()),
+    // Goes up by one on every change, as a Chore's does. A Dose changes nothing here.
+    version: v.number(),
+  }).index("by_member_stopped", ["memberId", "stoppedAt"]),
+
+  // Doses (glossary) that someone marked: one row for each time that one was
+  // due, so that two taps, or two Members, make one. No row: nobody marked it.
+  doses: defineTable({
+    memberId: v.id("members"),
+    medicationId: v.id("medications"),
+    // When it was due. Absent for one taken as needed.
+    dueAt: v.optional(v.number()),
+    // A key of DOSE_STATUSES (lib/medications.ts); a string, as a Visit's kind.
+    status: v.string(),
+    // When and by whom that was marked, or taken back.
+    at: v.number(),
+    byId: v.id("members"),
+  }).index("by_medication_due", ["medicationId", "dueAt"]),
+
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no
   // row.
