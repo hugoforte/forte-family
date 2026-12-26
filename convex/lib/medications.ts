@@ -1,6 +1,7 @@
 // Medications and Doses (glossary). Adding, changing, stopping and deleting a
 // Medication are kinds of change for applyOrPropose, as for Visits (visits.ts):
-// a Child's waits for a Parent. A Dose is marked at once or not at all.
+// a Child's waits for a Parent. A Dose is marked at once or not at all, and its
+// mark is corrected later as those are changed.
 // healthAccess.ts says whose a caller may touch and holds the tables.
 //
 // All that a summary, the Activity or an error says of one is that it is a
@@ -8,21 +9,25 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
-import { levelFor, requireAccess, type Caller } from "./access";
+import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { reachOf, syncDoseReminder } from "./doseReminders";
 import {
   changeMedication,
   deleteMedication,
   insertMedication,
   type Dose,
+  type DoseCorrection,
   type Medication,
   MAX_MEDICATIONS,
   NO_SUCH_RECORD,
   openDose,
   openHealthOf,
   openMedication,
+  putCorrection,
   putDose,
   readAllMedications,
+  readCorrections,
+  readCorrectionsOf,
   readDosesAsNeeded,
   readDosesDue,
   readDosesTaken,
@@ -47,6 +52,13 @@ export const DOSE_STATUSES = { taken: "Taken", missed: "Missed", takenBack: "Tak
 
 const isMarked = ({ status }: Pick<Dose, "status">): boolean => status !== "takenBack";
 
+// What a Dose is by a correction. One taken as needed was taken or not: nothing
+// was due that could be missed.
+export const CORRECTED_STATUSES = { taken: "Taken", missed: "Missed", notTaken: "Not taken" } as const;
+export type CorrectedStatus = keyof typeof CORRECTED_STATUSES;
+// How often one Dose is corrected, at most: each one stays in sight.
+export const MAX_CORRECTIONS = 10;
+
 // How long before it is due a Dose can be marked. How long after: CHANGES_FOR.
 const EARLY = DAY;
 // How many days of Doses are given at once, those of these days and those
@@ -67,6 +79,8 @@ export type EditMedication = MedicationFields & AboutMedication & { starts: Star
 export type MarkDose = { medicationId: string; dueAt?: number; status: "taken" | "missed"; last?: string };
 // `at` is when it was marked, as the caller saw it.
 export type TakeBackDose = { doseId: string; at: number };
+// `at` as above, and `last` the last correction that the caller saw.
+export type CorrectDose = { doseId: string; at: number; last?: string; status: CorrectedStatus };
 
 // The schedule of a Medication that was changed last, which may start later.
 const newest = ({ schedules }: Medication): Schedule => schedules[schedules.length - 1];
@@ -181,11 +195,57 @@ const remove: ProposalKind<AboutMedication> = {
   },
 };
 
+// The mark of a Dose that can be corrected, as the caller saw it, and what it
+// is by now. Within three days the mark is taken back instead, which makes the
+// Dose due again; after them nothing is due, and a correction changes no more
+// than what is said of this one Dose.
+async function openToCorrect(ctx: MutationCtx, caller: Caller, { doseId, at, last, status }: CorrectDose): Promise<{ dose: Dose; is: string }> {
+  const dose = await openDose(ctx, caller, doseId);
+  const changed = "That Dose changed since; look at it again";
+  if (dose.at !== at) throw new ConvexError(changed);
+  if (!isMarked(dose)) throw new ConvexError("Nobody marked that Dose, so there is nothing to correct");
+  if ((dose.dueAt === undefined) !== (status === "notTaken") && status !== "taken") throw new ConvexError("That Dose cannot be corrected to this");
+  if ((dose.dueAt ?? dose.at) >= Date.now() - CHANGES_FOR) throw new ConvexError("The mark of a Dose of the last three days can be taken back instead");
+  const corrections = await readCorrectionsOf(ctx, dose);
+  const latest = corrections.at(-1);
+  const is = latest?.status ?? dose.status;
+  // Two who correct it to the same want the same.
+  if (is !== status && latest?._id !== last) throw new ConvexError(changed);
+  if (is !== status && corrections.length >= MAX_CORRECTIONS) throw new ConvexError(`That Dose was corrected ${MAX_CORRECTIONS} times, so it stays as it is`);
+  return { dose, is };
+}
+
+const correct: ProposalKind<CorrectDose> = {
+  area: "health",
+  operation: "edit",
+  parse: (raw) => {
+    const { doseId, at, last, status } = asObject(raw);
+    if (typeof status !== "string" || !Object.hasOwn(CORRECTED_STATUSES, status)) throw new ConvexError("A Dose is corrected to taken, missed or not taken");
+    if (typeof at !== "number" || !Number.isFinite(at)) throw new ConvexError("A correction needs the mark that it is about");
+    return { doseId: idOf(doseId), at, ...(last !== undefined && last !== null && { last: idOf(last) }), status: status as CorrectedStatus };
+  },
+  check: async (ctx, args, caller) => {
+    const { dose } = await openToCorrect(ctx, caller, args);
+    const isTheirOwn = caller.kind === "member" && caller.member._id === dose.memberId && caller.member.role === "child";
+    if (isTheirOwn && (await waitingAbout(ctx, dose)).length > 0) throw new ConvexError("You already asked a Parent about this Dose. It waits for their answer.");
+  },
+  summarize: async ({ doseId }, ctx, caller) => `Correct the mark of a Dose for ${(await openHealthOf(ctx, caller, (await openDose(ctx, caller, doseId)).memberId)).name}`,
+  apply: async (ctx, args, proposer) => {
+    const { dose, is } = await openToCorrect(ctx, proposer, args);
+    if (is === args.status) throw new ConvexError("That Dose changed since; look at it again");
+    // Whoever answers for it: a Child only asks, and a Parent who approves
+    // is signed in here.
+    await putCorrection(ctx, (await requireParent(ctx))._id, dose, args.status);
+    await recordHealthChange(ctx, proposer, await openHealthOf(ctx, proposer, dose.memberId), "corrected the mark of a Dose");
+  },
+};
+
 export const MEDICATION_CHANGES = {
   "medication.add": add,
   "medication.edit": edit,
   "medication.stop": stop,
   "medication.delete": remove,
+  "dose.correct": correct,
 } satisfies Record<string, ProposalKind<any>>;
 
 // --- What the public functions do (health.ts), for any caller. --------------
@@ -230,19 +290,22 @@ export async function medicationOf(ctx: QueryCtx, caller: Caller, medicationId: 
 }
 
 // A mark as the caller reads it, with the name of whoever made it, read once
-// for all of them.
-function markReader(ctx: QueryCtx, caller: Caller) {
+// for all of them, and with what a Parent corrected later, the oldest first.
+// `asked`: what a Child asked a Parent to correct it to.
+function markReader(ctx: QueryCtx, caller: Caller, asked = new Map<string, CorrectedStatus>()) {
   const names = new Map<string, ReturnType<typeof whoMarked>>();
-  return async (dose: Dose) => {
-    if (!names.has(dose.byId)) names.set(dose.byId, whoMarked(ctx, caller, dose));
-    return { _id: dose._id, status: dose.status, at: dose.at, by: await names.get(dose.byId)! };
+  const signed = async <T extends Pick<Dose, "status" | "at" | "byId"> & { _id: string }>({ _id, status, at, byId }: T) => {
+    if (!names.has(byId)) names.set(byId, whoMarked(ctx, caller, { byId }));
+    return { _id: _id as T["_id"], status, at, by: await names.get(byId)! };
   };
+  return async (dose: Dose, corrections: DoseCorrection[] = []) => ({ ...(await signed(dose)), corrections: await Promise.all(corrections.map(signed)), asked: asked.get(dose._id) });
 }
 type MarkReader = ReturnType<typeof markReader>;
+type Corrections = Awaited<ReturnType<typeof readCorrections>>;
 
 // The Doses of one Medication that were due from one instant on and before
 // another, with what was marked for each.
-async function dosesDue(ctx: QueryCtx, medication: Medication, from: number, until: number, marked: MarkReader) {
+async function dosesDue(ctx: QueryCtx, medication: Medication, from: number, until: number, marked: MarkReader, corrections?: Corrections) {
   const { _id: medicationId, name, schedules } = medication;
   const doses = new Map((await readDosesDue(ctx, medication, from, until)).map((dose) => [dose.dueAt!, dose]));
   const due = dueIn(schedules, from, until);
@@ -253,13 +316,17 @@ async function dosesDue(ctx: QueryCtx, medication: Medication, from: number, unt
   return await Promise.all(
     [...due, ...others].map(async (d) => {
       const dose = doses.get(d.dueAt);
-      return { medicationId, name, ...d, amount: dose && isMarked(dose) ? dose.amount : d.amount, dose: dose && (await marked(dose)) };
+      return { medicationId, name, ...d, amount: dose && isMarked(dose) ? dose.amount : d.amount, dose: dose && (await marked(dose, corrections?.get(dose._id))) };
     }),
   );
 }
 const bySoonest = (a: { dueAt: number; name: string }, b: { dueAt: number; name: string }) => a.dueAt - b.dueAt || a.name.localeCompare(b.name);
-// Whether the caller marks a Dose, or a Parent does it for them.
-const mayMark = async (ctx: QueryCtx, caller: Caller): Promise<boolean> => (await levelFor(ctx, caller, "health")) === "act";
+// Whether the caller marks a Dose, or a Parent does it for them, and whether
+// they may correct an old mark, or ask for it.
+async function mayChange(ctx: QueryCtx, caller: Caller): Promise<{ mayMark: boolean; mayCorrect: boolean }> {
+  const level = await levelFor(ctx, caller, "health");
+  return { mayMark: level === "act", mayCorrect: level === "act" || level === "suggest" };
+}
 
 // One Member's Doses from one instant on and before another: each one that is
 // due then, with what was marked for it, and what they take as needed, with
@@ -278,7 +345,8 @@ export async function dosesOf(ctx: QueryCtx, caller: Caller, { memberId, from, u
       const asNeeded = schedules.filter((s) => isAsNeeded(s) && s.from < until && (s.until === undefined || s.until > from));
       if (asNeeded.length === 0) return { scheduled, asNeeded: [] };
       const { found, takenBack: back } = await readDosesAsNeeded(ctx, medication, from, MAX_AS_NEEDED);
-      const last = await Promise.all(found.map(marked));
+      // The last one can be of long ago, and corrected since.
+      const last = await Promise.all(found.map(async (dose) => await marked(dose, dose.at < Date.now() - CHANGES_FOR ? await readCorrectionsOf(ctx, dose) : [])));
       // Of use to whoever saw that mark, until the next one is made.
       const takenBack = back && back.at >= Math.max(from, found[0]?.at ?? 0) ? await marked(back) : undefined;
       return { scheduled, asNeeded: asNeeded.map((s) => ({ medicationId, name, amount: s.amount, from: s.from, until: s.until, last, takenBack })) };
@@ -287,7 +355,7 @@ export async function dosesOf(ctx: QueryCtx, caller: Caller, { memberId, from, u
   return {
     scheduled: all.flatMap((m) => m.scheduled).sort(bySoonest),
     asNeeded: all.flatMap((m) => m.asNeeded).sort((a, b) => a.name.localeCompare(b.name)),
-    mayMark: await mayMark(ctx, caller),
+    mayMark: (await mayChange(ctx, caller)).mayMark,
   };
 }
 
@@ -299,7 +367,7 @@ export async function dosesOf(ctx: QueryCtx, caller: Caller, { memberId, from, u
 export async function pastDosesOf(ctx: QueryCtx, caller: Caller, { memberId, from, until }: { memberId: string; from: number; until: number }) {
   if (!(until - from <= MAX_PAST_DAYS * DAY)) throw new ConvexError(`Past Doses are given for at most ${MAX_PAST_DAYS} days`);
   const medications = await readAllMedications(ctx, caller, memberId);
-  const marked = markReader(ctx, caller);
+  const marked = markReader(ctx, caller, await askedCorrections(ctx, caller, memberId));
   // No Dose of it is earlier. Only its last schedules are kept, so the first of
   // them can be later than the Medication.
   const since = ({ _creationTime, schedules }: Medication) => Math.min(_creationTime, schedules[0]?.from ?? _creationTime);
@@ -308,18 +376,21 @@ export async function pastDosesOf(ctx: QueryCtx, caller: Caller, { memberId, fro
   const ofThen = medications.filter((medication) => since(medication) < until && ends(medication) > from);
   const older = medications.filter((medication) => since(medication) < from).map((medication) => Math.min(from, ends(medication)));
   const all = await Promise.all(
-    ofThen.map(async (medication) => ({
-      scheduled: await dosesDue(ctx, medication, from, until, marked),
-      asNeeded: await Promise.all(
-        (await readDosesTaken(ctx, medication, from, until)).map(async (dose) => ({ medicationId: medication._id, name: medication.name, amount: dose.amount, dose: await marked(dose) })),
-      ),
-    })),
+    ofThen.map(async (medication) => {
+      const corrections = await readCorrections(ctx, medication._id, from, until);
+      return {
+        scheduled: await dosesDue(ctx, medication, from, until, marked, corrections),
+        asNeeded: await Promise.all(
+          (await readDosesTaken(ctx, medication, from, until)).map(async (dose) => ({ medicationId: medication._id, name: medication.name, amount: dose.amount, dose: await marked(dose, corrections.get(dose._id)) })),
+        ),
+      };
+    }),
   );
   return {
     scheduled: all.flatMap((m) => m.scheduled).sort(bySoonest),
     asNeeded: all.flatMap((m) => m.asNeeded).sort((a, b) => a.dose.at - b.dose.at),
     olderUntil: older.length > 0 ? Math.max(...older) : undefined,
-    mayMark: await mayMark(ctx, caller),
+    ...(await mayChange(ctx, caller)),
   };
 }
 
@@ -362,6 +433,35 @@ export async function proposedMedication(ctx: QueryCtx, caller: Caller, proposal
   const { medicationId: _, version: __, starts, ...sent } = edit.parse(raw);
   const then = forApp(sent, knowsEvery);
   return restarts(medication.schedules, sent, starts, Date.now()) ? { ...now, then, starts } : { ...now, then };
+}
+
+// What one Member asked a Parent to correct, by Dose.
+async function askedCorrections(ctx: QueryCtx, caller: Caller, memberId: string): Promise<Map<string, CorrectedStatus>> {
+  const asks = (await readWaiting(ctx, caller, memberId)).filter(({ kind }) => kind === "dose.correct");
+  return new Map(asks.map(({ args }) => correct.parse(JSON.parse(args))).map(({ doseId, status }) => [doseId, status]));
+}
+
+// What a waiting Proposal about the mark of a Dose is about: the Dose as it is
+// marked, and what it would be. Null as proposedMedication.
+export async function proposedDose(ctx: QueryCtx, caller: Caller, proposalId: string) {
+  const proposal = await openProposal(ctx, caller, proposalId);
+  if (proposal.kind !== "dose.correct") throw new ConvexError(NO_SUCH_RECORD);
+  if (proposal.args === EMPTIED_ARGS) return null;
+  const { doseId, status } = correct.parse(JSON.parse(proposal.args));
+  const dose = await openDose(ctx, caller, doseId);
+  const { medication } = await openMedication(ctx, caller, dose.medicationId);
+  const { name } = medication;
+  return { name, amount: dose.amount, dueAt: dose.dueAt, timeZone: newest(medication).timeZone, dose: await markReader(ctx, caller)(dose, await readCorrectionsOf(ctx, dose)), then: status };
+}
+
+// Corrects the mark of a Dose that can no longer be taken back. A Child asks a
+// Parent for it. The first mark stays.
+export async function correctDose(ctx: MutationCtx, caller: Caller, args: unknown) {
+  const parsed = correct.parse(args);
+  await requireAccess(ctx, caller, "health", "edit");
+  const { is } = await openToCorrect(ctx, caller, parsed);
+  if (is === parsed.status) return { status: "unchanged" as const };
+  return await applyOrPropose(ctx, caller, "dose.correct", args);
 }
 
 export async function addMedication(ctx: MutationCtx, caller: Caller, args: unknown) {

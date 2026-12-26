@@ -381,3 +381,66 @@ describe("no link to a file", () => {
     for (const use of ["ctx.storage.get(id)", "const { storage } = ctx", "f(ctx.storage)", 'ctx.storage["get"](id)', 'v.id("_storage")']) expect([use, STORAGE.test(use)]).toEqual([use, true]);
   });
 });
+
+describe("a file that a Child takes back", () => {
+  const takeBack = async (as: As, documentId: string, version = 1) => await as.mutation(api.health.takeBackDocument, { documentId, version });
+  const toAnswer = async (parent: As) => (await parent.query(api.proposals.pending, {})).entries;
+
+  it("is gone from the storage, the list and the Proposals at once, and can be sent again", async () => {
+    const t = newTest();
+    const { pat, sam, asPat, asSam } = await family(t);
+    await add(asPat, pat, pdf("Pat's own"));
+    const kept = await stored(t);
+    const proposalId = await asked(asSam, sam);
+    const [{ _id }] = await listed(asSam, sam);
+    expect(await takeBack(asSam, _id)).toEqual({ status: "takenBack" });
+    expect(await stored(t)).toEqual(kept);
+    expect(await toAnswer(asPat)).toEqual([]);
+    expect(await asSam.query(api.proposals.mine, {})).toEqual([]);
+    expect(await refusal(decide(asPat, proposalId, true))).toBe("That Proposal is gone");
+    expect(await refusal(asPat.action(api.health.file, { documentId: _id }))).toBe(NO_SUCH_RECORD);
+    // The same file is no second one.
+    expect((await add(asSam, sam, pdf("Asked for"))).status).toBe("proposed");
+    const said = (await asPat.query(api.activity.recent, {})).map((e) => (e as { summary?: string }).summary);
+    expect(said).toContain("took back a Health Document that waited");
+    expect(JSON.stringify(said)).not.toMatch(/Lipid|Northside/);
+  });
+
+  it("is only their own, only while it waits, and only as they saw it", async () => {
+    const t = newTest();
+    const { sam, asPat, asAlex, asSam } = await family(t);
+    await t.run(async (ctx) => ctx.db.insert("members", { name: "Robin", email: "robin@example.org", role: "child", workosUserId: "user_robin" }));
+    const proposalId = await asked(asSam, sam);
+    const [{ _id }] = await listed(asSam, sam);
+    const before = await stored(t);
+    for (const as of [asPat, asAlex]) expect(await refusal(takeBack(as, _id))).toBe("This report waits for a Parent. Decide about it in Proposals.");
+    expect(await refusal(takeBack(t.withIdentity({ subject: "user_robin" }), _id))).toBe(NO_SUCH_RECORD);
+    expect(await refusal(takeBack(asSam, _id, 2))).toMatch(/changed since/);
+    expect(await stored(t)).toEqual(before);
+    // The Parent was faster: the report is the Family's by now.
+    await decide(asPat, proposalId, true);
+    expect(await refusal(takeBack(asSam, _id))).toBe("A Parent has said yes to this report by now. Ask to delete it instead.");
+    expect((await stored(t)).files).toHaveLength(1);
+  });
+
+  it("is gone once: a second tap finds nothing, and other files that wait stay", async () => {
+    const t = newTest();
+    const { sam, asPat, asSam } = await family(t);
+    await asked(asSam, sam, pdf("First"));
+    const second = await asked(asSam, sam, pdf("Second"));
+    const documentId = (await asPat.query(api.health.proposedDocument, { proposalId: second }))!.documentId;
+    await takeBack(asSam, documentId);
+    expect(await refusal(takeBack(asSam, documentId))).toBe(NO_SUCH_RECORD);
+    expect((await stored(t)).files).toHaveLength(1);
+    expect(await toAnswer(asPat)).toHaveLength(1);
+  });
+
+  it("leaves room for another one", async () => {
+    const t = newTest();
+    const { sam, asSam } = await family(t);
+    await asked(asSam, sam, pdfOf(MAX_FILE, "large"));
+    expect(await refusal(add(asSam, sam, pdf("One more")))).toBe(TOO_MUCH_WAITS);
+    await takeBack(asSam, (await listed(asSam, sam))[0]._id);
+    expect((await add(asSam, sam, pdf("One more"))).status).toBe("proposed");
+  });
+});

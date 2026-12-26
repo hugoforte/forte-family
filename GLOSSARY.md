@@ -180,6 +180,10 @@ _Avoid_: Regimen
 One taking of a Medication, recorded as taken or missed.
 _Avoid_: Intake, pill
 
+**Correction**:
+What a Parent says beside the mark of a Dose that was wrong; the mark stays in sight.
+_Avoid_: Edit, overwrite, fix
+
 **Visit**:
 A Member's time with a doctor or dentist, and what came of it.
 _Avoid_: Appointment, consultation

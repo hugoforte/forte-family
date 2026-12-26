@@ -196,7 +196,7 @@ export async function proposedChange(
   // here for each Proposal it does not know. An answer it cannot show would let a Parent
   // approve it unseen.
   if (!Object.hasOwn(OBSERVATION_CHANGES, proposal.kind)) {
-    const what = { visit: "Visit", medication: "Medication" }[proposal.kind.split(".")[0]] ?? "Health Document";
+    const what = { visit: "Visit", medication: "Medication", dose: "Dose" }[proposal.kind.split(".")[0]] ?? "Health Document";
     throw new ConvexError(`This is about a ${what}. Close the app and open it again to see it.`);
   }
   if (proposal.args === EMPTIED_ARGS) return null;
