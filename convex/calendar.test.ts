@@ -8,7 +8,7 @@ import type { MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
-import { MAX_WEEK_ROWS, NO_SUCH_EVENT, openEvent, readWeek } from "./lib/calendarAccess";
+import { MAX_WEEK_ROWS, NO_SUCH_EVENT, openEvent, readCopies, readWeek } from "./lib/calendarAccess";
 import { FORGOTTEN_AT_ONCE } from "./lib/calendarCopy";
 import { proposalKinds } from "./lib/proposals";
 import { familyWithParentAndChild, newTest } from "./test.setup";
@@ -37,12 +37,8 @@ const calendarRow = (key: string, over: Partial<Fields> = {}): Fields => ({
   right: "read",
   shownTo: "everyone",
   mayWrite: false,
-  held: 1,
-  nextReadAt: 0,
-  failures: 0,
   readFrom: FIRST - 35,
   readTo: FIRST + 400,
-  lastReadAt: at(0, 9),
   ...over,
 });
 
@@ -53,9 +49,11 @@ const eventRow = (calendarId: Id<"calendars">, key: string, over: Partial<EventF
   return { ...row, isLong: row.lastDay - row.firstDay >= 7 };
 };
 
-const add = async (t: T, key: string, over: Partial<Fields> = {}, ...events: Partial<EventFields>[]) =>
+type Over = Partial<Fields> & { reads?: Partial<Doc<"calendarReads">> };
+const add = async (t: T, key: string, { reads, ...over }: Over = {}, ...events: Partial<EventFields>[]) =>
   await t.run(async (ctx) => {
     const calendarId = await ctx.db.insert("calendars", calendarRow(key, over));
+    await ctx.db.insert("calendarReads", { calendarId, connectorId: "fake", held: 1, nextReadAt: 0, failures: 0, lastReadAt: at(0, 9), ...reads });
     const eventIds = [];
     for (const [i, e] of (events.length > 0 ? events : [{}]).entries()) eventIds.push(await ctx.db.insert("events", eventRow(calendarId, key, { externalId: `event-${key}-${i}`, ...e })));
     return { calendarId, eventId: eventIds[0], eventIds };
@@ -120,7 +118,7 @@ async function family(t: T) {
     notShared: "everyone",
   };
   const made = {} as Record<Key, Awaited<ReturnType<typeof add>>>;
-  for (const key of KEYS) made[key] = await add(t, key, { shownTo: shownTo[key], ...(key === "notShared" && { notSharedSince: at(0, 9), error: "notShared" }) });
+  for (const key of KEYS) made[key] = await add(t, key, { shownTo: shownTo[key], ...(key === "notShared" && { notSharedSince: at(0, 9), reads: { error: "notShared" } }) });
   return { as, ids, made };
 }
 
@@ -128,8 +126,9 @@ type CalendarFunction = {
   // As the app calls it, and what it does for any caller, an Agent too.
   call: (as: As, eventId: string) => Promise<unknown>;
   core: (ctx: MutationCtx, caller: Caller, eventId: string) => Promise<unknown>;
-  // One that opens one Event refuses the rest; one that lists leaves them out.
-  opens: "one" | "all";
+  // One that opens one Event refuses the rest; one that lists leaves them out;
+  // one tells of the calendars alone, by their ids.
+  opens: "one" | "all" | "none";
 };
 
 const FUNCTIONS: Record<string, CalendarFunction> = {
@@ -137,6 +136,11 @@ const FUNCTIONS: Record<string, CalendarFunction> = {
     call: (as) => as.query(api.calendar.week, { first: FIRST }),
     core: (ctx, caller) => readWeek(ctx, caller, FIRST),
     opens: "all",
+  },
+  "calendar:copies": {
+    call: (as) => as.query(api.calendar.copies, {}),
+    core: (ctx, caller) => readCopies(ctx, caller),
+    opens: "none",
   },
   "calendar:event": {
     call: (as, eventId) => as.query(api.calendar.event, { eventId }),
@@ -203,6 +207,11 @@ describe("every Calendar function", () => {
             if (fn.opens === "one") {
               if (mayOpen(person, key)) for (const word of Object.values(words(key))) expect(result).toContain(word);
               else expect([key, result]).toEqual([key, JSON.stringify({ refused: NO_SUCH_EVENT })]);
+              continue;
+            }
+            if (fn.opens === "none") {
+              for (const word of Object.values(words(key))) expect(result).not.toContain(word);
+              expect([key, result.includes(made[key].calendarId)]).toEqual([key, mayOpen(person, key) || key === "notShared"]);
               continue;
             }
             const { calendar, title, place, notes } = words(key);
@@ -274,6 +283,7 @@ describe("one answer for no", () => {
     const empty = { calendars: [], events: [], more: false };
     expect(await asNone.sam.query(api.calendar.week, { first: FIRST })).toEqual(empty);
     expect(await as.sam.query(api.calendar.week, { first: FIRST })).toEqual(empty);
+    expect([await asNone.sam.query(api.calendar.copies, {}), await as.sam.query(api.calendar.copies, {})]).toEqual([[], []]);
     expect((await as.pat.query(api.calendar.week, { first: FIRST })).calendars).toHaveLength(1);
   });
 
@@ -282,13 +292,15 @@ describe("one answer for no", () => {
     const { as, ids } = await members(t);
     await add(t, "shared", { color: "teal" }, { uid: "same" }, {});
     const before = await as.sam.query(api.calendar.week, { first: FIRST });
+    const copies = await as.sam.query(api.calendar.copies, {});
     // The same Event is on the one he may not see, which was read later, failed
     // since, and holds more than one week may give.
-    const { calendarId } = await add(t, "hidden", { shownTo: [ids.pat], color: "red", lastReadAt: at(0, 11), error: "unavailable", failures: 3 }, { uid: "same" });
+    const { calendarId } = await add(t, "hidden", { shownTo: [ids.pat], color: "red", reads: { lastReadAt: at(0, 11), error: "unavailable", failures: 3 } }, { uid: "same" });
     await t.run(async (ctx) => {
       for (let i = 0; i <= MAX_WEEK_ROWS; i++) await ctx.db.insert("events", eventRow(calendarId, "hidden", { externalId: `many-${i}` }));
     });
     expect(await as.sam.query(api.calendar.week, { first: FIRST })).toEqual(before);
+    expect(await as.sam.query(api.calendar.copies, {})).toEqual(copies);
     expect(before.events[0].calendarIds).toHaveLength(1);
     const pats = await as.pat.query(api.calendar.week, { first: FIRST });
     expect([pats.more, pats.events[0].calendarIds.length]).toEqual([true, 2]);
@@ -380,20 +392,54 @@ describe("calendar.week", () => {
     const times = { allDay: false, firstDay: FIRST + 1, lastDay: FIRST + 1, startAt: at(1, 15), endAt: at(1, 16), startZone: undefined, endZone: undefined };
     expect(events).toEqual([{ _id: expect.any(String), calendarIds: [calendars[0]._id], isBusy: true, title: undefined, ...times, who: [{ _id: ids.alex, name: "Alex" }] }]);
     // Neither its address at the service, nor who it belongs to or is shown to.
-    expect(calendars).toEqual([{ _id: expect.any(String), name: words("own").calendar, color: "teal", lastReadAt: at(0, 9), readFrom: FIRST - 35, readTo: FIRST + 400, trouble: undefined }]);
+    expect(calendars).toEqual([{ _id: expect.any(String), name: words("own").calendar, color: "teal", readFrom: FIRST - 35, readTo: FIRST + 400 }]);
+  });
+
+  // Convex runs a query again when a row it read is written, and each read of a
+  // calendar writes calendarReads.
+  it("reads nothing that every read of a calendar writes", async () => {
+    const t = newTest();
+    const { ids } = await members(t);
+    await add(t, "one");
+    const asked = await t.run(async (ctx) => {
+      const tables: string[] = [];
+      const query = (table: "calendars") => {
+        tables.push(table);
+        return ctx.db.query(table);
+      };
+      const db = new Proxy(ctx.db, { get: (own, name) => (name === "query" ? query : Reflect.get(own, name)) });
+      await readWeek({ ...ctx, db }, { kind: "member", member: (await ctx.db.get("members", ids.pat))! }, FIRST);
+      return tables;
+    });
+    expect(asked).toEqual(expect.arrayContaining(["calendars", "events"]));
+    expect(asked).not.toContain("calendarReads");
+  });
+});
+
+describe("calendar.copies", () => {
+  it("says when each was last read, and of one that never was, nothing", async () => {
+    const t = newTest();
+    const { as } = await members(t);
+    const [read, never] = [await add(t, "read"), await add(t, "never", { readFrom: undefined, readTo: undefined, reads: { lastReadAt: undefined } })];
+    expect(await as.sam.query(api.calendar.copies, {})).toEqual([
+      { _id: read.calendarId, lastReadAt: at(0, 9), trouble: undefined },
+      { _id: never.calendarId, lastReadAt: undefined, trouble: undefined },
+    ]);
   });
 
   it("says that a calendar could not be read, or is no longer shared, and in no other words", async () => {
     const t = newTest();
     const { as } = await members(t);
-    await add(t, "one", { error: "Dentist at 5" });
-    await add(t, "two", { error: "notShared", notSharedSince: at(0, 9) });
-    const week = await as.sam.query(api.calendar.week, { first: FIRST });
-    expect(week.calendars.map((c) => c.trouble)).toEqual(["notRead", "notShared"]);
-    expect(JSON.stringify(week)).not.toContain("Dentist");
-    expect(week.events.map((e) => e.title)).toEqual([words("one").title]);
+    await add(t, "one", { reads: { error: "Dentist at 5" } });
+    await add(t, "two", { notSharedSince: at(0, 9), reads: { error: "notShared" } });
+    const copies = await as.sam.query(api.calendar.copies, {});
+    expect(copies.map((c) => c.trouble)).toEqual(["notRead", "notShared"]);
+    expect(JSON.stringify(copies)).not.toContain("Dentist");
+    expect((await as.sam.query(api.calendar.week, { first: FIRST })).events.map((e) => e.title)).toEqual([words("one").title]);
   });
+});
 
+describe("a week with very many Events", () => {
   it("gives at most so many, and says that there are more", async () => {
     const t = newTest();
     const { as } = await members(t);
@@ -456,7 +502,8 @@ describe("a Member who leaves", () => {
     expect(await t.run(async (ctx) => (await ctx.db.query("events").withIndex("by_calendar_external", (q) => q.eq("calendarId", own.calendarId)).collect()).length)).toBe(FORGOTTEN_AT_ONCE + 5);
     expect(await refusal(as.pat.query(api.calendar.event, { eventId: own.eventIds[FORGOTTEN_AT_ONCE + 4] }))).toBe(NO_SUCH_EVENT);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    const left = await t.run(async (ctx) => ({ calendars: await ctx.db.query("calendars").collect(), events: await ctx.db.query("events").collect() }));
+    const left = await t.run(async (ctx) => ({ calendars: await ctx.db.query("calendars").collect(), reads: await ctx.db.query("calendarReads").collect(), events: await ctx.db.query("events").collect() }));
+    expect(left.reads.map((r) => r.calendarId)).toEqual(left.calendars.map((c) => c._id));
     expect(left.calendars.map((c) => [c._id, c.shownTo])).toEqual([
       [named.calendarId, [ids.sam]],
       [alone.calendarId, []],

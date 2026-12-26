@@ -4,10 +4,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
 import { BYTES_A_SECOND, MAX_PAGES } from "./calendarSync";
 import { CALENDAR_CONNECTORS, enabledCalendarConnectors, enabledConnectors, ALL_CONNECTORS } from "./connectors";
 import { CalendarRefusal, type CalendarConnector, type CalendarPage, type GoneEvent, type ImportedEvent, type ReadFrom } from "./connectors/types";
-import { addCalendar, DAYS_AHEAD, DAYS_BACK, EMPTY_BELIEVED_UP_TO, KEPT_AT_ONCE, type NewCalendar } from "./lib/calendarCopy";
+import { addCalendar, DAYS_AHEAD, DAYS_BACK, EMPTY_BELIEVED_UP_TO, failRead, finishRead, KEPT_AT_ONCE, type NewCalendar, type ReadFailure } from "./lib/calendarCopy";
 import { MAX_CALENDARS, MAX_EVENTS } from "./lib/calendarRules";
 import { atMinutes } from "./lib/repeat";
 import { familyWithParentAndChild, newTest } from "./test.setup";
@@ -105,14 +106,15 @@ afterEach(() => {
 
 const settle = (t: T) => t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
 const calendars = (t: T) => t.run(async (ctx) => await ctx.db.query("calendars").collect());
-// The calendar, with what it does not have spelled out.
+const allReads = (t: T) => t.run(async (ctx) => await ctx.db.query("calendarReads").collect());
+// The calendar with its row of reads, and with what they do not have spelled out.
 const none = { syncToken: undefined, readFrom: undefined, readTo: undefined, error: undefined, notSharedSince: undefined, wasEmpty: undefined };
-const calendarOf = async (t: T): Promise<Doc<"calendars">> => ({ ...none, ...(await calendars(t))[0] });
+const calendarOf = async (t: T): Promise<Doc<"calendars"> & Omit<Doc<"calendarReads">, "_id">> => ({ ...none, ...(await allReads(t))[0], ...(await calendars(t))[0] });
 // Whether each read since the last sync began from a token.
 const reads = () => service.asked.filter(({ page }) => page === undefined).map(({ from }) => "token" in from);
 const rows = (t: T) => t.run(async (ctx) => await ctx.db.query("events").collect());
 const titles = async (t: T) => (await rows(t)).map((e) => e.title).sort();
-const patch = (t: T, fields: Partial<Doc<"calendars">>) => t.run(async (ctx) => void (await ctx.db.patch("calendars", (await ctx.db.query("calendars").first())!._id, fields)));
+const patch = (t: T, fields: Partial<Doc<"calendarReads">>) => t.run(async (ctx) => void (await ctx.db.patch("calendarReads", (await ctx.db.query("calendarReads").first())!._id, fields)));
 
 // The next read, when it is due, or after so long.
 async function sync(t: T, after?: number) {
@@ -134,6 +136,7 @@ async function setupWith(over: (ids: { pat: Id<"members">; sam: Id<"members"> })
   return { t, pat, sam, asParent, asChild, calendarId };
 }
 const week = (as: Pick<T, "query">, first = TODAY) => as.query(api.calendar.week, { first });
+const copies = (as: Pick<T, "query">) => as.query(api.calendar.copies, {});
 
 describe("the first read of a calendar", () => {
   it("brings in every page of the days around today, and says when", async () => {
@@ -360,7 +363,7 @@ describe("a read that fails", () => {
     const { t, asChild } = await setup(...many);
     expect(await rows(t)).toEqual([]);
     expect((await calendarOf(t)).syncToken).toBeUndefined();
-    expect((await week(asChild)).calendars.map((c) => [c.trouble, c.lastReadAt])).toEqual([["notRead", undefined]]);
+    expect((await copies(asChild)).map((c) => [c.trouble, c.lastReadAt])).toEqual([["notRead", undefined]]);
   });
 
   it("waits longer each time, up to a day, and as long as the service asks", async () => {
@@ -402,7 +405,7 @@ describe("a read that fails", () => {
     };
     await sync(t);
     expect(await calendarOf(t)).toMatchObject({ error: "signInRefused", nextReadAt: near(Date.now() + DAY), syncToken: "1" });
-    expect(await week(asChild)).toMatchObject({ calendars: [{ trouble: "notRead" }], events: [{ title: "Title of a" }] });
+    expect([await copies(asChild), await week(asChild)]).toMatchObject([[{ trouble: "notRead" }], { events: [{ title: "Title of a" }] }]);
   });
 
   // Convex would log the whole row that the schema refuses.
@@ -669,7 +672,7 @@ describe("a calendar with very long notes", () => {
     vi.setSystemTime(nextReadAt);
     await t.mutation(internal.connections.pollDue, {});
     const start = Date.now();
-    const meanwhile: Promise<Doc<"calendars">>[] = [];
+    const meanwhile: ReturnType<typeof calendarOf>[] = [];
     await t.finishAllScheduledFunctions(() => {
       meanwhile.push(calendarOf(t));
       vi.advanceTimersByTime(250);
@@ -684,6 +687,46 @@ describe("a calendar with very long notes", () => {
   });
 });
 
+// An open week is read again, all its Events, whenever a row it read is written.
+describe("a read that brings nothing", () => {
+  // The tables that the end of a read patches.
+  const written = async (t: T, calendarId: Id<"calendars">, end: (ctx: MutationCtx, run: number) => Promise<unknown>) => {
+    const { run } = (await t.mutation(internal.calendarSync.begin, { calendarId }))!;
+    return await t.run(async (ctx) => {
+      const tables: string[] = [];
+      const patch = (table: "calendars", ...rest: [Id<"calendars">, object]) => {
+        tables.push(table);
+        return ctx.db.patch(table, ...rest);
+      };
+      await end({ ...ctx, db: new Proxy(ctx.db, { get: (own, name) => (name === "patch" ? patch : Reflect.get(own, name)) }) }, run);
+      return tables;
+    });
+  };
+
+  it("writes no row that the week reads, whether it comes to its end or fails", async () => {
+    const { t, calendarId } = await setup(event("a", 1));
+    const { readFrom, readTo, right } = await calendarOf(t);
+    const days = { from: readFrom!, to: readTo! };
+    const ends = (over: object = {}) => written(t, calendarId, (ctx, run) => finishRead(ctx, calendarId, run, { token: "2", right, days, ...over }));
+    const fails = (failure: ReadFailure) => written(t, calendarId, (ctx, run) => failRead(ctx, calendarId, run, failure));
+    expect(await ends()).toEqual(["calendarReads"]);
+    expect(await fails("unavailable")).toEqual(["calendarReads"]);
+    // The first time it is not shared, the week changes; from then on it does not.
+    expect(await fails("notShared")).toEqual(["calendars", "calendarReads"]);
+    expect(await fails("notShared")).toEqual(["calendarReads"]);
+    expect(await ends()).toEqual(["calendars", "calendarReads"]);
+    expect(await ends({ right: "busy" })).toEqual(["calendars", "calendarReads"]);
+  });
+
+  it("leaves the calendar and its Events as they were, the whole way through", async () => {
+    const { t } = await setup(event("a", 1));
+    const before = [await calendars(t), await rows(t)];
+    for (let i = 0; i < 3; i++) await sync(t);
+    expect([await calendars(t), await rows(t)]).toEqual(before);
+    expect((await calendarOf(t)).lastReadAt).toBeGreaterThan(NOW + 30 * MINUTE);
+  });
+});
+
 describe("a calendar that the service shares no more", () => {
   const refuse = () => {
     service.before = () => {
@@ -695,7 +738,7 @@ describe("a calendar that the service shares no more", () => {
     const { t, asChild } = await setup(event("a", 1));
     refuse();
     await sync(t);
-    expect(await week(asChild)).toMatchObject({ calendars: [{ trouble: "notShared" }], events: [] });
+    expect([await copies(asChild), await week(asChild)]).toMatchObject([[{ trouble: "notShared" }], { calendars: [{ name: "Family" }], events: [] }]);
     expect(await calendarOf(t)).toMatchObject({ notSharedSince: near(Date.now()), nextReadAt: near(Date.now() + DAY), syncToken: undefined, held: 1 });
   });
 
@@ -708,7 +751,7 @@ describe("a calendar that the service shares no more", () => {
         throw new CalendarRefusal(kind);
       };
       await sync(t);
-      expect([kind, await week(asChild)]).toEqual([kind, expect.objectContaining({ calendars: [expect.objectContaining({ trouble: "notShared" })], events: [] })]);
+      expect([kind, await copies(asChild), await week(asChild)]).toMatchObject([kind, [{ trouble: "notShared" }], { events: [] }]);
     }
   });
 
@@ -745,7 +788,7 @@ describe("a calendar that goes while it is read", () => {
       await asParent.mutation(api.members.remove, { memberId: sam });
     };
     await sync(t);
-    expect([await calendars(t), await rows(t)]).toEqual([[], []]);
+    expect([await calendars(t), await allReads(t), await rows(t)]).toEqual([[], [], []]);
     expect(errors).not.toHaveBeenCalled();
   });
 });
@@ -779,7 +822,7 @@ describe("putting a calendar in the app", () => {
 describe("where a calendar is read", () => {
   it("is only where its Connector is on: a restored one on a drill asks for nothing and stays as it is", async () => {
     const { t } = await setup(event("a", 1));
-    const before = { calendars: await calendars(t), rows: await rows(t) };
+    const before = { calendars: await calendars(t), reads: await allReads(t), rows: await rows(t) };
     // A drill: the made-up Family is allowed, and CONNECTORS names nothing.
     vi.stubEnv("CONNECTORS", "");
     vi.stubEnv("ALLOW_DEMO_SEED", "true");
@@ -787,7 +830,7 @@ describe("where a calendar is read", () => {
     // A job that was waiting does no more.
     await t.action(internal.calendarSync.read, { calendarId: before.calendars[0]._id });
     expect(service.asked).toEqual([]);
-    expect({ calendars: await calendars(t), rows: await rows(t) }).toEqual(before);
+    expect({ calendars: await calendars(t), reads: await allReads(t), rows: await rows(t) }).toEqual(before);
   });
 
   it("a pretend one is on only for the made-up Family, whatever CONNECTORS says", () => {

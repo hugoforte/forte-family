@@ -2,7 +2,7 @@
 // Area is half the question: every function here also asks which calendars this
 // Member may see, before it reads an Event. lib/calendarCopy.ts writes the copy
 // and gives nothing out. calendarAccess.test.ts fails when any other file names
-// one of the two tables.
+// one of its tables.
 //
 // One answer for no: an Event on a calendar that the caller may not see, that is
 // gone or that never was gives the same refusal. A list leaves such a calendar
@@ -16,7 +16,7 @@ import { levelFor, requireAccess, type Caller } from "./access";
 import { daysOfWeek, groupSameEvents, isDay, LONG_EVENT_DAYS, MAX_CALENDARS, maySeeCalendar, type Viewer } from "./calendarRules";
 
 // The tables of the Calendar. A new one is added here, or its test fails.
-export const CALENDAR_TABLES = ["calendars", "events"] as const;
+export const CALENDAR_TABLES = ["calendars", "calendarReads", "events"] as const;
 
 export const NO_SUCH_EVENT = "There is no such Event, or you may not open it";
 
@@ -32,9 +32,26 @@ async function requireViewer(ctx: QueryCtx | MutationCtx, caller: Caller): Promi
   return { kind: caller.kind, memberId: caller.member._id, role: caller.member.role, level: await levelFor(ctx, caller, "calendar") };
 }
 
-// Why the Events of a calendar are old or missing, in one of two words: the
-// service no longer shares it with the app, or the last read failed.
-const troubleOf = (c: Doc<"calendars">) => (c.notSharedSince !== undefined ? ("notShared" as const) : c.error !== undefined ? ("notRead" as const) : undefined);
+const calendarsSeenBy = async (ctx: QueryCtx, viewer: Viewer): Promise<Doc<"calendars">[]> =>
+  (await ctx.db.query("calendars").take(MAX_CALENDARS)).filter((c) => maySeeCalendar(viewer, c.shownTo));
+
+// How old the copy of each calendar is that the caller may see, and why its
+// Events are old or missing, in one of two words: the service no longer shares it
+// with the app, or the last read failed. Apart from the week, because this
+// changes with every read of a calendar, and the week with its Events.
+export async function readCopies(ctx: QueryCtx, asking: Caller) {
+  const calendars = await calendarsSeenBy(ctx, await requireViewer(ctx, asking));
+  return await Promise.all(
+    calendars.map(async ({ _id, notSharedSince }) => {
+      const reads = await ctx.db
+        .query("calendarReads")
+        .withIndex("by_calendar", (q) => q.eq("calendarId", _id))
+        .unique();
+      const trouble = notSharedSince !== undefined ? ("notShared" as const) : reads?.error !== undefined ? ("notRead" as const) : undefined;
+      return { _id, lastReadAt: reads?.lastReadAt, trouble };
+    }),
+  );
+}
 
 const shownCalendar = (c: Doc<"calendars">) => ({ _id: c._id, name: c.name, color: c.color });
 
@@ -67,7 +84,7 @@ async function namesOf(ctx: QueryCtx): Promise<(ids: readonly Id<"members">[]) =
 export async function readWeek(ctx: QueryCtx, asking: Caller, first: number) {
   const viewer = await requireViewer(ctx, asking);
   if (!isDay(first)) throw new ConvexError("A week starts on a day, by its number");
-  const calendars = (await ctx.db.query("calendars").take(MAX_CALENDARS)).filter((c) => maySeeCalendar(viewer, c.shownTo));
+  const calendars = await calendarsSeenBy(ctx, viewer);
   const { from, to } = daysOfWeek(first);
   const rows: Doc<"events">[] = [];
   let left = MAX_WEEK_ROWS;
@@ -102,7 +119,7 @@ export async function readWeek(ctx: QueryCtx, asking: Caller, first: number) {
   }));
   events.sort((a, b) => a.firstDay - b.firstDay || Number(b.allDay) - Number(a.allDay) || (a.startAt ?? 0) - (b.startAt ?? 0));
   return {
-    calendars: calendars.map((c) => ({ ...shownCalendar(c), lastReadAt: c.lastReadAt, readFrom: c.readFrom, readTo: c.readTo, trouble: troubleOf(c) })),
+    calendars: calendars.map((c) => ({ ...shownCalendar(c), readFrom: c.readFrom, readTo: c.readTo })),
     events,
     more,
   };

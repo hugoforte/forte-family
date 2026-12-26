@@ -9,13 +9,19 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
 import { getCaller } from "./lib/access";
-import { openEvent, readWeek } from "./lib/calendarAccess";
+import { openEvent, readCopies, readWeek } from "./lib/calendarAccess";
 
 // The calendars that the caller may see, with their Events of the seven days
 // from `first`, a day by its number (lib/repeat.ts).
 export const week = query({
   args: { first: v.number() },
   handler: async (ctx, { first }) => await readWeek(ctx, await getCaller(ctx), first),
+});
+
+// When each of these calendars was last read, and what is wrong with it.
+export const copies = query({
+  args: {},
+  handler: async (ctx) => await readCopies(ctx, await getCaller(ctx)),
 });
 
 export const event = query({

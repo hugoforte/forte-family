@@ -41,7 +41,8 @@ async function seeded() {
 describe("the made-up Family's calendars", () => {
   it("are three, each shown in another way, and once however often the seed runs", async () => {
     const { t, ids } = await seeded();
-    const calendars = async () => await t.run(async (ctx) => (await ctx.db.query("calendars").collect()).map(({ name, shownTo, ownerId, mayWrite, error }) => ({ name, shownTo, ownerId, mayWrite, error })));
+    const calendars = async () => await t.run(async (ctx) => (await ctx.db.query("calendars").collect()).map(({ name, shownTo, ownerId, mayWrite }) => ({ name, shownTo, ownerId, mayWrite })));
+    const troubles = async () => (await t.run(async (ctx) => await ctx.db.query("calendarReads").collect())).map((r) => r.error);
     const expected = [
       { name: "Family", shownTo: "everyone", mayWrite: false },
       { name: "Parents", shownTo: "parents", mayWrite: false },
@@ -49,7 +50,7 @@ describe("the made-up Family's calendars", () => {
     ];
     expect(await calendars()).toEqual(expected);
     await t.mutation(internal.seed.preview, {});
-    expect(await calendars()).toEqual(expected);
+    expect([await calendars(), await troubles()]).toEqual([expected, [undefined, undefined, undefined]]);
   });
 
   it("have something of every kind within four weeks, whichever week it is", async () => {
