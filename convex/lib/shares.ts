@@ -11,7 +11,8 @@
 import type { PaginationOptions } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
+import { MAX_MEMBERS } from "../members";
 import { requireParent, type Caller } from "./access";
 import {
   asksToShare,
@@ -68,8 +69,15 @@ async function askedFor(ctx: QueryCtx | MutationCtx, caller: Caller, { memberId,
   return asks.find((ask) => ask.what === what && ask.of === of);
 }
 
+// How each Member is named here. A Parent and a Child can have one name, and what
+// the wrong one of them saw cannot be taken back.
+async function namesIn(ctx: QueryCtx): Promise<(member: Doc<"members">) => string> {
+  const members = await ctx.db.query("members").take(MAX_MEMBERS);
+  return ({ _id, name, role }) => (members.some((other) => other._id !== _id && other.name === name) ? `${name} (a ${role === "parent" ? "Parent" : "Child"})` : name);
+}
+
 type People = Awaited<ReturnType<typeof openToShare>>["people"];
-const shownPeople = (people: People) => people.map(({ member, share }) => ({ _id: member._id, name: member.name, isChild: member.role === "child", isSharedWith: share !== null }));
+const shownPeople = (people: People, nameOf: (member: Doc<"members">) => string) => people.map(({ member, share }) => ({ _id: member._id, name: nameOf(member), isChild: member.role === "child", isSharedWith: share !== null }));
 function requireAll(people: People, withIds: string[]): void {
   if (!withIds.every((id) => people.some(({ member }) => member._id === id))) throw new ConvexError(CANNOT_SHARE_WITH);
 }
@@ -82,15 +90,21 @@ function requireAll(people: People, withIds: string[]): void {
 export type SharedOne = { of: string; seen: Seen; with: { shareId: string; name: string; since: number; by?: string; state: ShareState }[] };
 export async function sharesOf(ctx: QueryCtx, caller: Caller, memberId: string): Promise<{ shares: SharedOne[]; asked: { proposalId: Id<"proposals">; seen: Seen; with: string[] }[] }> {
   const shares: SharedOne[] = [];
+  const nameOf = await namesIn(ctx);
   for (const { share, other, by, state, part } of await readShares(ctx, caller, memberId)) {
     let one = shares.find(({ of, seen }) => of === share.of && seen.what === share.what);
     if (!one) shares.push((one = { of: share.of, seen: part.seen, with: [] }));
     // The Owner's own yes goes without saying.
-    one.with.push({ shareId: share._id, name: other.name, since: share._creationTime, by: share.byId === share.ownerId ? undefined : (by?.name ?? "A removed Member"), state });
+    one.with.push({ shareId: share._id, name: nameOf(other), since: share._creationTime, by: share.byId === share.ownerId ? undefined : by ? nameOf(by) : "A removed Member", state });
   }
   const waiting = (await readWaiting(ctx, caller, memberId)).filter(asksToShare);
   // As the record is now: whoever says yes is asked to look at it anyway.
-  return { shares, asked: await Promise.all(waiting.map(async ({ _id, args }) => ({ proposalId: _id, ...(await openAsk(ctx, caller, { ...parseShare(JSON.parse(args)), version: undefined })) }))) };
+  return { shares, asked: await Promise.all(waiting.map(async ({ _id, args }) => ({ proposalId: _id, ...(await shownAsk(ctx, caller, { ...parseShare(JSON.parse(args)), version: undefined })) }))) };
+}
+async function shownAsk(ctx: QueryCtx, caller: Caller, args: AddShare): Promise<{ seen: Seen; with: string[] }> {
+  const { seen, with: others } = await openAsk(ctx, caller, args);
+  const nameOf = await namesIn(ctx);
+  return { seen, with: others.map((other) => (other ? nameOf(other) : "Someone who left the Family")) };
 }
 
 // Before the tap: what the others would see, and who they can be.
@@ -98,7 +112,7 @@ export async function toShareOf(ctx: QueryCtx, caller: Caller, { memberId, what,
   await openHealthOf(ctx, caller, memberId);
   if (!isSharedWhat(what)) throw new ConvexError(NO_SUCH_RECORD);
   const { part, people } = await openToShare(ctx, caller, { memberId, what, of });
-  return { seen: part.seen, version: part.version, people: shownPeople(people), isAsked: (await askedFor(ctx, caller, { memberId, what, of })) !== undefined };
+  return { seen: part.seen, version: part.version, people: shownPeople(people, await namesIn(ctx)), isAsked: (await askedFor(ctx, caller, { memberId, what, of })) !== undefined };
 }
 
 // What a waiting Proposal to share is about: what would open, and to whom. Null
@@ -109,7 +123,7 @@ export async function proposedShareOf(ctx: QueryCtx, caller: Caller, proposalId:
   if (proposal.args === EMPTIED_ARGS) return null;
   const args = parseShare(JSON.parse(proposal.args));
   // A Parent opens the file as the Child's, which it is.
-  return { ...(await openAsk(ctx, caller, args)), ...(args.what === "document" && { documentId: args.of }) };
+  return { ...(await shownAsk(ctx, caller, args)), ...(args.what === "document" && { documentId: args.of }) };
 }
 
 export async function addShare(ctx: MutationCtx, caller: Caller, raw: unknown) {
@@ -129,14 +143,16 @@ export async function stopShare(ctx: MutationCtx, caller: Caller, raw: unknown):
 
 // --- For the Member something is shared with. --------------------------------
 
-const shownShare = ({ share, owner, part }: Awaited<ReturnType<typeof openShare>>) => ({ shareId: share._id, owner: owner.name, since: share._creationTime, from: share.from, seen: part.seen });
+const shownShare = ({ share, owner, part }: Awaited<ReturnType<typeof openShare>>, nameOf: (member: Doc<"members">) => string) => ({ shareId: share._id, owner: nameOf(owner), since: share._creationTime, from: share.from, seen: part.seen });
 
 export async function sharedWith(ctx: QueryCtx, caller: Caller) {
-  return (await readSharedWith(ctx, caller)).map(shownShare);
+  const opened = await readSharedWith(ctx, caller);
+  const nameOf = await namesIn(ctx);
+  return opened.map((one) => shownShare(one, nameOf));
 }
 
 export async function sharedOf(ctx: QueryCtx, caller: Caller, shareId: string) {
-  return shownShare(await openShare(ctx, caller, shareId));
+  return shownShare(await openShare(ctx, caller, shareId), await namesIn(ctx));
 }
 
 export async function sharedObservationsOf(ctx: QueryCtx, caller: Caller, { shareId, paginationOpts }: { shareId: string; paginationOpts: PaginationOptions }) {

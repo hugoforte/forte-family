@@ -601,7 +601,8 @@ export default defineSchema({
     // Health Document.
     of: v.string(),
     withId: v.id("members"),
-    // For a kind: what was measured before this stays private.
+    // For a kind: what was measured before this stays private, as does what was
+    // added before the share was made.
     from: v.optional(v.number()),
     // Who said yes: the Owner, or for a Child's the Parent who approved it.
     byId: v.id("members"),
