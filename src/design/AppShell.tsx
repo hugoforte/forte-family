@@ -27,6 +27,7 @@ const BACK = [
   { from: "/health", to: "/more", label: "More" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
+  { from: "/health/visits", to: "/health", label: "Health" },
   { from: "/access", to: "/family", label: "Family" },
   { from: "/training/import", to: "/training", label: "Training" },
 ];
