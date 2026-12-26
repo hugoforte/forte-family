@@ -60,9 +60,10 @@ async function namesOf(ctx: QueryCtx): Promise<(ids: readonly Id<"members">[]) =
 
 // The week that starts on a day, by its number (repeat.ts): the calendars that
 // the caller may see, and their Events from the day before it to the day after,
-// for the device to sort into its own days. `more` when there are too many to
-// give. Nobody hears that there are calendars they may not see, so with none to
-// see this is what it is without any.
+// for the device to sort into its own days. `more` when it stopped at
+// MAX_WEEK_ROWS: some Events of these days may be missing, or none, because a row
+// counts before its days are looked at. Nobody hears that there are calendars
+// they may not see, so with none to see this is what it is without any.
 export async function readWeek(ctx: QueryCtx, asking: Caller, first: number) {
   const viewer = await requireViewer(ctx, asking);
   if (!isDay(first)) throw new ConvexError("A week starts on a day, by its number");
