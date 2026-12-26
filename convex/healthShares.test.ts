@@ -695,6 +695,12 @@ describe("health.addShare", () => {
     expect(await refusal(f.as.pat.mutation(api.health.addShare, argsFor(f, "pat", "visit", ["alex", "sam"])))).toBe(`You share ${MAX_SHARES} things, which is as many as fit. Stop sharing one first.`);
     expect(await rows(t)).toHaveLength(MAX_SHARES - 1);
     expect((await f.as.pat.mutation(api.health.addShare, argsFor(f, "pat", "visit", ["alex"]))).status).toBe("applied");
+    // One that a restore ended makes room for itself.
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("healthShares").collect()) if (row.what === "visit") await ctx.db.patch("healthShares", row._id, { jobId: undefined });
+    });
+    expect((await f.as.pat.mutation(api.health.addShare, argsFor(f, "pat", "visit", ["alex"]))).status).toBe("applied");
+    expect(await rows(t)).toHaveLength(MAX_SHARES);
   });
 });
 
