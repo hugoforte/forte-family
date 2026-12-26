@@ -1605,3 +1605,53 @@ describe("a removed Member's Health", () => {
     expect(await refusal(as.removedChild.query(api.health.observations, { memberId: targets.removedChild.memberId, paginationOpts: page }))).toBe(NO_SUCH_RECORD);
   });
 });
+
+// A row that code before or after this one wrote. None is written yet.
+describe("a value from a report", () => {
+  it("is no Observation of the lists, the trends and the cards, and opens as no record of theirs", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const { memberId, observationId } = targets.sam;
+    const values = await t.run(async (ctx) => {
+      const row = { memberId: memberId as Id<"members">, at: AT + 60_000, version: 1 };
+      return [
+        await ctx.db.insert("observations", { ...row, kind: "reportValue", name: "CRP", text: "<62.519" }),
+        await ctx.db.insert("observations", { ...row, kind: "reportValue", name: "LDL", text: "62.519", value: TYPED }),
+        // Were it of a kind that a Member types too.
+        await ctx.db.insert("observations", { ...row, kind: "weight", text: "62.519", value: TYPED }),
+      ];
+    });
+    for (const kind of [undefined, "weight", "reportValue"]) {
+      const { page: found } = await as.sam.query(api.health.observations, { memberId, kind, paginationOpts: { numItems: 1, cursor: null } });
+      expect([kind, found.map((o) => o._id)]).toEqual([kind, kind === "reportValue" ? [] : [observationId]]);
+    }
+    expect(JSON.stringify([
+      await as.sam.query(api.health.latest, { memberId }),
+      await as.sam.query(api.health.recent, { memberId, since: 0 }),
+      await as.sam.query(api.health.trend, { memberId, kind: "weight", since: 0 }),
+      await as.sam.query(api.health.trend, { memberId, kind: "reportValue", since: 0 }),
+    ])).not.toMatch(/62\.519/);
+    const start = await everything(t);
+    for (const id of values) {
+      expect(await refusal(as.pat.mutation(api.health.editObservation, { observationId: id, version: 1, at: AT, value: 60 }))).toBe(NO_SUCH_RECORD);
+      expect(await refusal(as.sam.mutation(api.health.removeObservation, { observationId: id, version: 1 }))).toBe(NO_SUCH_RECORD);
+    }
+    expect(await everything(t)).toEqual(start);
+  });
+
+  it("goes with its report, and no other does", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const { memberId, documentId, observationId } = targets.pat;
+    const other = await t.run(async (ctx) => {
+      const row = { memberId: memberId as Id<"members">, at: AT, version: 1, kind: "reportValue", name: "LDL", text: "62.519", value: TYPED };
+      await ctx.db.insert("observations", { ...row, documentId });
+      await ctx.db.insert("observations", { ...row, documentId, text: "<62.519", value: undefined });
+      return await ctx.db.insert("observations", { ...row, documentId: targets.sam.documentId });
+    });
+    await as.pat.mutation(api.health.removeDocument, aboutDoc(targets.pat));
+    const left = await t.run(async (ctx) => (await ctx.db.query("observations").collect()).map((o) => o._id));
+    expect(left).toEqual(expect.arrayContaining([other, observationId]));
+    expect(await t.run(async (ctx) => (await ctx.db.query("observations").collect()).filter((o) => o.documentId === documentId))).toEqual([]);
+  });
+});
