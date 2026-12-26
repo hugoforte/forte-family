@@ -48,8 +48,7 @@ export function Health({ viewer }: { viewer: Doc<"members"> }) {
 function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
   const people = useQuery(api.health.people, {});
   const setUnit = useMutation(api.workouts.setWeightUnit);
-  const carried = useLocation().state as FromAdd | null;
-  // Kept by this page only: not in the address, nor on the device.
+  const carried = useLocation().state as Partial<FromAdd> | null;
   const [whose, setWhose] = useState(carried?.whose);
   const [message, setMessage] = useState<Message | null>(carried?.message ?? null);
   const unit: WeightUnit = viewer.weightUnit ?? "kg";
@@ -65,11 +64,13 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
     }
   };
 
-  // Taken over once, or a reload would say it again.
+  // The message is taken over once, or a reload would say it again. Whose stays
+  // with the address, for the browser's way back from a trend or the form: an
+  // id says nothing of anyone's Health.
   const navigate = useNavigate();
   useEffect(() => {
-    if (carried) void navigate(".", { replace: true, state: null });
-  }, [carried, navigate]);
+    if (carried?.message !== undefined || carried?.whose !== whose) void navigate(".", { replace: true, state: { whose } });
+  }, [carried, whose, navigate]);
 
   if (!people) {
     return (

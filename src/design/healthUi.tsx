@@ -55,10 +55,12 @@ export function useRecent(viewer: Doc<"members">, person: Person, now: number): 
   useEffect(() => {
     if (recent instanceof Error && !(recent instanceof ConvexError)) console.error("The Alerts could not load:", recent);
   }, [recent]);
+  // Only the day matters: not again each minute, under someone who types.
+  const today = startOfDay(now, 0);
   return useMemo(() => {
     if (!recent || recent instanceof Error) return recent;
-    return new Map(recent.map(({ kind, points }) => [kind, worksOut({ kind, isChild, timeZone: deviceTimeZone(), now }, points)]));
-  }, [recent, isChild, now]);
+    return new Map(recent.map(({ kind, points }) => [kind, worksOut({ kind, isChild, timeZone: deviceTimeZone(), now: today }, points)]));
+  }, [recent, isChild, today]);
 }
 
 // Where a card or an Alert leads: whose, and which kind. In the state of the

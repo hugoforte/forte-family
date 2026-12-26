@@ -299,6 +299,38 @@ describe("the last weeks at a glance", () => {
     expect(history()).toBeInTheDocument();
   });
 
+  // The app's own way back hands on whose Health it was. A phone's has only
+  // what the browser kept, and a Parent would take their own for the Child's.
+  it("is of the same Member after the browser's way back from a trend", async () => {
+    const router = show(dana);
+    fireEvent.click(button("Theo"));
+    fireEvent.click(within(cards()).getByRole("link"));
+    expect(router.state.location.pathname).toBe("/health/trends");
+    await act(() => router.navigate(-1));
+    expect(button("Theo")).toHaveAttribute("aria-pressed", "true");
+    expect(cards()).toHaveTextContent("7 h 30 min");
+    // An id and nothing else.
+    expect(router.state.location).toMatchObject({ pathname: "/health", search: "", state: { whose: "theo" } });
+    expect(Object.keys(router.state.location.state as object)).toEqual(["whose"]);
+  });
+
+  // The page reads the time each minute, also while someone types on it.
+  it("works them out again for a new day, and not each minute", () => {
+    state.recent = { dana: pulse(3) };
+    show(dana);
+    const worked = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    const comesBackAt = (at: number) => {
+      vi.setSystemTime(at);
+      fireEvent(document, new Event("visibilitychange"));
+    };
+    comesBackAt(NOW + 60_000);
+    expect(worked).not.toHaveBeenCalled();
+    expect(screen.getByRole("list", { name: "Alerts" })).toBeInTheDocument();
+    comesBackAt(NOW + 2 * 24 * H);
+    expect(worked).toHaveBeenCalled();
+    expect(screen.queryByRole("list", { name: "Alerts" })).toBeNull();
+  });
+
   it("says nothing of Alerts to someone who is refused them", () => {
     state.recent = { dana: new ConvexError("No Access to Health") };
     show(dana);
@@ -539,7 +571,7 @@ it("leaves no value where the browser keeps one", async () => {
   type("Weight in kg", "87.654");
   fireEvent.click(button("Add"));
   await screen.findByText("Weight added.");
-  await waitFor(() => expect(router.state.location.state).toBeNull());
+  await waitFor(() => expect(router.state.location.state).toEqual({ whose: "dana" }));
   expect(kept.length).toBeGreaterThan(0);
   expect(kept.join()).not.toMatch(/87[.,]?654/);
   expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.title])).not.toMatch(/87[.,]?654|61\.2/);
