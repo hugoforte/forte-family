@@ -10,7 +10,8 @@ function Warning() {
   return (
     <p role="alert" className="notice">
       The sign-in of {new Intl.ListFormat("en").format(names)} is not set up yet.{" "}
-      <Link to="/family" className="inline-flex min-h-11 items-center">
+      {/* 44px to tap; padding on text leaves its line as high as the others. */}
+      <Link to="/family" className="py-3.5">
         See the Family page
       </Link>
     </p>

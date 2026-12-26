@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
-import { areaOf } from "../design/area";
+import { areaOf, type AreaMark } from "../design/area";
 import { ChoreText, pointsText, YourPoints } from "../design/choresUi";
 import { Empty } from "../design/Empty";
 import { Icon, type IconName } from "../design/Icon";
@@ -66,10 +66,10 @@ function SectionHead({ title, to, link }: { title: string; to: string; link: str
 
 // ---------- For a Parent: what only a Parent decides ----------
 
-type Kind = { to: string; one: string; many: string };
-const PROPOSALS: Kind = { to: "/proposals", one: "Proposal", many: "Proposals" };
-const TO_CONFIRM: Kind = { to: "/chores", one: "Chore to confirm", many: "Chores to confirm" };
-const TO_GIVE: Kind = { to: "/chores/rewards", one: "Reward to give", many: "Rewards to give" };
+type Kind = { to: string; area: AreaMark; one: string; many: string };
+const PROPOSALS: Kind = { to: "/proposals", area: "proposals", one: "Proposal", many: "Proposals" };
+const TO_CONFIRM: Kind = { to: "/chores", area: "chores", one: "Chore to confirm", many: "Chores to confirm" };
+const TO_GIVE: Kind = { to: "/chores/rewards", area: "rewards", one: "Reward to give", many: "Rewards to give" };
 
 function WaitingForYou() {
   return (
@@ -107,9 +107,9 @@ function RewardsToGive() {
 
 // How many of one kind wait, as the way to them. It has its place, and leads
 // there, also while it counts and when it could not.
-function Stat({ to, one, many, count, more = false, failed = false }: Kind & { count?: number; more?: boolean; failed?: boolean }) {
+function Stat({ to, area, one, many, count, more = false, failed = false }: Kind & { count?: number; more?: boolean; failed?: boolean }) {
   return (
-    <Link to={to} data-area={areaOf(to)} className={`stat ${count === 0 ? "is-zero" : ""}`}>
+    <Link to={to} data-area={area} className={`stat ${count === 0 ? "is-zero" : ""}`}>
       {count === undefined ? (
         <>
           <span aria-hidden="true" className="num">
@@ -159,7 +159,7 @@ function YourChores({ memberId }: { memberId: Id<"members"> }) {
   if (!list) {
     return (
       <ChoresSection>
-        <Empty>Loading…</Empty>
+        <p className="meta">Loading…</p>
       </ChoresSection>
     );
   }
@@ -189,7 +189,7 @@ function YourChores({ memberId }: { memberId: Id<"members"> }) {
         {error && <p ref={outcome} role="alert" tabIndex={-1} className="form-msg alert-msg">{error}</p>}
         {message && <p ref={outcome} role="status" tabIndex={-1} className="form-msg status-msg">{message}</p>}
         {toDo.length === 0 ? (
-          <Empty>No Chores to do.</Empty>
+          <Empty icon="chores">No Chores to do.</Empty>
         ) : (
           <ul aria-label="Your Chores" className="list">
             {toDo.map((c) => (

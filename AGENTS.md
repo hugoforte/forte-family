@@ -11,7 +11,7 @@ This file is the single source of truth for how people and coding agents work in
 ## Rules
 
 - **Mobile first.** Design and test every screen at iPhone width first ([ADR-0004](docs/adr/0004-mobile-first-web-app-no-native-app.md)).
-- **The look is in one place.** Color, border, radius, shadow and type come from the classes and tokens in `src/design/parts.css`, so a theme can restyle every screen. A screen adds only layout, with Tailwind utilities; `src/design/look.test.ts` checks it.
+- **The look is in one place.** Color, border, radius, shadow and type come from the classes and tokens in `src/design/parts.css`, and the theme in `src/design/themes/sticker-chart/` restyles them. A screen adds only layout, with Tailwind utilities; `src/design/look.test.ts` checks it. `themes.test.ts` checks a theme: its contrast, its fonts, and that widths and columns stay in `parts.css`.
 - **Access in the backend.** Every backend function that reads or writes Family data checks the caller's Access for its Area and the fixed list of changes that are always Proposals; no client is trusted to hide what a Member may not see ([ADR-0005](docs/adr/0005-agents-act-through-access-and-proposals.md)).
 - **Health files are never public links.** Lab Reports and Body Scans are served only through a function that checks the caller.
 - **No AI calls from the backend.** AI work is queued for the worker ([ADR-0006](docs/adr/0006-ai-runs-on-a-worker-the-family-controls.md)).

@@ -1,14 +1,16 @@
 @import "./design/parts.css";
+@import "./design/themes/sticker-chart/sticker-chart.css";
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* iOS zooms into any input under 16px, so form text never goes below it. */
+/* iOS zooms into any input under 16px, so form text never goes below it. It
+   grows with the text size that a person set. */
 input,
 select,
 textarea {
-  font-size: 16px;
+  font-size: max(16px, 1rem);
 }
 
 /* The sides count on a phone on its side, where the notch takes one. */

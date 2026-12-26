@@ -109,6 +109,11 @@ describe("what waits for a Parent", () => {
     expect(link("1 Reward to give")).toHaveAttribute("href", "/chores/rewards");
   });
 
+  it("marks each kind with its own color, Rewards apart from the Chores", () => {
+    show(dana);
+    expect(["2 Proposals", "1 Chore to confirm", "1 Reward to give"].map((name) => link(name)?.dataset.area)).toEqual(["proposals", "chores", "rewards"]);
+  });
+
   it("says when more Proposals wait than are counted, and when nothing does", () => {
     state.answers["proposals:pending"] = { entries: [{ _id: "p1" }], more: true };
     state.answers["chores:list"] = { ...chores, chores: [] };
@@ -247,7 +252,9 @@ describe("a Child's Chores", () => {
   it("say when there are none", () => {
     state.answers["chores:list"] = { ...chores, chores: [] };
     show(theo);
-    expect(screen.getByText("No Chores to do.")).toBeInTheDocument();
+    const text = screen.getByText("No Chores to do.");
+    // The icon beside the words is only to look at.
+    expect(text.closest("p")?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("say that they load", () => {

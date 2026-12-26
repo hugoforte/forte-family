@@ -5,6 +5,7 @@ import type { api } from "../../convex/_generated/api";
 import { REPEATS_NAMES } from "../../convex/lib/repeat";
 import { formatWhen } from "../lib/time";
 import { Empty } from "./Empty";
+import { Icon } from "./Icon";
 
 // What the Chores and Rewards pages, and Home, share.
 
@@ -55,7 +56,7 @@ export function Group<T extends { _id: string }>({
   return (
     <div className="section">
       <h2>{title}</h2>
-      {items.length === 0 && <Empty>{empty}</Empty>}
+      {items.length === 0 && <Empty icon="chores">{empty}</Empty>}
       <ul aria-label={title} className="cards">
         {items.map((item) => (
           <li key={item._id} className="card">
@@ -70,7 +71,12 @@ export function Group<T extends { _id: string }>({
 export function YourPoints({ points }: { points: number }) {
   return (
     <p className="callout">
-      You have <strong>{pointsText(points)}</strong>.
+      <span className="callout-star">
+        <Icon name="star" />
+      </span>
+      <span>
+        You have <strong>{pointsText(points)}</strong>.
+      </span>
     </p>
   );
 }

@@ -414,7 +414,7 @@ function PointsHistory({ viewer, kids }: { viewer: Doc<"members">; kids: Kid[] }
           </select>
         </label>
       )}
-      {history && history.length === 0 && <Empty>No Points yet.</Empty>}
+      {history && history.length === 0 && <Empty icon="chores">No Points yet.</Empty>}
       {history && history.length > 0 && (
         <ul aria-label="Points history" className="list">
           {history.map((h) => (

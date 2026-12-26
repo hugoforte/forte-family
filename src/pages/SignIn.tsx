@@ -7,6 +7,7 @@ export function SignIn() {
   const returnTo = window.location.pathname === "/callback" ? "/" : window.location.pathname;
   return (
     <main className="bare-main gap-6">
+      <img src="/icon.svg" alt="" width="84" height="84" className="signin-logo" />
       <h1 className="signin-title">ForteFamily</h1>
       <p className="lede">Sign in to see your Family.</p>
       <button type="button" onClick={() => signIn({ state: { returnTo } })} className="btn btn-primary btn-lg">

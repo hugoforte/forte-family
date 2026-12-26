@@ -182,6 +182,12 @@ test("a Child's new Chore waits as a Proposal for a Parent", async ({ signedIn }
   await parent.goto("/proposals");
   const proposal = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: title });
   await expect(proposal).toContainText(`Add the Chore ${title} (50 Points, for any Child)`);
+  // What it says and the buttons that decide it stand together, also when the
+  // words take the fewest lines.
+  await parent.setViewportSize({ width: 1280, height: 800 });
+  const text = (await proposal.getByRole("paragraph").last().boundingBox())!;
+  const decide = (await proposal.getByRole("button", { name: "Decline" }).boundingBox())!;
+  expect(decide.y - (text.y + text.height)).toBeLessThanOrEqual(16);
   await proposal.getByRole("button", { name: "Decline" }).click();
   await expect(proposal).toHaveCount(0);
 });

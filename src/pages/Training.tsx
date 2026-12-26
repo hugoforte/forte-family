@@ -125,7 +125,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
         </div>
 
         <div className="col">
-          <div className="field-row flex-wrap items-end">
+          <div className="field-row items-end">
             <label className="field">
               <span>Whose Workouts</span>
               <select value={whose} onChange={(e) => setWhose(e.target.value)} className="select">
@@ -182,7 +182,7 @@ function History({
   const { results, status, loadMore } = usePaginatedQuery(api.workouts.list, { memberId }, { initialNumItems: WORKOUTS_PAGE });
   const notifyWhileShown = useNotifyWhileShown(notify, status !== "LoadingFirstPage");
   if (status === "LoadingFirstPage") return null;
-  if (results.length === 0) return <Empty>No Workouts yet.</Empty>;
+  if (results.length === 0) return <Empty icon="training">No Workouts yet.</Empty>;
   return (
     <>
       <ul aria-label="Workouts" className="cards">
@@ -481,7 +481,7 @@ function WorkoutForm({
           <span>When</span>
           <input required type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} readOnly={pending} className="input" />
         </label>
-        <label className="field narrow w-28">
+        <label className="field narrow w-20">
           <span>Minutes</span>
           <input type="number" inputMode="numeric" min={1} max={1440} step={1} value={duration} onChange={(e) => setDuration(e.target.value)} readOnly={pending} className="input" />
         </label>
@@ -527,7 +527,7 @@ function WorkoutForm({
               <ol aria-label={`Sets of ${exercise.name}`} className="set-list">
                 {e.sets.map((s, j) => (
                   <li key={j} className="set-row">
-                    <label className="field w-28">
+                    <label className="field">
                       <span className="set-label">Set {j + 1}</span>
                       <select
                         value={s.kind}
@@ -552,7 +552,7 @@ function WorkoutForm({
                     )
                       .filter(([field]) => fields.includes(field))
                       .map(([, label, key, mode]) => (
-                        <label key={key} className="field w-20">
+                        <label key={key} className="field">
                           <span className="set-label">{label}</span>
                           <input
                             inputMode={mode}
@@ -568,10 +568,10 @@ function WorkoutForm({
                       type="button"
                       disabled={pending}
                       aria-label={`Remove Set ${j + 1}`}
-                      className="btn btn-quiet btn-neutral"
+                      className="btn btn-quiet btn-neutral btn-remove"
                       onClick={() => change(e.key, (d) => ({ ...d, sets: d.sets.filter((_, k) => k !== j) }))}
                     >
-                      Remove
+                      ×
                     </button>
                   </li>
                 ))}

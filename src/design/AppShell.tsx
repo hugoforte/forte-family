@@ -8,6 +8,7 @@ import { forgetDeviceOnSignOut } from "../lib/push";
 import { areaOf } from "./area";
 import { BackupWarning } from "./BackupWarning";
 import { DeviceSync } from "./DeviceSync";
+import { Icon } from "./Icon";
 import { MainNav } from "./MainNav";
 import { SignInSetupWarning } from "./SignInSetupWarning";
 import { WorkerWarning } from "./WorkerWarning";
@@ -65,7 +66,12 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
               </span>
             </Link>
           ) : (
-            <span className="family">{family?.name ?? "ForteFamily"}</span>
+            <span className="brand">
+              <span className="family-mark">
+                <Icon name="home" />
+              </span>
+              <span className="family">{family?.name ?? "ForteFamily"}</span>
+            </span>
           )}
           <button
             type="button"

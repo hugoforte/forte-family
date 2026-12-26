@@ -1,3 +1,4 @@
+import { expectOneLook, watchLook } from "./look";
 import { openFromMore } from "./navigate";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
@@ -23,6 +24,16 @@ test("a Parent reaches every page without a tab from More, and comes back", asyn
   await expect(training.getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
   await expectPhoneLayout(page);
 });
+
+for (const mode of ["light", "dark"] as const) {
+  test(`a signed-in Member on a ${mode} device sees one look from the first frame`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: mode });
+    await watchLook(page);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Waiting for you" })).toBeVisible();
+    await expectOneLook(page, mode);
+  });
+}
 
 test("a Parent's Home counts what waits, each count the way to decide it", async ({ page }) => {
   for (const [name, heading] of [
@@ -101,7 +112,7 @@ test("no page scrolls sideways when text is twice as large", async ({ page }) =>
   }
 });
 
-test("the names on the tab bar stay apart when text is twice as large", async ({ page }) => {
+test("the names on the tab bar stay whole and apart when text is twice as large", async ({ page }) => {
   await page.goto("/more");
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav).toBeVisible();
@@ -113,11 +124,11 @@ test("the names on the tab bar stay apart when text is twice as large", async ({
       const range = document.createRange();
       range.selectNodeContents(texts.currentNode);
       const { left, right } = range.getBoundingClientRect();
-      return { left, right };
+      return { left, right, lines: range.getClientRects().length };
     }),
     ["Home", "Chores", "Training", "Proposals", "More"],
   );
-  expect(names).toHaveLength(5);
+  expect(names.map((name) => name.lines)).toEqual([1, 1, 1, 1, 1]);
   for (let i = 1; i < names.length; i++) expect(names[i].left).toBeGreaterThanOrEqual(names[i - 1].right);
 });
 
