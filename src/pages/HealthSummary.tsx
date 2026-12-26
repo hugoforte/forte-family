@@ -82,7 +82,7 @@ function useFacts(memberId: string, now: number): Facts | Error | undefined {
   useEffect(() => {
     if (failed && !(failed instanceof ConvexError)) console.error("The summary could not load:", failed);
   }, [failed]);
-  const isWhole = !failed && latest !== undefined && all.every((answer) => answer !== undefined) && latest.every(({ kind }) => before[kind] !== undefined);
+  const isWhole = !failed && latest !== undefined && all.every((answer) => answer !== undefined);
   const facts = useMemo(
     () => (isWhole ? ({ ...answers, before: Object.entries(before).map(([kind, trend]) => ({ kind, points: (trend as { points: unknown }).points })) } as Facts) : undefined),
     [isWhole, answers, before],

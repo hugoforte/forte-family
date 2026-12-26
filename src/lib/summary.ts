@@ -133,9 +133,14 @@ export function dosesText(past: PastDoses, medicationId: string, now: number): s
   return texts.join(". ") || "None marked, and none due";
 }
 
+// "20 mg" stays on one line: a number that stands alone at the end of one could
+// be read with another unit. One of many words has to break somewhere.
+const amountText = (amount: string): string => (amount.length <= 14 ? amount.replace(/ /g, "\u00a0") : amount);
+const afterName = (amount: string | undefined): string => (amount === undefined ? "" : ` ${amountText(amount)}`);
+
 // How much of it is taken and when, as part of a sentence.
 const amountAndTiming = (schedule: Schedule, now: number): string =>
-  `${schedule.amount === undefined ? "" : `${schedule.amount}, `}${timingText(schedule, now, schedule).replace(/^(Every|As)/, (word) => word.toLowerCase())}`;
+  `${schedule.amount === undefined ? "" : `${amountText(schedule.amount)}, `}${timingText(schedule, now, schedule).replace(/^(Every|As)/, (word) => word.toLowerCase())}`;
 
 // What it was before the last change, when that was within the counted days:
 // some of the Doses beside it were that.
@@ -197,7 +202,7 @@ export function paperOf(facts: Facts, about: About, parts: Part[], questions: st
         beforeThat(medication, now),
         next && `From ${date(next.from)}: ${amountAndTiming(next, now)}`,
       ];
-      return [{ strong: medication.name, text: shown.amount === undefined ? "" : ` ${shown.amount}` }, { text: when.filter(Boolean).join("\n") }, ...doses(medication._id)];
+      return [{ strong: medication.name, text: afterName(shown.amount) }, { text: when.filter(Boolean).join("\n") }, ...doses(medication._id)];
     }),
   });
   if (all === 0) sections.at(-1)!.rows.push(line("The family typed in none. Ask whether any is taken."));
@@ -208,7 +213,7 @@ export function paperOf(facts: Facts, about: About, parts: Part[], questions: st
       columns: ["Medication", "Stopped", ...dosesTitle],
       rows: stopped.map((medication) => {
         const { amount } = medication.schedules[medication.schedules.length - 1];
-        return [{ strong: medication.name, text: amount === undefined ? "" : ` ${amount}` }, { text: [date(medication.stoppedAt!), beforeThat(medication, now)].filter(Boolean).join("\n") }, ...doses(medication._id)];
+        return [{ strong: medication.name, text: afterName(amount) }, { text: [date(medication.stoppedAt!), beforeThat(medication, now)].filter(Boolean).join("\n") }, ...doses(medication._id)];
       }),
     });
   }

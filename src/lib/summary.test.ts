@@ -32,7 +32,7 @@ const facts = (over: Record<string, unknown> = {}): Facts =>
   }) as unknown as Facts;
 const paper = (given: Facts, picked: [string, boolean][] = [], questions = "", as = about) => paperOf(given, as, partsOf(given, as, new Map(picked)), questions);
 const section = (sections: Section[], key: string) => sections.find((s) => s.key === key);
-const wordsOf = (s: Section | undefined) => s?.rows.map((row) => row.map(({ strong = "", text }) => strong + text).join(" | "));
+const wordsOf = (s: Section | undefined) => s?.rows.map((row) => row.map(({ strong = "", text }) => strong + text).join(" | ").replace(/\u00a0/g, " "));
 // A cell can have lines of its own.
 const onOneLine = (row: string) => row.replace(/\n/g, " / ").replace(/\s/g, " ");
 const leftOut = (...args: Parameters<typeof paper>) => wordsOf(section(paper(...args), "leftOut"))!;
@@ -202,6 +202,13 @@ describe("what goes in", () => {
     expect(when({ taken: [changed(day(12, 21), day(12, 15))] })).toBe("White tablet 20 mg | Every day at 9:00 AM / In the app like this since Dec 21 / From Dec 15 until Dec 21: 10 mg, every day at 8:00 AM");
     expect(when({ taken: [changed(day(12, 12, 0))] })).toBe("White tablet 20 mg | Every day at 9:00 AM / In the app like this since Dec 12");
     expect(when({ stopped: [changed(day(12, 21), undefined, { stoppedAt: day(12, 23) })] })).toBe("White tablet 20 mg | Dec 23 / Until Dec 21: 10 mg, every day at 8:00 AM");
+  });
+
+  it("breaks no line between a number and its unit, and does in an amount of many words", () => {
+    const amounts = (amount: string) => section(paper(facts({ medications: { taken: [medicine("white", "White tablet", { schedules: [{ ...DAILY, amount: "5 mg", from: day(1, 1), until: day(12, 21) }, { ...DAILY, amount, from: day(12, 21) }] })], stopped: [], moreStopped: false } })), "now")!.rows[0].map(({ text }) => text);
+    expect(amounts("10 mg")[0]).toBe(" 10\u00a0mg");
+    expect(amounts("10 mg")[1]).toContain(": 5\u00a0mg, every");
+    expect(amounts("ten drops in a glass of water")[0]).toBe(" ten drops in a glass of water");
   });
 
   it("says since when the app has it like that, with the year of an old one", () => {
