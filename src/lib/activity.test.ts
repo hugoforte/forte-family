@@ -116,7 +116,9 @@ describe("describeActivity", () => {
   });
   it("says who changed what in a Child's Health, and for whom when it was a Parent", () => {
     expect(describeActivity({ action: "health.changed", actorName: "Sam", subjectName: "Sam", proposer: "member", summary: "added a Weight" })).toBe("Sam added a Weight");
-    expect(describeActivity({ action: "health.changed", actorName: "Pat", subjectName: "Sam", proposer: "member", summary: "deleted a Weight" })).toBe("Pat deleted a Weight for Sam");
+    expect(describeActivity({ action: "health.changed", actorName: "Pat", subjectName: "Sam", proposer: "member", summary: "deleted a Weight for Sam" })).toBe("Pat deleted a Weight for Sam");
+    // The backend knows who they are; two Members may have one name.
+    expect(describeActivity({ action: "health.changed", actorName: "Sam", subjectName: "Sam", proposer: "member", summary: "deleted a Weight for Sam" })).toBe("Sam deleted a Weight for Sam");
     expect(describeActivity({ action: "health.changed", actorName: "Pat", subjectName: "Sam" })).toBe("Pat changed a Health record for Sam");
   });
 });

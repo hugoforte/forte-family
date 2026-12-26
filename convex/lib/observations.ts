@@ -38,8 +38,12 @@ function idOf(raw: unknown): string {
   return raw;
 }
 
+// Whether someone else made the change is settled here, by who they are: two
+// Members may have one name.
 async function recordHealthChange(ctx: MutationCtx, by: Caller, member: Doc<"members">, what: string): Promise<void> {
-  if (member.role === "child") await recordChangeIn(ctx, "health", "health.changed", by, member._id, what);
+  if (member.role !== "child") return;
+  const own = by.kind !== "familyAgent" && by.member._id === member._id;
+  await recordChangeIn(ctx, "health", "health.changed", by, member._id, own ? what : `${what} for ${member.name}`);
 }
 
 const add: ProposalKind<AddArgs> = {
