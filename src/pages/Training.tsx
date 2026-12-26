@@ -453,7 +453,7 @@ function WorkoutForm({
       {!initial && members.length > 1 && (
         <label className="field">
           <span>Whose</span>
-          <select value={memberId} onChange={(e) => setMemberId(e.target.value)} disabled={pending} className="input">
+          <select value={memberId} onChange={(e) => setMemberId(e.target.value)} disabled={pending} className="select">
             {members.map((m) => (
               <option key={m._id} value={m._id}>
                 {m._id === viewer._id ? "Mine" : m.name}
@@ -523,7 +523,7 @@ function WorkoutForm({
                         value={s.kind}
                         onChange={(ev) => change(e.key, (d) => ({ ...d, sets: d.sets.map((x, k) => (k === j ? { ...x, kind: ev.target.value as SetKind } : x)) }))}
                         disabled={pending}
-                        className="input"
+                        className="select"
                       >
                         {SET_KINDS.map((k) => (
                           <option key={k} value={k}>
@@ -663,7 +663,7 @@ function AddExercise() {
       </label>
       <label className="field">
         <span>Records</span>
-        <select value={type} onChange={(e) => setType(e.target.value as ExerciseType)} disabled={pending} className="input">
+        <select value={type} onChange={(e) => setType(e.target.value as ExerciseType)} disabled={pending} className="select">
           {EXERCISE_TYPES.map((t) => (
             <option key={t} value={t}>
               {EXERCISE_TYPE_NAMES[t]}
