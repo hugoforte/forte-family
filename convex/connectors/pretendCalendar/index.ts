@@ -4,6 +4,7 @@
 // made-up week again and again, so there is something to see on any day: a series
 // with an occurrence that was moved and one that was deleted, a trip, a night, a
 // flight between two time zones, a private Event, and one on two calendars.
+import { guestMark } from "../../lib/guestMark";
 import { atMinutes, dayOf } from "../../lib/repeat";
 import { CalendarRefusal, type CalendarConnector, type ImportedEvent } from "../types";
 
@@ -89,6 +90,7 @@ export const pretendCalendar: CalendarConnector = {
     for (let week = Math.floor((first - 4) / 7) - 2; 4 + week * 7 <= last; week++) changes.push(...weekOf(calendar, 4 + week * 7, week, timeZone));
     const start = page === undefined ? 0 : Number(page);
     const next = start + EVENTS_A_PAGE;
-    return { changes: changes.slice(start, next), right: "read", ...(next < changes.length ? { nextPage: String(next) } : { token: TOKEN }) };
+    const marked = changes.slice(start, next).map(async (e) => ({ ...e, ...(e.guests && { guests: await Promise.all(e.guests.map(guestMark)) }) }));
+    return { changes: await Promise.all(marked), right: "read", ...(next < changes.length ? { nextPage: String(next) } : { token: TOKEN }) };
   },
 };

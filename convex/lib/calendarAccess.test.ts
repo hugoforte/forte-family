@@ -43,10 +43,12 @@ describe("the way to a table of the Calendar", () => {
     for (const path of [...core, "connectors/types.ts"]) expect([path, /google|ical|caldav|etag|outlook/i.exec(sources[path])?.[0]]).toEqual([path, undefined]);
   });
 
-  it("sends no request: only a Connector would, and the pretend one has nobody to ask", () => {
-    const files = Object.keys(sources).filter((path) => /^(lib\/)?calendar|^connectors\/(index|types|\w*Calendar)/.test(path));
-    expect(files).toContain("connectors/pretendCalendar/index.ts");
-    for (const path of files) expect([path, /\bfetch\b|"use node"|XMLHttpRequest|WebSocket/.exec(sources[path])?.[0]]).toEqual([path, undefined]);
+  it("sends a request from one file of a Connector only, and nothing but a GET", () => {
+    const files = Object.keys(sources).filter((path) => /^(lib\/)?calendar|^connectors\/(index|types|\w*Calendar)/.test(path) && !/\/test\.\w+\.ts$/.test(path));
+    expect(files).toEqual(expect.arrayContaining(["connectors/pretendCalendar/index.ts", "connectors/googleCalendar/index.ts", "connectors/googleCalendar/mapping.ts"]));
+    const senders = files.filter((path) => /\bfetch\b|"use node"|XMLHttpRequest|WebSocket/.test(sources[path]));
+    expect(senders).toEqual(["connectors/googleCalendar/api.ts"]);
+    expect(sources[senders[0]].match(/\bfetch\b|"use node"|XMLHttpRequest|WebSocket|method: .\w+/g)).toEqual(["fetch", 'method: "GET']);
   });
 
   it("knows every table of the Calendar", () => {

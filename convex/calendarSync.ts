@@ -30,13 +30,15 @@ import {
   type BegunRead,
   type CalendarId,
   type Days,
+  type Kept,
   type ReadFailure,
 } from "./lib/calendarCopy";
 import { batchesOf, changeOf, fitting, type EventChange } from "./lib/calendarEvents";
 import { CALENDAR_RIGHTS, MAX_EVENTS } from "./lib/calendarRules";
+import { inTime } from "./lib/inTime";
 
-// Pages asked for in one read, at most, and for how long: an action is stopped
-// at 10 minutes, and a stopped one shows no error.
+// Pages asked for at most, and for how long in one read, changes and everything
+// together: an action is stopped at 10 minutes, and a stopped one shows no error.
 export const MAX_PAGES = 200;
 const PAGES_FOR_MS = 5 * 60_000;
 // Convex refuses more than 4 MiB written in a second, over the whole deployment
@@ -62,9 +64,9 @@ export const begin = internalMutation({
 });
 
 export const keep = internalMutation({
-  args: { ...readArgs, changes: v.any() },
-  returns: v.union(v.literal("kept"), v.literal("stale"), v.literal("full")),
-  handler: async (ctx, { calendarId, run, changes }) => await keepChanges(ctx, calendarId, run, changes),
+  args: { ...readArgs, changes: v.any(), isOfChanges: v.boolean() },
+  returns: v.union(v.literal("kept"), v.literal("stale"), v.literal("full"), v.literal("unknown")),
+  handler: async (ctx, { calendarId, run, changes, isOfChanges }) => await keepChanges(ctx, calendarId, run, changes, isOfChanges),
 });
 
 export const drop = internalMutation({
@@ -96,23 +98,32 @@ export const fail = internalMutation({
 type Answer = { changes: EventChange[]; right: string; token?: string };
 
 // Every page there is. Of an Event that comes twice, because it changed while
-// the pages were read, the newer counts. "otherRight" when only changes were
-// asked for, and the service lets the app see less, or more, than when the copy
-// was made: then all of it has to be read.
-async function answerOf(connector: CalendarConnector, begun: BegunRead, from: ReadFrom, days: Days): Promise<Answer | "otherRight"> {
-  const until = Date.now() + PAGES_FOR_MS;
+// the pages were read, the newer counts. "readAll" when only changes were asked
+// for and they do not do:
+// - The service lets the app see less, or more, than when the copy was made.
+// - There are more than the copy can hold. They may be of days that it does not
+//   hold, without an end.
+// - More than one occurrence of a series is among them: someone changed the
+//   series, and a service may not tell which occurrences it no longer has.
+async function answerOf(connector: CalendarConnector, begun: BegunRead, from: ReadFrom, days: Days, until: number): Promise<Answer | "readAll"> {
+  const isOfChanges = "token" in from;
   const changes = new Map<string, EventChange>();
   const asked = new Set<string>();
   let right = begun.right;
   let page: string | undefined;
   for (;;) {
-    const got = await connector.read({ externalId: begun.externalId, timeZone: begun.timeZone }, from, page);
+    const asks = page;
+    const got = await inTime(
+      until - Date.now(),
+      () => new Error("The service took too long"),
+      () => connector.read({ externalId: begun.externalId, timeZone: begun.timeZone }, from, asks),
+    );
     // Refused here, before anything is written for it: the schema would refuse it
     // at the end of the read, and Convex logs what a schema refuses.
     if (got.token !== undefined && typeof got.token !== "string") throw new Error("A token is text");
     if (got.right !== undefined && !CALENDAR_RIGHTS.includes(got.right)) throw new Error("There is no such right");
     if (got.right !== undefined && got.right !== right) {
-      if ("token" in from) return "otherRight";
+      if (isOfChanges) return "readAll";
       if (asked.size > 0) throw new Error("What the app may see changed between two pages");
       right = got.right;
     }
@@ -124,8 +135,13 @@ async function answerOf(connector: CalendarConnector, begun: BegunRead, from: Re
       const before = changes.get(change.externalId);
       if (!before || change.updatedAt === undefined || before.updatedAt === undefined || change.updatedAt >= before.updatedAt) changes.set(change.externalId, change);
     }
+    if (isOfChanges && changes.size > MAX_EVENTS) return "readAll";
     page = got.nextPage;
-    if (page === undefined) return { changes: [...changes.values()], right, token: got.token };
+    if (page === undefined) {
+      const series = [...changes.values()].flatMap((change) => change.seriesId ?? []);
+      if (isOfChanges && new Set(series).size < series.length) return "readAll";
+      return { changes: [...changes.values()], right, token: got.token };
+    }
     if (asked.has(page) || asked.size === MAX_PAGES - 1 || Date.now() > until) throw new Error("The pages do not end");
     asked.add(page);
   }
@@ -133,14 +149,14 @@ async function answerOf(connector: CalendarConnector, begun: BegunRead, from: Re
 
 // Writes the changes, some at a time, and waits in between when there is much to
 // write.
-async function keepAll(ctx: ActionCtx, calendarId: CalendarId, run: number, changes: EventChange[]): Promise<"kept" | "stale" | "full"> {
+async function keepAll(ctx: ActionCtx, calendarId: CalendarId, run: number, changes: EventChange[], isOfChanges: boolean): Promise<Kept> {
   let written = 0;
   for (const { batch, bytes } of batchesOf(changes, KEPT_AT_ONCE, BYTES_A_SECOND)) {
     if (written + bytes > BYTES_A_SECOND) {
       await new Promise((resolve) => setTimeout(resolve, Math.ceil((written / BYTES_A_SECOND) * 1000)));
       written = 0;
     }
-    const outcome = await ctx.runMutation(internal.calendarSync.keep, { calendarId, run, changes: batch });
+    const outcome = await ctx.runMutation(internal.calendarSync.keep, { calendarId, run, changes: batch, isOfChanges });
     if (outcome !== "kept") return outcome;
     written += bytes;
   }
@@ -160,32 +176,32 @@ async function dropAllBut(ctx: ActionCtx, calendarId: CalendarId, run: number, k
 
 // Brings in what changed since the last read; false when the whole calendar has
 // to be read for it.
-async function readChanges(ctx: ActionCtx, calendarId: CalendarId, connector: CalendarConnector, begun: BegunRead, since: { token: string; days: Days }): Promise<boolean> {
+async function readChanges(ctx: ActionCtx, calendarId: CalendarId, connector: CalendarConnector, begun: BegunRead, since: { token: string; days: Days }, until: number): Promise<boolean> {
   let answer;
   try {
-    answer = await answerOf(connector, begun, { token: since.token }, since.days);
+    answer = await answerOf(connector, begun, { token: since.token }, since.days, until);
   } catch (err) {
     if (err instanceof CalendarRefusal && err.kind === "tokenEnded") return false;
     throw err;
   }
-  if (answer === "otherRight") return false;
+  if (answer === "readAll") return false;
   // Those that go come first, to make room.
   const changes = [...answer.changes.filter((c) => !c.event), ...answer.changes.filter((c) => c.event)];
-  const outcome = await keepAll(ctx, calendarId, begun.run, changes);
-  if (outcome === "full") return false;
+  const outcome = await keepAll(ctx, calendarId, begun.run, changes, true);
+  if (outcome === "full" || outcome === "unknown") return false;
   if (outcome === "kept") await ctx.runMutation(internal.calendarSync.finish, { calendarId, run: begun.run, result: { token: answer.token, right: answer.right, days: since.days } });
   return true;
 }
 
-async function readWhole(ctx: ActionCtx, calendarId: CalendarId, connector: CalendarConnector, begun: BegunRead): Promise<void> {
+async function readWhole(ctx: ActionCtx, calendarId: CalendarId, connector: CalendarConnector, begun: BegunRead, until: number): Promise<void> {
   const { run, whole, timeZone } = begun;
-  const answer = await answerOf(connector, begun, timeOf(whole, timeZone), whole);
-  if (answer === "otherRight") throw new Error("Only a read of changes ends this way");
+  const answer = await answerOf(connector, begun, timeOf(whole, timeZone), whole, until);
+  if (answer === "readAll") throw new Error("Only a read of changes ends this way");
   const { kept, to } = fitting(answer.changes, whole, MAX_EVENTS);
   if (kept.length === 0 && !(await ctx.runMutation(internal.calendarSync.believe, { calendarId, run }))) return;
   if (!(await dropAllBut(ctx, calendarId, run, kept.map((c) => c.externalId)))) return;
-  const outcome = await keepAll(ctx, calendarId, run, kept);
-  if (outcome === "full") throw new Error("A whole read holds too many Events");
+  const outcome = await keepAll(ctx, calendarId, run, kept, false);
+  if (outcome === "full" || outcome === "unknown") throw new Error("A whole read is all there is, and never too much");
   if (outcome === "kept") await ctx.runMutation(internal.calendarSync.finish, { calendarId, run, result: { token: answer.token, right: answer.right, days: { from: whole.from, to } } });
 }
 
@@ -200,8 +216,9 @@ export const read = internalAction({
     const connector = enabledCalendarConnectors(env).find((c) => c.id === begun?.connectorId);
     if (!begun || !connector) return null;
     const { run } = begun;
+    const until = Date.now() + PAGES_FOR_MS;
     try {
-      if (!begun.since || !(await readChanges(ctx, calendarId, connector, begun, begun.since))) await readWhole(ctx, calendarId, connector, begun);
+      if (!begun.since || !(await readChanges(ctx, calendarId, connector, begun, begun.since, until))) await readWhole(ctx, calendarId, connector, begun, until);
     } catch (err) {
       const refusal = err instanceof CalendarRefusal && err.kind !== "tokenEnded" ? { failure: err.kind, waitMs: err.waitMs } : { failure: "fault" as const };
       const failure: ReadFailure = refusal.failure;

@@ -39,12 +39,16 @@ export type CopiedEvent = {
 };
 
 // One change to the copy: the Event as it is now, or none for one that the copy
-// is not to hold. What says whom it is for goes along, and is not kept.
+// is not to hold. What says whom it is for goes along, and is not kept, and so do
+// its series, which a Busy one keeps nothing of, and whether the service has it no
+// more.
 export type EventChange = {
   externalId: string;
   // Absent for one that is gone when the service does not say since when.
   updatedAt?: number;
   event?: CopiedEvent;
+  isGone?: true;
+  seriesId?: string;
   isFor?: string[];
   guests?: string[];
 };
@@ -111,15 +115,17 @@ export function changeOf(raw: unknown, calendar: { timeZone: string; right: stri
   if (externalId === undefined) return null;
   // A time still to come would keep every later change out.
   const said = typeof r.updatedAt === "number" && Number.isFinite(r.updatedAt) ? Math.min(r.updatedAt, now) : undefined;
-  const times = r.isGone === undefined ? timesOf(r.when, calendar.timeZone) : null;
-  if (!times || times.firstDay > days.to || times.lastDay < days.from) return { externalId, updatedAt: said };
+  if (r.isGone !== undefined) return { externalId, updatedAt: said, isGone: true };
+  const times = timesOf(r.when, calendar.timeZone);
+  const seriesId = idOf(r.seriesId);
+  if (!times || times.firstDay > days.to || times.lastDay < days.from) return { externalId, updatedAt: said, seriesId };
   const updatedAt = said ?? now;
   const kept = { version: idOf(r.version) ?? "", updatedAt, isLong: isLongEvent(times.firstDay, times.lastDay) };
   const maySeeMore = calendar.right === "read" || calendar.right === "write";
   if (r.isPrivate !== false || !maySeeMore) {
     // Not its time zones either: they say where somebody is.
     const { allDay, firstDay, lastDay, startAt, endAt } = times;
-    return { externalId, updatedAt, event: { ...kept, isBusy: true, allDay, firstDay, lastDay, startAt, endAt, changeable: false } };
+    return { externalId, updatedAt, seriesId, event: { ...kept, isBusy: true, allDay, firstDay, lastDay, startAt, endAt, changeable: false } };
   }
   const [title, place, notes] = [textOf(r.title, MAX_EVENT_TITLE, false), textOf(r.place, MAX_EVENT_PLACE, false), textOf(r.notes, MAX_EVENT_NOTES, true)];
   const traits = (typeof r.traits === "object" && r.traits !== null ? r.traits : {}) as Record<string, unknown>;
@@ -128,7 +134,7 @@ export function changeOf(raw: unknown, calendar: { timeZone: string; right: stri
     ...times,
     isBusy: false,
     uid: idOf(r.uid),
-    seriesId: idOf(r.seriesId),
+    seriesId,
     originalStart: idOf(r.originalStart, 64),
     title: title.text,
     place: place.text,
@@ -143,7 +149,7 @@ export function changeOf(raw: unknown, calendar: { timeZone: string; right: stri
       isLocked: traits.isLocked !== false,
     }),
   };
-  return { externalId, updatedAt, event, isFor: idsOf(r.isFor), guests: idsOf(r.guests) };
+  return { externalId, updatedAt, event, seriesId, isFor: idsOf(r.isFor), guests: idsOf(r.guests) };
 }
 
 const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;

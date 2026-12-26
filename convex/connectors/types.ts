@@ -81,7 +81,8 @@ export type Connector = {
 export type ImportedEvent = {
   id: string;
   version: string;
-  updatedAt: number;
+  // When it last changed, where the service says so.
+  updatedAt?: number;
   // The same on every calendar this Event is on.
   uid?: string;
   // For an occurrence, its series, and when it was to start before anyone moved
@@ -98,8 +99,8 @@ export type ImportedEvent = {
   place?: string;
   notes?: string;
   link?: string;
-  // The addresses of its guests. The core looks for Members among them, and
-  // keeps none.
+  // The marks of its guests' addresses (lib/guestMark.ts). The core looks for
+  // Members among them, and keeps none. No address goes further than a Connector.
   guests?: string[];
   // Whom it is for, as the app wrote it on an Event that was made here; nobody
   // for the whole Family.
@@ -107,7 +108,8 @@ export type ImportedEvent = {
   traits: Omit<EventTraits, "isBusy">;
 };
 
-// One that was deleted, or that the app may no longer see.
+// One that was deleted, or that the app may no longer see. Also a whole series, by
+// its own id: the core reads everything again when one goes that it does not know.
 export type GoneEvent = { id: string; isGone: true; updatedAt?: number };
 
 export type CalendarPage = {
@@ -153,6 +155,6 @@ export type CalendarConnector = {
   isPretend?: true;
   arrives: { kind: "poll"; everyMinutes: number };
   // One page. Throws a CalendarRefusal when the service refuses; any other
-  // error is a fault in the Connector.
+  // error is a fault: in the Connector, or an answer that it cannot read.
   read: (calendar: { externalId: string; timeZone: string }, from: ReadFrom, page: string | undefined) => Promise<CalendarPage>;
 };

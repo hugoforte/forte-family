@@ -1,0 +1,153 @@
+// Google's page of Events made into the core's
+// (https://developers.google.com/workspace/calendar/api/v3/reference/events). Every
+// field is a guest: what an Event needs to be shown right, its id and its times,
+// has to be there, and a page with one that lacks them is no page at all, because
+// the app would say that nothing is on. Any other part that has a wrong form is
+// left out, or taken in the more private way. No error here repeats what it found.
+import { guestMark } from "../../lib/guestMark";
+import { atMinutes, isTimeZone } from "../../lib/repeat";
+import type { CalendarRight } from "../../lib/calendarRules";
+import { CalendarRefusal, type CalendarPage, type GoneEvent, type ImportedEvent } from "../types";
+
+type Parts = Record<string, unknown>;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const isObject = (raw: unknown): raw is Parts => typeof raw === "object" && raw !== null && !Array.isArray(raw);
+const textOf = (raw: unknown): string | undefined => (typeof raw === "string" && raw !== "" ? raw : undefined);
+
+// The moment that a date and a time, 2027-02-02T16:00:00, are in UTC. None for
+// February 30, which Date takes for March 2.
+function utcOf(wall: string): number | undefined {
+  const at = Date.parse(`${wall}Z`);
+  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(wall) ? at : undefined;
+}
+
+function dayFrom(raw: unknown): number | undefined {
+  if (typeof raw !== "string" || !/^\d{4}-\d\d-\d\d$/.test(raw)) return undefined;
+  const at = utcOf(`${raw}T00:00:00`);
+  return at === undefined ? undefined : at / DAY_MS;
+}
+
+// An RFC 3339 time. Without an offset it is on the wall of `zone`: "a time zone
+// offset is required unless a time zone is explicitly specified in timeZone".
+function momentFrom(raw: unknown, zone: unknown): number | undefined {
+  const parts = typeof raw === "string" ? /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)(?:\.(\d+))?(?:Z|([+-])([01]\d|2[0-3]):?([0-5]\d))?$/i.exec(raw) : null;
+  if (!parts) return undefined;
+  const [text, date, time, fraction = "", sign, hours, minutes] = parts;
+  const wall = utcOf(`${date}T${time}`);
+  if (wall === undefined) return undefined;
+  const ms = Number(fraction.slice(0, 3).padEnd(3, "0"));
+  if (sign) return wall + ms - (sign === "-" ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
+  if (/z$/i.test(text)) return wall + ms;
+  if (typeof zone !== "string" || !isTimeZone(zone)) return undefined;
+  const day = Math.floor(wall / DAY_MS);
+  const minute = Math.floor((wall - day * DAY_MS) / 60_000);
+  return atMinutes(day, minute, zone) + (wall % 60_000) + ms;
+}
+
+// One of Google's times: a day, or a moment with the zone it was written in.
+function timeFrom(raw: unknown, timeZone: string): { day: number } | { at: number; zone?: string } | undefined {
+  if (!isObject(raw) || (raw.date !== undefined) === (raw.dateTime !== undefined)) return undefined;
+  if (raw.date !== undefined) {
+    const day = dayFrom(raw.date);
+    return day === undefined ? undefined : { day };
+  }
+  const at = momentFrom(raw.dateTime, raw.timeZone === undefined ? timeZone : raw.timeZone);
+  return at === undefined ? undefined : { at, zone: textOf(raw.timeZone) };
+}
+
+function whenOf(raw: Parts, timeZone: string): ImportedEvent["when"] {
+  const [start, end] = [timeFrom(raw.start, timeZone), timeFrom(raw.end, timeZone)];
+  // Google's end is "exclusive": the day after the last one.
+  if (start && end && "day" in start && "day" in end) return { firstDay: start.day, lastDay: Math.max(start.day, end.day - 1) };
+  if (start && end && "at" in start && "at" in end) return { startAt: start.at, endAt: Math.max(start.at, end.at), startZone: start.zone, endZone: end.zone };
+  throw new Error("Google Calendar gave an Event with no time that can be read");
+}
+
+// Written the same for the same occurrence on two calendars in two time zones.
+function originalStartOf(raw: unknown, timeZone: string): string | undefined {
+  const time = timeFrom(raw, timeZone);
+  if (!time) return undefined;
+  return "day" in time ? new Date(time.day * DAY_MS).toISOString().slice(0, 10) : new Date(time.at).toISOString();
+}
+
+// "An absolute link to this event in the Google Calendar Web UI", and to nowhere
+// else: the app opens it for whoever may see the Event.
+function linkOf(raw: unknown): string | undefined {
+  try {
+    const { protocol, host, pathname, href } = new URL(textOf(raw) ?? "");
+    const isCalendar = host === "calendar.google.com" || (host === "www.google.com" && pathname.startsWith("/calendar/"));
+    return protocol === "https:" && isCalendar ? href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Neither a room, nor a guest who does not come.
+const guestsOf = (raw: unknown): string[] =>
+  (Array.isArray(raw) ? raw : []).flatMap((guest) => (isObject(guest) && guest.resource !== true && guest.responseStatus !== "declined" ? (textOf(guest.email) ?? []) : []));
+
+const isAbsentOr = (raw: unknown, no: unknown) => raw === undefined || raw === no;
+
+async function changesFrom(raw: unknown, timeZone: string, ofChanges: boolean): Promise<(ImportedEvent | GoneEvent)[]> {
+  const id = isObject(raw) ? textOf(raw.id) : undefined;
+  if (!isObject(raw) || id === undefined) throw new Error("Google Calendar gave an Event without an id");
+  const updatedAt = momentFrom(raw.updated, undefined);
+  if (raw.status === "cancelled") return [{ id, isGone: true, updatedAt }];
+  if (raw.recurrence !== undefined) {
+    // A series, though only occurrences were asked for: what became of them is not told.
+    if (ofChanges) throw new CalendarRefusal("tokenEnded");
+    throw new Error("Google Calendar gave a series in place of its occurrences");
+  }
+  // Where somebody works that day, which Google shows beside the days.
+  if (raw.eventType === "workingLocation") return [];
+  const { attendees } = raw;
+  return [
+    {
+      id,
+      version: textOf(raw.etag) ?? "",
+      updatedAt,
+      uid: textOf(raw.iCalUID),
+      seriesId: textOf(raw.recurringEventId),
+      originalStart: originalStartOf(raw.originalStartTime, timeZone),
+      when: whenOf(raw, timeZone),
+      // Google leaves the field out for "default".
+      isPrivate: !isAbsentOr(raw.visibility, "default") && raw.visibility !== "public",
+      title: textOf(raw.summary),
+      place: textOf(raw.location),
+      notes: textOf(raw.description),
+      link: linkOf(raw.htmlLink),
+      guests: await Promise.all(guestsOf(attendees).map(guestMark)),
+      traits: {
+        isInvitation: !isObject(raw.organizer) || raw.organizer.self !== true,
+        hasGuests: !(attendees === undefined || (Array.isArray(attendees) && attendees.length === 0)) || !isAbsentOr(raw.attendeesOmitted, false),
+        isMadeByService: raw.eventType !== "default",
+        isLocked: !isAbsentOr(raw.locked, false),
+      },
+    },
+  ];
+}
+
+// https://developers.google.com/workspace/calendar/api/concepts/sharing. A role
+// that is not known shows no more than times.
+const RIGHTS = new Map<string, CalendarRight>([
+  ["reader", "read"],
+  ["writerWithoutPrivateAccess", "write"],
+  ["writer", "write"],
+  ["owner", "write"],
+]);
+
+export async function pageFrom(body: unknown, timeZone: string, ofChanges: boolean): Promise<CalendarPage> {
+  if (!isObject(body) || body.kind !== "calendar#events") throw new Error("Google Calendar gave something else than Events");
+  const { accessRole, nextPageToken, nextSyncToken, items = [] } = body;
+  if (typeof accessRole !== "string") throw new Error("Google Calendar did not say what the app may see");
+  if (accessRole === "none") throw new CalendarRefusal("notShared");
+  if (!Array.isArray(items)) throw new Error("Google Calendar gave Events that are no list");
+  // "Omitted if no further results are available, in which case nextSyncToken is
+  // provided."
+  const [nextPage, token] = [textOf(nextPageToken), textOf(nextSyncToken)];
+  if (nextPageToken !== undefined ? nextPage === undefined : token === undefined) throw new Error("Google Calendar gave a page that does not say how to go on");
+  const changes = await Promise.all(items.map((item) => changesFrom(item, timeZone, ofChanges)));
+  return { changes: changes.flat(), right: RIGHTS.get(accessRole) ?? "busy", ...(nextPage === undefined ? { token } : { nextPage }) };
+}
