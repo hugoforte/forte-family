@@ -15,7 +15,10 @@ export const googleCalendar = (accessToken: AccessToken): CalendarConnector => (
   arrives: { kind: "poll", everyMinutes: 15 },
   read: async ({ externalId, timeZone }, from, page) => await pageFrom(await askForPage(accessToken, externalId, from, page), timeZone, "token" in from),
   writes: {
-    add: async ({ externalId, timeZone }, event) => await addedFrom(await addEvent(accessToken, externalId, eventFor(event)), timeZone),
+    add: async ({ externalId, timeZone }, event) => {
+      const { now, isLater } = await addEvent(accessToken, externalId, eventFor(event));
+      return { isDone: true, now: await addedFrom(now, timeZone), isLater };
+    },
     change: async ({ externalId, timeZone }, { was: { id, version }, mark, fields }) =>
       await writtenFrom(await editEvent(accessToken, externalId, id, version, patchFor(fields, mark), (now) => hasMark(now, mark)), id, timeZone),
     // Google shows how to delete one occurrence by its status, and does not say what a

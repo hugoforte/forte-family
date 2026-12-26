@@ -170,7 +170,7 @@ export type CalendarConnector = {
 export type CalendarWrites = {
   // Puts one Event on the calendar, and gives it as the service then has it. With an
   // id that is there already, it gives the one that is there.
-  add: (calendar: OneCalendar, event: NewEvent) => Promise<ImportedEvent>;
+  add: (calendar: OneCalendar, event: NewEvent) => Promise<Written & { isDone: true; now: ImportedEvent }>;
   // Changes the fields that are named, and no other, of the version that is named.
   change: (calendar: OneCalendar, edit: EventEdit & { fields: ChangedFields }) => Promise<Written>;
   // Deletes that version. One that is deleted already counts as done.
@@ -208,10 +208,11 @@ export type ChangedFields = {
 // service gave before, with its time zone if it had one.
 export type TimeAsked = { day: number } | { day: number; minutes: number; timeZone: string } | { at: number; timeZone?: string };
 
-// Whether it is done. The Event as the service has it now is then what was asked for.
-// If not, somebody else changed or deleted it first, and nothing was done; it comes
-// along where the service gave it.
-export type Written = { isDone: true; now: ImportedEvent | GoneEvent } | { isDone: false; now?: ImportedEvent | GoneEvent };
+// Whether it is done. The Event as the service has it now is then what was asked for,
+// but for isLater: the answer to the write was lost, and a later look found it done, so
+// somebody may have changed the Event in between. If not done, somebody else changed or
+// deleted it first, and nothing was written; it comes along where the service gave it.
+export type Written = { isDone: true; now: ImportedEvent | GoneEvent; isLater?: boolean } | { isDone: false; now?: ImportedEvent | GoneEvent };
 
 // An Event to put on a calendar. Its times are those of the clocks in a time zone,
 // which goes with them by its name: the service then has them right also when the

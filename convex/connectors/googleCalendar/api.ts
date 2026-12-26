@@ -337,18 +337,18 @@ async function eventNow(accessToken: AccessToken, externalId: string, id: string
 // the Calendar backend"
 // (https://developers.google.com/workspace/calendar/api/guides/create-events). So a
 // request whose answer is lost is sent again, and when Google then has the Event
-// already, that is the one. Gives it as Google wrote it.
-export async function addEvent(accessToken: AccessToken, externalId: string, event: { id: string }): Promise<unknown> {
+// already, that is the one, and isLater. Gives it as Google wrote it.
+export async function addEvent(accessToken: AccessToken, externalId: string, event: { id: string }): Promise<{ now: unknown; isLater?: boolean }> {
   if (!isAddress(externalId)) throw new WriteRefusal("notAllowed");
   // Nobody gets a mail. Google's default writes to guests, who are never named here.
   const address = `${eventsAt(externalId)}?${new URLSearchParams({ sendUpdates: "none", fields: EVENT_FIELDS })}`;
   const tried = await askToWrite(accessToken, { method: "POST", address, body: JSON.stringify(event) });
-  if ("answer" in tried) return tried.answer;
+  if ("answer" in tried) return { now: tried.answer };
   const isThere = tried.no instanceof NotDone && tried.no.kind === "isThere";
   if (!isThere && !tried.isLost) throw refusalFor(tried.no);
   if (!isThere) throw new WriteRefusal("notKnown");
   try {
-    return await eventNow(accessToken, externalId, event.id);
+    return { now: await eventNow(accessToken, externalId, event.id), isLater: true };
   } catch {
     throw new WriteRefusal("notKnown");
   }
@@ -360,8 +360,9 @@ const isVersion = (version: string) => /^(W\/)?"[\x21\x23-\x7e]*"$/.test(version
 // Changes one Event with a PATCH of `body`, or deletes it when there is none, as long
 // as it is still `version`. `now` is what Google gives of it: nothing after a DELETE,
 // and nothing when it cannot be asked. isIn tells from the Event as it is now whether
-// this same edit arrived before; so an answer that was lost is settled by a read.
-export async function editEvent(accessToken: AccessToken, externalId: string, id: string, version: string | undefined, body: object | undefined, isIn: (now: unknown) => boolean): Promise<{ isDone: boolean; now?: unknown }> {
+// this same edit arrived before; so an answer that was lost is settled by a read, and
+// what that gives is isLater.
+export async function editEvent(accessToken: AccessToken, externalId: string, id: string, version: string | undefined, body: object | undefined, isIn: (now: unknown) => boolean): Promise<{ isDone: boolean; now?: unknown; isLater?: boolean }> {
   if (!isAddress(externalId)) throw new WriteRefusal("notAllowed");
   if (version !== undefined && !isVersion(version)) throw new WriteRefusal("notTaken");
   const method = body === undefined ? "DELETE" : "PATCH";
@@ -384,7 +385,7 @@ export async function editEvent(accessToken: AccessToken, externalId: string, id
     if (tried.isLost) throw new WriteRefusal("notKnown");
     return { isDone: false };
   }
-  if (isIn(now)) return { isDone: true, now };
+  if (isIn(now)) return { isDone: true, now, isLater: true };
   // The same version as before the write: it did not arrive.
   if (!isOther && versionOf(now) === version) throw refusalFor(tried.no);
   return { isDone: false, now };

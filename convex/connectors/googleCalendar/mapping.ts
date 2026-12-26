@@ -255,7 +255,7 @@ export function patchFor({ title, place, notes, start, end, isFor }: ChangedFiel
 export const restoreFor = (was: KnownEvent, mark: string) => ({ status: "confirmed", ...patchFor(was.seriesId === undefined ? {} : fieldsOf(was), mark) });
 
 // What came of an edit, with the Event as Google has it now.
-export async function writtenFrom({ isDone, now }: { isDone: boolean; now?: unknown }, id: string, timeZone: string): Promise<Written> {
+export async function writtenFrom({ isDone, now, isLater }: { isDone: boolean; now?: unknown; isLater?: boolean }, id: string, timeZone: string): Promise<Written> {
   if (!isDone) {
     // An Event that cannot be read, such as one that has become a series, is left out:
     // that nothing was done is sure without it.
@@ -264,5 +264,5 @@ export async function writtenFrom({ isDone, now }: { isDone: boolean; now?: unkn
   }
   const [event] = now === undefined ? [{ id, isGone: true as const }] : await changesFrom(now, timeZone, false);
   if (!event) throw new Error("Google Calendar gave another Event than the one that was changed");
-  return { isDone, now: event };
+  return { isDone, now: event, isLater };
 }

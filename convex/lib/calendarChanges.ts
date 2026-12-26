@@ -15,7 +15,7 @@ import type { ChangedFields, KnownEvent, NewEvent, WriteRefusalKind } from "../c
 import { levelFor, type Caller } from "./access";
 import { recordActivity, recordChangeIn } from "./activity";
 import { calendarToAddTo, CHANGED_SINCE, eventToEdit, isWritingOn, NO_SUCH_CALENDAR, NOT_TO_CHANGE } from "./calendarAccess";
-import { daysAsked, knownFrom, parseAsked, parseChange, type AskedEvent } from "./calendarAsks";
+import { daysAsked, knownFrom, momentOf, parseAsked, parseChange, withFields, type AskedEvent } from "./calendarAsks";
 import { keepWritten, readAgain, type Days } from "./calendarCopy";
 import type { EventChange } from "./calendarEvents";
 import { KEPT_FOR_DAYS } from "./calendarRules";
@@ -218,6 +218,22 @@ const triesOf = async (ctx: QueryCtx, change: EventChangeRow): Promise<EventChan
 // Whether the Event is private now, and what was asked is gone (calendarCopy.ts).
 export const isForgotten = ({ asked, before }: EventChangeRow): boolean => !asked && !before;
 
+export type Told = Pick<KnownEvent, "title" | "place" | "notes" | "when" | "isFor">;
+
+// The Event before a write and after it, as far as it was there. Nothing for one whose
+// words are gone (isForgotten).
+export function beforeAndAfter({ kind, externalId, version, asked, before, fields }: EventChangeRow): { was?: Told; now?: Told } {
+  if (asked) {
+    const { memberIds: isFor, when, ...texts } = asked;
+    const times = "firstDay" in when ? when : { startAt: momentOf(when.start, when.timeZone), endAt: momentOf(when.end, when.timeZone), startZone: when.timeZone, endZone: when.timeZone };
+    return { now: { ...texts, isFor, when: times } };
+  }
+  if (!before) return {};
+  const known = knownFrom(externalId, version ?? "", before);
+  if (kind === "restore") return { now: known };
+  return { was: known, now: kind === "change" ? withFields(known, fields ?? {}) : undefined };
+}
+
 // Asks for the same write again, with the same id, version and mark, when nobody knows
 // whether it arrived. Gives the last try as it is when that one is on its way or is
 // settled: a service may miss that two requests at one moment are the same.
@@ -279,14 +295,26 @@ export async function beginWrite(ctx: MutationCtx, changeId: ChangeId): Promise<
 }
 
 // `change` is the Event as the service has it now. For a write that failed it is there
-// where somebody else was first and the service gave it.
-export type WriteResult = { status: "sent"; change: EventChange } | { status: "failed"; reason: ChangeReason; change?: EventChange } | { status: "notKnown" };
+// where somebody else was first and the service gave it. isLater: Written in
+// connectors/types.ts.
+export type WriteResult = { status: "sent"; change: EventChange; isLater?: boolean } | { status: "failed"; reason: ChangeReason; change?: EventChange } | { status: "notKnown" };
 
 // This try did nothing. One before it, of which nobody knows, may have: then nobody
-// knows still, unless the service said what became of the Event.
-async function keepFailure(ctx: MutationCtx, change: EventChangeRow, reason: ChangeReason): Promise<void> {
+// knows still, unless the service said what became of the Event. That the Event has
+// another version does not say it: the try before may have made that one.
+async function keepFailure(ctx: MutationCtx, change: EventChangeRow, reason: ChangeReason, isEventKnown = false): Promise<void> {
   const isFirst = (await triesOf(ctx, change))[0]._id === change._id;
-  await ctx.db.patch("eventChanges", change._id, isFirst || reason === "gone" || reason === "changed" ? { status: "failed", reason } : { status: "notKnown" });
+  await ctx.db.patch("eventChanges", change._id, isFirst || reason === "gone" || isEventKnown ? { status: "failed", reason } : { status: "notKnown" });
+}
+
+// Whether an Event that a later look found is what this write left. If not, somebody
+// changed it in between, and taking the write back would undo that too.
+function isAsAsked(change: EventChangeRow, { event, isFor }: EventChange): boolean {
+  const { now } = beforeAndAfter(change);
+  const forIds = change.asked?.memberIds ?? change.fields?.isFor;
+  if (!now || !event || (forIds && JSON.stringify([...forIds].sort()) !== JSON.stringify([...(isFor ?? [])].sort()))) return false;
+  const factsOf = ({ title, place, notes, when }: Told) => JSON.stringify([title, place, notes, "firstDay" in when ? [when.firstDay, when.lastDay] : [when.startAt, when.endAt]].map((fact) => fact ?? null));
+  return factsOf(now) === factsOf(knownFrom(change.externalId, event.version, { ...event, memberIds: [] }));
 }
 
 const DONE: Record<string, string> = { add: "added an Event", change: "changed an Event", delete: "deleted an Event", restore: "brought back an Event" };
@@ -301,7 +329,7 @@ export async function settleWrite(ctx: MutationCtx, changeId: ChangeId, result: 
   if (change?.status !== "waiting") return;
   const { calendarId } = change;
   if (result.status !== "sent") {
-    if (result.status === "failed") await keepFailure(ctx, change, result.reason);
+    if (result.status === "failed") await keepFailure(ctx, change, result.reason, result.change !== undefined);
     else await ctx.db.patch("eventChanges", changeId, { status: "notKnown" });
     if (result.status === "failed" && result.change) await keepWritten(ctx, calendarId, result.change);
     // The copy has the Event as it was before somebody changed it, or as it may be no
@@ -309,7 +337,8 @@ export async function settleWrite(ctx: MutationCtx, changeId: ChangeId, result: 
     else if (change.kind !== "add" && (result.status === "notKnown" || result.reason === "changed" || result.reason === "gone")) await readAgain(ctx, calendarId);
     return;
   }
-  await ctx.db.patch("eventChanges", changeId, { status: "sent", newVersion: result.change.event?.version });
+  const isOwn = !result.isLater || isAsAsked(change, result.change);
+  await ctx.db.patch("eventChanges", changeId, { status: "sent", newVersion: isOwn ? result.change.event?.version : undefined });
   await keepWritten(ctx, calendarId, result.change);
   const [c, member] = [await ctx.db.get("calendars", calendarId), await ctx.db.get("members", change.byId)];
   if (!c || !member || !isKnownToParents(c)) return;

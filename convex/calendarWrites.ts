@@ -35,7 +35,7 @@ export const settle = internalMutation({
 async function ask(writes: CalendarWrites, calendar: OneCalendar, write: BegunWrite["write"]): Promise<Written> {
   switch (write.kind) {
     case "add":
-      return { isDone: true, now: await writes.add(calendar, write.event) };
+      return await writes.add(calendar, write.event);
     case "change":
       return await writes.change(calendar, write);
     case "delete":
@@ -48,20 +48,20 @@ async function ask(writes: CalendarWrites, calendar: OneCalendar, write: BegunWr
 async function carryOut({ connectorId, externalId, timeZone, days, write }: BegunWrite): Promise<WriteResult> {
   const writes = enabledCalendarConnectors(env).find((c) => c.id === connectorId)?.writes;
   if (!writes) return { status: "failed", reason: "notAllowed" };
-  const { isDone, now } = await inTime(
+  const written = await inTime(
     SENT_WITHIN_MS,
     () => new WriteRefusal("notKnown"),
     () => ask(writes, { externalId, timeZone }, write),
   );
-  const change = changeOf(now, { timeZone, right: "write" }, days, Date.now()) ?? undefined;
+  const change = changeOf(written.now, { timeZone, right: "write" }, days, Date.now()) ?? undefined;
   const id = write.kind === "add" ? write.event.id : write.was.id;
   if (change && change.externalId !== id) throw new Error("The service gave another Event than the one that was asked for");
   const isGone = change?.isGone === true;
   // Also of one that arrived, when somebody has deleted the Event since.
   if (isGone && write.kind !== "delete") return { status: "failed", reason: "gone", change };
-  if (!isDone) return { status: "failed", reason: "changed", change };
+  if (!written.isDone) return { status: "failed", reason: "changed", change };
   if (!change || (write.kind === "delete" && !isGone)) throw new Error(`The service did not do what was asked: ${write.kind}`);
-  return { status: "sent", change };
+  return { status: "sent", change, isLater: written.isLater };
 }
 
 // An error of the service or of a Connector may hold an address or a title, so none

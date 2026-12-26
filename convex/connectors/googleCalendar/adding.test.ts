@@ -67,7 +67,7 @@ afterEach(() => {
 });
 
 const connector = googleCalendar(async () => "ya29.made-up-token");
-const add = (event: NewEvent = EVENT, by = connector) => by.writes!.add({ externalId: google.settings.id, timeZone: NY }, event);
+const add = async (event: NewEvent = EVENT, by = connector) => (await by.writes!.add({ externalId: google.settings.id, timeZone: NY }, event)).now;
 const sent = () => JSON.parse(String(google.asked[0].body)) as { start: Fields; end: Fields } & Fields;
 
 // How it ends, with the made-up clock moving on until it does.

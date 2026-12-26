@@ -416,6 +416,62 @@ describe("a write whose answer is lost", () => {
     await settle(s, 60);
     expect([await outcome(s, second), (await rowOf(s, "dentist"))?.title]).toEqual([{ status: "failed", reason: "changed" }, "Title of surgeon"]);
   });
+
+  // The 412 is about its own first try, and says nothing of who changed the Event.
+  it("is not known still when another try only hears that the version is another one", async () => {
+    const s = await setup();
+    lose(s, "PATCH", "arrives", 100);
+    const first = await change(s, "dentist", { title: "Title of hygienist" });
+    await settle(s, 180);
+    s.google.onTheWay = (asked, own) => (asked.method === "GET" && !asked.url.pathname.endsWith("/events") ? answer(500, "secret") : own);
+    const { changeId: second } = await s.asPat.mutation(api.calendar.tryAgain, { changeId: first });
+    await settle(s, 180);
+    expect(await outcome(s, second)).toEqual({ status: "notKnown", reason: undefined });
+    works(s);
+    const { changeId: third } = await s.asPat.mutation(api.calendar.tryAgain, { changeId: second });
+    await settle(s, 60);
+    expect([await outcome(s, third), atGoogle(s, "dentist")?.summary]).toEqual([SENT, "Title of hygienist"]);
+  });
+
+  // Found out hours later, an Event has the version of whoever changed it meanwhile.
+  const theirs: Record<string, Fields> = {
+    "its title": { summary: "Title of theirs" },
+    "its times": { start: { date: "2027-01-12" }, end: { date: "2027-01-13" } },
+    "whom it is for": { extendedProperties: { private: { forteFamilyFor: "" } } },
+  };
+  it.each(["change", "add"].flatMap((what) => Object.keys(theirs).map((which) => [what, which])))("cannot be taken back when somebody changed the Event before the app knew: %s, and %s", async (what, which) => {
+    const s = await setup({ camp });
+    lose(s, what === "add" ? "POST" : "PATCH", "arrives", 100);
+    const first = what === "add" ? await add(s, { memberIds: [s.sam] }) : await change(s, "camp", { place: "Place of trip", memberIds: [s.sam] });
+    await settle(s, 180);
+    expect((await outcome(s, first)).status).toBe("notKnown");
+    works(s);
+    const [{ externalId, mark }] = await written(s);
+    const { extendedProperties, ...rest } = theirs[which];
+    s.google.put(externalId, { ...rest, ...(extendedProperties !== undefined && { extendedProperties: { private: { forteFamilyFor: "", forteFamilyChange: mark } } }) });
+    const after = atGoogle(s, externalId);
+    const { changeId: second } = await s.asPat.mutation(api.calendar.tryAgain, { changeId: first });
+    await settle(s, 60);
+    expect(await outcome(s, second)).toEqual(SENT);
+    expect([(await history(s)).changes[0].mayTakeBack, await refusal(takeBack(s, second))]).toEqual([false, CHANGED_SINCE]);
+    await settle(s);
+    expect(atGoogle(s, externalId)).toEqual(after);
+  });
+
+  it("can be taken back when nobody was there meanwhile: an Event that was added", async () => {
+    const s = await setup();
+    lose(s, "POST", "arrives", 100);
+    const when = { start: { day: TODAY + 3, minutes: 9 * 60 }, end: { day: TODAY + 3, minutes: 10 * 60 }, timeZone: "Europe/Paris" };
+    const first = await add(s, { place: "Place of party", notes: "Notes of party", when, memberIds: [s.sam] });
+    await settle(s, 180);
+    works(s);
+    const { changeId: second } = await s.asPat.mutation(api.calendar.tryAgain, { changeId: first });
+    await settle(s, 60);
+    expect((await history(s)).changes).toMatchObject([{ status: "sent", mayTakeBack: true }]);
+    await takeBack(s, second);
+    await settle(s);
+    expect(s.google.all().map((e) => e.id)).toEqual(["dentist"]);
+  });
 });
 
 describe("a write that is taken back", () => {

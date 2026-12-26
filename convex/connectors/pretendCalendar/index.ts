@@ -119,7 +119,7 @@ export const pretendCalendar: CalendarConnector = {
               startZone: when.timeZone,
               endZone: when.timeZone,
             };
-      return { id, version: FIRST_VERSION, updatedAt: Date.now(), uid: `${id}@calendar.example.com`, isPrivate: false, title, place, notes, when: times, isFor, traits: plain };
+      return { isDone: true, now: { id, version: FIRST_VERSION, updatedAt: Date.now(), uid: `${id}@calendar.example.com`, isPrivate: false, title, place, notes, when: times, isFor, traits: plain } };
     },
     change: async ({ externalId }, { was, fields }) => {
       takesWrites(externalId);

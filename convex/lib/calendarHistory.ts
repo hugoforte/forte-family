@@ -4,32 +4,16 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
-import type { ChangedFields, KnownEvent } from "../connectors/types";
+import type { ChangedFields } from "../connectors/types";
 import type { Caller } from "./access";
 import { calendarsWithHistory, CHANGED_SINCE, eventInCopy, namesOf } from "./calendarAccess";
-import { fieldsBefore, knownFrom, momentOf, withFields } from "./calendarAsks";
-import { beforeOf, isForgotten, newMark, NO_SUCH_CHANGE, putChange, statusOf, writesTo, type ChangeId, type EventChangeRow } from "./calendarChanges";
+import { fieldsBefore, knownFrom } from "./calendarAsks";
+import { beforeAndAfter, beforeOf, isForgotten, newMark, NO_SUCH_CHANGE, putChange, statusOf, writesTo, type ChangeId, type EventChangeRow, type Told } from "./calendarChanges";
 import { dayOf } from "./repeat";
 
 // Rows read at once, of each calendar: each holds up to some 20 KB, and a function may
 // read 16 MiB.
 export const CHANGES_A_PAGE = 25;
-
-type Told = Pick<KnownEvent, "title" | "place" | "notes" | "when" | "isFor">;
-
-// The Event before a write and after it, as far as it was there. Nothing for one that
-// the service calls private by now (calendarCopy.ts).
-function beforeAndAfter({ kind, externalId, version, asked, before, fields }: EventChangeRow): { was?: Told; now?: Told } {
-  if (asked) {
-    const { memberIds: isFor, when, ...texts } = asked;
-    const times = "firstDay" in when ? when : { startAt: momentOf(when.start, when.timeZone), endAt: momentOf(when.end, when.timeZone), startZone: when.timeZone, endZone: when.timeZone };
-    return { now: { ...texts, isFor, when: times } };
-  }
-  if (!before) return {};
-  const known = knownFrom(externalId, version ?? "", before);
-  if (kind === "restore") return { now: known };
-  return { was: known, now: kind === "change" ? withFields(known, fields ?? {}) : undefined };
-}
 
 type Names = Awaited<ReturnType<typeof namesOf>>;
 function shown({ title, place, notes, when, isFor }: Told, c: Doc<"calendars">, names: Names) {

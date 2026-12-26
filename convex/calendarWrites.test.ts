@@ -72,7 +72,7 @@ const connector: CalendarConnector = {
   writes: {
     add: async (_, event) => {
       service.asked.push(event);
-      return (await service.add?.(event)) ?? put(event);
+      return { isDone: true, now: (await service.add?.(event)) ?? put(event) };
     },
     // calendarEdits.test.ts is about these.
     change: () => Promise.reject(new Error("No test here changes an Event")),
