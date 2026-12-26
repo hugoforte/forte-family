@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 // A form of Health that is open, and what is typed in it: that of a Visit
-// (openVisit.tsx) and that of a Medication (openMedication.tsx). A tap on a tab
+// (openVisit.tsx), of a Medication (openMedication.tsx) and of a report
+// (openDocument.tsx). A tap on a tab
 // or the back button does not lose it: it is kept above the pages, and its own
 // page shows it again. It is kept in the memory of this page alone, never in
 // the browser's storage or history (ADR-0012): a sign-out, here or in another

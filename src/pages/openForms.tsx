@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
+import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
 import type { Unsaved } from "./openForm";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
@@ -11,10 +12,12 @@ export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolea
   return (
     <OpenVisitProvider>
       <OpenMedicationProvider>
-        <DoseChangesProvider>
-          <Watch onUnsaved={onUnsaved} />
-          {children}
-        </DoseChangesProvider>
+        <OpenDocumentProvider>
+          <DoseChangesProvider>
+            <Watch onUnsaved={onUnsaved} />
+            {children}
+          </DoseChangesProvider>
+        </OpenDocumentProvider>
       </OpenMedicationProvider>
     </OpenVisitProvider>
   );
@@ -34,6 +37,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const forms = [
     { form: useUnsavedVisit(), what: "a Visit", pathname: "/health/visits" },
     { form: useUnsavedMedication(), what: "a Medication", pathname: "/health/medications" },
+    { form: useUnsavedDocument(), what: "a report", pathname: "/health/reports" },
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
   const what: string[] = [];

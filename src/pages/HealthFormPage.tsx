@@ -16,19 +16,21 @@ type Props<Opened, Typed> = {
   // Said when the Access to this Health is gone while the form is open.
   lost: string;
   open: OpenForm<Opened, Typed>;
+  // The form has two columns on a laptop.
+  isFormWide?: boolean;
   form: (shown: Shown & { onDone: Notify }) => ReactNode;
   // `clear` takes away the message of the change before. The page stays with
   // its Member `during` a change, so that what comes of it is not missed.
   lists: (shown: Shown & { notify: Notify; clear: () => void; during: During }) => ReactNode;
 };
 
-// A page of Health with a list and one form: Visits, and Medications. The form
+// A page of Health with a list and one form: Visits, Medications and Reports. The form
 // takes the place of the lists while it is open. What is typed lives above the
 // page (openForm.tsx). A button that opens the form says with which record in
 // data-opens, "new" for none, and gets the focus back when the form closes.
 export function HealthFormPage<Opened extends { _id: string }, Typed>(props: Props<Opened, Typed>) {
   return (
-    <section className={`page ${props.open.form ? "" : "page-columns"}`}>
+    <section className={`page ${props.open.form && !props.isFormWide ? "" : "page-columns"}`}>
       <ShowErrorMessage>
         <Content {...props} />
       </ShowErrorMessage>

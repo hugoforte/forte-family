@@ -23,6 +23,9 @@ const state = vi.hoisted(() => ({
   // an Error when it is refused.
   proposed: {} as Record<string, unknown>,
   decide: vi.fn(async () => null),
+  // The file of a report, and what draws it.
+  read: vi.fn(),
+  draw: vi.fn(),
 }));
 
 vi.mock("convex/react", () => ({
@@ -42,7 +45,9 @@ vi.mock("convex/react", () => ({
       }),
     ),
   useMutation: () => state.decide,
+  useAction: () => state.read,
 }));
+vi.mock("../lib/files", () => ({ openFile: async () => ({ pages: 1, draw: state.draw, close: () => {} }) }));
 
 import { Proposals } from "./Proposals";
 
@@ -203,6 +208,61 @@ describe("a Proposal about a Child's Health", () => {
     it("shows what goes, its note too", () => {
       visit("visit.delete", { now: { ...was, note: "No cavity." } });
       expect(record()).toHaveTextContent(/^This would be deletedDentist, Dr\. AlvarezYesterday, 8:30 AMNo cavity\.$/);
+    });
+  });
+
+  describe("that is a report", () => {
+    const was = { kind: "labReport", title: "Allergy test", from: "Harbor Clinic", at: AT };
+    beforeEach(() => {
+      state.read.mockReset().mockResolvedValue({ contentType: "application/pdf", bytes: new ArrayBuffer(1) });
+      state.draw.mockReset().mockResolvedValue("");
+    });
+    const seeReport = (kind: string, change: object) => {
+      state.pending = [entry("d", "pending", { area: "health", kind, summary: "Change a Health Document for Robin" })];
+      state.proposed = { d: { documentId: "d1", ...change } };
+      render(<Proposals viewer={parent} />);
+      expect(document.body.textContent).not.toMatch(/Allergy/);
+      expect(state.read).not.toHaveBeenCalled();
+      see();
+      expect(state.asked.filter((q) => q.startsWith("health"))).toEqual(["health:proposedDocument d"]);
+    };
+    const approve = () => screen.getByRole("button", { name: "Approve" });
+
+    it.each([
+      ["document.add", { then: was }, "This would be addedAllergy testLab Report · Dec 24 · Harbor Clinic"],
+      ["document.delete", { now: was }, "This would be deleted, and its file with itAllergy testLab Report · Dec 24 · Harbor Clinic"],
+      [
+        "document.edit",
+        { now: was, then: { kind: "bodyScan", title: "Scan", at: AT - 86_400_000 } },
+        "Changes the kind, the title, where it is from, and the date.It is nowAllergy testLab Report · Dec 24 · Harbor ClinicIt would becomeScanBody Scan · Dec 23",
+      ],
+    ])("shows what %s would do, beside the file", async (kind, change, says) => {
+      seeReport(kind, change);
+      expect(record()).toHaveTextContent(says);
+      expect(state.read).toHaveBeenCalledExactlyOnceWith({ documentId: "d1" });
+      expect(await screen.findByRole("img", { name: "The file" })).toBeInTheDocument();
+      await waitFor(() => expect(approve()).toBeEnabled());
+      fireEvent.click(approve());
+      expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "d", approve: true, recordSeen: true });
+    });
+
+    it("can be approved only once the file is in sight, and declined before", async () => {
+      let drawn = (_: string) => {};
+      state.draw.mockReturnValue(new Promise((resolve) => (drawn = resolve)));
+      seeReport("document.add", { then: was });
+      expect(approve()).toBeDisabled();
+      await screen.findByRole("img");
+      expect(approve()).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Decline" })).toBeEnabled();
+      await act(async () => drawn(""));
+      expect(approve()).toBeEnabled();
+    });
+
+    it("cannot be approved when the file does not open", async () => {
+      state.read.mockReset().mockRejectedValue(new ConvexError("This report's file is gone"));
+      seeReport("document.add", { then: was });
+      expect(await screen.findByRole("alert")).toHaveTextContent("This report's file is gone");
+      expect(approve()).toBeDisabled();
     });
   });
 

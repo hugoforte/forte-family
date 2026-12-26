@@ -11,15 +11,19 @@ import { userMessage } from "../lib/errors";
 import { kindName, valueText } from "../lib/health";
 import { formatWhenInYears } from "../lib/time";
 import { changedInMedication } from "../lib/medications";
+import { changedInDocument } from "../lib/documents";
 import { changedParts } from "../lib/visits";
+import { DocumentText } from "./DocumentText";
+import { FileView, useKeptFile } from "./FileView";
 import { MedicationText } from "./MedicationText";
 import { VisitText } from "./VisitText";
 
 type OfObservation = NonNullable<FunctionReturnType<typeof api.health.proposed>>;
 type OfVisit = NonNullable<FunctionReturnType<typeof api.health.proposedVisit>>;
 type OfMedication = NonNullable<FunctionReturnType<typeof api.health.proposedMedication>>;
+type OfDocument = NonNullable<FunctionReturnType<typeof api.health.proposedDocument>>;
 
-const isAbout = (what: "visit" | "medication", kind: string) => kind.startsWith(`${what}.`);
+const isAbout = (what: "visit" | "medication" | "document", kind: string) => kind.startsWith(`${what}.`);
 
 // What a Parent decides about a Child's Health. The Proposal's own words name
 // the kind of record only, so the record itself is read when the Parent opens
@@ -46,9 +50,10 @@ export function HealthProposal({
   const queries = useMemo((): RequestForQueries => {
     if (!open) return {};
     if (isAbout("medication", kind)) return { change: { query: api.health.proposedMedication, args: { proposalId, knowsEvery: true } } };
-    return { change: { query: isAbout("visit", kind) ? api.health.proposedVisit : api.health.proposed, args: { proposalId } } };
+    const query = isAbout("visit", kind) ? api.health.proposedVisit : isAbout("document", kind) ? api.health.proposedDocument : api.health.proposed;
+    return { change: { query, args: { proposalId } } };
   }, [open, kind, proposalId]);
-  const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | null | undefined | Error;
+  const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | OfDocument | null | undefined | Error;
 
   // The button that opened it is gone, so what it opened takes the focus.
   const shown = useRef<HTMLDivElement>(null);
@@ -56,7 +61,9 @@ export function HealthProposal({
     if (open) shown.current?.focus();
   }, [open]);
 
-  const ready = change !== undefined && change !== null && !(change instanceof Error);
+  // A report is seen once its file is, which loads after the words about it.
+  const [isFileSeen, setFileSeen] = useState(false);
+  const ready = change !== undefined && change !== null && !(change instanceof Error) && (isFileSeen || !isAbout("document", kind));
   if (change instanceof Error && !(change instanceof ConvexError)) console.error("The record of a Proposal could not load:", change);
   return (
     <>
@@ -72,6 +79,8 @@ export function HealthProposal({
             <VisitChange {...(change as OfVisit)} />
           ) : isAbout("medication", kind) ? (
             <MedicationChange {...(change as OfMedication)} isStop={kind === "medication.stop"} />
+          ) : isAbout("document", kind) ? (
+            <DocumentChange {...(change as OfDocument)} onSeen={() => setFileSeen(true)} />
           ) : (
             <ObservationChange {...(change as OfObservation)} unit={unit} />
           )}
@@ -120,6 +129,18 @@ function VisitChange({ now, then }: OfVisit) {
     <>
       {now && then && <p className="meta">Changes {changedParts(now, then)}.</p>}
       <NowAndThen now={now} then={then} text={(visit) => <VisitText visit={visit} now={today} />} />
+    </>
+  );
+}
+
+function DocumentChange({ documentId, now, then, onSeen }: OfDocument & { onSeen: () => void }) {
+  const today = useNow();
+  const file = useKeptFile(documentId);
+  return (
+    <>
+      {now && then && <p className="meta">Changes {changedInDocument(now, then)}.</p>}
+      <NowAndThen now={now} then={then} gone="This would be deleted, and its file with it" text={(document) => <DocumentText document={document} now={today} />} />
+      <FileView file={file} label="The file" onSeen={onSeen} />
     </>
   );
 }

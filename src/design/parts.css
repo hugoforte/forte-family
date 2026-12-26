@@ -370,6 +370,18 @@
   .day-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.25rem, 1fr)); gap: 0.375rem; }
   .next-days { font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; text-wrap: balance; }
   .visit-asked { display: grid; gap: 0.25rem; flex: 1 1 100%; min-width: 0; padding-left: 0.75rem; border-left: 3px solid var(--ff-hair); }
+  /* The file of a report: a page as wide as its column, or larger and then
+     scrolled within it. It looks the same in every look. */
+  .doc-file { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+  .doc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+  .doc-zoom { display: flex; gap: 0.5rem; margin-left: auto; }
+  .doc-zoom > .btn { min-width: 2.75rem; padding: 0; font-size: 1.25rem; line-height: 1; }
+  .doc-page { position: relative; max-height: 80vh; overflow: auto; border: 1px solid var(--ff-line); border-radius: var(--ff-r-sm); }
+  .doc-page > canvas { display: block; width: 100%; max-width: none; height: auto; }
+  .doc-page > .doc-whole { display: none; }
+  .doc-page[data-zoom="1"] > canvas { width: 150%; }
+  .doc-page[data-zoom="2"] > canvas { width: 200%; }
+  .doc-page[data-zoom="3"] > canvas { width: 300%; }
   .row-title > .meta { font-size: inherit; line-height: inherit; font-weight: 400; }
   .subline { display: block; }
   .empty { display: flex; align-items: center; gap: 0.75rem; font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
@@ -492,12 +504,15 @@
   }
   .seg button { flex: 1 0 auto; max-width: 100%; padding: 0 0.75rem; }
   .seg :is([aria-current="page"], [aria-pressed="true"]) { background: var(--ff-card); color: var(--ff-accent); box-shadow: var(--ff-shadow); }
-  /* Four pages: each as wide as its word needs, and two to a line where the
-     four have no room. */
-  .seg-four { container-type: inline-size; }
-  .seg-four > a { flex: 1 1 auto; padding: 0 0.375rem; }
+  /* Five pages: each as wide as its word needs, and three to a line, or two,
+     where they have no room. */
+  .seg-pages { container-type: inline-size; }
+  .seg-pages > a { flex: 1 1 auto; padding: 0 0.375rem; }
+  @container (max-width: 27rem) {
+    .seg-pages > a { flex-basis: 30%; }
+  }
   @container (max-width: 20rem) {
-    .seg-four > a { flex-basis: 40%; }
+    .seg-pages > a { flex-basis: 40%; }
   }
 
   /* ---------- Tablet and up ---------- */
@@ -583,5 +598,10 @@
     .tabbar, .skip-link { display: none; }
     /* A printer leaves out backgrounds, and the sign on one with them. */
     .dose-mark > svg { background: none; color: inherit; }
+    /* All of the page of a report, and none of what moves it. */
+    .doc-tools { display: none; }
+    .doc-page { max-height: none; overflow: visible; }
+    .doc-page > .doc-whole { display: block; width: 100%; }
+    .doc-page > .doc-whole + canvas { display: none; }
   }
 }

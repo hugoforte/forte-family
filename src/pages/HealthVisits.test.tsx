@@ -181,6 +181,7 @@ describe("the page of Visits", () => {
       ["Trends", "/health/trends", null],
       ["Visits", "/health/visits", "page"],
       ["Medications", "/health/medications", null],
+      ["Reports", "/health/reports", null],
     ]);
     expect(rows("Coming up for Theo")).toEqual(["Dentist, Dr. AlvarezToday, 3:00 PMEdit"]);
     fireEvent.click(bar.getByRole("link", { name: "Trends" }));

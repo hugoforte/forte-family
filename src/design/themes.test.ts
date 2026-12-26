@@ -90,9 +90,10 @@ it("works out contrast as WCAG does", () => {
 });
 
 // A browser prints what is fixed to the window on every page, over the words.
-it("prints neither the tab bar nor the link to skip it", () => {
+// Of a report it prints the whole page, and not the one made for the screen.
+it("prints neither the tab bar, the link to skip it, nor what moves a report", () => {
   const hidden = rulesOf(parts).filter((rule) => (rule.parent as AtRule).params === "print" && rule.nodes.some((d) => d.toString() === "display: none"));
-  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link"]);
+  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link", ".doc-tools", ".doc-page > .doc-whole + canvas"]);
 });
 
 // ---------- Every theme ----------
