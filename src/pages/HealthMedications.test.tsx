@@ -221,6 +221,8 @@ describe("today's Doses", () => {
     state.answer = new Promise((resolve) => (answer = resolve));
     state.effect = () => now(due("white", "White tablet", MORNING, mark(NOW)), due("white", "White tablet", EVENING));
     show();
+    // As Safari does with a tap: the page has the focus, not the button.
+    screen.getByRole("main").focus();
     fireEvent.click(button(taken));
     marked({ medicationId: "white", dueAt: MORNING, status: "taken" });
     expect(rows("Doses today")[0]).toBe("White tablet 10 mg8:00 AM · 2 h agoNot marked yetMark as missedSaving…");

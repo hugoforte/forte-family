@@ -172,11 +172,13 @@ function usePress(isSameDay: () => boolean, stands: string, during: During) {
     seen.current = { top, stands, movedAt: performance.now() };
   });
 
-  // The button that was pressed is gone: what the row says now takes the focus.
+  // The button that was pressed is gone: what the row says now takes the focus,
+  // unless something else has it by now. Safari gives a tapped button none, but
+  // what is around it.
   useLayoutEffect(() => {
     if (saving || !pressed.current) return;
     pressed.current = false;
-    if (document.activeElement === null || document.activeElement === document.body) line.current?.focus({ preventScroll: true });
+    if (document.activeElement?.contains(row.current) ?? true) line.current?.focus({ preventScroll: true });
   }, [saving]);
 
   async function press(send: () => Promise<{ status: string }>, ask?: string) {
