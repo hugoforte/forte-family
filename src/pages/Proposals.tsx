@@ -1,4 +1,5 @@
 import { Component, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
@@ -7,7 +8,9 @@ import { AREA_NAMES, PROPOSAL_STATUS_NAMES } from "../../convex/lib/accessRules"
 import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { userMessage } from "../lib/errors";
+import { ApprovedEvent, EventProposal } from "./EventProposal";
 import { HealthProposal } from "./HealthProposal";
+import { ASKED_FOR } from "./sentWrites";
 import { TakeBackAsk } from "./TakeBackAsk";
 
 type Entry = FunctionReturnType<typeof api.proposals.mine>[number];
@@ -22,6 +25,8 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<Id<"proposals"> | null>(null);
+  // Those about an Event that got a yes here: each is on its way when it leaves the list.
+  const [approved, setApproved] = useState<Entry[]>([]);
 
   async function run(proposalId: Id<"proposals">, approve: boolean, recordSeen?: true) {
     setError(null);
@@ -42,6 +47,9 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
       </div>
       {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       <PageMessage message={message} takesFocus />
+      {approved.map((p) => (
+        <ApprovedEvent key={p._id} proposalId={p._id} kind={p.kind} summary={p.summary} />
+      ))}
       <div className="columns">
         {isParent && (
           <div className="col">
@@ -60,6 +68,19 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                           unit={viewer.weightUnit ?? "kg"}
                           disabled={deciding !== null}
                           onApproveSeen={() => void run(p._id, true, true)}
+                          onDecline={() => void run(p._id, false)}
+                        />
+                      </OnlyDeclineOnError>
+                    ) : p.area === "calendar" ? (
+                      <OnlyDeclineOnError disabled={deciding !== null} onDecline={() => void run(p._id, false)}>
+                        <EventProposal
+                          proposalId={p._id}
+                          proposer={p.proposer}
+                          disabled={deciding !== null}
+                          onApproveSeen={() => {
+                            setApproved((now) => [...now.filter(({ _id }) => _id !== p._id), p]);
+                            void run(p._id, true, true);
+                          }}
                           onDecline={() => void run(p._id, false)}
                         />
                       </OnlyDeclineOnError>
@@ -94,6 +115,11 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                   </p>
                   {/* Two alike are told apart by when they were asked. */}
                   {!isParent && p.area === "health" && p.status === "pending" && <TakeBackAsk proposalId={p._id} name={`${p.summary}, ${new Date(p.at).toLocaleString()}`} isReport={p.kind === "document.add"} onTakenBack={setMessage} />}
+                  {p.area === "calendar" && (
+                    <Link to={ASKED_FOR} className="btn btn-quiet btn-accent btn-inline">
+                      See what you asked for
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>
@@ -114,7 +140,7 @@ class OnlyDeclineOnError extends Component<{ disabled: boolean; onDecline: () =>
   }
 
   componentDidCatch(error: unknown) {
-    console.error("The record of a Proposal could not be shown:", error);
+    console.error("What a Proposal is about could not be shown:", error);
   }
 
   render() {
@@ -122,7 +148,7 @@ class OnlyDeclineOnError extends Component<{ disabled: boolean; onDecline: () =>
     if (!this.state.failed) return children;
     return (
       <>
-        <p role="alert" className="refusal">The record could not be shown. This can only be declined.</p>
+        <p role="alert" className="refusal">What this is about could not be shown. This can only be declined.</p>
         <div className="btn-row">
           <button type="button" disabled={disabled} onClick={onDecline} className="btn btn-secondary">
             Decline

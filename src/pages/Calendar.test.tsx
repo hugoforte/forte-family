@@ -32,6 +32,9 @@ vi.mock("../lib/time", async (original) => ({ ...(await original<object>()), dev
 import { Calendar } from "./Calendar";
 import { CalendarEvent } from "./CalendarEvent";
 import { OpenForms } from "./openForms";
+import type { Doc } from "../../convex/_generated/dataModel";
+
+const viewer = { _id: "dana", role: "parent" } as unknown as Doc<"members">;
 
 const DAY_MS = 86_400_000;
 const day = (date: string) => Date.parse(`${date}T00:00Z`) / DAY_MS;
@@ -86,8 +89,8 @@ function show(address: string | { pathname: string; state: unknown } = "/calenda
           </OpenForms>
         ),
         children: [
-          { path: "/calendar", element: <Calendar /> },
-          { path: "/calendar/event/:id", element: <CalendarEvent /> },
+          { path: "/calendar", element: <Calendar viewer={viewer} /> },
+          { path: "/calendar/event/:id", element: <CalendarEvent viewer={viewer} /> },
           { path: "/chores", element: null },
         ],
       },

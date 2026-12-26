@@ -165,6 +165,7 @@ function ChangeText({ c, zone, now }: { c: Change; zone: string; now: number }) 
         <p className="meta">
           {deedOf(c)} {agoText(c.at, now)}
           {c.isOccurrence && ", only this one of a series"}
+          {c.approvedBy && `. ${c.approvedBy} said yes to it`}
         </p>
         <p className="meta">
           <CalendarDot calendar={c.calendar} /> {c.calendar.name}

@@ -24,6 +24,7 @@ export function EventFields<T extends Typed>({
   isTwice,
   times,
   calendar,
+  waits,
 }: {
   typed: T;
   type: (what: Partial<Typed>) => void;
@@ -33,6 +34,8 @@ export function EventFields<T extends Typed>({
   isTwice: boolean;
   times?: ReactNode;
   calendar: ReactNode;
+  // To a Child: whether a Parent has to say yes to it as it is typed.
+  waits?: boolean;
 }) {
   const [starts, ends] = typed.allDay ? [typed.firstDay, typed.lastDay] : [typed.starts, typed.ends];
   const timeType = typed.allDay ? "date" : "datetime-local";
@@ -87,6 +90,7 @@ export function EventFields<T extends Typed>({
           ))}
         </div>
         <p className="meta">{isFor.length === 0 ? "Nobody picked: it is for the whole Family." : `For ${firstNames(isFor)}. Nobody gets a mail.`}</p>
+        {waits !== undefined && <p role="status">{waits ? "A Parent has to say yes to this first." : "This is yours alone, so no Parent has to say yes."}</p>}
       </fieldset>
     </>
   );
@@ -94,8 +98,10 @@ export function EventFields<T extends Typed>({
 
 // What there is to say of what was sent, and the buttons. `notKnown` are the words while
 // nobody knows whether it arrived, and `on` is the calendar's name, if that is known.
-// `submit` is left out where there is nothing to send any more.
-export function SendButtons({ isSending, isSaving, notKnown, error, on, submit, onCancel }: { isSending: boolean; isSaving: boolean; notKnown?: string; error?: string | null; on?: string; submit?: { word: string; sending: string }; onCancel: () => void }) {
+// `submit` is left out where there is nothing to send any more. isWish: it goes to a
+// Parent, and to no calendar yet.
+export function SendButtons({ isSending, isSaving, notKnown, error, on, submit, isWish = false, onCancel }: { isSending: boolean; isSaving: boolean; notKnown?: string; error?: string | null; on?: string; submit?: { word: string; sending: string }; isWish?: boolean; onCancel: () => void }) {
+  const words = submit && (isWish ? { word: "Ask a Parent", sending: "Asking…" } : submit);
   return (
     <>
       {notKnown && (
@@ -109,13 +115,13 @@ export function SendButtons({ isSending, isSaving, notKnown, error, on, submit, 
         </p>
       )}
       <p role="status" className="form-msg empty:hidden">
-        {isSending && `On its way to ${on === undefined ? "the calendar" : `“${on}”`}…`}
+        {isSending && !isWish && `On its way to ${on === undefined ? "the calendar" : `“${on}”`}…`}
       </p>
       <NoConnection saving={isSending && (isSaving || "No connection. The Event is on its way, and this page says what came of it once there is one.")} />
       <div className="btn-row">
-        {submit && (
+        {words && (
           <button type="submit" aria-disabled={isSending} className="btn btn-primary btn-lg">
-            {isSending ? submit.sending : notKnown ? "Try again" : submit.word}
+            {isSending ? words.sending : notKnown ? "Try again" : words.word}
           </button>
         )}
         <button type="button" disabled={isSending} onClick={onCancel} className="btn btn-secondary btn-lg">

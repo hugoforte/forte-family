@@ -24,19 +24,23 @@ export function useSent(changeId: string | undefined): { stands: "none" | "waiti
   return change instanceof Error ? { stands: "notKnown" } : { stands: change.status, reason: change.reason };
 }
 
+// What the app made of a tap: a write on its way, or a question to a Parent. A form
+// counts it as typed, so that one that was sent is not one with nothing to lose.
+export type Sent = { changeId?: string; proposalId?: string };
+
 // What a form that is open knows of its last write, and how it sends one.
-export function useSending<Opened, Typed extends { changeId?: string }>({ form, change }: Pick<OpenForm<Opened, Typed>, "form" | "change">) {
+export function useSending<Opened, Typed extends Sent>({ form, change }: Pick<OpenForm<Opened, Typed>, "form" | "change">) {
   const { typed, saving } = form!;
   const { stands } = useSent(typed.changeId);
   const tryAgain = useMutation(api.calendar.tryAgain);
   // From the tap until the calendar's answer is known, whatever it is.
   const isSending = saving || stands === "waiting" || stands === "sent";
 
-  async function send(ask: () => Promise<{ changeId?: string }>) {
+  async function send(ask: () => Promise<Sent>) {
     change({ saving: true, error: null });
     try {
-      const { changeId } = await ask();
-      change({ saving: false, typed: { ...typed, changeId } });
+      const { changeId, proposalId } = await ask();
+      change({ saving: false, typed: { ...typed, changeId, proposalId } });
     } catch (err) {
       change({ saving: false, error: userMessage(err) });
     }
@@ -46,7 +50,7 @@ export function useSending<Opened, Typed extends { changeId?: string }>({ form, 
     // Asked for as it stands in the form, and it may be there: it can be sent again as
     // it is, and in no other way.
     isNotKnown: !isSending && stands === "notKnown",
-    send: (ask: () => Promise<{ changeId?: string }>) => void send(ask),
+    send: (ask: () => Promise<Sent>) => void send(ask),
     sendAgain: () => void send(() => tryAgain({ changeId: typed.changeId! })),
   };
 }
@@ -58,4 +62,16 @@ export type Done = "added" | "changed" | "deleted";
 export function useShowWeek(): (day: number, done: Done) => void {
   const navigate = useNavigate();
   return (day, done) => void navigate(addressOfWeek(day, dayOf(Date.now(), deviceTimeZone())), { replace: true, state: { done } });
+}
+
+// What a Child asked for, and what came of it (CalendarAsked.tsx).
+export const ASKED_FOR = "/calendar/asked";
+export type Wishes = FunctionReturnType<typeof api.calendar.wishes>;
+// For useQueries, not useQuery, which throws: other pages stand without the answer.
+export const WISHES: RequestForQueries = { wishes: { query: api.calendar.wishes, args: {} } };
+
+// Leaves a page whose question went to a Parent for the list that it is in.
+export function useShowAsked(): () => void {
+  const navigate = useNavigate();
+  return () => void navigate(ASKED_FOR, { replace: true, state: { isAsked: true } });
 }

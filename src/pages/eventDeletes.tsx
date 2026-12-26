@@ -5,13 +5,14 @@ import { api } from "../../convex/_generated/api";
 import { userMessage } from "../lib/errors";
 import { failureWords } from "../lib/eventWrites";
 import { addressOfEvent } from "./openEventChange";
-import { useSent, useShowWeek } from "./sentWrites";
+import { useSent, useShowAsked, useShowWeek, type Sent } from "./sentWrites";
 
-// The Events that this Member asked the app to delete since the app was opened. Each is
-// on its way for some seconds, whatever page is shown, so it is kept above the pages.
+// The Events that this Member asked the app, or a Parent, to delete since the app was
+// opened. Each is on its way for some seconds, whatever page is shown, so it is kept above
+// the pages.
 
 // day: the first one it is on here, whose week is shown afterwards.
-type Deletion = { eventId: string; day: number; isAsking: boolean; changeId?: string; error?: string };
+type Deletion = { eventId: string; day: number; isAsking: boolean; error?: string } & Sent;
 type Deletions = { all: Deletion[]; put: (deletion: Deletion) => void };
 
 const Context = createContext<Deletions | null>(null);
@@ -35,10 +36,11 @@ export function useDeletion(eventId: string) {
   const own = all.find((deletion) => deletion.eventId === eventId);
   const { stands, reason } = useSent(own?.changeId);
 
-  async function ask(before: Deletion, send: () => Promise<{ changeId?: string }>) {
+  async function ask(before: Deletion, send: () => Promise<Sent>) {
     put({ ...before, isAsking: true, error: undefined });
     try {
-      put({ ...before, isAsking: false, error: undefined, changeId: (await send()).changeId });
+      const { changeId, proposalId } = await send();
+      put({ ...before, isAsking: false, error: undefined, changeId, proposalId });
     } catch (err) {
       put({ ...before, isAsking: false, error: userMessage(err) });
     }
@@ -48,23 +50,26 @@ export function useDeletion(eventId: string) {
     isNotKnown: own?.isAsking !== true && stands === "notKnown",
     isDone: stands === "sent",
     error: own?.error ?? (stands === "failed" ? failureWords("delete", reason) : undefined),
-    start: (version: string, day: number) => void ask({ eventId, day, isAsking: true }, () => remove({ eventId, version })),
+    // isWish: a Parent is asked for it.
+    start: (version: string, day: number, isWish: boolean) => void ask({ eventId, day, isAsking: true }, () => remove({ eventId, version, ...(isWish && { ask: true }) })),
     startAgain: () => own?.changeId !== undefined && void ask(own, () => tryAgain({ changeId: own.changeId! })),
   };
 }
 
-// Shows the week that an Event was in, once it is gone, to whoever still looks at its
-// page.
+// Shows the week that an Event was in, once it is gone, or the question to a Parent, to
+// whoever still looks at its page.
 export function WatchEventDeletes() {
   return useDeletions().all.map((deletion) => <Watch key={deletion.eventId} deletion={deletion} />);
 }
 
-function Watch({ deletion: { eventId, day, changeId } }: { deletion: Deletion }) {
+function Watch({ deletion: { eventId, day, changeId, proposalId } }: { deletion: Deletion }) {
   const { stands } = useSent(changeId);
   const { pathname } = useLocation();
-  const showWeek = useShowWeek();
+  const [showWeek, showAsked] = [useShowWeek(), useShowAsked()];
   useEffect(() => {
-    if (stands === "sent" && pathname === addressOfEvent(eventId)) showWeek(day, "deleted");
-  }, [stands]);
+    if (pathname !== addressOfEvent(eventId)) return;
+    if (proposalId !== undefined) showAsked();
+    else if (stands === "sent") showWeek(day, "deleted");
+  }, [stands, proposalId]);
   return null;
 }

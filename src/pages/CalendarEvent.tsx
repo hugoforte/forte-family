@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { useQuery } from "convex/react";
+import { useQueries, useQuery, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
-import { KEPT_FOR_DAYS } from "../../convex/lib/calendarRules";
+import type { Doc } from "../../convex/_generated/dataModel";
+import { isWaiting, KEPT_FOR_DAYS } from "../../convex/lib/calendarRules";
 import { CalendarDot, CalendarNotes, OpenInCalendar, seenByWords, titleOf, withCopies } from "../design/calendarUi";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
@@ -12,12 +13,13 @@ import { deviceTimeZone } from "../lib/time";
 import { daysOf, oldNotes, timesThere, whenLines } from "../lib/week";
 import { useDeletion } from "./eventDeletes";
 import { addressOfEdit, useOpenEventChange } from "./openEventChange";
+import { ASKED_FOR, WISHES, type Wishes } from "./sentWrites";
 
 type Event = FunctionReturnType<typeof api.calendar.event>;
 
 // One Event. Its title is on the page alone: the address has its id, and the
 // document and the history say nothing of it, for whoever uses this device next.
-export function CalendarEvent() {
+export function CalendarEvent({ viewer }: { viewer: Doc<"members"> }) {
   const { id = "" } = useParams();
   const { isDone } = useDeletion(id);
   return (
@@ -31,14 +33,14 @@ export function CalendarEvent() {
       ) : (
         // Another Event is asked for anew, also after a refusal.
         <ShowErrorMessage key={id}>
-          <EventContent id={id} />
+          <EventContent id={id} viewer={viewer} />
         </ShowErrorMessage>
       )}
     </section>
   );
 }
 
-function EventContent({ id }: { id: string }) {
+function EventContent({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   const now = useNow();
   const zone = deviceTimeZone();
   const e = useQuery(api.calendar.event, { eventId: id });
@@ -107,18 +109,28 @@ function EventContent({ id }: { id: string }) {
         </div>
       )}
       {e.isCut && <p className="meta">This Event has more text than the app keeps. All of it is in Google Calendar.</p>}
-      {e.edit && <ToChange e={e} edit={e.edit} zone={zone} />}
+      {e.edit && <ToChange viewer={viewer} e={e} edit={e.edit} zone={zone} />}
       <OpenInCalendar link={e.link} />
     </>
   );
 }
 
-// To change it or to delete it, for whoever may.
-function ToChange({ e, edit, zone }: { e: Event; edit: NonNullable<Event["edit"]>; zone: string }) {
+// Whether a Child waits for an answer about an Event.
+const NONE: RequestForQueries = {};
+function useIsAsked({ role }: Doc<"members">, eventId: string): boolean {
+  const { wishes } = useQueries(role === "child" ? WISHES : NONE) as { wishes?: Wishes | Error };
+  return Array.isArray(wishes) && wishes.some((wish) => wish.status === "pending" && wish.eventId === eventId);
+}
+
+// To change it or to delete it, for whoever may, or may ask a Parent to.
+function ToChange({ viewer, e, edit, zone }: { viewer: Doc<"members">; e: Event; edit: NonNullable<Event["edit"]>; zone: string }) {
   const { state } = useLocation();
   const { form, unsaved } = useOpenEventChange();
   const waits = unsaved && form?.opened?._id === e._id;
   const { isSending, isNotKnown, error, start, startAgain } = useDeletion(e._id);
+  const isAsked = useIsAsked(viewer, e._id);
+  // As it stands, so also its deletion. A change can make one that is theirs wait.
+  const isWish = isWaiting(edit.calendar.waits, viewer._id, edit.memberIds);
   const others = e.calendars.filter(({ _id }) => _id !== edit.calendar._id).map(({ name }) => `“${name}”`);
 
   function deleteIt() {
@@ -127,11 +139,22 @@ function ToChange({ e, edit, zone }: { e: Event; edit: NonNullable<Event["edit"]
       startAgain();
       return;
     }
-    const what = edit.isOccurrence ? "Delete only this one of the series" : "Delete this Event";
+    const what = `${isWish ? "Ask a Parent to delete" : "Delete"} ${edit.isOccurrence ? "only this one of the series" : "this Event"}`;
     const stays = others.length > 0 ? `It stays on ${others.join(" and ")}. ` : "";
-    if (window.confirm(`${what} from “${edit.calendar.name}”? ${stays}A Parent can bring it back here for ${KEPT_FOR_DAYS} days.`)) start(edit.version, daysOf(e, zone).first);
+    const after = isWish ? "It stays until a Parent says yes." : `A Parent can bring it back here for ${KEPT_FOR_DAYS} days.`;
+    if (window.confirm(`${what} from “${edit.calendar.name}”? ${stays}${after}`)) start(edit.version, daysOf(e, zone).first, isWish);
   }
 
+  if (isAsked) {
+    return (
+      <div className="section">
+        <p>You asked a Parent about this Event. It waits for their answer.</p>
+        <Link to={ASKED_FOR} state={state} className="btn btn-secondary btn-inline">
+          See what you asked for
+        </Link>
+      </div>
+    );
+  }
   return (
     <div className="section">
       {edit.isOccurrence && (
@@ -150,7 +173,8 @@ function ToChange({ e, edit, zone }: { e: Event; edit: NonNullable<Event["edit"]
           {error}
         </p>
       )}
-      {isSending && <NoConnection saving="No connection. The Event is deleted as soon as there is one: keep this page open." />}
+      {isSending && <NoConnection saving={isWish || "No connection. The Event is deleted as soon as there is one: keep this page open."} />}
+      {isWish && !isNotKnown && <p className="meta">{edit.mayChange ? "To change or delete this Event, you ask a Parent." : "To delete this Event, you ask a Parent."}</p>}
       <div className="btn-row">
         {edit.mayChange && !isSending && !isNotKnown && (
           <Link to={addressOfEdit(e._id)} state={state} className="btn btn-primary">
@@ -159,7 +183,7 @@ function ToChange({ e, edit, zone }: { e: Event; edit: NonNullable<Event["edit"]
         )}
         {!waits && (
           <button type="button" aria-disabled={isSending} onClick={deleteIt} className="btn btn-danger">
-            {isSending ? "Deleting…" : isNotKnown ? "Try again" : "Delete"}
+            {isNotKnown ? "Try again" : isWish ? (isSending ? "Asking…" : "Ask to delete it") : isSending ? "Deleting…" : "Delete"}
           </button>
         )}
       </div>

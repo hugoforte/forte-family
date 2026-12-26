@@ -6,6 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { parseChange } from "../../convex/lib/calendarAsks";
+import { isWaiting } from "../../convex/lib/calendarRules";
 import type { ChangeArgs } from "../../convex/lib/calendarWishes";
 import { CalendarDot, OpenInCalendar, seenByWords } from "../design/calendarUi";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
@@ -62,7 +63,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   }, [openId, id]);
   // What was typed over another Event is not lost for this one.
   if (openId && openId !== id && unsaved) return <Navigate to={addressOfEdit(openId)} replace />;
-  if (members && openId === id) return <ChangeForm live={live} members={members} isKept={isKept} />;
+  if (members && openId === id) return <ChangeForm viewer={viewer} live={live} members={members} isKept={isKept} />;
   if (live instanceof Error && !wasOpen) throw live;
   return (
     <>
@@ -82,7 +83,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   );
 }
 
-function ChangeForm({ live, members, isKept }: { live: Event | Error | undefined; members: Members; isKept: boolean }) {
+function ChangeForm({ viewer, live, members, isKept }: { viewer: Doc<"members">; live: Event | Error | undefined; members: Members; isKept: boolean }) {
   const store = useOpenEventChange();
   const { unsaved, change, load, close } = store;
   const { start, typed, error, saving, loads } = store.form!;
@@ -99,6 +100,7 @@ function ChangeForm({ live, members, isKept }: { live: Event | Error | undefined
   const isGone = live instanceof ConvexError && !isLocked;
   const isClosed = !mayBeChanged(current) && !isLocked;
   const isChanged = mayBeChanged(current) && current.edit.version !== opened.edit.version;
+  const isWish = isWaiting((current.edit ?? opened.edit).calendar.waits, viewer._id, typed.memberIds);
 
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -132,7 +134,7 @@ function ChangeForm({ live, members, isKept }: { live: Event | Error | undefined
       return;
     }
     // The version the form opened with: a change by somebody else since is not lost.
-    send(() => edit({ eventId: opened._id, version: opened.edit.version, event }));
+    send(() => edit({ eventId: opened._id, version: opened.edit.version, event, ...(isWish && { ask: true }) }));
   }
 
   function cancel() {
@@ -175,6 +177,7 @@ function ChangeForm({ live, members, isKept }: { live: Event | Error | undefined
               </div>
             ) : undefined
           }
+          waits={viewer.role === "child" && !isNotKnown ? isWish : undefined}
           calendar={
             <div className="flex flex-col gap-1">
               <p className="legend">Calendar</p>
@@ -207,6 +210,7 @@ function ChangeForm({ live, members, isKept }: { live: Event | Error | undefined
           error={isNotKnown ? error : null}
           on={calendar.name}
           submit={canSave ? { word: "Save", sending: "Saving…" } : undefined}
+          isWish={isWish}
           onCancel={cancel}
         />
       </form>

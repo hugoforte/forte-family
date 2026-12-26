@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import { useQueries, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
 import { dayOf } from "../../convex/lib/repeat";
 import { CalendarDot, CalendarNotes, EventLink, firstNames, ForWhom, isFailure, unbroken, useWeek, type Week } from "../design/calendarUi";
 import { PageMessage } from "../design/changedSince";
@@ -16,13 +17,13 @@ import { agoText, deviceTimeZone, toDateInput } from "../lib/time";
 import { choresOn, clock, dayNumber, fullDayName, gapOn, notesOn, ofDay, WEEK_DAYS, weekdayName, weekFrom, weekName, weekStart, type Gap } from "../lib/week";
 import { useUnsavedEvent } from "./openEvent";
 import { addressOfEdit, useUnsavedEventChange } from "./openEventChange";
-import type { Done } from "./sentWrites";
+import { ASKED_FOR, WISHES, type Done, type Wishes } from "./sentWrites";
 
 const addressOf = (first: number) => `/calendar?week=${toDateInput(first)}`;
 
 // The week: a list of days on a phone, seven columns where there is room. A day
 // says "Nothing" only when the app knows that there is nothing (gapOn).
-export function Calendar() {
+export function Calendar({ viewer }: { viewer: Doc<"members"> }) {
   const now = useNow();
   const zone = deviceTimeZone();
   const [params] = useSearchParams();
@@ -53,7 +54,7 @@ export function Calendar() {
       <NoConnection />
       {week && <Notes week={week} first={first} now={now} choresFailed={isFailure(chores)} />}
       <Days week={week} chores={chores} first={first} today={today} zone={zone} now={now} isLost={isLost} backTo={isThisWeek ? undefined : toDateInput(first)} />
-      <AddLink day={isThisWeek ? today : first} week={isThisWeek ? undefined : toDateInput(first)} />
+      <AddLink isParent={viewer.role === "parent"} day={isThisWeek ? today : first} week={isThisWeek ? undefined : toDateInput(first)} />
       {week && <Key week={week} now={now} hasChores={chores !== undefined && !(chores instanceof Error)} />}
     </>,
   );
@@ -79,15 +80,20 @@ function WhatWasDone() {
 
 // Not useQuery, which throws: without an answer the week still stands.
 const ADD_TO: RequestForQueries = { addTo: { query: api.calendar.addTo, args: {} } };
+const ADD_OR_ASK: RequestForQueries = { ...ADD_TO, ...WISHES };
 
-// The way to a new Event on a day, for whoever may add one, and to what the app has
-// changed. `week` as for EventLink.
-function AddLink({ day, week }: { day: number; week?: string }) {
-  const { addTo } = useQueries(ADD_TO) as { addTo?: FunctionReturnType<typeof api.calendar.addTo> | Error };
+// The way to a new Event on a day, for whoever may add one or ask for one; for a Parent
+// to what the app has changed, and for a Child to what they asked for. `week` as for
+// EventLink.
+function AddLink({ isParent, day, week }: { isParent: boolean; day: number; week?: string }) {
+  const { addTo, wishes } = useQueries(isParent ? ADD_TO : ADD_OR_ASK) as { addTo?: FunctionReturnType<typeof api.calendar.addTo> | Error; wishes?: Wishes | Error };
   const waits = useUnsavedEvent()?.unsaved === true;
   const changed = useUnsavedEventChange();
   const mayAdd = Array.isArray(addTo) && addTo.length > 0;
-  if (!waits && !changed?.unsaved && !mayAdd) return null;
+  // The answers stay there for a Child who may ask no more.
+  const hasAsked = Array.isArray(wishes) && wishes.length > 0;
+  const toList = isParent ? mayAdd && { to: "/calendar/changes", words: "What the app changed" } : hasAsked && { to: ASKED_FOR, words: "What you asked for" };
+  if (!waits && !changed?.unsaved && !mayAdd && !toList) return null;
   return (
     <div className="week-add">
       {changed?.unsaved && (
@@ -104,9 +110,9 @@ function AddLink({ day, week }: { day: number; week?: string }) {
           Add an Event
         </Link>
       )}
-      {mayAdd && (
-        <Link to="/calendar/changes" state={week === undefined ? undefined : { week }} className="btn btn-quiet btn-accent btn-inline">
-          What the app changed
+      {toList && (
+        <Link to={toList.to} state={week === undefined ? undefined : { week }} className="btn btn-quiet btn-accent btn-inline">
+          {toList.words}
         </Link>
       )}
     </div>

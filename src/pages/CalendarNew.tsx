@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { parseAsked, type AskedEvent } from "../../convex/lib/calendarAsks";
+import { isWaiting } from "../../convex/lib/calendarRules";
 import { dayOf } from "../../convex/lib/repeat";
 import { CalendarDot, seenByWords } from "../design/calendarUi";
 import { Empty } from "../design/Empty";
@@ -22,8 +23,9 @@ import { useSending } from "./sentWrites";
 type Calendars = FunctionReturnType<typeof api.calendar.addTo>;
 type Members = FunctionReturnType<typeof api.members.list>;
 
-// A new Event, on one of the calendars that the app may add to. It starts on the day
-// in the address. What is typed lives above the page (openEvent.tsx).
+// A new Event, on one of the calendars that the app may add to, or a Child's question to
+// a Parent for one. It starts on the day in the address. What is typed lives above the
+// page (openEvent.tsx).
 export function CalendarNew({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <section className="page">
@@ -47,11 +49,12 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
     if (!members || !calendars || calendars.length === 0) return;
     const zone = deviceTimeZone();
     const now = Date.now();
-    const start = blankEvent(dayFrom(params.get("day")) ?? dayOf(now, zone), now, zone, calendars[0]._id);
-    open(viewer._id, null, { start });
+    const blank = blankEvent(dayFrom(params.get("day")) ?? dayOf(now, zone), now, zone, calendars[0]._id);
+    // For a Child it starts as their own, which asks nobody.
+    open(viewer._id, null, { start: viewer.role === "child" ? { ...blank, memberIds: [viewer._id] } : blank });
   }, [members, calendars]);
 
-  if (calendars && members && form) return <EventForm calendars={calendars} members={members} isKept={isKept} />;
+  if (calendars && members && form) return <EventForm viewer={viewer} calendars={calendars} members={members} isKept={isKept} />;
   const isNone = calendars?.length === 0;
   return (
     <>
@@ -66,7 +69,7 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
 
 const LOST_CALENDAR = "The calendar you picked takes no Events from the app any more. Pick another one.";
 
-function EventForm({ calendars, members, isKept }: { calendars: Calendars; members: Members; isKept: boolean }) {
+function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"members">; calendars: Calendars; members: Members; isKept: boolean }) {
   const store = useOpenEvent();
   const { unsaved, change, close } = store;
   const { typed, error, saving } = store.form!;
@@ -78,6 +81,9 @@ function EventForm({ calendars, members, isKept }: { calendars: Calendars; membe
   const zone = deviceTimeZone();
   const calendar = calendars.find(({ _id }) => _id === typed.calendarId);
   const seen = useId();
+  // Those that left the Family since are not picked any more.
+  const memberIds = typed.memberIds.filter((id) => members.some(({ _id }) => _id === id));
+  const isWish = calendar !== undefined && isWaiting(calendar.waits, viewer._id, memberIds);
 
   // It opens at its top, and the heading takes the focus, not the first field,
   // which would bring up a phone's keyboard over the form.
@@ -98,13 +104,13 @@ function EventForm({ calendars, members, isKept }: { calendars: Calendars; membe
     }
     let event: AskedEvent;
     try {
-      event = parseAsked(askedFrom({ ...typed, memberIds: typed.memberIds.filter((id) => members.some(({ _id }) => _id === id)) }, zone));
+      event = parseAsked(askedFrom({ ...typed, memberIds }, zone));
     } catch (err) {
       change({ error: userMessage(err) });
       return;
     }
     if (!calendar) change({ error: LOST_CALENDAR });
-    else send(() => add({ calendarId: calendar._id, event }));
+    else send(() => add({ calendarId: calendar._id, event, ...(isWish && { ask: true }) }));
   }
 
   function cancel() {
@@ -132,6 +138,7 @@ function EventForm({ calendars, members, isKept }: { calendars: Calendars; membe
           members={members}
           zone={zone}
           isTwice={[typed.starts, typed.ends].some((time) => comesTwice(time, zone))}
+          waits={viewer.role === "child" && calendar && !isNotKnown ? isWish : undefined}
           calendar={
             <div className="flex flex-col gap-2">
               <label className="field">
@@ -157,7 +164,7 @@ function EventForm({ calendars, members, isKept }: { calendars: Calendars; membe
             </div>
           }
         />
-        <SendButtons isSending={isSending} isSaving={saving} notKnown={isNotKnown ? NOT_KNOWN.add : undefined} error={error} on={calendar?.name} submit={{ word: "Add", sending: "Adding…" }} onCancel={cancel} />
+        <SendButtons isSending={isSending} isSaving={saving} notKnown={isNotKnown ? NOT_KNOWN.add : undefined} error={error} on={calendar?.name} submit={{ word: "Add", sending: "Adding…" }} isWish={isWish} onCancel={cancel} />
       </form>
     </>
   );

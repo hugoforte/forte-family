@@ -703,6 +703,12 @@ describe("what the app changed", () => {
     expect(["Go back to it", "What the app changed", "Add an Event"].map((name) => screen.queryByRole("link", { name }) !== null)).toEqual([true, false, false]);
   });
 
+  it("says of what a Child asked for which Parent said yes to it", () => {
+    putChanges(row("c2", { by: "Theo Marlowe", approvedBy: "Dana Marlowe" }), row("c1", { by: "Theo Marlowe" }));
+    open();
+    expect(list().map((li) => textOf(li.querySelector("p")!))).toEqual(["Theo Marlowe changed it 5 min ago. Dana Marlowe said yes to it", "Theo Marlowe changed it 5 min ago"]);
+  });
+
   it("has for a change what is different, before and after, and who did it", () => {
     putChanges(row("c1", { isOccurrence: true }));
     open();
