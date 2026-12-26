@@ -51,7 +51,9 @@ npm run check
 npm test
 ```
 
-For the end-to-end tests against your dev deployment, seed it once with `npx convex run seed:preview` (dev needs `ALLOW_DEMO_SEED=true`), then run `node scripts/e2e/ensure-test-accounts.mjs` and `npx playwright test --project=guest --project=parent --project=child --project=family` with `WORKOS_API_KEY` (the staging environment's) and `E2E_PASSWORD` set. Playwright reads `VITE_WORKOS_CLIENT_ID` from `.env.local`.
+For the end-to-end tests against your dev deployment, seed it once with `npx convex run seed:preview` (dev needs `ALLOW_DEMO_SEED=true`), then run `node scripts/e2e/ensure-test-accounts.mjs` and `npm run test:e2e -- --project=guest --project=parent --project=child --project=family` with `WORKOS_API_KEY` (the staging environment's) and `E2E_PASSWORD` set. Playwright reads `VITE_WORKOS_CLIENT_ID` from `.env.local`.
+
+`npm test` and `npm run test:e2e` stop with exit code 124 when all their processes together take more than 4 GB of memory, or after 10 minutes. `npm run limited -- [--memory=<MB>] [--minutes=<n>] <command>` puts any other command under such limits, for example a local Convex backend, and each run ends with a line that tells how close it came. On macOS it limits only the time.
 
 ## Deploy your own
 
