@@ -346,10 +346,16 @@
   .dose > .btn-lg { min-width: 7rem; }
   .dose-mark { display: inline-flex; flex: none; align-items: center; gap: 0.375rem; min-height: 3rem; font-size: 1.0625rem; font-weight: var(--ff-bold); color: var(--ff-accent); }
   .dose-mark.is-missed { color: var(--ff-ink-2); }
-  /* A time of the day, and the × that takes it away. */
-  .dose-time { display: flex; align-items: center; gap: 0.75rem; max-width: 16rem; }
-  .dose-time > .input { flex: 1; margin-top: 0; }
+  /* A time of the day, and the × that takes it away: below it when large text
+     needs the room, which then leaves no place for the browser's clock. */
+  fieldset:has(> .dose-time) { min-width: 0; }
+  .dose-time { container-type: inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; max-width: 16rem; }
+  .dose-time > .input { flex: 1 1 8rem; min-width: 0; max-width: 100%; margin-top: 0; }
   .dose-time > .btn-remove { margin-right: 0; }
+  @container (max-width: 8rem) {
+    .dose-time > .input { padding-right: 0.5rem; padding-left: 0.5rem; }
+    .dose-time > .input::-webkit-calendar-picker-indicator { display: none; }
+  }
   /* The days of the week, as wide as each other however many share a line. */
   .day-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.25rem, 1fr)); gap: 0.375rem; }
   .visit-asked { display: grid; gap: 0.25rem; flex: 1 1 100%; min-width: 0; padding-left: 0.75rem; border-left: 3px solid var(--ff-hair); }

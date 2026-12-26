@@ -508,6 +508,35 @@ describe("the form of a Medication", () => {
     expect(state.calls).toEqual([["health:addMedication", { memberId: "dana", name: "Oval tablet", amount: undefined, times: [0, 480], days: [1, 2, 3, 4, 5], timeZone: zone }]]);
   });
 
+  it("saves once for two taps, and says so while it is saved", async () => {
+    let answer = () => {};
+    state.answer = new Promise((resolve) => (answer = resolve));
+    show();
+    add();
+    type("Name", "Oval tablet");
+    type("Time 1", "08:00");
+    fireEvent.click(button("Add"));
+    fireEvent.click(button("Saving…"));
+    expect(state.calls).toHaveLength(1);
+    await act(async () => answer());
+    await said("Medication added.");
+    expect(state.calls).toHaveLength(1);
+  });
+
+  it("asks before Cancel loses what was typed, and not when nothing was", () => {
+    show();
+    add();
+    type("Name", "Oval tablet");
+    confirmed.mockReturnValue(false);
+    fireEvent.click(button("Cancel"));
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("Leave this without saving what you wrote?");
+    expect(field("Name")).toHaveValue("Oval tablet");
+    type("Name", "");
+    fireEvent.click(button("Cancel"));
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(button("Add a Medication")).toHaveFocus();
+  });
+
   it("adds one that is taken as needed, for a Child", async () => {
     show();
     add();

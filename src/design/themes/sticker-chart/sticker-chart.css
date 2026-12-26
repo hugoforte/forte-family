@@ -359,7 +359,7 @@ html[data-ff-theme="sticker-chart"] .btn:not(:disabled, [aria-disabled="true"], 
   html[data-ff-theme="sticker-chart"] :is(.tabbar a, .tabbar .tab-icon, .btn-quiet, .btn-danger) { border-color: Canvas; }
   html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] { border-color: Highlight; }
   html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] .tab-icon,
-  html[data-ff-theme="sticker-chart"] :is(.seg [aria-current="page"], :is(.seg, .chips) [aria-pressed="true"]) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="sticker-chart"] :is(.seg [aria-current="page"], :is(.seg, .chips, .day-chips) [aria-pressed="true"]) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   html[data-ff-theme="sticker-chart"] .theme-pick:has(input:checked) { outline: 2px solid Highlight; }
 }
 /* A printer leaves out backgrounds, and pale words with them. */

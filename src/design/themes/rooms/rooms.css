@@ -359,7 +359,7 @@ html[data-ff-theme="rooms"] .btn:not(:disabled, [aria-disabled="true"], .btn-qui
   html[data-ff-theme="rooms"] .area-tile > svg,
   html[data-ff-theme="rooms"] .row-icon { background: none; color: inherit; }
   html[data-ff-theme="rooms"] .tabbar a[aria-current="page"] .tab-icon,
-  html[data-ff-theme="rooms"] .chips [aria-pressed="true"],
+  html[data-ff-theme="rooms"] :is(.chips, .day-chips) [aria-pressed="true"],
   html[data-ff-theme="rooms"][data-theme] .seg :is([aria-current="page"], [aria-pressed="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   html[data-ff-theme="rooms"] .theme-pick { border: 1px solid; }
   html[data-ff-theme="rooms"] :is(.btn-quiet, .btn-danger) { border-color: Canvas; }

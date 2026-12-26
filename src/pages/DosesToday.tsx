@@ -7,7 +7,7 @@ import { NoConnection, type Person } from "../design/healthUi";
 import { Icon } from "../design/Icon";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { atText, byDay, canUndo, dueText, isJustNow, standingOf, whoText, type AsNeeded, type DueDose, type Mark } from "../lib/medications";
+import { atText, byDay, canUndo, dueText, isJustNow, sinceText, standingOf, whoText, type AsNeeded, type DueDose, type Mark } from "../lib/medications";
 import { agoText, formatDay, startOfDay } from "../lib/time";
 import { useOpenMedication } from "./openMedication";
 
@@ -284,7 +284,7 @@ function AsNeededRow({ d, now, mayMark, isMeant }: { d: AsNeeded; now: number; m
         <Name name={name} amount={amount} />
         <p ref={line} tabIndex={-1} role={already ? "status" : undefined} className="meta">
           {already && "Someone marked one just before you did, so yours is not added. If you took another one, mark it again. "}
-          {newest ? `Last one ${atText(newest.at, now)} by ${whoText(newest)} · ${agoText(newest.at, now)}` : "None marked yet"}
+          {newest ? `Last one ${atText(newest.at, now)} by ${whoText(newest)} · ${sinceText(newest.at, now)}` : "None marked yet"}
         </p>
         {before.length > 0 && <p className="meta">Before that: {before.map((m) => `${atText(m.at, now)} by ${whoText(m)}`).join("; ")}</p>}
         {mayMark && newest && (

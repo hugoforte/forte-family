@@ -3,7 +3,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import { EVERY_DAY, isAsNeeded, type MedicationFields, type Schedule, type Timing } from "../../convex/lib/medicationRules";
-import { dayText, deviceTimeZone, startOfDay } from "./time";
+import { agoText, dayText, deviceTimeZone, startOfDay } from "./time";
 
 export type Doses = FunctionReturnType<typeof api.health.doses>;
 export type DueDose = Doses["scheduled"][number];
@@ -106,6 +106,13 @@ export const whoText = ({ by }: Pick<Mark, "by">): string => (by.isMe ? "you" : 
 // "at 8:05 AM", with the day when that is not today.
 export const atText = (at: number, now: number): string => (startOfDay(at, 0) === startOfDay(now, 0) ? `at ${clockText(at)}` : `${lower(dayText(at, now))}`);
 const lower = (text: string): string => text.replace(/^(Yesterday|Tomorrow|Today)/, (day) => day.toLowerCase());
+
+// How long ago one was taken: in hours for two days, where "yesterday" could be
+// three hours or thirty.
+export function sinceText(at: number, now: number): string {
+  const hours = Math.floor((now - at) / HOUR);
+  return hours >= 1 && hours < 48 ? `${hours} h ago` : agoText(at, now);
+}
 
 // How long someone can take their own mark back without a question.
 const UNDO = 10 * MINUTE;

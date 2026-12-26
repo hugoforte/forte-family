@@ -440,7 +440,7 @@ html[data-ff-theme="family-binder"] .btn:not(:disabled, [aria-disabled="true"], 
   html[data-ff-theme="family-binder"] .tabbar a { border-color: Canvas; }
   /* It stays within the edge that the rail has here. */
   html[data-ff-theme="family-binder"] .tabbar a[aria-current="page"] { transform: none; }
-  html[data-ff-theme="family-binder"] :is(:is(.tabbar, .seg) a[aria-current="page"], :is(.seg, .chips) [aria-pressed="true"]) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="family-binder"] :is(:is(.tabbar, .seg) a[aria-current="page"], :is(.seg, .chips, .day-chips) [aria-pressed="true"]) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   html[data-ff-theme="family-binder"] .theme-pick:has(input:checked) { outline: 2px solid Highlight; }
 }
 /* A printer leaves out backgrounds, and white words with them. */

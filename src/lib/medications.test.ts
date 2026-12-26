@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EVERY_DAY, type MedicationFields } from "../../convex/lib/medicationRules";
-import { atText, byDay, canUndo, changedInMedication, dueText, schedulesAt, standingOf, timingText, weekdayName, whoText, zoneName, zonesToPick, type DueDose, type Mark } from "./medications";
+import { atText, byDay, canUndo, changedInMedication, dueText, schedulesAt, sinceText, standingOf, timingText, weekdayName, whoText, zoneName, zonesToPick, type DueDose, type Mark } from "./medications";
 import { deviceTimeZone } from "./time";
 
 // All made up.
@@ -100,5 +100,9 @@ describe("a Dose", () => {
     const mine = { by: { isMe: true } };
     expect([NOW, NOW - 10 * MIN + 1, NOW - 10 * MIN].map((at) => canUndo(mark({ ...mine, at }), NOW))).toEqual([true, true, false]);
     expect(canUndo(mark({ at: NOW }), NOW)).toBe(false);
+  });
+
+  it("says in hours how long ago the last one was, also over midnight, and in days after two", () => {
+    expect([0, 5 * MIN, 3 * HOUR, 11 * HOUR, 47 * HOUR, 49 * HOUR].map((ago) => sinceText(NOW - ago, NOW))).toEqual(["just now", "5 min ago", "3 h ago", "11 h ago", "47 h ago", "2 days ago"]);
   });
 });
