@@ -358,7 +358,7 @@ test("a Parent adds a Medication, marks a Dose, takes the mark back, and stops a
   await expect(row).toContainText("None marked yet");
   // A press just after the rows moved does not count, so each is tried again.
   await expect(async () => {
-    await row.getByRole("button", { name: /^Taken/ }).click();
+    await row.getByRole("button", { name: /^Mark as taken/ }).click();
     await expect(row).toContainText(/Last one at .* by you/, { timeout: 2000 });
   }).toPass();
   await expectPhoneLayout(page);

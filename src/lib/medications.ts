@@ -91,17 +91,24 @@ export function standingOf({ dueAt, dose }: DueDose, now: number): Standing {
   return now < dueAt ? "due" : "over";
 }
 
-// Today's Doses, and those of yesterday that nobody marked. One that was
-// marked for yesterday after midnight stays in sight for the day.
-export function byDay(scheduled: DueDose[], now: number): { today: DueDose[]; yesterday: DueDose[] } {
+// Today's Doses, those of yesterday that nobody marked by midnight, and those
+// that someone did. One that was marked for yesterday today stays where it was.
+export function byDay(scheduled: DueDose[], now: number): { today: DueDose[]; yesterday: DueDose[]; marked: DueDose[] } {
   const midnight = startOfDay(now, 0);
+  const before = scheduled.filter(({ dueAt }) => dueAt < midnight && dueAt >= startOfDay(now, 1));
+  const wasMarked = ({ dose }: DueDose) => dose !== undefined && dose.status !== "takenBack" && dose.at < midnight;
   return {
     today: scheduled.filter(({ dueAt }) => dueAt >= midnight && dueAt < startOfDay(now, -1)),
-    yesterday: scheduled.filter(({ dueAt, dose }) => dueAt < midnight && dueAt >= startOfDay(now, 1) && (!dose || dose.status === "takenBack" || dose.at >= midnight)),
+    yesterday: before.filter((d) => !wasMarked(d)),
+    marked: before.filter(wasMarked),
   };
 }
 
-export const whoText = ({ by }: Pick<Mark, "by">): string => (by.isMe ? "you" : (by.name ?? "someone who left the Family"));
+// With `first`, as a sentence begins.
+export function whoText({ by }: Pick<Mark, "by">, first = false): string {
+  if (by.isMe) return first ? "You" : "you";
+  return by.name ?? `${first ? "Someone" : "someone"} who left the Family`;
+}
 
 // "at 8:05 AM", with the day when that is not today.
 export const atText = (at: number, now: number): string => (startOfDay(at, 0) === startOfDay(now, 0) ? `at ${clockText(at)}` : `${lower(dayText(at, now))}`);

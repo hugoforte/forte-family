@@ -16,7 +16,7 @@ import { userMessage } from "../lib/errors";
 import { fromTyped, kindName, KINDS, toTyped, valueText, type Typed } from "../lib/health";
 import { agoText, formatWhenInYears, noonOf, toLocalInput } from "../lib/time";
 import { linesThrough, stepsOf } from "../lib/trends";
-import { DosesAtAGlance } from "./DosesToday";
+import { DosesAtAGlance, type During } from "./DosesToday";
 import { nameOf, ObservationFields, readerOf, timeOf, WhoseHealth, WhoSees } from "./ObservationFields";
 import { VisitsAtAGlance } from "./VisitsAtAGlance";
 
@@ -25,9 +25,6 @@ type Observation = FunctionReturnType<typeof api.health.latest>[number];
 // What the form to add one hands over when it closes. The browser keeps it
 // with the address, so it says whose it was and what was done, and no value.
 export type FromAdd = { whose: string; message?: string };
-
-// Tells the page that a change runs, and gives back what comes of it.
-type During = <T>(change: Promise<T>) => Promise<T>;
 
 const PAGE = 20;
 const PROPOSED = "Sent to a Parent as a Proposal.";
@@ -105,7 +102,7 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
       <div className="columns">
         <div className="col">
           <PagePart key={person._id} what="The Doses" failed={(text) => text}>
-            <DosesAtAGlance of={of} person={person} />
+            <DosesAtAGlance of={of} person={person} during={during} />
           </PagePart>
           <AtAGlance viewer={viewer} person={person} people={people} of={of} unit={unit} />
           <Link to="/health/add" state={{ whose: person._id }} className="btn btn-primary btn-block">

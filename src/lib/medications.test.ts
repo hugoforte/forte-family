@@ -73,14 +73,15 @@ describe("a Dose", () => {
     expect(standingOf(due(NOW, mark({ status: "takenBack" })), NOW)).toBe("over");
   });
 
-  it("belongs to the day it was due on; yesterday's stay while they are not marked", () => {
+  it("belongs to the day it was due on; yesterday's are apart, by whether they were marked by midnight", () => {
     const midnight = new Date(2026, 11, 26).getTime();
     const last = midnight - 1;
     const evening = midnight - 2 * HOUR;
     const all = [due(evening - 1, mark({ at: evening })), due(evening), due(evening + 1, mark({ at: midnight + MIN })), due(evening + 2, mark({ status: "takenBack", at: evening })), due(last), due(midnight), due(midnight + DAY - 1), due(midnight + DAY), due(midnight - DAY - 1)];
-    const { today, yesterday } = byDay(all, NOW);
+    const { today, yesterday, marked } = byDay(all, NOW);
     expect(today.map((d) => d.dueAt)).toEqual([midnight, midnight + DAY - 1]);
     expect(yesterday.map((d) => d.dueAt)).toEqual([evening, evening + 1, evening + 2, last]);
+    expect(marked.map((d) => d.dueAt)).toEqual([evening - 1]);
   });
 
   it("says when it is due here, and there where the clocks differ", () => {
@@ -91,7 +92,7 @@ describe("a Dose", () => {
   });
 
   it("says who marked it and when", () => {
-    expect([mark(), mark({ by: { name: "Dana Marlowe", isMe: true } }), mark({ by: { isMe: false } })].map(whoText)).toEqual(["Avery Marlowe", "you", "someone who left the Family"]);
+    expect([mark(), mark({ by: { name: "Dana Marlowe", isMe: true } }), mark({ by: { isMe: false } })].map((m) => [whoText(m), whoText(m, true)])).toEqual([["Avery Marlowe", "Avery Marlowe"], ["you", "You"], ["someone who left the Family", "Someone who left the Family"]]);
     expect(atText(NOW - HOUR, NOW)).toBe("at 9:00 AM");
     expect(atText(NOW - DAY, NOW)).toBe("yesterday, 10:00 AM");
   });

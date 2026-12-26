@@ -120,6 +120,14 @@ const due = (medicationId: string, name: string, dueAt: number, dose?: Mark) => 
 const asNeeded = (last: Mark[]) => ({ medicationId: "drops", name: "Blue drops", amount: "2 drops", from: day(1), until: undefined, last }) as unknown as AsNeeded;
 
 const settle = () => vi.advanceTimersByTime(1000);
+// How far down the page the row of the White tablet is, which jsdom cannot say.
+function whiteStandsAt(y: number) {
+  const top = { y };
+  vi.spyOn(HTMLLIElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return { top: this.textContent!.startsWith("White") ? top.y : 0 } as DOMRect;
+  });
+  return top;
+}
 function show(at: string | { pathname: string; state: unknown } = "/health/medications", viewer = dana) {
   state.viewer = viewer;
   if (viewer === theo) state.people = [{ _id: "theo", name: "Theo Marlowe", isMe: true }];
@@ -143,7 +151,8 @@ const now = (...scheduled: DueDose[]) => (state.scheduled.dana = scheduled);
 
 const MORNING = day(26, 8);
 const EVENING = day(26, 20);
-const taken = /^Taken: White tablet 10 mg, 8:00 AM$/;
+const taken = /^Mark as taken: White tablet 10 mg, 8:00 AM$/;
+const MOVED = "The list changed just as you tapped, so that tap did not count. Look at it, then tap again.";
 
 let logged: ReturnType<typeof vi.spyOn>;
 let confirmed: ReturnType<typeof vi.spyOn>;
@@ -189,11 +198,21 @@ describe("today's Doses", () => {
     show();
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Doses today", "What you take"]);
     expect(rows("Doses today")).toEqual([
-      "White tablet 10 mg8:00 AMMarked at 8:05 AM by Avery MarloweTake backTaken",
-      "Oval tablet 10 mg9:00 AMMarked at 9:30 AM by youTake backMissed",
-      "Red tablet 10 mg9:30 AM · 30 min agoTaken back at 9:50 AM by Avery Marlowe. It is not marked now.MissedTaken",
-      "Pink tablet 10 mg10:30 AMTaken",
-      "White tablet 10 mg8:00 PMTaken early",
+      "White tablet 10 mg8:00 AMMarked as taken at 8:05 AM by Avery MarloweTake the mark backTaken",
+      "Oval tablet 10 mg9:00 AMMarked as missed at 9:30 AM by youTake the mark backMissed",
+      "Red tablet 10 mg9:30 AM · 30 min agoNot marked now. Avery Marlowe took the mark back at 9:50 AM.Mark as missedMark as taken",
+      "Pink tablet 10 mg10:30 AMNot marked yetMark as taken",
+      "White tablet 10 mg8:00 PMNot marked yetMark as taken early",
+    ]);
+    // Said aloud too, no button is what is so: each is what it does.
+    const names = within(screen.getByRole("list", { name: "Doses today" })).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(names).toEqual([
+      "Take the mark back: White tablet 10 mg, 8:00 AM",
+      "Take the mark back: Oval tablet 10 mg, 9:00 AM",
+      "Mark as missed: Red tablet 10 mg, 9:30 AM",
+      "Mark as taken: Red tablet 10 mg, 9:30 AM",
+      "Mark as taken: Pink tablet 10 mg, 10:30 AM",
+      "Mark as taken early: White tablet 10 mg, 8:00 PM",
     ]);
   });
 
@@ -204,12 +223,12 @@ describe("today's Doses", () => {
     show();
     fireEvent.click(button(taken));
     marked({ medicationId: "white", dueAt: MORNING, status: "taken" });
-    expect(rows("Doses today")[0]).toBe("White tablet 10 mg8:00 AM · 2 h agoSaving…");
+    expect(rows("Doses today")[0]).toBe("White tablet 10 mg8:00 AM · 2 h agoNot marked yetMark as missedSaving…");
     expect(button("Saving…")).toHaveAttribute("aria-disabled", "true");
     await act(async () => answer());
-    expect(rows("Doses today")[0]).toBe("White tablet 10 mg8:00 AMMarked at 10:00 AM by youUndoTaken");
+    expect(rows("Doses today")[0]).toBe("White tablet 10 mg8:00 AMMarked as taken at 10:00 AM by youUndoTaken");
     // The button is gone, and the keyboard goes to what the row says now.
-    await waitFor(() => expect(screen.getByText("Marked at 10:00 AM by you")).toHaveFocus());
+    await waitFor(() => expect(screen.getByText("Marked as taken at 10:00 AM by you")).toHaveFocus());
   });
 
   it("are marked once by two taps, and by more", async () => {
@@ -222,19 +241,39 @@ describe("today's Doses", () => {
   });
 
   it("let a tap count only for what was in sight when it was made", async () => {
+    const top = whiteStandsAt(200);
     now(due("oval", "Oval tablet", MORNING), due("white", "White tablet", MORNING));
     show();
     // Avery's phone marks the first one, and the rows below it move.
+    top.y = 150;
     now(due("oval", "Oval tablet", MORNING, mark(NOW, avery)), due("white", "White tablet", MORNING));
     refresh();
     vi.advanceTimersByTime(300);
     fireEvent.click(button(taken));
-    fireEvent.click(button(/^Take back: Oval/));
+    expect(screen.getByRole("alert")).toHaveTextContent(MOVED);
+    fireEvent.click(button(/^Take the mark back: Oval/));
+    expect(confirmed).not.toHaveBeenCalled();
     expect(state.calls).toEqual([]);
     settle();
     fireEvent.click(button(taken));
     marked({ medicationId: "white", dueAt: MORNING, status: "taken" });
     await act(async () => {});
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("can be marked one right after the other, also when a row is a line shorter then", async () => {
+    const top = whiteStandsAt(200);
+    const [oval, white] = [due("oval", "Oval tablet", MORNING), due("white", "White tablet", MORNING)];
+    now(oval, white);
+    state.effect = () => ((top.y = 176), now({ ...oval, dose: mark(NOW) }, white));
+    show();
+    fireEvent.click(button(/^Mark as taken: Oval/));
+    await screen.findByRole("button", { name: /^Undo: Oval/ });
+    vi.advanceTimersByTime(300);
+    fireEvent.click(button(taken));
+    marked({ medicationId: "oval", dueAt: MORNING, status: "taken" }, { medicationId: "white", dueAt: MORNING, status: "taken" });
+    await act(async () => {});
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("do not count a tap on a row that appeared under it", () => {
@@ -244,6 +283,7 @@ describe("today's Doses", () => {
     refresh();
     fireEvent.click(button(taken));
     expect(state.calls).toEqual([]);
+    expect(screen.getByRole("alert")).toHaveTextContent(MOVED);
   });
 
   it("say who was first, for the second of two", async () => {
@@ -251,7 +291,7 @@ describe("today's Doses", () => {
     state.effect = () => now(due("white", "White tablet", MORNING, mark(day(26, 9, 59), avery)));
     show();
     fireEvent.click(button(taken));
-    await said("It was marked before you did. Marked at 9:59 AM by Avery Marlowe");
+    await said("It was marked before you tapped. Marked as taken at 9:59 AM by Avery Marlowe");
   });
 
   it("stay as they are when the save fails, and say why", async () => {
@@ -274,6 +314,10 @@ describe("today's Doses", () => {
     expect(state.calls).toEqual([]);
     expect(screen.getByRole("alert")).toHaveTextContent("No connection, so nothing is marked. Try again once there is one.");
     expect(button(taken)).toBeInTheDocument();
+    // What another device marks meanwhile is what is so, and the word goes.
+    now(due("white", "White tablet", MORNING, mark(NOW, avery)));
+    refresh();
+    expect(rows("Doses today")).toEqual(["White tablet 10 mg8:00 AMMarked as taken at 10:00 AM by Avery MarloweTake the mark backTaken"]);
   });
 
   it("say that the page must stay open when the connection goes while one is saved", async () => {
@@ -283,7 +327,7 @@ describe("today's Doses", () => {
     state.connection = { isWebSocketConnected: false, connectionRetries: 1 };
     refresh();
     await said("No connection. This is saved as soon as there is one: keep this page open.");
-    expect(rows("Doses today")[0]).not.toContain("Marked");
+    expect(rows("Doses today")[0]).toContain("Not marked yet");
   });
 
   it("are not marked on a page left open past midnight: it shows the new day first", async () => {
@@ -293,13 +337,35 @@ describe("today's Doses", () => {
     fireEvent.click(button(taken));
     expect(state.calls).toEqual([]);
     await said("It is a new day now, so nothing was marked. Look at the Doses again.");
-    expect(rows("Doses today")).toEqual(["White tablet 10 mg8:00 AMTaken early"]);
-    expect(rows("Not marked yesterday")).toEqual(["White tablet 10 mgYesterday, 8:00 AMMissedTaken", "White tablet 10 mgYesterday, 8:00 PMMissedTaken"]);
+    expect(rows("Doses today")).toEqual(["White tablet 10 mg8:00 AMNot marked yetMark as taken early"]);
+    expect(rows("Doses yesterday")).toEqual(["White tablet 10 mgYesterday, 8:00 AMNot marked yetMark as missedMark as taken", "White tablet 10 mgYesterday, 8:00 PMNot marked yetMark as missedMark as taken"]);
+  });
+
+  it("of yesterday that were marked by midnight are shown on request, and their mark can be taken back", async () => {
+    const white = due("white", "White tablet", day(25, 20), mark(day(25, 20, 5)));
+    now(due("oval", "Oval tablet", day(25, 21)), white, due("red", "Red tablet", day(25, 21), mark(day(25, 21, 5), avery, "missed", "d2")));
+    show();
+    expect(rows("Doses yesterday")).toEqual(["Oval tablet 10 mgYesterday, 9:00 PMNot marked yetMark as missedMark as taken"]);
+    expect(document.body.textContent).not.toContain("White tablet 10 mgYesterday");
+    fireEvent.click(button("Show the 2 Doses that were marked"));
+    expect(rows("Marked yesterday")).toEqual([
+      "White tablet 10 mgYesterday, 8:00 PMMarked as taken yesterday, 8:05 PM by youTake the mark backTaken",
+      "Red tablet 10 mgYesterday, 9:00 PMMarked as missed yesterday, 9:05 PM by Avery MarloweTake the mark backMissed",
+    ]);
+    settle();
+    fireEvent.click(button("Take the mark back: White tablet 10 mg, Yesterday, 8:00 PM"));
+    expect(state.calls).toEqual([["health:takeBackDose", { doseId: "d1", at: day(25, 20, 5) }]]);
+    await act(async () => {});
+    fireEvent.click(button("Hide the 2 Doses that were marked"));
+    expect(screen.queryByRole("list", { name: "Marked yesterday" })).toBeNull();
+    now(white);
+    refresh();
+    expect(button("Show the Dose that was marked")).toBeInTheDocument();
   });
 
   it("ask first when one is marked long before it is due", async () => {
     show();
-    const early = button("Taken early: White tablet 10 mg, 8:00 PM");
+    const early = button("Mark as taken early: White tablet 10 mg, 8:00 PM");
     confirmed.mockReturnValue(false);
     fireEvent.click(early);
     expect(confirmed).toHaveBeenCalledExactlyOnceWith("White tablet is due at 8:00 PM. Mark it as taken now?");
@@ -312,8 +378,8 @@ describe("today's Doses", () => {
 
   it("can be missed, once their time has passed", async () => {
     show();
-    expect(screen.getAllByRole("button", { name: /^Missed/ })).toHaveLength(1);
-    fireEvent.click(button("Missed: White tablet 10 mg, 8:00 AM"));
+    expect(screen.getAllByRole("button", { name: /^Mark as missed/ })).toHaveLength(1);
+    fireEvent.click(button("Mark as missed: White tablet 10 mg, 8:00 AM"));
     marked({ medicationId: "white", dueAt: MORNING, status: "missed" });
     await act(async () => {});
   });
@@ -321,8 +387,20 @@ describe("today's Doses", () => {
   it("are the Doses of whoever is picked", () => {
     show();
     fireEvent.click(button("Theo"));
-    expect(rows("Doses today for Theo")).toEqual(["Cough syrup 10 mg8:00 AM · 2 h agoMissedTaken"]);
+    expect(rows("Doses today for Theo")).toEqual(["Cough syrup 10 mg8:00 AM · 2 h agoNot marked yetMark as missedMark as taken"]);
     expect(document.body.textContent).not.toContain("White tablet");
+  });
+
+  it.each(["/health/medications", "/health"])("keep their Member on %s while one is saved, so that a save that fails is seen", async (page) => {
+    let answer = () => {};
+    state.answer = new Promise((resolve) => (answer = resolve));
+    state.failure = new ConvexError("That Dose is no longer due; look at the list again");
+    show(page);
+    fireEvent.click(button(taken));
+    expect(button("Theo")).toBeDisabled();
+    await act(async () => answer());
+    expect(screen.getByRole("alert")).toHaveTextContent("That Dose is no longer due");
+    expect(button("Theo")).toBeEnabled();
   });
 
   it("are marked by a Parent for a Child whose changes wait", () => {
@@ -331,7 +409,7 @@ describe("today's Doses", () => {
     state.scheduled.theo = state.scheduled.dana;
     show(undefined, theo);
     expect(screen.getByText("A Parent marks your Doses.")).toBeInTheDocument();
-    expect(rows("Doses today")).toEqual(["White tablet 10 mg8:00 AMMarked at 10:00 AM by Avery MarloweTaken", "White tablet 10 mg8:00 PM"]);
+    expect(rows("Doses today")).toEqual(["White tablet 10 mg8:00 AMMarked as taken at 10:00 AM by Avery MarloweTaken", "White tablet 10 mg8:00 PMNot marked yet"]);
   });
 
   it("say so on a day without any, and fail without the list", () => {
@@ -361,15 +439,15 @@ describe("a mark that was wrong", () => {
     show();
     noButton(/^Undo/);
     confirmed.mockReturnValue(false);
-    fireEvent.click(button(/^Take back: White/));
-    fireEvent.click(button(/^Take back: Oval/));
+    fireEvent.click(button(/^Take the mark back: White/));
+    fireEvent.click(button(/^Take the mark back: Oval/));
     expect(confirmed.mock.calls.flat()).toEqual([
-      "You marked this as taken at 8:05 AM. Take that back? Everyone who sees this Dose then reads that you did.",
-      "Avery Marlowe marked this as missed at 9:59 AM. Take that back? Everyone who sees this Dose then reads that you did.",
+      "You marked this as taken at 8:05 AM. Take the mark back? Everyone who sees this Dose then reads that you did.",
+      "Avery Marlowe marked this as missed at 9:59 AM. Take the mark back? Everyone who sees this Dose then reads that you did.",
     ]);
     expect(state.calls).toEqual([]);
     confirmed.mockReturnValue(true);
-    fireEvent.click(button(/^Take back: Oval/));
+    fireEvent.click(button(/^Take the mark back: Oval/));
     expect(state.calls).toEqual([["health:takeBackDose", { doseId: "d2", at: day(26, 9, 59) }]]);
     await act(async () => {});
   });
@@ -381,7 +459,7 @@ describe("a mark that was wrong", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Undo/ }));
     expect(state.calls).toHaveLength(1);
     // Where the button was, the row now says that it is taken.
-    expect(rows("Doses today")[0]).toMatch(/UndoTaken$/);
+    expect(rows("Doses today")[0]).toBe(`White tablet 10 mg8:00 AMMarked as taken at 10:00 AM by youUndoTaken${MOVED}`);
   });
 });
 
@@ -391,17 +469,17 @@ describe("a Medication taken as needed", () => {
   it("says when the last one was, and nothing about the next", () => {
     state.asNeeded.dana = [asNeeded([mark(day(26, 7), avery), before])];
     show();
-    expect(rows("As needed")).toEqual(["Blue drops 2 dropsLast one at 7:00 AM by Avery Marlowe · 3 h agoBefore that: yesterday, 10:30 PM by youTake backTaken"]);
+    expect(rows("As needed")).toEqual(["Blue drops 2 dropsLast one at 7:00 AM by Avery Marlowe · 3 h agoBefore that: yesterday, 10:30 PM by youTake the mark backMark as taken"]);
     cleanup();
     state.asNeeded.dana = [asNeeded([])];
     show();
-    expect(rows("As needed")).toEqual(["Blue drops 2 dropsNone marked yetTaken"]);
+    expect(rows("As needed")).toEqual(["Blue drops 2 dropsNone marked yetMark as taken"]);
   });
 
   it("is marked after the last one that was in sight", async () => {
     state.asNeeded.dana = [asNeeded([before])];
     show();
-    fireEvent.click(button("Taken: Blue drops 2 drops"));
+    fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
     expect(confirmed).not.toHaveBeenCalled();
     marked({ medicationId: "drops", status: "taken", last: "d2" });
     await act(async () => {});
@@ -411,7 +489,7 @@ describe("a Medication taken as needed", () => {
     state.asNeeded.dana = [asNeeded([mark(NOW - 4 * MIN, avery)])];
     show();
     confirmed.mockReturnValue(false);
-    fireEvent.click(button("Taken: Blue drops 2 drops"));
+    fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
     expect(confirmed).toHaveBeenCalledExactlyOnceWith("Avery Marlowe marked one 4 min ago. Mark another one?");
     expect(state.calls).toEqual([]);
   });
@@ -421,8 +499,8 @@ describe("a Medication taken as needed", () => {
     state.result = { status: "already" };
     state.effect = () => (state.asNeeded.dana = [asNeeded([mark(NOW, avery)])]);
     show();
-    fireEvent.click(button("Taken: Blue drops 2 drops"));
-    await said("Someone marked one just before you did, so yours is not added. If you took another one, mark it again. Last one at 10:00 AM by Avery Marlowe · just now");
+    fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
+    await said("The last one changed just before you tapped, so yours is not added. If you took another one, mark it again. Last one at 10:00 AM by Avery Marlowe · just now");
   });
 
   it("is not there before it starts, or once it ended", () => {
@@ -721,7 +799,7 @@ describe("a Child's Medications", () => {
     fireEvent.click(button("Ask a Parent to stop it"));
     expect(confirmed).toHaveBeenLastCalledWith("Ask a Parent to stop this Medication?");
     await said("Sent to a Parent as a Proposal.");
-    fireEvent.click(button(/^Taken: Cough syrup/));
+    fireEvent.click(button(/^Mark as taken: Cough syrup/));
     expect(state.calls.at(-1)).toEqual(["health:markDose", { medicationId: "syrup", dueAt: MORNING, status: "taken" }]);
     await act(async () => {});
   });
@@ -754,13 +832,19 @@ describe("Doses on the Health page", () => {
   it("are today's, to mark there too, with the way to all", async () => {
     now(due("white", "White tablet", day(25, 20)), due("white", "White tablet", MORNING), due("white", "White tablet", EVENING));
     show("/health");
-    expect(rows("Doses today")).toEqual(["White tablet 10 mg8:00 AM · 2 h agoMissedTaken", "White tablet 10 mg8:00 PMTaken early"]);
+    expect(rows("Doses today")).toEqual(["White tablet 10 mg8:00 AM · 2 h agoNot marked yetMark as missedMark as taken", "White tablet 10 mg8:00 PMNot marked yetMark as taken early"]);
     expect(screen.getByRole("link", { name: "1 Dose of yesterday is not marked" })).toHaveAttribute("href", "/health/medications");
     fireEvent.click(button(taken));
     marked({ medicationId: "white", dueAt: MORNING, status: "taken" });
     await act(async () => {});
     fireEvent.click(screen.getByRole("link", { name: "All Medications" }));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Medications");
+  });
+
+  it("are said to load while they do, not left out as if none were due", () => {
+    state.answers = { "health:doses": "loading" };
+    show("/health");
+    expect(screen.getByText("Loading the Doses of today…")).toHaveAttribute("role", "status");
   });
 
   it("are not there when none is due", () => {

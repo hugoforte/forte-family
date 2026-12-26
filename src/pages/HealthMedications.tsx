@@ -11,7 +11,7 @@ import { PagePart, useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { schedulesAt, timingText } from "../lib/medications";
 import { formatDate, startOfDay } from "../lib/time";
-import { DosesToday } from "./DosesToday";
+import { DosesToday, type During } from "./DosesToday";
 import { HealthFormPage, Section } from "./HealthFormPage";
 import { ToProposals } from "./HealthVisits";
 import { MedicationForm } from "./MedicationForm";
@@ -30,12 +30,13 @@ export function HealthMedications({ viewer }: { viewer: Doc<"members"> }) {
       lost="You no longer have Access to this Health. What you wrote about a Medication is not saved."
       open={medication}
       form={(shown) => <MedicationForm viewer={viewer} {...shown} />}
-      lists={({ person, people, notify, clear }) => (
+      lists={({ person, people, notify, clear, during }) => (
         <Lists
           viewer={viewer}
           person={person}
           people={people}
           notify={notify}
+          during={during}
           onOpen={(opened) => {
             clear();
             medication.open(person._id, opened);
@@ -55,6 +56,7 @@ function Lists({
   person,
   people,
   notify,
+  during,
   onOpen,
   onAddAgain,
 }: {
@@ -62,6 +64,7 @@ function Lists({
   person: Person;
   people: Person[];
   notify: Notify;
+  during: During;
   onOpen: (medication: Medication | null) => void;
   onAddAgain: (stopped: Medication) => void;
 }) {
@@ -79,7 +82,7 @@ function Lists({
     <div className="columns">
       <div className="col">
         <PagePart what="The Doses" failed={(text) => text}>
-          <DosesToday of={of} person={person} hasMedications={taken.length > 0} />
+          <DosesToday of={of} person={person} hasMedications={taken.length > 0} during={during} />
         </PagePart>
       </div>
       <div className="col">

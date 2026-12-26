@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
-import { dueIn, endedAt, MAX_TIMES, nextDayIn, parseMedication, sameMedication, startedAt, type Schedule } from "./medicationRules";
+import { dueIn, endedAt, MAX_TIMES, nextDayIn, parseMedication, sameMedication, startedAt, withoutWaiting, type Schedule } from "./medicationRules";
 
 const NY = "America/New_York";
 const HOUR = 60 * 60_000;
@@ -164,6 +164,15 @@ describe("a schedule that changes", () => {
     expect(startedAt(waiting, again, tomorrow)).toEqual([schedule({ until: tomorrow }), { ...again, from: tomorrow }]);
     expect(startedAt(waiting, again, now)).toEqual([schedule({ until: now }), { ...again, from: now }]);
     expect(endedAt(waiting, now)).toEqual([schedule({ until: now })]);
+  });
+
+  it("goes on as if one that has not started had never been asked for", () => {
+    const tomorrow = nextDayIn(now, NY);
+    const earlier = schedule({ until: now - DAY });
+    const waiting = startedAt([earlier, schedule({ from: now - DAY })], next, tomorrow);
+    expect(withoutWaiting(waiting, now)).toEqual([earlier, schedule({ from: now - DAY })]);
+    // From the moment that it starts, it is the one in force.
+    expect(withoutWaiting(waiting, tomorrow)).toEqual(waiting);
   });
 
   it("leaves one that ended before as it was", () => {

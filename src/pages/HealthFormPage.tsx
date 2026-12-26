@@ -5,6 +5,7 @@ import { api } from "../../convex/_generated/api";
 import { PageMessage, type Message, type Notify } from "../design/changedSince";
 import { HealthNav, NoConnection, type Person } from "../design/healthUi";
 import { PagePart, ShowErrorMessage } from "../design/notices";
+import type { During } from "./DosesToday";
 import { WhoseHealth } from "./ObservationFields";
 import type { OpenForm } from "./openForm";
 
@@ -17,8 +18,9 @@ type Props<Opened, Typed> = {
   lost: string;
   open: OpenForm<Opened, Typed>;
   form: (shown: Shown & { onDone: Notify }) => ReactNode;
-  // `clear` takes away the message of the change before.
-  lists: (shown: Shown & { notify: Notify; clear: () => void }) => ReactNode;
+  // `clear` takes away the message of the change before. The page stays with
+  // its Member `during` a change, so that what comes of it is not missed.
+  lists: (shown: Shown & { notify: Notify; clear: () => void; during: During }) => ReactNode;
 };
 
 // A page of Health with a list and one form: Visits, and Medications. The form
@@ -46,6 +48,15 @@ function Content<Opened extends { _id: string }, Typed>({ title, what, lost, ope
     if (carried?.whose !== whose) void navigate(".", { replace: true, state: { whose } });
   }, [carried, whose, navigate]);
   const [message, setMessage] = useState<Message | null>(null);
+  const [running, setRunning] = useState(0);
+  const during: During = async (change) => {
+    setRunning((n) => n + 1);
+    try {
+      return await change;
+    } finally {
+      setRunning((n) => n - 1);
+    }
+  };
 
   // A form with nothing typed in it closes when the Member leaves the page.
   // One that holds something waits for them (openForm.tsx).
@@ -125,6 +136,7 @@ function Content<Opened extends { _id: string }, Typed>({ title, what, lost, ope
           <WhoseHealth
             people={people}
             person={person}
+            disabled={running > 0}
             onPick={(id) => {
               setWhose(id);
               setMessage(null);
@@ -134,7 +146,7 @@ function Content<Opened extends { _id: string }, Typed>({ title, what, lost, ope
         <PageMessage message={message} takesFocus />
         <NoConnection />
         <PagePart key={person._id} what={what} failed={(text) => <div className="col">{text}</div>}>
-          {showLists({ ...shown, notify: setMessage, clear: () => setMessage(null) })}
+          {showLists({ ...shown, notify: setMessage, clear: () => setMessage(null), during })}
         </PagePart>
       </div>
     </>
