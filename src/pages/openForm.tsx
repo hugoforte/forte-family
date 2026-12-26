@@ -40,7 +40,7 @@ export type OpenForm<Opened, Typed> = Unsaved & {
   // Goes on as a new record, with what is typed.
   makeNew: () => void;
   // Starts it again from the record as it is now.
-  load: (opened: Opened) => void;
+  load: (opened: Opened, start?: Typed) => void;
 };
 
 export function openForm<Opened extends { _id: string }, Typed>({ typedOf, isSame }: { typedOf: (opened: Opened | null) => Typed; isSame: (a: Typed, b: Typed) => boolean }) {
@@ -77,7 +77,7 @@ export function openForm<Opened extends { _id: string }, Typed>({ typedOf, isSam
           setForm((now) => (now && (now.saving || isUnsaved(now)) ? now : { whose, opened, opener, start, typed: start, loads: 0, toNote, saving: false, error: null })),
         change: (change) => setForm((now) => now && { ...now, ...change }),
         makeNew: () => setForm((now) => now && { ...now, opened: null, opener: "new", start: typedOf(null), error: null }),
-        load: (opened) => setForm((now) => now && { ...now, opened, start: typedOf(opened), typed: typedOf(opened), loads: now.loads + 1, error: null }),
+        load: (opened, start = typedOf(opened)) => setForm((now) => now && { ...now, opened, start, typed: start, loads: now.loads + 1, saving: false, error: null }),
         close: () => setForm(null),
       }),
       [form, unsaved],

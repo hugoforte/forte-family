@@ -15,6 +15,10 @@ const state = vi.hoisted(() => ({
   people: undefined as unknown,
   documents: {} as Record<string, Report[]>,
   asked: {} as Record<string, unknown[]>,
+  // Of each report, and what a Child asked to make of them.
+  values: {} as Record<string, unknown[]>,
+  valuesAsked: {} as Record<string, unknown>,
+  memberValues: { values: [], more: false } as { values: unknown[]; more: boolean },
   megabytesLeft: undefined as number | undefined,
   isMadeUpOnly: false,
   // A query that fails, or loads, by its name.
@@ -59,6 +63,8 @@ function answerOf(name: string, args: Args): unknown {
   if (name === "health:document") {
     return Object.values(state.documents).flat().find(({ _id }) => _id === args.documentId) ?? new ConvexError("No such record, or it is not yours to open");
   }
+  if (name === "health:values") return { values: state.values[args.documentId] ?? [], asked: state.valuesAsked[args.documentId] };
+  if (name === "health:memberValues") return state.memberValues;
   // What the rest of the app asks for is not under test here.
   return undefined;
 }
@@ -167,6 +173,9 @@ beforeEach(() => {
       theo: [report("t1", "labReport", "Allergy test", day(12, 5))],
     },
     asked: {},
+    values: {},
+    valuesAsked: {},
+    memberValues: { values: [], more: false },
     megabytesLeft: undefined,
     isMadeUpOnly: false,
     answers: {},
@@ -740,5 +749,426 @@ describe("a Child's reports", () => {
     click("Edit");
     expect(screen.getByText(/^Theo asked for a change to this report, which waits in Proposals\. Saving yours ends it\.$/)).toBeVisible();
     await screen.findByText("file of t1, page 1");
+  });
+});
+
+const value = (id: string, name: string, result: string, unit?: string, range?: string) => ({ id, name, result, unit, range, version: 1 });
+const LDL = value("v1", "LDL cholesterol", "142", "mg/dL", "under 100");
+const CRP = value("v2", "CRP", "<5", "mg/L");
+const saved = () => state.calls.filter(([name]) => name === "health:saveValues").map(([, args]) => args);
+const line = (name: string, result: string, unit?: string, range?: string) => ({ name, result, unit, range });
+
+describe("the values of an open report", () => {
+  const openReport = async (title = "Yearly blood test") => {
+    click(new RegExp(`^Open ${title}`));
+    await screen.findByRole("img");
+  };
+  const openForm = async (viewer = dana) => {
+    const router = show("/health/reports", viewer);
+    await openReport(viewer === theo ? "Allergy test" : undefined);
+    click(/^(Type in|Change) the values$/);
+    return router;
+  };
+  const enter = () => fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  // As a hand does it: the field that has the cursor, and Enter.
+  const put = (text: string) => {
+    if (text !== "") fireEvent.change(document.activeElement!, { target: { value: text } });
+    enter();
+  };
+  const what = "What was measured";
+  const range = "The lab's range (can stay empty)";
+  const listed = () => {
+    const list = screen.queryByRole("list", { name: /^The list/ });
+    return list === null ? [] : within(list).getAllByRole("listitem").map((row) => row.textContent!.replace(/ChangeRemove$/, ""));
+  };
+
+  it("stand under its file in the lab's words, and nothing is said of them", async () => {
+    state.values.d1 = [LDL, CRP];
+    show();
+    await openReport();
+    expect(rows("Values")).toEqual(["LDL cholesterol 142 mg/dLThe lab's range: under 100", "CRP <5 mg/L"]);
+    expect(screen.getByText(/^As typed in from the file\. They count in no trend, no Baseline and no Alert/)).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/\b(high|low|good|bad|healthy|abnormal)\b/i);
+  });
+
+  it("are typed with the keyboard alone, line after line, and saved at once", async () => {
+    await openForm();
+    expect(field(what)).toHaveFocus();
+    for (const text of ["LDL cholesterol", "142", "mg/dL", "under 100"]) put(text);
+    expect(field(what)).toHaveFocus();
+    // The unit of the line before is filled in. Enter stops there, and what is
+    // typed takes its place: the hands need not know that it was filled.
+    put("HDL cholesterol");
+    expect(screen.getByText("The unit is that of the value before. Does the report say the same?")).toBeVisible();
+    put("52");
+    const unit = field("Unit");
+    expect(unit).toHaveFocus();
+    expect([unit.value, unit.selectionStart, unit.selectionEnd]).toEqual(["mg/dL", 0, 5]);
+    put("");
+    expect(field(range)).toHaveFocus();
+    put("");
+    for (const text of ["Hepatitis B antigen", "Negative", "", ""]) put(text);
+    expect(listed()).toEqual(["LDL cholesterol 142 mg/dLThe lab's range: under 100", "HDL cholesterol 52 mg/dL", "Hepatitis B antigen negative"]);
+    expect(screen.getByText("Added: Hepatitis B antigen negative.")).toHaveAttribute("role", "status");
+    expect(saved()).toEqual([]);
+    enter();
+    expect(button("Save 3 values")).toHaveFocus();
+    state.values.d1 = [LDL];
+    click("Save 3 values");
+    await status("3 values saved.");
+    expect(saved()).toEqual([{ documentId: "d1", seen: [], lines: [line("LDL cholesterol", "142", "mg/dL", "under 100"), line("HDL cholesterol", "52", "mg/dL"), line("Hepatitis B antigen", "negative")] }]);
+    // The report stays open, and shows them.
+    expect(screen.getByRole("heading", { name: "Yearly blood test" })).toBeVisible();
+    expect(rows("Values")).toHaveLength(1);
+    expect(state.read).toHaveBeenCalledTimes(1);
+  });
+
+  it("show how a result was read before it is in the list", async () => {
+    await openForm();
+    type(what, "Glucose");
+    type("Unit", "mmol/L");
+    for (const [typed, read] of [["5,6", "5.6"], ["5.60", "5.60"], ["< 5", "<5"], ["NEGATIVE", "negative"]]) {
+      type("Result", typed);
+      expect(screen.getByText("The app reads:", { exact: false })).toHaveTextContent(`The app reads: Glucose ${read} mmol/L`);
+    }
+    type("Result", "5.6.1");
+    expect(screen.queryByText("The app reads:", { exact: false })).toBeNull();
+  });
+
+  it.each([
+    ["1,200", "This can be read in two ways. Type 1200 without the comma, or 1.2 with a point."],
+    ["98 mg", /^The app cannot read this result\..*Leave out a line that does not fit/],
+    ["fine", /^The app cannot read this result/],
+  ])("take no result such as %s, and say so in its field", async (typed, said) => {
+    await openForm();
+    put("Ferritin");
+    put(typed);
+    expect(screen.getByRole("alert")).toHaveTextContent(said);
+    expect(field("Result")).toHaveFocus();
+    expect(field("Result")).toHaveAttribute("aria-invalid", "true");
+    expect(field("Result")).toHaveAccessibleDescription(screen.getByRole("alert").textContent!);
+    // Nor does a save go past it: the lines that are fine wait with it.
+    click("Save 1 value");
+    expect(saved()).toEqual([]);
+    type("Result", "38");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("ask to look again at one that can hardly be, and take it only from the button that says so", async () => {
+    await openForm();
+    for (const text of ["LDL cholesterol", "1420", "mg/dL", ""]) put(text);
+    expect(screen.getByRole("alert")).toHaveTextContent("Look at this again. It is not in the list yet.1420 mg/dL is hardly possible for LDL cholesterol. Look at the point and at the unit.");
+    expect(field("Result")).toHaveFocus();
+    // A hand that types on, and a save, do not say yes.
+    enter();
+    click("Add to the list");
+    click("Save 1 value");
+    expect(listed()).toEqual([]);
+    expect(saved()).toEqual([]);
+    // Put right, it is asked no more.
+    type("Result", "142");
+    expect(screen.queryByRole("alert")).toBeNull();
+    type("Result", "1420");
+    click("The report says so: add it");
+    expect(listed()).toEqual(["LDL cholesterol 1420 mg/dL"]);
+    expect(field(what)).toHaveFocus();
+    for (const text of ["LDL", "98", "", ""]) put(text);
+    expect(screen.getByRole("alert")).toHaveTextContent("LDL is in the list already.");
+  });
+
+  it("know the unit and the size of the last one, and convert nothing", async () => {
+    state.memberValues.values = [
+      { ...value("w1", "Zinc", "80", "µg/dL"), documentId: "d2", at: day(11, 16) },
+      { ...value("w0", "Zinc", "9", "g"), documentId: "d2", at: day(3, 1) },
+      // Of this report itself, which is no earlier one.
+      { ...value("v9", "Iron", "90", "mol"), documentId: "d1", at: day(12, 19) },
+    ];
+    await openForm();
+    put("zinc");
+    expect(field("Unit")).toHaveValue("µg/dL");
+    expect(screen.getByText("The unit is that of Nov 16. Does this report say the same?")).toBeVisible();
+    for (const text of ["800", "", ""]) put(text);
+    expect(screen.getByRole("alert")).toHaveTextContent("That is far from the last one, 80 µg/dL on Nov 16. Look at the point.");
+    type("Unit", "µmol/L");
+    expect(screen.getByText("Last time it was in µg/dL. Nothing is converted.")).toBeVisible();
+    click("Clear");
+    // Another name takes the unit along, and one that was typed stays.
+    type(what, "Zinc");
+    fireEvent.blur(field(what));
+    type(what, "Iron");
+    fireEvent.blur(field(what));
+    expect(field("Unit")).toHaveValue("");
+    type("Unit", "mol");
+    type(what, "Zinc");
+    fireEvent.blur(field(what));
+    expect(field("Unit")).toHaveValue("mol");
+  });
+
+  it("are changed and removed in the list, and nothing goes before the save", async () => {
+    state.values.d1 = [LDL, CRP];
+    await openForm();
+    click("Change LDL cholesterol 142 mg/dL");
+    expect(field("Result")).toHaveFocus();
+    expect(field("Result")).toHaveValue("142");
+    expect(listed()[0]).toBe("LDL cholesterol 142 mg/dLThe lab's range: under 100You are changing this one above.");
+    for (const text of ["124", "", ""]) put(text);
+    expect(listed()).toEqual(["LDL cholesterol 124 mg/dLThe lab's range: under 100", "CRP <5 mg/L"]);
+    expect(button("Change LDL cholesterol 124 mg/dL")).toHaveFocus();
+    click("Remove CRP <5 mg/L");
+    expect(button("Put it back")).toHaveFocus();
+    expect(screen.getByText("Removed: CRP <5 mg/L.")).toBeVisible();
+    click("Put it back");
+    expect(listed()).toHaveLength(2);
+    expect(button("Change CRP <5 mg/L")).toHaveFocus();
+    click("Change CRP <5 mg/L");
+    type("Result", "7");
+    click("Leave it as it was");
+    expect(listed()[1]).toBe("CRP <5 mg/L");
+    click("Remove CRP <5 mg/L");
+    click("Save 1 value");
+    await status("1 value saved.");
+    expect(saved()).toEqual([
+      { documentId: "d1", seen: [{ id: "v1", version: 1 }, { id: "v2", version: 1 }], lines: [{ id: "v1", ...line("LDL cholesterol", "124", "mg/dL", "under 100") }] },
+    ]);
+  });
+
+  it("keep a half-typed line when another is to be changed", async () => {
+    state.values.d1 = [LDL];
+    await openForm();
+    put("Ferritin");
+    click("Change LDL cholesterol 142 mg/dL");
+    expect(field(what)).toHaveValue("Ferritin");
+    expect(screen.getByRole("alert")).toHaveTextContent("Type the result");
+    type("Result", "38");
+    type("Unit", "ng/mL");
+    click("Change LDL cholesterol 142 mg/dL");
+    expect(listed()[1]).toBe("Ferritin 38 ng/mL");
+    expect(field(what)).toHaveValue("LDL cholesterol");
+  });
+
+  it("ask before all of them go, and before Cancel loses what was typed", async () => {
+    state.values.d1 = [LDL];
+    await openForm();
+    click("Cancel");
+    expect(confirmed).not.toHaveBeenCalled();
+    click("Change the values");
+    click("Remove LDL cholesterol 142 mg/dL");
+    confirmed.mockReturnValue(false);
+    click("Save");
+    expect(confirmed).toHaveBeenLastCalledWith("Delete the only value of this report?");
+    click("Cancel");
+    expect(confirmed).toHaveBeenLastCalledWith("Leave this without saving it?");
+    expect(saved()).toEqual([]);
+    confirmed.mockReturnValue(true);
+    click("Save");
+    await status("The values are deleted.");
+    expect(saved()).toEqual([{ documentId: "d1", seen: [{ id: "v1", version: 1 }], lines: [] }]);
+  });
+
+  it("are not saved when there are none", async () => {
+    await openForm();
+    click("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("Type a value first");
+    expect(saved()).toEqual([]);
+  });
+
+  it("are sent once, and stay when the save does not come off", async () => {
+    state.values.d1 = [LDL];
+    await openForm();
+    put("Ferritin");
+    put("38");
+    put("ng/mL");
+    let arrive = () => {};
+    state.answer = new Promise((resolve) => (arrive = resolve));
+    state.failure = new Error("Server Error");
+    click("Save 2 values");
+    fireEvent.click(button("Saving…"));
+    expect(field("Result")).toHaveAttribute("readonly");
+    expect(button("Remove LDL cholesterol 142 mg/dL")).toBeDisabled();
+    await act(async () => arrive());
+    expect(saved()).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong. Try again.");
+    expect(listed()).toHaveLength(2);
+    state.failure = null;
+    click("Save 2 values");
+    await status("2 values saved.");
+  });
+
+  it("are shown beside what is typed when someone else changed them meanwhile", async () => {
+    state.values.d1 = [LDL];
+    await openForm();
+    click("Remove LDL cholesterol 142 mg/dL");
+    state.values.d1 = [{ ...LDL, result: "124", version: 2 }, CRP];
+    refresh();
+    const now = within(screen.getByRole("group", { name: "The list of values as it is now" }));
+    expect(now.getAllByRole("listitem")).toHaveLength(2);
+    click("Load the current version");
+    expect(listed()).toEqual(["LDL cholesterol 124 mg/dLThe lab's range: under 100", "CRP <5 mg/L"]);
+    expect(screen.getByText("This is the current version. Make your changes again, then save.")).toHaveFocus();
+    click("Remove CRP <5 mg/L");
+    click("Save 1 value");
+    await status("1 value saved.");
+    expect(saved()).toMatchObject([{ seen: [{ id: "v1", version: 2 }, { id: "v2", version: 1 }] }]);
+  });
+
+  it("wait when the Member goes to another page, and a sign-out asks", async () => {
+    const router = await openForm();
+    put("Ferritin");
+    put("38");
+    put("ng/mL");
+    put("");
+    put("Iron");
+    await act(async () => void (await router.navigate("/health")));
+    await act(async () => void (await router.navigate("/health/reports")));
+    expect(screen.getByText("You did not save this yet.")).toBeVisible();
+    expect(listed()).toEqual(["Ferritin 38 ng/mL"]);
+    expect(field(what)).toHaveValue("Iron");
+    // Where the file could be seen only instead of them, it is a tap away.
+    expect(button("The values")).toHaveAttribute("aria-pressed", "true");
+    await act(async () => void (await router.navigate("/settings")));
+    click(/^Sign out/);
+    expect(screen.getByText(/What you wrote about a report is not saved\./)).toBeVisible();
+    expect(state.signOut).not.toHaveBeenCalled();
+    expect(logged).not.toHaveBeenCalled();
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.history.state, document.title, router.state.location])).not.toMatch(/Ferritin|Iron|38/);
+  });
+
+  it("arrive also when the page is left while they are on their way", async () => {
+    const router = await openForm();
+    put("Ferritin");
+    put("38");
+    let arrive = () => {};
+    state.answer = new Promise((resolve) => (arrive = resolve));
+    click("Save 1 value");
+    // No unit: the page asks first.
+    click("The report says so: add it");
+    click("Save 1 value");
+    await act(async () => void (await router.navigate("/health")));
+    await act(async () => arrive());
+    await act(async () => void (await router.navigate("/health/reports")));
+    expect(screen.getByRole("heading", { name: "Lab Reports and Body Scans" })).toBeVisible();
+    expect(saved()).toHaveLength(1);
+  });
+
+  it("show the file instead on a narrow screen, and the cursor is back in its field after it", async () => {
+    await openForm();
+    put("Ferritin");
+    expect(field("Result")).toHaveFocus();
+    click("The file");
+    expect(document.querySelector("[data-shows]")).toHaveAttribute("data-shows", "file");
+    button("The file").focus();
+    click("The values");
+    expect(field("Result")).toHaveFocus();
+    expect(field(what)).toHaveValue("Ferritin");
+  });
+
+  it("have a keyboard with letters for a word", async () => {
+    await openForm();
+    expect(field("Result")).toHaveAttribute("inputmode", "decimal");
+    fireEvent.click(screen.getByText("Type the result with < or a word"));
+    expect(field("Result")).toHaveAttribute("inputmode", "text");
+    expect(field("Result")).toHaveFocus();
+  });
+
+  it("go with their report, which its questions say", async () => {
+    state.values.d1 = [LDL, CRP];
+    show();
+    await openReport();
+    confirmed.mockReturnValue(false);
+    click("Delete");
+    expect(confirmed).toHaveBeenLastCalledWith("Delete this report, its file and its 2 values? They leave the app at once. The nightly Backups hold a copy for 30 more nights.");
+    click("Edit");
+    type("Title", "Blood test");
+    click("Save");
+    await screen.findByText("Report saved.");
+    expect(confirmed).toHaveBeenCalledTimes(1);
+    click(/^Open Yearly/);
+    await screen.findByRole("img");
+    click("Edit");
+    type("Its date", "2026-12-18");
+    click("Save");
+    expect(confirmed).toHaveBeenLastCalledWith("Its 2 values get the new date too. Save it?");
+    expect(state.calls).toHaveLength(1);
+  });
+
+  it("cannot be shown when they do not load, and the report still is", async () => {
+    state.answers = { "health:values": new Error("Server Error") };
+    show();
+    await openReport();
+    expect(screen.getByRole("alert")).toHaveTextContent("The values could not load.");
+    expect(screen.queryByRole("button", { name: /the values$/ })).toBeNull();
+    confirmed.mockReturnValue(false);
+    click("Delete");
+    expect(confirmed).toHaveBeenLastCalledWith(expect.stringMatching(/^Delete this report, its file and the values typed in from it\?/));
+  });
+
+  it("of a Child go to a Parent as one Proposal, and wait in sight", async () => {
+    state.values.t1 = [LDL];
+    state.result = { status: "proposed" };
+    await openForm(theo);
+    for (const text of ["CRP", "<5", "mg/L", ""]) put(text);
+    state.valuesAsked.t1 = { proposalId: "p", lines: [LDL, line("CRP", "<5", "mg/L")] };
+    click("Send 2 values to a Parent");
+    await status("Sent to a Parent as a Proposal.");
+    expect(rows("1 value to add")).toEqual(["CRP <5 mg/L"]);
+    expect(screen.getByText("1 other value stays as it is.")).toBeVisible();
+    expect(screen.getByText("It waits for their answer.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /the values$/ })).toBeNull();
+  });
+
+  it("are typed in only once a Parent said yes to the report", async () => {
+    state.documents.theo = [report("t1", "labReport", "Allergy test", day(12, 5), { isWaiting: true })];
+    show("/health/reports", theo);
+    await openReport("Allergy test");
+    expect(screen.getByText("The values can be typed in once a Parent said yes to the report.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /the values$/ })).toBeNull();
+  });
+
+  it("tell a Parent that their own save ends the Child's ask", async () => {
+    state.valuesAsked.t1 = { proposalId: "p", lines: [line("CRP", "<5")] };
+    show();
+    click("Theo");
+    await openReport("Allergy test");
+    expect(screen.getByText("Theo asked for this:")).toBeVisible();
+    click("Type in the values");
+    expect(screen.getByText("Theo asked for a change to these values, which waits in Proposals. Saving yours ends it.")).toBeVisible();
+  });
+});
+
+describe("the values of all reports", () => {
+  const of = (id: string, documentId: string, at: number, name: string, result: string, unit?: string) => ({ ...value(id, name, result, unit), documentId, at });
+
+  it("are the newest of each test, the earlier ones a tap away, and each opens its report", async () => {
+    state.memberValues.values = [of("a", "d1", day(12, 19), "LDL cholesterol", "142", "mg/dL"), of("b", "d1", day(12, 19), "CRP", "<5", "mg/L"), of("c", "d2", day(11, 16), "LDL", "3.9", "mmol/L")];
+    show();
+    const list = screen.getByRole("list", { name: "Values from the reports" });
+    expect([...list.children].map((row) => row.textContent)).toEqual(["LDL cholesterol 142 mg/dLDec 19OpenShow 1 earlier of LDL cholesterolLDL 3.9 mmol/LNov 16Open", "CRP <5 mg/LDec 19Open"]);
+    expect(screen.queryByRole("list", { name: "Earlier values of LDL cholesterol" })).toBeNull();
+    click("Show 1 earlier of LDL cholesterol");
+    click("Open the report of LDL 3.9 mmol/L, Nov 16");
+    await screen.findByRole("img");
+    expect(screen.getByRole("heading", { name: "Scan at the gym" })).toHaveFocus();
+    click("Back to the reports");
+    expect(button("Open the report of LDL 3.9 mmol/L, Nov 16")).toHaveFocus();
+  });
+
+  it("are the first eight until the Member asks for the rest, and say when some are missing", () => {
+    state.memberValues = { values: Array.from({ length: 10 }, (_, i) => of(`x${i}`, "d1", day(12, 19), `Test ${i}`, "1")), more: true };
+    show();
+    const list = () => screen.getByRole("list", { name: "Values from the reports" }).children.length;
+    expect(list()).toBe(8);
+    expect(screen.getByText(/The oldest ones are not shown here: open their report\./)).toBeVisible();
+    click("Show all 10");
+    expect(list()).toBe(10);
+  });
+
+  it("are no part of a page without any, and take no list along when they fail", () => {
+    show();
+    expect(screen.queryByRole("heading", { name: /^Values/ })).toBeNull();
+    cleanup();
+    state.answers = { "health:memberValues": new Error("Server Error") };
+    show();
+    expect(screen.getByRole("alert")).toHaveTextContent("The values could not load.");
+    expect(rows("Reports")).toHaveLength(2);
   });
 });

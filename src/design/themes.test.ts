@@ -93,13 +93,25 @@ it("works out contrast as WCAG does", () => {
 // Of a report it prints the whole page, and not the one made for the screen.
 it("prints neither the tab bar, the link to skip it, nor what moves a report", () => {
   const hidden = rulesOf(parts).filter((rule) => (rule.parent as AtRule).params === "print" && rule.nodes.some((d) => d.toString() === "display: none"));
-  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link", ".doc-tools", ".doc-page > .doc-whole + canvas"]);
+  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link", ".doc-tools", ".beside-switch", ".doc-page > .doc-whole + canvas"]);
 });
 
 // One that is larger than its column on the screen would lose its right side.
 it("prints a report as wide as the paper, however large it is shown", () => {
   const wide = rulesOf(parts).filter((rule) => rule.nodes.some((d) => d.toString() === "width: 100%") && selectorsOf(rule).some((s) => s.includes(".doc-whole")));
   expect(wide.map((rule) => [(rule.parent as AtRule).params, ...selectorsOf(rule)])).toEqual([["print", ".doc-page[data-zoom] > .doc-whole"]]);
+});
+
+// What the screen gives a height would run over the words below it on paper.
+it("prints a report whole, wherever the screen keeps it low", () => {
+  const classes = (selector: string) => selector.match(/[.[:][\w-]+/g)!.length;
+  const limits = rulesOf(parts).flatMap((rule) =>
+    selectorsOf(rule)
+      .filter((s) => s.endsWith(".doc-page") && rule.nodes.some((d) => d.toString().startsWith("max-height")))
+      .map((s) => ({ isPrint: (rule.parent as AtRule).params === "print", classes: classes(s) })),
+  );
+  expect(limits.at(-1)?.isPrint).toBe(true);
+  expect(limits.at(-1)?.classes).toBe(Math.max(...limits.map((limit) => limit.classes)));
 });
 
 // ---------- Every theme ----------

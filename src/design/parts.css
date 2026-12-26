@@ -385,6 +385,46 @@
   .doc-page[data-zoom="1"] > canvas { width: 150%; }
   .doc-page[data-zoom="2"] > canvas { width: 200%; }
   .doc-page[data-zoom="3"] > canvas { width: 300%; }
+  /* The file beside the values that are typed from it. Without room for both,
+     one of them shows at a time, and the switch stays in reach. */
+  .file-beside { container-type: inline-size; display: flex; flex-direction: column; gap: var(--ff-gap); min-width: 0; }
+  .file-beside > .beside-switch { position: sticky; top: 0; z-index: 10; }
+  .seg.beside-switch > button { padding: 0 0.25rem; }
+  .file-beside[data-shows="values"] > .columns > .col:first-child, .file-beside[data-shows="file"] > .columns > .col:last-child { display: none; }
+  /* Not under the switch, nor its label. */
+  .file-beside :is(input, button) { scroll-margin: 7rem 0 5rem; }
+  .value-fields { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+  .value-fields > .field { flex: 1 1 7rem; }
+  .value-fields > [data-field="name"] { flex-basis: 100%; }
+  .value-fields > [data-field="range"] { flex-basis: 12rem; }
+  .value-reads { min-height: 2.5rem; }
+  .value-reads > .term { font-weight: var(--ff-bold); color: var(--ff-ink-term); }
+  .value-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.75rem; min-height: 2.75rem; }
+  .value-said > p { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+  .value-acts { display: flex; flex-wrap: wrap; }
+  .value-earlier { flex: 1 1 100%; min-width: 0; }
+  .value-earlier > .list { margin-left: 0.75rem; padding-left: 0.75rem; border-left: 3px solid var(--ff-hair); }
+  /* The unit stays with its number where the line has room for both. */
+  .report-result { display: inline-block; max-width: 100%; font-weight: var(--ff-bold); }
+  .look-twice { padding-left: 0.75rem; border-left: 3px solid var(--ff-warn-ink); }
+  /* The lines that a Parent decides about, and their file: it stays in sight
+     above them as they scroll, or beside them where both have room. */
+  .proposed-values { container-type: inline-size; min-width: 0; background: inherit; }
+  .proposed-beside { display: grid; gap: 0.75rem var(--ff-gap); background: inherit; }
+  .proposed-lines { display: grid; gap: 0.75rem; min-width: 0; }
+  /* Large text leaves no room for the lines under it. */
+  @media (min-height: 700px) {
+    @container (min-width: 17rem) {
+      .proposed-beside > .doc-file { position: sticky; top: 0; z-index: 1; padding: 0.5rem 0; background: inherit; }
+      .proposed-beside .doc-page { max-height: 40vh; }
+    }
+  }
+  @media (pointer: coarse) {
+    .key-hint { display: none; }
+  }
+  @media (pointer: fine), (pointer: none) {
+    .btn.touch-only { display: none; }
+  }
   .row-title > .meta { font-size: inherit; line-height: inherit; font-weight: 400; }
   .subline { display: block; }
   .empty { display: flex; align-items: center; gap: 0.75rem; font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
@@ -560,6 +600,17 @@
     .page-columns .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ff-col-min)), 1fr)); align-items: start; gap: var(--ff-gap) var(--ff-col-gap); }
     .page-columns .col { display: flex; flex-direction: column; gap: var(--ff-gap); min-width: 0; }
     .page-columns .col:empty { display: none; }
+    /* The file and its lines need the width of the page. */
+    .page-columns .columns:has(.proposed-values) { grid-template-columns: minmax(0, 1fr); }
+    /* Two columns of --ff-col-min and the gap between them. */
+    @container (min-width: 42rem) {
+      .proposed-beside { grid-template-columns: 1fr 1fr; align-items: start; }
+      .proposed-beside > .doc-file { position: sticky; top: 1rem; padding: 0; }
+      .proposed-beside .doc-page { max-height: 80vh; }
+      .file-beside > .beside-switch { display: none; }
+      .file-beside[data-shows] > .columns > .col:nth-child(n) { display: flex; }
+      .file-beside > .columns > .col:first-child { position: sticky; top: 1rem; }
+    }
     /* A little narrower still fits that line, and keeps two cards beside each
        other in the narrowest of these columns. */
     .obs-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
@@ -602,8 +653,10 @@
     /* A printer leaves out backgrounds, and the sign on one with them. */
     .dose-mark > svg { background: none; color: inherit; }
     /* All of the page of a report, and none of what moves it. */
-    .doc-tools { display: none; }
-    .doc-page { max-height: none; overflow: visible; }
+    .doc-tools, .beside-switch { display: none; }
+    .proposed-beside > .doc-file { position: static; }
+    .file-beside[data-shows] > .columns > .col:nth-child(n) { display: contents; }
+    .doc-file .doc-page { max-height: none; overflow: visible; }
     /* As wide as the paper, however large it is on the screen. */
     .doc-page[data-zoom] > .doc-whole { display: block; width: 100%; }
     .doc-page > .doc-whole + canvas { display: none; }

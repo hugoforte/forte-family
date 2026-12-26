@@ -91,11 +91,15 @@ describe("a line", () => {
       { unit: long(MAX_VALUE_UNIT) },
       { range: long(MAX_VALUE_RANGE) },
       { result: "62.519 mg/dL" },
-      { unit: "62.519" },
       { unit: "<62,519" },
+      { unit: "62.519" },
     ].map((over) => refusal(() => parseLine({ ...LINE, ...over })));
     for (const said of refusals) expect(said).not.toMatch(/62[.,]?519|no refusal/);
     expect(refusals.at(-1)).toBe("This is a number, not a unit");
+  });
+
+  it.each(["under 62.519", "< 130", "≥40 mg/dL", "65 to 99", "65-99", "65,5 – 99"])("takes no range such as %s for a unit", (unit) => {
+    expect(refusal(() => parseLine({ ...LINE, unit }))).toBe("This is a range, not a unit");
   });
 
   it("takes a unit with a number in it", () => {

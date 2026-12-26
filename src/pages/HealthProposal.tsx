@@ -13,17 +13,20 @@ import { formatWhenInYears } from "../lib/time";
 import { changedInMedication } from "../lib/medications";
 import { changedInDocument } from "../lib/documents";
 import { changedParts } from "../lib/visits";
+import { countText } from "../lib/reportValues";
 import { DocumentText } from "./DocumentText";
 import { FileView, useKeptFile } from "./FileView";
 import { MedicationText } from "./MedicationText";
+import { ValuesChange } from "./ReportValueText";
 import { VisitText } from "./VisitText";
 
 type OfObservation = NonNullable<FunctionReturnType<typeof api.health.proposed>>;
 type OfVisit = NonNullable<FunctionReturnType<typeof api.health.proposedVisit>>;
 type OfMedication = NonNullable<FunctionReturnType<typeof api.health.proposedMedication>>;
 type OfDocument = NonNullable<FunctionReturnType<typeof api.health.proposedDocument>>;
+type OfValues = NonNullable<FunctionReturnType<typeof api.health.proposedValues>>;
 
-const isAbout = (what: "visit" | "medication" | "document", kind: string) => kind.startsWith(`${what}.`);
+const isAbout = (what: "visit" | "medication" | "document" | "values", kind: string) => kind.startsWith(`${what}.`);
 
 // What a Parent decides about a Child's Health. The Proposal's own words name
 // the kind of record only, so the record itself is read when the Parent opens
@@ -50,10 +53,16 @@ export function HealthProposal({
   const queries = useMemo((): RequestForQueries => {
     if (!open) return {};
     if (isAbout("medication", kind)) return { change: { query: api.health.proposedMedication, args: { proposalId, knowsEvery: true } } };
-    const query = isAbout("visit", kind) ? api.health.proposedVisit : isAbout("document", kind) ? api.health.proposedDocument : api.health.proposed;
+    const query = isAbout("visit", kind)
+      ? api.health.proposedVisit
+      : isAbout("document", kind)
+        ? api.health.proposedDocument
+        : isAbout("values", kind)
+          ? api.health.proposedValues
+          : api.health.proposed;
     return { change: { query, args: { proposalId } } };
   }, [open, kind, proposalId]);
-  const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | OfDocument | null | undefined | Error;
+  const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | OfDocument | OfValues | null | undefined | Error;
 
   // The button that opened it is gone, so what it opened takes the focus.
   const shown = useRef<HTMLDivElement>(null);
@@ -62,8 +71,9 @@ export function HealthProposal({
   }, [open]);
 
   // A report is seen once its file is, which loads after the words about it.
+  // So are its values: a Parent holds them beside the file.
   const [isFileSeen, setFileSeen] = useState(false);
-  const ready = change !== undefined && change !== null && !(change instanceof Error) && (isFileSeen || !isAbout("document", kind));
+  const ready = change !== undefined && change !== null && !(change instanceof Error) && (isFileSeen || !(isAbout("document", kind) || isAbout("values", kind)));
   if (change instanceof Error && !(change instanceof ConvexError)) console.error("The record of a Proposal could not load:", change);
   return (
     <>
@@ -81,6 +91,8 @@ export function HealthProposal({
             <MedicationChange {...(change as OfMedication)} isStop={kind === "medication.stop"} />
           ) : isAbout("document", kind) ? (
             <DocumentChange {...(change as OfDocument)} onSeen={() => setFileSeen(true)} />
+          ) : isAbout("values", kind) ? (
+            <ValuesBesideFile {...(change as OfValues)} onSeen={() => setFileSeen(true)} />
           ) : (
             <ObservationChange {...(change as OfObservation)} unit={unit} />
           )}
@@ -133,14 +145,41 @@ function VisitChange({ now, then }: OfVisit) {
   );
 }
 
-function DocumentChange({ documentId, now, then, onSeen }: OfDocument & { onSeen: () => void }) {
+function DocumentChange({ documentId, now, then, values, onSeen }: OfDocument & { onSeen: () => void }) {
   const today = useNow();
   const file = useKeptFile(documentId);
   return (
     <>
       {now && then && <p className="meta">Changes {changedInDocument(now, then)}.</p>}
-      <NowAndThen now={now} then={then} gone="This would be deleted, and its file with it" text={(document) => <DocumentText document={document} now={today} />} />
+      <NowAndThen
+        now={now}
+        then={then}
+        gone={values > 0 ? `This would be deleted, with its file and its ${countText(values)}` : "This would be deleted, and its file with it"}
+        text={(document) => <DocumentText document={document} now={today} />}
+      />
+      {now && then && now.at !== then.at && values > 0 && <p className="meta">{values === 1 ? "Its value gets the new date too." : `Its ${countText(values)} get the new date too.`}</p>}
       <FileView file={file} label="The file" onSeen={onSeen} />
+    </>
+  );
+}
+
+function ValuesBesideFile({ documentId, document, now, then, onSeen }: OfValues & { onSeen: () => void }) {
+  const today = useNow();
+  const file = useKeptFile(documentId);
+  return (
+    <>
+      <div>
+        <p className="meta">The values of this report, as they were typed in. Hold them beside its file before you approve them.</p>
+        <DocumentText document={document} now={today} />
+      </div>
+      <div className="proposed-values">
+        <div className="proposed-beside">
+          <FileView file={file} label="The file" onSeen={onSeen} />
+          <div className="proposed-lines">
+            <ValuesChange now={now} then={then} today={today} isDeciding />
+          </div>
+        </div>
+      </div>
     </>
   );
 }

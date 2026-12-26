@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -6,17 +6,20 @@ import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { DOCUMENT_KINDS, MAX_FAMILY, MAX_FILE, MB, parseDocument } from "../../convex/lib/documentRules";
 import type { DocumentAsk } from "../../convex/lib/documents";
-import { LoadedCurrent, SaveProblem, type Notify } from "../design/changedSince";
+import { LoadedCurrent, PageMessage, SaveProblem, type Notify } from "../design/changedSince";
 import { NoConnection, type Person } from "../design/healthUi";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { prepare, saveCopy } from "../lib/files";
+import { countText } from "../lib/reportValues";
 import { fromDateInput, noonOf, toLocalInput } from "../lib/time";
 import { DocumentText, documentLine } from "./DocumentText";
 import { FileView, useKeptFile, usePickedFile, type ShownFile } from "./FileView";
 import { ToProposals } from "./HealthVisits";
 import { nameOf, WhoSees } from "./ObservationFields";
-import { useOpenDocument, type HealthDocument, type TypedDocument } from "./openDocument";
+import { typedFrom, typedOf, useOpenDocument, type HealthDocument, type TypedDocument } from "./openDocument";
+import { ReportValueText, ValuesChange } from "./ReportValueText";
+import { ValuesForm } from "./ValuesForm";
 
 const PROPOSED = "Sent to a Parent as a Proposal.";
 
@@ -45,7 +48,7 @@ export function DocumentPage(shown: Shown) {
   const { form, unsaved, open } = useOpenDocument();
   const { opened, whose } = form!;
   // Also when the Member had left it half changed.
-  const [isEditing, setEditing] = useState(unsaved || opened === null);
+  const [isEditing, setEditing] = useState((unsaved && form!.typed.values === null) || opened === null);
   if (opened === null) return <AddDocument {...shown} />;
   return <OpenedDocument {...shown} opened={opened} isEditing={isEditing} onEdit={(current) => {
     // As it is now: it may have changed while it was looked at.
@@ -208,20 +211,32 @@ function Picked({ file }: { file: File }) {
   );
 }
 
+type Values = FunctionReturnType<typeof api.health.values>;
 type Opened = Shown & { opened: HealthDocument; isEditing: boolean; onEdit: (current: HealthDocument) => void };
 
 function OpenedDocument(shown: Opened) {
   const { opened, person } = shown;
   const { form } = useOpenDocument();
-  // As it is now, and what the Child asked about it.
+  // As it is now, its values, and what the Child asked about it.
   const queries = useMemo(
-    (): RequestForQueries => ({ live: { query: api.health.document, args: { documentId: opened._id } }, asked: { query: api.health.documentsAsked, args: { memberId: person._id } } }),
+    (): RequestForQueries => ({
+      live: { query: api.health.document, args: { documentId: opened._id } },
+      asked: { query: api.health.documentsAsked, args: { memberId: person._id } },
+      values: { query: api.health.values, args: { documentId: opened._id } },
+    }),
     [opened._id, person._id],
   );
-  const { live, asked } = useQueries(queries) as { live?: HealthDocument | Error; asked?: DocumentAsk[] | Error };
+  const { live, asked, values } = useQueries(queries) as { live?: HealthDocument | Error; asked?: DocumentAsk[] | Error; values?: Values | Error };
   // Its file goes from the page with it, and from the page's memory.
   if (live instanceof ConvexError && !form!.saving) return <Gone />;
-  return <FileAndForm {...shown} current={live && !(live instanceof Error) ? live : opened} ask={Array.isArray(asked) ? asked.find(({ documentId }) => documentId === opened._id) : undefined} />;
+  return (
+    <FileAndForm
+      {...shown}
+      current={live && !(live instanceof Error) ? live : opened}
+      ask={Array.isArray(asked) ? asked.find(({ documentId }) => documentId === opened._id) : undefined}
+      values={values}
+    />
+  );
 }
 
 function Gone() {
@@ -244,9 +259,14 @@ function Gone() {
   );
 }
 
-function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit, current, ask }: Opened & { current: HealthDocument; ask: DocumentAsk | undefined }) {
-  const { form, close } = useOpenDocument();
-  const { saving, error } = form!;
+function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit, current, ask, values }: Opened & { current: HealthDocument; ask: DocumentAsk | undefined; values: Values | undefined | Error }) {
+  const { form, unsaved, open, load, close } = useOpenDocument();
+  const { typed, opener, saving, error } = form!;
+  const isTyping = typed.values !== null;
+  const known = values instanceof Error ? undefined : values;
+  const count = known?.values.length ?? 0;
+  // What came of the values: the report stays open after a save of them.
+  const [message, setMessage] = useState<string | null>(null);
   const now = useNow();
   const heading = useTop();
   const remove = useMutation(api.health.removeDocument);
@@ -255,10 +275,19 @@ function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit
   const isChild = viewer.role === "child";
 
   function deleteIt() {
-    const what = isChild ? "Ask a Parent to delete this report and its file?" : "Delete this report and its file? The file leaves the app at once. The nightly Backups hold a copy for 30 more nights.";
+    // Also while it is not known how many there are.
+    const its = known === undefined ? "this report, its file and the values typed in from it" : count > 0 ? `this report, its file and its ${countText(count)}` : "this report and its file";
+    const what = isChild ? `Ask a Parent to delete ${its}?` : `Delete ${its}? ${count > 0 ? "They leave" : "The file leaves"} the app at once. The nightly Backups hold a copy for 30 more nights.`;
     if (!window.confirm(what)) return;
     const asSeen = { documentId: opened._id, version: current.version };
     void save(() => remove(asSeen), "Report deleted, and its file with it.");
+  }
+
+  function typeValues() {
+    if (!known) return;
+    setMessage(null);
+    // As they are now: they may have changed while they were looked at.
+    open(form!.whose, current, { opener, start: { ...typedOf(current), values: typedFrom(known.values) } });
   }
 
   // One that waits is not changed, and a Child asks once at a time.
@@ -272,15 +301,19 @@ function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit
           {!person.isMe && ` · ${nameOf(person, people)}`}
         </p>
       </div>
-      <div className="columns">
-        <div className="col">
+      <PageMessage message={message} takesFocus />
+      <Beside
+        isTyping={isTyping}
+        file={(isShown) => (
           <div className="card gap-3">
-            <FileView file={file} label={`The file of ${current.title}`} />
+            <FileView file={file} label={`The file of ${current.title}`} isShown={isShown} />
           </div>
-        </div>
-        <div className="col">
-          {isEditing ? (
-            <EditDocument viewer={viewer} person={person} people={people} onDone={onDone} opened={opened} current={current} theirs={!isChild && ask !== undefined} />
+        )}
+      >
+          {isTyping ? (
+            <ValuesForm viewer={viewer} child={nameOf(person, people)} current={current} live={known} onSaved={setMessage} onLeave={() => leave(unsaved, () => load(current))} />
+          ) : isEditing ? (
+            <EditDocument viewer={viewer} person={person} people={people} onDone={onDone} opened={opened} current={current} values={count} theirs={!isChild && ask !== undefined} />
           ) : (
             <div className="card gap-4">
               {ask && <Asked ask={ask} viewer={viewer} name={nameOf(person, people)} now={now} />}
@@ -306,10 +339,105 @@ function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit
               )}
             </div>
           )}
+          {!isTyping && !isEditing && <ValuesCard values={values} viewer={viewer} name={nameOf(person, people)} isWaiting={current.isWaiting} disabled={saving} now={now} onType={typeValues} />}
           <WhoSees viewer={viewer} person={person} people={people} />
+      </Beside>
+    </>
+  );
+}
+
+// The file, and beside it what is typed from it. Where both have no room, one
+// of them shows at a time while the values are typed: the other is a tap away,
+// and each stays as it was, with the cursor in its field.
+function Beside({ isTyping, file, children }: { isTyping: boolean; file: (isShown: boolean) => ReactNode; children: ReactNode }) {
+  const [shows, setShows] = useState<"values" | "file">("values");
+  const scrolls = useRef({ values: 0, file: 0 });
+  const field = useRef<HTMLElement | null>(null);
+  function show(next: "values" | "file") {
+    if (next === shows) return;
+    scrolls.current[shows] = window.scrollY;
+    setShows(next);
+  }
+  const isFirst = useRef(true);
+  useLayoutEffect(() => {
+    if (isFirst.current) {
+      isFirst.current = false;
+      return;
+    }
+    if (shows === "values") field.current?.focus({ preventScroll: true });
+    window.scrollTo(0, scrolls.current[shows]);
+  }, [shows]);
+  return (
+    <div data-shows={shows} className={isTyping ? "file-beside" : "contents"}>
+      {isTyping && (
+        <div role="group" aria-label="What to show" className="seg beside-switch">
+          <button type="button" aria-pressed={shows === "values"} onClick={() => show("values")}>
+            The values
+          </button>
+          <button type="button" aria-pressed={shows === "file"} onClick={() => show("file")}>
+            The file
+          </button>
+        </div>
+      )}
+      <div className="columns">
+        <div className="col">{file(!isTyping || shows === "file")}</div>
+        <div
+          className="col"
+          onFocus={(e) => {
+            if (e.target instanceof HTMLInputElement) field.current = e.target;
+          }}
+        >
+          {children}
         </div>
       </div>
-    </>
+    </div>
+  );
+}
+
+function ValuesCard({ values, viewer, name, isWaiting, disabled, now, onType }: { values: Values | undefined | Error; viewer: Doc<"members">; name: string; isWaiting: boolean; disabled: boolean; now: number; onType: () => void }) {
+  const isChild = viewer.role === "child";
+  const known = values instanceof Error ? undefined : values;
+  const asked = known?.asked;
+  const has = known !== undefined && known.values.length > 0;
+  return (
+    <div className="card gap-3">
+      <h2>Values</h2>
+      {values instanceof Error ? (
+        <p role="alert" className="refusal">The values could not load.</p>
+      ) : !known ? (
+        <p role="status" className="meta">Loading…</p>
+      ) : isWaiting ? (
+        <p className="meta">The values can be typed in once a Parent said yes to the report.</p>
+      ) : (
+        <>
+          <p className="meta">
+            {has ? "As typed in from the file. " : "None yet. Type in what the file says, to find a value again without the file. "}
+            They count in no trend, no Baseline and no Alert: another lab can measure in another way.
+          </p>
+          {asked && (
+            <div className="visit-asked">
+              <p className="meta">{isChild ? "You asked a Parent for this:" : `${name} asked for this:`}</p>
+              <ValuesChange now={known.values} then={asked.lines} today={now} />
+              {isChild ? <p className="meta">It waits for their answer.</p> : <ToProposals />}
+            </div>
+          )}
+          {!(isChild && asked) && (
+            <button type="button" disabled={disabled} onClick={onType} className="btn btn-secondary btn-block">
+              {has ? "Change the values" : "Type in the values"}
+            </button>
+          )}
+          {has && (
+            <ul aria-label="Values" className="list">
+              {known.values.map((value) => (
+                <li key={value.id}>
+                  <ReportValueText value={value} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -338,7 +466,7 @@ function Asked({ ask, viewer, name, now }: { ask: DocumentAsk; viewer: Doc<"memb
   );
 }
 
-function EditDocument({ viewer, person, people, onDone, opened, current, theirs }: Shown & { opened: HealthDocument; current: HealthDocument; theirs: boolean }) {
+function EditDocument({ viewer, person, people, onDone, opened, current, values, theirs }: Shown & { opened: HealthDocument; current: HealthDocument; values: number; theirs: boolean }) {
   const { form, unsaved, change, load, close } = useOpenDocument();
   const { typed, saving, error, loads } = form!;
   const edit = useMutation(api.health.editDocument);
@@ -362,6 +490,8 @@ function EditDocument({ viewer, person, people, onDone, opened, current, theirs 
       change({ error: userMessage(err) });
       return;
     }
+    const isMoved = fields.at !== opened.at && values > 0;
+    if (isMoved && !window.confirm(`Its ${countText(values)} ${values === 1 ? "gets" : "get"} the new date too. ${viewer.role === "child" ? "Send it to a Parent?" : "Save it?"}`)) return;
     void save(() => edit({ documentId: opened._id, version: opened.version, ...fields }), "Report saved.");
   }
 

@@ -71,7 +71,9 @@ export function parseLine(raw: Record<string, unknown>): ValueLine & Result {
   const unit = oneLine(raw.unit);
   if (unit.length > MAX_VALUE_UNIT) throw new ConvexError(`A unit is at most ${MAX_VALUE_UNIT} characters`);
   // The result in the field of the unit, or both in one.
-  if (/^[<>≤≥]?\s*[-−+]?\d+([.,]\d+)?$/.test(unit)) throw new ConvexError("This is a number, not a unit");
+  if (/^[-−+]?\d+([.,]\d+)?$/.test(unit)) throw new ConvexError("This is a number, not a unit");
+  // The range, typed one field too early.
+  if (/^(under|over|below|above|less|more|up to|at least|at most|[<>≤≥])/i.test(unit) || /^\d+([.,]\d+)?\s*(to|-|–)\s*\d+([.,]\d+)?$/i.test(unit)) throw new ConvexError("This is a range, not a unit");
   const range = oneLine(raw.range);
   if (range.length > MAX_VALUE_RANGE) throw new ConvexError(`The lab's range is at most ${MAX_VALUE_RANGE} characters`);
   return { name, result: result.text, ...result, unit: unit === "" ? undefined : unit, range: range === "" ? undefined : range };
