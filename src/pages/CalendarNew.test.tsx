@@ -2,7 +2,7 @@
 // with, what the app is asked for, and what is said while the Event is on its way and
 // after. What the times become is tested in lib/newEvent.test.ts. All Events are made
 // up.
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useReducer } from "react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -463,6 +463,43 @@ describe("a Member who leaves the page", () => {
     fireEvent.click(button("Go back to it"));
     expect([here(router), field("What").value]).toEqual(["/calendar/new", "Dentist"]);
     expect(state.signOut).not.toHaveBeenCalled();
+  });
+
+  // The Event goes on without them. "It is lost" would have them add it twice.
+  it.each(["waiting", "notKnown"] as const)("by signing out while it is %s is not told that it is lost", async (status) => {
+    await send();
+    await become({ c1: { status } });
+    fireEvent.click(button("Sign out"));
+    expect(screen.getByRole("heading", { name: "Sign out now?" })).toHaveFocus();
+    const asked = screen.getByText(/^An Event you added may not be on its calendar yet, and once you sign out the app does not tell you whether it got there\./);
+    expect(asked).toHaveTextContent(/you are signed out in 30 seconds\.$/);
+    // It may fail while the question is there, and then it is lost after all.
+    await become({ c1: { status: "failed", reason: "unavailable" } });
+    expect(screen.getByText(/^What you wrote about an Event is not saved\..*it is lost\.$/)).toBeInTheDocument();
+    fireEvent.click(button("Go back to it"));
+    expect(typed()).toEqual(TYPED);
+  });
+
+  it("by signing out leaves by itself once the calendar has the Event", async () => {
+    await send();
+    fireEvent.click(button("Sign out"));
+    expect(state.signOut).not.toHaveBeenCalled();
+    await become({ c1: { status: "sent" } });
+    await waitFor(() => expect(state.signOut).toHaveBeenCalledOnce());
+  });
+
+  it("because the session ended reads that it is gone only when it was not sent", async () => {
+    await send();
+    state.signedIn = false;
+    await refresh();
+    expect([said("alert"), screen.queryByRole("heading", { name: "Add an Event" })]).toEqual([[], null]);
+    cleanup();
+    state.signedIn = true;
+    show();
+    type("What", "Dentist");
+    state.signedIn = false;
+    await refresh();
+    expect(said("alert")).toEqual(["Your session ended before what you wrote or marked was saved, so it is gone. Sign in to do it again."]);
   });
 });
 

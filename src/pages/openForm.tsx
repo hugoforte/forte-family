@@ -54,7 +54,7 @@ export function openForm<Opened extends { _id: string }, Typed>({ typedOf, isSam
   }
 
   // Nothing where no form can be open.
-  const useUnsaved = (): Unsaved | null => useContext(Context);
+  const useUnsaved = (): OpenForm<Opened, Typed> | null => useContext(Context);
 
   function Provider({ children }: { children: ReactNode }) {
     const [form, setForm] = useState<Shown | null>(null);

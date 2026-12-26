@@ -101,7 +101,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   }
 
   // A sign-out that would lose something asks first, with the page hidden.
-  const { unsaved, what, places, close } = useUnsavedForms();
+  const { unsaved, isLost, what, places, close } = useUnsavedForms();
   const [asking, setAsking] = useState(false);
   const signOutButton = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
@@ -174,7 +174,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   );
   return (
     <>
-      {asking && <UnsavedForms unsaved={unsaved} what={what} onBack={goBack} onLose={lose} onSignOut={leave} />}
+      {asking && <UnsavedForms unsaved={unsaved} isLost={isLost} what={what} onBack={goBack} onLose={lose} onSignOut={leave} />}
       {/* Around .shell, which has a display of its own on a laptop. */}
       <div hidden={asking}>{page}</div>
     </>
