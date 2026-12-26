@@ -44,6 +44,8 @@ async function openTab() {
     // As AuthKit does by itself shortly before the access token expires.
     renew: () => act(async () => void (await session.getAccessToken({ forceRefresh: true }).catch(() => {}))),
     startRenewing: () => void session.getAccessToken({ forceRefresh: true }).catch(() => {}),
+    // The token the Convex client gets.
+    token: () => session.getAccessToken({ forceRefresh: true }),
     signOut: () => {
       fireEvent.click(page.getByRole("button", { name: "Sign out" }));
       // With a connection the browser goes to WorkOS, which jsdom cannot.
@@ -303,6 +305,32 @@ describe("after a sign-out while another tab renews the session", () => {
     isIn(robin, "robin");
     robin.close();
     isIn(await openTab(), "robin");
+  });
+});
+
+describe("a page left open while its session ends, and nobody signs out", () => {
+  async function samsSessionEnds() {
+    const sams = await signInAs("sam");
+    workos.sessions.get(workos.cookie!)!.live = false;
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+    return sams;
+  }
+
+  it("does nothing in the name of whoever signs in next, who stays in", async () => {
+    const sams = await samsSessionEnds();
+    const robins = await signInAs("robin");
+    await act(async () => await expect(sams.token()).rejects.toThrow("Someone else is signed in"));
+    await act(async () => await expect(robins.token()).resolves.toBeTruthy());
+    isIn(robins, "robin");
+    sams.close();
+    isIn(await openTab(), "robin");
+  });
+
+  it("goes on when its own Member signs in again", async () => {
+    const sams = await samsSessionEnds();
+    await signInAs("sam");
+    await act(async () => await expect(sams.token()).resolves.toBeTruthy());
+    isIn(sams, "sam");
   });
 });
 

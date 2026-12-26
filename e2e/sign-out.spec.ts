@@ -68,9 +68,10 @@ async function fillInForm(page: Page, { email, password }: Who): Promise<{ asked
 }
 
 // With a connection: the browser goes to WorkOS, which ends the session.
-async function signOutOnline(page: Page): Promise<void> {
+async function signOutOnline(page: Page, { losing }: { losing?: string } = {}): Promise<void> {
   const heard = page.waitForResponse((res) => new URL(res.url()).pathname === "/user_management/sessions/logout", { timeout: 15_000 });
   await page.getByRole("button", { name: "Sign out" }).click();
+  if (losing) await page.getByRole("button", { name: losing }).click();
   expect((await heard).status()).toBeLessThan(400);
 }
 
@@ -282,6 +283,43 @@ test("a note that is lost at a sign-out without a connection holds nobody up, an
     await page.goto("/health/visits");
     await expect(page.getByText(next.email)).toBeVisible();
     await expect(page.getByText(note)).toHaveCount(0);
+  });
+});
+
+test("a mark of a Dose that is on its way at a sign-out holds nobody up, and is not made for the next to sign in", async ({ page }) => {
+  test.slow();
+  await letRedirectsThrough(page);
+  // No change gets through to the backend, so the Convex client goes on with it.
+  const held: string[] = [];
+  await page.routeWebSocket(/\.convex\.cloud\//, (socket) => {
+    const backend = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { type, udfPath } = JSON.parse(String(message)) as { type: string; udfPath?: string };
+      if (type === "Mutation" && udfPath?.startsWith("health")) held.push(udfPath);
+      else backend.send(message);
+    });
+  });
+  await withOwnAccount(async (next) => {
+    let asked = 0;
+    page.on("dialog", (dialog) => (asked++, dialog.accept()));
+    await signInAs(page, TEST_ACCOUNTS.parent.email);
+    await page.goto("/health/medications");
+    const drops = page.getByRole("button", { name: /^Mark as taken: Example drops/ });
+    // A tap does not count while the list has just moved.
+    await expect(async () => {
+      await drops.click({ timeout: 1000 });
+      await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
+    asked = 0;
+    await signOutOnline(page, { losing: "Sign out and lose it" });
+    expect(asked).toBe(0);
+
+    await signInOnce(page, next);
+    await staysIn(page, next);
+    await page.goto("/health/medications");
+    await expect(page.getByText(next.email)).toBeVisible();
+    await expect(page.getByText("Example drops")).toHaveCount(0);
+    expect(held).toHaveLength(1);
   });
 });
 

@@ -1,7 +1,7 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useAuth } from "@workos-inc/authkit-react";
 import { decodeJwt } from "jose";
-import { lastSignOut, loadAnew, rememberSignOut } from "./signedOut";
+import { endPage, lastSignOut, leaveUnasked, loadAnew, rememberSignOut } from "./signedOut";
 
 // A sign-out holds. A session can outlive it in two ways: WorkOS never heard
 // of the sign-out, so AuthKit would let the browser in again without asking,
@@ -14,8 +14,11 @@ import { lastSignOut, loadAnew, rememberSignOut } from "./signedOut";
 //
 // "Newer" compares two times of sign-in, both from WorkOS, so the device's
 // clock has no say. In doubt a session is let in: a Member locked out is worse.
-// Nothing here loads the app anew or goes to AuthKit by itself, so there is no
-// loop: a refused session leaves the sign-in page, which waits for a tap.
+// Nothing here goes to AuthKit by itself, so there is no loop: a refused session
+// leaves the sign-in page, which waits for a tap.
+//
+// And a page is of one Member for as long as it stands. When a session of
+// someone else comes, the page is over: it loads anew once, as theirs.
 
 // When the Member of the ended session had signed in, in WorkOS's seconds.
 const ENDED_KEY = "forteFamily.endedSignIn";
@@ -44,6 +47,8 @@ function keep(key: string, value: string | null): void {
 
 type Session = { id?: string; signedInAt?: number };
 
+// The WorkOS user this page is of, for as long as it stands.
+let whose: string | undefined;
 // This page's session, and whether it is one that ended.
 let session: Session = {};
 let refused = false;
@@ -70,7 +75,11 @@ function isOver({ signedInAt }: Session): boolean {
 // To be called with every access token AuthKit gets.
 export function onSession(accessToken: string): void {
   // WorkOS puts the time of the sign-in in auth_time, and a renewal keeps it.
-  const { sid, auth_time: signedInAt } = decodeJwt<{ sid?: string; auth_time?: number }>(accessToken);
+  const { sub, sid, auth_time: signedInAt } = decodeJwt<{ sid?: string; auth_time?: number }>(accessToken);
+  whose ??= sub;
+  // Someone else signed in on this device meanwhile, in another tab. This page
+  // still shows its first Member, and may hold changes of theirs on the way.
+  if (sub !== whose) return endPage();
   session = { id: sid, signedInAt };
   setRefused(isOver(session));
 }
@@ -104,18 +113,30 @@ export function mustSignInAnew(): boolean {
 export function useSession() {
   const auth = useAuth();
   const over = useSyncExternalStore(subscribe, () => refused);
-  const { isLoading, signOut } = auth;
+  const { isLoading, signOut, getAccessToken: getToken } = auth;
+  // AuthKit keeps one session for all tabs, and renews it for whoever signed in
+  // last. The Convex client sends what is on its way again with the token it
+  // gets here, so one of another Member would make the change theirs.
+  const getAccessToken = useCallback(
+    async (options?: Parameters<typeof getToken>[0]) => {
+      const token = await getToken(options);
+      if (whose !== undefined && decodeJwt(token).sub !== whose) throw new Error("Someone else is signed in on this device now");
+      return token;
+    },
+    [getToken],
+  );
   useEffect(() => {
     if (!over || isLoading) return;
     // Takes it off the device, and ends it at WorkOS.
     Promise.resolve(signOut({ navigate: false })).catch((err: unknown) => console.error("Could not drop a session that ended", err));
   }, [over, isLoading, signOut]);
-  return over ? { ...auth, user: null } : auth;
+  return { ...auth, getAccessToken, user: over ? null : auth.user };
 }
 
 // Signs out on this device, with AuthKit's signOut, which takes the session
 // off it and then leaves for WorkOS.
 export function signOutHere(signOut: () => void): void {
+  leaveUnasked();
   try {
     signOut();
   } catch (err) {

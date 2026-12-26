@@ -8,7 +8,9 @@ import { Icon } from "../design/Icon";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { atText, byDay, canUndo, dueText, isJustNow, sinceText, standingOf, whoText, type AsNeeded, type DueDose, type Mark } from "../lib/medications";
+import { confirmHere } from "../lib/signedOut";
 import { agoText, formatDay, startOfDay } from "../lib/time";
+import { useChangeOf } from "./doseChanges";
 import { useOpenMedication } from "./openMedication";
 
 // What is due today, and a button to mark each. A wrong mark can harm, and so
@@ -153,8 +155,10 @@ const Doses = ({ title, aside, children }: { title: string; aside?: ReactNode; c
 const ParentMarks = ({ person }: { person: Person }) => <p className="meta">{person.isMe ? "A Parent marks your Doses." : "You can look at these Doses, not mark them."}</p>;
 
 // One change of a row at a time, and what came of it. With `ask`, the Member
-// is asked first. `stands` is what the row says, in a word.
-function usePress(isSameDay: () => boolean, stands: string, during: During) {
+// is asked first. `stands` is what the row says, in a word. `alreadyIsLost`: a
+// change that came too late is not made, rather than made by someone else.
+function usePress(dose: string, isSameDay: () => boolean, stands: string, during: During, alreadyIsLost = false) {
+  const keep = useChangeOf(dose, stands);
   const row = useRef<HTMLLIElement>(null);
   const line = useRef<HTMLParagraphElement>(null);
   const seen = useRef({ top: NaN, stands, movedAt: 0 });
@@ -187,21 +191,27 @@ function usePress(isSameDay: () => boolean, stands: string, during: During) {
       setProblem("The list changed just as you tapped, so that tap did not count. Look at it, then tap again.");
       return;
     }
-    if (ask !== undefined && !(window.confirm(ask) && isSameDay())) return;
+    if (ask !== undefined && !(confirmHere(ask) && isSameDay())) return;
     setProblem(null);
     setAlready(false);
+    const failed = () => keep({ stands: seen.current.stands, isRunning: false });
     // It would wait in this page for the connection, and be lost with it.
     if (!isWebSocketConnected) {
       setProblem("No connection, so nothing is marked. Try again once there is one.");
+      failed();
       return;
     }
     pressed.current = true;
     setSaving(true);
+    keep({ stands, isRunning: true });
     try {
       const { status } = await during(send());
       setAlready(status === "already");
+      if (status === "already" && alreadyIsLost) failed();
+      else keep(null);
     } catch (err) {
       setProblem(userMessage(err));
+      failed();
     } finally {
       setSaving(false);
     }
@@ -229,7 +239,7 @@ function DueRow({ d, now, mayMark, isSameDay, isYesterday, during }: RowProps & 
   const mark = useMutation(api.health.markDose);
   const takeBack = useMutation(api.health.takeBackDose);
   const standing = standingOf(d, now);
-  const { row, line, press, saving, already, said } = usePress(isSameDay, standing, during);
+  const { row, line, press, saving, already, said } = usePress(`${medicationId} ${dueAt}`, isSameDay, standing, during);
   const isMarked = standing === "taken" || standing === "missed";
   const due = `${isYesterday ? "Yesterday, " : ""}${dueText(d)}`;
   const what = `${name}${amount === undefined ? "" : ` ${amount}`}, ${due}`;
@@ -302,7 +312,7 @@ function AsNeededRow({ d, now, mayMark, isSameDay, during }: RowProps & { d: AsN
   const [newest, ...before] = last;
   const mark = useMutation(api.health.markDose);
   const takeBack = useMutation(api.health.takeBackDose);
-  const { row, line, press, saving, already, said } = usePress(isSameDay, newest?._id ?? "", during);
+  const { row, line, press, saving, already, said } = usePress(medicationId, isSameDay, newest?._id ?? "", during, true);
   const what = `${name}${amount === undefined ? "" : ` ${amount}`}`;
   const ask = newest && isJustNow(newest.at, now) ? `${whoText(newest, true)} marked one ${agoText(newest.at, now)}. Mark another one?` : undefined;
   return (

@@ -36,32 +36,39 @@ export function rememberSignOut(): void {
 
 const atLoad = lastSignOut();
 let signedOut = false;
+const listeners = new Set<() => void>();
+
+// This page's Member is gone from this device: nothing of theirs may stay in
+// sight, nor be done in their name.
+export function endPage(): void {
+  if (signedOut) return;
+  signedOut = true;
+  listeners.forEach((listener) => listener());
+}
 
 // Looks again only when the page may have been out of sight or another tab
 // wrote it, so the page someone signs out on does not load anew under them.
 // In doubt it loads anew. That happens once: a page that just loaded is not
 // one brought back whole, and has heard nothing yet.
+function look(): void {
+  const last = lastSignOut();
+  if (last === undefined || last !== atLoad) endPage();
+}
+
 function subscribe(listener: () => void): () => void {
-  const hear = () => {
-    if (signedOut) return;
-    signedOut = true;
-    listener();
-  };
-  const look = () => {
-    const last = lastSignOut();
-    if (last === undefined || last !== atLoad) hear();
-  };
   const onStorage = (event: StorageEvent) => {
     if (event.key === SIGNED_OUT_KEY || event.key === null) look();
   };
   const onPageShow = (event: PageTransitionEvent) => {
     if (event.persisted) look();
   };
-  tabs.addEventListener("message", hear);
+  listeners.add(listener);
+  tabs.addEventListener("message", endPage);
   window.addEventListener("storage", onStorage);
   window.addEventListener("pageshow", onPageShow);
   return () => {
-    tabs.removeEventListener("message", hear);
+    listeners.delete(listener);
+    tabs.removeEventListener("message", endPage);
     window.removeEventListener("storage", onStorage);
     window.removeEventListener("pageshow", onPageShow);
   };
@@ -72,6 +79,31 @@ export function useSignedOutSince(): boolean {
   return useSyncExternalStore(subscribe, () => signedOut);
 }
 
+// window.confirm, for a change that must not be made in the name of a Member
+// who is gone. The page hears nothing while the browser's question is open, and
+// whoever is next may be the one who answers it.
+export function confirmHere(question: string): boolean {
+  const isYes = window.confirm(question);
+  const last = lastSignOut();
+  return isYes && !signedOut && (last === undefined || last === atLoad);
+}
+
+// From here on this page is left without the browser asking. The app asked
+// before, where something would be lost, and the browser's own question would
+// hold up a sign-out until somebody answers it. The Convex client has it asked
+// while a change is on its way.
+export function leaveUnasked(): void {
+  isUnasked = true;
+}
+let isUnasked = false;
+// Listens from the start, because it must come before whoever has the browser
+// ask: Chromium calls the listeners of this event in the order they were
+// added, also those that capture.
+window.addEventListener("beforeunload", (event) => {
+  if (isUnasked) event.stopImmediatePropagation();
+});
+
 export function loadAnew(): void {
+  leaveUnasked();
   window.location.reload();
 }

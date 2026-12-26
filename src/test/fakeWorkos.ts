@@ -137,9 +137,18 @@ export class FakeWorkos {
   });
 }
 
+// What the pages of the last browser had to say about leaving them.
+const onLeave: Parameters<Window["addEventListener"]>[] = [];
+
 // A browser that knows nobody, at the address "/", whose requests go to the
 // fake. To be undone with vi.unstubAllGlobals and vi.restoreAllMocks.
 export function freshBrowser(workos: FakeWorkos): void {
+  for (const listener of onLeave.splice(0)) window.removeEventListener(...listener);
+  const listen = window.addEventListener.bind(window) as Window["addEventListener"];
+  vi.spyOn(window, "addEventListener").mockImplementation((...listener: Parameters<Window["addEventListener"]>) => {
+    if (listener[0] === "beforeunload") onLeave.push(listener);
+    listen(...listener);
+  });
   localStorage.clear();
   sessionStorage.clear();
   window.history.replaceState({}, "", "/");

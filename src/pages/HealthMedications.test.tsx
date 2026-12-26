@@ -99,6 +99,7 @@ vi.mock("../lib/push", async (original) => ({ ...(await original<object>()), for
 vi.mock("../lib/signedOut", async (original) => ({ ...(await original<object>()), loadAnew: vi.fn() }));
 
 const { default: App } = await import("../App");
+const { SIGNED_OUT_KEY } = await import("../lib/signedOut");
 
 const MIN = 60_000;
 const day = (date: number, hour = 0, minute = 0) => new Date(2026, 11, date, hour, minute).getTime();
@@ -802,8 +803,149 @@ describe("the form of a Medication", () => {
     state.signedIn = false;
     refresh();
     expect(button("Sign in")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent(/^Your session ended before what you wrote was saved/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Your session ended before what you wrote or marked was saved/);
     expect(document.body.textContent).not.toMatch(/Medication|Health|Oval/);
+  });
+});
+
+describe("a change of a Dose that is not saved at a sign-out", () => {
+  const QUESTION = "A change to a Dose is not saved. With no answer, you are signed out in 30 seconds and it is lost.";
+  const asks = () => screen.queryByText(QUESTION) !== null;
+  const signsOut = () => waitFor(() => expect(state.signOut).toHaveBeenCalledOnce());
+  // A mark that is on its way until the caller lets the answer in.
+  function markOnItsWay(): () => Promise<void> {
+    let answer = () => {};
+    state.answer = new Promise((resolve) => (answer = resolve));
+    fireEvent.click(button(taken));
+    return () => act(async () => answer());
+  }
+
+  it("holds it up until the mark is saved, with the page hidden", async () => {
+    show();
+    const answer = markOnItsWay();
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(true);
+    expect(document.querySelector(".shell")!.parentElement).not.toBeVisible();
+    expect(state.signOut).not.toHaveBeenCalled();
+    await answer();
+    await signsOut();
+    expect(state.calls).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/tablet|Dose/);
+  });
+
+  it("is lost when the Member says so, and is asked about on every page", async () => {
+    const router = show();
+    markOnItsWay();
+    await act(async () => router.navigate("/chores"));
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(true);
+    fireEvent.click(button("Sign out and lose it"));
+    await signsOut();
+    expect(document.body.textContent).not.toMatch(/tablet|Dose/);
+  });
+
+  it("goes on asking when the mark fails meanwhile, and leads back to why", async () => {
+    state.failure = new ConvexError("That Dose is no longer due; look at the list again");
+    show();
+    const answer = markOnItsWay();
+    fireEvent.click(button("Sign out"));
+    await answer();
+    expect(asks()).toBe(true);
+    fireEvent.click(button("Go back to it"));
+    expect(screen.getByRole("alert")).toHaveTextContent("That Dose is no longer due");
+    expect(state.signOut).not.toHaveBeenCalled();
+  });
+
+  it("is asked about when it failed on a page that the Member had left", async () => {
+    state.failure = new Error("Server Error");
+    const router = show();
+    const answer = markOnItsWay();
+    await act(async () => router.navigate("/chores"));
+    await answer();
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(true);
+    await act(async () => fireEvent.click(button("Go back to it")));
+    expect(router.state.location.pathname).toBe("/health/medications");
+    expect(rows("Doses today")[0]).toContain("Not marked yet");
+  });
+
+  it.each([
+    ["without a connection", () => void (state.connection = { isWebSocketConnected: false, connectionRetries: 2 })],
+    ["that the backend refused", () => void (state.failure = new Error("Server Error"))],
+  ])("waits for a retry, for a mark %s", async (_, fail) => {
+    fail();
+    show();
+    fireEvent.click(button(taken));
+    await screen.findByRole("alert");
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(true);
+    fireEvent.click(button("Go back to it"));
+
+    state.failure = null;
+    state.connection = { isWebSocketConnected: true, connectionRetries: 0 };
+    refresh();
+    await act(async () => fireEvent.click(button(taken)));
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(false);
+    await signsOut();
+  });
+
+  it("is nothing any more once someone else marked the Dose", async () => {
+    state.failure = new Error("Server Error");
+    show();
+    fireEvent.click(button(taken));
+    await screen.findByRole("alert");
+    now(due("white", "White tablet", MORNING, mark(NOW, avery)));
+    refresh();
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(false);
+    await signsOut();
+  });
+
+  it("is nothing when someone else marked the Dose just before", async () => {
+    state.result = { status: "already" };
+    state.effect = () => now(due("white", "White tablet", MORNING, mark(NOW, avery)));
+    show();
+    await act(async () => fireEvent.click(button(taken)));
+    expect(rows("Doses today")[0]).toContain("It was marked before you tapped.");
+    fireEvent.click(button("Sign out"));
+    expect(asks()).toBe(false);
+    await signsOut();
+  });
+
+  it("is a Dose taken as needed that was not added, because another one was", async () => {
+    state.asNeeded = { dana: [asNeeded([])] };
+    state.result = { status: "already" };
+    state.effect = () => (state.asNeeded = { dana: [asNeeded([mark(NOW, avery, "taken", "theirs")])] });
+    show();
+    let answer = () => {};
+    state.answer = new Promise((resolve) => (answer = resolve));
+    fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
+    fireEvent.click(button("Sign out"));
+    await act(async () => answer());
+    expect(asks()).toBe(true);
+    fireEvent.click(button("Go back to it"));
+    expect(screen.getByText(/so yours is not added/)).toBeInTheDocument();
+  });
+
+  it("is said to be lost when the session ends first", () => {
+    show();
+    markOnItsWay();
+    state.signedIn = false;
+    refresh();
+    expect(screen.getByRole("alert")).toHaveTextContent("Your session ended before what you wrote or marked was saved, so it is gone. Sign in to do it again.");
+    expect(document.body.textContent).not.toMatch(/tablet|Dose|Health/);
+  });
+
+  it("is not made by a yes to a question that was open when the Member signed out in another tab", () => {
+    show();
+    confirmed.mockImplementation(() => {
+      localStorage.setItem(SIGNED_OUT_KEY, "1");
+      return true;
+    });
+    fireEvent.click(button(/^Mark as taken early/));
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(state.calls).toEqual([]);
   });
 });
 
