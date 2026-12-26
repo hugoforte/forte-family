@@ -240,6 +240,18 @@ describe("the form to share", () => {
     await act(async () => answer());
   });
 
+  it("leaves a Member who went elsewhere while it was saving where they are", async () => {
+    let answer = () => {};
+    state.answer = new Promise<void>((resolve) => (answer = resolve));
+    const router = show(about("visit", "v1"));
+    tick(/Avery/);
+    click("Share");
+    await act(async () => router.navigate("/health/medications"));
+    await act(async () => answer());
+    expect(state.calls).toHaveLength(1);
+    expect(router.state.location.pathname).toBe("/health/medications");
+  });
+
   it("shares nothing with nobody", () => {
     show(about("visit", "v1"));
     click("Share");
