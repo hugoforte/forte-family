@@ -485,10 +485,10 @@ test("a photo is kept without the place and the time it was taken, and a file th
   await expect(page.getByText("Report deleted, and its file with it.")).toBeVisible();
 });
 
-test("a Parent shares one Visit with a Child, and stops while the Child looks at it", async ({ signedIn }) => {
+test("a Parent shares one Visit with a Child, who takes it off their list, and stops while the Child looks at it", async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const child = await signedIn("child");
-  parent.on("dialog", (dialog) => void dialog.accept());
+  for (const page of [parent, child]) page.on("dialog", (dialog) => void dialog.accept());
   const who = `Dr. Example ${Date.now()}`;
   await addVisit(parent, who);
   await parent.goto("/health/visits");
@@ -506,41 +506,60 @@ test("a Parent shares one Visit with a Child, and stops while the Child looks at
   await expect(parent.getByText("Shared with Sam Example.")).toBeVisible();
   const theirs = child.getByRole("list", { name: "Shared with you" }).getByRole("listitem").filter({ hasText: who });
   await expect(theirs).toContainText("Pat Example shares this with you");
-  await expect(theirs.getByRole("button")).toHaveCount(0);
+  await expect(theirs.getByRole("button")).toHaveText(["Take off my list"]);
   await expectPhoneLayout(child);
   await expectPhoneLayout(parent);
 
+  await theirs.getByRole("button").click();
+  await expect(child.getByText(/^Off your list: /)).toBeVisible();
+  await expect(theirs).toHaveCount(0);
+  const mine = parent.getByRole("listitem").filter({ hasText: who });
+  await expect(mine).toContainText("Sam Example does not have this on their list any more.");
+  await expectPhoneLayout(parent);
+  await mine.getByRole("link", { name: /^Share .* again$/ }).click();
+  await parent.getByRole("checkbox", { name: /^Sam Example/ }).check();
+  await parent.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(theirs).toBeVisible();
+
   await parent.getByRole("button", { name: new RegExp(`^Stop sharing .*${who}.* with Sam Example$`) }).click();
   await expect(parent.getByText("No longer shared with Sam Example.")).toBeVisible();
-  await expect(child.getByText(who)).toHaveCount(0);
+  await expect(theirs).toHaveCount(0);
 });
 
-test("a Child asks to share a Visit with the other Child, and a Parent sees what opens to whom", async ({ signedIn }) => {
+test("a Child asks to share a Visit with the other Child, takes that back and asks again, and a Parent sees what opens to whom", async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const child = await signedIn("child");
   const who = `Dr. Example ${Date.now()}`;
   await addVisit(parent, who, "Sam");
-  await child.goto("/health/visits");
-  await child.getByRole("link", { name: new RegExp(`^Share Dentist, ${who}`) }).click();
-  // The Parents see it anyway.
-  await expect(child.getByRole("checkbox")).toHaveCount(1);
-  await child.getByRole("checkbox", { name: /^Robin Example/ }).check();
+  child.on("dialog", (dialog) => void dialog.accept());
+  const asked = child.getByRole("list", { name: "Asked for" }).getByRole("listitem").filter({ hasText: who });
+  async function ask() {
+    await child.goto("/health/visits");
+    await child.getByRole("link", { name: new RegExp(`^Share Dentist, ${who}`) }).click();
+    // The Parents see it anyway.
+    await expect(child.getByRole("checkbox")).toHaveCount(1);
+    await child.getByRole("checkbox", { name: /^Robin Example/ }).check();
+    await expectPhoneLayout(child);
+    await child.getByRole("button", { name: "Send to a Parent" }).click();
+    await expect(child.getByText("Sent to a Parent as a Proposal.")).toBeVisible();
+    await expect(asked).toBeVisible();
+  }
+  await ask();
   await expectPhoneLayout(child);
-  await child.getByRole("button", { name: "Send to a Parent" }).click();
-  await expect(child.getByText("Sent to a Parent as a Proposal.")).toBeVisible();
-  await expect(child.getByRole("list", { name: "Asked for" }).getByText(who)).toBeVisible();
+  await asked.getByRole("button", { name: /^Take .*back/ }).click();
+  await expect(asked).toHaveCount(0);
+  await ask();
 
   await parent.goto("/proposals");
   const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem");
   await waiting.filter({ hasText: "Share a part of Sam Example's Health" }).first().getByRole("button", { name: "See the record" }).click();
-  const ask = waiting.filter({ hasText: who });
-  await expect(ask).toContainText("Robin Example");
+  const theirs = waiting.filter({ hasText: who });
+  await expect(theirs).toContainText("Robin Example");
   await expectPhoneLayout(parent);
-  await ask.getByRole("button", { name: "Approve" }).click();
-  await expect(ask).toHaveCount(0);
+  await theirs.getByRole("button", { name: "Approve" }).click();
+  await expect(theirs).toHaveCount(0);
 
   // The Child stops it without asking.
-  child.on("dialog", (dialog) => void dialog.accept());
   await child.getByRole("button", { name: new RegExp(`^Stop sharing .*${who}.* with Robin Example$`) }).click();
   await expect(child.getByText("No longer shared with Robin Example.")).toBeVisible();
 });
