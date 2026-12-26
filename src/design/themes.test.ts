@@ -1,0 +1,172 @@
+// @vitest-environment node
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import postcss, { type AtRule, type Rule } from "postcss";
+import { describe, expect, it } from "vitest";
+
+// A theme is the folder themes/<name>, with <name>.css over the parts in
+// parts.css, and its fonts.
+
+const THEMES = path.resolve("src/design/themes");
+const INDEX_CSS = readFileSync("src/index.css", "utf8");
+const themes = readdirSync(THEMES).map((name) => {
+  const file = path.join(THEMES, name, `${name}.css`);
+  const css = readFileSync(file, "utf8");
+  return { name, file, css, root: postcss.parse(css) };
+});
+const parts = postcss.parse(readFileSync("src/design/parts.css", "utf8"));
+
+const rulesOf = (root: postcss.Root) => {
+  const rules: Rule[] = [];
+  root.walkRules((rule) => void ((rule.parent as AtRule).name?.endsWith("keyframes") || rules.push(rule)));
+  return rules;
+};
+
+// ---------- Colors, as the browser works them out ----------
+
+type Rgba = [number, number, number, number];
+type Tokens = Map<string, string>;
+
+const tokensOf = (rules: Rule[], selector: string): Tokens => {
+  const tokens: Tokens = new Map();
+  for (const rule of rules) {
+    const always = rule.parent?.type === "root" || (rule.parent as AtRule).params === "not print";
+    if (!always || !rule.selectors.includes(selector)) continue;
+    rule.walkDecls(/^--/, (d) => void tokens.set(d.prop, d.value));
+  }
+  return tokens;
+};
+
+function valueOf(value: string, tokens: Tokens): string {
+  const next = value.replace(/var\((--[\w-]+)\)/g, (_, name: string) => {
+    const found = tokens.get(name);
+    if (found === undefined) throw new Error(`${name} is not set`);
+    return found;
+  });
+  return next === value ? value : valueOf(next, tokens);
+}
+
+function colorOf(value: string, tokens: Tokens): Rgba {
+  const text = valueOf(value, tokens).trim();
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(text);
+  if (hex) return [parseInt(hex[1], 16), parseInt(hex[2], 16), parseInt(hex[3], 16), 1];
+  const mix = /^color-mix\(in srgb, (.+) (\d+)%, (.+)\)$/.exec(text);
+  if (mix) {
+    const [a, b] = [colorOf(mix[1], tokens), colorOf(mix[3], tokens)];
+    const share = Number(mix[2]) / 100;
+    return a.map((v, i) => v * share + b[i] * (1 - share)) as Rgba;
+  }
+  throw new Error(`Cannot read the color ${text}`);
+}
+
+function contrast(a: Rgba, b: Rgba): number {
+  const light = ([r, g, bl]: Rgba) => {
+    const [x, y, z] = [r, g, bl].map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+  };
+  const [high, low] = [light(a), light(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
+
+it("works out contrast as WCAG does", () => {
+  expect(contrast([0, 0, 0, 1], [255, 255, 255, 1])).toBeCloseTo(21, 5);
+  expect(contrast(colorOf("#767676", new Map()), [255, 255, 255, 1])).toBeCloseTo(4.54, 2);
+  expect(colorOf("color-mix(in srgb, var(--a) 25%, #000000)", new Map([["--a", "#ff8040"]]))).toEqual([63.75, 32, 16, 1]);
+});
+
+// ---------- Every theme ----------
+
+describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
+  const html = `html[data-ff-theme="${name}"]`;
+  const rules = rulesOf(root);
+
+  it("is in the app's one stylesheet, after the parts it restyles", () => {
+    const at = INDEX_CSS.indexOf(`@import "./design/themes/${name}/${name}.css";`);
+    expect(at).toBeGreaterThan(INDEX_CSS.indexOf('@import "./design/parts.css";'));
+  });
+
+  it("styles nothing while another theme is on", () => {
+    const others = rules.flatMap((rule) => rule.selectors).filter((selector) => !selector.startsWith(html));
+    expect(others).toEqual([]);
+  });
+
+  it("leaves widths and columns to parts.css", () => {
+    const found: string[] = [];
+    for (const rule of rules) {
+      rule.walkDecls(/^((min|max)-width|grid-(template|auto|column|row|area).*|flex(-basis|-grow|-direction|-wrap)?|column.*|order|float)$/, (d) => {
+        if (d.value !== "none" || d.prop !== "flex") found.push(`${rule.selector} { ${d} }`);
+      });
+      if (/\.(shell|shell-page|columns|col|page-columns|page-home|grid-areas|stat-row|level-select)\b(?![^,]*[ >])/.test(rule.selector)) rule.walkDecls(/^(width|display|gap|padding.*|margin.*)$/, (d) => void found.push(`${rule.selector} { ${d} }`));
+    }
+    expect(found).toEqual([]);
+  });
+
+  it("takes every file from its own folder, and none from another host", () => {
+    const urls = [...css.matchAll(/url\("?([^")]+)"?\)/g)].map(([, url]) => url).filter((url) => !url.startsWith("data:"));
+    expect(urls.length).toBeGreaterThan(0);
+    for (const url of urls) {
+      expect(url).toMatch(/^\.\/[\w./-]+$/);
+      expect(existsSync(path.join(path.dirname(file), url)), url).toBe(true);
+    }
+    expect(css.replaceAll("http://www.w3.org/2000/svg", "")).not.toMatch(/\/\/[\w-]+\.|https?:|@import/);
+  });
+
+  it("carries the license of each font", () => {
+    const fonts = path.join(THEMES, name, "fonts");
+    const files = readdirSync(fonts);
+    const licenses = files.filter((f) => f.startsWith("OFL-"));
+    for (const font of files.filter((f) => f.endsWith(".woff2"))) {
+      const words = font.replace(".woff2", "").replaceAll("-", "");
+      const license = licenses.find((f) => f.replace(/^OFL-|\.txt$/g, "").toLowerCase() === words);
+      expect(license, `the license of ${font}`).toBeDefined();
+      expect(readFileSync(path.join(fonts, license!), "utf8")).toContain("SIL OPEN FONT LICENSE Version 1.1");
+    }
+  });
+
+  it("prints dark on light, also from a dark device", () => {
+    const dark = rules.filter((rule) => rule.selectors.includes(`${html}[data-theme="dark"]`));
+    expect(dark.map((rule) => (rule.parent as AtRule).params)).toEqual(["not print"]);
+  });
+
+  describe.each(["light", "dark"])("in %s", (mode) => {
+    const light = tokensOf(rules, html);
+    const tokens = new Map([...light, ...(mode === "dark" ? tokensOf(rules, `${html}[data-theme="dark"]`) : [])]);
+    const tones = rules.flatMap((rule) => (rule.selector.includes("[data-area=") ? rule.nodes : [])).flatMap((d) => (d.type === "decl" && d.prop === "--tone" ? [d.value] : []));
+
+    it("sets every color of parts.css", () => {
+      const colors: string[] = [];
+      parts.walkDecls(/^--ff-/, (d) => void (/^(#|rgb)/.test(d.value) && colors.push(d.prop)));
+      expect(colors.length).toBeGreaterThan(15);
+      expect(colors.filter((token) => !tokens.has(token))).toEqual([]);
+      expect(valueOf(tokens.get("--ff-page")!, tokens) === valueOf(light.get("--ff-page")!, light)).toBe(mode === "light");
+    });
+
+    it("writes every text at 4.5:1 or more", () => {
+      const pairs = [
+        ...["--ff-ink", "--ff-ink-term", "--ff-ink-soft", "--ff-ink-2", "--ff-ink-3", "--ff-alert", "--ff-accent", "--ff-accent-ink"].flatMap((ink) => ["--ff-page", "--ff-card", "--ff-field", "--ff-sunken"].map((back) => [ink, back])),
+        ["--ff-on-accent", "--ff-accent"],
+        ["--ff-on-alert", "--ff-alert"],
+        ["--ff-warn-ink", "--ff-warn"],
+        ["--ff-on-skip", "--ff-skip"],
+      ];
+      const weak = pairs.map(([ink, back]) => ({ ink, back, ratio: contrast(colorOf(`var(${ink})`, tokens), colorOf(`var(${back})`, tokens)) })).filter(({ ratio }) => ratio < 4.5);
+      expect(weak).toEqual([]);
+    });
+
+    it("writes at 4.5:1 or more on each Area's color", () => {
+      expect(tones.length).toBeGreaterThan(3);
+      for (const tone of tones) {
+        const here = new Map([...tokens, ["--tone", tone]]);
+        const ratio = (ink: string, back: string) => contrast(colorOf(ink, here), colorOf(back, here));
+        expect(ratio("var(--on-tone)", "var(--tone)"), `on ${tone}`).toBeGreaterThanOrEqual(4.5);
+        for (const ink of ["--ff-ink", "--ff-ink-2", "--ff-ink-3"]) expect(ratio(`var(${ink})`, "var(--tone-soft)"), `${ink} on soft ${tone}`).toBeGreaterThanOrEqual(4.5);
+        // A page's title is large and heavy, for which 3:1 is enough.
+        expect(ratio("var(--ff-ink)", "var(--swipe)"), `a title on ${tone}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+
+    it("draws the edge of a field, a button and a card at 3:1 or more", () => {
+      for (const line of ["--ff-line", "--field-line"]) for (const back of ["--ff-page", "--ff-card"]) expect(contrast(colorOf(`var(${line})`, tokens), colorOf(`var(${back})`, tokens)), `${line} on ${back}`).toBeGreaterThanOrEqual(3);
+    });
+  });
+});

@@ -41,7 +41,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
               <li key={m._id} className="member-row">
                 <div className="row-main">
                   <p className="row-title">{m.name}</p>
-                  <p className="meta-minor truncate">
+                  <p className="meta-minor">
                     {m.role === "parent" ? "Parent" : "Child"}
                     {m.email ? ` · ${m.email}` : ""}
                     {isParent && m.signedIn === false

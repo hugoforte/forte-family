@@ -42,7 +42,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
           <div className="col">
             <div className="section">
               <h2>Waiting for a Parent</h2>
-              {pending?.entries.length === 0 && <Empty>Nothing is waiting.</Empty>}
+              {pending?.entries.length === 0 && <Empty icon="proposals">Nothing is waiting.</Empty>}
               <ul aria-label="Waiting for a Parent" className="cards">
                 {pending?.entries.map((p) => (
                   <li key={p._id} className="card">
@@ -65,7 +65,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
         <div className="col">
           <div className="section">
             <h2>Yours and your Agent&apos;s</h2>
-            {mine?.length === 0 && <Empty>You and your Agent have proposed nothing.</Empty>}
+            {mine?.length === 0 && <Empty icon="proposals">You and your Agent have proposed nothing.</Empty>}
             <ul aria-label="Yours and your Agent's" className="list">
               {mine?.map((p) => (
                 <li key={p._id} className="stack">

@@ -1,0 +1,429 @@
+/* The Sticker Chart theme: a family's sticker chart, grown up. Stickers with
+   an ink outline on warm grid paper, and one color for each Area (--tone), so
+   anyone in the house finds their thing at a glance.
+
+   It restyles the parts in parts.css and keeps their widths and columns
+   (themes.test.ts). Every selector starts with the theme's name on <html>. */
+
+/* ---------- Fonts: fonts/README.md says where they come from ---------- */
+@font-face {
+  font-family: "Fraunces";
+  src: url("./fonts/fraunces.woff2") format("woff2");
+  font-weight: 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("./fonts/atkinson-hyperlegible-next.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+/* The device's own fonts until those are here, set as wide and as high, so
+   no line moves when they come. */
+@font-face {
+  font-family: "Fraunces Stand-in";
+  src: local("Georgia Bold"), local("Georgia-Bold");
+  font-weight: 800;
+  size-adjust: 96.7%;
+  ascent-override: 101.1%;
+  descent-override: 26.4%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Atkinson Stand-in";
+  src: local("Arial"), local("ArialMT");
+  font-weight: 400 599;
+  size-adjust: 98.2%;
+  ascent-override: 100.2%;
+  descent-override: 32.2%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Atkinson Stand-in";
+  src: local("Arial Bold"), local("Arial-BoldMT");
+  font-weight: 600 800;
+  size-adjust: 98.9%;
+  ascent-override: 99.5%;
+  descent-override: 32%;
+  line-gap-override: 0%;
+}
+
+/* ---------- Tokens ---------- */
+html[data-ff-theme="sticker-chart"] {
+  color-scheme: light;
+
+  --ff-page: #fbf5ea;
+  --ff-card: #fffdf8;
+  --ff-field: #fffdf8;
+  --ff-sunken: #f2e8d6;
+  --ff-line: #211b14;
+  --ff-hair: rgb(33 27 20 / 0.13);
+  --ff-ink: #211b14;
+  --ff-ink-term: #211b14;
+  --ff-ink-soft: #211b14;
+  --ff-ink-2: #594f43;
+  --ff-ink-3: #685e51;
+  --ff-accent: #211b14;
+  --ff-accent-ink: #211b14;
+  --ff-accent-soft: var(--tone-soft);
+  --ff-on-accent: #fbf5ea;
+  --ff-alert: #ad371c;
+  --ff-on-alert: #fffdf8;
+  --ff-warn: color-mix(in srgb, var(--coral) 42%, var(--ff-card));
+  --ff-warn-ink: #211b14;
+  --ff-skip: #211b14;
+  --ff-on-skip: #fbf5ea;
+  --ff-shadow: 2px 2px 0 var(--shadow);
+  --ff-r: 1.125rem;
+  --ff-r-sm: 0.75rem;
+  --ff-medium: 700;
+  --ff-bold: 800;
+  --ff-gap: 1.625rem;
+
+  /* The stickers' colors. What is written on one is always --on-tone. */
+  --sun: #ffd25a;
+  --coral: #ff8e6e;
+  --sky: #8dbbff;
+  --mint: #62d5b9;
+  --kraft: #e6cfa6;
+  --on-tone: #211b14;
+
+  --shadow: #211b14;
+  --grid: rgb(33 27 20 / 0.05);
+  --plus: #17744c;
+  --field-line: color-mix(in srgb, var(--ff-ink) 55%, var(--ff-card));
+  --warn-line: var(--ff-line);
+  --soft: 42%;
+  --wash: 30%; /* under a row the pointer is on, with its fainter text */
+  --swipe-soft: 42%;
+  --display: "Fraunces", "Fraunces Stand-in", "Iowan Old Style", Georgia, serif;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Stand-in", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --pop: cubic-bezier(0.2, 0.9, 0.25, 1.25);
+
+  --tone: var(--sun);
+}
+/* Paper is light. */
+@media not print {
+  html[data-ff-theme="sticker-chart"][data-theme="dark"] {
+    color-scheme: dark;
+
+    --ff-page: #16130f;
+    --ff-card: #25201a;
+    --ff-field: #25201a;
+    --ff-sunken: #1f1b16;
+    --ff-line: #8a7a66;
+    --ff-hair: rgb(244 236 223 / 0.16);
+    --ff-ink: #f4ecdf;
+    --ff-ink-term: #f4ecdf;
+    --ff-ink-soft: #f4ecdf;
+    --ff-ink-2: #cdc1b0;
+    --ff-ink-3: #b8ac9b;
+    --ff-accent: #f4ecdf;
+    --ff-accent-ink: #f4ecdf;
+    --ff-on-accent: #16130f;
+    --ff-alert: #ff9c85;
+    --ff-on-alert: #211b14;
+    /* A coral wash on a dark card turns brown: a warning is a dark card with a
+       coral outline instead. */
+    --ff-warn: color-mix(in srgb, var(--coral) 14%, var(--ff-card));
+    --ff-warn-ink: #f4ecdf;
+    --ff-skip: #f4ecdf;
+    --ff-on-skip: #16130f;
+
+    --shadow: #000000;
+    --grid: rgb(244 236 223 / 0.035);
+    --plus: #7fdcac;
+    --warn-line: var(--coral);
+    --soft: 30%;
+    --wash: 16%;
+    --swipe-soft: 50%;
+  }
+}
+
+/* An Area's sticker color. The soft ones follow the --tone they stand with. */
+html[data-ff-theme="sticker-chart"] :is([data-area="home"], [data-area="proposals"]) { --tone: var(--sun); }
+html[data-ff-theme="sticker-chart"] [data-area="chores"] { --tone: var(--coral); }
+html[data-ff-theme="sticker-chart"] [data-area="training"] { --tone: var(--sky); }
+html[data-ff-theme="sticker-chart"] [data-area="rewards"] { --tone: var(--mint); }
+html[data-ff-theme="sticker-chart"] :is([data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="more"]) { --tone: var(--kraft); }
+html[data-ff-theme="sticker-chart"],
+html[data-ff-theme="sticker-chart"] [data-area] {
+  --tone-soft: color-mix(in srgb, var(--tone) var(--wash), var(--ff-card));
+  --swipe: color-mix(in srgb, var(--tone) var(--swipe-soft), var(--ff-page));
+}
+
+/* ---------- Base: grid paper, like a chart on the fridge ---------- */
+html[data-ff-theme="sticker-chart"] {
+  background-color: var(--ff-page);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+html[data-ff-theme="sticker-chart"] body { background: none; font-family: var(--body); -webkit-font-smoothing: antialiased; }
+html[data-ff-theme="sticker-chart"] :is(h1, h2, .topbar .family, .area-tile .name, .stat .num, .callout strong) {
+  font-family: var(--display); font-weight: 800; line-height: 1.15; letter-spacing: -0.01em;
+}
+html[data-ff-theme="sticker-chart"] h1 { font-size: 2rem; }
+html[data-ff-theme="sticker-chart"] h2 { font-size: 1.25rem; }
+html[data-ff-theme="sticker-chart"] :focus-visible:not(main) { outline: 3px solid var(--ff-ink); outline-offset: 2px; }
+/* A list cuts off what stands out of it. */
+html[data-ff-theme="sticker-chart"] .row:focus-visible { outline-offset: -4px; border-radius: 1rem; }
+html[data-ff-theme="sticker-chart"] ::selection { background: var(--sun); color: var(--on-tone); }
+
+/* A page's title: a marker swipe in the Area's color. */
+html[data-ff-theme="sticker-chart"] .page-head h1 {
+  align-self: flex-start; margin-left: -0.25rem; padding: 0 0.25rem;
+  background-image: linear-gradient(transparent 58%, var(--swipe) 58%, var(--swipe) 92%, transparent 92%);
+}
+
+/* A link in the text is underlined in the Area's color. */
+html[data-ff-theme="sticker-chart"] :is(main a:not([class]), .text-link, .notice a) {
+  font-weight: 700; color: inherit;
+  text-decoration: underline; text-decoration-color: var(--tone); text-decoration-thickness: 3px; text-underline-offset: 4px;
+}
+
+/* ---------- Shell ---------- */
+html[data-ff-theme="sticker-chart"] .skip-link { border-radius: 999px; }
+html[data-ff-theme="sticker-chart"] .topbar .back { color: var(--ff-ink); }
+html[data-ff-theme="sticker-chart"] .family-mark {
+  width: 34px; height: 34px;
+  border: 2px solid var(--ff-line); border-radius: 10px; background: var(--sun); color: var(--on-tone);
+  box-shadow: 2px 2px 0 var(--shadow); transform: rotate(-4deg);
+}
+html[data-ff-theme="sticker-chart"] .family-mark svg { width: 20px; height: 20px; }
+
+html[data-ff-theme="sticker-chart"] .notice {
+  position: relative; margin-bottom: 0.625rem; padding-left: 2.875rem;
+  border: 2px solid var(--warn-line); border-radius: var(--ff-r-sm); box-shadow: 3px 3px 0 var(--shadow);
+  font-size: 0.9375rem; line-height: 1.375rem;
+}
+html[data-ff-theme="sticker-chart"] .notice::before {
+  content: "!"; content: "!" / ""; position: absolute; left: 0.75rem; top: 0.75rem;
+  display: grid; place-items: center; width: 24px; height: 24px;
+  border: 2px solid var(--on-tone); border-radius: 50%; background: var(--coral); color: var(--on-tone);
+  font: 800 14px/1 var(--display);
+}
+html[data-ff-theme="sticker-chart"] .notice { --tone: var(--coral); }
+
+/* ---------- Tab bar ---------- */
+html[data-ff-theme="sticker-chart"] .tabbar { border-top: 2px solid var(--ff-line); background: var(--ff-page); }
+html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] { color: var(--ff-ink); }
+html[data-ff-theme="sticker-chart"] .tabbar a:focus-visible { outline-offset: -3px; }
+html[data-ff-theme="sticker-chart"] .tab-icon {
+  padding: 3px 14px; border: 2px solid transparent; border-radius: 999px;
+  transition: background-color 0.2s, transform 0.25s var(--pop);
+}
+html[data-ff-theme="sticker-chart"] .tab-icon svg { width: 20px; height: 20px; }
+html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] .tab-icon {
+  border-color: var(--ff-line); background: var(--tone); color: var(--on-tone); box-shadow: 2px 2px 0 var(--shadow);
+}
+html[data-ff-theme="sticker-chart"] .tabbar .dot {
+  border: 2px solid var(--ff-line); background: var(--coral); color: var(--on-tone); font-weight: 800;
+}
+
+/* ---------- Cards and lists ---------- */
+html[data-ff-theme="sticker-chart"] :is(.card, .list, .link-row, .stat, .area-tile, .callout) {
+  border: 2px solid var(--ff-line); border-radius: var(--ff-r); box-shadow: 3px 3px 0 var(--shadow);
+}
+html[data-ff-theme="sticker-chart"] .card h2 { font-size: 1.1875rem; }
+html[data-ff-theme="sticker-chart"] .card .card { box-shadow: none; }
+html[data-ff-theme="sticker-chart"] .card.secondary { border-color: var(--ff-hair); background: var(--ff-sunken); box-shadow: none; }
+html[data-ff-theme="sticker-chart"] .card.warn { border-color: var(--warn-line); }
+html[data-ff-theme="sticker-chart"] .list { overflow: hidden; }
+html[data-ff-theme="sticker-chart"] .list > li + li { border-top-width: 1.5px; }
+html[data-ff-theme="sticker-chart"] .card .list { border: 0; border-radius: 0; background: none; box-shadow: none; }
+html[data-ff-theme="sticker-chart"] .card .list > li { padding-right: 0; padding-left: 0; }
+html[data-ff-theme="sticker-chart"] .row { border-radius: 0; transition: background-color 0.15s; }
+html[data-ff-theme="sticker-chart"] .row:hover { background: var(--tone-soft); }
+html[data-ff-theme="sticker-chart"] .row-icon {
+  display: grid; place-items: center; width: 40px; height: 40px;
+  border: 2px solid var(--ff-line); border-radius: 12px; background: var(--tone); color: var(--on-tone);
+  transition: transform 0.25s var(--pop);
+}
+html[data-ff-theme="sticker-chart"] .row-icon svg { width: 22px; height: 22px; }
+html[data-ff-theme="sticker-chart"] .link-row { color: var(--ff-ink); }
+html[data-ff-theme="sticker-chart"] .chev { font: 800 1.5rem/1 var(--display); color: var(--ff-ink-3); }
+
+/* ---------- Home ---------- */
+html[data-ff-theme="sticker-chart"] .stat { padding: 0.75rem 0.625rem; background: var(--tone); color: var(--on-tone); }
+html[data-ff-theme="sticker-chart"] .stat .num { font-size: 2.5rem; line-height: 1; letter-spacing: -0.03em; color: inherit; }
+html[data-ff-theme="sticker-chart"] .stat .lbl { font-size: 0.8125rem; font-weight: 700; }
+html[data-ff-theme="sticker-chart"] .area-tile > svg {
+  width: 46px; height: 46px; margin-bottom: 0.625rem; padding: 9px;
+  border: 2px solid var(--ff-line); border-radius: 14px; background: var(--tone); color: var(--on-tone);
+  transform: rotate(-4deg); transition: transform 0.3s var(--pop);
+}
+html[data-ff-theme="sticker-chart"] li:nth-child(even) > .area-tile > svg { transform: rotate(3deg); }
+html[data-ff-theme="sticker-chart"] .area-tile .name { font-size: 1.0625rem; }
+html[data-ff-theme="sticker-chart"] .area-tile .sub { margin-top: 0.1875rem; }
+
+/* ---------- Text ---------- */
+html[data-ff-theme="sticker-chart"] .meta.fine { color: var(--ff-ink-3); }
+html[data-ff-theme="sticker-chart"] .callout { background: var(--sun); color: var(--on-tone); font-size: 1.0625rem; line-height: 1.5rem; font-weight: 700; }
+html[data-ff-theme="sticker-chart"] .callout strong { font-size: 1.625rem; }
+html[data-ff-theme="sticker-chart"] .callout-star {
+  width: 48px; height: 48px;
+  border: 2px solid var(--on-tone); border-radius: 50%; background: #fffdf8; color: var(--on-tone);
+  transform: rotate(-8deg);
+}
+html[data-ff-theme="sticker-chart"] .callout-star svg { width: 28px; height: 28px; fill: #ffb54d; }
+html[data-ff-theme="sticker-chart"] .points-plus { color: var(--plus); }
+html[data-ff-theme="sticker-chart"] .number { font-weight: 800; }
+html[data-ff-theme="sticker-chart"] .levels-help {
+  gap: 0.5rem; padding: 0.875rem 1rem;
+  border: 2px solid var(--ff-hair); border-radius: var(--ff-r); background: var(--ff-sunken);
+}
+html[data-ff-theme="sticker-chart"] .exercise-lines > li { position: relative; padding-left: 0.9375rem; }
+html[data-ff-theme="sticker-chart"] .exercise-lines > li::before {
+  content: ""; position: absolute; left: 1.5px; top: 0.4375rem; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 1.5px var(--ff-line);
+}
+html[data-ff-theme="sticker-chart"] .bullets li::marker { color: var(--ff-ink-3); }
+
+/* What is not there yet: a patch of the chart with no sticker on it. */
+html[data-ff-theme="sticker-chart"] .empty { font-size: 0.9375rem; line-height: 1.375rem; }
+html[data-ff-theme="sticker-chart"] .empty:has(.empty-icon) { font-weight: 600; }
+html[data-ff-theme="sticker-chart"] .empty-icon {
+  width: 36px; height: 36px;
+  border: 2px solid var(--ff-line); border-radius: 11px; background: var(--tone); color: var(--on-tone);
+  box-shadow: 2px 2px 0 var(--shadow); transform: rotate(-5deg);
+}
+html[data-ff-theme="sticker-chart"] .empty-icon svg { width: 20px; height: 20px; }
+html[data-ff-theme="sticker-chart"] :is(.section, .page, .col) > :is(.empty:has(.empty-icon), .refusal) {
+  padding: 0.75rem 1rem;
+  border: 2px dashed color-mix(in srgb, var(--ff-ink) 30%, transparent); border-radius: var(--ff-r);
+  background: color-mix(in srgb, var(--ff-card) 55%, transparent);
+}
+
+/* What came of an action. */
+html[data-ff-theme="sticker-chart"] .form-msg {
+  padding: 0.625rem 0.875rem; border: 2px solid var(--ff-line); border-radius: var(--ff-r-sm);
+  color: var(--ff-ink); font-size: 0.9375rem; line-height: 1.375rem; font-weight: 700;
+}
+html[data-ff-theme="sticker-chart"] .status-msg { background: color-mix(in srgb, var(--mint) var(--soft), var(--ff-card)); }
+html[data-ff-theme="sticker-chart"] .alert-msg { border-color: var(--warn-line); background: var(--ff-warn); }
+
+/* ---------- Buttons ---------- */
+html[data-ff-theme="sticker-chart"] .btn {
+  padding: 0 1.125rem; border: 2px solid var(--ff-line); border-radius: 999px;
+  background: var(--ff-card); color: var(--ff-ink); box-shadow: 2px 2px 0 var(--shadow);
+  font-size: 0.9375rem; line-height: 1.15; font-weight: 700;
+  transition: transform 0.1s, box-shadow 0.1s, background-color 0.15s;
+}
+html[data-ff-theme="sticker-chart"] .btn-lg { font-size: 1.0625rem; }
+html[data-ff-theme="sticker-chart"] .btn-primary {
+  border-color: var(--ff-accent); background: var(--ff-accent); color: var(--ff-on-accent);
+  box-shadow: 3px 3px 0 var(--tone);
+}
+html[data-ff-theme="sticker-chart"][data-theme="dark"] .btn-primary { box-shadow: 3px 3px 0 color-mix(in srgb, var(--tone) 75%, black); }
+html[data-ff-theme="sticker-chart"] :is(.btn-quiet, .btn-danger) {
+  padding: 0 0.5rem; border-color: transparent; background: none; box-shadow: none;
+  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px;
+}
+html[data-ff-theme="sticker-chart"] .btn-inline:is(.btn-quiet, .btn-danger) { padding: 0; }
+html[data-ff-theme="sticker-chart"] .btn-neutral { color: var(--ff-ink-2); }
+html[data-ff-theme="sticker-chart"] .btn-danger { color: var(--ff-alert); }
+html[data-ff-theme="sticker-chart"] .btn:is(:disabled, [aria-disabled="true"]) { opacity: 0.5; box-shadow: none; }
+
+/* ---------- Forms ---------- */
+html[data-ff-theme="sticker-chart"] .field.strong { font-weight: 600; }
+html[data-ff-theme="sticker-chart"] :is(.input, .select, .textarea) {
+  min-height: 3rem; padding: 0 0.875rem; border: 2px solid var(--field-line); color: var(--ff-ink); font-weight: 400;
+}
+html[data-ff-theme="sticker-chart"] .textarea { padding: 0.625rem 0.875rem; }
+html[data-ff-theme="sticker-chart"] .input[type="file"] { padding: 0.4375rem 0.5rem; }
+html[data-ff-theme="sticker-chart"] .input::file-selector-button {
+  min-height: 1.875rem; margin-right: 0.625rem; padding: 0 0.75rem;
+  border: 2px solid var(--ff-line); border-radius: 999px; background: var(--ff-sunken); color: var(--ff-ink);
+  font-size: 0.875rem; font-weight: 700;
+}
+html[data-ff-theme="sticker-chart"] :is(.input, .textarea)::placeholder { color: var(--ff-ink-3); opacity: 1; }
+html[data-ff-theme="sticker-chart"] :is(.input, .select, .textarea):focus {
+  outline: 2px solid var(--ff-ink); outline-offset: 0; border-color: var(--ff-ink); box-shadow: 5px 5px 0 var(--tone);
+}
+html[data-ff-theme="sticker-chart"] :is(.input, .select, .textarea):disabled { opacity: 0.6; }
+html[data-ff-theme="sticker-chart"] .select {
+  -webkit-appearance: none; appearance: none; padding-right: 2.5rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23211b14' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 0.875rem center;
+}
+html[data-ff-theme="sticker-chart"][data-theme="dark"] .select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23f4ecdf' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+}
+html[data-ff-theme="sticker-chart"] .level-select { min-height: 2.75rem; }
+html[data-ff-theme="sticker-chart"] :is(input[type="radio"], input[type="checkbox"]) { flex: none; width: 22px; height: 22px; accent-color: var(--ff-ink); }
+html[data-ff-theme="sticker-chart"] :is(.radios label, .check) { font-weight: 600; }
+html[data-ff-theme="sticker-chart"] .set-label { color: var(--ff-ink-2); }
+html[data-ff-theme="sticker-chart"] .set-row :is(.input, .select) { padding-left: 0.625rem; }
+html[data-ff-theme="sticker-chart"] .set-row .select { padding-right: 1.625rem; background-position-x: right 0.5rem; }
+/* The label on the edge of a group of fields: a sticker over it. */
+html[data-ff-theme="sticker-chart"] fieldset.card > .legend {
+  padding: 0.125rem 0.625rem; border: 2px solid var(--ff-line); border-radius: 999px;
+  background: var(--tone); color: var(--on-tone);
+}
+
+/* ---------- Sub-tabs ---------- */
+html[data-ff-theme="sticker-chart"] .seg {
+  border: 2px solid var(--ff-line); border-radius: 1.75rem; background: var(--ff-card); box-shadow: 3px 3px 0 var(--shadow);
+}
+html[data-ff-theme="sticker-chart"] .seg a { border-radius: 1.5rem; font-size: 0.9375rem; transition: background-color 0.15s, color 0.15s; }
+html[data-ff-theme="sticker-chart"] .seg a[aria-current="page"] { background: var(--tone); color: var(--on-tone); box-shadow: inset 0 0 0 2px var(--ff-line); }
+
+/* ---------- Signed out ---------- */
+html[data-ff-theme="sticker-chart"] .signin-title { font-size: min(2.75rem, (100vw - 3rem) / 6.1); line-height: 1.1; letter-spacing: -0.02em; }
+html[data-ff-theme="sticker-chart"] .signin-logo { width: 84px; height: 84px; transform: rotate(-6deg); filter: drop-shadow(3px 3px 0 var(--shadow)); }
+html[data-ff-theme="sticker-chart"] .loading { color: var(--ff-ink-2); font-weight: 700; }
+
+/* ---------- Under a pointer, and pressed ---------- */
+@media (hover: hover) {
+  html[data-ff-theme="sticker-chart"] :is(main a:not([class]), .text-link, .notice a):hover { text-decoration-color: currentColor; }
+  html[data-ff-theme="sticker-chart"] .tabbar a:hover .tab-icon { background: var(--ff-hair); }
+  html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"]:hover .tab-icon { background: var(--tone); }
+  html[data-ff-theme="sticker-chart"] .row:hover .row-icon { transform: rotate(-6deg); }
+  html[data-ff-theme="sticker-chart"] :is(.link-row, .area-tile):hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--shadow); }
+  html[data-ff-theme="sticker-chart"] .stat:hover { transform: translate(-1px, -1px) rotate(-1deg); box-shadow: 4px 4px 0 var(--shadow); }
+  html[data-ff-theme="sticker-chart"] .area-tile:hover > svg { transform: rotate(-10deg) scale(1.06); }
+  html[data-ff-theme="sticker-chart"] .btn:not(:disabled, [aria-disabled="true"], .btn-primary):hover { background: var(--ff-sunken); }
+  html[data-ff-theme="sticker-chart"] .btn-primary:not(:disabled, [aria-disabled="true"]):hover { background: color-mix(in srgb, var(--ff-accent) 88%, var(--ff-on-accent)); }
+  html[data-ff-theme="sticker-chart"] .seg a:not([aria-current="page"]):hover { background: var(--ff-hair); color: var(--ff-ink); }
+}
+html[data-ff-theme="sticker-chart"] :is(.link-row, .area-tile, .stat) { transition: transform 0.15s, box-shadow 0.15s; }
+html[data-ff-theme="sticker-chart"] :is(.link-row, .area-tile, .stat):active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--shadow); }
+html[data-ff-theme="sticker-chart"] .btn:not(:disabled, [aria-disabled="true"], .btn-quiet, .btn-danger):active { transform: translate(2px, 2px); box-shadow: none; }
+
+/* ---------- Tablet and up ---------- */
+@media (min-width: 700px) {
+  html[data-ff-theme="sticker-chart"] .page-head h1 { font-size: 2.25rem; }
+}
+
+/* ---------- Laptop and up: the rail is a sheet of stickers, one per place ---------- */
+@media (min-width: 1024px) {
+  html[data-ff-theme="sticker-chart"] .tabbar { border: 0; background: none; }
+  html[data-ff-theme="sticker-chart"] .tabbar a { padding: 0.25rem 0.75rem 0.25rem 0.375rem; border: 2px solid transparent; border-radius: 1rem; }
+  html[data-ff-theme="sticker-chart"] .tab-icon { padding: 5px 12px; }
+  html[data-ff-theme="sticker-chart"] .tab-icon,
+  html[data-ff-theme="sticker-chart"] .tabbar a:hover .tab-icon { border-color: var(--ff-line); background: var(--tone); color: var(--on-tone); }
+  html[data-ff-theme="sticker-chart"] .tabbar a:hover { background: var(--ff-hair); }
+  html[data-ff-theme="sticker-chart"] .tabbar a:hover .tab-icon { transform: rotate(-4deg); }
+  html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] { border-color: var(--ff-line); background: var(--ff-card); box-shadow: 3px 3px 0 var(--shadow); }
+  html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] .tab-icon { transform: rotate(-6deg); }
+}
+
+/* ---------- What a device asks for ---------- */
+@media (prefers-reduced-motion: reduce) {
+  html[data-ff-theme="sticker-chart"] *,
+  html[data-ff-theme="sticker-chart"] ::before { transition: none !important; }
+}
+/* The device sets the colors, so a place is marked with its highlight color
+   and nothing is drawn behind the words. */
+@media (forced-colors: active) {
+  html[data-ff-theme="sticker-chart"],
+  html[data-ff-theme="sticker-chart"] .page-head h1 { background-image: none; }
+  html[data-ff-theme="sticker-chart"] :is(.tabbar a, .tabbar .tab-icon, .btn-quiet, .btn-danger) { border-color: Canvas; }
+  html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] { border-color: Highlight; }
+  html[data-ff-theme="sticker-chart"] .tabbar a[aria-current="page"] .tab-icon,
+  html[data-ff-theme="sticker-chart"] .seg a[aria-current="page"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  html[data-ff-theme="sticker-chart"][data-theme] .select { -webkit-appearance: auto; appearance: auto; background-image: none; }
+}
+@media print {
+  html[data-ff-theme="sticker-chart"] { background: none; }
+}

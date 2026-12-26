@@ -55,6 +55,7 @@ const ICONS = {
       <path d="M10 20a2 2 0 004 0" />
     </>
   ),
+  star: <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" />,
   plug: <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 01-12 0zM12 17v5" />,
 } satisfies Record<string, ReactNode>;
 

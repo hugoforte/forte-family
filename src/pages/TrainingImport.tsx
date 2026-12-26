@@ -101,7 +101,7 @@ function ImportContent({ viewer }: { viewer: Doc<"members"> }) {
         </label>
         {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       </div>
-      {people?.length === 0 && <Empty>That export lists no one.</Empty>}
+      {people?.length === 0 && <Empty icon="training">That export lists no one.</Empty>}
       {people?.map((p) => <PersonImport key={p.userId} person={p} targets={targets} />)}
     </>
   );

@@ -3,10 +3,12 @@
    layout, with Tailwind utilities (look.test.ts keeps it so).
 
    A theme is a stylesheet over these class names, the ones the prototype's
-   themes style. It sets the tokens first, which reach every part, then
-   restyles the parts it wants, and leaves widths and columns to this file.
-   Its selectors start with "html[…]", so they win over these and over a
-   screen's utilities.
+   themes style, in themes/<name>/<name>.css (themes.test.ts). It is on while
+   <html> says data-ff-theme="<name>", and dark while data-theme="dark"; both
+   are there before the first paint (index.html). It sets the tokens first,
+   which reach every part, then restyles the parts it wants, and leaves widths
+   and columns to this file. Its selectors start with "html[…]", so they win
+   over these and over a screen's utilities.
 
    Which Area something belongs to is on data-area (area.ts): on the shell
    for the page, and on each tab and each row of More for where it leads.
@@ -53,7 +55,7 @@
   --ff-shell-laptop: 80rem;
   --ff-shell-wide: 96rem;
   --ff-rail: 14rem;
-  --ff-read: 46rem; /* a page of one column, from laptop up */
+  --ff-read: 47rem; /* a page of one column, from laptop up: all there is at 1024px */
   --ff-gap: 1.5rem; /* between a page's blocks */
   --ff-col-gap: 2rem;
   --ff-col-min: 20rem; /* the narrowest a column gets beside another */
@@ -89,6 +91,8 @@
   .skip-link:focus { transform: none; }
 
   .topbar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 1rem; }
+  .topbar .brand { display: flex; align-items: center; gap: 0.625rem; min-width: 0; min-height: 2.75rem; }
+  .family-mark, .callout-star, .empty-icon { display: grid; flex: none; place-items: center; color: var(--ff-accent); }
   .topbar .family {
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: 1.125rem; line-height: 1.75rem; font-weight: var(--ff-bold); color: var(--ff-accent-ink);
@@ -127,6 +131,7 @@
   /* ---------- Page: a heading and blocks, one under the other ---------- */
   .page { display: flex; flex-direction: column; gap: var(--ff-gap); padding-top: 1rem; }
   .page-head { display: flex; flex-direction: column; gap: 0.5rem; }
+  .page-head > h1 { max-width: 100%; }
   .section { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
   /* The two columns of a page, side by side from laptop up. Until then their
      blocks are the page's own, one under the other in the same order. */
@@ -138,6 +143,7 @@
 
   /* The signed-out screens, which have no shell. */
   .bare-main { display: flex; flex-direction: column; justify-content: center; gap: 1rem; margin: 0 auto; max-width: 24rem; min-height: 100dvh; padding: 0 1.5rem; }
+  .signin-logo { align-self: flex-start; }
   .signin-title { font-size: 1.875rem; line-height: 2.25rem; color: var(--ff-accent-ink); }
   .loading { display: flex; align-items: center; justify-content: center; min-height: 100dvh; color: var(--ff-ink-3); }
 
@@ -158,8 +164,9 @@
   .card.warn > .btn { background: var(--ff-card); }
 
   .list { border-radius: var(--ff-r); background: var(--ff-card); }
-  /* :where() keeps these weak, so a screen's own spacing wins here too. */
-  :where(.list > li) { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 2.75rem; padding: 0.5rem 1rem; }
+  /* :where() keeps these weak, so a screen's own spacing wins here too. Large
+     text puts what is at a row's end under its .row-main. */
+  :where(.list > li) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 2.75rem; padding: 0.5rem 1rem; }
   .list > li + li { border-top: 1px solid var(--ff-hair); }
   :where(.list) > .stack { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; padding: 0.75rem 1rem; }
   .list > li:has(> .row) { display: block; min-height: 0; padding: 0; }
@@ -168,10 +175,10 @@
   .row { display: flex; align-items: center; gap: 1rem; min-height: 4rem; padding: 0.5rem 1rem; border-radius: var(--ff-r); }
   .row:hover { background: var(--ff-sunken); }
   .row-icon { flex: none; color: var(--ff-accent); }
-  .row-main { flex: 1; min-width: 0; }
+  .row-main { flex: 1 1 6rem; min-width: 0; }
   .row-title { font-weight: var(--ff-medium); }
   .link-row {
-    display: flex; align-items: center; justify-content: space-between; min-height: 3rem; padding: 0 1rem;
+    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 3rem; padding: 0.5rem 1rem;
     border-radius: var(--ff-r); background: var(--ff-card); font-weight: var(--ff-medium); color: var(--ff-accent-ink);
   }
   .link-row.short { min-height: 2.75rem; color: var(--ff-accent); }
@@ -211,9 +218,9 @@
   .note { font-size: 0.875rem; line-height: 1.25rem; }
   .row-title > .meta { font-size: inherit; line-height: inherit; font-weight: 400; }
   .subline { display: block; }
-  .empty { font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
+  .empty { display: flex; align-items: center; gap: 0.75rem; font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
   .state-line { font-size: 1.125rem; line-height: 1.75rem; }
-  .callout { padding: 1rem; border-radius: var(--ff-r); background: var(--ff-accent-soft); font-size: 1.125rem; line-height: 1.75rem; }
+  .callout { display: flex; align-items: center; gap: 0.875rem; padding: 1rem; border-radius: var(--ff-r); background: var(--ff-accent-soft); font-size: 1.125rem; line-height: 1.75rem; }
   .number { font-weight: var(--ff-medium); }
   .points-plus { color: var(--ff-accent); }
   .points-minus { color: var(--ff-alert); }
@@ -242,7 +249,7 @@
      would leave the keyboard at the top of the page. */
   .btn {
     display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: 0 1rem;
-    border-radius: var(--ff-r); font-weight: var(--ff-medium); text-align: center;
+    border-radius: var(--ff-r); font-weight: var(--ff-medium); text-align: center; text-wrap: balance;
   }
   .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.6; }
   .btn-primary { background: var(--ff-accent); color: var(--ff-on-accent); }
@@ -268,8 +275,10 @@
   .field > .set-label { font-size: 0.75rem; line-height: 1rem; }
   /* A field whose value is set as its label is. */
   .field.strong { font-size: 0.875rem; line-height: 1.25rem; font-weight: var(--ff-medium); }
-  .field-row { display: flex; gap: 0.75rem; }
-  .field-row > .field { flex: 1; }
+  /* Fields side by side, one under the other when large text needs the room. */
+  .field-row { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+  .field-row > .field { flex: 1 1 7rem; }
+  .field-row > .field:has(> [type="datetime-local"]) { flex-basis: 13rem; }
   .field-row > .field.narrow { flex: none; }
   .input, .select, .textarea {
     display: block; width: 100%; min-height: 2.75rem; margin-top: 0.25rem; padding: 0 0.75rem;
@@ -286,7 +295,7 @@
   .set-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; }
 
   /* ---------- Sub-tabs: pages that share one tab ---------- */
-  .seg { display: flex; gap: 0.25rem; padding: 0.25rem; border-radius: var(--ff-r); background: var(--ff-sunken); }
+  .seg { display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem; border-radius: var(--ff-r); background: var(--ff-sunken); }
   .seg a {
     display: flex; flex: 1; align-items: center; justify-content: center; min-height: 2.75rem; border-radius: var(--ff-r-sm);
     font-size: 0.875rem; line-height: 1.25rem; font-weight: var(--ff-medium); color: var(--ff-ink-2);

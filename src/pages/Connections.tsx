@@ -59,7 +59,7 @@ function ConnectionsContent({ isParent }: { isParent: boolean }) {
       <div className="section gap-3">
         <h2>Your Connections</h2>
         {mine.length === 0 ? (
-          <Empty>None yet. A Connection brings your Workouts in from another service.</Empty>
+          <Empty icon="plug">None yet. A Connection brings your Workouts in from another service.</Empty>
         ) : (
           <ul aria-label="Your Connections" className="cards">
             {mine.map((c) => (
@@ -124,7 +124,7 @@ function ConnectionsContent({ isParent }: { isParent: boolean }) {
         </div>
       )}
       {available.length === 0 ? (
-        <Empty>No Connectors are turned on for this Family.</Empty>
+        <Empty icon="plug">No Connectors are turned on for this Family.</Empty>
       ) : (
         open.map((a) => <Connect key={a.id} connector={a} onConnected={() => setMessage(`${a.name} is connected. Your Workouts come in within the hour.`)} />)
       )}
