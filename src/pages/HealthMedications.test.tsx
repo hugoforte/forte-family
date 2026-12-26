@@ -9,7 +9,7 @@ import type { Schedule } from "../../convex/lib/medicationRules";
 import type { AsNeeded, DueDose, Mark } from "../lib/medications";
 import { deviceTimeZone } from "../lib/time";
 
-type Medication = { _id: string; name: string; schedules: Schedule[]; stoppedAt?: number; version: number };
+type Medication = { _id: string; name: string; schedules: Schedule[]; remind: boolean; stoppedAt?: number; version: number };
 
 const state = vi.hoisted(() => ({
   viewer: undefined as unknown,
@@ -20,6 +20,9 @@ const state = vi.hoisted(() => ({
   asNeeded: {} as Record<string, AsNeeded[]>,
   mayMark: true,
   asked: {} as Record<string, unknown[]>,
+  // Where a Member's Reminders go, and what this device does with them.
+  reach: { isSetUp: true, hasDevice: true, mayOpen: true },
+  device: { unsupported: null as string | null, endpoint: null as string | null, isMine: false },
   // A query that fails, or loads, by its name.
   answers: {} as Record<string, unknown>,
   calls: [] as [string, unknown][],
@@ -52,8 +55,11 @@ function answerOf(name: string, args: Args): unknown {
   if (name === "health:medicationsAsked") return state.asked[args.memberId] ?? [];
   if (name === "health:medications") {
     const all = state.medications[args.memberId] ?? [];
-    return { taken: all.filter((m) => m.stoppedAt === undefined), stopped: all.filter((m) => m.stoppedAt !== undefined), moreStopped: false };
+    return { taken: all.filter((m) => m.stoppedAt === undefined), stopped: all.filter((m) => m.stoppedAt !== undefined), moreStopped: false, reach: state.reach };
   }
+  if (name === "health:hasReminders") return (state.medications.dana ?? []).some((m) => m.remind);
+  if (name === "push:config") return { publicKey: "key" };
+  if (name === "push:isOn") return state.device.isMine;
   if (name === "health:doses") {
     const scheduled = (state.scheduled[args.memberId] ?? []).filter(({ dueAt }) => dueAt >= args.from && dueAt < args.until);
     return { scheduled, asNeeded: state.asNeeded[args.memberId] ?? [], mayMark: state.mayMark };
@@ -95,7 +101,12 @@ vi.mock("convex/react", () => ({
   useConvexConnectionState: () => state.connection,
 }));
 vi.mock("@workos-inc/authkit-react", () => ({ useAuth: () => ({ user: null, signOut: state.signOut }) }));
-vi.mock("../lib/push", async (original) => ({ ...(await original<object>()), forgetDeviceOnSignOut: async () => {} }));
+vi.mock("../lib/push", async (original) => ({
+  ...(await original<object>()),
+  forgetDeviceOnSignOut: async () => {},
+  pushUnsupported: () => state.device.unsupported,
+  currentSubscription: async () => (state.device.endpoint ? { endpoint: state.device.endpoint } : null),
+}));
 vi.mock("../lib/signedOut", async (original) => ({ ...(await original<object>()), loadAnew: vi.fn() }));
 
 const { default: App } = await import("../App");
@@ -112,7 +123,7 @@ const FAMILY = [
 ];
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 const timing = (over: Partial<Schedule> = {}): Schedule => ({ amount: "10 mg", times: [480, 1200], days: EVERY_DAY, timeZone: zone, from: day(1), ...over });
-const medication = (_id: string, name: string, over: Partial<Schedule> = {}, rest: Partial<Medication> = {}): Medication => ({ _id, name, schedules: [timing(over)], version: 1, ...rest });
+const medication = (_id: string, name: string, over: Partial<Schedule> = {}, rest: Partial<Medication> = {}): Medication => ({ _id, name, schedules: [timing(over)], remind: false, version: 1, ...rest });
 const me = { name: "Dana Marlowe", isMe: true };
 const avery = { name: "Avery Marlowe", isMe: false };
 const mark = (at: number, by = me, status = "taken", _id = "d1") => ({ _id, status, at, by }) as Mark;
@@ -162,6 +173,7 @@ beforeEach(() => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   confirmed = vi.spyOn(window, "confirm").mockReturnValue(true);
   localStorage.clear();
+  vi.stubGlobal("Notification", { permission: "default" });
   Object.assign(state, {
     signedIn: true,
     people: FAMILY,
@@ -170,6 +182,8 @@ beforeEach(() => {
     asNeeded: {},
     mayMark: true,
     asked: {},
+    reach: { isSetUp: true, hasDevice: true, mayOpen: true },
+    device: { unsupported: null, endpoint: null, isMine: false },
     answers: {},
     calls: [],
     effect: () => {},
@@ -583,7 +597,7 @@ describe("the list of Medications", () => {
     fireEvent.click(button("Add Pink syrup again"));
     fireEvent.click(button("Add"));
     await said("Medication added.");
-    expect(state.calls).toEqual([["health:addMedication", { memberId: "dana", name: "Pink syrup", amount: "5 ml", times: [495], days: [1, 5], timeZone: zone }]]);
+    expect(state.calls).toEqual([["health:addMedication", { memberId: "dana", name: "Pink syrup", amount: "5 ml", times: [495], days: [1, 5], timeZone: zone, remind: false }]]);
   });
 });
 
@@ -605,7 +619,7 @@ describe("the form of a Medication", () => {
     expect(button("Sunday")).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(button("Add"));
     await said("Medication added.");
-    expect(state.calls).toEqual([["health:addMedication", { memberId: "dana", name: "Oval tablet", amount: undefined, times: [0, 480], days: [1, 2, 3, 4, 5], timeZone: zone }]]);
+    expect(state.calls).toEqual([["health:addMedication", { memberId: "dana", name: "Oval tablet", amount: undefined, times: [0, 480], days: [1, 2, 3, 4, 5], timeZone: zone, remind: true }]]);
   });
 
   it("saves once for two taps, and says so while it is saved", async () => {
@@ -646,7 +660,7 @@ describe("the form of a Medication", () => {
     expect(screen.queryByLabelText("Time 1")).toBeNull();
     fireEvent.click(button("Add"));
     await said("Medication added for Theo.");
-    expect(state.calls).toEqual([["health:addMedication", { memberId: "theo", name: "Blue inhaler", amount: undefined, times: [], days: [], timeZone: zone }]]);
+    expect(state.calls).toEqual([["health:addMedication", { memberId: "theo", name: "Blue inhaler", amount: undefined, times: [], days: [], timeZone: zone, remind: true }]]);
   });
 
   it.each([
@@ -678,7 +692,7 @@ describe("the form of a Medication", () => {
     fireEvent.click(button("Remove time 2"));
     fireEvent.click(button("Save"));
     await said("Medication saved.");
-    expect(state.calls).toEqual([["health:editMedication", { medicationId: "white", version: 1, starts: "now", name: "Round tablet", amount: "20 mg", times: [480], days: EVERY_DAY, timeZone: zone }]]);
+    expect(state.calls).toEqual([["health:editMedication", { medicationId: "white", version: 1, starts: "now", name: "Round tablet", amount: "20 mg", times: [480], days: EVERY_DAY, timeZone: zone, remind: false }]]);
     expect(button("Edit White tablet")).toHaveFocus();
   });
 
@@ -992,6 +1006,177 @@ describe("a Child's Medications", () => {
     expect(screen.getByRole("heading", { name: "Waiting for a Parent" })).toBeInTheDocument();
     expect(rows("Medications")[1]).toMatch(/You asked a Parent to stop it\.$/);
     noButton(/^Edit/);
+  });
+});
+
+describe("Reminders of Doses", () => {
+  const CAN_FAIL = /can fail to arrive, so do not rely on it alone/;
+  const OFF = "Notifications are off on this device, so no Reminder arrives. Turn them on";
+  const page = async (whose = "dana") => {
+    state.medications = { dana: [medication("white", "White tablet", {}, { remind: true })], theo: [medication("syrup", "Cough syrup", { times: [450] }, { remind: true })] };
+    show({ pathname: "/health/medications", state: { whose } });
+    await act(async () => {});
+    return document.body.textContent!.replaceAll("\u00a0", " ");
+  };
+  // Only what is said of them on a device that gets them.
+  const isMine = () => (state.device = { unsupported: null, endpoint: "https://push.example.org/1", isMine: true });
+
+  it("are said of the Medications that have one, and once that they can fail", async () => {
+    isMine();
+    state.medications.dana = [
+      medication("white", "White tablet", {}, { remind: true }),
+      medication("oval", "Oval tablet", {}, { remind: true }),
+      medication("gel", "Knee gel", { times: [1260] }),
+      medication("drops", "Blue drops", { times: [], days: [] }, { remind: true }),
+    ];
+    show();
+    await act(async () => {});
+    expect(rows("Medications")).toEqual([
+      "White tablet 10 mgEvery day at 8:00 AM and 8:00 PM, with a ReminderEdit",
+      "Oval tablet 10 mgEvery day at 8:00 AM and 8:00 PM, with a ReminderEdit",
+      "Knee gel 10 mgEvery day at 9:00 PMEdit",
+      "Blue drops 10 mgAs neededEdit",
+    ]);
+    expect(screen.getAllByText(CAN_FAIL)).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/on this device|your other devices/);
+  });
+
+  it.each([
+    ["has none", () => medication("white", "White tablet")],
+    ["is taken as needed", () => medication("drops", "Blue drops", { times: [], days: [] }, { remind: true })],
+    ["was stopped", () => medication("white", "White tablet", {}, { remind: true, stoppedAt: day(20) })],
+  ])("are not spoken of where the only Medication %s", async (_, only) => {
+    state.medications.dana = [only()];
+    state.reach.hasDevice = false;
+    show();
+    await act(async () => {});
+    expect(document.body.textContent).not.toMatch(/Reminder/);
+  });
+
+  it("say what to do on a device where they are off", async () => {
+    state.reach.hasDevice = false;
+    expect(await page()).toContain(OFF);
+    expect(screen.getByRole("link", { name: "Turn them on" })).toHaveAttribute("href", "/notifications");
+  });
+
+  it("say so where this device shows the notifications of someone else", async () => {
+    state.device = { unsupported: null, endpoint: "https://push.example.org/1", isMine: false };
+    state.reach.hasDevice = false;
+    expect(await page()).toContain(OFF);
+  });
+
+  it("say that they come to the other devices only", async () => {
+    expect(await page()).toContain("so your Reminders arrive on your other devices only.");
+    expect(screen.queryByRole("link", { name: "Turn them on" })).toBeNull();
+  });
+
+  it("say what to do where notifications are blocked, or cannot work", async () => {
+    state.reach.hasDevice = false;
+    vi.stubGlobal("Notification", { permission: "denied" });
+    expect(await page()).toContain("so no Reminder arrives. Notifications are blocked for ForteFamily on this device. Allow them in the device's settings, then try again.");
+    cleanup();
+    state.device.unsupported = "This browser cannot show notifications.";
+    expect(await page()).toContain("so no Reminder arrives. This browser cannot show notifications.");
+    expect(screen.queryByRole("link", { name: "Turn them on" })).toBeNull();
+  });
+
+  it("say when the Family has none set up", async () => {
+    state.reach = { isSetUp: false, hasDevice: false, mayOpen: true };
+    expect(await page()).toContain("Notifications are not set up for this Family yet, so no Reminder arrives.");
+  });
+
+  it.each([
+    ["goes to the Child's devices, not to the Parent's", { hasDevice: true, mayOpen: true }, "Reminders go to the devices of Theo, not to yours."],
+    ["reaches no device, and does not come to the Parent instead", { hasDevice: false, mayOpen: true }, "Theo has no device with notifications on, so no Reminder arrives, and none comes to you instead. Theo can turn them on in the app, under More, Notifications."],
+    ["does not go out while the Child's Access is Off", { hasDevice: true, mayOpen: false }, "Access to Health is Off for Theo, so no Reminder arrives."],
+  ])("tell a Parent that a Child's %s", async (_, reach, text) => {
+    state.reach = { isSetUp: true, ...reach };
+    expect(await page("theo")).toContain(text);
+    // This device is the Parent's: what it does says nothing of the Child's.
+    expect(document.body.textContent).not.toContain("on this device");
+  });
+
+  it("leave the form, with what is typed, when it cannot be told what this device does", async () => {
+    state.device.endpoint = "https://push.example.org/1";
+    show();
+    fireEvent.click(button("Add a Medication"));
+    type("Name", "Oval tablet");
+    await act(async () => {});
+    state.answers["push:isOn"] = new Error("The server is away");
+    refresh();
+    expect(field("Name")).toHaveValue("Oval tablet");
+    expect(logged).toHaveBeenCalled();
+  });
+
+  it("are on for a new Medication until the tick is taken away", async () => {
+    state.result = { status: "applied" };
+    state.reach.hasDevice = false;
+    show();
+    fireEvent.click(button("Add a Medication"));
+    await act(async () => {});
+    const tick = field("Send a Reminder at each time");
+    expect(tick).toBeChecked();
+    expect(tick).toHaveAccessibleDescription("It says only “You have a Reminder”. It can fail to arrive, so do not rely on it alone.");
+    expect(document.body.textContent).toContain(OFF);
+    fireEvent.click(field("As needed"));
+    expect(screen.queryByLabelText("Send a Reminder at each time")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Reminder/);
+    fireEvent.click(field("At set times"));
+    fireEvent.click(field("Send a Reminder at each time"));
+    expect(document.body.textContent).not.toContain(OFF);
+    type("Name", "Oval tablet");
+    type("Time 1", "08:00");
+    fireEvent.click(button("Add"));
+    await said("Medication added.");
+    expect(state.calls).toMatchObject([["health:addMedication", { remind: false }]]);
+  });
+
+  it("are turned on or off at once: no day to pick, and Cancel asks", async () => {
+    state.result = { status: "applied" };
+    show();
+    fireEvent.click(button("Edit White tablet"));
+    expect(field("Send a Reminder at each time")).not.toBeChecked();
+    fireEvent.click(field("Send a Reminder at each time"));
+    expect(screen.queryByLabelText("Tomorrow")).toBeNull();
+    confirmed.mockReturnValue(false);
+    fireEvent.click(button("Cancel"));
+    expect(confirmed).toHaveBeenCalledOnce();
+    fireEvent.click(button("Save"));
+    await said("Medication saved.");
+    expect(state.calls).toMatchObject([["health:editMedication", { medicationId: "white", times: [480, 1200], remind: true }]]);
+  });
+
+  it("are in what a Child asked for", () => {
+    const fields = { name: "Green tablet", times: [1260], days: EVERY_DAY, timeZone: zone };
+    state.asked.theo = [
+      { proposalId: "p1", ask: "add", then: { ...fields, remind: true } },
+      { proposalId: "p2", ask: "change", medicationId: "syrup", then: { ...fields, remind: false }, starts: "now" },
+    ];
+    show({ pathname: "/health/medications", state: { whose: "theo" } });
+    expect(rows("Asked for")[0]).toContain("Every day at 9:00 PM, with a Reminder");
+    expect(rows("Medications for Theo")[0]).toContain("Every day at 9:00 PM, without a Reminder");
+  });
+
+  it("lead from the notification to the Medications of whoever is signed in", async () => {
+    state.medications.dana = [medication("white", "White tablet", {}, { remind: true })];
+    const router = show("/reminder");
+    await act(async () => {});
+    expect(router.state.location.pathname).toBe("/health/medications");
+    expect(screen.getByRole("heading", { name: "Medications" })).toBeInTheDocument();
+  });
+
+  it("tell someone without one nothing of whose it is, or of Health", () => {
+    const router = show("/reminder");
+    expect(router.state.location.pathname).toBe("/reminder");
+    const page = screen.getByRole("heading", { name: "Reminder" }).closest("section")!;
+    expect(page.textContent).toBe("ReminderThere is nothing here for you now. A Reminder is for one Member, who may use this device too.Go home");
+  });
+
+  it("say nothing until it is known who is signed in for", () => {
+    state.answers["health:hasReminders"] = "loading";
+    show("/reminder");
+    expect(screen.queryByRole("heading", { name: "Reminder" })).toBeNull();
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
 });
 

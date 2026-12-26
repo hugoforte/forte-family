@@ -16,6 +16,7 @@ export type TypedMedication = {
   times: string[];
   days: number[];
   timeZone: string;
+  remind: boolean;
   // When a change of an amount or a time starts.
   starts: Starts;
 };
@@ -26,19 +27,23 @@ export const lastSchedule = ({ schedules }: Medication) => schedules[schedules.l
 const pad = (n: number) => String(n).padStart(2, "0");
 const toTimeInput = (minutes: number): string => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 
-const typedFrom = (name: string, timing: Timing): TypedMedication => ({
+const typedFrom = ({ name, remind }: Medication, timing: Timing): TypedMedication => ({
   name,
   amount: timing.amount ?? "",
   asNeeded: isAsNeeded(timing),
   times: isAsNeeded(timing) ? [""] : timing.times.map(toTimeInput),
   days: isAsNeeded(timing) ? EVERY_DAY : timing.days,
   timeZone: timing.timeZone,
+  remind,
   starts: "tomorrow",
 });
 
-// What the form holds for one that is added again.
+// What the form holds for one that is added again. A new one has Reminders
+// unless the Member takes the tick away.
 export const typedOf = (medication: Medication | null): TypedMedication =>
-  medication ? typedFrom(medication.name, lastSchedule(medication)) : { name: "", amount: "", asNeeded: false, times: [""], days: EVERY_DAY, timeZone: deviceTimeZone(), starts: "tomorrow" };
+  medication
+    ? typedFrom(medication, lastSchedule(medication))
+    : { name: "", amount: "", asNeeded: false, times: [""], days: EVERY_DAY, timeZone: deviceTimeZone(), remind: true, starts: "tomorrow" };
 
 export const {
   Provider: OpenMedicationProvider,

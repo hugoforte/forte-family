@@ -71,6 +71,8 @@ describe("Notifications", () => {
       return phone;
     });
     render(<Notifications viewer={me} />);
+    // Every Reminder, not a Chore's alone; whose Dose it may be is not said here.
+    expect(screen.getByText(/^On this device: your Reminders, /)).not.toHaveTextContent(/Dose|Medication|Health/);
     expect(await screen.findByText(/Notifications are/)).toHaveTextContent("Notifications are off for this device.");
     fireEvent.click(screen.getByRole("button", { name: "Turn on for this device" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Turned on for this device.");

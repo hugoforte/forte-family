@@ -53,6 +53,13 @@ export function timingText(timing: Timing, now: number): string {
   return `${daysText(timing.days)} at ${and(timing.times.map(minutesText))}${zone}`;
 }
 
+// ", with a Reminder", after its times. That it has none is said only where
+// that is a choice; an app from before Reminders said neither.
+export function reminderText({ times, remind }: Pick<MedicationFields, "times" | "remind">, isChoice: boolean): string {
+  if (isAsNeeded({ times }) || remind === undefined) return "";
+  return remind ? ", with a Reminder" : isChoice ? ", without a Reminder" : "";
+}
+
 // When a Dose is due, on this device's clock, with the time that the
 // Medication's own clock shows where that is another one.
 export function dueText({ dueAt, timeZone }: Pick<DueDose, "dueAt" | "timeZone">): string {
@@ -75,6 +82,7 @@ export function changedInMedication(now: MedicationFields, then: MedicationField
       now.name !== then.name && "the name",
       now.amount !== then.amount && "how much",
       (now.times.join() !== then.times.join() || now.days.join() !== then.days.join() || now.timeZone !== then.timeZone) && "when",
+      then.remind !== undefined && !isAsNeeded(then) && now.remind !== then.remind && "the Reminder",
     ].filter((part) => part !== false),
   );
 }

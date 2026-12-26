@@ -156,6 +156,7 @@ test("a Child sees their Medications, and sends each change to a Parent first", 
   await expectPhoneLayout(page);
   await page.getByRole("button", { name: "Edit Example syrup" }).click();
   const form = page.getByRole("form", { name: "Edit a Medication" });
+  await expect(form.getByLabel("Send a Reminder at each time")).toBeChecked();
   await form.getByLabel("How much").fill("2 spoons");
   await expect(form.getByText("It starts the day after a Parent says yes.")).toBeVisible();
   await expect(form.getByRole("button", { name: "Send to a Parent" })).toBeVisible();

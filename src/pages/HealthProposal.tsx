@@ -128,7 +128,13 @@ function MedicationChange({ now, then, starts, isStop }: OfMedication & { isStop
   return (
     <>
       {changed !== "" && <p className="meta">Changes {changed}.</p>}
-      <NowAndThen now={now} then={then} gone={isStop ? "This would be stopped, and no Dose of it is due from then on" : "This would be deleted, with every Dose marked for it"} text={(medication) => <MedicationText medication={medication} now={today} />} />
+      <NowAndThen
+        now={now}
+        // What it leaves unsaid of the Reminder stays as it is.
+        then={then && { ...then, remind: then.remind ?? now?.remind }}
+        gone={isStop ? "This would be stopped, and no Dose of it is due from then on" : "This would be deleted, with every Dose marked for it"}
+        text={(medication) => <MedicationText medication={medication} now={today} isChoice={then !== undefined} />}
+      />
       {now && then && starts && <p className="meta">{startsText}</p>}
     </>
   );

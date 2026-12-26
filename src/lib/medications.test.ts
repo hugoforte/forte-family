@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EVERY_DAY, type MedicationFields } from "../../convex/lib/medicationRules";
-import { atText, byDay, canUndo, changedInMedication, dueText, schedulesAt, sinceText, standingOf, timingText, weekdayName, whoText, zoneName, zonesToPick, type DueDose, type Mark } from "./medications";
+import { atText, byDay, canUndo, changedInMedication, dueText, reminderText, schedulesAt, sinceText, standingOf, timingText, weekdayName, whoText, zoneName, zonesToPick, type DueDose, type Mark } from "./medications";
 import { deviceTimeZone } from "./time";
 
 // All made up.
@@ -59,10 +59,24 @@ describe("when a Medication is taken", () => {
 });
 
 it("says what a change changes", () => {
-  expect(changedInMedication(TABLET, { ...TABLET, amount: "20 mg" })).toBe("how much");
-  expect(changedInMedication(TABLET, { ...TABLET, days: [1] })).toBe("when");
-  expect(changedInMedication(TABLET, { ...TABLET, timeZone: "Asia/Tokyo" })).toBe("when");
-  expect(changedInMedication(TABLET, { ...TABLET, name: "Oval tablet", amount: undefined, times: [540] })).toBe("the name, how much, and when");
+  const says = (then: Partial<MedicationFields>, now = TABLET) => changedInMedication(now, { ...now, ...then });
+  expect(says({ amount: "20 mg" })).toBe("how much");
+  expect(says({ days: [1] })).toBe("when");
+  expect(says({ timeZone: "Asia/Tokyo" })).toBe("when");
+  expect(says({ name: "Oval tablet", amount: undefined, times: [540] })).toBe("the name, how much, and when");
+  const reminded = { ...TABLET, remind: true };
+  expect(says({ remind: false }, reminded)).toBe("the Reminder");
+  // An app that knows no Reminders leaves it unsaid, and it stays.
+  expect(says({ remind: undefined, amount: "20 mg" }, reminded)).toBe("how much");
+  expect(says({ remind: false, times: [], days: [] }, reminded)).toBe("when");
+});
+
+it("says whether each Dose has a Reminder: that it has none only where it is a choice", () => {
+  const says = (over: Partial<MedicationFields>) => [false, true].map((isChoice) => reminderText({ ...TABLET, ...over }, isChoice));
+  expect(says({ remind: true })).toEqual([", with a Reminder", ", with a Reminder"]);
+  expect(says({ remind: false })).toEqual(["", ", without a Reminder"]);
+  expect(says({})).toEqual(["", ""]);
+  expect(says({ remind: true, times: [], days: [] })).toEqual(["", ""]);
 });
 
 describe("a Dose", () => {
