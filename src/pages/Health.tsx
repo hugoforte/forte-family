@@ -191,7 +191,7 @@ function LatestValues({ title, person, unit, now, recent }: { title: string; per
 function TrendSpark({ kind, days, unit }: { kind: string; days: DayValue[]; unit: WeightUnit }) {
   if (days.length < 2) return null;
   const lines = linesThrough(kind, days.map((d) => ({ ...d, at: noonOf(d.day) })), unit);
-  return <Spark lines={lines} span={{ from: lines[0][0].at, to: lines[0][days.length - 1].at }} steps={stepsOf(kind)} />;
+  return <Spark lines={lines} span={{ from: lines[0][0].at, to: lines[0][days.length - 1].at }} steps={stepsOf(kind, unit)} />;
 }
 
 // Every Observation, newest first, a page more each time the Member asks.

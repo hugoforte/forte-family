@@ -18,7 +18,13 @@ const STEPS: Record<ObservationKind, number[]> = {
   sleep: [HOUR, 2 * HOUR, 4 * HOUR, 6 * HOUR],
   height: [1, 2, 5, 10, 20, 50],
 };
-export const stepsOf = (kind: string): number[] => (Object.hasOwn(STEPS, kind) ? STEPS[kind as ObservationKind] : [1, 2, 5, 10, 20, 50, 100]);
+// A pound is less than half a kilogram, so lines a pound apart would make the
+// same difference look twice as large.
+const POUNDS = [2, 5, 10, 20, 50];
+export function stepsOf(kind: string, unit: WeightUnit): number[] {
+  if (kind === "weight" && unit === "lb") return POUNDS;
+  return Object.hasOwn(STEPS, kind) ? STEPS[kind as ObservationKind] : [1, 2, 5, 10, 20, 50, 100];
+}
 
 // A stored number as it is drawn: in the unit shown, Sleep in minutes.
 export const drawn = (kind: string, stored: number, unit: WeightUnit): number => stored / (measureOf(kind, unit)?.size ?? 1);

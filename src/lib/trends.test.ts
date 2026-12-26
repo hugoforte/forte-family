@@ -53,12 +53,24 @@ describe("the lines across a chart", () => {
     for (const kind of Object.keys(OBSERVATION_KINDS)) {
       const { value } = OBSERVATION_KINDS[kind as keyof typeof OBSERVATION_KINDS];
       for (const unit of ["kg", "lb"] as const) {
-        const lines = linesOf(kind, axisOf([drawn(kind, value.min, unit), drawn(kind, value.max, unit)], stepsOf(kind)));
+        const lines = linesOf(kind, axisOf([drawn(kind, value.min, unit), drawn(kind, value.max, unit)], stepsOf(kind, unit)));
         expect([kind, unit, lines.every((line) => /^\d+$/.test(line))]).toEqual([kind, unit, true]);
       }
     }
-    expect(linesOf("sleep", axisOf([420, 480], stepsOf("sleep")))).toEqual(["6", "7", "8", "9", "10"]);
-    expect(linesOf("weight", axisOf([drawn("weight", 150 * KG_PER_LB, "lb")], stepsOf("weight")))).toEqual(["148", "149", "150", "151", "152"]);
+    expect(linesOf("sleep", axisOf([420, 480], stepsOf("sleep", "kg")))).toEqual(["6", "7", "8", "9", "10"]);
+    expect(linesOf("weight", axisOf([drawn("weight", 150 * KG_PER_LB, "lb")], stepsOf("weight", "lb")))).toEqual(["146", "148", "150", "152", "154"]);
+  });
+
+  // A pound is less than half a kilogram: with lines a pound apart, the same
+  // day's difference would look twice as large to one who reads pounds.
+  it("make a small change of weight look about as small in pounds as in kilograms", () => {
+    const share = (unit: "kg" | "lb") => {
+      const [from, to] = [61, 61.8].map((kg) => drawn("weight", kg, unit));
+      const { lines } = axisOf([from, to], stepsOf("weight", unit));
+      return (to - from) / (lines[4] - lines[0]);
+    };
+    expect(share("kg")).toBeCloseTo(0.2);
+    expect(share("lb") / share("kg")).toBeCloseTo(1.1, 1);
   });
 
   it("have their unit once", () => {

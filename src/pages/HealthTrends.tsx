@@ -228,7 +228,7 @@ function Drawn({ kind, isChild, range, newest, recent, unit, now, since, trend }
         span={span}
         // The Baseline is of these days, so a year does not have it all along.
         usual={{ from: startOfDay(now, BASELINE_DAYS - 1), to: span.to }}
-        steps={stepsOf(kind)}
+        steps={stepsOf(kind, unit)}
         unit={unitOf(kind, unit)}
         marksOf={(axis) => linesOf(kind, axis)}
         dates={[formatDate(since, now), formatDate((since + startOfDay(now, 0)) / 2, now), "Today"]}
