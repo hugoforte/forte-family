@@ -5,6 +5,7 @@
 // Training rules, checking Access; it never names a service. One that brings in
 // the Family's calendars is another kind, at the end of this file.
 import type { Area } from "../lib/accessRules";
+import type { AskedEvent } from "../lib/calendarAsks";
 import type { CalendarRight, EventTraits } from "../lib/calendarRules";
 import type { ExerciseType } from "../lib/trainingRules";
 import type { WorkoutSet } from "../lib/workouts";
@@ -157,4 +158,38 @@ export type CalendarConnector = {
   // One page. Throws a CalendarRefusal when the service refuses; any other
   // error is a fault: in the Connector, or an answer that it cannot read.
   read: (calendar: { externalId: string; timeZone: string }, from: ReadFrom, page: string | undefined) => Promise<CalendarPage>;
+  // Puts one Event on the calendar, and gives it as the service then has it.
+  // Asked again with the same id, it never makes a second one: it gives the one
+  // that is there. It invites nobody and has the service write to nobody. Throws an
+  // AddRefusal; the core takes any other error for "notKnown". Absent on a service
+  // that the app only reads.
+  add?: (calendar: { externalId: string; timeZone: string }, event: NewEvent) => Promise<ImportedEvent>;
 };
+
+// An Event to put on a calendar. Its times are those of the clocks in a time zone,
+// which goes with them by its name: the service then has them right also when the
+// clocks there come to change on another day.
+export type NewEvent = Omit<AskedEvent, "memberIds"> & {
+  // Chosen by the app: 32 characters, each a digit or one of a to f.
+  id: string;
+  // The Members it is for, by their ids; nobody for the whole Family. The Connector
+  // writes them where people do not see them, and gives them back as isFor.
+  isFor: string[];
+};
+
+// Why the service has no new Event. No word of its own goes with it.
+// - notAllowed: the calendar is gone, or the app may not add to it.
+// - notTaken: it does not take this Event as it is.
+// - unavailable: it is down, or the app asked too often. Nothing was added.
+// - gone: it was added, and somebody has deleted it since.
+// - notKnown: it gave no answer, so the Event may be there.
+export const ADD_REFUSALS = ["notAllowed", "notTaken", "unavailable", "gone", "notKnown"] as const;
+export type AddRefusalKind = (typeof ADD_REFUSALS)[number];
+
+export class AddRefusal extends Error {
+  readonly kind: AddRefusalKind;
+  constructor(kind: AddRefusalKind) {
+    super(kind);
+    this.kind = kind;
+  }
+}

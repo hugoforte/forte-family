@@ -9,5 +9,6 @@ const crons = cronJobs();
 
 crons.interval("poll Connections", { minutes: 5 }, internal.connections.pollDue, {});
 crons.interval("mend Reminders of Doses", { hours: 1 }, internal.doseReminders.mend, {});
+crons.interval("forget old changes to calendars", { hours: 24 }, internal.calendarWrites.forgetOld, {});
 
 export default crons;

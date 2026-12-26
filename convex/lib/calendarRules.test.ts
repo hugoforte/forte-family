@@ -2,7 +2,7 @@
 // for every way a calendar can be shown. All Members are made up.
 import { describe, expect, it } from "vitest";
 import { ACCESS_LEVELS, CALLER_KINDS, decide, type AccessLevel } from "./accessRules";
-import { askAs, daysOfWeek, groupSameEvents, isDay, isLongEvent, isPlainEvent, LONG_EVENT_DAYS, mayChangeEvent, maySeeCalendar, NEW_CALENDAR_SHOWN_TO, type EventAsk, type ShownTo, type Viewer } from "./calendarRules";
+import { askAs, daysOfWeek, groupSameEvents, isDay, isLongEvent, isPlainEvent, LONG_EVENT_DAYS, mayAddEvent, mayChangeEvent, maySeeCalendar, NEW_CALENDAR_SHOWN_TO, type EventAsk, type ShownTo, type Viewer } from "./calendarRules";
 import { atMinutes, dayOf } from "./repeat";
 
 const PEOPLE = { dana: "parent", sam: "parent", juniper: "child", theo: "child" } as const;
@@ -66,6 +66,24 @@ describe("which Event can be changed", () => {
     for (const right of ["busy", "read", "owner", ""]) expect(mayChangeEvent(viewer("dana"), { ...calendar, right }, { changeable: true })).toBe(false);
     expect(mayChangeEvent(viewer("juniper"), { ...calendar, shownTo: "parents" }, { changeable: true })).toBe(false);
     expect(mayChangeEvent(viewer("dana", { kind: "agent" }), calendar, { changeable: true })).toBe(false);
+  });
+});
+
+describe("who adds an Event", () => {
+  const PARENTS: Person[] = ["dana", "sam"];
+  for (const [name, shownTo, seenBy] of SEEN_BY) {
+    it(`to a calendar that is shown to ${name}: the Parents who see it, and nobody else`, () => {
+      const expected = PARENTS.filter((person) => seenBy.includes(person));
+      const calendar = { shownTo, right: "write", mayWrite: true };
+      expect(everyone.filter((person) => mayAddEvent(viewer(person), calendar))).toEqual(expected);
+      for (const kind of ["agent", "familyAgent"] as const) expect(everyone.filter((person) => mayAddEvent(viewer(person, { kind }), calendar))).toEqual([]);
+    });
+  }
+
+  it("needs the yes of a Parent, and the service's", () => {
+    const calendar = { shownTo: "everyone", right: "write", mayWrite: true };
+    expect(mayAddEvent(viewer("dana"), { ...calendar, mayWrite: false })).toBe(false);
+    for (const right of ["busy", "read", "owner", ""]) expect([right, mayAddEvent(viewer("dana"), { ...calendar, right })]).toEqual([right, false]);
   });
 });
 

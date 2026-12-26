@@ -62,7 +62,15 @@ export const activityActionValidator = v.union(
   v.literal("workout.imported"),
   // Every kind of change to a Child's Health; the summary says which.
   v.literal("health.changed"),
+  // An Event that the app changed at the service, and what it may do with a
+  // calendar. The summary never has a title, a place, a day or a calendar's name.
+  v.literal("event.changed"),
+  v.literal("calendar.changed"),
 );
+
+// A time as a clock on the wall shows it: a day by its number, and the minutes
+// past its midnight.
+const wallTimeValidator = v.object({ day: v.number(), minutes: v.number() });
 
 export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
 
@@ -640,8 +648,10 @@ export default defineSchema({
     ownerId: v.optional(v.id("members")),
     // "everyone", "parents" or the Members it is shown to, and nobody else.
     shownTo: v.union(v.string(), v.array(v.id("members"))),
-    // A Parent's yes to the app changing it.
+    // A Parent's yes to the app changing it, and the scheduled job that the yes
+    // holds by. The job is not in a Backup, so after a restore it is off.
     mayWrite: v.boolean(),
+    writeJobId: v.optional(v.string()),
     addedById: v.optional(v.id("members")),
     // The days the copy holds, by their number (lib/repeat.ts); absent until it
     // was read whole.
@@ -722,6 +732,38 @@ export default defineSchema({
     .index("by_calendar_long_last", ["calendarId", "isLong", "lastDay"])
     // The same Event on another calendar: by its moment, or its day without one.
     .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"]),
+
+  // What the app was asked to write to a calendar, one row for each time, kept for
+  // KEPT_FOR_DAYS (lib/calendarChanges.ts), the only code that reads and writes it.
+  eventChanges: defineTable({
+    calendarId: v.id("calendars"),
+    // The id that the app chose for the Event at the service. Another try for the
+    // same Event has the same one.
+    externalId: v.string(),
+    // "add".
+    kind: v.string(),
+    // The Event as the person asked for it (lib/calendarAsks.ts).
+    asked: v.object({
+      title: v.string(),
+      place: v.optional(v.string()),
+      notes: v.optional(v.string()),
+      when: v.union(v.object({ firstDay: v.number(), lastDay: v.number() }), v.object({ start: wallTimeValidator, end: wallTimeValidator, timeZone: v.string() })),
+      memberIds: v.array(v.id("members")),
+    }),
+    // "waiting", "sent", "failed", or "notKnown": the service gave no answer, so
+    // the Event may be there. `reason` says in one word why it failed.
+    status: v.string(),
+    reason: v.optional(v.string()),
+    // The one job that sends it. A row whose job is gone, as after a restore, is
+    // never sent.
+    jobId: v.optional(v.string()),
+    byId: v.id("members"),
+    at: v.number(),
+    // This one reached a limit, and the Parents were told.
+    toldParents: v.optional(v.boolean()),
+  })
+    .index("by_at", ["at"])
+    .index("by_calendar", ["calendarId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

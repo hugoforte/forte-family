@@ -1,8 +1,8 @@
 // The only way for anyone to an Event (ADR-0013). In the Calendar, Access to the
 // Area is half the question: every function here also asks which calendars this
 // Member may see, before it reads an Event. lib/calendarCopy.ts writes the copy
-// and gives nothing out. calendarAccess.test.ts fails when any other file names
-// one of its tables.
+// and gives nothing out; lib/calendarChanges.ts keeps what people ask the app to
+// write. calendarAccess.test.ts fails when any other file names one of its tables.
 //
 // One answer for no: an Event on a calendar that the caller may not see, that is
 // gone or that never was gives the same refusal. A list leaves such a calendar
@@ -14,10 +14,10 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { enabledCalendarConnectors } from "../connectors";
 import { MAX_MEMBERS } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { daysOfWeek, groupSameEvents, isDay, LONG_EVENT_DAYS, MAX_CALENDARS, maySeeCalendar, type Viewer } from "./calendarRules";
+import { daysOfWeek, groupSameEvents, isDay, LONG_EVENT_DAYS, MAX_CALENDARS, mayAddEvent, maySeeCalendar, type Viewer } from "./calendarRules";
 
 // The tables of the Calendar. A new one is added here, or its test fails.
-export const CALENDAR_TABLES = ["calendars", "calendarReads", "events"] as const;
+export const CALENDAR_TABLES = ["calendars", "calendarReads", "events", "eventChanges"] as const;
 
 export const NO_SUCH_EVENT = "There is no such Event, or you may not open it";
 
@@ -148,6 +148,50 @@ export async function readWeek(ctx: QueryCtx, asking: Caller, first: number) {
   };
 }
 
+// --- Calendars that the app may write to. -----------------------------------
+
+// Whether a Parent's yes to writing holds: its job is still to come. A Backup holds
+// no jobs, so after a restore every calendar is off.
+export async function isWritingOn(ctx: QueryCtx, c: Doc<"calendars">): Promise<boolean> {
+  const id = c.mayWrite && c.writeJobId ? ctx.db.system.normalizeId("_scheduled_functions", c.writeJobId) : null;
+  return id !== null && (await ctx.db.system.get(id))?.state.kind === "pending";
+}
+
+export type OpenCalendar = Doc<"calendars"> & { readFrom: number; readTo: number };
+
+// One that a new Event can go to: the viewer may add to it, the service still
+// shares it, and the copy has days for the Event to show on.
+async function isOpenTo(ctx: QueryCtx, viewer: Viewer, c: Doc<"calendars">): Promise<boolean> {
+  const connector = enabledCalendarConnectors(env).find(({ id }) => id === c.connectorId);
+  return connector?.add !== undefined && c.notSharedSince === undefined && c.readFrom !== undefined && c.readTo !== undefined && mayAddEvent(viewer, c) && (await isWritingOn(ctx, c));
+}
+
+export const NO_SUCH_CALENDAR = "There is no such calendar, or you may not add to it";
+
+// The calendar for a new Event of the caller's, or a refusal that is the same for
+// one they may not see.
+export async function calendarToAddTo(ctx: QueryCtx, asking: Caller, calendarId: string): Promise<OpenCalendar> {
+  const viewer = await requireViewer(ctx, asking);
+  const id = ctx.db.normalizeId("calendars", calendarId);
+  const c = id && (await ctx.db.get("calendars", id));
+  if (!c || !(await isOpenTo(ctx, viewer, c))) throw new ConvexError(NO_SUCH_CALENDAR);
+  return c as OpenCalendar;
+}
+
+const namesSeeing = (c: Doc<"calendars">, names: Awaited<ReturnType<typeof namesOf>>) => (typeof c.shownTo === "string" ? c.shownTo : names(c.shownTo));
+
+// The calendars that the caller may add an Event to, with who sees each, and the
+// days that it can be on. Empty for whoever may add to none.
+export async function readAddTo(ctx: QueryCtx, asking: Caller) {
+  const viewer = await viewerOf(ctx, asking);
+  const names = await namesOf(ctx);
+  const seen = await calendarsSeenBy(ctx, viewer);
+  const open = await Promise.all(seen.map((c) => isOpenTo(ctx, viewer, c)));
+  return seen.filter((_, i) => open[i]).map((c) => ({ ...shownCalendar(c), seenBy: namesSeeing(c, names), readFrom: c.readFrom, readTo: c.readTo }));
+}
+
+// --- One Event. -------------------------------------------------------------
+
 // One Event, with each calendar it is on that the caller may see, and who sees
 // that one. The Event of the week that is on two calendars opens as one here too.
 export async function openEvent(ctx: QueryCtx, asking: Caller, eventId: string) {
@@ -181,6 +225,6 @@ export async function openEvent(ctx: QueryCtx, asking: Caller, eventId: string) 
     // Seen by "everyone", "parents", or the Members by name.
     calendars: calendars
       .filter((c) => same.some((e) => e.calendarId === c._id))
-      .map((c) => ({ ...shownCalendar(c), seenBy: typeof c.shownTo === "string" ? c.shownTo : names(c.shownTo) })),
+      .map((c) => ({ ...shownCalendar(c), seenBy: namesSeeing(c, names) })),
   };
 }

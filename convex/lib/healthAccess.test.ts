@@ -21,6 +21,7 @@ const OTHER_TABLES = [
   "connections",
   "earlierVersions",
   "enrollments",
+  "eventChanges",
   "events",
   "exercises",
   "family",

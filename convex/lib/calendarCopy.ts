@@ -1,6 +1,7 @@
 // The app's copy of the Family's calendars (ADR-0013): the only code that writes
-// the tables of the Calendar. It gives no Event to anyone; calendarAccess.ts
-// does that. convex/calendarSync.ts reads the service and calls this.
+// it. It gives no Event to anyone; calendarAccess.ts does that.
+// convex/calendarSync.ts reads the service and calls this, and
+// calendarChanges.ts, once the app has put an Event on a calendar.
 //
 // One read of a calendar is the current one: the newest that began (readRun). An
 // older one, or one of a calendar that was taken out, writes nothing any more.
@@ -84,7 +85,8 @@ export async function dropCalendar(ctx: MutationCtx, calendarId: Id<"calendars">
   await ctx.scheduler.runAfter(0, internal.calendarSync.forget, { calendarId });
 }
 
-// Deletes the copy of a calendar that is no longer in the app, some at a time.
+// Deletes the copy of a calendar that is no longer in the app, and what the app was
+// asked to write to it, some at a time.
 export async function forgetSomeEvents(ctx: MutationCtx, calendarId: Id<"calendars">): Promise<void> {
   if (await ctx.db.get("calendars", calendarId)) return;
   const events = await ctx.db
@@ -92,7 +94,12 @@ export async function forgetSomeEvents(ctx: MutationCtx, calendarId: Id<"calenda
     .withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId))
     .take(FORGOTTEN_AT_ONCE);
   for (const e of events) await ctx.db.delete("events", e._id);
-  if (events.length === FORGOTTEN_AT_ONCE) await ctx.scheduler.runAfter(0, internal.calendarSync.forget, { calendarId });
+  const changes = await ctx.db
+    .query("eventChanges")
+    .withIndex("by_calendar", (q) => q.eq("calendarId", calendarId))
+    .take(FORGOTTEN_AT_ONCE);
+  for (const change of changes) await ctx.db.delete("eventChanges", change._id);
+  if (events.length === FORGOTTEN_AT_ONCE || changes.length === FORGOTTEN_AT_ONCE) await ctx.scheduler.runAfter(0, internal.calendarSync.forget, { calendarId });
 }
 
 // A Member leaving the Family takes their own calendars with them, and is named
@@ -156,12 +163,14 @@ export type BegunRead = {
 
 export const timeOf = (days: Days, timeZone: string): ReadFrom => ({ startAt: atMinutes(days.from, 0, timeZone), endAt: atMinutes(days.to + 1, 0, timeZone) });
 
+const runAfter = (last: number | undefined): number => Math.max(Date.now(), (last ?? 0) + 1);
+
 export async function beginRead(ctx: MutationCtx, calendarId: Id<"calendars">): Promise<BegunRead | null> {
   const c = await ctx.db.get("calendars", calendarId);
   if (!c || !connectorOf(c.connectorId)) return null;
   const { _id, readRun, syncToken: token } = await readsOf(ctx, calendarId);
   const now = Date.now();
-  const run = Math.max(now, (readRun ?? 0) + 1);
+  const run = runAfter(readRun);
   await ctx.db.patch("calendarReads", _id, { readRun: run });
   const today = dayOf(now, c.timeZone);
   const whole = { from: today - DAYS_BACK, to: today + DAYS_AHEAD };
@@ -251,6 +260,21 @@ export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">,
   }
   if (held !== reads.held) await ctx.db.patch("calendarReads", reads._id, { held });
   return "kept";
+}
+
+// Puts in the copy what the app itself has just put on the calendar, so that the
+// week shows it at once. A read that is on its way may have begun before that, and
+// would take it out again: it is the current one no more, and another starts.
+export async function keepWritten(ctx: MutationCtx, calendarId: Id<"calendars">, change: EventChange): Promise<void> {
+  const c = await ctx.db.get("calendars", calendarId);
+  const connector = c && connectorOf(c.connectorId);
+  if (!connector) return;
+  const reads = await readsOf(ctx, calendarId);
+  const run = runAfter(reads.readRun);
+  await ctx.db.patch("calendarReads", reads._id, { readRun: run });
+  // A copy that is full keeps it out. The read that starts now makes room for it.
+  await keepChanges(ctx, calendarId, run, [change], false);
+  await startRead(ctx, reads, connector);
 }
 
 // Deletes the Events that a whole read did not bring, some at a time: those after

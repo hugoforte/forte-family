@@ -70,6 +70,15 @@ A Connector for a calendar service is of another kind: it brings in the Family's
 - The Calendar is on Home, in More and in the laptop's rail once the Member has Access and a calendar is shown to them. Before that, the address says that no calendar is connected yet.
 - `pretend-calendar` is on wherever `ALLOW_DEMO_SEED` is `true` (previews and dev), and nowhere else: naming it in `CONNECTORS` does nothing but a line in the log.
 
+What the app writes to a calendar goes through [`convex/lib/calendarChanges.ts`](../../convex/lib/calendarChanges.ts) alone:
+
+- Each calendar has a switch, "may change this calendar", which is off until a Parent turns it on. For now only a pretend calendar can be turned on, so the app writes to no real one. The switch holds by a scheduled job that a Backup does not hold: [what a restore does to it](backup-and-restore.md#restore).
+- One tap makes one row in `eventChanges`, with what the person asked, and one job, which sends it once. The job asks again whether that person may add to that calendar. A row is `waiting`, `sent`, `failed` with one word for why, or `notKnown` when nobody knows whether the service has the Event. It is deleted after 30 days.
+- The app chooses the Event's id before it sends anything. So a person can send one that is `notKnown` again, and the calendar has one Event and not two.
+- An Event that arrived is in the copy at once, and a read of what changed follows. A read that was under way starts again, because it may not know the Event yet.
+- The whole Family together may add 20 Events in an hour and 50 in a day, and each try counts. The one that reaches a limit tells the Parents, with a notification and a line in the Activity. After it the app refuses until there is room again.
+- Times go as those of the clocks in a named time zone, never as a number of hours from UTC alone. A time that the clocks skip is refused. Of the two times in the hour that comes twice the app takes the first.
+
 To write one, export a `CalendarConnector` ([`types.ts`](../../convex/connectors/types.ts)) from a folder of its own and add it to `CALENDAR_CONNECTORS`:
 
 - `read(calendar, from, page)` returns one page, for a time from `startAt` to before `endAt` or since a `token`. An Event that repeats comes as its occurrences, each with its own id.
@@ -79,13 +88,14 @@ To write one, export a `CalendarConnector` ([`types.ts`](../../convex/connectors
 - Throw a `CalendarRefusal` when the service refuses, with its kind and no word of the service's. Throw `tokenEnded` also when the service reports a change that cannot be told Event by Event. A whole series that was deleted may be given as gone, by its own id.
 - Throw an error of your own words for an answer that cannot be read, and for a page with an Event that has no id or no time. A page that leaves one out in silence makes a day say "Nothing" that is not empty.
 - Give each request a time limit and a largest size, and stop the request when either is over: Convex goes on to take in an answer that nobody reads. Ask again within the read when the trouble may be over in a moment, because the week says at once that a read failed.
+- Leave `add` out for a service that the app only reads. `add(calendar, event)` puts one Event on the calendar under the id it comes with and gives it back as the service has it. Asked again with that id, it gives the Event that is there and makes no second one. It invites nobody, and the service writes to nobody. Throw an `AddRefusal` with its kind, and `notKnown` whenever the Event may be there after all.
 - Convex takes only letters, digits, underscores and periods in a path, so the folder's name has no hyphen.
 
 ### Google Calendar
 
-The Connector for Google Calendar (`google-calendar`, in [`convex/connectors/googleCalendar/`](../../convex/connectors/googleCalendar/)) can ask for a calendar's Events and read the answer. It has no way in yet: it takes a function that gives an access token, and only tests give it one. So it is not in `CALENDAR_CONNECTORS`, and naming it in `CONNECTORS` does nothing but a line in the log.
+The Connector for Google Calendar (`google-calendar`, in [`convex/connectors/googleCalendar/`](../../convex/connectors/googleCalendar/)) can ask for a calendar's Events and read the answer, and add an Event. It has no way in yet: it takes a function that gives an access token, and only tests give it one. So it is not in `CALENDAR_CONNECTORS`, and naming it in `CONNECTORS` does nothing but a line in the log.
 
-- It sends one request, a GET to [Events: list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), and changes nothing at Google. It asks for the fields it uses and no others. A test fails when anything else would leave the app.
+- To read, it sends a GET to [Events: list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list). To add an Event, it sends a POST to [Events: insert](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert), and a GET for that one Event when Google says that it is there already. It asks for the fields it uses and no others. A test fails when anything else would leave the app.
 - One answer has 30 seconds and 8 MiB. When Google is down, was asked too often or says that the calendar is not there or not shared, the Connector asks for the same page again after 1 second and after 4 more, or after as long as Google says, up to 10 seconds. After that the read has failed.
 - What Google's answers mean:
 
@@ -99,9 +109,20 @@ The Connector for Google Calendar (`google-calendar`, in [`convex/connectors/goo
 
 - An Event is Busy unless Google says that it is not private, also when the app may see its title. A role that the Connector does not know shows times only. Birthdays are private at Google, so they are Busy too. Where somebody works that day (a working location) is left out.
 - Its link is kept only when it goes to Google Calendar.
+- An Event that it adds has a title, a place, a note and its times, and nothing else that a person at Google could see: no guests, no video call, no attachment, no reminder and no rule to repeat it. It says `sendUpdates=none`, because Google writes to guests otherwise. Whom the Event is for goes into a private extended property, `forteFamilyFor`, as the Members' ids in the app.
+- An answer to an add that is lost (408, 5xx, none, or one that breaks off) leaves it open whether Google has the Event. The Connector sends the same request again, twice at most. Google then says 409 when it has one with that id, and the Connector asks for that one. What comes of the other answers:
+
+  | Google | The Connector says | The person is told |
+  |---|---|---|
+  | 401, after one try with a new token; 403 and 404 | `notAllowed` | The calendar does not take Events from the app |
+  | 403 with a rate limit, 429, each time | `unavailable` | Nothing was added; try later |
+  | Any other no: 400, 413, a redirect | `notTaken` | The calendar did not take this Event as it is |
+  | 409, and the Event with that id was deleted | `gone` | It was added, and somebody deleted it since |
+  | No answer each time, or a no after an answer that was lost | `notKnown` | Nobody knows; try again, which makes no second one |
+
 - No word of Google's, and no address or token, goes into an error or a log.
 
-Its tests run against a made-up Google, [`test.google.ts`](../../convex/connectors/googleCalendar/test.google.ts), with the page of Google's that each rule comes from. What those pages leave open is a setting there, and the copy has to come out right with each: whether a sync token keeps to the days of the first read, and how Google tells of a series that was deleted.
+Its tests run against a made-up Google, [`test.google.ts`](../../convex/connectors/googleCalendar/test.google.ts), with the page of Google's that each rule comes from. What those pages leave open is a setting there, and the copy has to come out right with each: whether a sync token keeps to the days of the first read, how Google tells of a series that was deleted, and which of the two times it takes in the hour that comes twice.
 
 ## Write a Connector
 

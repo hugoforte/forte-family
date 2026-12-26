@@ -44,9 +44,9 @@ describe("the made-up Family's calendars", () => {
     const calendars = async () => await t.run(async (ctx) => (await ctx.db.query("calendars").collect()).map(({ name, shownTo, ownerId, mayWrite }) => ({ name, shownTo, ownerId, mayWrite })));
     const troubles = async () => (await t.run(async (ctx) => await ctx.db.query("calendarReads").collect())).map((r) => r.error);
     const expected = [
-      { name: "Family", shownTo: "everyone", mayWrite: false },
-      { name: "Parents", shownTo: "parents", mayWrite: false },
-      { name: "Robin's band", shownTo: [ids.Pat, ids.Robin], ownerId: ids.Robin, mayWrite: false },
+      { name: "Family", shownTo: "everyone", mayWrite: true },
+      { name: "Parents", shownTo: "parents", mayWrite: true },
+      { name: "Robin's band", shownTo: [ids.Pat, ids.Robin], ownerId: ids.Robin, mayWrite: true },
     ];
     expect(await calendars()).toEqual(expected);
     await t.mutation(internal.seed.preview, {});
@@ -85,6 +85,30 @@ describe("the made-up Family's calendars", () => {
     // Neither has a guest's address, and long notes are cut.
     expect(rows).not.toContain("example.org");
     expect(rows).toContain('"isCut":true');
+  });
+
+  it("take an Event from each Parent who sees them, but for the band's, which shows what a refusal is", async () => {
+    const { t, ids, as } = await seeded();
+    const open = async (who: keyof typeof as) => (await as[who].query(api.calendar.addTo, {})).map((c) => c.name);
+    expect([await open("pat"), await open("alex"), await open("sam"), await open("robin")]).toEqual([["Family", "Parents", "Robin's band"], ["Family", "Parents"], [], []]);
+    const time = { start: { day: MONDAY + 1, minutes: 9 * 60 }, end: { day: MONDAY + 1, minutes: 10 * 60 }, timeZone: "America/New_York" };
+    const outcomes = [];
+    for (const { _id: calendarId, name } of await as.pat.query(api.calendar.addTo, {})) {
+      for (const when of [time, { firstDay: MONDAY + 1, lastDay: MONDAY + 2 }]) {
+        const { changeId } = await as.pat.mutation(api.calendar.add, { calendarId, event: { title: `New on ${name}`, when, memberIds: [ids.Sam] } });
+        await settle(t);
+        const { status, reason } = await as.pat.query(api.calendar.change, { changeId });
+        outcomes.push([name, status, reason]);
+      }
+    }
+    expect(outcomes).toEqual([...Array(4).keys()].map((i) => [i < 2 ? "Family" : "Parents", "sent", undefined]).concat(Array(2).fill(["Robin's band", "failed", "notAllowed"])));
+    const { events } = await as.pat.query(api.calendar.week, { first: MONDAY });
+    expect(events.filter((e) => e.title?.startsWith("New on")).map((e) => [e.title, e.firstDay - MONDAY, e.lastDay - MONDAY, e.startAt, e.who.map((m) => m._id)]).sort()).toEqual([
+      ["New on Family", 1, 1, Date.UTC(2027, 0, 5, 14), [ids.Sam]],
+      ["New on Family", 1, 2, undefined, [ids.Sam]],
+      ["New on Parents", 1, 1, Date.UTC(2027, 0, 5, 14), [ids.Sam]],
+      ["New on Parents", 1, 2, undefined, [ids.Sam]],
+    ]);
   });
 
   it("are read whole once a week, and asked for changes on the days between", async () => {

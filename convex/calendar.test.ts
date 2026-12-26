@@ -9,7 +9,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { CALENDAR_CONNECTORS } from "./connectors";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
-import { hasCalendar, MAX_WEEK_ROWS, NO_SUCH_EVENT, openEvent, readCopies, readWeek } from "./lib/calendarAccess";
+import { hasCalendar, MAX_WEEK_ROWS, NO_SUCH_CALENDAR, NO_SUCH_EVENT, openEvent, readAddTo, readCopies, readWeek } from "./lib/calendarAccess";
+import { addAgain, addEvent, readChange } from "./lib/calendarChanges";
 import { FORGOTTEN_AT_ONCE } from "./lib/calendarCopy";
 import { proposalKinds } from "./lib/proposals";
 import { familyWithParentAndChild, newTest } from "./test.setup";
@@ -118,19 +119,36 @@ async function family(t: T) {
     unknown: "neighbors",
     notShared: "everyone",
   };
-  const made = {} as Record<Key, Awaited<ReturnType<typeof add>>>;
-  for (const key of KEYS) made[key] = await add(t, key, { shownTo: shownTo[key], ...(key === "notShared" && { notSharedSince: at(0, 9), reads: { error: "notShared" } }) });
+  const made = {} as Record<Key, Awaited<ReturnType<typeof add>> & { changeId: Id<"eventChanges"> }>;
+  for (const key of KEYS) {
+    const own = await add(t, key, { shownTo: shownTo[key], right: "write", ...(key === "notShared" && { notSharedSince: at(0, 9), reads: { error: "notShared" } }) });
+    // The app may write to each, and Pat asked it to: nobody knows what came of it.
+    const changeId = await t.run(async (ctx) => {
+      const { calendarId } = own;
+      const writeJobId = await ctx.scheduler.runAfter(20 * DAY, internal.calendarWrites.renewSwitch, { calendarId, due: 0 });
+      await ctx.db.patch("calendars", calendarId, { mayWrite: true, writeJobId });
+      return await ctx.db.insert("eventChanges", { calendarId, externalId: `change-${key}`, kind: "add", asked: { ...EVENT, title: words(key).title }, status: "notKnown", byId: ids.pat, at: at(0, 9) });
+    });
+    made[key] = { ...own, changeId };
+  }
   return { as, ids, made };
 }
 
+const EVENT = { title: "Dentist", when: { firstDay: FIRST + 1, lastDay: FIRST + 1 }, memberIds: [] };
+// Who may add an Event to a calendar: a Parent who sees it.
+const mayAdd = (person: Person, key: Key) => (person === "pat" || person === "alex") && mayOpen(person, key);
+const NO_SUCH_CHANGE = "There is no such change, or it is not yours";
+
+type About = { eventId: string; calendarId: string; changeId: string };
 type CalendarFunction = {
   // As the app calls it, and what it does for any caller, an Agent too.
-  call: (as: As, eventId: string) => Promise<unknown>;
-  core: (ctx: MutationCtx, caller: Caller, eventId: string) => Promise<unknown>;
+  call: (as: As, about: About) => Promise<unknown>;
+  core: (ctx: MutationCtx, caller: Caller, about: About) => Promise<unknown>;
   // One that opens one Event refuses the rest; one that lists leaves them out;
   // one tells of the calendars alone, by their ids; one says yes or no, and
-  // nothing else.
-  opens: "one" | "all" | "ids" | "yes";
+  // nothing else. One lists the calendars to add to, one adds, and two are about
+  // what the caller asked for before.
+  opens: "one" | "all" | "ids" | "yes" | "addTo" | "adds" | "own" | "ownAdds";
 };
 
 const FUNCTIONS: Record<string, CalendarFunction> = {
@@ -150,14 +168,39 @@ const FUNCTIONS: Record<string, CalendarFunction> = {
     opens: "ids",
   },
   "calendar:event": {
-    call: (as, eventId) => as.query(api.calendar.event, { eventId }),
-    core: (ctx, caller, eventId) => openEvent(ctx, caller, eventId),
+    call: (as, { eventId }) => as.query(api.calendar.event, { eventId }),
+    core: (ctx, caller, { eventId }) => openEvent(ctx, caller, eventId),
     opens: "one",
+  },
+  "calendar:addTo": {
+    call: (as) => as.query(api.calendar.addTo, {}),
+    core: (ctx, caller) => readAddTo(ctx, caller),
+    opens: "addTo",
+  },
+  "calendar:add": {
+    call: (as, { calendarId }) => as.mutation(api.calendar.add, { calendarId, event: EVENT }),
+    core: (ctx, caller, { calendarId }) => addEvent(ctx, caller, calendarId, EVENT),
+    opens: "adds",
+  },
+  "calendar:change": {
+    call: (as, { changeId }) => as.query(api.calendar.change, { changeId }),
+    core: (ctx, caller, { changeId }) => readChange(ctx, caller, changeId),
+    opens: "own",
+  },
+  "calendar:tryAgain": {
+    call: (as, { changeId }) => as.mutation(api.calendar.tryAgain, { changeId }),
+    core: (ctx, caller, { changeId }) => addAgain(ctx, caller, changeId),
+    opens: "ownAdds",
   },
 };
 
 // Those that run by themselves. No caller reaches them.
-const INTERNAL = ["begin", "believe", "drop", "fail", "finish", "forget", "keep", "read"].map((name) => `calendarSync:${name}`);
+const INTERNAL = [
+  ...["begin", "believe", "drop", "fail", "finish", "forget", "keep", "read"].map((name) => `calendarSync:${name}`),
+  ...["begin", "forgetOld", "renewSwitch", "send", "settle"].map((name) => `calendarWrites:${name}`),
+];
+
+const refusedOr = (run: Promise<unknown>) => run.catch((err: ConvexError<string>) => ({ refused: err.data }));
 
 async function refusal(run: Promise<unknown>): Promise<unknown> {
   try {
@@ -178,8 +221,14 @@ const functions = Object.entries(modules).flatMap(([path, exports]) =>
     .map(([name, f]) => ({ name: `${path.slice(2, -3)}:${name}`, f: f as Registered })),
 );
 
-beforeEach(() => void vi.useFakeTimers({ now: at(0, 12) }));
+beforeEach(() => {
+  vi.useFakeTimers({ now: at(0, 12) });
+  vi.stubEnv("CONNECTORS", "fake");
+  const nothing = () => Promise.reject(new Error("No test here asks the service"));
+  CALENDAR_CONNECTORS.fake = { id: "fake", name: "Fake Calendar", area: "calendar", arrives: { kind: "poll", everyMinutes: 15 }, read: nothing, add: nothing };
+});
 afterEach(() => {
+  delete CALENDAR_CONNECTORS.fake;
   vi.unstubAllEnvs();
   vi.useRealTimers();
 });
@@ -195,7 +244,8 @@ describe("every Calendar function", () => {
     for (const { name, f } of functions.filter(({ f }) => f.isPublic)) {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
-      expect([name, args.filter((arg) => !["first", "eventId"].includes(arg))]).toEqual([name, []]);
+      expect([name, args.filter((arg) => !["first", "eventId", "calendarId", "changeId", "event"].includes(arg))]).toEqual([name, []]);
+      if (args.includes("event")) expect([name, f.exportArgs()]).toEqual([name, expect.stringContaining('"event":{"fieldType":{"type":"any"}')]);
     }
     for (const { name, f } of functions.filter(({ f }) => !f.isPublic)) {
       expect([name, f.exportArgs()]).toEqual([name, expect.not.stringMatching(/"type":"(string|record|bytes)"/)]);
@@ -206,13 +256,32 @@ describe("every Calendar function", () => {
   for (const [name, fn] of Object.entries(FUNCTIONS)) {
     describe(name, () => {
       for (const person of PEOPLE) {
-        it(`shows ${person} the Events of ${KEYS.filter((key) => mayOpen(person, key)).join(", ")}, and nothing of the rest`, async () => {
+        const mine = KEYS.filter((key) => (["addTo", "adds", "ownAdds"].includes(fn.opens) ? mayAdd(person, key) : mayOpen(person, key)));
+        it(`gives ${person} ${mine.join(", ") || "none"}, and nothing of the rest`, async () => {
           const t = newTest();
           const { as, made } = await family(t);
           for (const key of KEYS) {
-            const result = JSON.stringify(await fn.call(as[person], made[key].eventId).catch((err: ConvexError<string>) => ({ refused: err.data })));
+            const result = JSON.stringify(await refusedOr(fn.call(as[person], made[key])));
             if (fn.opens === "yes") {
               expect(result).toBe("true");
+              continue;
+            }
+            if (fn.opens === "addTo") {
+              const { calendar } = words(key);
+              expect([key, result.includes(calendar), result.includes(made[key].calendarId)]).toEqual([key, mayAdd(person, key), mayAdd(person, key)]);
+              expect(result).not.toMatch(/Title|Place|Notes|example\.com/);
+              continue;
+            }
+            if (fn.opens === "own") {
+              expect([key, result]).toEqual([key, JSON.stringify(person === "pat" ? { status: "notKnown" } : { refused: NO_SUCH_CHANGE })]);
+              continue;
+            }
+            if (fn.opens === "adds" || fn.opens === "ownAdds") {
+              const refused = fn.opens === "ownAdds" && person !== "pat" ? NO_SUCH_CHANGE : NO_SUCH_CALENDAR;
+              const isAdded = refused === NO_SUCH_CALENDAR && mayAdd(person, key);
+              expect([key, result]).toEqual([key, isAdded ? expect.stringMatching(/^\{"changeId":"[^"]+"\}$/) : JSON.stringify({ refused })]);
+              const kept = await t.run(async (ctx) => await ctx.db.query("eventChanges").withIndex("by_calendar", (q) => q.eq("calendarId", made[key].calendarId)).collect());
+              expect([key, kept.length]).toEqual([key, isAdded ? 2 : 1]);
               continue;
             }
             if (fn.opens === "one") {
@@ -238,7 +307,7 @@ describe("every Calendar function", () => {
         const t = newTest();
         const { as, made } = await family(t);
         for (const who of NOBODY) {
-          for (const key of KEYS) expect([who, key, await refusal(fn.call(as[who], made[key].eventId))]).toEqual([who, key, "Not signed in, or not a Member of this Family"]);
+          for (const key of KEYS) expect([who, key, await refusal(fn.call(as[who], made[key]))]).toEqual([who, key, "Not signed in, or not a Member of this Family"]);
         }
       });
 
@@ -249,8 +318,8 @@ describe("every Calendar function", () => {
           for (const kind of ["parentsAgent", "childsAgent", "familyAgent"] as const) {
             const memberId = kind === "parentsAgent" ? ids.pat : ids.sam;
             await as.pat.mutation(api.access.set, { subject: kind === "familyAgent" ? { kind } : { kind: "agent", memberId }, area: "calendar", level });
-            for (const eventId of [...KEYS.map((key) => made[key].eventId), "no such id"]) {
-              const asked = t.run(async (ctx) => fn.core(ctx, kind === "familyAgent" ? { kind } : { kind: "agent", member: (await ctx.db.get("members", memberId))! }, eventId));
+            for (const about of [...KEYS.map((key) => made[key]), { eventId: "no such id", calendarId: "no such id", changeId: "no such id" }]) {
+              const asked = t.run(async (ctx) => fn.core(ctx, kind === "familyAgent" ? { kind } : { kind: "agent", member: (await ctx.db.get("members", memberId))! }, about));
               expect([kind, level, await refusal(asked)]).toEqual([kind, level, "No Agent has Access to the Calendar yet"]);
             }
           }
@@ -260,11 +329,12 @@ describe("every Calendar function", () => {
       it("shows a Child with See, Suggest or Act the same, and nothing at Off", async () => {
         const t = newTest();
         const { as, ids, made } = await family(t);
-        const all = async () => await Promise.all(KEYS.map(async (key) => await fn.call(as.sam, made[key].eventId).catch((err: ConvexError<string>) => err.data)));
+        const all = async () => await Promise.all(KEYS.map(async (key) => await fn.call(as.sam, made[key]).catch((err: ConvexError<string>) => err.data)));
         const usual = await all();
+        const atOff = fn.opens === "yes" ? false : fn.opens === "addTo" ? [] : "No Access to Calendar";
         for (const level of ACCESS_LEVELS) {
           await as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: ids.sam }, area: "calendar", level });
-          expect([level, await all()]).toEqual([level, level === "off" ? KEYS.map(() => (fn.opens === "yes" ? false : "No Access to Calendar")) : usual]);
+          expect([level, await all()]).toEqual([level, level === "off" ? KEYS.map(() => atOff) : usual]);
         }
       });
     });

@@ -2,14 +2,16 @@
 // caller may see is decided in lib/calendarAccess.ts, and calendar.test.ts calls
 // every function here as every kind of caller.
 //
-// Convex logs the whole value when a validator refuses it, so none here ever
-// gets a title, a place or notes: a read takes an id or the number of a day, and
-// declares no `returns` (ADR-0013). An id is any string, so that no id gets
-// another refusal than the rest.
+// Convex logs the whole value when a validator refuses it, so none here gets a
+// title, a place or notes to check: a read takes an id or the number of a day, a new
+// Event passes as v.any() and is parsed first (lib/calendarAsks.ts), and none
+// declares `returns` (ADR-0013). An id is any string, so that no id gets another
+// refusal than the rest.
 import { v } from "convex/values";
-import { query } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
-import { hasCalendar, openEvent, readCopies, readWeek } from "./lib/calendarAccess";
+import { hasCalendar, openEvent, readAddTo, readCopies, readWeek } from "./lib/calendarAccess";
+import { addAgain, addEvent, readChange } from "./lib/calendarChanges";
 
 // Whether the caller has a calendar to see. The app shows the Calendar only then.
 export const isShown = query({
@@ -33,4 +35,27 @@ export const copies = query({
 export const event = query({
   args: { eventId: v.string() },
   handler: async (ctx, { eventId }) => await openEvent(ctx, await getCaller(ctx), eventId),
+});
+
+// The calendars that the caller may add an Event to.
+export const addTo = query({
+  args: {},
+  handler: async (ctx) => await readAddTo(ctx, await getCaller(ctx)),
+});
+
+// Puts a new Event on its way to a calendar. `change` says what becomes of it.
+export const add = mutation({
+  args: { calendarId: v.string(), event: v.any() },
+  handler: async (ctx, { calendarId, event }) => ({ changeId: await addEvent(ctx, await getCaller(ctx), calendarId, event) }),
+});
+
+export const change = query({
+  args: { changeId: v.string() },
+  handler: async (ctx, { changeId }) => await readChange(ctx, await getCaller(ctx), changeId),
+});
+
+// Tries once more to add an Event of which nobody knows whether it was added.
+export const tryAgain = mutation({
+  args: { changeId: v.string() },
+  handler: async (ctx, { changeId }) => ({ changeId: await addAgain(ctx, await getCaller(ctx), changeId) }),
 });

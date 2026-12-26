@@ -48,11 +48,16 @@ export type EventTraits = {
 
 export const isPlainEvent = (e: EventTraits): boolean => !(e.isBusy || e.isInvitation || e.hasGuests || e.isMadeByService || e.isLocked);
 
+// mayWrite: a Parent has turned on that the app may change it.
+type Writable = { shownTo: ShownTo; right: string; mayWrite: boolean };
+const mayWriteTo = (viewer: Viewer, calendar: Writable): boolean => maySeeCalendar(viewer, calendar.shownTo) && calendar.right === "write" && calendar.mayWrite;
+
 // Whether the app may offer to change an Event at all. Who may do it without a
 // yes is asked of Access, with what askAs says.
-export function mayChangeEvent(viewer: Viewer, calendar: { shownTo: ShownTo; right: string; mayWrite: boolean }, event: { changeable: boolean }): boolean {
-  return maySeeCalendar(viewer, calendar.shownTo) && calendar.right === "write" && calendar.mayWrite && event.changeable;
-}
+export const mayChangeEvent = (viewer: Viewer, calendar: Writable, event: { changeable: boolean }): boolean => mayWriteTo(viewer, calendar) && event.changeable;
+
+// Who adds an Event to a calendar: a Parent who sees it.
+export const mayAddEvent = (viewer: Viewer, calendar: Writable): boolean => viewer.role === "parent" && mayWriteTo(viewer, calendar);
 
 // What someone asks to do with an Event: whom it is for, was for, and who added
 // it, where the app knows. For nobody means for the whole Family.

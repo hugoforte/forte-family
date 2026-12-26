@@ -6,7 +6,7 @@
 // flight between two time zones, a private Event, and one on two calendars.
 import { guestMark } from "../../lib/guestMark";
 import { atMinutes, dayOf } from "../../lib/repeat";
-import { CalendarRefusal, type CalendarConnector, type ImportedEvent } from "../types";
+import { AddRefusal, CalendarRefusal, type CalendarConnector, type ImportedEvent } from "../types";
 
 // Their addresses, as a service would give them.
 export const PRETEND_CALENDARS = { family: "family@calendar.example.com", parents: "parents@calendar.example.com", band: "band@calendar.example.com" } as const;
@@ -82,7 +82,7 @@ export const pretendCalendar: CalendarConnector = {
     if (!calendar) throw new CalendarRefusal("notShared");
     if ("token" in from) {
       if (from.token !== TOKEN) throw new CalendarRefusal("tokenEnded");
-      return { changes: [], right: "read", token: TOKEN };
+      return { changes: [], right: "write", token: TOKEN };
     }
     const [first, last] = [dayOf(from.startAt, timeZone), dayOf(from.endAt, timeZone)];
     const changes: ImportedEvent[] = [];
@@ -91,6 +91,23 @@ export const pretendCalendar: CalendarConnector = {
     const start = page === undefined ? 0 : Number(page);
     const next = start + EVENTS_A_PAGE;
     const marked = changes.slice(start, next).map(async (e) => ({ ...e, ...(e.guests && { guests: await Promise.all(e.guests.map(guestMark)) }) }));
-    return { changes: await Promise.all(marked), right: "read", ...(next < changes.length ? { nextPage: String(next) } : { token: TOKEN }) };
+    return { changes: await Promise.all(marked), right: "write", ...(next < changes.length ? { nextPage: String(next) } : { token: TOKEN }) };
+  },
+
+  // Nothing is kept here, so an Event that was added goes from the copy with the
+  // next read of the whole calendar, within a week. The band's calendar takes none,
+  // so that a preview can show what happens then.
+  add: ({ externalId }, { id, title, place, notes, when, isFor }) => {
+    if (externalId !== PRETEND_CALENDARS.family && externalId !== PRETEND_CALENDARS.parents) return Promise.reject(new AddRefusal("notAllowed"));
+    const times: ImportedEvent["when"] =
+      "firstDay" in when
+        ? when
+        : {
+            startAt: atMinutes(when.start.day, when.start.minutes, when.timeZone),
+            endAt: atMinutes(when.end.day, when.end.minutes, when.timeZone),
+            startZone: when.timeZone,
+            endZone: when.timeZone,
+          };
+    return Promise.resolve({ id, version: "1", updatedAt: Date.now(), uid: `${id}@calendar.example.com`, isPrivate: false, title, place, notes, when: times, isFor, traits: plain });
   },
 };

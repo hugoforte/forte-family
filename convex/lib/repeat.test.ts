@@ -1,7 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { addDaysInZone, minutesOfDay, nextDue } from "./repeat";
+import { addDaysInZone, atMinutes, minutesOfDay, momentsAt, nextDue } from "./repeat";
 
 const NY = "America/New_York";
+
+describe("momentsAt", () => {
+  const day = (year: number, month: number, date: number) => Date.UTC(year, month, date) / (24 * 60 * 60_000);
+
+  it("is one moment, two in the hour that comes again, and none in the hour that is skipped", () => {
+    // 2027-03-14 and 2027-11-07 in New York.
+    expect(momentsAt(day(2027, 2, 14), 90, NY)).toEqual([Date.UTC(2027, 2, 14, 6, 30)]);
+    expect(momentsAt(day(2027, 2, 14), 150, NY)).toEqual([]);
+    expect(momentsAt(day(2027, 10, 7), 90, NY)).toEqual([Date.UTC(2027, 10, 7, 5, 30), Date.UTC(2027, 10, 7, 6, 30)]);
+    expect(momentsAt(day(2027, 10, 7), 150, NY)).toEqual([Date.UTC(2027, 10, 7, 7, 30)]);
+    // The clocks of Lord Howe Island move by half an hour.
+    expect(momentsAt(day(2027, 3, 4), 105, "Australia/Lord_Howe")).toHaveLength(2);
+    expect(momentsAt(day(2027, 3, 4), 125, "Australia/Lord_Howe")).toHaveLength(1);
+  });
+
+  it("has the moment of atMinutes first", () => {
+    for (const minutes of [60, 90, 150]) expect(momentsAt(day(2027, 10, 7), minutes, NY)[0]).toBe(atMinutes(day(2027, 10, 7), minutes, NY));
+  });
+});
 
 describe("addDaysInZone", () => {
   it("keeps the wall-clock time across a daylight saving change", () => {

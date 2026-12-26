@@ -3,6 +3,7 @@ import type { Doc } from "./_generated/dataModel";
 import { env, internalMutation, type MutationCtx } from "./_generated/server";
 import { pretendCalendar } from "./connectors/pretendCalendar";
 import { recordActivity } from "./lib/activity";
+import { setMayWrite } from "./lib/calendarChanges";
 import { addCalendar, hasCalendars } from "./lib/calendarCopy";
 import { keptFile, parseDocument } from "./lib/documentRules";
 import { syncDoseReminder } from "./lib/doseReminders";
@@ -69,7 +70,8 @@ const memberOf = async (ctx: MutationCtx, email: string) =>
     .unique();
 
 // The made-up calendars, when the app has none, for the Members who are there.
-// Their Events come from the pretend Connector, as a real one's do.
+// Their Events come from the pretend Connector, as a real one's do, and the first
+// Parent lets the app add to them.
 async function seedCalendars(ctx: MutationCtx): Promise<void> {
   if (await hasCalendars(ctx)) return;
   const parent = await memberOf(ctx, DEMO_MEMBERS[0].email);
@@ -78,15 +80,16 @@ async function seedCalendars(ctx: MutationCtx): Promise<void> {
     const named = typeof shownTo === "string" ? [] : (await Promise.all(shownTo.map((email) => memberOf(ctx, email)))).flatMap((m) => m?._id ?? []);
     const ownerId = owner && (await memberOf(ctx, owner))?._id;
     if (owner && !ownerId) continue;
-    await addCalendar(ctx, {
+    const calendarId = await addCalendar(ctx, {
       ...calendar,
       connectorId: pretendCalendar.id,
       timeZone: DEMO_CALENDAR_ZONE,
-      right: "read",
+      right: "write",
       shownTo: typeof shownTo === "string" ? shownTo : named,
       ...(ownerId && { ownerId }),
       addedById: parent._id,
     });
+    await setMayWrite(ctx, parent, calendarId, true);
   }
 }
 

@@ -141,6 +141,18 @@ const PARAMETERS = [
 const NOT_WITH_A_TOKEN = ["iCalUID", "orderBy", "privateExtendedProperty", "q", "sharedExtendedProperty", "timeMin", "timeMax", "updatedMin"];
 // "Must be an RFC3339 timestamp with mandatory time zone offset."
 const RFC3339 = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
+// v3/reference/events/insert and v3/reference/events/get, and guides/performance.
+const INSERT_PARAMETERS = ["conferenceDataVersion", "eventLabelVersion", "maxAttendees", "sendNotifications", "sendUpdates", "supportsAttachments", "fields"];
+const GET_PARAMETERS = ["alwaysIncludeEmail", "maxAttendees", "timeZone", "fields"];
+
+// guides/extended-properties, Limits: longer keys are "silently dropped", longer
+// values "silently truncated".
+const keptProperties = (properties: unknown) =>
+  Object.fromEntries(
+    Object.entries((properties ?? {}) as Record<string, string>)
+      .filter(([key]) => key.length <= 44)
+      .map(([key, value]) => [key, value.slice(0, 1024)]),
+  );
 
 export type Settings = {
   id: string;
@@ -162,6 +174,9 @@ export type Settings = {
   // "The number of events in the resulting page may be less than this value, or none
   // at all, even if there are more" (v3/reference/events/list).
   pages?: number[];
+  // Which of the two moments a new Event has whose local time comes twice, when it
+  // names its time zone and no offset. The pages do not say.
+  twice?: "first" | "second";
 };
 
 export class MadeUpGoogle {
@@ -171,8 +186,15 @@ export class MadeUpGoogle {
   readonly tokens = new Set(["ya29.made-up-token"]);
   // An answer in place of its own, for each request until it is taken away.
   instead: undefined | ((asked: Asked) => Response | Promise<Response> | undefined);
+  // What becomes of its own answer on the way back, once it has done what was asked:
+  // it gives another, or throws for one that is lost.
+  onTheWay: undefined | ((asked: Asked, own: Response) => Response | Promise<Response>);
+  // Each address that it wrote a mail to.
+  readonly mailed: string[] = [];
 
   private readonly events = new Map<string, Stored>();
+  // The ids of those that were deleted.
+  private readonly deleted = new Set<string>();
   private readonly exceptions = new Map<string, Exception>();
   // Each occurrence there ever was, by its series.
   private readonly former = new Map<string, Map<string, Time>>();
@@ -180,7 +202,7 @@ export class MadeUpGoogle {
   private oldestToken = 0;
 
   constructor(settings: Settings) {
-    this.settings = { role: "reader", tokenKeepsWindow: true, tellsMovedOut: true, tells: "occurrences", pages: [], ...settings };
+    this.settings = { role: "reader", tokenKeepsWindow: true, tellsMovedOut: true, tells: "occurrences", pages: [], twice: "first", ...settings };
     vi.stubGlobal("fetch", this.fetch);
   }
 
@@ -194,8 +216,13 @@ export class MadeUpGoogle {
     this.log.push(id);
     this.remember(id);
   }
+  // Every Event there is, as it was put or added.
+  all(): Fields[] {
+    return [...this.events.values()].map(({ id, fields }) => ({ id, ...fields }));
+  }
   remove(id: string): void {
     this.events.delete(id);
+    this.deleted.add(id);
     for (const instance of this.former.get(id)?.keys() ?? []) this.exceptions.delete(instance);
     this.log.push(id);
   }
@@ -229,27 +256,96 @@ export class MadeUpGoogle {
     const failed = () => new TypeError(`fetch to ${asked.url.href} failed`);
     const stopped = new Promise<never>((_, reject) => init.signal?.addEventListener("abort", () => reject(failed())));
     stopped.catch(() => {});
+    const own = () => {
+      try {
+        return this.answerTo(asked);
+      } catch (err) {
+        if (err instanceof Refused) return err.response;
+        throw err;
+      }
+    };
+    const answered = async () => {
+      const given = (await this.instead?.(asked)) ?? own();
+      return this.onTheWay ? await this.onTheWay(asked, given) : given;
+    };
     try {
-      return await Promise.race([Promise.resolve(this.instead?.(asked)).then((own) => own ?? this.answerTo(asked)), stopped]);
+      return await Promise.race([answered(), stopped]);
     } catch (err) {
-      if (err instanceof Refused) return err.response;
       throw err instanceof TypeError ? failed() : err;
     }
   };
 
-  private answerTo({ method, url, headers }: Asked): Response {
+  private answerTo({ method, url, headers, body }: Asked): Response {
     const { id: calendarId, role } = this.settings;
-    if (method !== "GET") throw new Refused(405, "httpMethodNotAllowed", "Method Not Allowed");
+    const path = /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/.exec(url.pathname);
+    const isAdd = method === "POST" && path?.[2] === undefined;
+    if (method !== "GET" && !isAdd) throw new Refused(405, "httpMethodNotAllowed", "Method Not Allowed");
     // guides/errors: "Invalid authorization header."
     if (!this.tokens.has(/^Bearer (\S+)$/.exec(headers.get("Authorization") ?? "")?.[1] ?? "")) throw new Refused(401, "authError", "Invalid Credentials");
     // guides/errors: 404 "when accessing a calendar that the user can not access".
-    const path = /^\/calendar\/v3\/calendars\/([^/]+)\/events$/.exec(url.pathname);
     if (url.origin !== ORIGIN || !path || decodeURIComponent(path[1]) !== calendarId || role === "none") throw new Refused(404, "notFound", "Not Found");
     const query = url.searchParams;
-    for (const name of query.keys()) if (!PARAMETERS.includes(name)) throw new Refused(400, "invalidParameter", `Unknown name ${name}`);
+    const parameters = isAdd ? INSERT_PARAMETERS : path[2] === undefined ? PARAMETERS : GET_PARAMETERS;
+    for (const name of query.keys()) if (!parameters.includes(name)) throw new Refused(400, "invalidParameter", `Unknown name ${name}`);
     const fields = query.get("fields");
-    const page = this.pageOf(query);
-    return answer(200, fields === null ? page : select(page, selectionOf(fields), KNOWN));
+    const chosen = (value: unknown, known: unknown) => answer(200, fields === null ? value : select(value, selectionOf(fields), known));
+    if (isAdd) return chosen(this.insert(query, headers, body), KNOWN.items);
+    if (path[2] !== undefined) return chosen(this.one(decodeURIComponent(path[2])), KNOWN.items);
+    return chosen(this.pageOf(query), KNOWN);
+  }
+
+  // v3/reference/events/get. "The get method always returns" a cancelled Event, of
+  // which only the id is sure (v3/reference/events, status).
+  private one(id: string): Fields {
+    if (this.deleted.has(id) && !this.events.has(id)) return { id, status: "cancelled" };
+    const item = this.live().find((item) => item.id === id);
+    if (!item) throw new Refused(404, "notFound", "Not Found");
+    return this.asSeen(item.resource);
+  }
+
+  // v3/reference/events/insert.
+  private insert(query: URLSearchParams, headers: Headers, body: unknown): Fields {
+    // concepts/sharing: only a writer and an owner. The pages do not name the reason.
+    if (this.settings.role !== "writer" && this.settings.role !== "owner" && this.settings.role !== "writerWithoutPrivateAccess") throw new Refused(403, "forbidden", "Forbidden", "calendar");
+    const { id, ...fields } = JSON.parse(String(body)) as Fields;
+    if (!/^application\/json\b/.test(headers.get("Content-Type") ?? "")) throw new Refused(400, "parseError", "This API does not support parsing form-encoded input.");
+    // v3/reference/events, id: "lowercase letters a-v and digits 0-9", "between 5 and
+    // 1024 characters", "unique per calendar". Without one the server makes its own.
+    if (typeof id !== "string") throw new Error("This made-up Google makes no id of its own");
+    if (!/^[a-v0-9]{5,1024}$/.test(id)) throw new Refused(400, "invalid", "Invalid resource id value.");
+    // guides/errors: 409, "An instance with the given ID already exists".
+    if (this.events.has(id) || this.deleted.has(id)) throw new Refused(409, "duplicate", "The requested identifier already exists.");
+    const [start, end] = ["start", "end"].map((key) => this.stored(timeOf(fields, key)));
+    if ((start.date === undefined) !== (end.date === undefined)) throw new Refused(400, "invalid", "Invalid start or end time.");
+    if (Date.parse(start.date ?? start.dateTime!) >= Date.parse(end.date ?? end.dateTime!)) throw new Refused(400, "timeRangeEmpty", "The specified time range is empty.", "calendar");
+    // sendUpdates: "The default is externalOnly", and all of these are.
+    if (query.get("sendUpdates") !== "none") this.mailed.push(...((fields.attendees ?? []) as { email: string }[]).map((guest) => guest.email));
+    const { private: own, shared } = (fields.extendedProperties ?? {}) as Fields;
+    this.put(id, { ...fields, start, end, ...(fields.extendedProperties !== undefined && { extendedProperties: { private: keptProperties(own), shared: keptProperties(shared) } }) });
+    return this.one(id);
+  }
+
+  // v3/reference/events: "A time zone offset is required unless a time zone is
+  // explicitly specified in timeZone."
+  private stored(time: Time | undefined): Time {
+    const required = () => new Refused(400, "required", "Missing start or end time.");
+    if (!time || (time.date === undefined) === (time.dateTime === undefined)) throw required();
+    if (time.date !== undefined) {
+      if (Number.isNaN(Date.parse(`${time.date}T00:00:00Z`))) throw required();
+      return { date: time.date };
+    }
+    if (RFC3339.test(time.dateTime!)) return time;
+    if (!time.timeZone || !RFC3339.test(`${time.dateTime}Z`)) throw required();
+    try {
+      formatsFor(time.timeZone);
+    } catch {
+      throw new Refused(400, "invalid", "Invalid time zone definition for start time.");
+    }
+    const guess = Date.parse(`${time.dateTime}Z`);
+    const moments = [guess - DAY, guess + DAY].map((near) => Date.parse(time.dateTime + offsetOf(near, time.timeZone!))).filter((at) => wallOf(at, time.timeZone!) === time.dateTime);
+    if (moments.length === 0) throw new Error(`The clocks skip ${time.dateTime}: what Google does then, its pages do not say`);
+    const at = this.settings.twice === "first" ? Math.min(...moments) : Math.max(...moments);
+    return { ...time, dateTime: new Date(at).toISOString() };
   }
 
   private pageOf(query: URLSearchParams): Fields {

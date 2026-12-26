@@ -57,7 +57,7 @@ type Days = { from: number; to: number };
 
 // Plain text, whatever it looks like: a tag stays the letters it is made of.
 // Goes without what no text needs and Convex refuses (half a character).
-function textOf(raw: unknown, max: number, lines: boolean): { text?: string; isCut: boolean } {
+export function plainText(raw: unknown, max: number, lines: boolean): { text?: string; isCut: boolean } {
   if (typeof raw !== "string") return { isCut: false };
   const clean = raw
     .replace(/\r\n?/g, "\n")
@@ -69,7 +69,7 @@ function textOf(raw: unknown, max: number, lines: boolean): { text?: string; isC
 }
 
 const idOf = (raw: unknown, max = MAX_ID): string | undefined => {
-  const { text, isCut } = textOf(raw, max, false);
+  const { text, isCut } = plainText(raw, max, false);
   return isCut || text !== raw ? undefined : text;
 };
 
@@ -127,7 +127,7 @@ export function changeOf(raw: unknown, calendar: { timeZone: string; right: stri
     const { allDay, firstDay, lastDay, startAt, endAt } = times;
     return { externalId, updatedAt, seriesId, event: { ...kept, isBusy: true, allDay, firstDay, lastDay, startAt, endAt, changeable: false } };
   }
-  const [title, place, notes] = [textOf(r.title, MAX_EVENT_TITLE, false), textOf(r.place, MAX_EVENT_PLACE, false), textOf(r.notes, MAX_EVENT_NOTES, true)];
+  const [title, place, notes] = [plainText(r.title, MAX_EVENT_TITLE, false), plainText(r.place, MAX_EVENT_PLACE, false), plainText(r.notes, MAX_EVENT_NOTES, true)];
   const traits = (typeof r.traits === "object" && r.traits !== null ? r.traits : {}) as Record<string, unknown>;
   const event: CopiedEvent = {
     ...kept,

@@ -4,10 +4,12 @@
 // has to be there, and a page with one that lacks them is no page at all, because
 // the app would say that nothing is on. Any other part that has a wrong form is
 // left out, or taken in the more private way. No error here repeats what it found.
+// At the end, a new Event of the core's made into Google's.
 import { guestMark } from "../../lib/guestMark";
-import { atMinutes, isTimeZone } from "../../lib/repeat";
+import type { WallTime } from "../../lib/calendarAsks";
 import type { CalendarRight } from "../../lib/calendarRules";
-import { CalendarRefusal, type CalendarPage, type GoneEvent, type ImportedEvent } from "../types";
+import { atMinutes, isTimeZone, momentsAt } from "../../lib/repeat";
+import { AddRefusal, CalendarRefusal, type CalendarPage, type GoneEvent, type ImportedEvent, type NewEvent } from "../types";
 
 type Parts = Record<string, unknown>;
 
@@ -90,6 +92,16 @@ const guestsOf = (raw: unknown): string[] =>
 
 const isAbsentOr = (raw: unknown, no: unknown) => raw === undefined || raw === no;
 
+// Whom an Event is for that the app made: a private property of it, which Google
+// shows to no person
+// (https://developers.google.com/workspace/calendar/api/guides/extended-properties).
+// Empty for the whole Family, and absent on any other Event.
+const IS_FOR = "forteFamilyFor";
+function isForOf(raw: unknown): string[] | undefined {
+  const own = isObject(raw) && isObject(raw.private) ? raw.private[IS_FOR] : undefined;
+  return typeof own === "string" ? own.split(",").filter(Boolean) : undefined;
+}
+
 async function changesFrom(raw: unknown, timeZone: string, ofChanges: boolean): Promise<(ImportedEvent | GoneEvent)[]> {
   const id = isObject(raw) ? textOf(raw.id) : undefined;
   if (!isObject(raw) || id === undefined) throw new Error("Google Calendar gave an Event without an id");
@@ -119,6 +131,7 @@ async function changesFrom(raw: unknown, timeZone: string, ofChanges: boolean): 
       notes: textOf(raw.description),
       link: linkOf(raw.htmlLink),
       guests: await Promise.all(guestsOf(attendees).map(guestMark)),
+      isFor: isForOf(raw.extendedProperties),
       traits: {
         isInvitation: !isObject(raw.organizer) || raw.organizer.self !== true,
         hasGuests: !(attendees === undefined || (Array.isArray(attendees) && attendees.length === 0)) || !isAbsentOr(raw.attendeesOmitted, false),
@@ -150,4 +163,44 @@ export async function pageFrom(body: unknown, timeZone: string, ofChanges: boole
   if (nextPageToken !== undefined ? nextPage === undefined : token === undefined) throw new Error("Google Calendar gave a page that does not say how to go on");
   const changes = await Promise.all(items.map((item) => changesFrom(item, timeZone, ofChanges)));
   return { changes: changes.flat(), right: RIGHTS.get(accessRole) ?? "busy", ...(nextPage === undefined ? { token } : { nextPage }) };
+}
+
+// --- A new Event. -----------------------------------------------------------
+
+const dateOf = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
+
+// The time that a clock on the wall shows, and the name of its time zone. In the
+// hour that comes twice, Google does not say which of the two it takes, so there
+// the offset of the first goes along.
+function wallTimeOf({ day, minutes }: WallTime, timeZone: string) {
+  const wall = day * DAY_MS + minutes * 60_000;
+  const moments = momentsAt(day, minutes, timeZone);
+  const ahead = (wall - moments[0]) / 60_000;
+  const two = (n: number) => String(Math.floor(n)).padStart(2, "0");
+  const offset = moments.length > 1 ? `${ahead < 0 ? "-" : "+"}${two(Math.abs(ahead) / 60)}:${two(Math.abs(ahead) % 60)}` : "";
+  return { dateTime: `${new Date(wall).toISOString().slice(0, 19)}${offset}`, timeZone };
+}
+
+// These fields and no others. No guest, no place to call in, nothing attached and no
+// reminder can leave the app, because there is no line here that would write one.
+export function eventFor({ id, title, place, notes, when, isFor }: NewEvent) {
+  return {
+    id,
+    summary: title,
+    ...(place !== undefined && { location: place }),
+    ...(notes !== undefined && { description: notes }),
+    ...("firstDay" in when
+      ? // Google's end is "exclusive": the day after the last one.
+        { start: { date: dateOf(when.firstDay) }, end: { date: dateOf(when.lastDay + 1) } }
+      : { start: wallTimeOf(when.start, when.timeZone), end: wallTimeOf(when.end, when.timeZone) }),
+    extendedProperties: { private: { [IS_FOR]: isFor.join(",") } },
+  };
+}
+
+// The new Event as Google has it.
+export async function addedFrom(body: unknown, timeZone: string): Promise<ImportedEvent> {
+  const [added] = await changesFrom(body, timeZone, false);
+  if (!added) throw new Error("Google Calendar gave another Event than the one that was added");
+  if ("isGone" in added) throw new AddRefusal("gone");
+  return added;
 }
