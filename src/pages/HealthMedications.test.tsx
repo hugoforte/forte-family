@@ -2067,6 +2067,21 @@ describe("past Doses", () => {
       expect(screen.getByRole("heading", { name: "Thu, Dec 24" })).toHaveFocus();
     });
 
+    it("the page of Medications, still say why it failed once the mark is too old to take back", async () => {
+      drops(mark(day(23, 10, 1), avery));
+      const router = show(THEOS);
+      let answer = () => {};
+      state.answer = new Promise((resolve) => (answer = resolve));
+      state.failure = new ConvexError("That mark can no longer be taken back");
+      fireEvent.click(button(last));
+      await act(async () => router.navigate("/chores"));
+      await act(async () => answer());
+      vi.setSystemTime(day(26, 10, 2));
+      await act(async () => router.navigate(THEOS.pathname, { state: THEOS.state }));
+      expect(screen.getByRole("alert")).toHaveTextContent("That mark can no longer be taken back");
+      noButton(last);
+    });
+
     it("the page of past Doses, are not the correction of an old one, which says nothing on the page of Medications", async () => {
       drops(mark(day(22, 11), avery));
       const router = show(ofTheo);

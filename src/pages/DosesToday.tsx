@@ -159,10 +159,11 @@ const markName = ({ _id, at }: MarkName) => `${_id} ${at}`;
 
 // One change of a row at a time, and what came of it. With `ask`, the Member
 // is asked first. `stands` is what the row says, in a word. `marks` are those
-// that stand and can be changed here, and with `takesMore` one more can be added to them: a mark that
-// came too late is then not made, rather than made by someone else.
-export function usePress(dose: string, isSameDay: () => boolean, stands: string, during: During, marks: MarkName[], takesMore = false) {
-  const { change: kept, keep } = useChangeOf(dose, marks.map(markName), takesMore);
+// that stand, and with `takesMore` one more can be added to them: a mark that
+// came too late is then not made, rather than made by someone else. The row can
+// take back those of `canGoBack`.
+export function usePress(dose: string, isSameDay: () => boolean, stands: string, during: During, marks: MarkName[], takesMore = false, canGoBack = marks) {
+  const { change: kept, keep } = useChangeOf(dose, marks.map(markName), takesMore, canGoBack.map(markName));
   const row = useRef<HTMLLIElement>(null);
   const line = useRef<HTMLParagraphElement>(null);
   const seen = useRef({ top: NaN, stands, movedAt: 0 });
@@ -330,11 +331,11 @@ function AsNeededRow({ d, now, mayMark, isSameDay, during }: RowProps & { d: AsN
   const { medicationId, name, amount, last, takenBack } = d;
   const [newest, ...before] = last;
   const [picks, setPicks] = useState(false);
-  const marks = last.filter((m) => canChange(m.at, now));
-  const canGoBack = marks.filter((m) => m !== newest);
+  const recent = last.filter((m) => canChange(m.at, now));
+  const canGoBack = recent.filter((m) => m !== newest);
   const mark = useMutation(api.health.markDose);
   const takeBack = useMutation(api.health.takeBackDose);
-  const { row, line, press, saving, takesBack, already, said } = usePress(medicationId, isSameDay, newest?._id ?? "", during, marks, true);
+  const { row, line, press, saving, takesBack, already, said } = usePress(medicationId, isSameDay, newest?._id ?? "", during, last, true, recent);
   const what = `${name}${amount === undefined ? "" : ` ${amount}`}`;
   const ask = newest && isJustNow(newest.at, now) ? `${whoText(newest, true)} marked one ${agoText(newest.at, now)}. Mark another one?` : undefined;
   return (

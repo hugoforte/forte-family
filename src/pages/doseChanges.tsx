@@ -54,14 +54,15 @@ export function DoseChangesProvider({ children }: { children: ReactNode }) {
 // another one that failed: a Dose taken as needed is one of many. The change is
 // also that of a row that is new because the Member left the page and came
 // back, or that has another name on the other page: it takes back a mark that
-// stands here. One that is on its way comes first.
-export function useChangeOf(dose: string, marks: string[], takesMore: boolean): { change: Change | undefined; keep: (change: Change | null) => void } {
+// stands here and is one of `canGoBack`, those that this row can take back. One
+// that is on its way comes first.
+export function useChangeOf(dose: string, marks: string[], takesMore: boolean, canGoBack = marks): { change: Change | undefined; keep: (change: Change | null) => void } {
   const { changes, put, forget } = useDoseChanges();
   const { pathname, state } = useLocation();
   const own = changes.get(dose);
   const isMade = own?.undoes === undefined ? !takesMore && marks.length > 0 : !marks.includes(own.undoes);
   const past = own && !own.isRunning && isMade ? own : undefined;
-  const ofOtherPage = [...changes.values()].filter((change) => change !== own && change.undoes !== undefined && marks.includes(change.undoes));
+  const ofOtherPage = [...changes.values()].filter((change) => change !== own && change.undoes !== undefined && canGoBack.includes(change.undoes));
   const all = own && !past ? [own, ...ofOtherPage] : ofOtherPage;
   useEffect(() => {
     if (past) forget(dose, past);
