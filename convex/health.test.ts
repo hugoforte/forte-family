@@ -517,7 +517,7 @@ const ABOUT_NO_RECORD = ["health:people", "health:hasReminders", "health:sharedW
 
 // Those that open a share, to the Member it is shared with and to nobody who may
 // open the record anyway. healthShares.test.ts calls each as every kind of caller.
-const BY_SHARE = ["health:shared", "health:sharedObservations", "health:sharedFile"];
+const BY_SHARE = ["health:shared", "health:sharedObservations", "health:sharedFile", "health:leaveShare"];
 
 // Those that run by themselves, for a Reminder or a share. No
 // caller reaches them, and doseReminders.test.ts and healthShares.test.ts say

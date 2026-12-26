@@ -423,6 +423,21 @@ describe("the page of Sharing", () => {
     expect(state.asked.filter(([name]) => name === "health:toShare")[0][1]).toEqual({ memberId: "dana", what: "visit", of: "v1" });
   });
 
+  it("tells the Owner kindly that one is off the other's list, and offers it again", async () => {
+    state.shares.theo = { shares: [one(VISIT, [{ name: "Wren Marlowe", state: "takenOff", by: "Dana Marlowe" }])], asked: [] };
+    show(sharing("theo"), theo);
+    const said = "Wren Marlowe does not have this on their list any more. Anyone can tidy their list: it says nothing about what was shared.";
+    expect(who("Dentist, Dr. Alvarez")).toEqual([`Wren MarloweSince Dec 20, Dana Marlowe said yesShare againTake off${said} You can share it again.`]);
+    expect(screen.getByRole("link", { name: "Share Dentist, Dr. Alvarez again" })).toBeInTheDocument();
+    click("Take off the list: Dentist, Dr. Alvarez with Wren Marlowe");
+    expect(confirmed).not.toHaveBeenCalled();
+    await waitFor(() => expect(state.calls).toEqual([["health:stopShare", { shareId: "s1" }]]));
+    cleanup();
+    state.people = FAMILY;
+    show(sharing("theo"));
+    expect(who("Dentist, Dr. Alvarez")).toEqual([`Wren MarloweSince Dec 20, Dana Marlowe said yesTake off${said}`]);
+  });
+
   it("offers a Child's share that a restore ended to the Child again, and to no Parent", () => {
     state.shares.theo = { shares: [one(VISIT, [{ name: "Wren Marlowe", state: "restored", by: "Dana Marlowe" }])], asked: [] };
     show(sharing("theo"));
@@ -508,9 +523,40 @@ describe("the page of Sharing", () => {
     ];
     const router = show(sharing());
     const rows = list("Shared with you").getAllByRole("listitem").map((li) => li.textContent);
-    expect(rows).toEqual([expect.stringMatching(/^Dentist, Dr\. Alvarez.*Avery Marlowe shares this with you since Dec 24$/), "CholesterolLab Report · Dec 1 · Northside LabOpenWren Marlowe shares this with you since Dec 25"]);
+    expect(rows).toEqual([expect.stringMatching(/^Dentist, Dr\. Alvarez.*Avery Marlowe shares this with you since Dec 24$/), "CholesterolLab Report · Dec 1 · Northside LabOpenTake off my listWren Marlowe shares this with you since Dec 25"]);
     fireEvent.click(screen.getByRole("link", { name: "Open Lab Report Cholesterol of Wren Marlowe" }));
     expect(router.state.location).toMatchObject({ pathname: "/health/shared", search: "", state: { shareId: "b" } });
+  });
+
+  it("takes what others share off the list after a question, once, and says so", async () => {
+    const visits = { shareId: "a", owner: "Avery Marlowe", since: day(12, 24), seen: VISIT };
+    const report = { shareId: "b", owner: "Wren Marlowe", since: day(12, 25), seen: DOCUMENT };
+    state.withMe = [visits, report];
+    show(sharing());
+    const name = "Take off my list: Lab Report Cholesterol of Wren Marlowe";
+    confirmed.mockReturnValueOnce(false);
+    click(name);
+    expect(confirmed).toHaveBeenCalledWith("Take Lab Report Cholesterol of Wren Marlowe off your list? You no longer see it, and Wren Marlowe sees that it is off your list. They can share it with you again.");
+    expect(state.calls).toEqual([]);
+
+    state.failure = new ConvexError(NOT_YOURS);
+    click(name);
+    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_YOURS);
+    state.failure = null;
+    let answer = () => {};
+    state.answer = new Promise((resolve) => (answer = resolve));
+    screen.getByRole("button", { name }).focus();
+    click(name);
+    expect(screen.queryByRole("alert")).toBeNull();
+    click("Taking it off…");
+    click(/^Take off my list: Dentist/);
+    expect(state.calls.slice(1)).toEqual([["health:leaveShare", { shareId: "b" }]]);
+    state.withMe = [visits];
+    refresh();
+    await act(async () => answer());
+    expect(screen.getByRole("status")).toHaveTextContent("Off your list: Lab Report Cholesterol of Wren Marlowe.");
+    expect(screen.getByRole("status")).toHaveFocus();
+    expect(list("Shared with you").getAllByRole("listitem")).toHaveLength(1);
   });
 
   it("is reached from the Health page, which says how much is shared with the Member, and not what", () => {
@@ -551,7 +597,7 @@ describe("what is shared with a Member", () => {
     expect(screen.queryByRole("button", { name: /copy/ })).toBeNull();
     state.opens = {};
     refresh();
-    expect(main()).toHaveTextContent("This is not shared with you now. Its Owner stopped sharing it, or it was deleted.");
+    expect(main()).toHaveTextContent("This is not shared with you now. Its Owner stopped sharing it or deleted it, or you took it off your list.");
     expect(document.body).not.toHaveTextContent(/Cholesterol|Ferritin/);
     expect(document.querySelector("canvas")).toBeNull();
     expect(state.closed).toEqual(["Ferritin 38"]);

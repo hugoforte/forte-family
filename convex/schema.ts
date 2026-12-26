@@ -607,7 +607,9 @@ export default defineSchema({
     // Who said yes: the Owner, or for a Child's the Parent who approved it.
     byId: v.id("members"),
     // The scheduled job that the share holds by. It is not in a Backup, and a
-    // stop cancels it: a row that a restore brings back opens nothing.
+    // stop cancels it: a row that a restore brings back opens nothing. A row
+    // that names none was ended by the Member it is shared with, who took it off
+    // their list, and stays for the Owner to read so.
     jobId: v.optional(v.string()),
   })
     .index("by_owner", ["ownerId", "what", "of"])

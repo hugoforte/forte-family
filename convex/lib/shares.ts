@@ -18,6 +18,7 @@ import {
   asksToShare,
   CANNOT_SHARE_WITH,
   deleteShare,
+  endShareWithMe,
   NO_SUCH_RECORD,
   openAsk,
   openHealthOf,
@@ -37,7 +38,8 @@ import { applyOrPropose, EMPTIED_ARGS, type ProposalKind } from "./proposals";
 import { isSharedWhat, parseShare, type AddShare } from "./shareRules";
 
 export const SHARED_PAGE = 50;
-export type StopShare = { shareId: string };
+// One share, to stop it or to take it off one's own list.
+export type AboutShare = { shareId: string };
 
 const KIND = "share.add";
 
@@ -142,6 +144,13 @@ export async function stopShare(ctx: MutationCtx, caller: Caller, raw: unknown):
 }
 
 // --- For the Member something is shared with. --------------------------------
+
+// No line in the Activity, and no notification: only the Owner's list says so,
+// in words that blame nobody. A Child who shares is not to feel punished for it.
+export async function leaveShare(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "left" }> {
+  await endShareWithMe(ctx, caller, idOf(asObject(raw).shareId));
+  return { status: "left" };
+}
 
 const shownShare = ({ share, owner, part }: Awaited<ReturnType<typeof openShare>>, nameOf: (member: Doc<"members">) => string) => ({ shareId: share._id, owner: nameOf(owner), since: share._creationTime, from: share.from, seen: part.seen });
 

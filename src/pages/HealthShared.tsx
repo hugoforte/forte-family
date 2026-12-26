@@ -70,7 +70,7 @@ function Content({ shareId, unit }: { shareId: string; unit: WeightUnit }) {
 const Stopped = () => (
   <div className="card warn">
     <p role="alert" className="meta">
-      <strong className="row-title">This is not shared with you now.</strong> Its Owner stopped sharing it, or it was deleted.
+      <strong className="row-title">This is not shared with you now.</strong> Its Owner stopped sharing it or deleted it, or you took it off your list.
     </p>
     <Link to="/health/sharing" className="btn btn-secondary btn-block">
       Back to Sharing

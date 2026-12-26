@@ -69,6 +69,7 @@ import { memberValuesOf, proposedValuesOf, saveValues as saveAllValues, valuesOf
 import type { AddShare } from "./lib/shareRules";
 import {
   addShare as addOneShare,
+  leaveShare as leaveOneShare,
   proposedShareOf,
   sharedFileOf,
   sharedObservationsOf,
@@ -77,7 +78,7 @@ import {
   sharesOf,
   stopShare as stopOneShare,
   toShareOf,
-  type StopShare,
+  type AboutShare,
 } from "./lib/shares";
 import {
   addVisit as addOneVisit,
@@ -447,9 +448,16 @@ export const addShare = mutation({
 });
 
 export const stopShare = mutation({
-  args: unchecked<StopShare>(),
+  args: unchecked<AboutShare>(),
   returns: v.object({ status: v.literal("stopped") }),
   handler: async (ctx, args: unknown) => await stopOneShare(ctx, await getCaller(ctx), args),
+});
+
+// Takes what is shared with the caller off their own list, which ends it.
+export const leaveShare = mutation({
+  args: unchecked<AboutShare>(),
+  returns: v.object({ status: v.literal("left") }),
+  handler: async (ctx, args: unknown) => await leaveOneShare(ctx, await getCaller(ctx), args),
 });
 
 // All that others share with the caller. `asked`, here and below: any number, so
