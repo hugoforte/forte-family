@@ -558,7 +558,7 @@ describe("a note that is not saved", () => {
     expect(button("Sign in")).toBeInTheDocument();
     // The form it ended on may have been scrolled down.
     expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
-    expect(screen.getByRole("alert")).toHaveTextContent("Your session ended before what you wrote was saved, so it is gone. Sign in to write it again.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Your session ended before what you wrote or marked was saved, so it is gone. Sign in to do it again.");
     expect(document.body.textContent).not.toMatch(/Visit|Health|Chen|knee/);
     expect(leaves()).toBe(false);
   });

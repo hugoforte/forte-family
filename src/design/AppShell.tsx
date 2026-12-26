@@ -8,7 +8,7 @@ import type { Doc } from "../../convex/_generated/dataModel";
 import { themeFor } from "../../convex/lib/themes";
 import { showThemeFromNowOn } from "../lib/look";
 import { forgetDeviceOnSignOut } from "../lib/push";
-import { loadAnew, rememberSignOut } from "../lib/signedOut";
+import { leaveUnasked, loadAnew, rememberSignOut } from "../lib/signedOut";
 import { areaOf } from "./area";
 import { BackupWarning } from "./BackupWarning";
 import { DeviceSync } from "./DeviceSync";
@@ -67,6 +67,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
       .finally(() => {
         // The next to use this device finds the Family's theme, not this Member's.
         showThemeFromNowOn(themeFor(undefined, family?.theme));
+        leaveUnasked();
         try {
           void signOut();
         } catch (err) {
