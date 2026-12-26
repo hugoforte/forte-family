@@ -1,5 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { agoText, formatWhenInYears, fromLocalInput, toLocalInput } from "./time";
+import { dayOf } from "../../convex/lib/repeat";
+import { agoText, deviceTimeZone, formatDate, formatDayNumber, formatWhenInYears, fromLocalInput, noonOf, startOfDay, toLocalInput } from "./time";
+
+describe("calendar days", () => {
+  const now = new Date(2026, 2, 10, 9, 0).getTime();
+
+  it("begin at midnight on this device, over a change of the clocks and a month too", () => {
+    expect(startOfDay(now, 0)).toBe(new Date(2026, 2, 10).getTime());
+    expect(startOfDay(now, 9)).toBe(new Date(2026, 2, 1).getTime());
+    expect(startOfDay(now, 69)).toBe(new Date(2025, 11, 31).getTime());
+    expect(startOfDay(now, -1)).toBe(new Date(2026, 2, 11).getTime());
+  });
+
+  it("have a number that says the same day everywhere in the app", () => {
+    const day = dayOf(now, deviceTimeZone());
+    expect(noonOf(day)).toBe(new Date(2026, 2, 10, 12).getTime());
+    expect(formatDayNumber(day)).toBe("Mar 10");
+  });
+
+  it("say their year when it is not this one", () => {
+    expect(formatDate(now, now)).toBe("Mar 10");
+    expect(formatDate(startOfDay(now, 69), now)).toBe("Dec 31, 2025");
+  });
+});
 
 describe("how long ago", () => {
   const now = new Date(2026, 2, 10, 9, 0).getTime();

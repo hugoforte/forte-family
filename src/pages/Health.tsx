@@ -4,16 +4,19 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
+import type { DayValue } from "../../convex/lib/healthRules";
 import type { ObservationKind } from "../../convex/lib/observationRules";
 import type { WeightUnit } from "../../convex/lib/trainingRules";
 import { LoadedCurrent, PageMessage, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Message, type Notify } from "../design/changedSince";
+import { Spark } from "../design/Chart";
 import { Empty } from "../design/Empty";
-import { NoConnection, ObservationValue, type Person } from "../design/healthUi";
+import { Alerts, NoConnection, ObservationValue, useRecent, type Person, type Recent, type ToTrends } from "../design/healthUi";
 import { PagePart, ShowErrorMessage, useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { fromTyped, kindName, KINDS, toTyped, valueText, type Typed } from "../lib/health";
-import { agoText, formatWhenInYears, toLocalInput } from "../lib/time";
-import { nameOf, ObservationFields, timeOf, WhoSees } from "./ObservationFields";
+import { agoText, formatWhenInYears, noonOf, toLocalInput } from "../lib/time";
+import { linesThrough, stepsOf } from "../lib/trends";
+import { nameOf, ObservationFields, readerOf, timeOf, WhoseHealth, WhoSees } from "./ObservationFields";
 
 type Observation = FunctionReturnType<typeof api.health.latest>[number];
 
@@ -45,8 +48,7 @@ export function Health({ viewer }: { viewer: Doc<"members"> }) {
 function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
   const people = useQuery(api.health.people, {});
   const setUnit = useMutation(api.workouts.setWeightUnit);
-  const carried = useLocation().state as FromAdd | null;
-  // Kept by this page only: not in the address, nor on the device.
+  const carried = useLocation().state as Partial<FromAdd> | null;
   const [whose, setWhose] = useState(carried?.whose);
   const [message, setMessage] = useState<Message | null>(carried?.message ?? null);
   const unit: WeightUnit = viewer.weightUnit ?? "kg";
@@ -62,11 +64,13 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
     }
   };
 
-  // Taken over once, or a reload would say it again.
+  // The message is taken over once, or a reload would say it again. Whose stays
+  // with the address, for the browser's way back from a trend or the form: an
+  // id says nothing of anyone's Health.
   const navigate = useNavigate();
   useEffect(() => {
-    if (carried) void navigate(".", { replace: true, state: null });
-  }, [carried, navigate]);
+    if (carried?.message !== undefined || carried?.whose !== whose) void navigate(".", { replace: true, state: { whose } });
+  }, [carried, whose, navigate]);
 
   if (!people) {
     return (
@@ -83,31 +87,21 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <>
       {people.length > 1 && (
-        <div role="group" aria-label="Whose Health" className="chips">
-          {people.map((p) => (
-            <button
-              key={p._id}
-              type="button"
-              aria-pressed={p === person}
-              disabled={running > 0}
-              onClick={() => {
-                setWhose(p._id);
-                setMessage(null);
-              }}
-              className={`btn ${p === person ? "btn-primary" : "btn-secondary"}`}
-            >
-              {nameOf(p, people)}
-            </button>
-          ))}
-        </div>
+        <WhoseHealth
+          people={people}
+          person={person}
+          disabled={running > 0}
+          onPick={(id) => {
+            setWhose(id);
+            setMessage(null);
+          }}
+        />
       )}
       <PageMessage message={message} takesFocus />
       <NoConnection />
       <div className="columns">
         <div className="col">
-          <PagePart key={person._id} what="The latest values" failed={(text) => <Latest title={`Latest${of}`}>{text}</Latest>}>
-            <LatestValues title={`Latest${of}`} person={person} unit={unit} />
-          </PagePart>
+          <AtAGlance viewer={viewer} person={person} people={people} of={of} unit={unit} />
           <Link to="/health/add" state={{ whose: person._id }} className="btn btn-primary btn-block">
             Add an Observation
           </Link>
@@ -152,8 +146,21 @@ function Latest({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function LatestValues({ title, person, unit }: { title: string; person: Person; unit: WeightUnit }) {
+function AtAGlance({ viewer, person, people, of, unit }: { viewer: Doc<"members">; person: Person; people: Person[]; of: string; unit: WeightUnit }) {
   const now = useNow();
+  const recent = useRecent(viewer, person, now);
+  return (
+    <>
+      <Alerts title={`Alerts${of}`} recent={recent} reader={readerOf(viewer, person, people)} unit={unit} toTrends={(kind) => ({ whose: person._id, kind })} />
+      <PagePart key={person._id} what="The latest values" failed={(text) => <Latest title={`Latest${of}`}>{text}</Latest>}>
+        <LatestValues title={`Latest${of}`} person={person} unit={unit} now={now} recent={recent} />
+      </PagePart>
+    </>
+  );
+}
+
+// Each leads to its trend, and shows the shape of it once there is one.
+function LatestValues({ title, person, unit, now, recent }: { title: string; person: Person; unit: WeightUnit; now: number; recent: Recent | Error | undefined }) {
   const latest = useQuery(api.health.latest, { memberId: person._id });
   return (
     <Latest title={title}>
@@ -164,16 +171,28 @@ function LatestValues({ title, person, unit }: { title: string; person: Person; 
       ) : (
         <ul aria-label={title} className="obs-cards">
           {latest.map((o) => (
-            <li key={o._id} className="card compact">
-              <p className="meta">{kindName(o.kind)}</p>
-              <ObservationValue o={o} unit={unit} />
-              <p className="meta">{agoText(o.at, now)}</p>
+            <li key={o._id}>
+              <Link to="/health/trends" state={{ whose: person._id, kind: o.kind } satisfies ToTrends} className="card compact obs-card">
+                <p className="meta">
+                  {kindName(o.kind)}
+                  <span aria-hidden="true" className="chev">›</span>
+                </p>
+                <ObservationValue o={o} unit={unit} />
+                {recent instanceof Map && <TrendSpark kind={o.kind} days={recent.get(o.kind)?.days ?? []} unit={unit} />}
+                <p className="meta">{agoText(o.at, now)}</p>
+              </Link>
             </li>
           ))}
         </ul>
       )}
     </Latest>
   );
+}
+
+function TrendSpark({ kind, days, unit }: { kind: string; days: DayValue[]; unit: WeightUnit }) {
+  if (days.length < 2) return null;
+  const lines = linesThrough(kind, days.map((d) => ({ ...d, at: noonOf(d.day) })), unit);
+  return <Spark lines={lines} span={{ from: lines[0][0].at, to: lines[0][days.length - 1].at }} steps={stepsOf(kind, unit)} />;
 }
 
 // Every Observation, newest first, a page more each time the Member asks.

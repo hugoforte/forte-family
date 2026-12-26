@@ -13,8 +13,20 @@ import type { Doc } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import type { Change } from "./accessRules";
 import { recordChangeIn } from "./activity";
-import { changeObservation, deleteObservation, insertObservation, NO_SUCH_RECORD, openHealthOf, openObservation, readNewest, readObservations, waitingAbout } from "./healthAccess";
-import { OBSERVATION_KINDS, oneOf, parseObservation, type ObservationFields } from "./observationRules";
+import {
+  changeObservation,
+  deleteObservation,
+  insertObservation,
+  NO_SUCH_RECORD,
+  openHealthOf,
+  openObservation,
+  readNewest,
+  readObservations,
+  readSince,
+  waitingAbout,
+} from "./healthAccess";
+import { BASELINE_DAYS } from "./healthRules";
+import { EARLIEST, OBSERVATION_KINDS, oneOf, parseObservation, type ObservationFields } from "./observationRules";
 import { asObject, parseVersion } from "./parse";
 import { applyOrPropose, EMPTIED_ARGS, type ProposalKind } from "./proposals";
 
@@ -133,6 +145,32 @@ export async function listObservations(ctx: QueryCtx, caller: Caller, { memberId
 // The newest of each kind that a Member types in.
 export async function latestObservations(ctx: QueryCtx, caller: Caller, memberId: string) {
   return (await readNewest(ctx, caller, memberId, Object.keys(OBSERVATION_KINDS))).map(shown);
+}
+
+// How many points a trend has at most, and each kind of the latest days. A day
+// has 4 in the second, enough for its value (healthRules.ts), and all kinds
+// together stay within what Convex reads for one query.
+export const TREND_POINTS = 1000;
+export const RECENT_POINTS = 4 * BASELINE_DAYS;
+
+async function pointsSince(ctx: QueryCtx, caller: Caller, memberId: string, kind: string, since: number, limit: number) {
+  // Never before the first time an Observation can have.
+  const { found, every } = await readSince(ctx, caller, memberId, kind, since >= EARLIEST ? since : EARLIEST, limit);
+  return { points: found.map(({ _id, at, value, second }) => ({ _id, at, value, second })), every };
+}
+
+// One kind since a time, oldest first.
+export async function trendOf(ctx: QueryCtx, caller: Caller, { memberId, kind, since }: { memberId: string; kind: string; since: number }) {
+  return await pointsSince(ctx, caller, memberId, kind, since, TREND_POINTS);
+}
+
+// Every kind that has any since a time. The app draws the small charts from
+// it, and works out the Baselines and the Alerts, on each page alike.
+export async function recentObservations(ctx: QueryCtx, caller: Caller, { memberId, since }: { memberId: string; since: number }) {
+  const kinds = await Promise.all(
+    Object.keys(OBSERVATION_KINDS).map(async (kind) => ({ kind, points: (await pointsSince(ctx, caller, memberId, kind, since, RECENT_POINTS)).points })),
+  );
+  return kinds.filter(({ points }) => points.length > 0);
 }
 
 // What a waiting Health Proposal is about, for whoever decides it: the record

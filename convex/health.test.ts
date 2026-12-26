@@ -11,7 +11,20 @@ import type { Id } from "./_generated/dataModel";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
 import { healthPeople, NO_SUCH_RECORD } from "./lib/healthAccess";
-import { addObservation, editObservation, latestObservations, listObservations, proposedChange, removeObservation, OBSERVATIONS_PAGE } from "./lib/observations";
+import {
+  addObservation,
+  editObservation,
+  latestObservations,
+  listObservations,
+  OBSERVATIONS_PAGE,
+  proposedChange,
+  RECENT_POINTS,
+  recentObservations,
+  removeObservation,
+  TREND_POINTS,
+  trendOf,
+} from "./lib/observations";
+import { OBSERVATION_KINDS } from "./lib/observationRules";
 import { MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
 import { describeActivity } from "../src/lib/activity";
 import { familyWithParentAndChild, newTest } from "./test.setup";
@@ -59,6 +72,20 @@ const FUNCTIONS: Record<string, HealthFunction> = {
     parent: "read",
     child: "read",
     shows: ({ observationId }) => [{ _id: observationId, value: VALUE }],
+  },
+  "health:trend": {
+    call: (as, { memberId }) => as.query(api.health.trend, { memberId, kind: "weight", since: AT }),
+    core: (ctx, caller, { memberId }) => trendOf(ctx, caller, { memberId, kind: "weight", since: AT }),
+    parent: "read",
+    child: "read",
+    shows: ({ observationId }) => ({ points: [{ _id: observationId, value: VALUE }] }),
+  },
+  "health:recent": {
+    call: (as, { memberId }) => as.query(api.health.recent, { memberId, since: AT }),
+    core: (ctx, caller, { memberId }) => recentObservations(ctx, caller, { memberId, since: AT }),
+    parent: "read",
+    child: "read",
+    shows: ({ observationId }) => [{ kind: "weight", points: [{ _id: observationId, value: VALUE }] }],
   },
   "health:proposed": {
     call: (as, { proposalId }) => as.query(api.health.proposed, { proposalId }),
@@ -242,7 +269,7 @@ describe("every Health function", () => {
       } else {
         expect([name, f.exportReturns()]).toEqual([name, "null"]);
         const args = Object.keys((JSON.parse(f.exportArgs()) as { value: object }).value);
-        expect([name, args.filter((arg) => !["memberId", "kind", "paginationOpts", "proposalId"].includes(arg))]).toEqual([name, []]);
+        expect([name, args.filter((arg) => !["memberId", "kind", "since", "paginationOpts", "proposalId"].includes(arg))]).toEqual([name, []]);
       }
     }
   });
@@ -370,6 +397,123 @@ describe("health.observations", () => {
     const result = await as.pat.query(api.health.observations, { memberId, paginationOpts: { numItems: 10_000, cursor: null } });
     expect(result.page).toHaveLength(OBSERVATIONS_PAGE);
     expect(result.isDone).toBe(false);
+  });
+});
+
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+
+// Sam's pulse, `every` milliseconds up to AT, each value its place in time.
+async function many(t: T, kinds: string[], n: number, every: number) {
+  const f = await family(t);
+  const memberId = f.targets.sam.memberId as Id<"members">;
+  await t.run(async (ctx) => {
+    for (const kind of kinds) for (let i = 0; i < n; i++) await ctx.db.insert("observations", { memberId, kind, at: AT - (n - 1 - i) * every, value: i, version: 1 });
+  });
+  return { ...f, memberId };
+}
+
+describe("health.trend", () => {
+  it("gives one Member's Observations of one kind since a time, oldest first", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const memberId = targets.sam.memberId;
+    const add = async (kind: string, at: number, value: number, second?: number) => await as.sam.mutation(api.health.addObservation, { memberId, kind, at, value, second });
+    await add("weight", AT + DAY, 60);
+    await add("weight", AT - DAY, 59);
+    await add("weight", AT - DAY - 60_000, 58);
+    await add("bloodPressure", AT, 112, 70);
+    expect(await as.pat.query(api.health.trend, { memberId, kind: "weight", since: AT - DAY })).toEqual({
+      points: [
+        { _id: expect.any(String), at: AT - DAY, value: 59 },
+        { _id: targets.sam.observationId, at: AT, value: VALUE },
+        { _id: expect.any(String), at: AT + DAY, value: 60 },
+      ],
+    });
+    expect((await as.sam.query(api.health.trend, { memberId, kind: "bloodPressure", since: AT })).points).toMatchObject([{ value: 112, second: 70 }]);
+    expect((await as.sam.query(api.health.trend, { memberId, kind: "pulse", since: 0 })).points).toEqual([]);
+    expect((await as.sam.query(api.health.trend, { memberId, kind: "nothing", since: 0 })).points).toEqual([]);
+    for (const since of [0, -Infinity, NaN]) expect((await as.sam.query(api.health.trend, { memberId, kind: "weight", since })).points).toHaveLength(4);
+    expect((await as.sam.query(api.health.trend, { memberId, kind: "weight", since: Infinity })).points).toEqual([]);
+  });
+
+  it("gives all of them up to its limit, and says nothing was left out", async () => {
+    const t = newTest();
+    const { as, memberId } = await many(t, ["pulse"], TREND_POINTS, 8 * HOUR);
+    const { points, every } = await as.sam.query(api.health.trend, { memberId, kind: "pulse", since: AT - 365 * DAY });
+    expect(points.map((p) => p.value)).toEqual(Array.from({ length: TREND_POINTS }, (_, i) => i));
+    expect(every).toBeUndefined();
+  });
+
+  // A pulse every 4 hours for a year: 2,190 of them.
+  it("spreads what it gives over the whole time where there are thousands", { timeout: 30_000 }, async () => {
+    const t = newTest();
+    const { as, memberId } = await many(t, ["pulse"], 2190, 4 * HOUR);
+    const { points, every } = await as.sam.query(api.health.trend, { memberId, kind: "pulse", since: AT - 365 * DAY });
+    expect(points.length).toBeLessThanOrEqual(TREND_POINTS);
+    expect(points.length).toBeGreaterThan(0.99 * TREND_POINTS);
+    expect(every! / HOUR).toBeCloseTo(8.76);
+    expect(points).toEqual(points.toSorted((a, b) => a.at - b.at));
+    // The newest is there, and so is the first day of the year.
+    expect(points.at(-1)).toMatchObject({ at: AT, value: 2189 });
+    expect(points[0].at).toBeLessThan(AT - 364 * DAY);
+    // No stretch of the year is thinner than the rest.
+    expect(Math.max(...points.slice(1).map((p, i) => p.at - points[i].at))).toBeLessThanOrEqual(12 * HOUR);
+  });
+
+  it("keeps the few old ones where the rest are close together", { timeout: 30_000 }, async () => {
+    const t = newTest();
+    const { as, memberId } = await many(t, ["pulse"], TREND_POINTS + 1, 60_000);
+    await t.run(async (ctx) => void (await ctx.db.insert("observations", { memberId, kind: "pulse", at: AT - 300 * DAY, value: 77, version: 1 })));
+    const { points } = await as.sam.query(api.health.trend, { memberId, kind: "pulse", since: AT - 365 * DAY });
+    expect(points[0]).toMatchObject({ value: 77 });
+    expect(points.at(-1)).toMatchObject({ at: AT });
+  });
+});
+
+describe("health.recent", () => {
+  it("gives each kind that has any since a time, in the order of the kinds", async () => {
+    const t = newTest();
+    const { as, targets } = await family(t);
+    const memberId = targets.sam.memberId;
+    const add = async (kind: string, at: number, value: number, second?: number) => await as.sam.mutation(api.health.addObservation, { memberId, kind, at, value, second });
+    await add("pulse", AT, 70);
+    await add("bloodPressure", AT + HOUR, 112, 70);
+    await add("bloodPressure", AT, 110, 68);
+    await add("sleep", AT - 1 * HOUR, 480);
+    expect(await as.pat.query(api.health.recent, { memberId, since: AT })).toEqual([
+      { kind: "weight", points: [{ _id: targets.sam.observationId, at: AT, value: VALUE }] },
+      {
+        kind: "bloodPressure",
+        points: [
+          { _id: expect.any(String), at: AT, value: 110, second: 68 },
+          { _id: expect.any(String), at: AT + HOUR, value: 112, second: 70 },
+        ],
+      },
+      { kind: "pulse", points: [{ _id: expect.any(String), at: AT, value: 70 }] },
+    ]);
+  });
+
+  it("reads no more than Convex lets one query read, were there thousands of every kind", () => {
+    // One more than its limit, and then each part: about 4,096 ranges of an
+    // index and 32,000 records are the most.
+    expect(Object.keys(OBSERVATION_KINDS).length * (1 + RECENT_POINTS)).toBeLessThan(4000);
+    expect(Object.keys(OBSERVATION_KINDS).length * (1 + 2 * RECENT_POINTS)).toBeLessThan(30_000);
+  });
+
+  // Each 8 times a day for 90 days.
+  it("gives some of each day where there are thousands", { timeout: 30_000 }, async () => {
+    const t = newTest();
+    const kinds = ["pulse", "sleep"];
+    const { as, memberId } = await many(t, kinds, 720, 3 * HOUR);
+    const [one, ...recent] = await as.sam.query(api.health.recent, { memberId, since: AT - 90 * DAY });
+    // The one Weight that Sam has too.
+    expect(one).toMatchObject({ kind: "weight", points: [{ value: VALUE }] });
+    expect(recent.map(({ kind }) => kind)).toEqual(kinds);
+    for (const { points } of recent) {
+      expect(points.length).toBeLessThanOrEqual(RECENT_POINTS);
+      for (let day = 0; day < 90; day++) expect(points.filter((p) => Math.floor((AT - p.at) / DAY) === day).length).toBeGreaterThanOrEqual(3);
+    }
   });
 });
 

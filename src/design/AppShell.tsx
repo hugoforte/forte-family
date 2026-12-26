@@ -26,6 +26,7 @@ const BACK = [
   { from: "/theme", to: "/more", label: "More" },
   { from: "/health", to: "/more", label: "More" },
   { from: "/health/add", to: "/health", label: "Health" },
+  { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/access", to: "/family", label: "Family" },
   { from: "/training/import", to: "/training", label: "Training" },
 ];
@@ -38,7 +39,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   const family = useQuery(api.family.get, {});
   const { signOut } = useAuth();
   const forgetDevice = useMutation(api.push.unsubscribe);
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const back = BACK.find((page) => matchPath(page.from, pathname));
   const main = useRef<HTMLElement>(null);
 
@@ -91,7 +92,8 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
       <div className="shell-page">
         <header className="topbar">
           {back ? (
-            <Link to={back.to} className="back">
+            // Back to the same Member's Health, whose id the pages of Health hand on.
+            <Link to={back.to} state={back.to === "/health" ? state : undefined} className="back">
               <span aria-hidden="true">‹</span>
               <span>
                 <span className="sr-only">Back to</span> {back.label}

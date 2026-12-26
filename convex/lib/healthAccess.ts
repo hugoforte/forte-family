@@ -70,6 +70,33 @@ export async function readObservations(
   return await rows.order("desc").paginate(paginationOpts);
 }
 
+// One Member's Observations of one kind since a time, oldest first and at most
+// `limit` of them. Where there are more, the time is cut into `limit` equal
+// parts and each part gives its newest one, so what is left out is spread
+// evenly and no end of the time is missing. It reads at most twice as many as
+// it gives, however many there are. `every` is how long a part is, in
+// milliseconds, when some were left out.
+export async function readSince(
+  ctx: QueryCtx,
+  caller: Caller,
+  memberId: string,
+  kind: string,
+  since: number,
+  limit: number,
+): Promise<{ found: Doc<"observations">[]; every?: number }> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  const newestFirst = (from: number, before: number) =>
+    ctx.db
+      .query("observations")
+      .withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind).gte("at", from).lt("at", before))
+      .order("desc");
+  const newest = await newestFirst(since, Number.MAX_SAFE_INTEGER).take(limit + 1);
+  if (newest.length <= limit) return { found: newest.reverse() };
+  const every = Math.ceil((newest[0].at + 1 - since) / limit);
+  const parts = await Promise.all(Array.from({ length: limit }, (_, i) => newestFirst(since + i * every, since + (i + 1) * every).first()));
+  return { found: parts.filter((o) => o !== null), every };
+}
+
 // One Member's newest Observation of each of these kinds, in their order. A
 // kind that has none is left out.
 export async function readNewest(ctx: QueryCtx, caller: Caller, memberId: string, kinds: string[]): Promise<Doc<"observations">[]> {

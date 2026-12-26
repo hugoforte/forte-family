@@ -17,7 +17,9 @@ import {
   latestObservations,
   listObservations,
   proposedChange,
+  recentObservations,
   removeObservation as remove,
+  trendOf,
   type AddObservation,
   type EditObservation,
   type RemoveObservation,
@@ -59,6 +61,20 @@ export const proposed = query({
 export const observations = query({
   args: { memberId: v.string(), kind: v.optional(v.string()), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => await listObservations(ctx, await getCaller(ctx), args),
+});
+
+// One Member's Observations of one kind since a time, for a chart: all of them,
+// or 1,000 spread evenly over that time.
+export const trend = query({
+  args: { memberId: v.string(), kind: v.string(), since: v.number() },
+  handler: async (ctx, args) => await trendOf(ctx, await getCaller(ctx), args),
+});
+
+// The same for every kind at once and with fewer points, for the small charts,
+// the Baselines and the Alerts.
+export const recent = query({
+  args: { memberId: v.string(), since: v.number() },
+  handler: async (ctx, args) => await recentObservations(ctx, await getCaller(ctx), args),
 });
 
 export const addObservation = mutation({

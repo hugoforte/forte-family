@@ -34,6 +34,29 @@ export function formatWhenInYears(at: number, now: number): string {
   return new Date(at).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+// The date alone, with the year when it is not this one.
+export function formatDate(at: number, now: number): string {
+  const year = new Date(at).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric";
+  return new Date(at).toLocaleDateString(undefined, { year, month: "short", day: "numeric" });
+}
+
+// The midnight that began the day so many days before today.
+export function startOfDay(now: number, daysBefore: number): number {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - daysBefore).getTime();
+}
+
+// Noon on this device of a calendar day by its number (convex/lib/repeat.ts).
+export function noonOf(day: number): number {
+  const d = new Date(day * 24 * 60 * 60_000);
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12).getTime();
+}
+
+// The date of one, by its number.
+export function formatDayNumber(day: number): string {
+  return new Date(day * 24 * 60 * 60_000).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
 // "just now", "5 min ago", "3 h ago", then "yesterday" and "6 days ago" by the
 // calendar, and after a month the day itself.
 export function agoText(at: number, now: number): string {

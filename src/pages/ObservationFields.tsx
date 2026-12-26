@@ -5,6 +5,7 @@ import type { WeightUnit } from "../../convex/lib/trainingRules";
 import type { Person } from "../design/healthUi";
 import { fieldsOf, type Typed } from "../lib/health";
 import { fromLocalInput, toLocalInput } from "../lib/time";
+import type { Reader } from "../lib/trends";
 
 const firstName = (name: string) => name.split(" ")[0];
 
@@ -13,6 +14,32 @@ export function nameOf(person: Person, people: Person[]): string {
   if (person.isMe) return "Mine";
   const shared = people.some((p) => p._id !== person._id && firstName(p.name) === firstName(person.name));
   return shared ? person.name : firstName(person.name);
+}
+
+// A button for each Member whose Health the viewer may open, the shown one on.
+export function WhoseHealth({ people, person, disabled = false, onPick }: { people: Person[]; person: Person; disabled?: boolean; onPick: (id: string) => void }) {
+  return (
+    <div role="group" aria-label="Whose Health" className="chips">
+      {people.map((p) => (
+        <button
+          key={p._id}
+          type="button"
+          aria-pressed={p === person}
+          disabled={disabled}
+          onClick={() => onPick(p._id)}
+          className={`btn ${p === person ? "btn-primary" : "btn-secondary"}`}
+        >
+          {nameOf(p, people)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Who reads this Member's Alerts, for their words.
+export function readerOf(viewer: Doc<"members">, person: Person, people: Person[]): Reader {
+  if (!person.isMe) return { who: { name: nameOf(person, people) } };
+  return { who: viewer.role === "child" ? "childThemselves" : "me" };
 }
 
 // Who can see this Member's Health. Its second sentence is one that no rule in

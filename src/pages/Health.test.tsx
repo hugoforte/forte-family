@@ -11,6 +11,7 @@ import { toLocalInput } from "../lib/time";
 const state = vi.hoisted(() => ({
   people: undefined as unknown,
   latest: {} as Record<string, unknown>,
+  recent: {} as Record<string, unknown>,
   history: {} as Record<string, unknown>,
   loaded: 20,
   calls: [] as [string, unknown][],
@@ -23,12 +24,15 @@ const state = vi.hoisted(() => ({
 
 // Asked again by every query on the page, as live ones are.
 const listeners = vi.hoisted(() => new Set<() => void>());
-const answer = (value: unknown) => {
+const useLive = () => {
   const [, again] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     listeners.add(again);
     return () => void listeners.delete(again);
   }, []);
+};
+const answer = (value: unknown) => {
+  useLive();
   if (value instanceof Error) throw value;
   return value;
 };
@@ -39,6 +43,11 @@ vi.mock("convex/react", () => ({
     if (name === "health:people") return answer(state.people);
     if (name === "health:latest") return answer(state.latest[args.memberId!]);
     throw new Error(`Unexpected query ${name}`);
+  },
+  // It hands an Error over rather than throwing it.
+  useQueries: ({ recent: { args } }: { recent: { args: { memberId: string } } }) => {
+    useLive();
+    return { recent: state.recent[args.memberId] };
   },
   usePaginatedQuery: (_: unknown, args: { memberId: string }) => {
     const all = answer(state.history[args.memberId]) as unknown[] | undefined;
@@ -75,6 +84,7 @@ function show(viewer: Doc<"members">, at: string | { pathname: string; state: un
     [
       { path: "/health", element: <Health viewer={viewer} /> },
       { path: "/health/add", element: <HealthAdd viewer={viewer} /> },
+      { path: "/health/trends", element: null },
       { path: "/chores", element: null },
     ],
     { initialEntries: [at] },
@@ -95,6 +105,7 @@ beforeEach(() => {
   Object.assign(state, {
     people: FAMILY,
     latest: { dana: [weight, pressure], theo: [obs("t1", "sleep", 450)], wren: [] },
+    recent: { dana: [], theo: [], wren: [] },
     history: { dana: [weight, pressure], theo: [obs("t1", "sleep", 450)], wren: [] },
     loaded: 20,
     calls: [],
@@ -114,7 +125,7 @@ describe("Health", () => {
   it("shows the latest of each kind, how old it is, and all of them below", () => {
     show(dana);
     const cards = within(screen.getByRole("list", { name: "Latest" })).getAllByRole("listitem");
-    expect(cards.map((card) => card.textContent)).toEqual(["Weight61.2 kg2 h ago", "Blood pressure118/76 mmHgyesterday"]);
+    expect(cards.map((card) => card.textContent)).toEqual(["Weight›61.2 kg2 h ago", "Blood pressure›118/76 mmHgyesterday"]);
     expect(within(history()).getAllByRole("listitem")).toHaveLength(2);
     expect(within(history()).getByText("Blood pressure 118/76 mmHg")).toBeInTheDocument();
   });
@@ -142,7 +153,7 @@ describe("Health", () => {
     state.people = [{ ...FAMILY[1], isMe: true }];
     show(theo);
     expect(screen.queryByRole("group", { name: "Whose Health" })).toBeNull();
-    expect(screen.getByRole("list", { name: "Latest" })).toHaveTextContent("Sleep7 h 30 min2 h ago");
+    expect(screen.getByRole("list", { name: "Latest" })).toHaveTextContent("Sleep›7 h 30 min2 h ago");
   });
 
   it.each([
@@ -226,6 +237,119 @@ describe("Health", () => {
     show(dana);
     expect(within(history()).getByText("Observation 5")).toBeInTheDocument();
     expect(within(history()).queryByRole("button")).toBeNull();
+  });
+});
+
+// 40 days at 60, or as many as `drift` says at 75 instead, the last today.
+const pulse = (drift: number) => [
+  {
+    kind: "pulse",
+    points: Array.from({ length: 40 }, (_, i) => ({ _id: `p${i}`, at: new Date(2026, 11, 25 - i, 8).getTime(), value: i < drift ? 75 : 60 })).reverse(),
+  },
+];
+
+describe("the last weeks at a glance", () => {
+  const cards = () => screen.getByRole("list", { name: /^Latest/ });
+
+  it("draws the shape of a trend from two days on, and leads to it", () => {
+    state.latest = { dana: [weight, obs("p0", "pulse", 60)] };
+    state.recent = { dana: pulse(0) };
+    const router = show(dana);
+    const [ofWeight, ofPulse] = within(cards()).getAllByRole("link");
+    expect(ofWeight.querySelector("svg")).toBeNull();
+    expect(ofPulse.querySelector("svg")).not.toBeNull();
+    fireEvent.click(ofPulse);
+    expect(router.state.location).toMatchObject({ pathname: "/health/trends", search: "", state: { whose: "dana", kind: "pulse" } });
+  });
+
+  it("shows no Alert, nor a word about them, when nothing drifted", () => {
+    state.recent = { dana: pulse(2) };
+    show(dana);
+    expect(screen.queryByText(/Alert/)).toBeNull();
+  });
+
+  it("says what drifted and over which days, and that it is not medical advice", () => {
+    state.recent = { dana: pulse(3) };
+    const router = show(dana);
+    const alerts = screen.getByRole("list", { name: "Alerts" });
+    expect(alerts).toHaveTextContent("Pulse above your BaselineIt was above your usual 60 bpm on 3 days in a row, Dec 23 to Dec 25.");
+    expect(screen.getByText(/It does not know why they differ, and it is not medical advice\.$/)).toBeInTheDocument();
+    fireEvent.click(within(alerts).getByRole("link", { name: "See the trend of Pulse" }));
+    expect(router.state.location).toMatchObject({ pathname: "/health/trends", state: { whose: "dana", kind: "pulse" } });
+  });
+
+  it("names the Child to a Parent, and speaks to a Child themselves", () => {
+    state.recent = { dana: [], theo: pulse(3) };
+    show(dana);
+    expect(screen.queryByText(/Alert/)).toBeNull();
+    fireEvent.click(button("Theo"));
+    expect(screen.getByRole("list", { name: "Alerts for Theo" })).toHaveTextContent("Pulse above Theo's BaselineIt was above Theo's usual 60 bpm");
+    cleanup();
+    state.people = [{ ...FAMILY[1], isMe: true }];
+    show(theo);
+    expect(screen.getByRole("list", { name: "Alerts" })).toHaveTextContent("Your Pulse is higher than usual for you");
+    expect(screen.getByRole("list", { name: "Alerts" })).toHaveTextContent("Your Parents see this too.");
+  });
+
+  it.each(["weight", "bodyFat"])("never tells a Child, or a Parent of them, that their %s drifted", (kind) => {
+    const drifted = pulse(3).map((o) => ({ ...o, kind }));
+    state.recent = { dana: drifted, theo: drifted };
+    show(dana);
+    // The same values do drift for a grown-up.
+    expect(screen.getByRole("list", { name: "Alerts" })).toBeInTheDocument();
+    fireEvent.click(button("Theo"));
+    expect(screen.queryByText(/Alert|Baseline|usual/)).toBeNull();
+    cleanup();
+    state.people = [{ ...FAMILY[1], isMe: true }];
+    show(theo);
+    expect(screen.queryByText(/Alert|Baseline|usual/)).toBeNull();
+  });
+
+  it("keeps the rest when the Alerts fail, and says so, for a silent one would read as none", () => {
+    state.recent = { dana: new Error("Server Error") };
+    show(dana);
+    expect(screen.getByRole("alert")).toHaveTextContent("The Alerts could not load.");
+    expect(cards()).toHaveTextContent("61.2 kg");
+    expect(history()).toBeInTheDocument();
+  });
+
+  // The app's own way back hands on whose Health it was. A phone's has only
+  // what the browser kept, and a Parent would take their own for the Child's.
+  it("is of the same Member after the browser's way back from a trend", async () => {
+    const router = show(dana);
+    fireEvent.click(button("Theo"));
+    fireEvent.click(within(cards()).getByRole("link"));
+    expect(router.state.location.pathname).toBe("/health/trends");
+    await act(() => router.navigate(-1));
+    expect(button("Theo")).toHaveAttribute("aria-pressed", "true");
+    expect(cards()).toHaveTextContent("7 h 30 min");
+    // An id and nothing else.
+    expect(router.state.location).toMatchObject({ pathname: "/health", search: "", state: { whose: "theo" } });
+    expect(Object.keys(router.state.location.state as object)).toEqual(["whose"]);
+  });
+
+  // The page reads the time each minute, also while someone types on it.
+  it("works them out again for a new day, and not each minute", () => {
+    state.recent = { dana: pulse(3) };
+    show(dana);
+    const worked = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    const comesBackAt = (at: number) => {
+      vi.setSystemTime(at);
+      fireEvent(document, new Event("visibilitychange"));
+    };
+    comesBackAt(NOW + 60_000);
+    expect(worked).not.toHaveBeenCalled();
+    expect(screen.getByRole("list", { name: "Alerts" })).toBeInTheDocument();
+    comesBackAt(NOW + 2 * 24 * H);
+    expect(worked).toHaveBeenCalled();
+    expect(screen.queryByRole("list", { name: "Alerts" })).toBeNull();
+  });
+
+  it("says nothing of Alerts to someone who is refused them", () => {
+    state.recent = { dana: new ConvexError("No Access to Health") };
+    show(dana);
+    expect(screen.queryByText(/Alert/)).toBeNull();
+    expect(logged).not.toHaveBeenCalled();
   });
 });
 
@@ -461,7 +585,7 @@ it("leaves no value where the browser keeps one", async () => {
   type("Weight in kg", "87.654");
   fireEvent.click(button("Add"));
   await screen.findByText("Weight added.");
-  await waitFor(() => expect(router.state.location.state).toBeNull());
+  await waitFor(() => expect(router.state.location.state).toEqual({ whose: "dana" }));
   expect(kept.length).toBeGreaterThan(0);
   expect(kept.join()).not.toMatch(/87[.,]?654/);
   expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.title])).not.toMatch(/87[.,]?654|61\.2/);
