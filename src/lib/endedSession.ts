@@ -136,6 +136,20 @@ export function useSession() {
 // Signs out on this device, with AuthKit's signOut, which takes the session
 // off it and then leaves for WorkOS.
 export function signOutHere(signOut: () => void): void {
+  // Once the session is off the device.
+  let isKept = false;
+  const keepIt = () => {
+    if (isKept) return;
+    isKept = true;
+    // Before the other tabs hear of it and load anew.
+    keep(ANEW_KEY, "1");
+    if (session.signedInAt !== undefined) keep(ENDED_KEY, String(session.signedInAt));
+    if (session.id !== undefined) keep(TO_END_KEY, session.id);
+    rememberSignOut();
+  };
+  // The browser may ask before it leaves, say because a change is on its way.
+  // Then signOut does not return until somebody answers.
+  window.addEventListener("beforeunload", keepIt, { once: true });
   try {
     signOut();
   } catch (err) {
@@ -143,11 +157,7 @@ export function signOutHere(signOut: () => void): void {
     console.error("Could not end the session, so the app loads anew", err);
     loadAnew();
   }
-  // Before the other tabs hear of it and load anew.
-  keep(ANEW_KEY, "1");
-  if (session.signedInAt !== undefined) keep(ENDED_KEY, String(session.signedInAt));
-  if (session.id !== undefined) keep(TO_END_KEY, session.id);
-  rememberSignOut();
+  keepIt();
 }
 
 async function tellWorkos(): Promise<void> {

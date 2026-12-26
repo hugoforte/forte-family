@@ -51,6 +51,17 @@ async function openTab() {
       // With a connection the browser goes to WorkOS, which jsdom cannot.
       if (!workos.offline) workos.signOutPage();
     },
+    // The browser asks before it leaves, and all else on the page waits for the
+    // answer. Gives back what is on the device at that time.
+    signOutAsked: () => {
+      let kept: Record<string, string> = {};
+      signOutHere(() => {
+        session.signOut();
+        window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+        kept = { ...localStorage };
+      });
+      return kept;
+    },
     // Where the tap on "Sign in" goes.
     tapSignIn: async () => {
       const before = went.to.length;
@@ -246,6 +257,32 @@ describe("after a sign-out without a connection", () => {
     robin.close();
     workos.offline = false;
     isOut(await comeBack(address, code));
+  });
+});
+
+describe("a sign-out while the browser asks whether to leave the page", () => {
+  it("holds before anybody answers, also in a tab that opens meanwhile", async () => {
+    const first = await signInAs("sam");
+    const sams = workos.cookie!;
+    const kept = first.signOutAsked();
+    localStorage.clear();
+    Object.entries(kept).forEach(([key, value]) => localStorage.setItem(key, value));
+    const tab = await openTab();
+    isOut(tab);
+    await waitFor(() => expect(workos.logouts).toEqual([sams]));
+    const address = await tab.tapSignIn();
+    expect(maxAge(address)).toBe("0");
+    tab.close();
+    first.close();
+    isIn(await comeBack(address, workos.fillInForm("robin")), "robin");
+  });
+
+  it("is told to the other tabs before anybody answers", async () => {
+    const before = localStorage.getItem("forteFamily.signedOut");
+    const kept = (await signInAs("sam")).signOutAsked();
+    expect(kept["forteFamily.signedOut"]).toEqual(expect.any(String));
+    expect(kept["forteFamily.signedOut"]).not.toBe(before);
+    expect(kept).not.toHaveProperty([REFRESH_TOKEN_KEY]);
   });
 });
 
