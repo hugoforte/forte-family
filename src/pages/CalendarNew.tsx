@@ -203,7 +203,7 @@ function EventForm({ calendars, members, isKept }: { calendars: Calendars; membe
             {members.map(({ _id, name }) => (
               <label key={_id}>
                 <input type="checkbox" checked={typed.memberIds.includes(_id)} onChange={(e) => type({ memberIds: e.target.checked ? [...typed.memberIds, _id] : typed.memberIds.filter((id) => id !== _id) })} />
-                <span className="min-w-0">{name}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
               </label>
             ))}
           </div>
