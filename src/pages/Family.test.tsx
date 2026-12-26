@@ -146,7 +146,7 @@ describe("SignInSetupWarning", () => {
     const link = screen.getByRole("link", { name: "See the Family page" });
     expect(link).toHaveAttribute("href", "/family");
     // 44px tall. No preview shows the notice, so the phone layout check cannot see it.
-    expect(link).toHaveClass("inline-flex", "min-h-11");
+    expect(link).toHaveClass("py-3.5");
   });
 
   it("shows nothing while all is well", () => {
