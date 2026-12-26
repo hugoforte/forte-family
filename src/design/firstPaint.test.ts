@@ -29,7 +29,7 @@ describe("the first paint", () => {
   // Runs the page's own inline script on a device that is dark or not.
   function runOn(device: { dark: boolean }) {
     let changed = () => {};
-    const query = { get matches() { return device.dark; }, addEventListener: (_: string, listener: () => void) => void (changed = listener) };
+    const query = { get matches() { return device.dark; }, addEventListener: (event: string, listener: () => void) => void (event === "change" && (changed = listener)) };
     const matchMedia = (text: string) => {
       expect(text).toBe("(prefers-color-scheme: dark)");
       return query;

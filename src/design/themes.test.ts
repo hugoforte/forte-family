@@ -124,8 +124,9 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
   });
 
   it("prints dark on light, also from a dark device", () => {
-    const dark = rules.filter((rule) => rule.selectors.includes(`${html}[data-theme="dark"]`));
-    expect(dark.map((rule) => (rule.parent as AtRule).params)).toEqual(["not print"]);
+    const dark = rules.filter((rule) => rule.selector.includes('[data-theme="dark"]'));
+    expect(dark.length).toBeGreaterThan(0);
+    expect(dark.filter((rule) => (rule.parent as AtRule).params !== "not print").map((rule) => rule.selector)).toEqual([]);
   });
 
   describe.each(["light", "dark"])("in %s", (mode) => {
