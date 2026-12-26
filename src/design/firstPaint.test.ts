@@ -8,10 +8,12 @@ import { MODE_KEY, THEME_KEY } from "../lib/look";
 // or dark, its fonts, and how the app looks on a phone's home screen.
 
 const page = new DOMParser().parseFromString(readFileSync("index.html", "utf8"), "text/html");
-const manifest = JSON.parse(readFileSync("public/manifest.webmanifest", "utf8")) as { background_color: string; theme_color: string; icons: { src: string; sizes: string }[] };
+const manifest = JSON.parse(readFileSync("public/manifest.webmanifest", "utf8")) as { background_color: string; theme_color: string; icons: { src: string; sizes: string; purpose?: string }[] };
 const theme = page.documentElement.dataset.ffTheme!;
 const cssOf = (id: string) => readFileSync(`src/design/themes/${id}/${id}.css`, "utf8");
 const sharedFonts = readFileSync("src/design/fonts/fonts.css", "utf8");
+// The font families that a stylesheet names, without their quotes.
+const familiesOf = (css: string) => [...css.matchAll(/(?:--ff-font|--ff-display|font-family): ([^;]+);/g)].flatMap(([, list]) => list.split(",").map((family) => family.trim().replace(/^(["'])(.*)\1$/, "$2")));
 // Light, then dark.
 const pageColorsOf = (id: string) => [...cssOf(id).matchAll(/--ff-page: (#[0-9a-f]{6});/g)].map(([, color]) => color);
 const pageColors = pageColorsOf(theme);
@@ -119,7 +121,7 @@ describe("the first paint", () => {
 
   it.each(THEME_IDS)("asks at once for the fonts of the theme it shows, and for no other's: %s", (id) => {
     const own = [...cssOf(id).matchAll(/url\("\.\/(fonts\/[^"]+)"\)/g)].map(([, file]) => `/src/design/themes/${id}/${file}`);
-    const shared = [...sharedFonts.matchAll(/font-family: ("[^"]+");\s+src: url\("\.\/([^"]+)"\)/g)].flatMap(([, family, file]) => (cssOf(id).includes(family) ? [`/src/design/fonts/${file}`] : []));
+    const shared = [...sharedFonts.matchAll(/(font-family: [^;]+;)\s+src: url\("\.\/([^"]+)"\)/g)].flatMap(([, family, file]) => (familiesOf(cssOf(id)).includes(familiesOf(family)[0]) ? [`/src/design/fonts/${file}`] : []));
     const fonts = [...own, ...shared];
     const device = runOn({ dark: false, kept: { [THEME_KEY]: id } });
     // What is in a <template> is not in the page, and no browser asks for it.
@@ -130,6 +132,10 @@ describe("the first paint", () => {
     // Shown again, it does not ask again.
     device.showLook({ theme: id });
     expect(device.doc.head.querySelectorAll('link[rel="preload"]')).toHaveLength(fonts.length);
+  });
+
+  it("knows a font by its name, whatever its quotes", () => {
+    for (const quote of [`"`, `'`, ""]) expect(familiesOf(`--ff-font: ${quote}Atkinson Hyperlegible Next${quote}, serif;`)).toEqual(["Atkinson Hyperlegible Next", "serif"]);
   });
 
   it("asks for nothing from another host", () => {

@@ -36,6 +36,7 @@ vi.mock("convex/react", () => ({
 
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { ThemeSync } from "../design/ThemeSync";
+import { THEMES } from "../design/themes";
 import { MODE_KEY, THEME_KEY } from "../lib/look";
 import { Theme } from "./Theme";
 
@@ -182,6 +183,32 @@ describe("a Member's own theme", () => {
     const pictures = [...group("Your theme").querySelectorAll("img")];
     expect(pictures).toHaveLength(2 * THEME_IDS.length);
     for (const picture of pictures) expect([picture.alt, picture.getAttribute("loading")]).toEqual(["", "lazy"]);
+  });
+});
+
+describe.each(THEME_IDS)("the theme %s", (id) => {
+  const { name } = THEMES[id];
+  // From another one, so that each is a change.
+  const before = THEME_IDS.find((other) => other !== id)!;
+
+  it("is saved for the Member who picks it", async () => {
+    backend.set({ own: before, family: before });
+    show();
+    fireEvent.click(choice(name));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(`Your theme is ${name}.`));
+    expect(backend.calls).toEqual([["members:setTheme", { theme: id }]]);
+    expect(choice(name)).toBeChecked();
+    expect(look.theme).toBe(id);
+  });
+
+  it("is saved for the Family when a Parent picks it", async () => {
+    backend.set({ family: before });
+    show(dana);
+    fireEvent.click(choice(name, "The Family's theme"));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(`The Family's theme is ${name}.`));
+    expect(backend.calls).toEqual([["family:setTheme", { theme: id }]]);
+    expect(chosen("The Family's theme")).toEqual([name]);
+    expect(look.theme).toBe(id);
   });
 });
 
