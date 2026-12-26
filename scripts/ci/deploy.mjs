@@ -24,31 +24,54 @@ export function deployArgs({ VERCEL_ENV: target, VERCEL_GIT_COMMIT_REF: branch }
   return [...args, "--preview-create", branch];
 }
 
-const REFUSED = "Schema validation failed";
-// Of what follows, only what names the table, the field and what it has to be.
-// Words that a later version of Convex adds are left out too.
-const HOLDS_NO_ROW = /^(Document with ID "[^"]*" in table "[^"]*" does not match the schema: |Path: |Validator: |$)/;
-const LEFT_OUT = "(The row is left out here, because it can hold a Member's health: scripts/ci/deploy.mjs.)";
+// Convex ends a deploy with this heading and a refusal. A staged schema's
+// refusal stands in a list without it, and that deploy goes on.
+const HEADING = /^\W*Schema validation failed\b/;
+// A refusal is this sentence with its reason, then for most reasons some lines,
+// of which the one with "Validator: " is the last.
+const SENTENCE = /(?:Document with ID "[^"]*"|New document) in table "[^"]*" does not match the schema: /;
+// What is known to hold no row. All else in a refusal is left out, so that the
+// words of a later version of Convex are too.
+const BEFORE = /^[✖\w/:\s]*$/;
+const REASON =
+  /^(Value does not match validator\.|Object contains extra field `[^`]*` that is not in the validator\.|Object is missing the required field `[^`]*`\. Consider wrapping the field validator in `v\.optional\(\.\.\.\)` if this is expected\.|Found ID "[^"]*" from (table `[^`]*`|a system table), which does not match the table name in validator `v\.id\("[^"]*"\)`\.(Path: [^\s"{]*)?( \(fix [\w ]+\))?)$/;
+const LINE = /^(\W*Schema validation failed( in component "[^"]*")?\.|Path: [^"{]*|Validator: .*|)$/;
+// This reason starts with the value.
+const LITERAL = /^`.*(` does not match literal validator `v\.literal\(.*\)`\.(Path: [^\s"{]*)?( \(fix [\w ]+\))?)$/;
+const LEFT_OUT =
+  '(scripts/ci/deploy.mjs left out what the row holds, because that can be a Member\'s health. Look the row up by its ID in the Convex dashboard, and read "Taking a change back" in docs/guides/ci-and-deploy.md.)';
 
 /**
  * What the log shows for each line that Convex writes, one after the other:
- * null for nothing. What a row has to be is the last line of a refusal, and all
- * that comes after it is shown.
+ * null for nothing.
  * @returns {(line: string) => string | null}
  */
 export function withoutRows() {
-  let isRefused = false;
-  let isLeftOut = false;
+  let isEnd = false;
+  let isRefusal = false;
+  let isSaid = false;
+  /** @param {string[]} shown */
+  const leaveOut = (...shown) => {
+    if (!isSaid) shown.push(LEFT_OUT);
+    isSaid = true;
+    return shown.length ? shown.join("\n") : null;
+  };
   return (line) => {
     const words = line.replaceAll(/\x1b\[[\d;]*m/g, "");
-    if (!isRefused || HOLDS_NO_ROW.test(words)) {
-      isRefused = !words.startsWith("Validator: ") && (isRefused || words.includes(REFUSED));
-      isLeftOut = false;
-      return line;
+    if (HEADING.test(words)) isEnd = true;
+    const sentence = SENTENCE.exec(words);
+    if (sentence) {
+      const before = words.slice(0, sentence.index);
+      const reason = words.slice(sentence.index + sentence[0].length);
+      const literal = LITERAL.exec(reason);
+      isRefusal = !literal && !reason.startsWith("Found ID ");
+      isSaid = false;
+      if (BEFORE.test(before) && REASON.test(reason)) return line;
+      return leaveOut(`${BEFORE.test(before) ? before : ""}${sentence[0]}${literal ? `\`…${literal[1]}` : "…"}`);
     }
-    if (isLeftOut) return null;
-    isLeftOut = true;
-    return LEFT_OUT;
+    if (!isEnd && !isRefusal) return line;
+    if (words.startsWith("Validator: ")) isRefusal = false;
+    return LINE.test(words) ? line : leaveOut();
   };
 }
 
