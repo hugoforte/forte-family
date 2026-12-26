@@ -73,6 +73,7 @@ describe("the first paint", () => {
 
   it.each(THEME_IDS)("has the theme this device showed last: %s", (id) => {
     expect(runOn({ dark: true, kept: { [THEME_KEY]: id } }).look()).toEqual(looks(id, "dark"));
+    expect(runOn({ dark: false, kept: { [THEME_KEY]: id } }).look()).toEqual(looks(id, "light"));
   });
 
   it.each(["treehouse", "constructor", ""])("is a first visit's when the theme it kept is none it knows: '%s'", (id) => {
