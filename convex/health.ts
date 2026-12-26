@@ -4,15 +4,29 @@
 //
 // Convex logs the whole value when a validator refuses it (ADR-0012), so no
 // validator here ever gets a health value: a change takes its arguments
-// unchecked and lib/observations.ts, lib/visits.ts or lib/medications.ts parses
-// them, with refusals that never repeat what was sent; a read declares no
-// `returns`.
+// unchecked and lib/observations.ts, lib/visits.ts, lib/medications.ts or
+// lib/documents.ts parses them, with refusals that never repeat what was sent; a
+// read declares no `returns`.
 import { paginationOptsValidator } from "convex/server";
-import { v, type Validator } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { ConvexError, v, type Validator } from "convex/values";
+import { internal } from "./_generated/api";
+import { action, internalQuery, mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
+import {
+  addDocument as addOneDocument,
+  askedDocuments,
+  documentOf,
+  editDocument as editOneDocument,
+  fileOf,
+  listDocuments,
+  proposedDocument as proposedDocumentChange,
+  removeDocument as removeOneDocument,
+  type AboutDocument,
+  type AddDocument,
+  type EditDocument,
+} from "./lib/documents";
 import { hasDoseReminders } from "./lib/doseReminders";
-import { healthPeople } from "./lib/healthAccess";
+import { healthPeople, NO_SUCH_RECORD } from "./lib/healthAccess";
 import {
   addMedication as addOneMedication,
   askedMedications,
@@ -178,6 +192,71 @@ export const removeVisit = mutation({
   args: unchecked<RemoveVisit>(),
   returns: outcome,
   handler: async (ctx, args: unknown) => await removeOneVisit(ctx, await getCaller(ctx), args),
+});
+
+// One Member's Health Documents, newest first, and the room for more.
+export const documents = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await listDocuments(ctx, await getCaller(ctx), memberId),
+});
+
+// One Health Document as it is now, for the page that shows it.
+export const document = query({
+  args: { documentId: v.string() },
+  handler: async (ctx, { documentId }) => await documentOf(ctx, await getCaller(ctx), documentId),
+});
+
+// What a Child asked for about them that still waits for a Parent.
+export const documentsAsked = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await askedDocuments(ctx, await getCaller(ctx), memberId),
+});
+
+// What a waiting Proposal about a Health Document is about.
+export const proposedDocument = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await proposedDocumentChange(ctx, await getCaller(ctx), proposalId),
+});
+
+// The file of a Health Document, for whoever may open it at this moment. The
+// only way to one: it gives the bytes, never a link (ADR-0012). An action,
+// since Convex keeps the result of a mutation for a while, to answer the same
+// request sent again, and a query cannot read a file.
+export const file = action({
+  args: { documentId: v.string() },
+  handler: async (ctx, { documentId }): Promise<{ contentType: string; bytes: ArrayBuffer }> => {
+    const { storageId, contentType } = await ctx.runQuery(internal.health.whereFile, { documentId });
+    const stored = await ctx.storage.get(storageId);
+    // Deleted in this very moment.
+    if (!stored) throw new ConvexError(NO_SUCH_RECORD);
+    return { contentType, bytes: await stored.arrayBuffer() };
+  },
+});
+
+// For `file` alone, which asks as its own caller.
+export const whereFile = internalQuery({
+  args: { documentId: v.string() },
+  handler: async (ctx, { documentId }) => await fileOf(ctx, await getCaller(ctx), documentId),
+});
+
+// Each of these waits as a Proposal when a Child asks for it. The file comes
+// with the rest, in one request of a signed-in Member.
+export const addDocument = mutation({
+  args: unchecked<AddDocument>(),
+  returns: outcome,
+  handler: async (ctx, args: unknown) => await addOneDocument(ctx, await getCaller(ctx), args),
+});
+
+export const editDocument = mutation({
+  args: unchecked<EditDocument>(),
+  returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
+  handler: async (ctx, args: unknown) => await editOneDocument(ctx, await getCaller(ctx), args),
+});
+
+export const removeDocument = mutation({
+  args: unchecked<AboutDocument>(),
+  returns: outcome,
+  handler: async (ctx, args: unknown) => await removeOneDocument(ctx, await getCaller(ctx), args),
 });
 
 // Whether the caller themselves has Reminders of Doses, for the page that a

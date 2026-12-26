@@ -2,18 +2,30 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { env, internalMutation, type MutationCtx } from "./_generated/server";
 import { recordActivity } from "./lib/activity";
+import { keptFile, parseDocument } from "./lib/documentRules";
 import { syncDoseReminder } from "./lib/doseReminders";
-import { healthPeople, insertMedication, insertObservation, insertVisit, readMedications, readObservations, readVisitsSince } from "./lib/healthAccess";
+import {
+  healthPeople,
+  insertMedication,
+  insertObservation,
+  insertVisit,
+  keepDocument,
+  readDocuments,
+  readMedications,
+  readObservations,
+  readVisitsSince,
+  storeDocument,
+} from "./lib/healthAccess";
 import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_FAMILY_NAME, DEMO_MEMBERS, demoMedications, demoObservations, demoVisits } from "./seedData";
+import { DEMO_FAMILY_NAME, DEMO_MEMBERS, demoDocuments, demoMedications, demoObservations, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
-// Observations, Visits and Medications, whose test accounts the end-to-end
-// tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is
+// Observations, Visits, Medications and reports, whose test accounts the
+// end-to-end tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is
 // "true", which only previews and dev have. On a deployment whose Family has
 // started it only gives the made-up Members what they lack of these.
 export const preview = internalMutation({
@@ -45,8 +57,8 @@ export const preview = internalMutation({
 // How long a made-up Member has taken their Medications.
 const TAKEN_FOR = 30 * 24 * 60 * 60 * 1000;
 
-// A made-up Member's Observations, Visits and Medications, each as if they had
-// added it themselves. None of a kind for one who has some of it, and none at
+// A made-up Member's Observations, Visits, Medications and Health Documents,
+// each as if they had added it themselves. None of a kind for one who has some of it, and none at
 // all for one whose Access to Health was turned Off.
 async function seedHealth(ctx: MutationCtx, member: Doc<"members">, email: (typeof DEMO_MEMBERS)[number]["email"]): Promise<void> {
   const caller = { kind: "member", member } as const;
@@ -67,6 +79,12 @@ async function seedHealth(ctx: MutationCtx, member: Doc<"members">, email: (type
       const { name, remind, ...timing } = parseMedication(typed);
       const { medicationId } = await insertMedication(ctx, caller, member._id, { name, schedules: startedAt([], timing, now - TAKEN_FOR) });
       await syncDoseReminder(ctx, medicationId, remind);
+    }
+  }
+  if ((await readDocuments(ctx, caller, member._id)).length === 0) {
+    for (const { file, ...typed } of demoDocuments(email, now)) {
+      const { documentId, version } = await storeDocument(ctx, caller, member._id, parseDocument(typed), keptFile(file));
+      await keepDocument(ctx, caller, documentId, version);
     }
   }
 }

@@ -26,7 +26,7 @@ export function HealthVisits({ viewer }: { viewer: Doc<"members"> }) {
     <HealthFormPage
       title="Visits"
       what="The Visits"
-      lost="You no longer have Access to this Health. What you wrote about a Visit is not saved."
+      lost="What you wrote about a Visit is not saved."
       open={visit}
       form={(shown) => <VisitForm viewer={viewer} {...shown} />}
       lists={({ person, people, clear }) => (

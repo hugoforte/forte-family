@@ -6,6 +6,7 @@ How a Family's data is backed up every night, kept away from its deployment, and
 
 - Every night a GitHub Actions workflow exports the production Convex deployment with `npx convex export --include-file-storage`: every table and every stored file.
 - The export is encrypted with [age](https://age-encryption.org) to every public key in a `recipients.txt`, and only the encrypted file leaves the runner.
+- The files are the Lab Reports and Body Scans of Health. The app keeps at most 15 MB of them, because every Backup reads them all and counts toward the 1 GB of file traffic that Convex's free plan gives a month: 31 nights of 15 MB are 465 MB. The rest is for opening reports, a Backup by hand, a restore drill and the previews, which all count too. Past the 1 GB, Convex may refuse every change in the app until the next month. A PDF or a photo hardly gets smaller in the export, so a full Family adds about 15 MB to each Backup.
 - It is kept as a GitHub release in a **private backups repository**, tagged `backup-YYYY-MM-DD-HHMMSS` (UTC). Each release holds two files:
   - `forte-family-<tag>.zip.age`: the encrypted export, at most 2 GiB (GitHub's limit for a release file).
   - `forte-family-<tag>.manifest.json`: unencrypted, so it names nothing from inside the export: the deployment it came from (such as `prod:happy-otter-123`), the app repository and commit that took it, and the encrypted file's size and SHA-256, which the restore checks.
@@ -87,7 +88,7 @@ Restoring takes two steps on purpose: the restore script fetches, checks and dec
    npx convex import --replace-all --prod restore.zip
    ```
 
-   `--replace-all` deletes every table the Backup does not hold. Anything written since the Backup is lost.
+   `--replace-all` deletes every table the Backup does not hold. Anything written since the Backup is lost, and what was deleted since is there again, a Lab Report or a Body Scan with its file too: whoever deleted it has to delete it again.
 4. Run a Backup by hand, so the deployment records a fresh time and Parents are not warned about the one the restored data holds.
 5. Set the Reminders of Chores and of Doses again: a Backup holds the Reminders but not the scheduled jobs that send them. It prints how many open Chores it went through. Those of Doses are also set again by themselves, within an hour. Until then, or until this has run, none of them arrives.
 

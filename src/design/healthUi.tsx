@@ -23,7 +23,7 @@ export const HEALTH = { to: "/health", icon: "health", name: "Health", about: "W
 export function HealthNav({ whose }: { whose: string }) {
   const state = { whose };
   return (
-    <nav aria-label="Pages of Health" className="seg seg-four">
+    <nav aria-label="Pages of Health" className="seg seg-pages">
       <NavLink to="/health" end state={state}>
         Overview
       </NavLink>
@@ -35,6 +35,9 @@ export function HealthNav({ whose }: { whose: string }) {
       </NavLink>
       <NavLink to="/health/medications" state={state}>
         Medications
+      </NavLink>
+      <NavLink to="/health/reports" state={state}>
+        Reports
       </NavLink>
     </nav>
   );

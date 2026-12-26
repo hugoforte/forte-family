@@ -477,6 +477,30 @@ export default defineSchema({
     version: v.number(),
   }).index("by_member_at", ["memberId", "at"]),
 
+  // Health Documents (glossary): a file of a Lab Report or a Body Scan, and what
+  // a Member typed about it. Read and written only through lib/healthAccess.ts
+  // (ADR-0012), as Observations are, and so are their files.
+  healthDocuments: defineTable({
+    memberId: v.id("members"),
+    // A key of DOCUMENT_KINDS (lib/documentRules.ts); a string, as a Visit's.
+    kind: v.string(),
+    // As private as a note: it says what was tested.
+    title: v.string(),
+    // The lab, or whoever made it.
+    from: v.optional(v.string()),
+    // Its own day, not the day it was added.
+    at: v.number(),
+    storageId: v.id("_storage"),
+    // What the file is by its content, and how many bytes are stored.
+    contentType: v.string(),
+    size: v.number(),
+    // "waiting" for a Parent's answer to a Child who added it, or "kept".
+    status: v.string(),
+    uploadedById: v.id("members"),
+    // Goes up by one on every change, as a Chore's does.
+    version: v.number(),
+  }).index("by_member_at", ["memberId", "at"]),
+
   // Medications (glossary): what a Member takes, and when. Read and written
   // only through lib/healthAccess.ts (ADR-0012), as Observations are.
   medications: defineTable({

@@ -19,6 +19,7 @@ import { TrainingImport } from "./pages/TrainingImport";
 import { Health } from "./pages/Health";
 import { HealthAdd } from "./pages/HealthAdd";
 import { HealthMedications } from "./pages/HealthMedications";
+import { HealthReports } from "./pages/HealthReports";
 import { HealthTrends } from "./pages/HealthTrends";
 import { HealthVisits } from "./pages/HealthVisits";
 import { OpenForms } from "./pages/openForms";
@@ -111,6 +112,7 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/health/visits" element={<HealthVisits viewer={viewer} />} />
           <Route path="/health/medications" element={<HealthMedications viewer={viewer} />} />
           <Route path="/health/medications/past" element={<PastDoses viewer={viewer} />} />
+          <Route path="/health/reports" element={<HealthReports viewer={viewer} />} />
           <Route path="/reminder" element={<Reminder />} />
           <Route path="/notifications" element={<Notifications viewer={viewer} />} />
           <Route path="/theme" element={<Theme viewer={viewer} />} />

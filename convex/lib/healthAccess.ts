@@ -12,12 +12,13 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { MAX_MEMBERS } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
+import { MAX_DOCUMENTS, MAX_FAMILY, MAX_WAITING, MB, type DocumentFields, type KeptFile } from "./documentRules";
 import type { ObservationFields } from "./observationRules";
 import { EMPTIED_ARGS, MAX_WAITING_PER_PROPOSER } from "./proposals";
 import type { VisitFields } from "./visitRules";
 
 // Every table that holds Health. A new one is added here, or its test fails.
-export const HEALTH_TABLES = ["observations", "visits", "medications", "doses", "doseReminders"] as const;
+export const HEALTH_TABLES = ["observations", "visits", "medications", "doses", "doseReminders", "healthDocuments"] as const;
 
 export const NO_SUCH_RECORD = "There is no such Health record, or you may not open it";
 
@@ -221,6 +222,117 @@ export async function deleteVisit(ctx: MutationCtx, caller: Caller, visitId: str
   await ctx.db.delete("visits", visit._id);
   await emptyStaleProposals(ctx, visit);
   return member;
+}
+
+// --- Health Documents, and their files. A file is stored and deleted here
+// alone, in the transaction that writes or deletes its row, so neither is ever
+// there without the other. No function gives out a link to one: whoever has a
+// link of Convex's can open the file, signed in or not (documentFiles.test.ts).
+
+export type HealthDocument = Doc<"healthDocuments">;
+// Its status, once no Parent has to answer about it any more. Until then a
+// Child's new one is "waiting".
+export const KEPT = "kept";
+const WAITING = "waiting";
+
+// How much more the Family can keep. It counts every file, whoever's and
+// waiting ones too, and gives out no more than the sum.
+export async function readRoom(ctx: QueryCtx | MutationCtx): Promise<{ bytes: number }> {
+  // All of them, also so that of two uploads at once the second one is counted
+  // again after the first.
+  const all = await ctx.db.query("healthDocuments").take(MAX_DOCUMENTS);
+  if (all.length >= MAX_DOCUMENTS) return { bytes: 0 };
+  return { bytes: Math.max(0, MAX_FAMILY - all.reduce((sum, { size }) => sum + size, 0)) };
+}
+
+// One Member's Health Documents, newest first, those that wait too.
+export async function readDocuments(ctx: QueryCtx | MutationCtx, caller: Caller, memberId: string): Promise<HealthDocument[]> {
+  const member = await openHealthOf(ctx, caller, memberId);
+  return await ctx.db
+    .query("healthDocuments")
+    .withIndex("by_member_at", (q) => q.eq("memberId", member._id))
+    .order("desc")
+    .take(MAX_DOCUMENTS);
+}
+
+// One Health Document and whose it is, as openObservation does it.
+export async function openDocument(ctx: QueryCtx | MutationCtx, caller: Caller, documentId: string, version?: number): Promise<{ document: HealthDocument; member: Doc<"members"> }> {
+  const id = ctx.db.normalizeId("healthDocuments", documentId);
+  const document = id ? await ctx.db.get("healthDocuments", id) : null;
+  const member = await openHealthOf(ctx, caller, document?.memberId ?? "");
+  if (!document) throw new ConvexError(NO_SUCH_RECORD);
+  if (version !== undefined && document.version !== version) throw new ConvexError("That report changed since; look at it again");
+  return { document, member };
+}
+
+// Stores a file with its row, waiting until keepDocument.
+export async function storeDocument(ctx: MutationCtx, caller: Caller, memberId: string, fields: DocumentFields, file: KeptFile): Promise<{ documentId: Id<"healthDocuments">; version: number }> {
+  if (caller.kind === "familyAgent") throw new ConvexError(NO_SUCH_RECORD);
+  const theirs = await readDocuments(ctx, caller, memberId);
+  const member = await openHealthOf(ctx, caller, memberId);
+  const size = file.bytes.length;
+  const isChild = caller.member.role === "child";
+  const waiting = theirs.reduce((sum, other) => (other.status === WAITING ? sum + other.size : sum), 0);
+  if (isChild && waiting + size > MAX_WAITING) throw new ConvexError(TOO_MUCH_WAITS);
+  if (size > (await readRoom(ctx)).bytes) throw new ConvexError(isChild ? NO_ROOM_CHILD : NO_ROOM);
+  const storageId = await ctx.storage.store(new Blob([file.bytes], { type: file.contentType }));
+  // The same file a second time, say after a save that nobody saw end.
+  const contentOf = async (id: Id<"_storage">) => (await ctx.db.system.get(id))?.sha256;
+  const content = await contentOf(storageId);
+  for (const other of theirs) {
+    if (other.size === size && (await contentOf(other.storageId)) === content) throw new ConvexError("This file is already here: look for it in the list");
+  }
+  const version = 1;
+  const documentId = await ctx.db.insert("healthDocuments", {
+    ...fields,
+    memberId: member._id,
+    storageId,
+    contentType: file.contentType,
+    size,
+    status: WAITING,
+    uploadedById: caller.member._id,
+    version,
+  });
+  return { documentId, version };
+}
+export const NO_ROOM = `There is no room left for this file. The whole Family can keep ${MAX_FAMILY / MB} MB of reports, those you cannot see too. Delete one that is no longer needed, or answer one that waits in Proposals.`;
+export const NO_ROOM_CHILD = "There is no room left for this file. Ask a Parent to make some.";
+export const TOO_MUCH_WAITS = "Your reports that wait for a Parent are as much as you can send for now. Send this one after a Parent has answered.";
+
+export async function keepDocument(ctx: MutationCtx, caller: Caller, documentId: string, version: number): Promise<Doc<"members">> {
+  const { document, member } = await openDocument(ctx, caller, documentId, version);
+  await ctx.db.patch("healthDocuments", document._id, { status: KEPT });
+  return member;
+}
+
+export async function changeDocument(ctx: MutationCtx, caller: Caller, documentId: string, version: number, { kind, title, from, at }: DocumentFields): Promise<Doc<"members">> {
+  const { document, member } = await openDocument(ctx, caller, documentId, version);
+  await ctx.db.patch("healthDocuments", document._id, { kind, title, from, at, version: document.version + 1 });
+  await emptyStaleProposals(ctx, document);
+  return member;
+}
+
+// Its file goes with it, from the storage too.
+export async function deleteDocument(ctx: MutationCtx, caller: Caller, documentId: string, version: number): Promise<Doc<"members">> {
+  const { document, member } = await openDocument(ctx, caller, documentId, version);
+  await deleteWithFile(ctx, document);
+  await emptyStaleProposals(ctx, document);
+  return member;
+}
+
+// One that a Parent declined, or whose Member left the Family before an answer.
+// The Parent who decides was asked for by then (proposals.ts).
+export async function dropWaitingDocument(ctx: MutationCtx, documentId: string): Promise<void> {
+  const id = ctx.db.normalizeId("healthDocuments", documentId);
+  const document = id ? await ctx.db.get("healthDocuments", id) : null;
+  if (document?.status === WAITING) await deleteWithFile(ctx, document);
+}
+
+async function deleteWithFile(ctx: MutationCtx, document: HealthDocument): Promise<void> {
+  // Convex throws for a file that is not there, as after a restore without
+  // files: the row still has to go.
+  if (await ctx.db.system.get(document.storageId)) await ctx.storage.delete(document.storageId);
+  await ctx.db.delete("healthDocuments", document._id);
 }
 
 // What other files may hold of these tables, once it was opened here.
@@ -431,7 +543,7 @@ export async function dropReminder(ctx: MutationCtx, reminder: DoseReminder): Pr
   await ctx.db.delete("doseReminders", reminder._id);
 }
 
-type RecordOf = { _id: Id<"observations"> | Id<"visits"> | Id<"medications">; memberId: Id<"members"> };
+type RecordOf = { _id: Id<"observations"> | Id<"visits"> | Id<"medications"> | Id<"healthDocuments">; memberId: Id<"members"> };
 
 // A waiting Proposal about a record that has changed or gone can never be
 // applied, so what it asked for is emptied at once. It stays in the queue for
@@ -456,8 +568,8 @@ async function waitingOf(ctx: QueryCtx | MutationCtx, memberId: Id<"members">): 
 // Those about one record.
 export async function waitingAbout(ctx: MutationCtx, record: RecordOf): Promise<Doc<"proposals">[]> {
   return (await waitingOf(ctx, record.memberId)).filter((proposal) => {
-    const { observationId, visitId, medicationId } = JSON.parse(proposal.args) as Record<string, unknown>;
-    return (observationId ?? visitId ?? medicationId) === record._id;
+    const { observationId, visitId, medicationId, documentId } = JSON.parse(proposal.args) as Record<string, unknown>;
+    return (observationId ?? visitId ?? medicationId ?? documentId) === record._id;
   });
 }
 
