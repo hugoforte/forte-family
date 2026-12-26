@@ -90,7 +90,6 @@ export function onSignedIn(askedAnewAfter: unknown): void {
     keep(ENDED_KEY, null);
     setRefused(false);
   }
-  anewHere = false;
   keep(ANEW_KEY, null);
   // Either AuthKit no longer knew the old session, or this one goes on under
   // its id and must not be ended.
