@@ -7,9 +7,9 @@
 // gives the same refusal, so nobody learns that it exists. So does the Health
 // of a removed Member, which stays in the database and opens for nobody.
 import { ConvexError, v } from "convex/values";
-import type { PaginationOptions, PaginationResult } from "convex/server";
+import type { FilterBuilder, NamedTableInfo, PaginationOptions, PaginationResult } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { MAX_MEMBERS } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
 import { MAX_DOCUMENTS, MAX_FAMILY, MAX_WAITING, MB, type DocumentFields, type KeptFile } from "./documentRules";
@@ -61,6 +61,8 @@ export async function openHealthOf(ctx: QueryCtx | MutationCtx, asking: Caller, 
 // lists, the trends and the Baselines, and opens as no record of theirs.
 export type OwnObservation = Doc<"observations"> & { value: number };
 const isOwn = (o: Doc<"observations">): o is OwnObservation => o.text === undefined && o.value !== undefined;
+// The same within a query, so that one from a report takes no place in it.
+const hasNoText = (q: FilterBuilder<NamedTableInfo<DataModel, "observations">>) => q.eq(q.field("text"), undefined);
 
 // One Member's Observations, newest first, of one kind or of all.
 export async function readObservations(
@@ -76,10 +78,7 @@ export async function readObservations(
     kind === undefined
       ? table.withIndex("by_member_at", (q) => q.eq("memberId", member._id))
       : table.withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind));
-  const result = await rows
-    .order("desc")
-    .filter((q) => q.eq(q.field("text"), undefined))
-    .paginate(paginationOpts);
+  const result = await rows.order("desc").filter(hasNoText).paginate(paginationOpts);
   return { ...result, page: result.page.filter(isOwn) };
 }
 
@@ -102,7 +101,8 @@ export async function readSince(
     ctx.db
       .query("observations")
       .withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind).gte("at", from).lt("at", before))
-      .order("desc");
+      .order("desc")
+      .filter(hasNoText);
   const newest = await newestFirst(since, Number.MAX_SAFE_INTEGER).take(limit + 1);
   if (newest.length <= limit) return { found: newest.reverse().filter(isOwn) };
   const every = Math.ceil((newest[0].at + 1 - since) / limit);
@@ -120,6 +120,7 @@ export async function readNewest(ctx: QueryCtx, caller: Caller, memberId: string
         .query("observations")
         .withIndex("by_member_kind_at", (q) => q.eq("memberId", member._id).eq("kind", kind))
         .order("desc")
+        .filter(hasNoText)
         .first(),
     ),
   );

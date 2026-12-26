@@ -11,7 +11,7 @@ import type { Id } from "./_generated/dataModel";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
 import { addDocument, askedDocuments, documentOf, editDocument, fileOf, listDocuments, proposedDocument, removeDocument } from "./lib/documents";
-import { healthPeople, NO_SUCH_RECORD } from "./lib/healthAccess";
+import { healthPeople, NO_SUCH_RECORD, readSince } from "./lib/healthAccess";
 import {
   addObservation,
   editObservation,
@@ -1673,6 +1673,13 @@ describe("a value from a report", () => {
       const { page: found } = await as.sam.query(api.health.observations, { memberId, kind, paginationOpts: { numItems: 1, cursor: null } });
       expect([kind, found.map((o) => o._id)]).toEqual([kind, kind === "reportValue" ? [] : [observationId]]);
     }
+    // Nor does it hide the Member's own behind it, or take its place in a trend.
+    expect((await as.sam.query(api.health.latest, { memberId })).map((o) => o._id)).toEqual([observationId]);
+    const trend = await t.run(async (ctx) => {
+      const member = (await ctx.db.get("members", memberId as Id<"members">))!;
+      return await readSince(ctx, { kind: "member", member }, memberId, "weight", 0, 1);
+    });
+    expect([trend.found.map((o) => o._id), trend.every]).toEqual([[observationId], undefined]);
     expect(JSON.stringify([
       await as.sam.query(api.health.latest, { memberId }),
       await as.sam.query(api.health.recent, { memberId, since: 0 }),
