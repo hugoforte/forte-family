@@ -6,28 +6,24 @@ export function NotAMember({ reason }: { reason: "notMember" | "linkedToAnotherS
   const { user, signOut } = useAuth();
   const signedInAs = user?.email ? `You signed in as ${user.email}. ` : "";
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 px-6">
+    <main className="bare-main">
       {reason === "linkedToAnotherSignIn" ? (
         <>
-          <h1 className="text-2xl font-semibold">Your sign-in needs a reset</h1>
-          <p className="text-stone-600">
+          <h1>Your sign-in needs a reset</h1>
+          <p className="lede">
             {signedInAs}This email address belongs to a Member, but it is linked to another sign-in. Ask a Parent to
             reset your sign-in on the Family page, then sign in again.
           </p>
         </>
       ) : (
         <>
-          <h1 className="text-2xl font-semibold">You're not a Member of this Family</h1>
-          <p className="text-stone-600">
+          <h1>You're not a Member of this Family</h1>
+          <p className="lede">
             {signedInAs}Ask a Parent to add you with this email address, then sign in again.
           </p>
         </>
       )}
-      <button
-        type="button"
-        onClick={() => signOut()}
-        className="min-h-12 rounded-lg border border-stone-300 px-4 text-base font-medium"
-      >
+      <button type="button" onClick={() => signOut()} className="btn btn-secondary btn-lg">
         Sign out
       </button>
     </main>

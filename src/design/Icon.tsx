@@ -60,7 +60,7 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-export function Icon({ name, className = "h-6 w-6" }: { name: IconName; className?: string }) {
+export function Icon({ name }: { name: IconName }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -70,7 +70,7 @@ export function Icon({ name, className = "h-6 w-6" }: { name: IconName; classNam
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className={`shrink-0 ${className}`}
+      className="h-6 w-6 shrink-0"
     >
       {ICONS[name]}
     </svg>

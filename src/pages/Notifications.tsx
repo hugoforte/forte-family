@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
-import { primary, secondary } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { BLOCKED, currentSubscription, forgetDeviceOwner, PushProblem, pushUnsupported, rememberDeviceOwner, subscribeDevice, unsubscribeDevice } from "../lib/push";
@@ -11,9 +10,11 @@ import { BLOCKED, currentSubscription, forgetDeviceOwner, PushProblem, pushUnsup
 // earned and a Reward bought.
 export function Notifications({ viewer }: { viewer: Doc<"members"> }) {
   return (
-    <section className="space-y-6 pt-4">
-      <h1 className="text-2xl font-semibold">Notifications</h1>
-      <p className="text-stone-600">On this device: a Reminder when a Chore is due, and word when a Chore is done, Points are earned or a Reward is bought.</p>
+    <section className="page">
+      <div className="page-head gap-6">
+        <h1>Notifications</h1>
+        <p className="lede">On this device: a Reminder when a Chore is due, and word when a Chore is done, Points are earned or a Reward is bought.</p>
+      </div>
       <ShowErrorMessage>
         <NotificationsContent memberId={viewer._id} />
       </ShowErrorMessage>
@@ -63,32 +64,32 @@ function NotificationsContent({ memberId }: { memberId: Id<"members"> }) {
     }
   }
 
-  if (unsupported) return <p className="rounded-lg bg-white p-4">{unsupported}</p>;
+  if (unsupported) return <p className="card">{unsupported}</p>;
   if (config === undefined || endpoint === undefined || (endpoint && isOn === undefined)) return null;
-  if (config.publicKey === null) return <p className="rounded-lg bg-white p-4">Notifications are not set up for this Family yet.</p>;
+  if (config.publicKey === null) return <p className="card">Notifications are not set up for this Family yet.</p>;
   const publicKey = config.publicKey;
   const on = Boolean(endpoint && isOn);
   // Once the Member said no, only the device's settings can turn it back on.
   const blocked = !on && Notification.permission === "denied";
 
   return (
-    <div className="space-y-4 rounded-lg bg-white p-4">
-      <p className="text-lg">
+    <div className="card gap-4">
+      <p className="state-line">
         Notifications are <strong>{on ? "on" : "off"}</strong> for this device.
       </p>
-      {blocked && <p className="text-sm text-stone-600">{BLOCKED}</p>}
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {message && !error && <p role="status" className="text-sm text-brand-700">{message}</p>}
-      <div className="flex flex-wrap gap-3">
+      {blocked && <p className="meta">{BLOCKED}</p>}
+      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
+      {message && !error && <p role="status" className="form-msg status-msg">{message}</p>}
+      <div className="btn-row">
         {on ? (
           <>
-            <button type="button" disabled={busy} className={`${primary} flex-1`} onClick={() => void run(() => sendTest({}), "Sent. It arrives in a moment.")}>
+            <button type="button" disabled={busy} className="btn btn-primary" onClick={() => void run(() => sendTest({}), "Sent. It arrives in a moment.")}>
               Send a test
             </button>
             <button
               type="button"
               disabled={busy}
-              className={`${secondary} flex-1`}
+              className="btn btn-secondary"
               onClick={() =>
                 void run(async () => {
                   // First, so a turn-off cut short never comes back on when the app opens.
@@ -107,7 +108,7 @@ function NotificationsContent({ memberId }: { memberId: Id<"members"> }) {
           <button
             type="button"
             disabled={busy}
-            className={`${primary} flex-1`}
+            className="btn btn-primary"
             onClick={() =>
               void run(async () => {
                 const device = await subscribeDevice(publicKey);

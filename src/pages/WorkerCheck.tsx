@@ -39,17 +39,17 @@ function Check() {
 
   if (status && !status.workerSetUp) {
     return (
-      <div className="space-y-2 rounded-lg bg-white p-4">
-        <h2 className="text-lg font-semibold">The Worker</h2>
-        <p className="text-sm text-stone-600">No Worker is set up for this Family yet. docs/guides/worker.md says how.</p>
+      <div className="card gap-2">
+        <h2>The Worker</h2>
+        <p className="meta">No Worker is set up for this Family yet. docs/guides/worker.md says how.</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-2 rounded-lg bg-white p-4">
-      <h2 className="text-lg font-semibold">The Worker</h2>
-      <p aria-live="polite" className="text-sm text-stone-600">
+    <div className="card gap-2">
+      <h2>The Worker</h2>
+      <p aria-live="polite" className="meta">
         {status === undefined
           ? "…"
           : status.lastCheck
@@ -57,15 +57,11 @@ function Check() {
             : "The Worker has not been checked yet."}
       </p>
       {error && (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="form-msg alert-msg">
           {error}
         </p>
       )}
-      <button
-        type="button"
-        onClick={() => void run()}
-        className="min-h-11 w-full rounded-lg border border-stone-300 px-4 font-medium"
-      >
+      <button type="button" onClick={() => void run()} className="btn btn-secondary btn-block">
         Check the Worker
       </button>
     </div>

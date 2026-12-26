@@ -1,5 +1,4 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { secondary } from "./choresUi";
 
 // What the forms that change a Chore, a Reward, a Workout or a Program share
 // when the record is changed elsewhere (by another Member, an Agent, or the
@@ -30,7 +29,7 @@ export function PageMessage({ message }: { message: Message | null }) {
   }, [message, lost]);
   if (!message) return null;
   return (
-    <p ref={ref} role="status" tabIndex={-1} className="text-sm text-brand-700">
+    <p ref={ref} role="status" tabIndex={-1} className="form-msg status-msg">
       {typeof message === "string" ? message : message.lost}
     </p>
   );
@@ -96,19 +95,19 @@ export function SaveProblem({
   children: ReactNode;
 }) {
   const nowId = useId();
-  if (!changed || pending) return error && <p role="alert" className="text-sm text-red-700">{error}</p>;
+  if (!changed || pending) return error && <p role="alert" className="form-msg alert-msg">{error}</p>;
   return (
-    <div className="space-y-3 rounded-lg bg-amber-100 p-3 text-amber-900">
-      <p role="alert" className="text-sm">
-        <strong className="font-medium">This {what} was changed while you were editing it.</strong> Your changes are not saved. Loading the current version replaces what you typed here.
+    <div className="card warn">
+      <p role="alert" className="meta">
+        <strong className="row-title">This {what} was changed while you were editing it.</strong> Your changes are not saved. Loading the current version replaces what you typed here.
       </p>
-      <div role="group" aria-labelledby={nowId} className="space-y-2 rounded-md bg-white p-3 text-stone-900">
-        <p id={nowId} className="text-sm font-medium">
+      <div role="group" aria-labelledby={nowId} className="card compact">
+        <p id={nowId} className="legend">
           The {what} as it is now
         </p>
         {children}
       </div>
-      <button type="button" onClick={onLoad} className={`${secondary} w-full bg-white text-stone-900`}>
+      <button type="button" onClick={onLoad} className="btn btn-secondary btn-block">
         Load the current version
       </button>
     </div>
@@ -122,7 +121,7 @@ export function LoadedCurrent({ changed }: { changed: boolean }) {
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => ref.current?.focus(), []);
   return (
-    <p ref={ref} tabIndex={-1} hidden={changed} className="text-sm text-brand-700">
+    <p ref={ref} tabIndex={-1} hidden={changed} className="form-msg status-msg">
       This is the current version. Make your changes again, then save.
     </p>
   );

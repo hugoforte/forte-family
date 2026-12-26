@@ -5,6 +5,7 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { forgetDeviceOnSignOut } from "../lib/push";
+import { areaOf } from "./area";
 import { BackupWarning } from "./BackupWarning";
 import { DeviceSync } from "./DeviceSync";
 import { MainNav } from "./MainNav";
@@ -21,7 +22,7 @@ const BACK = [
 ];
 
 // Phone first: one column, with the navigation as a tab bar at the bottom.
-// From 1024px the navigation is a rail beside the column (MainNav). It comes
+// From 1024px the navigation is a rail beside the page (MainNav). It comes
 // first in the page, so a keyboard and a screen reader meet it before the
 // content, after a link that skips it.
 export function AppShell({ viewer, children }: { viewer: Doc<"members">; children: ReactNode }) {
@@ -33,7 +34,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   const main = useRef<HTMLElement>(null);
 
   return (
-    <div className="mx-auto max-w-xl min-[700px]:max-w-3xl lg:flex lg:max-w-5xl lg:gap-4">
+    <div className="shell" data-area={areaOf(pathname)}>
       <a
         href="#content"
         onClick={(e) => {
@@ -42,24 +43,22 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
           e.preventDefault();
           main.current?.focus();
         }}
-        className="fixed left-2 top-2 z-20 inline-flex min-h-11 -translate-y-20 items-center rounded-lg bg-stone-900 px-4 font-medium text-white focus:translate-y-0"
+        className="skip-link"
       >
         Skip to content
       </a>
       <MainNav viewer={viewer} />
-      <div className="flex min-h-dvh min-w-0 flex-col lg:flex-1">
-        <header className="flex items-center justify-between gap-3 px-4 py-3">
+      <div className="shell-page">
+        <header className="topbar">
           {back ? (
-            <Link to={back.to} className="inline-flex min-h-11 items-center gap-1.5 pr-2 font-medium text-brand-800">
-              <span aria-hidden="true" className="text-2xl leading-none">
-                ‹
-              </span>
+            <Link to={back.to} className="back">
+              <span aria-hidden="true">‹</span>
               <span>
                 <span className="sr-only">Back to</span> {back.label}
               </span>
             </Link>
           ) : (
-            <span className="min-w-0 truncate text-lg font-semibold text-brand-800">{family?.name ?? "ForteFamily"}</span>
+            <span className="family">{family?.name ?? "ForteFamily"}</span>
           )}
           <button
             type="button"
@@ -70,7 +69,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
                 .catch((err: unknown) => console.error("Could not turn this device's notifications off before signing out", err))
                 .finally(() => signOut());
             }}
-            className="min-h-11 shrink-0 px-2 text-sm text-stone-600"
+            className="btn btn-quiet btn-neutral shrink-0"
           >
             Sign out
           </button>
@@ -83,13 +82,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
           </>
         )}
         <DeviceSync memberId={viewer._id} />
-        {/* The bottom padding keeps the last line clear of the tab bar. */}
-        <main
-          ref={main}
-          id="content"
-          tabIndex={-1}
-          className="flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] focus:outline-none lg:pb-12"
-        >
+        <main ref={main} id="content" tabIndex={-1}>
           {children}
         </main>
       </div>

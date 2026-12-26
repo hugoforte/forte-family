@@ -1,6 +1,6 @@
 export function Loading() {
   return (
-    <div role="status" className="flex min-h-dvh items-center justify-center text-stone-500">
+    <div role="status" className="loading">
       Loading…
     </div>
   );

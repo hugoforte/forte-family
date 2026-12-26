@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { input, primary, secondary } from "../design/choresUi";
+import { Empty } from "../design/Empty";
 import { ShowErrorMessage } from "../design/notices";
 import { TrainingNav } from "../design/trainingUi";
 import { userMessage } from "../lib/errors";
@@ -19,8 +19,10 @@ type Notify = { setMessage: (m: string | null) => void; setError: (e: string | n
 // the Member sees it. A Parent also sees and can disconnect each Child's.
 export function Connections({ viewer }: { viewer: Doc<"members"> }) {
   return (
-    <section className="space-y-6 pt-4">
-      <h1 className="text-2xl font-semibold">Training</h1>
+    <section className="page">
+      <div className="page-head">
+        <h1>Training</h1>
+      </div>
       <TrainingNav />
       <ShowErrorMessage>
         <ConnectionsContent isParent={viewer.role === "parent"} />
@@ -51,37 +53,37 @@ function ConnectionsContent({ isParent }: { isParent: boolean }) {
   };
 
   return (
-    <div className="space-y-6">
-      {message && <p role="status" className="text-sm text-brand-700">{message}</p>}
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <div className="space-y-3">
-        <h2 className="text-lg font-semibold">Your Connections</h2>
+    <>
+      {message && <p role="status" className="form-msg status-msg">{message}</p>}
+      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
+      <div className="section gap-3">
+        <h2>Your Connections</h2>
         {mine.length === 0 ? (
-          <p className="text-sm text-stone-600">None yet. A Connection brings your Workouts in from another service.</p>
+          <Empty>None yet. A Connection brings your Workouts in from another service.</Empty>
         ) : (
-          <ul aria-label="Your Connections" className="space-y-3">
+          <ul aria-label="Your Connections" className="cards">
             {mine.map((c) => (
               <ConnectionItem key={c._id} connection={c} notify={notify}>
                 {c.paused && (
                   <>
-                    <p className="text-sm text-stone-600">Paused: nothing comes in until you resume it. A Connection pauses when the Family's data is restored, and once when ForteFamily first asked for this.</p>
-                    <button type="button" className={`${primary} w-full`} onClick={() => act(() => resume({ connectionId: c._id }).then(() => `${c.name} is resumed.`))}>
+                    <p className="meta">Paused: nothing comes in until you resume it. A Connection pauses when the Family's data is restored, and once when ForteFamily first asked for this.</p>
+                    <button type="button" className="btn btn-primary btn-block" onClick={() => act(() => resume({ connectionId: c._id }).then(() => `${c.name} is resumed.`))}>
                       Resume
                     </button>
                   </>
                 )}
                 {c.refused.length > 0 && (
-                  <ul aria-label={`Not brought in from ${c.name}`} className="space-y-2">
+                  <ul aria-label={`Not brought in from ${c.name}`} className="cards gap-2">
                     {c.refused.map((r) => (
-                      <li key={r._id} className="space-y-2 rounded-md bg-stone-50 p-3">
-                        <p className="break-words text-sm">
-                          <span className="font-medium">{r.title}</span>: {r.reason}
+                      <li key={r._id} className="card secondary compact">
+                        <p className="note">
+                          <span className="row-title">{r.title}</span>: {r.reason}
                         </p>
-                        <div className="flex gap-2">
+                        <div className="btn-row gap-2">
                           {r.canRetry && (
                             <button
                               type="button"
-                              className={`${secondary} flex-1`}
+                              className="btn btn-secondary"
                               onClick={() =>
                                 act(() =>
                                   retry({ refusedId: r._id }).then((res) => {
@@ -94,7 +96,7 @@ function ConnectionsContent({ isParent }: { isParent: boolean }) {
                               Try again
                             </button>
                           )}
-                          <button type="button" className={`${secondary} flex-1`} onClick={() => act(() => dismiss({ refusedId: r._id }).then(() => `${r.title} was dismissed.`))}>
+                          <button type="button" className="btn btn-secondary" onClick={() => act(() => dismiss({ refusedId: r._id }).then(() => `${r.title} was dismissed.`))}>
                             Dismiss
                           </button>
                         </div>
@@ -102,31 +104,31 @@ function ConnectionsContent({ isParent }: { isParent: boolean }) {
                     ))}
                   </ul>
                 )}
-                {c.moreRefused && <p className="text-sm text-stone-600">More Workouts were not brought in. They show here as you bring in or dismiss these.</p>}
+                {c.moreRefused && <p className="meta">More Workouts were not brought in. They show here as you bring in or dismiss these.</p>}
               </ConnectionItem>
             ))}
           </ul>
         )}
       </div>
       {isParent && children && children.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="text-lg font-semibold">Children's Connections</h2>
-          <ul aria-label="Children's Connections" className="space-y-3">
+        <div className="section gap-3">
+          <h2>Children's Connections</h2>
+          <ul aria-label="Children's Connections" className="cards">
             {children.map((c) => (
               <ConnectionItem key={c._id} connection={c} owner={c.memberName} notify={notify}>
-                {c.paused && <p className="text-sm text-stone-600">Paused until {c.memberName} resumes it.</p>}
-                {c.notBroughtIn && <p className="break-words text-sm">{notBroughtInText(c.notBroughtIn, c.memberName)}</p>}
+                {c.paused && <p className="meta">Paused until {c.memberName} resumes it.</p>}
+                {c.notBroughtIn && <p className="note">{notBroughtInText(c.notBroughtIn, c.memberName)}</p>}
               </ConnectionItem>
             ))}
           </ul>
         </div>
       )}
       {available.length === 0 ? (
-        <p className="text-sm text-stone-600">No Connectors are turned on for this Family.</p>
+        <Empty>No Connectors are turned on for this Family.</Empty>
       ) : (
         open.map((a) => <Connect key={a.id} connector={a} onConnected={() => setMessage(`${a.name} is connected. Your Workouts come in within the hour.`)} />)
       )}
-    </div>
+    </>
   );
 }
 
@@ -143,17 +145,17 @@ function ConnectionItem({ connection: c, owner, notify, children }: { connection
   const disconnect = useMutation(api.connections.disconnect);
   const whose = owner ? `${owner}'s ${c.name}` : c.name;
   return (
-    <li className="space-y-2 rounded-lg bg-white p-4">
-      <p className="break-words font-medium">
+    <li className="card gap-2">
+      <p className="row-title">
         {owner && `${owner}: `}
-        {c.name} <span className="font-normal text-stone-600">({c.account})</span>
+        {c.name} <span className="meta">({c.account})</span>
       </p>
-      <p className="text-sm text-stone-600">{c.lastPolledAt ? `Last brought in ${formatWhen(c.lastPolledAt)}` : c.paused || owner ? "Nothing brought in yet" : "Bringing your Workouts in soon"}</p>
-      {c.error && <p className="break-words text-sm text-red-700">{c.error}</p>}
+      <p className="meta">{c.lastPolledAt ? `Last brought in ${formatWhen(c.lastPolledAt)}` : c.paused || owner ? "Nothing brought in yet" : "Bringing your Workouts in soon"}</p>
+      {c.error && <p className="alert-text">{c.error}</p>}
       {children}
       <button
         type="button"
-        className={`${secondary} w-full`}
+        className="btn btn-secondary btn-block"
         onClick={() => {
           if (!window.confirm(`Disconnect ${whose}? The Workouts it brought in stay.`)) return;
           notify.setMessage(null);
@@ -191,12 +193,12 @@ function Connect({ connector, onConnected }: { connector: Available; onConnected
     }
   }
   return (
-    <form onSubmit={submit} aria-label={`Connect ${connector.name}`} className="space-y-3 rounded-lg bg-white p-4">
-      <h2 className="text-lg font-semibold">Connect {connector.name}</h2>
-      <p className="text-sm text-stone-600">Your sign-in goes to {connector.name} once; what it gives back is kept sealed, and only you use it. Parents see the Connection, never your sign-in, and can disconnect it.</p>
+    <form onSubmit={submit} aria-label={`Connect ${connector.name}`} className="card form">
+      <h2>Connect {connector.name}</h2>
+      <p className="meta">Your sign-in goes to {connector.name} once; what it gives back is kept sealed, and only you use it. Parents see the Connection, never your sign-in, and can disconnect it.</p>
       {connector.fields.map((f) => (
-        <label key={f.name} className="block">
-          <span className="text-sm font-medium">{f.label}</span>
+        <label key={f.name} className="field">
+          <span>{f.label}</span>
           <input
             required
             type={f.secret ? "password" : "text"}
@@ -204,12 +206,12 @@ function Connect({ connector, onConnected }: { connector: Available; onConnected
             value={values[f.name] ?? ""}
             onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
             readOnly={pending}
-            className={input}
+            className="input"
           />
         </label>
       ))}
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <button type="submit" disabled={pending} className={`${primary} w-full`}>
+      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
+      <button type="submit" disabled={pending} className="btn btn-primary btn-block">
         {pending ? "Connecting…" : `Connect ${connector.name}`}
       </button>
     </form>

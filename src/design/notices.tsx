@@ -27,7 +27,7 @@ export class ShowErrorMessage extends Component<{ children: ReactNode }, { error
   }
 
   render() {
-    return this.state.error ? <p role="alert" className="text-stone-700">{userMessage(this.state.error)}</p> : this.props.children;
+    return this.state.error ? <p role="alert" className="refusal">{userMessage(this.state.error)}</p> : this.props.children;
   }
 }
 

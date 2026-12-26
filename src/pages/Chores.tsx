@@ -5,7 +5,7 @@ import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { REPEATS, REPEATS_NAMES, type Repeats } from "../../convex/lib/repeat";
 import { LoadedCurrent, PageMessage, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
-import { ChoresNav, Group, input, pointsText, primary, secondary, YourPoints } from "../design/choresUi";
+import { ChoresNav, Group, pointsText, YourPoints } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { deviceTimeZone, formatWhen, fromLocalInput, toLocalInput } from "../lib/time";
@@ -18,8 +18,10 @@ type Outcome = { status: "applied" } | { status: "proposed" };
 // A Child marks their own Chores done; a Parent confirms them.
 export function Chores({ viewer }: { viewer: Doc<"members"> }) {
   return (
-    <section className="space-y-6 pt-4">
-      <h1 className="text-2xl font-semibold">Chores</h1>
+    <section className="page page-columns">
+      <div className="page-head">
+        <h1>Chores</h1>
+      </div>
       <ChoresNav />
       <ShowErrorMessage>
         <ChoresContent viewer={viewer} />
@@ -69,66 +71,72 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
   const mine = list.points.find((p) => p.memberId === viewer._id);
 
   return (
-    <div className="space-y-6">
+    <>
       {mine && <YourPoints points={mine.points} />}
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       {!error && <PageMessage message={message} />}
 
-      <Group title="Waiting for a Parent" empty={isParent ? "Nothing to confirm." : "Nothing is waiting."} items={waiting}>
-        {(c) => (
-          <>
-            <ChoreText c={c} who={c.doneByName} />
-            {isParent && (
-              <div className="flex gap-3">
-                <button type="button" disabled={busy} className={`${primary} flex-1`} onClick={() => void run(() => confirm({ choreId: c._id }), `${c.doneByName ?? "The Child"} earned ${pointsText(c.points)}.`)}>
-                  Confirm
-                </button>
-                <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={() => void run(() => sendBack({ choreId: c._id }))}>
-                  Send back
-                </button>
-              </div>
+      <div className="columns">
+        <div className="col">
+          <Group title="Waiting for a Parent" empty={isParent ? "Nothing to confirm." : "Nothing is waiting."} items={waiting}>
+            {(c) => (
+              <>
+                <ChoreText c={c} who={c.doneByName} />
+                {isParent && (
+                  <div className="btn-row">
+                    <button type="button" disabled={busy} className="btn btn-primary" onClick={() => void run(() => confirm({ choreId: c._id }), `${c.doneByName ?? "The Child"} earned ${pointsText(c.points)}.`)}>
+                      Confirm
+                    </button>
+                    <button type="button" disabled={busy} className="btn btn-secondary" onClick={() => void run(() => sendBack({ choreId: c._id }))}>
+                      Send back
+                    </button>
+                  </div>
+                )}
+              </>
             )}
-          </>
-        )}
-      </Group>
+          </Group>
 
-      <Group title="To do" empty="No Chores to do." items={toDo}>
-        {(c) => <OpenChore c={c} viewer={viewer} busy={busy} kids={kids} run={run} notify={notify} />}
-      </Group>
-
-      <AddChore kids={kids} isParent={isParent} />
-
-      {list.points.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="text-lg font-semibold">Points</h2>
-          <ul aria-label="Points" className="divide-y divide-stone-200 rounded-lg bg-white">
-            {list.points.map((p) => (
-              <li key={p.memberId} className="flex min-h-11 items-center justify-between px-4 py-2">
-                <span className="min-w-0 truncate">{p.name}</span>
-                <span className="font-medium">{pointsText(p.points)}</span>
-              </li>
-            ))}
-          </ul>
+          <Group title="To do" empty="No Chores to do." items={toDo}>
+            {(c) => <OpenChore c={c} viewer={viewer} busy={busy} kids={kids} run={run} notify={notify} />}
+          </Group>
         </div>
-      )}
 
-      {list.confirmed.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="text-lg font-semibold">Confirmed lately</h2>
-          <ul aria-label="Confirmed lately" className="divide-y divide-stone-200 rounded-lg bg-white">
-            {list.confirmed.map((c) => (
-              <li key={c._id} className="px-4 py-3">
-                <p className="break-words font-medium">{c.title}</p>
-                <p className="text-sm text-stone-600">
-                  {c.doneByName ?? "A removed Member"} earned {pointsText(c.points)}
-                  {c.confirmedByName ? `, confirmed by ${c.confirmedByName}` : ""}
-                </p>
-              </li>
-            ))}
-          </ul>
+        <div className="col">
+          <AddChore kids={kids} isParent={isParent} />
+
+          {list.points.length > 0 && (
+            <div className="section">
+              <h2>Points</h2>
+              <ul aria-label="Points" className="list">
+                {list.points.map((p) => (
+                  <li key={p.memberId}>
+                    <span className="row-main truncate">{p.name}</span>
+                    <span className="number">{pointsText(p.points)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {list.confirmed.length > 0 && (
+            <div className="section">
+              <h2>Confirmed lately</h2>
+              <ul aria-label="Confirmed lately" className="list">
+                {list.confirmed.map((c) => (
+                  <li key={c._id} className="stack">
+                    <p className="row-title">{c.title}</p>
+                    <p className="meta">
+                      {c.doneByName ?? "A removed Member"} earned {pointsText(c.points)}
+                      {c.confirmedByName ? `, confirmed by ${c.confirmedByName}` : ""}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
-      )}
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -143,8 +151,8 @@ function ChoreText({ c, who }: { c: Chore; who?: string }) {
   ];
   return (
     <div className="min-w-0">
-      <p className="break-words font-medium">{c.title}</p>
-      <p className="text-sm text-stone-600">{details.join(" · ")}</p>
+      <p className="row-title">{c.title}</p>
+      <p className="meta">{details.join(" · ")}</p>
     </div>
   );
 }
@@ -200,24 +208,24 @@ function OpenChore({
   return (
     <>
       <ChoreText c={c} />
-      <div className="flex flex-wrap gap-3">
+      <div className="btn-row">
         {mineToDo && (
-          <button type="button" disabled={busy} className={`${primary} flex-1`} onClick={() => void run(() => m.markDone({ choreId: c._id }), "Marked done. A Parent confirms it.")}>
+          <button type="button" disabled={busy} className="btn btn-primary" onClick={() => void run(() => m.markDone({ choreId: c._id }), "Marked done. A Parent confirms it.")}>
             Done
           </button>
         )}
         {isParent && c.assigneeId && (
-          <button type="button" disabled={busy} className={`${primary} flex-1`} onClick={() => void run(() => m.confirm({ choreId: c._id }), `${c.assigneeName ?? "The Child"} earned ${pointsText(c.points)}.`)}>
+          <button type="button" disabled={busy} className="btn btn-primary" onClick={() => void run(() => m.confirm({ choreId: c._id }), `${c.assigneeName ?? "The Child"} earned ${pointsText(c.points)}.`)}>
             Confirm
           </button>
         )}
-        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={edit}>
+        <button type="button" disabled={busy} className="btn btn-secondary" onClick={edit}>
           Edit
         </button>
         <button
           type="button"
           disabled={busy}
-          className={`${secondary} flex-1`}
+          className="btn btn-secondary"
           onClick={() => {
             if (window.confirm(`Delete the Chore ${c.title}?`)) void run(() => m.remove({ choreId: c._id, version: c.version }));
           }}
@@ -232,9 +240,9 @@ function OpenChore({
 function AddChore({ kids, isParent }: { kids: Kid[]; isParent: boolean }) {
   const add = useMutation(api.chores.add);
   return (
-    <div className="space-y-2 rounded-lg bg-white p-4">
-      <h2 className="text-lg font-semibold">Add a Chore</h2>
-      {!isParent && <p className="text-sm text-stone-600">A Parent approves it first.</p>}
+    <div className="card gap-2">
+      <h2>Add a Chore</h2>
+      {!isParent && <p className="meta">A Parent approves it first.</p>}
       <ChoreForm label="Add a Chore" kids={kids} submitText="Add" onSubmit={(values) => add(values)} resetOnSuccess />
     </div>
   );
@@ -308,20 +316,20 @@ function ChoreForm({
   }
 
   return (
-    <form onSubmit={submit} aria-label={label} className="space-y-3">
+    <form onSubmit={submit} aria-label={label} className="form">
       {editing && editing.loads > 0 && <LoadedCurrent changed={changed} />}
-      <label className="block">
-        <span className="text-sm font-medium">Chore</span>
-        <input required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} readOnly={pending} className={input} />
+      <label className="field">
+        <span>Chore</span>
+        <input required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} readOnly={pending} className="input" />
       </label>
-      <div className="flex gap-3">
-        <label className="block w-24">
-          <span className="text-sm font-medium">Points</span>
-          <input required type="number" inputMode="numeric" min={1} max={1000} step={1} value={points} onChange={(e) => setPoints(e.target.value)} readOnly={pending} className={input} />
+      <div className="field-row">
+        <label className="field narrow w-24">
+          <span>Points</span>
+          <input required type="number" inputMode="numeric" min={1} max={1000} step={1} value={points} onChange={(e) => setPoints(e.target.value)} readOnly={pending} className="input" />
         </label>
-        <label className="block min-w-0 flex-1">
-          <span className="text-sm font-medium">For</span>
-          <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} disabled={pending} className={`${input} bg-white`}>
+        <label className="field">
+          <span>For</span>
+          <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} disabled={pending} className="select">
             <option value="">Any Child</option>
             {kids.map((c) => (
               <option key={c._id} value={c._id}>
@@ -331,13 +339,13 @@ function ChoreForm({
           </select>
         </label>
       </div>
-      <label className="block">
-        <span className="text-sm font-medium">Due (optional)</span>
-        <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} readOnly={pending} className={input} />
+      <label className="field">
+        <span>Due (optional)</span>
+        <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} readOnly={pending} className="input" />
       </label>
-      <label className="block">
-        <span className="text-sm font-medium">Repeats</span>
-        <select value={repeats} onChange={(e) => setRepeats(e.target.value as Repeats)} disabled={pending} className={`${input} bg-white`}>
+      <label className="field">
+        <span>Repeats</span>
+        <select value={repeats} onChange={(e) => setRepeats(e.target.value as Repeats)} disabled={pending} className="select">
           {REPEATS.map((r) => (
             <option key={r} value={r}>
               {REPEATS_NAMES[r]}
@@ -348,13 +356,13 @@ function ChoreForm({
       <SaveProblem what="Chore" changed={changed} pending={pending} error={error} onLoad={editing?.load}>
         {now && <ChoreText c={now} />}
       </SaveProblem>
-      {done && !error && <p role="status" className="text-sm text-brand-700">{done}</p>}
-      <div className="flex gap-3">
-        <button type="submit" aria-disabled={pending} className={`${primary} min-h-12 flex-1`}>
+      {done && !error && <p role="status" className="form-msg status-msg">{done}</p>}
+      <div className="btn-row">
+        <button type="submit" aria-disabled={pending} className="btn btn-primary btn-lg">
           {pending ? "Saving…" : submitText}
         </button>
         {onCancel && (
-          <button type="button" disabled={pending} onClick={onCancel} className={`${secondary} min-h-12 flex-1`}>
+          <button type="button" disabled={pending} onClick={onCancel} className="btn btn-secondary btn-lg">
             Cancel
           </button>
         )}
