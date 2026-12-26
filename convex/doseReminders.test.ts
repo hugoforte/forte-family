@@ -262,6 +262,42 @@ describe("a Reminder is set again", () => {
     expect(got()).toEqual(["Mon 08:00 on 2", "Mon 20:00 on 2", "Tue 09:00 on 2"]);
   });
 
+  it("by a change that takes the place of one that waited for tomorrow", async () => {
+    const f = await family();
+    const id = await added(f);
+    await clockTo(f.t, at(10, 30));
+    // 10:30 on Monday is already Tuesday in Tokyo. The next day on both clocks
+    // begins at 10:00 on Tuesday: until then the first times hold, and 6:00
+    // never comes.
+    await edited(f, id, { ...TABLET, times: [6 * 60] }, "tomorrow");
+    await edited(f, id, { ...TABLET, timeZone: "Asia/Tokyo" }, "tomorrow");
+    await clockTo(f.t, at(12, 0, 2));
+    expect(got()).toEqual(["Mon 08:00 on 2", "Mon 20:00 on 2", "Tue 08:00 on 2", "Tue 18:00 on 2", "Wed 06:00 on 2"]);
+  });
+
+  it("by a move to another clock from tomorrow on, once that day has begun on both", async () => {
+    const f = await family();
+    const id = await added(f);
+    await clockTo(f.t, at(9, 30));
+    // Tuesday begins in Tokyo in half an hour, and here at midnight: the Dose of
+    // this evening still comes.
+    await edited(f, id, { ...TABLET, timeZone: "Asia/Tokyo" }, "tomorrow");
+    await clockTo(f.t, at(12, 0, 1));
+    expect(got()).toEqual(["Mon 08:00 on 2", "Mon 20:00 on 2", "Tue 06:00 on 2"]);
+  });
+
+  it("but not for a Dose that a change removed, when its early mark is taken back", async () => {
+    const f = await family();
+    const id = await added(f);
+    await clockTo(f.t, at(19));
+    await f.sam.mutation(api.health.markDose, { medicationId: id, dueAt: at(20), status: "taken" });
+    await edited(f, id, { ...TABLET, times: [21 * 60] }, "now");
+    const [dose] = await f.t.run(async (ctx) => ctx.db.query("doses").collect());
+    await f.sam.mutation(api.health.takeBackDose, { doseId: dose._id, at: dose.at });
+    await clockTo(f.t, at(23));
+    expect(got()).toEqual(["Mon 08:00 on 2", "Mon 21:00 on 2"]);
+  });
+
   it("by a mark that is taken back before the Dose is due, and not by one after", async () => {
     const f = await family();
     const id = await added(f);
@@ -298,7 +334,8 @@ describe("a Reminder is set again", () => {
     const [ask] = await f.pat.query(api.health.medicationsAsked, { memberId: f.samId });
     const [{ _id: proposalId }] = (await f.pat.query(api.proposals.pending, {})).entries;
     expect(ask.then!.remind).toBe(false);
-    expect(await f.pat.query(api.health.proposedMedication, { proposalId })).toMatchObject({ now: { remind: true }, then: { remind: false } });
+    // No `starts`: it counts at once, whatever was picked beside it.
+    expect(await f.pat.query(api.health.proposedMedication, { proposalId })).toEqual({ now: TABLET, then: { ...TABLET, remind: false } });
     await clockTo(f.t, at(9, 0, 1));
     expect(got()).toEqual(["Mon 20:00 on 2", "Tue 08:00 on 2"]);
     await decide();
