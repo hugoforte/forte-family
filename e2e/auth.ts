@@ -132,10 +132,12 @@ async function askForCode(): Promise<boolean> {
   let isOn = false;
   await withMembersAccount(async (account) => {
     const res = await callWorkos("POST", "/user_management/magic_auth", account);
-    const { code = "", message = "" } = (res.ok ? {} : await res.json().catch(() => ({}))) as { code?: string; message?: string };
-    const isOff = /magic.auth.*(disabled|not enabled)/i.test(`${code}\n${message}`) || code === "authentication_method_not_allowed";
-    if (!res.ok && !isOff) throw new Error(`WorkOS answered ${res.status} (${/^\w+$/.test(code) ? code : "no code"}) to a request for a code to sign in with`);
     isOn = res.ok;
+    if (isOn) return;
+    // Only a made-up address was asked about, so these words can be shown.
+    const words = (await res.text()).replaceAll(account.email, "…").slice(0, 500);
+    const isOff = /magic.?auth/i.test(words) && /disabled|not (enabled|allowed|available)/i.test(words);
+    if (!isOff) throw new Error(`WorkOS answered ${res.status} to a request for a code to sign in with: ${words}`);
   });
   return isOn;
 }
