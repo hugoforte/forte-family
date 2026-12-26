@@ -1,4 +1,5 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -57,10 +58,19 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
   const catalog = useQuery(api.exercises.catalog, {});
   const setUnit = useMutation(api.workouts.setWeightUnit);
   const [whose, setWhose] = useState<string>(viewer._id);
-  // Open with what to start from: nothing, or a Program's next workout.
-  const [logging, setLogging] = useState<false | { prefill?: Prefill }>(false);
+  // Open with what to start from: nothing, or a Program's next workout, which
+  // Home hands over with its link (state.log).
+  const carried = useLocation().state as { log?: Prefill } | null;
+  const [logging, setLogging] = useState<false | { prefill?: Prefill }>(carried?.log ? { prefill: carried.log } : false);
   const [message, setMessage] = useState<Message | null>(null);
   const unit: WeightUnit = viewer.weightUnit ?? "kg";
+
+  // Taken over once: the browser keeps it for a reload or a step back, which
+  // would open the form again on a Workout already logged.
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (carried) void navigate(".", { replace: true, state: null });
+  }, [carried, navigate]);
 
   if (!members || !catalog) return null;
   const memberId = whose === "" ? undefined : (whose as Id<"members">);

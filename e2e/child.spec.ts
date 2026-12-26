@@ -19,9 +19,22 @@ test("a Child cannot set Access", async ({ page }) => {
   await expect(page.getByText("Only a Parent sets Access.")).toBeVisible();
 });
 
+test("a Child's Home shows their Chores and Points, and nothing only a Parent decides", async ({ page }) => {
+  await page.goto("/");
+  const main = page.getByRole("main");
+  await expect(main.getByText(/^You have \d+ Points?\.$/)).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Your Chores" })).toBeVisible();
+  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(2);
+  await expect(main.getByRole("heading", { name: "Waiting for you" })).toHaveCount(0);
+  await expect(main.getByText(/to confirm|to give/)).toHaveCount(0);
+  await expectPhoneLayout(page);
+  await main.getByRole("link", { name: "All Chores" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Chores" })).toBeVisible();
+});
+
 test("a Child sees their own Proposals but none waiting for a Parent", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "Proposals" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Proposals" }).click();
   await expect(page.getByRole("heading", { name: "Yours and your Agent's" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Waiting for a Parent" })).toHaveCount(0);
   await expectPhoneLayout(page);
@@ -50,7 +63,7 @@ test("a Child finds where to turn notifications on for their device", async ({ p
 test("a Child logs a Workout, sees it in their history and deletes it", async ({ page }) => {
   const title = `Leg day ${Date.now()}`;
   await page.goto("/");
-  await page.getByRole("link", { name: "Training" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Training" }).click();
   await page.getByRole("button", { name: "Log a Workout" }).click();
   const form = page.getByRole("form", { name: "Log a Workout" });
   await form.getByLabel("Workout", { exact: true }).fill(title);

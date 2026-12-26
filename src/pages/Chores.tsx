@@ -1,17 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { REPEATS, REPEATS_NAMES, type Repeats } from "../../convex/lib/repeat";
 import { LoadedCurrent, PageMessage, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
-import { ChoresNav, Group, pointsText, YourPoints } from "../design/choresUi";
+import { ChoresNav, ChoreText, Group, pointsText, YourPoints, type Chore } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { deviceTimeZone, formatWhen, fromLocalInput, toLocalInput } from "../lib/time";
+import { deviceTimeZone, fromLocalInput, toLocalInput } from "../lib/time";
 
-type List = FunctionReturnType<typeof api.chores.list>;
-type Chore = List["chores"][number];
 type Outcome = { status: "applied" } | { status: "proposed" };
 
 // Every Member with Access sees the Family's Chores and every Child's Points.
@@ -141,21 +138,6 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 type Kid = { _id: Id<"members">; name: string };
-
-function ChoreText({ c, who }: { c: Chore; who?: string }) {
-  const details = [
-    pointsText(c.points),
-    who ?? c.assigneeName ?? (c.assigneeId ? "a removed Member" : "any Child"),
-    ...(c.dueAt === undefined ? [] : [`due ${formatWhen(c.dueAt)}`]),
-    ...(c.repeats === "never" ? [] : [REPEATS_NAMES[c.repeats].toLowerCase()]),
-  ];
-  return (
-    <div className="min-w-0">
-      <p className="row-title">{c.title}</p>
-      <p className="meta">{details.join(" · ")}</p>
-    </div>
-  );
-}
 
 function OpenChore({
   c,
