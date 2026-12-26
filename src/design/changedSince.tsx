@@ -13,7 +13,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 export type Editing<T> = { opened: T; now: T; loads: number; load: () => void };
 type What = "Chore" | "Reward" | "Workout" | "Program";
 
-// What came of a form that has closed: saved, or lost with what was typed.
+// What came of a form that has closed, or of a field that saves at once: saved,
+// or lost with what was typed.
 export type Message = string | { lost: string };
 export type Notify = (message: Message) => void;
 
@@ -29,7 +30,7 @@ export function PageMessage({ message }: { message: Message | null }) {
   }, [message, lost]);
   if (!message) return null;
   return (
-    <p ref={ref} role="status" tabIndex={-1} className="form-msg status-msg">
+    <p ref={ref} role="status" tabIndex={-1} className={`form-msg status-msg ${lost ? "lost-msg" : ""}`}>
       {typeof message === "string" ? message : message.lost}
     </p>
   );

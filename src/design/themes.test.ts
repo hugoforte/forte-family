@@ -125,6 +125,14 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
     }
   });
 
+  it("does not mark what was lost as done", () => {
+    const mark = (part: string) => rules.filter((rule) => rule.selector === `${html} ${part}::before`).flatMap((rule) => rule.nodes.flatMap((d) => (d.type === "decl" && d.prop === "content" ? [d.value] : [])));
+    // Sticker Chart marks neither.
+    if (mark(".status-msg").length === 0) return;
+    expect(mark(".lost-msg").length).toBeGreaterThan(0);
+    for (const content of mark(".lost-msg")) expect(mark(".status-msg")).not.toContain(content);
+  });
+
   it("prints dark on light, also from a dark device", () => {
     const dark = rules.filter((rule) => rule.selector.includes('[data-theme="dark"]'));
     expect(dark.length).toBeGreaterThan(0);

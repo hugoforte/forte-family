@@ -289,6 +289,8 @@ html[data-ff-theme="rooms"] .form-msg::before {
 }
 html[data-ff-theme="rooms"] .status-msg { background: var(--good-soft); }
 html[data-ff-theme="rooms"] .status-msg::before { content: "✓"; content: "✓" / ""; background: var(--good-mark); }
+html[data-ff-theme="rooms"] .lost-msg { background: var(--ff-warn); }
+html[data-ff-theme="rooms"] .lost-msg::before { content: "!"; content: "!" / ""; background: var(--warn-mark); }
 html[data-ff-theme="rooms"] .alert-msg { background: var(--alert-soft); }
 html[data-ff-theme="rooms"] .alert-msg::before { content: "!"; content: "!" / ""; background: var(--alert-mark); }
 

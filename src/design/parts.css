@@ -234,6 +234,7 @@
 
   /* What came of an action: said by the form or the page it was started on. */
   .form-msg { font-size: 0.875rem; line-height: 1.25rem; }
+  /* With .lost-msg when it did not come off: said as news, not marked as done. */
   .status-msg { color: var(--ff-accent); }
   .alert-msg { color: var(--ff-alert); }
   /* A warning for Parents, above every page. */
