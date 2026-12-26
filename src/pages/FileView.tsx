@@ -49,6 +49,12 @@ export function useKeptFile(documentId: string): ShownFile {
   return useFile(documentId, () => read({ documentId }));
 }
 
+// That of a report which another Member shares, by the share alone.
+export function useSharedFile(shareId: string): ShownFile {
+  const read = useAction(api.health.sharedFile);
+  return useFile(shareId, () => read({ shareId }));
+}
+
 // One that the Member picked, as it would be kept.
 export const usePickedFile = (file: File): ShownFile => useFile(file, () => prepare(file));
 
@@ -63,12 +69,15 @@ export function FileView({
   file: { opened, error, retry },
   label,
   canRetry = true,
+  canSave = true,
   isShown = true,
   onSeen,
 }: {
   file: ShownFile;
   label: string;
   canRetry?: boolean;
+  // Whether the page around it offers a copy.
+  canSave?: boolean;
   isShown?: boolean;
   onSeen?: () => void;
 }) {
@@ -85,7 +94,7 @@ export function FileView({
     );
   }
   if (!opened) return <p role="status" className="meta">Opening the file…</p>;
-  return <Pages opened={opened} label={label} isShown={isShown} onSeen={onSeen} />;
+  return <Pages opened={opened} label={label} canSave={canSave} isShown={isShown} onSeen={onSeen} />;
 }
 
 // Draws a whole page again, as wide as `shown` is on this screen: a browser that
@@ -100,7 +109,7 @@ function fit(whole: HTMLCanvasElement, shown: HTMLCanvasElement) {
   pen.drawImage(whole, 0, 0, shown.width, shown.height);
 }
 
-function Pages({ opened, label, isShown, onSeen }: { opened: OpenedFile; label: string; isShown: boolean; onSeen?: () => void }) {
+function Pages({ opened, label, canSave, isShown, onSeen }: { opened: OpenedFile; label: string; canSave: boolean; isShown: boolean; onSeen?: () => void }) {
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(0);
   const [drawn, setDrawn] = useState<{ page: number; text: string } | { page: number; failed: true } | null>(null);
@@ -165,7 +174,7 @@ function Pages({ opened, label, isShown, onSeen }: { opened: OpenedFile; label: 
           </button>
         </div>
       </div>
-      {failed && <p role="alert" className="refusal">This page could not be drawn. Save a copy to see it in another app.</p>}
+      {failed && <p role="alert" className="refusal">This page could not be drawn.{canSave && " Save a copy to see it in another app."}</p>}
       {/* Takes the focus, so that the arrow keys scroll it. */}
       <div ref={paper} role="region" aria-label={name} aria-busy={!isDrawn} tabIndex={0} data-zoom={zoom} className={`doc-page ${failed ? "hidden" : ""}`}>
         <canvas ref={whole} aria-hidden="true" className="doc-whole" />

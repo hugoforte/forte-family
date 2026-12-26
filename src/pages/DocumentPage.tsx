@@ -19,6 +19,7 @@ import { ToProposals } from "./HealthVisits";
 import { nameOf, WhoSees } from "./ObservationFields";
 import { typedFrom, typedOf, useOpenDocument, type HealthDocument, type TypedDocument } from "./openDocument";
 import { ReportValueText, ValuesChange } from "./ReportValueText";
+import { ShareLink } from "./ShareLink";
 import { ValuesForm } from "./ValuesForm";
 
 const PROPOSED = "Sent to a Parent as a Proposal.";
@@ -335,6 +336,12 @@ function FileAndForm({ viewer, person, people, onDone, opened, isEditing, onEdit
                   </button>
                 )}
               </div>
+              {person.isMe && !current.isWaiting && (
+                <div>
+                  <ShareLink about={{ whose: person._id, what: "document", of: opened._id }} name={current.title} isInline />
+                  <p className="meta">You choose with whom, and see first what they would.</p>
+                </div>
+              )}
               <SaveACopy file={file} />
               {isChild && current.isWaiting && (
                 <div>

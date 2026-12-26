@@ -101,7 +101,7 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
     // Access and the form to add an Observation.
@@ -233,7 +233,7 @@ test("a Parent adds an Observation of their own, changes it and deletes it, and 
   // Each part of the page that still loads is a status too.
   const said = (what: string) => page.getByRole("status").filter({ hasText: what });
   await openHealth();
-  await expect(page.getByText("Only you see your Health.")).toBeVisible();
+  await expect(page.getByText("Only you see your Health, unless you share a part of it.")).toBeVisible();
   await page.getByRole("link", { name: "Add an Observation" }).click();
   const add = page.getByRole("form", { name: "Add an Observation" });
   await expect(add.getByLabel("Whose")).toHaveValue(/.+/);

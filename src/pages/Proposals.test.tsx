@@ -256,6 +256,30 @@ describe("a Proposal about a Child's Health", () => {
       expect(record()).toHaveTextContent(says);
     });
 
+    it.each([
+      ["a Visit", { seen: { what: "visit", kind: "dentist", with: "Dr. Alvarez", at: AT }, with: ["Wren", "Zoe"] }, /^Wren and Zoe would see this:Dentist, Dr\. AlvarezYesterday, 8:30 AMThey do not see its note, nor that there is one\..*can stop it at any time/],
+      ["a report", { seen: { what: "document", ...was }, with: ["Wren"], documentId: "d1" }, /^Wren would see this:Allergy testLab Report · Dec 24 · Harbor ClinicThey can open the whole file/],
+    ])("shows what a Child asks to share of %s, and with whom, before a Parent can say yes", async (_, change, says) => {
+      state.pending = [entry("s", "pending", { area: "health", kind: "share.add", summary: "Share a part of Robin's Health" })];
+      state.proposed = { s: change };
+      let arrive = () => {};
+      state.draw.mockReturnValue(new Promise((resolve) => (arrive = () => resolve(""))));
+      render(<Proposals viewer={parent} />);
+      expect(document.body.textContent).not.toMatch(/Wren/);
+      see();
+      expect(state.asked.filter((q) => q.startsWith("health"))).toEqual(["health:proposedShare s"]);
+      expect(record()).toHaveTextContent(says);
+      if ("documentId" in change) {
+        expect(state.read).toHaveBeenCalledExactlyOnceWith({ documentId: "d1" });
+        await waitFor(() => expect(state.draw).toHaveBeenCalled());
+        expect(approve()).toBeDisabled();
+        arrive();
+      }
+      await waitFor(() => expect(approve()).toBeEnabled());
+      fireEvent.click(approve());
+      expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "s", approve: true, recordSeen: true });
+    });
+
     it("shows the values that a Child typed in beside the file, and where to look twice", async () => {
       const value = (id: string | undefined, name: string, result: string, unit?: string, range?: string) => ({ id, name, result, unit, range });
       const [ldl, crp, iron, zinc] = [value("1", "LDL cholesterol", "142", "mg/dL", "under 100"), value("2", "CRP", "<5", "mg/L"), value("3", "Iron", "90", "µg/dL"), value("4", "Zinc", "80")];

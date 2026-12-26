@@ -373,6 +373,8 @@
   /* The days of the week, as wide as each other however many share a line. */
   .day-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.25rem, 1fr)); gap: 0.375rem; }
   .next-days { font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; text-wrap: balance; }
+  .shared-with { display: flex; flex-direction: column; gap: 0.25rem; flex: 1 1 100%; min-width: 0; padding-left: 0.75rem; border-left: 3px solid var(--ff-hair); }
+  .shared-with > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
   .visit-asked { display: grid; gap: 0.25rem; flex: 1 1 100%; min-width: 0; padding-left: 0.75rem; border-left: 3px solid var(--ff-hair); }
   /* The file of a report: a page as wide as its column, or larger and then
      scrolled within it. It looks the same in every look. */
@@ -700,6 +702,8 @@
   @media print {
     html { background: none !important; }
     .tabbar, .skip-link { display: none; }
+    /* What others share is theirs to print. */
+    .page.not-printed, .page .not-printed { display: none; }
     /* A printer leaves out backgrounds, and the sign on one with them. */
     .dose-mark > svg { background: none; color: inherit; }
     /* All of the page of a report, and none of what moves it. */

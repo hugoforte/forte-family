@@ -62,6 +62,6 @@ A sign-out hides what is on the screen. It does not promise that the session has
 
 A Reminder of a Dose names nothing, but it is not a secret that it is one. A Chore's Reminder names its Chore, so whoever knows the app can tell from the words of the other one that it is about a Dose, and a time that comes back every day says as much. A push service cannot read the words. It does see the time, that the message is urgent and that it is kept for an hour at most, which no other message of the app has.
 
-A share cannot be unseen. To stop one ends what the app shows from then on, and no more than that.
+A share cannot be unseen. To stop one ends what the app shows from then on, and no more than that. A page that is open when the network goes away hides it as soon as the device or the app notices: at once when the device says that it is offline, and within about a minute when the connection dies without a word.
 
 A Parent's Health is private from the other Parent in the app, not from the person who runs the deployment. Whoever can open the Convex dashboard can read every table, and whoever holds a key of the Backups can read every Backup, also of a record deleted in the last 30 nights. Encrypting the fields would not change that, because the same person holds the key.

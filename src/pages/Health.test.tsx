@@ -45,6 +45,8 @@ vi.mock("convex/react", () => ({
     // HealthVisits.test.tsx has the Visits on this page.
     if (name === "health:visitsSince") return { visits: [], more: false };
     if (name === "health:visitsAsked") return [];
+    // HealthSharing.test.tsx has what is shared.
+    if (name === "health:sharedWithMe") return [];
     if (name === "health:doses") return { scheduled: [], asNeeded: [], mayMark: true };
     throw new Error(`Unexpected query ${name}`);
   },
@@ -170,9 +172,9 @@ describe("Health", () => {
   });
 
   it.each([
-    ["a Parent of their own", dana, null, "Only you see your Health. The other Parent does not, nor does a Child or an Agent."],
-    ["a Parent of a Child's", dana, "Wren", "Wren and the Parents see Wren's Health. No other Child does, and no Agent."],
-    ["a Child", theo, null, "You and your Parents see your Health. No other Child does, and no Agent."],
+    ["a Parent of their own", dana, null, "Only you see your Health, unless you share a part of it. The other Parent does not, nor does a Child or an Agent."],
+    ["a Parent of a Child's", dana, "Wren", "Wren and the Parents see Wren's Health. No other Child does, unless Wren shares a part of it, and no Agent."],
+    ["a Child", theo, null, "You and your Parents see your Health. No other Child does, unless you share a part of it, and no Agent."],
   ])("tells %s who sees it, and that whoever runs the app can read everything", (_, viewer, pick, who) => {
     if (viewer === theo) state.people = [{ ...FAMILY[1], isMe: true }];
     show(viewer);
@@ -525,7 +527,7 @@ describe("adding an Observation", () => {
     fireEvent.click(button("Theo"));
     fireEvent.click(screen.getByRole("link", { name: "Add an Observation" }));
     expect(screen.getByLabelText("Whose")).toHaveValue("theo");
-    expect(screen.getByText("Theo and the Parents see Theo's Health. No other Child does, and no Agent.")).toBeInTheDocument();
+    expect(screen.getByText("Theo and the Parents see Theo's Health. No other Child does, unless Theo shares a part of it, and no Agent.")).toBeInTheDocument();
     type("Weight in kg", "41.5");
     fireEvent.click(button("Add"));
     expect(await screen.findByText("Weight added for Theo.")).toBeInTheDocument();

@@ -138,12 +138,13 @@ export function useIsLost(): boolean {
 }
 
 // Said while the device has no connection. A change made then is kept by this
-// page, neither saved nor refused, and sent once there is one.
-export function NoConnection({ saving = false }: { saving?: boolean }) {
+// page, neither saved nor refused, and sent once there is one. `saving` in
+// words where "saved" is not what waits.
+export function NoConnection({ saving = false }: { saving?: boolean | string }) {
   if (!useIsLost()) return null;
   return (
     <p role="status" className="form-msg status-msg lost-msg">
-      {saving ? "No connection. This is saved as soon as there is one: keep this page open." : "No connection. What you see here may be out of date."}
+      {typeof saving === "string" ? saving : saving ? "No connection. This is saved as soon as there is one: keep this page open." : "No connection. What you see here may be out of date."}
     </p>
   );
 }

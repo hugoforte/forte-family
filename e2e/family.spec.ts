@@ -428,3 +428,86 @@ test("a photo is kept without the place and the time it was taken, and a file th
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("Report deleted, and its file with it.")).toBeVisible();
 });
+
+test("a Parent shares one Visit with a Child, and stops while the Child looks at it", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  parent.on("dialog", (dialog) => void dialog.accept());
+  const who = `Dr. Example ${Date.now()}`;
+  await addVisit(parent, who);
+  await parent.goto("/health/visits");
+  await parent.getByRole("link", { name: new RegExp(`^Share Dentist, ${who}`) }).click();
+  await expect(parent.getByRole("list", { name: "What they will see" })).toContainText(who);
+  await expect(parent.getByText("Made up.")).toHaveCount(0);
+  await expectPhoneLayout(parent);
+  await parent.getByRole("checkbox", { name: /^Sam Example/ }).check();
+
+  // Nothing before the tap.
+  await child.goto("/health/sharing");
+  await expect(child.getByRole("heading", { name: "Shared with you" })).toBeVisible();
+  await expect(child.getByText(who)).toHaveCount(0);
+  await parent.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(parent.getByText("Shared with Sam Example.")).toBeVisible();
+  const theirs = child.getByRole("list", { name: "Shared with you" }).getByRole("listitem").filter({ hasText: who });
+  await expect(theirs).toContainText("Pat Example shares this with you");
+  await expect(theirs.getByRole("button")).toHaveCount(0);
+  await expectPhoneLayout(child);
+  await expectPhoneLayout(parent);
+
+  await parent.getByRole("button", { name: new RegExp(`^Stop sharing .*${who}.* with Sam Example$`) }).click();
+  await expect(parent.getByText("No longer shared with Sam Example.")).toBeVisible();
+  await expect(child.getByText(who)).toHaveCount(0);
+});
+
+test("a Child asks to share a Visit with the other Child, and a Parent sees what opens to whom", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const who = `Dr. Example ${Date.now()}`;
+  await addVisit(parent, who, "Sam");
+  await child.goto("/health/visits");
+  await child.getByRole("link", { name: new RegExp(`^Share Dentist, ${who}`) }).click();
+  // The Parents see it anyway.
+  await expect(child.getByRole("checkbox")).toHaveCount(1);
+  await child.getByRole("checkbox", { name: /^Robin Example/ }).check();
+  await expectPhoneLayout(child);
+  await child.getByRole("button", { name: "Send to a Parent" }).click();
+  await expect(child.getByText("Sent to a Parent as a Proposal.")).toBeVisible();
+  await expect(child.getByRole("list", { name: "Asked for" }).getByText(who)).toBeVisible();
+
+  await parent.goto("/proposals");
+  const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem");
+  await waiting.filter({ hasText: "Share a part of Sam Example's Health" }).first().getByRole("button", { name: "See the record" }).click();
+  const ask = waiting.filter({ hasText: who });
+  await expect(ask).toContainText("Robin Example");
+  await expectPhoneLayout(parent);
+  await ask.getByRole("button", { name: "Approve" }).click();
+  await expect(ask).toHaveCount(0);
+
+  // The Child stops it without asking.
+  child.on("dialog", (dialog) => void dialog.accept());
+  await child.getByRole("button", { name: new RegExp(`^Stop sharing .*${who}.* with Robin Example$`) }).click();
+  await expect(child.getByText("No longer shared with Robin Example.")).toBeVisible();
+});
+
+// A made-up Visit of this run alone, which goes again, and its shares with it.
+async function addVisit(parent: Page, who: string, whose?: string): Promise<void> {
+  await parent.goto("/health/visits");
+  await parent.getByRole("button", { name: "Add a Visit" }).click();
+  const add = parent.getByRole("form", { name: "Add a Visit" });
+  if (whose) await add.getByLabel("Whose").selectOption({ label: whose });
+  await add.getByRole("combobox", { name: "What", exact: true }).selectOption({ label: "Dentist" });
+  await add.getByLabel("With whom").fill(who);
+  await add.getByLabel("When").fill(`${new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString().slice(0, 10)}T09:30`);
+  await add.getByLabel("What came of it").fill("Made up.");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(parent.getByRole("status").filter({ hasText: /^Visit added/ })).toBeVisible();
+  cleanUps.push(async () => {
+    parent.removeAllListeners("dialog");
+    parent.on("dialog", (dialog) => void dialog.accept());
+    await parent.goto("/health/visits");
+    if (whose) await parent.getByRole("group", { name: "Whose Health" }).getByRole("button", { name: whose }).click();
+    await parent.getByRole("button", { name: new RegExp(`^Edit Dentist, ${who}`) }).click();
+    await parent.getByRole("form", { name: "Edit a Visit" }).getByRole("button", { name: "Delete" }).click();
+    await expect(parent.getByRole("status").filter({ hasText: /^Visit deleted/ })).toBeVisible();
+  });
+}

@@ -117,6 +117,14 @@ describe("seed.preview", () => {
     // One is taken every other day, today among them.
     expect(medications.filter((x) => x.schedules[0].every).map((x) => x.schedules[0])).toMatchObject([{ days: [], every: { days: 2, first: dayOf(isNow.now, "America/New_York") } }]);
     expect(medications.every((x) => x.schedules[0].from < isNow.now - 7 * 24 * 60 * 60 * 1000)).toBe(true);
+    // Something shared each way, once, and a Child's with a Parent's yes.
+    const names = new Map(members.map((m) => [m._id, m.name]));
+    const shares = await t.run(async (ctx) => ctx.db.query("healthShares").collect());
+    expect(shares.map((s) => [s.ownerId, s.withId, s.byId].map((id) => names.get(id)))).toEqual([
+      ["Pat Example", "Alex Example", "Pat Example"],
+      ["Alex Example", "Pat Example", "Alex Example"],
+      ["Sam Example", "Robin Example", "Pat Example"],
+    ]);
     // The Activity names who joined, and nothing of anyone's Health.
     const actions = await t.run(async (ctx) => (await ctx.db.query("activity").collect()).map((e) => e.action));
     expect(actions).toEqual(["family.started", "member.added", "member.added", "member.added"]);
@@ -155,6 +163,12 @@ describe("seed.preview", () => {
     await t.mutation(internal.seed.preview, {});
     expect([await visits(), await medications()]).toEqual([5, 4]);
     expect(await whose()).toEqual(seeded);
+    // None with a Member who is gone or has no Access to Health.
+    await t.run(async (ctx) => {
+      for (const s of await ctx.db.query("healthShares").collect()) await ctx.db.delete("healthShares", s._id);
+    });
+    await t.mutation(internal.seed.preview, {});
+    expect(await t.run(async (ctx) => ctx.db.query("healthShares").collect())).toEqual([]);
     expect(await t.run(async (ctx) => (await ctx.db.query("activity").collect()).length)).toBe(4);
   });
 

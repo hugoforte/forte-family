@@ -181,6 +181,9 @@ const said = (text: string) => waitFor(() => expect(screen.getAllByRole("status"
 const marked = (...args: object[]) => expect(state.calls).toEqual(args.map((a) => ["health:markDose", a]));
 // Another device's change, or one's own, as the live query brings it.
 const now = (...scheduled: DueDose[]) => (state.scheduled.dana = scheduled);
+// The other Parent marks and corrects a Child's Doses, and never Dana's.
+const THEOS = { pathname: "/health/medications", state: { whose: "theo" } };
+const theos = (...scheduled: DueDose[]) => Object.assign(state, { takenBy: "theo", scheduled: { ...state.scheduled, theo: scheduled } });
 
 const MORNING = day(26, 8);
 const EVENING = day(26, 20);
@@ -231,16 +234,16 @@ afterEach(() => {
 
 describe("today's Doses", () => {
   it("come first, each with where it stands, who marked it and when", () => {
-    now(
+    theos(
       due("white", "White tablet", MORNING, mark(day(26, 8, 5), avery)),
       due("oval", "Oval tablet", day(26, 9), mark(day(26, 9, 30), me, "missed", "d2")),
       due("red", "Red tablet", day(26, 9, 30), mark(day(26, 9, 50), avery, "takenBack", "d3")),
       due("pink", "Pink tablet", day(26, 10, 30)),
       due("white", "White tablet", EVENING),
     );
-    show();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Doses today", "What you take"]);
-    expect(rows("Doses today")).toEqual([
+    show(THEOS);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Doses today for Theo", "What Theo takes"]);
+    expect(rows("Doses today for Theo")).toEqual([
       "White tablet 10 mg8:00 AMMarked as taken at 8:05 AM by Avery MarloweTake the mark backTaken",
       "Oval tablet 10 mg9:00 AMMarked as missed at 9:30 AM by youTake the mark backMissed",
       "Red tablet 10 mg9:30 AM · 30 min agoNot marked now. Avery Marlowe took the mark back at 9:50 AM.Mark as missedMark as taken",
@@ -248,7 +251,7 @@ describe("today's Doses", () => {
       "White tablet 10 mg8:00 PMNot marked yetMark as taken early",
     ]);
     // Said aloud too, no button is what is so: each is what it does.
-    const names = within(screen.getByRole("list", { name: "Doses today" })).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    const names = within(screen.getByRole("list", { name: "Doses today for Theo" })).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
     expect(names).toEqual([
       "Take the mark back: White tablet 10 mg, 8:00 AM",
       "Take the mark back: Oval tablet 10 mg, 9:00 AM",
@@ -287,11 +290,11 @@ describe("today's Doses", () => {
 
   it("let a tap count only for what was in sight when it was made", async () => {
     const top = whiteStandsAt(200);
-    now(due("oval", "Oval tablet", MORNING), due("white", "White tablet", MORNING));
-    show();
+    theos(due("oval", "Oval tablet", MORNING), due("white", "White tablet", MORNING));
+    show(THEOS);
     // Avery's phone marks the first one, and the rows below it move.
     top.y = 150;
-    now(due("oval", "Oval tablet", MORNING, mark(NOW, avery)), due("white", "White tablet", MORNING));
+    theos(due("oval", "Oval tablet", MORNING, mark(NOW, avery)), due("white", "White tablet", MORNING));
     refresh();
     vi.advanceTimersByTime(300);
     fireEvent.click(button(taken));
@@ -332,12 +335,13 @@ describe("today's Doses", () => {
   });
 
   it.each(["taken", "missed"] as const)("say what stands and who was first, for the second of two, when that is %s", async (first) => {
+    theos(due("white", "White tablet", MORNING));
     state.result = { status: "already" };
-    state.effect = () => now(due("white", "White tablet", MORNING, mark(day(26, 9, 59), avery, first)));
-    show();
+    state.effect = () => theos(due("white", "White tablet", MORNING, mark(day(26, 9, 59), avery, first)));
+    show(THEOS);
     fireEvent.click(button(taken));
     await said(`It was marked before you tapped. Marked as ${first} at 9:59 AM by Avery Marlowe`);
-    expect(rows("Doses today")[0]).toMatch(first === "taken" ? /Taken$/ : /Missed$/);
+    expect(rows("Doses today for Theo")[0]).toMatch(first === "taken" ? /Taken$/ : /Missed$/);
   });
 
   it("stay as they are when the save fails, and say why", async () => {
@@ -354,16 +358,17 @@ describe("today's Doses", () => {
   });
 
   it("are not sent without a connection", () => {
+    theos(due("white", "White tablet", MORNING));
     state.connection = { isWebSocketConnected: false, connectionRetries: 2 };
-    show();
+    show(THEOS);
     fireEvent.click(button(taken));
     expect(state.calls).toEqual([]);
     expect(screen.getByRole("alert")).toHaveTextContent("No connection, so nothing is marked. Try again once there is one.");
     expect(button(taken)).toBeInTheDocument();
     // What another device marks meanwhile is what is so, and the word goes.
-    now(due("white", "White tablet", MORNING, mark(NOW, avery)));
+    theos(due("white", "White tablet", MORNING, mark(NOW, avery)));
     refresh();
-    expect(rows("Doses today")).toEqual(["White tablet 10 mg8:00 AMMarked as taken at 10:00 AM by Avery MarloweTake the mark backTaken"]);
+    expect(rows("Doses today for Theo")).toEqual(["White tablet 10 mg8:00 AMMarked as taken at 10:00 AM by Avery MarloweTake the mark backTaken"]);
   });
 
   it("say that the page must stay open when the connection goes while one is saved", async () => {
@@ -389,12 +394,12 @@ describe("today's Doses", () => {
 
   it("of yesterday that were marked by midnight are shown on request, and their mark can be taken back", async () => {
     const white = due("white", "White tablet", day(25, 20), mark(day(25, 20, 5)));
-    now(due("oval", "Oval tablet", day(25, 21)), white, due("red", "Red tablet", day(25, 21), mark(day(25, 21, 5), avery, "missed", "d2")));
-    show();
-    expect(rows("Doses yesterday")).toEqual(["Oval tablet 10 mgYesterday, 9:00 PMNot marked yetMark as missedMark as taken"]);
+    theos(due("oval", "Oval tablet", day(25, 21)), white, due("red", "Red tablet", day(25, 21), mark(day(25, 21, 5), avery, "missed", "d2")));
+    show(THEOS);
+    expect(rows("Doses yesterday for Theo")).toEqual(["Oval tablet 10 mgYesterday, 9:00 PMNot marked yetMark as missedMark as taken"]);
     expect(document.body.textContent).not.toContain("White tablet 10 mgYesterday");
     fireEvent.click(button("Show the 2 Doses that were marked"));
-    expect(rows("Marked yesterday")).toEqual([
+    expect(rows("Marked yesterday for Theo")).toEqual([
       "White tablet 10 mgYesterday, 8:00 PMMarked as taken yesterday, 8:05 PM by youTake the mark backTaken",
       "Red tablet 10 mgYesterday, 9:00 PMMarked as missed yesterday, 9:05 PM by Avery MarloweTake the mark backMissed",
     ]);
@@ -404,7 +409,7 @@ describe("today's Doses", () => {
     await act(async () => {});
     fireEvent.click(button("Hide the 2 Doses that were marked"));
     expect(screen.queryByRole("list", { name: "Marked yesterday" })).toBeNull();
-    now(white);
+    theos(white);
     refresh();
     expect(button("Show the Dose that was marked")).toBeInTheDocument();
   });
@@ -491,8 +496,8 @@ describe("a mark that was wrong", () => {
   });
 
   it("is taken back after a question that says whose it is and when, later or by another", async () => {
-    now(due("white", "White tablet", MORNING, mark(day(26, 8, 5))), due("oval", "Oval tablet", MORNING, mark(day(26, 9, 59), avery, "missed", "d2")));
-    show();
+    theos(due("white", "White tablet", MORNING, mark(day(26, 8, 5))), due("oval", "Oval tablet", MORNING, mark(day(26, 9, 59), avery, "missed", "d2")));
+    show(THEOS);
     noButton(/^Undo/);
     confirmed.mockReturnValue(false);
     fireEvent.click(button(/^Take the mark back: White/));
@@ -523,13 +528,13 @@ describe("a Medication taken as needed", () => {
   const before = mark(day(25, 22, 30), me, "taken", "d2");
 
   it("says when the last one was, and nothing about the next", () => {
-    state.asNeeded.dana = [asNeeded([mark(day(26, 7), avery), before])];
-    show();
-    expect(rows("As needed")).toEqual(["Blue drops 2 dropsLast one at 7:00 AM by Avery Marlowe · 3 h agoBefore that: yesterday, 10:30 PM by youTake the mark backTake back an earlier mark of Blue drops 2 dropsMark as taken"]);
+    state.asNeeded.theo = [asNeeded([mark(day(26, 7), avery), before])];
+    show(THEOS);
+    expect(rows("As needed for Theo")).toEqual(["Blue drops 2 dropsLast one at 7:00 AM by Avery Marlowe · 3 h agoBefore that: yesterday, 10:30 PM by youTake the mark backTake back an earlier mark of Blue drops 2 dropsMark as taken"]);
     cleanup();
-    state.asNeeded.dana = [asNeeded([])];
-    show();
-    expect(rows("As needed")).toEqual(["Blue drops 2 dropsNone marked yetMark as taken"]);
+    state.asNeeded.theo = [asNeeded([])];
+    show(THEOS);
+    expect(rows("As needed for Theo")).toEqual(["Blue drops 2 dropsNone marked yetMark as taken"]);
   });
 
   it("lets go of each of the last days' marks, not of the last one alone", async () => {
@@ -566,9 +571,9 @@ describe("a Medication taken as needed", () => {
   });
 
   it("says who took a mark back, and when", () => {
-    state.asNeeded.dana = [{ ...asNeeded([before]), takenBack: mark(day(26, 9), avery, "takenBack", "d3") } as AsNeeded];
-    show();
-    expect(rows("As needed")[0]).toMatch(/^Blue drops 2 dropsLast one yesterday, 10:30 PM by you · 11 h agoAvery Marlowe took a mark back at 9:00 AM\.Take the mark back/);
+    state.asNeeded.theo = [{ ...asNeeded([before]), takenBack: mark(day(26, 9), avery, "takenBack", "d3") } as AsNeeded];
+    show(THEOS);
+    expect(rows("As needed for Theo")[0]).toMatch(/^Blue drops 2 dropsLast one yesterday, 10:30 PM by you · 11 h agoAvery Marlowe took a mark back at 9:00 AM\.Take the mark back/);
   });
 
   it("is marked after the last one that was in sight", async () => {
@@ -581,8 +586,8 @@ describe("a Medication taken as needed", () => {
   });
 
   it("asks when the last one was minutes ago: it may be the same", async () => {
-    state.asNeeded.dana = [asNeeded([mark(NOW - 4 * MIN, avery)])];
-    show();
+    state.asNeeded.theo = [asNeeded([mark(NOW - 4 * MIN, avery)])];
+    show(THEOS);
     confirmed.mockReturnValue(false);
     fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
     expect(confirmed).toHaveBeenCalledExactlyOnceWith("Avery Marlowe marked one 4 min ago. Mark another one?");
@@ -590,10 +595,10 @@ describe("a Medication taken as needed", () => {
   });
 
   it("says so when someone else was a moment faster", async () => {
-    state.asNeeded.dana = [asNeeded([])];
+    state.asNeeded.theo = [asNeeded([])];
     state.result = { status: "already" };
-    state.effect = () => (state.asNeeded.dana = [asNeeded([mark(NOW, avery)])]);
-    show();
+    state.effect = () => (state.asNeeded.theo = [asNeeded([mark(NOW, avery)])]);
+    show(THEOS);
     fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
     await said("The last one changed just before you tapped, so yours is not added. If you took another one, mark it again. Last one at 10:00 AM by Avery Marlowe · just now");
   });
@@ -614,7 +619,7 @@ describe("the list of Medications", () => {
     state.asNeeded.dana = [{ ...asNeeded([]), from: at }];
     refresh();
     expect(rows("As needed")[0]).toMatch(/^Blue drops 2 drops/);
-    expect(rows("Medications")).toEqual(["Blue drops 2 dropsAs neededEdit", "White tablet 15 mgEvery day at 8:00 AM and 8:00 PMEdit"]);
+    expect(rows("Medications")).toEqual(["Blue drops 2 dropsAs neededShareEdit", "White tablet 15 mgEvery day at 8:00 AM and 8:00 PMShareEdit"]);
   });
 
   it("says how much and when, what changes tomorrow, and what was stopped", () => {
@@ -624,7 +629,7 @@ describe("the list of Medications", () => {
       medication("old", "Pink syrup", { amount: "5 ml" }, { stoppedAt: day(17, 12) }),
     ];
     show();
-    expect(rows("Medications")).toEqual(["White tablet 10 mgEvery day at 8:00 AM and 8:00 PMEditFrom tomorrow: 20 mg, every day at 9:00 AM", "Knee gelMon, Wed, and Fri at 9:00 PMEdit"]);
+    expect(rows("Medications")).toEqual(["White tablet 10 mgEvery day at 8:00 AM and 8:00 PMShareEditFrom tomorrow: 20 mg, every day at 9:00 AM", "Knee gelMon, Wed, and Fri at 9:00 PMShareEdit"]);
     expect(rows("Stopped")).toEqual(["Pink syrup 5 mlStopped Dec 17Add againDelete"]);
     expect(screen.getAllByText(/not advice/)).toHaveLength(1);
   });
@@ -971,11 +976,12 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
   });
 
   it("is nothing any more once someone else marked the Dose", async () => {
+    theos(due("white", "White tablet", MORNING));
     state.failure = new Error("Server Error");
-    show();
+    show(THEOS);
     fireEvent.click(button(taken));
     await screen.findByRole("alert");
-    now(due("white", "White tablet", MORNING, mark(NOW, avery)));
+    theos(due("white", "White tablet", MORNING, mark(NOW, avery)));
     refresh();
     fireEvent.click(button("Sign out"));
     expect(asks()).toBe(false);
@@ -1065,21 +1071,22 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
   });
 
   it("is nothing when someone else marked the Dose just before", async () => {
+    theos(due("white", "White tablet", MORNING));
     state.result = { status: "already" };
-    state.effect = () => now(due("white", "White tablet", MORNING, mark(NOW, avery)));
-    show();
+    state.effect = () => theos(due("white", "White tablet", MORNING, mark(NOW, avery)));
+    show(THEOS);
     await act(async () => fireEvent.click(button(taken)));
-    expect(rows("Doses today")[0]).toContain("It was marked before you tapped.");
+    expect(rows("Doses today for Theo")[0]).toContain("It was marked before you tapped.");
     fireEvent.click(button("Sign out"));
     expect(asks()).toBe(false);
     await signsOut();
   });
 
   it("is a Dose taken as needed that was not added, because another one was", async () => {
-    state.asNeeded = { dana: [asNeeded([])] };
+    state.asNeeded = { theo: [asNeeded([])] };
     state.result = { status: "already" };
-    state.effect = () => (state.asNeeded = { dana: [asNeeded([mark(NOW, avery, "taken", "theirs")])] });
-    show();
+    state.effect = () => (state.asNeeded = { theo: [asNeeded([mark(NOW, avery, "taken", "theirs")])] });
+    show(THEOS);
     let answer = () => {};
     state.answer = new Promise((resolve) => (answer = resolve));
     fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
@@ -1104,12 +1111,12 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
   });
 
   it("is still not saved once someone else marks another Dose taken as needed", async () => {
-    state.asNeeded = { dana: [asNeeded([])] };
+    state.asNeeded = { theo: [asNeeded([])] };
     state.failure = new Error("Server Error");
-    show();
+    show(THEOS);
     fireEvent.click(button("Mark as taken: Blue drops 2 drops"));
     await screen.findByRole("alert");
-    state.asNeeded = { dana: [asNeeded([mark(NOW, avery, "taken", "theirs")])] };
+    state.asNeeded = { theo: [asNeeded([mark(NOW, avery, "taken", "theirs")])] };
     refresh();
     fireEvent.click(button("Sign out"));
     expect(asks()).toBe(true);
@@ -1125,18 +1132,18 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
 
   it("is an undo that failed, until that mark is gone", async () => {
     const mine = mark(NOW, me, "taken", "mine");
-    state.asNeeded = { dana: [asNeeded([mine])] };
+    state.asNeeded = { theo: [asNeeded([mine])] };
     state.failure = new Error("Server Error");
-    show();
+    show(THEOS);
     fireEvent.click(button("Undo: Blue drops 2 drops, the last one"));
     await screen.findByRole("alert");
-    state.asNeeded = { dana: [asNeeded([mark(NOW, avery, "taken", "theirs"), mine])] };
+    state.asNeeded = { theo: [asNeeded([mark(NOW, avery, "taken", "theirs"), mine])] };
     refresh();
     fireEvent.click(button("Sign out"));
     expect(asks()).toBe(true);
     fireEvent.click(button("Go back to it"));
 
-    state.asNeeded = { dana: [asNeeded([mark(NOW, avery, "taken", "theirs")])] };
+    state.asNeeded = { theo: [asNeeded([mark(NOW, avery, "taken", "theirs")])] };
     refresh();
     fireEvent.click(button("Sign out"));
     expect(asks()).toBe(false);
@@ -1336,10 +1343,10 @@ describe("Reminders of Doses", () => {
     show();
     await act(async () => {});
     expect(rows("Medications")).toEqual([
-      "White tablet 10 mgEvery day at 8:00 AM and 8:00 PM, with a ReminderEdit",
-      "Oval tablet 10 mgEvery day at 8:00 AM and 8:00 PM, with a ReminderEdit",
-      "Knee gel 10 mgEvery day at 9:00 PMEdit",
-      "Blue drops 10 mgAs neededEdit",
+      "White tablet 10 mgEvery day at 8:00 AM and 8:00 PM, with a ReminderShareEdit",
+      "Oval tablet 10 mgEvery day at 8:00 AM and 8:00 PM, with a ReminderShareEdit",
+      "Knee gel 10 mgEvery day at 9:00 PMShareEdit",
+      "Blue drops 10 mgAs neededShareEdit",
     ]);
     expect(screen.getAllByText(CAN_FAIL)).toHaveLength(1);
     expect(document.body.textContent).not.toMatch(/on this device|your other devices/);
@@ -1613,10 +1620,10 @@ describe("a Medication taken every few days", () => {
     ];
     show();
     expect(rows("Medications")).toEqual([
-      "White tablet 10 mgEvery other day (Dec 27, Dec 29, …) at 8:00 AMEdit",
-      "Knee gel 10 mgEvery day at 8:00 AM and 8:00 PMEditFrom tomorrow: 10 mg, every 3 days (Dec 29, Jan 1, …) at 8:00 AM",
-      "Eye drops 10 mgEvery other day (Dec 28, Dec 30, …) at 8:00 AMEdit",
-      "Round tablet 10 mgEvery other day (Dec 26) at 8:00 AMEditFrom tomorrow: 10 mg, every day at 8:00 AM",
+      "White tablet 10 mgEvery other day (Dec 27, Dec 29, …) at 8:00 AMShareEdit",
+      "Knee gel 10 mgEvery day at 8:00 AM and 8:00 PMShareEditFrom tomorrow: 10 mg, every 3 days (Dec 29, Jan 1, …) at 8:00 AM",
+      "Eye drops 10 mgEvery other day (Dec 28, Dec 30, …) at 8:00 AMShareEdit",
+      "Round tablet 10 mgEvery other day (Dec 26) at 8:00 AMShareEditFrom tomorrow: 10 mg, every day at 8:00 AM",
     ]);
   });
 
@@ -1722,7 +1729,7 @@ describe("past Doses", () => {
   });
 
   it("say of each day what was taken, missed, not marked and taken as needed, by whom and when", () => {
-    now(
+    theos(
       white(25, 8),
       white(21, 8, mark(day(21, 8, 5))),
       white(21, 20, mark(day(22, 9), avery, "missed")),
@@ -1730,22 +1737,22 @@ describe("past Doses", () => {
       white(20, 20, mark(day(20, 21), avery, "takenBack")),
     );
     state.takenBefore = [{ medicationId: "drops", name: "Blue drops", amount: "2 drops", dose: mark(day(21, 12, 30), avery) }] as PastDoses["asNeeded"];
-    show(PAST);
+    show(ofTheo);
     // Yesterday's are on the page of Medications.
     expect(headings()).toEqual(["Mon, Dec 21", "Sun, Dec 20"]);
-    expect(rows("Doses, Mon, Dec 21")).toEqual([
+    expect(rows("Doses for Theo, Mon, Dec 21")).toEqual([
       "White tablet 10 mg8:00 AMMarked at 8:05 AM by youTaken",
       "Blue drops 2 dropsAs needed, at 12:30 PMMarked by Avery MarloweTaken",
       "White tablet 10 mg8:00 PMMarked on Tue, Dec 22, 9:00 AM by Avery MarloweMissed",
     ]);
-    expect(rows("Doses, Sun, Dec 20")).toEqual(["White tablet 5 mg8:00 AMNot marked", "White tablet 10 mg8:00 PMAvery Marlowe took the mark back at 9:00 PMNot marked"]);
+    expect(rows("Doses for Theo, Sun, Dec 20")).toEqual(["White tablet 5 mg8:00 AMNot marked", "White tablet 10 mg8:00 PMAvery Marlowe took the mark back at 9:00 PMNot marked"]);
     // It keeps no score.
     expect(document.querySelector("main")!.textContent).not.toMatch(/%|streak|in a row|\d+ of \d+/i);
   });
 
   it("can be marked for three days after they were due, and keep their mark after that, as the page says", async () => {
-    now(white(24, 8), white(23, 20, mark(day(23, 20), avery)), white(23, 8), white(22, 8, mark(day(22, 8))));
-    show(PAST);
+    theos(white(24, 8), white(23, 20, mark(day(23, 20), avery)), white(23, 8), white(22, 8, mark(day(22, 8))));
+    show(ofTheo);
     expect(screen.getByText("What was due in the last three days can still be marked, or its mark taken back. After that a mark stays, and a wrong one can be corrected beside it.")).toBeInTheDocument();
     expect(within(screen.getByRole("main")).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
       "Mine",
@@ -1839,9 +1846,7 @@ describe("past Doses", () => {
 
   const corrected = (first: Mark, ...corrections: Mark[]) => ({ ...first, corrections }) as unknown as Mark;
   const correct = () => fireEvent.click(button("Correct a wrong mark"));
-  // The other Parent marks and corrects a Child's Doses, and never Dana's.
   const ofTheo = { pathname: PAST, state: { whose: "theo" } };
-  const theos = (...scheduled: DueDose[]) => Object.assign(state, { takenBy: "theo", scheduled: { ...state.scheduled, theo: scheduled } });
 
   it("show the first mark and every correction of it, with who and when, and stand as the last one says", () => {
     theos(
@@ -1968,13 +1973,13 @@ describe("past Doses", () => {
   });
 
   it("have no button to take back one taken as needed days ago, on the page of Medications", () => {
-    now();
-    state.asNeeded.dana = [asNeeded([mark(day(23, 11), avery)])];
-    show();
+    theos();
+    state.asNeeded.theo = [asNeeded([mark(day(23, 11), avery)])];
+    show(THEOS);
     expect(button(/^Take the mark back/)).toBeInTheDocument();
     cleanup();
-    state.asNeeded.dana = [asNeeded([mark(day(23, 9), avery)])];
-    show();
+    state.asNeeded.theo = [asNeeded([mark(day(23, 9), avery)])];
+    show(THEOS);
     noButton(/^Take the mark back/);
   });
 });

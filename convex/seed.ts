@@ -10,10 +10,13 @@ import {
   insertObservation,
   insertVisit,
   keepDocument,
+  openToShare,
+  putShares,
   putValues,
   readDocuments,
   readMedications,
   readObservations,
+  readShares,
   readVisitsSince,
   storeDocument,
 } from "./lib/healthAccess";
@@ -21,7 +24,7 @@ import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_FAMILY_NAME, DEMO_MEMBERS, demoDocuments, demoMedications, demoObservations, demoVisits } from "./seedData";
+import { DEMO_FAMILY_NAME, DEMO_MEMBERS, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
@@ -51,6 +54,7 @@ export const preview = internalMutation({
         await seedHealth(ctx, member, fields.email);
       }
     }
+    await seedShares(ctx);
     return null;
   },
 });
@@ -88,5 +92,28 @@ async function seedHealth(ctx: MutationCtx, member: Doc<"members">, email: (type
       await keepDocument(ctx, caller, documentId, version);
       await putValues(ctx, caller, documentId, values);
     }
+  }
+}
+
+// What the made-up Members share, for each who shares nothing yet, with those
+// who are there and have Access to Health. A Child's has a Parent's yes.
+async function seedShares(ctx: MutationCtx): Promise<void> {
+  const memberOf = async (email: string) =>
+    await ctx.db
+      .query("members")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .unique();
+  const parent = await memberOf(DEMO_MEMBERS[0].email);
+  for (const demo of DEMO_SHARES) {
+    const [owner, other] = [await memberOf(demo.owner), await memberOf(demo.with)];
+    if (!parent || !owner || !other) continue;
+    const caller = { kind: "member", member: owner } as const;
+    if ((await healthPeople(ctx, caller)).length === 0 || (await readShares(ctx, caller, owner._id)).length > 0) continue;
+    const of = demo.kind ?? (await readVisitsSince(ctx, caller, owner._id, 0, 1))[0]?._id;
+    if (!of) continue;
+    const args = { memberId: owner._id, what: demo.what, of, withIds: [other._id] };
+    const { people } = await openToShare(ctx, caller, args);
+    if (!people.some(({ member }) => member._id === other._id)) continue;
+    await putShares(ctx, caller, args, owner.role === "child" ? parent._id : owner._id);
   }
 }
