@@ -435,6 +435,7 @@ html[data-ff-theme="rooms"] .btn:not(:disabled, [aria-disabled="true"], .btn-qui
   html[data-ff-theme="rooms"] .page-head::before,
   html[data-ff-theme="rooms"] .page-head::after,
   html[data-ff-theme="rooms"] .stat .num::after { display: none; }
+  html[data-ff-theme="rooms"] .form-msg::before { background: none; color: var(--ff-ink); }
   html[data-ff-theme="rooms"] .btn-primary { border-color: var(--tone); background: none; color: var(--tone-ink); }
   html[data-ff-theme="rooms"] :is(.row-icon, .area-tile > svg, .family-mark, .callout-star) { background: none; color: var(--tone-ink); }
 }

@@ -24,6 +24,15 @@ const rulesOf = (root: postcss.Root) => {
   return rules;
 };
 
+// Every selector of a rule, with each :is(a, b) written out.
+const selectorsOf = (rule: Rule) => {
+  const writtenOut = (selector: string): string[] => {
+    const is = /:is\(((?:[^()]|\([^()]*\))*)\)/.exec(selector);
+    return is ? postcss.list.comma(is[1]).flatMap((one) => writtenOut(selector.replace(is[0], () => one))) : [selector];
+  };
+  return rule.selectors.flatMap(writtenOut);
+};
+
 // ---------- Colors, as the browser works them out ----------
 
 type Rgba = [number, number, number, number];
@@ -76,6 +85,12 @@ it("works out contrast as WCAG does", () => {
   expect(colorOf("color-mix(in srgb, var(--a) 25%, #000000)", new Map([["--a", "#ff8040"]]))).toEqual([63.75, 32, 16, 1]);
 });
 
+// A browser prints what is fixed to the window on every page, over the words.
+it("prints neither the tab bar nor the link to skip it", () => {
+  const hidden = rulesOf(parts).filter((rule) => (rule.parent as AtRule).params === "print" && rule.nodes.some((d) => d.toString() === "display: none"));
+  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link"]);
+});
+
 // ---------- Every theme ----------
 
 describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
@@ -126,7 +141,7 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
   });
 
   it("does not mark what was lost as done", () => {
-    const mark = (part: string) => rules.filter((rule) => rule.selector === `${html} ${part}::before`).flatMap((rule) => rule.nodes.flatMap((d) => (d.type === "decl" && d.prop === "content" ? [d.value] : [])));
+    const mark = (part: string) => rules.filter((rule) => selectorsOf(rule).includes(`${html} ${part}::before`)).flatMap((rule) => rule.nodes.flatMap((d) => (d.type === "decl" && d.prop === "content" ? [d.value] : [])));
     // Sticker Chart marks neither.
     if (mark(".status-msg").length === 0) return;
     expect(mark(".lost-msg").length).toBeGreaterThan(0);
@@ -139,17 +154,27 @@ describe.each(themes)("the theme $name", ({ name, file, css, root }) => {
     expect(dark.filter((rule) => (rule.parent as AtRule).params !== "not print").map((rule) => rule.selector)).toEqual([]);
   });
 
+  // A printer leaves out the color that pale words stand on.
+  it("prints no pale words", () => {
+    const tokens = tokensOf(rules, html);
+    const inPrint = (rule: Rule) => (rule.parent as AtRule).params === "print";
+    const printed = rules.filter(inPrint).filter((rule) => rule.nodes.some((d) => d.type === "decl" && ["color", "display"].includes(d.prop))).flatMap(selectorsOf);
+    const pale = rules.filter((rule) => !inPrint(rule) && rule.nodes.some((d) => d.type === "decl" && d.prop === "color" && /^(#|var\(--(ff-)?on-)/.test(d.value) && contrast(colorOf(d.value, tokens), [255, 255, 255, 1]) < 4.5));
+    // The tab bar is not printed, nor what is selected.
+    expect(pale.flatMap(selectorsOf).filter((selector) => !/\.tabbar|::selection/.test(selector) && !printed.includes(selector))).toEqual([]);
+  });
+
   // A dark rule names the mode too, so it wins over a rule for forced colors
   // that does not, on a dark device.
   it("leaves the colors to a device that sets its own, also a dark one", () => {
     const bare = (selector: string) => selector.replace(/\[data-theme(="dark")?\]/, "");
     const inForced = (rule: Rule) => (rule.parent as AtRule).params === "(forced-colors: active)";
     const sets = (rule: Rule) => rule.nodes.flatMap((d) => (d.type === "decl" && !d.prop.startsWith("--") ? [d.prop.split("-")[0]] : []));
-    const forced = rules.filter(inForced).flatMap((rule) => rule.selectors.flatMap((selector) => sets(rule).map((prop) => ({ selector, prop }))));
+    const forced = rules.filter(inForced).flatMap((rule) => selectorsOf(rule).flatMap((selector) => sets(rule).map((prop) => ({ selector, prop }))));
     expect(forced.length).toBeGreaterThan(0);
     const lost = rules
       .filter((rule) => rule.selector.includes('[data-theme="dark"]'))
-      .flatMap((rule) => rule.selectors.flatMap((selector) => sets(rule).map((prop) => ({ selector, prop }))))
+      .flatMap((rule) => selectorsOf(rule).flatMap((selector) => sets(rule).map((prop) => ({ selector, prop }))))
       .filter((dark) => {
         const same = forced.filter((f) => f.prop === dark.prop && bare(f.selector) === bare(dark.selector));
         return same.length > 0 && !same.some((f) => f.selector.includes("[data-theme]"));

@@ -358,7 +358,7 @@
   }
 
   @media print {
-    .tabbar { display: none; }
+    .tabbar, .skip-link { display: none; }
   }
 
   /* ---------- Wide ---------- */
