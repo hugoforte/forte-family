@@ -369,11 +369,11 @@ describe("no link to a file", () => {
     expect(Object.keys(sources).filter((path) => LINKS.test(code(sources[path])))).toEqual([]);
   });
 
-  it("and no other backend file touches the storage than the gate, the schema and the one way to open a file", () => {
+  it("and no other backend file touches the storage than the gate, the schema and the two ways to open a file: one's own, and by a share", () => {
     const backend = Object.keys(sources).filter((path) => path.startsWith("./"));
-    expect(backend.filter((path) => STORAGE.test(code(sources[path]))).sort()).toEqual(["./health.ts", "./lib/documents.ts", "./lib/healthAccess.ts", "./schema.ts"]);
+    expect(backend.filter((path) => STORAGE.test(code(sources[path]))).sort()).toEqual(["./health.ts", "./lib/documents.ts", "./lib/healthAccess.ts", "./lib/shares.ts", "./schema.ts"]);
     expect(sources["./health.ts"].match(/storage\.\w+/g)).toEqual(["storage.get"]);
-    expect(sources["./lib/documents.ts"]).not.toMatch(/ctx\.storage/);
+    for (const lib of ["./lib/documents.ts", "./lib/shares.ts"]) expect(sources[lib]).not.toMatch(/ctx\.storage/);
   });
 
   it("would be noticed", () => {

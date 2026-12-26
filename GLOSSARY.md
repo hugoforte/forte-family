@@ -29,7 +29,7 @@ Seen by its Owner only, and by the Parents when the Owner is a Child. Health rec
 _Avoid_: Hidden, personal
 
 **Shared**:
-Seen by every Member who has Access to its Area, or, when Shared with named Members, by those Members only. Records outside Health start Shared.
+Seen by every Member who has Access to its Area, or, when Shared with named Members, by those Members only. Records outside Health start Shared. In Health a Member shares one kind of Observation, or one Visit, Medication or Health Document at a time, with the Members they name; "the Family" is then everyone in it that day.
 _Avoid_: Public, visible
 
 **Connection**:

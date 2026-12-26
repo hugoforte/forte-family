@@ -3,23 +3,30 @@
 // this one Member's Health, before it reads or writes a record.
 // healthAccess.test.ts fails when any other file names a Health table.
 //
+// A record that is Shared opens in one other way, by its share (below). No
+// function that opens a Member's Health looks at shares, so one record shared
+// opens no more than itself.
+//
 // One answer for no: a record that is someone else's, is gone or never was
 // gives the same refusal, so nobody learns that it exists. So does the Health
 // of a removed Member, which stays in the database and opens for nobody.
 import { ConvexError, v } from "convex/values";
+import { internal } from "../_generated/api";
 import type { FilterBuilder, NamedTableInfo, PaginationOptions, PaginationResult } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { MAX_MEMBERS } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
 import { MAX_DOCUMENTS, MAX_FAMILY, MAX_WAITING, MB, type DocumentFields, type KeptFile } from "./documentRules";
-import type { ObservationFields } from "./observationRules";
+import type { Schedule } from "./medicationRules";
+import { OBSERVATION_KINDS, type ObservationFields } from "./observationRules";
 import { EMPTIED_ARGS, MAX_WAITING_PER_PROPOSER } from "./proposals";
 import { readResult, sameLine, VALUE_KIND, type ValueLine } from "./reportValueRules";
+import type { AddShare, SharedWhat } from "./shareRules";
 import type { VisitFields } from "./visitRules";
 
 // Every table that holds Health. A new one is added here, or its test fails.
-export const HEALTH_TABLES = ["observations", "visits", "medications", "doses", "doseCorrections", "doseReminders", "healthDocuments"] as const;
+export const HEALTH_TABLES = ["observations", "visits", "medications", "doses", "doseCorrections", "doseReminders", "healthDocuments", "healthShares"] as const;
 
 export const NO_SUCH_RECORD = "There is no such Health record, or you may not open it";
 
@@ -232,6 +239,7 @@ export async function changeVisit(ctx: MutationCtx, caller: Caller, visitId: str
 export async function deleteVisit(ctx: MutationCtx, caller: Caller, visitId: string, version: number): Promise<Doc<"members">> {
   const { visit, member } = await openVisit(ctx, caller, visitId, version);
   await ctx.db.delete("visits", visit._id);
+  await dropSharesOf(ctx, visit, "visit");
   await emptyStaleProposals(ctx, visit);
   return member;
 }
@@ -323,7 +331,7 @@ export async function changeDocument(ctx: MutationCtx, caller: Caller, documentI
   // Its values are of its day.
   if (at !== document.at) for (const value of await readValues(ctx, document)) await ctx.db.patch("observations", value._id, { at });
   // What a Child typed in from its file stays true under another title.
-  await emptyStaleProposals(ctx, document, (proposal) => proposal.kind.startsWith("document."));
+  await emptyStaleProposals(ctx, document, (proposal) => !proposal.kind.startsWith("values."));
   return member;
 }
 
@@ -360,6 +368,7 @@ async function deleteWithFile(ctx: MutationCtx, document: HealthDocument): Promi
   // files: the row still has to go.
   if (await ctx.db.system.get(document.storageId)) await ctx.storage.delete(document.storageId);
   for (const { _id } of await rowsFrom(ctx, document)) await ctx.db.delete("observations", _id);
+  await dropSharesOf(ctx, document, "document");
   await ctx.db.delete("healthDocuments", document._id);
 }
 
@@ -517,6 +526,7 @@ export async function deleteMedication(ctx: MutationCtx, caller: Caller, medicat
   for (const { _id } of corrections) await ctx.db.delete("doseCorrections", _id);
   for (const dose of doses) await ctx.db.delete("doses", dose._id);
   await ctx.db.delete("medications", medication._id);
+  await dropSharesOf(ctx, medication, "medication");
   await emptyStaleProposals(ctx, medication);
   const gone = new Set<unknown>(doses.map(({ _id }) => _id));
   for (const proposal of await waitingOf(ctx, member._id)) if (gone.has(recordOf(proposal))) await ctx.db.patch("proposals", proposal._id, { args: EMPTIED_ARGS });
@@ -669,7 +679,7 @@ type RecordOf = { _id: Id<"observations"> | Id<"visits"> | Id<"medications"> | I
 // applied, so what it asked for is emptied at once. It stays in the queue for
 // a Parent to decline.
 async function emptyStaleProposals(ctx: MutationCtx, record: RecordOf, isStale = (_: Doc<"proposals">) => true): Promise<void> {
-  for (const proposal of (await waitingAbout(ctx, record)).filter(isStale)) {
+  for (const proposal of (await waitingOf(ctx, record.memberId)).filter((proposal) => recordOf(proposal) === record._id && isStale(proposal))) {
     await ctx.db.patch("proposals", proposal._id, { args: EMPTIED_ARGS });
   }
 }
@@ -685,16 +695,266 @@ async function waitingOf(ctx: QueryCtx | MutationCtx, memberId: Id<"members">): 
   return waiting.filter((proposal) => proposal.area === "health" && proposal.args !== EMPTIED_ARGS);
 }
 
-// Those about one record.
+// Those that ask for a change to one record. To share it changes nothing of it.
 export async function waitingAbout(ctx: QueryCtx | MutationCtx, record: RecordOf): Promise<Doc<"proposals">[]> {
-  return (await waitingOf(ctx, record.memberId)).filter((proposal) => recordOf(proposal) === record._id);
+  return (await waitingOf(ctx, record.memberId)).filter((proposal) => recordOf(proposal) === record._id && !asksToShare(proposal));
 }
+export const asksToShare = ({ kind }: Pick<Doc<"proposals">, "kind">): boolean => kind.startsWith("share.");
 function recordOf(proposal: Doc<"proposals">): unknown {
-  const { observationId, visitId, medicationId, doseId, documentId } = JSON.parse(proposal.args) as Record<string, unknown>;
-  return observationId ?? visitId ?? medicationId ?? doseId ?? documentId;
+  const { observationId, visitId, medicationId, doseId, documentId, of } = JSON.parse(proposal.args) as Record<string, unknown>;
+  return observationId ?? visitId ?? medicationId ?? doseId ?? documentId ?? of;
 }
 
 // Those of one Member whose Health the caller may open.
 export async function readWaiting(ctx: QueryCtx, caller: Caller, memberId: string): Promise<Doc<"proposals">[]> {
   return await waitingOf(ctx, (await openHealthOf(ctx, caller, memberId))._id);
+}
+
+// --- Sharing. A share is about one kind of Observation or one record, and one
+// Member it is shared with. It opens to that Member alone, and only what
+// partOf gives of it: to read, by the share's own id, through the functions
+// below. Whoever shares a record is its Owner. A Parent shares nothing of a
+// Child's: the Child asks, and a Parent says yes.
+
+export type Share = Doc<"healthShares">;
+// For the arguments of a job, which names no Health table itself.
+export const shareIdValidator = v.id("healthShares");
+
+// How many shares one Member has at most, and how many shared with them are read.
+export const MAX_SHARES = 200;
+export const MAX_SHARED_WITH = 500;
+
+// All that another Member reads of what is Shared: a Visit without its note, a
+// Medication without its marks and Reminders, and a Health Document without
+// what was typed in from its file. Of a kind, readShared gives the values.
+export type Seen =
+  | { what: "kind"; kind: string }
+  | { what: "visit"; kind: string; with: string; at: number }
+  | { what: "medication"; name: string; schedules: Schedule[]; stoppedAt?: number }
+  | { what: "document"; kind: string; title: string; from?: string; at: number };
+type Part = { seen: Seen; version?: number; file?: { storageId: Id<"_storage">; contentType: string } };
+
+// What there is of a Member's to share under this name, or null.
+async function partOf(ctx: QueryCtx | MutationCtx, ownerId: Id<"members">, what: string, of: string): Promise<Part | null> {
+  if (what === "kind") return Object.hasOwn(OBSERVATION_KINDS, of) ? { seen: { what, kind: of } } : null;
+  if (what === "visit") {
+    const id = ctx.db.normalizeId("visits", of);
+    const visit = id && (await ctx.db.get("visits", id));
+    if (!visit || visit.memberId !== ownerId) return null;
+    return { seen: { what, kind: visit.kind, with: visit.with, at: visit.at }, version: visit.version };
+  }
+  if (what === "medication") {
+    const id = ctx.db.normalizeId("medications", of);
+    const medication = id && (await ctx.db.get("medications", id));
+    if (!medication || medication.memberId !== ownerId) return null;
+    const { name, schedules, stoppedAt, version } = medication;
+    // As it is taken now, or from a day ahead: not how it was before.
+    const now = Date.now();
+    const current = schedules.filter(({ until }) => until === undefined || until > now);
+    return { seen: { what, name, schedules: stoppedAt === undefined && current.length > 0 ? current : schedules.slice(-1), stoppedAt }, version };
+  }
+  if (what === "document") {
+    const id = ctx.db.normalizeId("healthDocuments", of);
+    const document = id && (await ctx.db.get("healthDocuments", id));
+    if (!document || document.memberId !== ownerId || document.status !== KEPT) return null;
+    const { kind, title, from, at, version, storageId, contentType } = document;
+    return { seen: { what, kind, title, from, at }, version, file: { storageId, contentType } };
+  }
+  return null;
+}
+
+const hasHealth = async (ctx: QueryCtx | MutationCtx, member: Doc<"members">): Promise<boolean> => (await levelFor(ctx, { kind: "member", member }, "health")) !== "off";
+
+// The job that a share names, and that job while the share holds by it.
+async function jobOf(ctx: QueryCtx | MutationCtx, share: Share) {
+  const id = share.jobId ? ctx.db.system.normalizeId("_scheduled_functions", share.jobId) : null;
+  return id ? await ctx.db.system.get(id) : null;
+}
+async function holdOf(ctx: QueryCtx | MutationCtx, share: Share) {
+  const job = await jobOf(ctx, share);
+  return job && job.state.kind === "pending" ? job : null;
+}
+
+// Whether the other Member sees it now, and if not, why. A share rests while
+// either of the two has no Access to Health: one whose Owner can neither see
+// nor stop it opens nothing.
+export type ShareState = "seen" | "restored" | "theirAccessIsOff" | "ownersAccessIsOff";
+async function stateOf(ctx: QueryCtx | MutationCtx, share: Share, owner: Doc<"members">, other: Doc<"members">): Promise<ShareState> {
+  if (!(await holdOf(ctx, share))) return "restored";
+  if (!(await hasHealth(ctx, owner))) return "ownersAccessIsOff";
+  return (await hasHealth(ctx, other)) ? "seen" : "theirAccessIsOff";
+}
+
+// What one share opens to the Member it is shared with, or null.
+async function openedBy(ctx: QueryCtx, me: Doc<"members">, share: Share | null): Promise<{ share: Share; owner: Doc<"members">; part: Part } | null> {
+  if (!share || share.withId !== me._id) return null;
+  const owner = await ctx.db.get("members", share.ownerId);
+  if (!owner || (await stateOf(ctx, share, owner, me)) !== "seen") return null;
+  const part = await partOf(ctx, owner._id, share.what, share.of);
+  return part && { share, owner, part };
+}
+
+// The one record that a share opens to the caller, as they may see it.
+export async function openShare(ctx: QueryCtx, asking: Caller, shareId: string): Promise<{ share: Share; owner: Doc<"members">; part: Part }> {
+  const caller = requireNoAgent(asking);
+  await requireAccess(ctx, caller, "health", "read");
+  const id = ctx.db.normalizeId("healthShares", shareId);
+  const opened = await openedBy(ctx, caller.member, id ? await ctx.db.get("healthShares", id) : null);
+  if (!opened) throw new ConvexError(NO_SUCH_RECORD);
+  return opened;
+}
+
+// The values of a kind that is shared with the caller, newest first: those
+// measured since it was, and never one from a report.
+export async function readShared(ctx: QueryCtx, caller: Caller, shareId: string, paginationOpts: PaginationOptions): Promise<PaginationResult<OwnObservation>> {
+  const { share, owner, part } = await openShare(ctx, caller, shareId);
+  const { from } = share;
+  if (part.seen.what !== "kind" || from === undefined) throw new ConvexError(NO_SUCH_RECORD);
+  const { kind } = part.seen;
+  const result = await ctx.db
+    .query("observations")
+    .withIndex("by_member_kind_at", (q) => q.eq("memberId", owner._id).eq("kind", kind).gte("at", from))
+    .order("desc")
+    .filter(hasNoText)
+    .paginate(paginationOpts);
+  return { ...result, page: result.page.filter(isOwn) };
+}
+
+// All that is shared with the caller, the newest share first.
+export async function readSharedWith(ctx: QueryCtx, asking: Caller): Promise<{ share: Share; owner: Doc<"members">; part: Part }[]> {
+  const caller = requireNoAgent(asking);
+  if (!(await hasHealth(ctx, caller.member))) return [];
+  const shares = await ctx.db
+    .query("healthShares")
+    .withIndex("by_with", (q) => q.eq("withId", caller.member._id))
+    .order("desc")
+    .take(MAX_SHARED_WITH);
+  return (await Promise.all(shares.map((share) => openedBy(ctx, caller.member, share)))).filter((opened) => opened !== null);
+}
+
+// What one Member shares, the oldest share first, for whoever may open their
+// Health: with whom, who said yes, and whether it is seen now.
+export async function readShares(ctx: QueryCtx, caller: Caller, memberId: string): Promise<{ share: Share; other: Doc<"members">; by: Doc<"members"> | null; state: ShareState; part: Part }[]> {
+  const owner = await openHealthOf(ctx, caller, memberId);
+  const shares = (await sharesBy(ctx, owner._id)).sort((a, b) => a._creationTime - b._creationTime);
+  const found = await Promise.all(
+    shares.map(async (share) => {
+      const [other, by, part] = await Promise.all([ctx.db.get("members", share.withId), ctx.db.get("members", share.byId), partOf(ctx, owner._id, share.what, share.of)]);
+      return other && part ? { share, other, by, part, state: await stateOf(ctx, share, owner, other) } : null;
+    }),
+  );
+  return found.filter((one) => one !== null);
+}
+const sharesBy = async (ctx: QueryCtx | MutationCtx, ownerId: Id<"members">): Promise<Share[]> =>
+  await ctx.db
+    .query("healthShares")
+    .withIndex("by_owner", (q) => q.eq("ownerId", ownerId))
+    .take(MAX_SHARES);
+
+export const SHARES_THEIR_OWN = "Each Member shares their own Health. A Child asks for it on their own page, and a Parent says yes.";
+
+// What the caller may share of their own, with whom, and with whom it already
+// is: every Member who may not open their Health anyway and has Access to it.
+export async function openToShare(ctx: QueryCtx | MutationCtx, asking: Caller, { memberId, what, of, version }: Pick<AddShare, "memberId" | "of" | "version"> & { what: SharedWhat }): Promise<{ owner: Doc<"members">; part: Part; people: { member: Doc<"members">; share: Share | null }[] }> {
+  const caller = requireNoAgent(asking);
+  const owner = await openHealthOf(ctx, caller, memberId);
+  if (caller.member._id !== owner._id) throw new ConvexError(SHARES_THEIR_OWN);
+  const part = await partOf(ctx, owner._id, what, of);
+  if (!part) throw new ConvexError(NO_SUCH_RECORD);
+  if (version !== undefined && part.version !== version) throw new ConvexError(CHANGED_SINCE);
+  const shares = (await sharesBy(ctx, owner._id)).filter((share) => share.what === what && share.of === of);
+  const people = [];
+  for (const member of await ctx.db.query("members").take(MAX_MEMBERS)) {
+    if (mayOpen(member, owner) || !(await hasHealth(ctx, member))) continue;
+    const share = shares.find(({ withId }) => withId === member._id);
+    // One that a restore brought back is not shared: it is shared anew.
+    people.push({ member, share: share && (await holdOf(ctx, share)) ? share : null });
+  }
+  return { owner, part, people: people.sort((a, b) => a.member.name.localeCompare(b.member.name)) };
+}
+
+// What a Child asked to share, and with whom, for whoever may open the Child's
+// Health. With a version, as openToShare.
+export async function openAsk(ctx: QueryCtx, caller: Caller, { memberId, what, of, version, withIds }: AddShare): Promise<{ seen: Seen; with: string[] }> {
+  const owner = await openHealthOf(ctx, caller, memberId);
+  const part = await partOf(ctx, owner._id, what, of);
+  if (!part) throw new ConvexError(NO_SUCH_RECORD);
+  if (version !== undefined && part.version !== version) throw new ConvexError(CHANGED_SINCE);
+  const names = withIds.map(async (id) => {
+    const withId = ctx.db.normalizeId("members", id);
+    return (withId && (await ctx.db.get("members", withId))?.name) || "Someone who left the Family";
+  });
+  return { seen: part.seen, with: await Promise.all(names) };
+}
+const CHANGED_SINCE = "What this shares changed since; look at it again";
+
+// Shares it with each of these Members it is not yet shared with. All of them,
+// or none.
+export async function putShares(ctx: MutationCtx, caller: Caller, args: AddShare, byId: Id<"members">): Promise<Doc<"members">> {
+  const { owner, people } = await openToShare(ctx, caller, args);
+  const { what, of, withIds } = args;
+  const others = withIds.map((id) => people.find(({ member }) => member._id === id));
+  if (!others.every((other) => other !== undefined)) throw new ConvexError(CANNOT_SHARE_WITH);
+  const now = Date.now();
+  for (const { member, share } of others) {
+    if (share) continue;
+    const rows = await sharesBy(ctx, owner._id);
+    for (const old of rows) if (old.what === what && old.of === of && old.withId === member._id) await dropShare(ctx, old);
+    if (rows.length >= MAX_SHARES) throw new ConvexError(`You share ${MAX_SHARES} things, which is as many as fit. Stop sharing one first.`);
+    // An Observation's time is to the minute: one typed in right after counts.
+    const from = what === "kind" ? { from: Math.floor(now / 60_000) * 60_000 } : {};
+    await holdShare(ctx, await ctx.db.insert("healthShares", { ownerId: owner._id, what, of, withId: member._id, ...from, byId }));
+  }
+  return owner;
+}
+export const CANNOT_SHARE_WITH = "Someone you chose has left the Family or has no Access to Health now. Look at the list again.";
+
+// Stops one share at once, for its Owner and for a Parent of a Child: whoever
+// may open the Health it is of, also where they may change nothing in it.
+export async function deleteShare(ctx: MutationCtx, caller: Caller, shareId: string): Promise<Doc<"members">> {
+  const id = ctx.db.normalizeId("healthShares", shareId);
+  const share = id ? await ctx.db.get("healthShares", id) : null;
+  const owner = await openHealthOf(ctx, caller, share?.ownerId ?? "");
+  if (!share) throw new ConvexError(NO_SUCH_RECORD);
+  await dropShare(ctx, share);
+  return owner;
+}
+
+async function dropShare(ctx: MutationCtx, share: Share): Promise<void> {
+  const job = await holdOf(ctx, share);
+  if (job) await ctx.scheduler.cancel(job._id);
+  await ctx.db.delete("healthShares", share._id);
+}
+
+// The shares of a record that goes.
+async function dropSharesOf(ctx: MutationCtx, { _id, memberId }: { _id: string; memberId: Id<"members"> }, what: SharedWhat): Promise<void> {
+  for (const share of await sharesBy(ctx, memberId)) if (share.what === what && share.of === _id) await dropShare(ctx, share);
+}
+
+// Those of a Member who leaves the Family (members.ts), and those with them.
+export async function dropSharesOfMember(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  for (const share of await sharesBy(ctx, memberId)) await dropShare(ctx, share);
+  const withThem = await ctx.db
+    .query("healthShares")
+    .withIndex("by_with", (q) => q.eq("withId", memberId))
+    .collect();
+  for (const share of withThem) await dropShare(ctx, share);
+}
+
+// How long a share holds before its job gives the next one, as the consent of a
+// Connection does (connections.ts): under the 24.8 days that a JavaScript timer
+// can wait, which convex-test uses.
+const HOLDS_FOR = 20 * 24 * 60 * 60_000;
+
+async function holdShare(ctx: MutationCtx, shareId: Id<"healthShares">): Promise<void> {
+  const jobId = await ctx.scheduler.runAfter(HOLDS_FOR, internal.healthShares.hold, { shareId, due: Date.now() + HOLDS_FOR });
+  await ctx.db.patch("healthShares", shareId, { jobId });
+}
+
+// Run by that job (healthShares.ts), which gives the next one. A job that a
+// restore left behind is not the one its share names, which `due` tells.
+export async function holdShareOn(ctx: MutationCtx, shareId: Id<"healthShares">, due: number): Promise<void> {
+  const share = await ctx.db.get("healthShares", shareId);
+  const job = share && (await jobOf(ctx, share));
+  if ((job?.args[0] as { due?: number } | undefined)?.due === due) await holdShare(ctx, shareId);
 }
