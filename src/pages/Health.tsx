@@ -16,6 +16,7 @@ import { userMessage } from "../lib/errors";
 import { fromTyped, kindName, KINDS, toTyped, valueText, type Typed } from "../lib/health";
 import { agoText, formatWhenInYears, noonOf, toLocalInput } from "../lib/time";
 import { linesThrough, stepsOf } from "../lib/trends";
+import { DosesAtAGlance } from "./DosesToday";
 import { nameOf, ObservationFields, readerOf, timeOf, WhoseHealth, WhoSees } from "./ObservationFields";
 import { VisitsAtAGlance } from "./VisitsAtAGlance";
 
@@ -103,6 +104,9 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
       <NoConnection />
       <div className="columns">
         <div className="col">
+          <PagePart key={person._id} what="The Doses" failed={(text) => text}>
+            <DosesAtAGlance of={of} person={person} />
+          </PagePart>
           <AtAGlance viewer={viewer} person={person} people={people} of={of} unit={unit} />
           <Link to="/health/add" state={{ whose: person._id }} className="btn btn-primary btn-block">
             Add an Observation

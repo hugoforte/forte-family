@@ -9,10 +9,16 @@ import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { kindName, valueText } from "../lib/health";
 import { formatWhenInYears } from "../lib/time";
+import { changedInMedication } from "../lib/medications";
 import { changedParts } from "../lib/visits";
+import { MedicationText } from "./MedicationText";
 import { VisitText } from "./VisitText";
 
-type Change = NonNullable<FunctionReturnType<typeof api.health.proposed> | FunctionReturnType<typeof api.health.proposedVisit>>;
+type OfObservation = NonNullable<FunctionReturnType<typeof api.health.proposed>>;
+type OfVisit = NonNullable<FunctionReturnType<typeof api.health.proposedVisit>>;
+type OfMedication = NonNullable<FunctionReturnType<typeof api.health.proposedMedication>>;
+
+const isAbout = (what: "visit" | "medication", kind: string) => kind.startsWith(`${what}.`);
 
 // What a Parent decides about a Child's Health. The Proposal's own words name
 // the kind of record only, so the record itself is read when the Parent opens
@@ -36,9 +42,9 @@ export function HealthProposal({
   const [open, setOpen] = useState(false);
   // Not useQuery, which throws: a Proposal whose record cannot load can still
   // be declined.
-  const query = kind.startsWith("visit.") ? api.health.proposedVisit : api.health.proposed;
+  const query = isAbout("visit", kind) ? api.health.proposedVisit : isAbout("medication", kind) ? api.health.proposedMedication : api.health.proposed;
   const queries = useMemo((): RequestForQueries => (open ? { change: { query, args: { proposalId } } } : {}), [open, query, proposalId]);
-  const change = useQueries(queries).change as Change | null | undefined | Error;
+  const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | null | undefined | Error;
 
   // The button that opened it is gone, so what it opened takes the focus.
   const shown = useRef<HTMLDivElement>(null);
@@ -58,8 +64,12 @@ export function HealthProposal({
             <p className="meta">The record changed or went since. This can only be declined.</p>
           ) : change instanceof Error ? (
             <p role="alert" className="refusal">{change instanceof ConvexError ? userMessage(change) : "The record could not load."}</p>
+          ) : isAbout("visit", kind) ? (
+            <VisitChange {...(change as OfVisit)} />
+          ) : isAbout("medication", kind) ? (
+            <MedicationChange {...(change as OfMedication)} isStop={kind === "medication.stop"} />
           ) : (
-            <ChangeText {...change} unit={unit} />
+            <ObservationChange {...(change as OfObservation)} unit={unit} />
           )}
         </div>
       )}
@@ -81,28 +91,27 @@ export function HealthProposal({
   );
 }
 
-// What is new, what changes and what goes. Only an Observation says its kind
-// beside the two records.
-function ChangeText({ unit, ...change }: Change & { unit: WeightUnit }) {
+// What is new, what changes and what goes.
+function ObservationChange({ kind, now, then, unit }: OfObservation & { unit: WeightUnit }) {
   const today = useNow();
-  if ("kind" in change) {
-    const { kind, now, then } = change;
-    return (
-      <NowAndThen
-        now={now}
-        then={then}
-        text={(o) => (
-          <>
-            <p className="row-title">
-              {kindName(kind)} {valueText({ kind, ...o }, unit)}
-            </p>
-            <p className="meta">{formatWhenInYears(o.at, today)}</p>
-          </>
-        )}
-      />
-    );
-  }
-  const { now, then } = change;
+  return (
+    <NowAndThen
+      now={now}
+      then={then}
+      text={(o) => (
+        <>
+          <p className="row-title">
+            {kindName(kind)} {valueText({ kind, ...o }, unit)}
+          </p>
+          <p className="meta">{formatWhenInYears(o.at, today)}</p>
+        </>
+      )}
+    />
+  );
+}
+
+function VisitChange({ now, then }: OfVisit) {
+  const today = useNow();
   return (
     <>
       {now && then && <p className="meta">Changes {changedParts(now, then)}.</p>}
@@ -111,12 +120,26 @@ function ChangeText({ unit, ...change }: Change & { unit: WeightUnit }) {
   );
 }
 
-function NowAndThen<T>({ now, then, text }: { now?: T; then?: T; text: (record: T) => ReactNode }) {
+// A Parent also reads when a change would start: Doses of today may follow it.
+function MedicationChange({ now, then, starts, isStop }: OfMedication & { isStop: boolean }) {
+  const today = useNow();
+  const changed = now && then ? changedInMedication(now, then) : "";
+  const startsText = starts === "now" ? "It starts as soon as you approve it: what is still to come today follows it." : "It starts the day after you approve it.";
+  return (
+    <>
+      {changed !== "" && <p className="meta">Changes {changed}.</p>}
+      <NowAndThen now={now} then={then} gone={isStop ? "This would be stopped, and no Dose of it is due from then on" : "This would be deleted, with every Dose marked for it"} text={(medication) => <MedicationText medication={medication} now={today} />} />
+      {now && then && changed !== "the name" && <p className="meta">{startsText}</p>}
+    </>
+  );
+}
+
+function NowAndThen<T>({ now, then, gone = "This would be deleted", text }: { now?: T; then?: T; gone?: string; text: (record: T) => ReactNode }) {
   return (
     <>
       {now && (
         <div>
-          <p className="meta">{then ? "It is now" : "This would be deleted"}</p>
+          <p className="meta">{then ? "It is now" : gone}</p>
           {text(now)}
         </div>
       )}

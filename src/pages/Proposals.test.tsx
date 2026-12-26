@@ -205,4 +205,34 @@ describe("a Proposal about a Child's Health", () => {
       expect(record()).toHaveTextContent(/^This would be deletedDentist, Dr\. AlvarezYesterday, 8:30 AMNo cavity\.$/);
     });
   });
+
+  describe("that is a Medication", () => {
+    const was = { name: "White tablet", amount: "10 mg", times: [480], days: [0, 1, 2, 3, 4, 5, 6], timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+    it.each([
+      ["medication.add", { then: was }, "This would be addedWhite tablet 10 mgEvery day at 8:00 AM"],
+      ["medication.stop", { now: was }, "This would be stopped, and no Dose of it is due from then onWhite tablet 10 mgEvery day at 8:00 AM"],
+      ["medication.delete", { now: was }, "This would be deleted, with every Dose marked for itWhite tablet 10 mgEvery day at 8:00 AM"],
+      [
+        "medication.edit",
+        { now: was, then: { ...was, amount: "20 mg" }, starts: "tomorrow" },
+        "Changes how much.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeWhite tablet 20 mgEvery day at 8:00 AMIt starts the day after you approve it.",
+      ],
+      [
+        "medication.edit",
+        { now: was, then: { ...was, times: [540] }, starts: "now" },
+        "Changes when.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeWhite tablet 10 mgEvery day at 9:00 AMIt starts as soon as you approve it: what is still to come today follows it.",
+      ],
+      ["medication.edit", { now: was, then: { ...was, name: "Oval tablet" }, starts: "tomorrow" }, "Changes the name.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeOval tablet 10 mgEvery day at 8:00 AM"],
+    ])("shows a Parent %s before they decide: %o", (kind, change, text) => {
+      state.pending = [entry("m", "pending", { area: "health", kind, summary: "Change a Medication for Robin" })];
+      state.proposed = { m: change };
+      render(<Proposals viewer={parent} />);
+      expect(document.body.textContent).not.toContain("tablet");
+      see();
+      expect(state.asked.filter((q) => q.startsWith("health"))).toEqual(["health:proposedMedication m"]);
+      expect(record().textContent).toBe(text);
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "m", approve: true, recordSeen: true });
+    });
+  });
 });

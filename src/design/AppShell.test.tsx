@@ -240,6 +240,7 @@ describe("the way back", () => {
     ["/health/add", "Health", "/health"],
     ["/health/trends", "Health", "/health"],
     ["/health/visits", "Health", "/health"],
+    ["/health/medications", "Health", "/health"],
     ["/Family/", "More", "/more"],
   ])("from %s goes to %s", (path, label, to) => {
     showAt(path);

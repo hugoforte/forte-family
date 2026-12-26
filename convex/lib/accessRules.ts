@@ -46,7 +46,7 @@ export const ALWAYS_PROPOSALS = [
 // doOwn is a Member's own part in a record: marking their own Chore done,
 // spending their own Points on a Reward, logging, changing or deleting
 // their own Workout, starting, changing or stopping their own Program, or
-// adding or changing their own Observation.
+// adding or changing their own Observation, or marking their own Dose.
 export type Change = "add" | "edit" | "doOwn" | (typeof ALWAYS_PROPOSALS)[number];
 export type Operation = "read" | Change;
 
@@ -55,7 +55,7 @@ export type Operation = "read" | Change;
 // Rewards that keeps a Child from setting their own Points; in Training, from
 // changing anyone's Workouts or Program but their own; in Health, from
 // deleting a record their Parents must see (ADR-0010), and from any change to
-// their Visits.
+// their Visits and Medications.
 export const CHILD_MAY_ONLY: Partial<Record<Area, readonly Change[]>> = {
   choresAndRewards: ["doOwn"],
   training: ["doOwn"],
