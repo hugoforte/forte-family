@@ -56,6 +56,24 @@ The Tonal Connector (`tonal`, in [`convex/connectors/tonal/`](../../convex/conne
 
 To turn it on, add `tonal` to `CONNECTORS` once `CONNECTOR_SEALING_KEY` is set.
 
+## Calendars
+
+A Connector for a calendar service is of another kind: it brings in the Family's calendars, which belong to no Member's Connection. No such service is supported yet; the one Connector there is, `pretend-calendar`, makes up its Events. Who sees a calendar is decided in the app ([ADR-0013](../adr/0013-the-app-decides-who-sees-a-calendar.md)).
+
+- The app keeps a copy of each calendar from 35 days back to 400 days ahead, at most 2,000 Events. A calendar with more has a shorter copy: the earliest days, whole. Nothing ever goes from the copy to the service, so it can be thrown away and read again.
+- The 5-minute run that polls Connections also starts a read of each calendar that is due. A read asks what changed since the last one, and once a week for everything, so a change that was missed does not stay. It writes nothing before every page has come, and keeps the token for the next read last, so one that breaks off is done again.
+- An older answer never replaces a newer one, except where it shows less. A calendar with more than 20 Events that suddenly has none is emptied only when two reads in a row say so.
+- When the service is down, the copy stays and the next read waits twice as long each time, up to a day. When it does not let the app in, the app tries once a day. When it no longer shares the calendar, its Events are shown to nobody from that moment, and the copy goes after 7 days.
+- `pretend-calendar` is on wherever `ALLOW_DEMO_SEED` is `true` (previews and dev), and nowhere else: naming it in `CONNECTORS` does nothing but a line in the log.
+
+To write one, export a `CalendarConnector` ([`types.ts`](../../convex/connectors/types.ts)) from a folder of its own and add it to `CALENDAR_CONNECTORS`:
+
+- `read(calendar, from, page)` returns one page, for a time from `startAt` to before `endAt` or since a `token`. An Event that repeats comes as its occurrences, each with its own id.
+- An Event that lasts all day has a first and a last day by their numbers, and the last one is a day of the Event. A service that gives the day after it needs one taken off.
+- Give `right` when the service says what the app may see. The core reads everything again when that changes, so titles do not stay in the copy of a calendar that now shows only its times.
+- Throw a `CalendarRefusal` when the service refuses, with its kind and no word of the service's. Throw `tokenEnded` also when the service reports a change that cannot be told Event by Event, such as a whole series that was deleted.
+- Convex takes only letters, digits, underscores and periods in a path, so the folder's name has no hyphen.
+
 ## Write a Connector
 
 1. Add a folder under `convex/connectors/` with a module that exports a `Connector`:

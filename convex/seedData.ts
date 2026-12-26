@@ -1,3 +1,5 @@
+import { PRETEND_CALENDARS } from "./connectors/pretendCalendar";
+import type { CalendarColor } from "./lib/calendarRules";
 import { EVERY_DAY, type MedicationFields } from "./lib/medicationRules";
 import type { ObservationKind } from "./lib/observationRules";
 import { dayOf } from "./lib/repeat";
@@ -139,6 +141,15 @@ export const DEMO_SHARES: { owner: DemoEmail; what: "kind" | "visit"; kind?: Obs
   { owner: "alex@example.org", what: "visit", with: "e2e-parent@example.org" },
   { owner: "e2e-child@example.org", what: "visit", with: "robin@example.org" },
 ];
+
+// The made-up Family's calendars, which the pretend Connector fills: one for each
+// way to show a calendar. The band's is Robin's own.
+export const DEMO_CALENDARS: { externalId: string; name: string; color: CalendarColor; shownTo: "everyone" | "parents" | readonly DemoEmail[]; owner?: DemoEmail }[] = [
+  { externalId: PRETEND_CALENDARS.family, name: "Family", color: "teal", shownTo: "everyone" },
+  { externalId: PRETEND_CALENDARS.parents, name: "Parents", color: "purple", shownTo: "parents" },
+  { externalId: PRETEND_CALENDARS.band, name: "Robin's band", color: "orange", shownTo: ["e2e-parent@example.org", "robin@example.org"], owner: "robin@example.org" },
+];
+export const DEMO_CALENDAR_ZONE = DEMO_TIME_ZONE;
 
 const DEMO_POINTS = 10;
 const DEMO_DAYS = 45;
