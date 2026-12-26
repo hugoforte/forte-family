@@ -98,6 +98,13 @@ it("prints neither the tab bar, the link to skip it, what moves a report, nor wh
   expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link", ".doc-tools", ".beside-switch", ".doc-page > .doc-whole + canvas", ".paper-out > .paper-measure", "body:has([hidden] > .shell) > .paper-out", "body:has(> .paper-out):not(:has([hidden] > .shell)) > :not(.paper-out)"]);
 });
 
+// On its side a sheet spills onto a page that has no name on it.
+it("prints a summary upright, however the printer is set", () => {
+  const pages: string[] = [];
+  parts.walkAtRules("page", (rule) => void pages.push(`${rule.params}: ${rule.nodes!.join("; ")}`));
+  expect(pages).toEqual(["sheet: size: portrait; margin: 0"]);
+});
+
 // One that is larger than its column on the screen would lose its right side.
 it("prints a report as wide as the paper, however large it is shown", () => {
   const wide = rulesOf(parts).filter((rule) => rule.nodes.some((d) => d.toString() === "width: 100%") && selectorsOf(rule).some((s) => s.includes(".doc-whole")));

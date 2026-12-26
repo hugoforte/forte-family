@@ -4,6 +4,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import { documentKindName } from "../../convex/lib/documentRules";
+import type { Schedule } from "../../convex/lib/medicationRules";
 import type { WeightUnit } from "../../convex/lib/trainingRules";
 import { visitTitle } from "../../convex/lib/visitRules";
 import { kindName, valueText } from "./health";
@@ -22,8 +23,8 @@ export type Facts = {
   reports: FunctionReturnType<typeof api.health.documents>;
   values: FunctionReturnType<typeof api.health.memberValues>;
   latest: FunctionReturnType<typeof api.health.latest>;
-  // Of the time from measuredFrom on.
-  recent: FunctionReturnType<typeof api.health.recent>;
+  // Of each kind in `latest`, those from measuredFrom its latest on.
+  before: { kind: string; points: FunctionReturnType<typeof api.health.trend>["points"] }[];
   // The newest ones, and some that are still ahead.
   visits: FunctionReturnType<typeof api.health.visits>;
 };
@@ -33,10 +34,11 @@ export type About = { now: number; unit: WeightUnit; viewerName: string; isChild
 export const DOSE_DAYS = 14;
 export const dosesFrom = (now: number): number => startOfDay(now, DOSE_DAYS);
 const STOPPED_MONTHS = 3;
-// How long before the latest measurement the earlier ones are, and how far back
-// the page has to read for them when the latest is of some weeks ago.
+// How long before the latest measurement the earlier ones are, and from when on
+// the page reads them: the start of a month, so that one more measurement does
+// not make it read them all again.
 const EARLIER_MONTHS = [1, 3, 6, 12];
-export const measuredFrom = (now: number): number => startOfDay(monthsBefore(now, 15), 0);
+export const measuredFrom = (latestAt: number): number => new Date(new Date(latestAt).getFullYear(), new Date(latestAt).getMonth() - 15, 1).getTime();
 export const VISITS_READ = 20;
 // How many of the newest are in unless the Member says otherwise: of the
 // reports the newest, and one more of the last year.
@@ -93,12 +95,20 @@ export function partsOf(facts: Facts, { now }: Pick<About, "now">, picked: Picke
   ];
 }
 
+// Whether nothing is on the paper but the Medications that are taken now. Such
+// a list is never too long to print: a doctor needs all of it.
+export function mayBeLong(parts: Part[], questions: string): boolean {
+  const isIn = (key: PartKey) => parts.some((part) => part.key === key && part.isIn);
+  return isIn("now") && !(["stopped", "reports", "measurements", "visits"] as const).some(isIn) && linesOf(questions).length === 0;
+}
+
 // ---------- The paper ----------
 
-// The first words of a cell may stand out.
+// The first words of a cell may stand out. Its text can have lines of its own.
 export type Cell = { strong?: string; text: string };
-// A part of the paper: a table where it has columns, or else lines.
-export type Section = { key: string; title: string; intro?: string; columns?: string[]; rows: Cell[][] };
+// A part of the paper: a table where it has columns, or else lines. `loud`
+// stands out, before anything else of it.
+export type Section = { key: string; title: string; loud?: string; intro?: string; columns?: string[]; rows: Cell[][] };
 
 const line = (text: string, strong?: string): Cell[] => [{ strong, text }];
 const count = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
@@ -121,6 +131,21 @@ export function dosesText(past: PastDoses, medicationId: string, now: number): s
     taken.length > 0 && `${due.length > 0 ? "As needed: marked" : "Marked"} as taken ${taken.length === 1 ? "once" : `${taken.length} times`}, last on ${formatWhenInYears(Math.max(...taken.map(({ dose }) => dose.at)), now)}`,
   ].filter((text) => text !== false);
   return texts.join(". ") || "None marked, and none due";
+}
+
+// How much of it is taken and when, as part of a sentence.
+const amountAndTiming = (schedule: Schedule, now: number): string =>
+  `${schedule.amount === undefined ? "" : `${schedule.amount}, `}${timingText(schedule, now, schedule).replace(/^(Every|As)/, (word) => word.toLowerCase())}`;
+
+// What it was before the last change, when that was within the counted days:
+// some of the Doses beside it were that.
+function beforeThat({ schedules }: Medication, now: number): string | undefined {
+  const before = schedules.filter(({ from }) => from <= now).at(-2);
+  if (before?.until === undefined || before.until <= dosesFrom(now)) return undefined;
+  // One that ended at a midnight was last taken on the day before.
+  const until = formatDate(before.until - 1, now);
+  const when = before.from > dosesFrom(now) ? `From ${formatDate(before.from, now)} until ${until}` : `Until ${until}`;
+  return `${when}: ${amountAndTiming(before, now)}`;
 }
 
 const byWhom = (word: Pick<Mark, "by">, viewerName: string) => (word.by.isMe ? viewerName : whoText(word));
@@ -152,20 +177,30 @@ export function paperOf(facts: Facts, about: About, parts: Part[], questions: st
   const doses = (medicationId: string) => (withDoses ? [{ text: dosesText(facts.past, medicationId, now) }] : []);
   const dosesTitle = withDoses ? [`Doses, ${date(dosesFrom(now))} to ${date(startOfDay(now, 1))}`] : [];
   const how = "The app counted the Doses as they were marked. “Not marked” means that nobody marked it, not that it was missed.";
-  if (part("now").isIn) {
-    sections.push({
-      key: "now",
-      title: "Medications taken now",
-      ...(taken.length > 0 && { intro: withDoses ? how : undefined, columns: ["Medication", "When", ...dosesTitle] }),
-      rows: taken.map((medication) => {
-        const { current, next } = schedulesAt(medication, now);
-        const shown = current ?? next!;
-        const then = next && `From ${date(next.from)}: ${next.amount === undefined ? "" : `${next.amount}, `}${timingText(next, now, next).replace(/^(Every|As)/, (word) => word.toLowerCase())}`;
-        return [{ strong: medication.name, text: shown.amount === undefined ? "" : ` ${shown.amount}` }, { text: [current && timingText(current, now, current), then].filter(Boolean).join(". ") }, ...doses(medication._id)];
-      }),
-    });
-    if (facts.medications.taken.length === 0) sections.at(-1)!.rows.push(line("The family typed in none. Ask whether any is taken."));
-  }
+  // Always there, and it says beside the list when that is not whole: a doctor
+  // may read no further before they prescribe.
+  const all = facts.medications.taken.length;
+  const missing = all - taken.length;
+  sections.push({
+    key: "now",
+    title: "Medications taken now",
+    ...(missing > 0 && {
+      loud: taken.length > 0 ? `Not the whole list: the family left out ${missing} more ${missing === 1 ? "Medication" : "Medications"}. Ask which.` : `The family left out ${all === 1 ? "the one Medication there is" : `all ${all} Medications`}. Ask which.`,
+    }),
+    ...(taken.length > 0 && { intro: withDoses ? how : undefined, columns: ["Medication", "When", ...dosesTitle] }),
+    rows: taken.map((medication) => {
+      const { current, next } = schedulesAt(medication, now);
+      const shown = current ?? next!;
+      const when = [
+        current && timingText(current, now, current),
+        current && `In the app like this since ${date(current.from)}`,
+        beforeThat(medication, now),
+        next && `From ${date(next.from)}: ${amountAndTiming(next, now)}`,
+      ];
+      return [{ strong: medication.name, text: shown.amount === undefined ? "" : ` ${shown.amount}` }, { text: when.filter(Boolean).join("\n") }, ...doses(medication._id)];
+    }),
+  });
+  if (all === 0) sections.at(-1)!.rows.push(line("The family typed in none. Ask whether any is taken."));
   if (part("stopped").isIn && stopped.length > 0) {
     sections.push({
       key: "stopped",
@@ -173,7 +208,7 @@ export function paperOf(facts: Facts, about: About, parts: Part[], questions: st
       columns: ["Medication", "Stopped", ...dosesTitle],
       rows: stopped.map((medication) => {
         const { amount } = medication.schedules[medication.schedules.length - 1];
-        return [{ strong: medication.name, text: amount === undefined ? "" : ` ${amount}` }, { text: date(medication.stoppedAt!) }, ...doses(medication._id)];
+        return [{ strong: medication.name, text: amount === undefined ? "" : ` ${amount}` }, { text: [date(medication.stoppedAt!), beforeThat(medication, now)].filter(Boolean).join("\n") }, ...doses(medication._id)];
       }),
     });
   }
@@ -207,7 +242,7 @@ export function paperOf(facts: Facts, about: About, parts: Part[], questions: st
               { text: `${valueText(o, unit)} on ${date(o.at)}` },
               {
                 text:
-                  earlierOf(o, facts.recent.find(({ kind }) => kind === o.kind)?.points ?? [])
+                  earlierOf(o, facts.before.find(({ kind }) => kind === o.kind)?.points ?? [])
                     .map((point) => `${valueText({ kind: o.kind, ...point }, unit)} on ${date(point.at)}`)
                     .join("; ") || "none from then",
               },
@@ -246,13 +281,13 @@ function leftOut(facts: Facts, { now, isChild }: About, parts: Part[]): string[]
   const kinds = out("measurements");
   const past = pastVisits(facts, now);
   const visits = past.filter(({ _id }) => part("visits").isIn && part("visits").items.some(({ key, isIn }) => isIn && key === `visit:${_id}`));
-  const marked = part("now").isIn || part("stopped").isIn;
+  const hasMedications = (["now", "stopped"] as const).some((key) => part(key).isIn && part(key).items.some(({ isIn }) => isIn));
   return [
     "Allergies, illnesses and vaccinations: the app does not keep them.",
     taken > 0 && `${count(taken, "Medication")} that ${taken === 1 ? "is" : "are"} taken now.`,
     stopped > 0 && `${count(stopped, "Medication")} stopped in the last ${STOPPED_MONTHS} months.`,
     older > 0 && `${facts.medications.moreStopped ? "More than " : ""}${count(older, "Medication")} stopped before that.`,
-    !part("doses").isIn && marked && facts.medications.taken.length > 0 && "How the Doses were marked.",
+    !part("doses").isIn && hasMedications && "How the Doses were marked.",
     // Which of the old ones have values is not known then.
     facts.values.more && reports + files > 0 && `${count(reports + files, "other report")}, with values or kept as files only.`,
     !facts.values.more && reports > 0 && `The values of ${count(reports, "other report")}.`,

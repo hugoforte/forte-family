@@ -3,9 +3,9 @@ import { useQueries, useQuery, type RequestForQueries } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { NoConnection, type Person } from "../design/healthUi";
+import { NoConnection, useIsLost, type Person } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
-import { dosesFrom, measuredFrom, paperOf, partsOf, VISITS_READ, type Facts, type Part, type Picked } from "../lib/summary";
+import { dosesFrom, mayBeLong, measuredFrom, paperOf, partsOf, VISITS_READ, type Facts, type Part, type Picked } from "../lib/summary";
 import { startOfDay } from "../lib/time";
 import { nameOf, useWhose, WhoSees, WhoseHealth } from "./ObservationFields";
 import { MAX_PAGES, SummaryPaper, type Head } from "./SummaryPaper";
@@ -64,18 +64,30 @@ function useFacts(memberId: string, now: number): Facts | Error | undefined {
       reports: { query: api.health.documents, args: { memberId } },
       values: { query: api.health.memberValues, args: { memberId } },
       latest: { query: api.health.latest, args: { memberId } },
-      recent: { query: api.health.recent, args: { memberId, since: measuredFrom(today) } },
       visits: { query: api.health.visits, args: { memberId, before: tomorrow, paginationOpts: { numItems: VISITS_READ, cursor: null } } },
     }),
     [memberId, today, tomorrow],
   );
   const answers = useQueries(queries) as Record<string, unknown>;
-  const failed = Object.values(answers).find((answer) => answer instanceof Error);
+  // What was measured before the latest one, which can itself be of years ago.
+  const latest = (answers.latest instanceof Error ? undefined : answers.latest) as Facts["latest"] | undefined;
+  const kinds = JSON.stringify((latest ?? []).map(({ kind, at }) => [kind, measuredFrom(at)]));
+  const trends = useMemo(
+    (): RequestForQueries => Object.fromEntries((JSON.parse(kinds) as [string, number][]).map(([kind, since]) => [kind, { query: api.health.trend, args: { memberId, kind, since } }])),
+    [memberId, kinds],
+  );
+  const before = useQueries(trends) as Record<string, unknown>;
+  const all = [...Object.values(answers), ...Object.values(before)];
+  const failed = all.find((answer) => answer instanceof Error);
   useEffect(() => {
     if (failed && !(failed instanceof ConvexError)) console.error("The summary could not load:", failed);
   }, [failed]);
-  if (failed) return failed;
-  return Object.values(answers).every((answer) => answer !== undefined) ? (answers as Facts) : undefined;
+  const isWhole = !failed && latest !== undefined && all.every((answer) => answer !== undefined) && latest.every(({ kind }) => before[kind] !== undefined);
+  const facts = useMemo(
+    () => (isWhole ? ({ ...answers, before: Object.entries(before).map(([kind, trend]) => ({ kind, points: (trend as { points: unknown }).points })) } as Facts) : undefined),
+    [isWhole, answers, before],
+  );
+  return failed ?? facts;
 }
 
 function Summary({ viewer, person, people }: { viewer: Doc<"members">; person: Person; people: Person[] }) {
@@ -83,15 +95,17 @@ function Summary({ viewer, person, people }: { viewer: Doc<"members">; person: P
   const facts = useFacts(person._id, now);
   const [picked, setPicked] = useState<Picked>(new Map());
   const [questions, setQuestions] = useState("");
+  // What is on the paper is then of before, though it says today's date.
+  const isLost = useIsLost();
   // A Parent opens nobody else's but a Child's.
   const isChild = !person.isMe || viewer.role === "child";
   const parts = useMemo(() => (facts && !(facts instanceof Error) ? partsOf(facts, { now }, picked) : null), [facts, now, picked]);
   const sections = useMemo(
     () =>
       facts && !(facts instanceof Error) && parts
-        ? [{ key: "about", title: "", rows: [] }, ...paperOf(facts, { now, unit: viewer.weightUnit ?? "kg", viewerName: viewer.name, isChild }, parts, questions)]
+        ? [{ key: "about", title: "", loud: isLost ? "Made without a connection: it may be out of date." : undefined, rows: [] }, ...paperOf(facts, { now, unit: viewer.weightUnit ?? "kg", viewerName: viewer.name, isChild }, parts, questions)]
         : null,
-    [facts, now, parts, questions, viewer.weightUnit, viewer.name, isChild],
+    [facts, now, parts, questions, viewer.weightUnit, viewer.name, isChild, isLost],
   );
   if (facts instanceof Error) return <p role="alert" className="refusal">The summary could not load, so there is nothing to print.</p>;
   if (!facts || !parts || !sections) return <p role="status" className="meta">Loading…</p>;
@@ -99,7 +113,7 @@ function Summary({ viewer, person, people }: { viewer: Doc<"members">; person: P
   const head: Head = { name: person.name, isChild, isShared: facts.members.some(({ _id, name }) => _id !== person._id && name.toLowerCase() === person.name.toLowerCase()), at: now };
   const whoseText = person.isMe ? "" : ` for ${nameOf(person, people)}`;
   return (
-    <SummaryPaper head={head} sections={sections}>
+    <SummaryPaper head={head} sections={sections} most={mayBeLong(parts, questions) ? Infinity : MAX_PAGES}>
       {(pages, paper) => (
         <div className="columns">
           <div className="col">
@@ -109,12 +123,14 @@ function Summary({ viewer, person, people }: { viewer: Doc<"members">; person: P
                 <span>{`Questions for the doctor${whoseText}`}</span>
                 <textarea autoComplete="off" rows={4} maxLength={MAX_QUESTIONS} value={questions} onChange={(e) => setQuestions(e.target.value)} className="textarea" />
               </label>
-              <p className="meta">Only for this print. What you tick and type here is kept nowhere, and is gone when you leave this page.</p>
+              <p className="meta">
+                Only for this print. What you tick and type here is kept nowhere: it is gone, without a question, when you leave this page{people.length > 1 ? ", look at someone else" : ""} or sign out.
+              </p>
             </div>
             <div className="section gap-3">
-              {pages > MAX_PAGES && (
+              {pages > 0 && !paper && (
                 <p role="alert" className="form-msg alert-msg">
-                  This is {pages} pages, and more than {MAX_PAGES} are not printed: a doctor has little time. Untick something above.
+                  This is {pages} pages, and more than {MAX_PAGES} are not printed: a doctor has little time. Untick something above. The Medications taken now are printed on as many pages as they need when nothing else is ticked.
                 </p>
               )}
               <button type="button" disabled={!paper} onClick={() => window.print()} className="btn btn-primary btn-lg btn-block">

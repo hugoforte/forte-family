@@ -44,7 +44,10 @@ vi.mock("convex/react", () => ({
   useMutation: () => () => {
     throw new Error("The summary changes nothing");
   },
-  useConvexConnectionState: () => state.connection,
+  useConvexConnectionState: () => {
+    useLive();
+    return state.connection;
+  },
 }));
 
 import { HealthSummary } from "./HealthSummary";
@@ -67,7 +70,7 @@ const answers = (over: Record<string, unknown> = {}): Record<string, unknown> =>
   "health:documents": { documents: [], mayAdd: true },
   "health:memberValues": { values: [], more: false },
   "health:latest": [{ _id: "o1", kind: "weight", at: NOW - DAY, value: 70, version: 1 }],
-  "health:recent": [],
+  "health:trend": { points: [], every: true },
   "health:visits": { page: [1, 2, 3, 4].map(visit), isDone: true, continueCursor: "" },
   ...over,
 });
@@ -98,7 +101,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   document.title = "ForteFamily";
-  Object.assign(state, { people: FAMILY, members: [...FAMILY, { _id: "avery", name: "Avery Marlowe" }], answers: { dana: answers(), theo: answers(), wren: answers() }, asked: [] });
+  Object.assign(state, { people: FAMILY, members: [...FAMILY, { _id: "avery", name: "Avery Marlowe" }], answers: { dana: answers(), theo: answers(), wren: answers() }, asked: [], connection: { isWebSocketConnected: true, connectionRetries: 0 } });
 });
 afterEach(() => {
   cleanup();
@@ -141,8 +144,35 @@ describe("the paper", () => {
   it("asks for the days that are over, and for no more than the other pages show", () => {
     show();
     const midnight = new Date(2026, 11, 26).getTime();
-    expect(new Set(state.asked.map(([name]) => name))).toEqual(new Set(["members:list", "health:medications", "health:pastDoses", "health:documents", "health:memberValues", "health:latest", "health:recent", "health:visits"]));
+    expect(new Set(state.asked.map(([name]) => name))).toEqual(new Set(["members:list", "health:medications", "health:pastDoses", "health:documents", "health:memberValues", "health:latest", "health:trend", "health:visits"]));
     expect(state.asked.find(([name]) => name === "health:pastDoses")![1]).toEqual({ memberId: "dana", from: new Date(2026, 11, 12).getTime(), until: midnight });
+  });
+
+  it("has what was measured before the latest one, however long ago that is", () => {
+    const at = (month: number, year: number) => new Date(year, month - 1, 5, 8).getTime();
+    state.answers.dana = answers({
+      "health:latest": [{ _id: "o2", kind: "height", at: at(3, 2024), value: 170, version: 1 }],
+      "health:trend": { points: [{ _id: "o1", at: at(1, 2023), value: 165 }, { _id: "o2", at: at(3, 2024), value: 170 }], every: true },
+    });
+    show();
+    expect(state.asked.filter(([name]) => name === "health:trend").at(-1)![1]).toEqual({ memberId: "dana", kind: "height", since: new Date(2022, 11, 1).getTime() });
+    expect(words()).toMatch(/Height.* on Mar 5, 2024.* on Jan 5, 2023/);
+    expect(words()).not.toContain("none from then");
+  });
+
+  it("says when it was made without a connection, and not while the app connects", () => {
+    const line = "Made without a connection: it may be out of date.";
+    show();
+    expect(words()).not.toContain(line);
+    state.connection = { isWebSocketConnected: false, connectionRetries: 0 };
+    refresh();
+    expect(words()).not.toContain(line);
+    state.connection = { isWebSocketConnected: false, connectionRetries: 2 };
+    refresh();
+    expect(words()).toContain(line);
+    state.connection = { isWebSocketConnected: true, connectionRetries: 0 };
+    refresh();
+    expect(words()).not.toContain(line);
   });
 
   it("is printed by the button", () => {
@@ -177,6 +207,8 @@ describe("what goes in", () => {
     expect(words()).toContain("White tablet");
     expect(words()).not.toContain("Knee gel");
     expect(words()).toContain("1 Medication that is taken now.");
+    // Beside the list, and in bold: a doctor may read no further.
+    expect(within(printed() as HTMLElement).getByText("Not the whole list: the family left out 1 more Medication. Ask which.").tagName).toBe("STRONG");
   });
 
   it("has what is typed for this print", () => {
@@ -215,6 +247,15 @@ describe("what was ticked and typed", () => {
     expect(document.body.textContent).toBe("");
     await act(() => router.navigate("/health/summary"));
     expect(questions()).toHaveValue("");
+  });
+
+  it("is lost without a question, and the page says when", () => {
+    show();
+    expect(screen.getByText(/^Only for this print\./)).toHaveTextContent("What you tick and type here is kept nowhere: it is gone, without a question, when you leave this page, look at someone else or sign out.");
+    cleanup();
+    state.people = [{ ...FAMILY[1], isMe: true }];
+    show(theo);
+    expect(screen.getByText(/^Only for this print\./)).toHaveTextContent("What you tick and type here is kept nowhere: it is gone, without a question, when you leave this page or sign out.");
   });
 
   it("stays while a new Dose or a minute goes by", () => {
@@ -311,6 +352,22 @@ describe("more than fits", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/^This is \d+ pages, and more than 3 are not printed/);
     expect(button("Print or save as PDF")).toBeDisabled();
     expect(printed()).toBeNull();
+    // The browser's own way to print gets a line that says so, and no empty page.
+    expect(document.querySelector(".paper-out > .paper-none")).toHaveTextContent(/^Not printed: this summary is \d+ pages, and 3 is the most\./);
+    expect(document.querySelector(".paper-out > .paper-none")).not.toHaveTextContent(/Dana|tablet/);
+  });
+
+  it("is printed whole when only the Medications taken now are on it", () => {
+    rowsOf(() => PAGE / 1.5);
+    state.answers.dana = answers({ "health:medications": { taken: "abcdef".split("").map((n) => medicine(n, `Tablet ${n}`)), stopped: [], moreStopped: false } });
+    show();
+    expect(screen.getByRole("alert")).toHaveTextContent("The Medications taken now are printed on as many pages as they need when nothing else is ticked.");
+    for (const name of [/^Medications stopped/, "Values of reports", "Measurements", "Last Visits"]) fireEvent.click(tick(name));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(button("Print or save as PDF")).toBeEnabled();
+    expect(within(printed() as HTMLElement).getAllByRole("region", { hidden: true }).length).toBeGreaterThan(5);
+    for (const n of "abcdef") expect(words()).toContain(`Tablet ${n}`);
+    expect(document.querySelector(".paper-none")).toBeNull();
   });
 
   it("is measured again when the browser's text gets larger", () => {

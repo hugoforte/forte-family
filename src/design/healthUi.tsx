@@ -130,12 +130,17 @@ export function Alerts({ title, recent, reader, unit, toTrends }: { title: strin
   );
 }
 
+// Whether the device lost its connection, and not while the app connects for the
+// first time.
+export function useIsLost(): boolean {
+  const { isWebSocketConnected, connectionRetries } = useConvexConnectionState();
+  return !isWebSocketConnected && connectionRetries > 0;
+}
+
 // Said while the device has no connection. A change made then is kept by this
 // page, neither saved nor refused, and sent once there is one.
 export function NoConnection({ saving = false }: { saving?: boolean }) {
-  const { isWebSocketConnected, connectionRetries } = useConvexConnectionState();
-  // Not while the app connects for the first time.
-  if (isWebSocketConnected || connectionRetries === 0) return null;
+  if (!useIsLost()) return null;
   return (
     <p role="status" className="form-msg status-msg lost-msg">
       {saving ? "No connection. This is saved as soon as there is one: keep this page open." : "No connection. What you see here may be out of date."}

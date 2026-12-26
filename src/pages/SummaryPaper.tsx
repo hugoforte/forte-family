@@ -44,10 +44,11 @@ function usePages(sections: Section[]): [React.RefObject<HTMLDivElement | null>,
 }
 
 // The paper as it will be printed: on the page to look at, and beside the app
-// for the printer, which gets nothing else. `onPages` hears how many there are.
-export function SummaryPaper({ head, sections, children }: { head: Head; sections: Section[]; children: (pages: number, paper: React.ReactNode) => React.ReactNode }) {
+// for the printer, which gets nothing else. With more than `most` pages there is
+// none, and `children` hears how many there would be.
+export function SummaryPaper({ head, sections, most, children }: { head: Head; sections: Section[]; most: number; children: (pages: number, paper: React.ReactNode) => React.ReactNode }) {
   const [measure, pages] = usePages(sections);
-  const isShort = pages !== null && pages.length <= MAX_PAGES;
+  const isShort = pages !== null && pages.length <= most;
   const sheets = pages && pages.map((pieces, i) => <Sheet key={i} head={head} sections={sections} pieces={pieces} page={i + 1} of={pages.length} />);
   return (
     <>
@@ -61,6 +62,12 @@ export function SummaryPaper({ head, sections, children }: { head: Head; section
             ))}
           </div>
           {isShort && <div className="paper">{sheets}</div>}
+          {/* The browser's own way to print asks no button. */}
+          {pages && !isShort && (
+            <p className="paper-none">
+              Not printed: this summary is {pages.length} pages, and {most} is the most. Untick something in the app.
+            </p>
+          )}
         </div>,
         document.body,
       )}
@@ -94,13 +101,18 @@ const SheetHead = ({ head: { name, at }, page, of }: { head: Head; page: number;
 // One section, or the rows of it that are on this page. Its title is said
 // again where it goes on.
 function SectionPart({ head, section, from, until }: { head: Head; section: Section; from: number; until: number }) {
-  const { title, intro, columns, rows } = section;
+  const { title, loud, intro, columns, rows } = section;
   if (section.key === "about") {
     return (
       <div data-section className="sheet-section">
         <p>
           <strong>Summary for a doctor</strong> of what is in the family's own app. {head.isChild ? "A Child" : "A Parent"} of the family. What is not in it is listed at the end.
         </p>
+        {loud !== undefined && (
+          <p>
+            <strong>{loud}</strong>
+          </p>
+        )}
         <p className="sheet-birth">
           {head.isShared && <strong>Another person in the family has this name. </strong>}
           Date of birth, to write in by hand: <span className="sheet-blank" />
@@ -115,6 +127,11 @@ function SectionPart({ head, section, from, until }: { head: Head; section: Sect
         {title}
         {from > 0 && " (continued)"}
       </div>
+      {loud !== undefined && (
+        <p>
+          <strong>{loud}</strong>
+        </p>
+      )}
       {intro !== undefined && <p>{intro}</p>}
       {columns ? (
         <table className="sheet-table">
@@ -141,14 +158,16 @@ function SectionPart({ head, section, from, until }: { head: Head; section: Sect
           </tbody>
         </table>
       ) : (
-        <ul className="sheet-lines">
-          {shown.map(([{ strong, text }], i) => (
-            <li key={from + i} data-row>
-              {strong !== undefined && <strong>{strong}</strong>}
-              {text}
-            </li>
-          ))}
-        </ul>
+        shown.length > 0 && (
+          <ul className="sheet-lines">
+            {shown.map(([{ strong, text }], i) => (
+              <li key={from + i} data-row>
+                {strong !== undefined && <strong>{strong}</strong>}
+                {text}
+              </li>
+            ))}
+          </ul>
+        )
       )}
     </div>
   );

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { dosesText, earlierOf, pagesOf, paperOf, partsOf, type About, type Facts, type Section } from "./summary";
+import { dosesText, earlierOf, mayBeLong, measuredFrom, pagesOf, paperOf, partsOf, type About, type Facts, type Section } from "./summary";
 
 const day = (month: number, date: number, hour = 12, minute = 0, year = 2026) => new Date(year, month - 1, date, hour, minute).getTime();
 const NOW = day(12, 26, 10);
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const DAILY = { times: [480], days: [0, 1, 2, 3, 4, 5, 6], timeZone };
 const about: About = { now: NOW, unit: "lb", viewerName: "Dana Marlowe", isChild: false };
+const ofAChild: About = { ...about, isChild: true };
 
 const word = (status: string, at: number, name?: string) => ({ _id: `${status}${at}`, status, at, by: { name: name ?? "Dana Marlowe", isMe: name === undefined } });
 const mark = (status: string, at: number, corrections: unknown[] = []) => ({ ...word(status, at), corrections, asked: undefined });
@@ -25,13 +26,15 @@ const facts = (over: Record<string, unknown> = {}): Facts =>
     reports: { documents: [] },
     values: { values: [], more: false },
     latest: [],
-    recent: [],
+    before: [],
     visits: { page: [], isDone: true, continueCursor: "" },
     ...over,
   }) as unknown as Facts;
 const paper = (given: Facts, picked: [string, boolean][] = [], questions = "", as = about) => paperOf(given, as, partsOf(given, as, new Map(picked)), questions);
 const section = (sections: Section[], key: string) => sections.find((s) => s.key === key);
 const wordsOf = (s: Section | undefined) => s?.rows.map((row) => row.map(({ strong = "", text }) => strong + text).join(" | "));
+// A cell can have lines of its own.
+const onOneLine = (row: string) => row.replace(/\n/g, " / ").replace(/\s/g, " ");
 const leftOut = (...args: Parameters<typeof paper>) => wordsOf(section(paper(...args), "leftOut"))!;
 
 describe("how the Doses were marked", () => {
@@ -60,9 +63,10 @@ describe("how the Doses were marked", () => {
   it("shows the first mark beside the correction, with who and when", () => {
     const corrected = mark("taken", day(12, 20, 8, 5), [word("missed", day(12, 25, 9), "Avery Marlowe")]);
     const given = facts({ past: pastOf([due("white", day(12, 20, 8), corrected), due("gone", day(12, 20, 8), corrected)]) });
-    const lines = wordsOf(section(paper(given), "corrected"))!.map((l) => l.replace(/\s/g, " "));
+    // A Child's: the other Parent corrects no Parent's Dose.
+    const lines = wordsOf(section(paper(given, [], "", ofAChild), "corrected"))!.map((l) => l.replace(/\s/g, " "));
     expect(lines).toEqual(["White tablet, Sun, Dec 20, 8:00 AM: first marked as taken on Sun, Dec 20, 8:05 AM by Dana Marlowe. Corrected to missed on Fri, Dec 25, 9:00 AM by Avery Marlowe."]);
-    expect(section(paper(given, [["doses", false]]), "corrected")).toBeUndefined();
+    expect(section(paper(given, [["doses", false]], "", ofAChild), "corrected")).toBeUndefined();
   });
 });
 
@@ -76,9 +80,14 @@ describe("the measurements of before", () => {
     expect(earlierOf(latest, [latest])).toEqual([]);
   });
 
+  it("are read from well over a year before the latest, and the same all month", () => {
+    expect(measuredFrom(day(3, 1, 0, 0, 2024))).toBe(day(12, 1, 0, 0, 2022));
+    expect(measuredFrom(day(3, 31, 23, 0, 2024))).toBe(day(12, 1, 0, 0, 2022));
+  });
+
   it("are given in the Member's own unit, with their dates", () => {
     const o = { _id: "a", kind: "weight", at: day(12, 20), value: 70, version: 1 };
-    const given = facts({ latest: [o], recent: [{ kind: "weight", points: [{ _id: "b", at: day(11, 1), value: 72 }, o] }] });
+    const given = facts({ latest: [o], before: [{ kind: "weight", points: [{ _id: "b", at: day(11, 1), value: 72 }, o] }] });
     expect(wordsOf(section(paper(given), "measurements"))).toEqual(["Weight | 154.32 lb on Dec 20 | 158.73 lb on Nov 1"]);
     expect(wordsOf(section(paper(facts({ latest: [o] })), "measurements"))).toEqual(["Weight | 154.32 lb on Dec 20 | none from then"]);
   });
@@ -120,7 +129,7 @@ describe("what goes in", () => {
       "Other Visits to doctors and dentists.",
       "What came of the Visits: there are notes.",
     ]);
-    const less = leftOut(given, [["medication:knee", false], ["doses", false], ["stopped", false], ["report:r2", false], ["visits", false]], "", { ...about, isChild: true });
+    const less = leftOut(given, [["medication:knee", false], ["doses", false], ["stopped", false], ["report:r2", false], ["visits", false]], "", ofAChild);
     expect(less).toEqual([
       "Allergies, illnesses and vaccinations: the app does not keep them.",
       "1 Medication that is taken now.",
@@ -135,6 +144,27 @@ describe("what goes in", () => {
     expect(leftOut(facts({ reports, values: { ...values, more: true } }))).toContain("2 other reports, with values or kept as files only.");
     // Which one is left out stays with the Member.
     expect(JSON.stringify(paper(given, [["medication:knee", false], ["stopped", false]]))).not.toMatch(/Knee|Pink|Old one/);
+  });
+
+  it("says beside the Medications that the list is not whole, however much of it is left out", () => {
+    const given = facts({ medications: { taken: [medicine("white", "White tablet"), medicine("knee", "Knee gel")], stopped: [], moreStopped: false } });
+    const now = (...picked: [string, boolean][]) => section(paper(given, picked), "now")!;
+    expect(now().loud).toBeUndefined();
+    expect(now(["medication:knee", false]).loud).toBe("Not the whole list: the family left out 1 more Medication. Ask which.");
+    for (const picked of [[["now", false]], [["medication:knee", false], ["medication:white", false]]] as [string, boolean][][]) {
+      expect(now(...picked)).toMatchObject({ title: "Medications taken now", rows: [] , loud: "The family left out all 2 Medications. Ask which." });
+      expect(now(...picked).columns).toBeUndefined();
+    }
+    // With nothing to leave out there is nothing to ask about it.
+    const none = paper(facts({ medications: { taken: [], stopped: [], moreStopped: false } }), [["now", false]]);
+    expect(wordsOf(section(none, "now"))).toEqual(["The family typed in none. Ask whether any is taken."]);
+  });
+
+  it("says that the marks are left out wherever a Medication is on the paper", () => {
+    const stopped = [medicine("pink", "Pink syrup", { stoppedAt: day(12, 20) })];
+    const line = "How the Doses were marked.";
+    expect(leftOut(facts({ medications: { taken: [], stopped, moreStopped: false } }), [["doses", false]])).toContain(line);
+    expect(leftOut(facts({ medications: { taken: [medicine("white", "White tablet")], stopped, moreStopped: false } }), [["doses", false], ["now", false], ["stopped", false]])).not.toContain(line);
   });
 
   it("leaves out the Doses of a Medication that is left out", () => {
@@ -160,7 +190,23 @@ describe("what goes in", () => {
     const { from: _, ...schedule } = medicine("white", "White tablet").schedules[0];
     const changes = medicine("white", "White tablet", { schedules: [{ ...schedule, from: day(1, 1), until: day(12, 27, 0) }, { ...schedule, amount: "20 mg", times: [540], from: day(12, 27, 0) }] });
     const [row] = wordsOf(section(paper(facts({ medications: { taken: [changes], stopped: [], moreStopped: false } })), "now"))!;
-    expect(row.replace(/\s/g, " ")).toBe("White tablet 10 mg | Every day at 8:00 AM. From Dec 27: 20 mg, every day at 9:00 AM | None marked, and none due");
+    expect(onOneLine(row)).toBe("White tablet 10 mg | Every day at 8:00 AM / In the app like this since Jan 1 / From Dec 27: 20 mg, every day at 9:00 AM | None marked, and none due");
+  });
+
+  it("says what it was before, where some of the counted Doses were that", () => {
+    const { from: _, ...schedule } = medicine("white", "White tablet").schedules[0];
+    const changed = (at: number, from = day(1, 1, 12, 0, 2025), over: object = {}) => medicine("white", "White tablet", { schedules: [{ ...schedule, from, until: at }, { ...schedule, amount: "20 mg", times: [540], from: at }], ...over });
+    const when = (medications: object) => wordsOf(section(paper(facts({ medications: { taken: [], stopped: [], moreStopped: false, ...medications } })), "taken" in medications ? "now" : "stopped"))!.map(onOneLine)[0].split(" | ").slice(0, 2).join(" | ");
+    // On another day's midnight the day before is the last one of it.
+    expect(when({ taken: [changed(day(12, 21, 0))] })).toBe("White tablet 20 mg | Every day at 9:00 AM / In the app like this since Dec 21 / Until Dec 20: 10 mg, every day at 8:00 AM");
+    expect(when({ taken: [changed(day(12, 21), day(12, 15))] })).toBe("White tablet 20 mg | Every day at 9:00 AM / In the app like this since Dec 21 / From Dec 15 until Dec 21: 10 mg, every day at 8:00 AM");
+    expect(when({ taken: [changed(day(12, 12, 0))] })).toBe("White tablet 20 mg | Every day at 9:00 AM / In the app like this since Dec 12");
+    expect(when({ stopped: [changed(day(12, 21), undefined, { stoppedAt: day(12, 23) })] })).toBe("White tablet 20 mg | Dec 23 / Until Dec 21: 10 mg, every day at 8:00 AM");
+  });
+
+  it("says since when the app has it like that, with the year of an old one", () => {
+    const old = medicine("white", "White tablet", { schedules: [{ ...DAILY, amount: "10 mg", from: day(3, 1, 12, 0, 2025) }] });
+    expect(wordsOf(section(paper(facts({ medications: { taken: [old], stopped: [], moreStopped: false } })), "now"))![0]).toContain("In the app like this since Mar 1, 2025");
   });
 
   it("has the questions in their own lines, and no heading without any", () => {
@@ -171,6 +217,21 @@ describe("what goes in", () => {
   it("judges nothing", () => {
     const words = JSON.stringify(paper(facts({ visits, reports, values, past: pastOf([due("white", day(12, 22, 8))]) }))).toLowerCase();
     expect(words).not.toMatch(/normal|high|low\b|alert|should|good|bad|%|score|usual/);
+  });
+});
+
+describe("a list of Medications that is long", () => {
+  it("may take as many pages as it needs when nothing else is on the paper", () => {
+    const others: [string, boolean][] = ["stopped", "reports", "measurements", "visits"].map((key) => [key, false]);
+    const isLong = (picked: [string, boolean][], questions = "") => mayBeLong(partsOf(facts(), about, new Map(picked)), questions);
+    expect(isLong(others)).toBe(true);
+    expect(isLong([...others, ["doses", false]])).toBe(true);
+    // A note is on the paper only with its Visit.
+    expect(isLong([...others, ["notes", true]])).toBe(true);
+    expect(isLong([])).toBe(false);
+    expect(isLong(others.slice(1))).toBe(false);
+    expect(isLong(others, "Is it the tablet?")).toBe(false);
+    expect(isLong([...others, ["now", false]])).toBe(false);
   });
 });
 

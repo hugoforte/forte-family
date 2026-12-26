@@ -667,10 +667,10 @@
   .sheet-birth { padding-top: 0.75em; }
   .sheet-blank { display: inline-block; width: 14em; max-width: 100%; border-bottom: 1px solid var(--ff-paper-ink); }
   .sheet-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-  .sheet-table :is(th, td) { padding: 0.125em 0.75em 0.125em 0; border-bottom: 1px solid var(--ff-paper-line); text-align: left; vertical-align: top; }
+  .sheet-table :is(th, td) { padding: 0.125em 0.75em 0.125em 0; border-bottom: 1px solid var(--ff-paper-line); text-align: left; vertical-align: top; white-space: pre-line; }
   .sheet-table th { border-bottom-color: var(--ff-paper-ink); font-weight: 700; }
-  .sheet-table th:first-child { width: 28%; }
-  .sheet-table th:last-child { width: 40%; }
+  .sheet-table th:first-child { width: 26%; }
+  .sheet-table th:last-child { width: 35%; }
   .sheet-lines > li { padding: 0.125em 0; }
   /* Too narrow for columns: each cell on a line of its own, with what it is. */
   @media screen {
@@ -717,7 +717,10 @@
     body:has(> .paper-out) { display: block; min-height: 0; margin: 0; padding: 0 !important; background: none !important; }
     .paper-out .sheet { page: sheet; break-inside: avoid; width: 186mm; margin: 0 auto; padding-top: 12mm; }
     .paper-out > .paper { width: auto; }
+    .paper-none { padding: 20mm 12mm; color: var(--ff-paper-ink); }
     .paper-out .sheet + .sheet { break-before: page; }
   }
-  @page sheet { margin: 0; }
+  /* Upright always: the pages are measured for that, and one that is wider than
+     high would spill onto a sheet without a name. */
+  @page sheet { size: portrait; margin: 0; }
 }
