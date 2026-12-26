@@ -322,6 +322,23 @@ describe("a Proposal about a Child's Health", () => {
     });
   });
 
+  it("that is the mark of a Dose shows the Dose, its mark and what it would be", () => {
+    const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+    const by = { name: "Theo", isMe: false };
+    const dose = { _id: "x", status: "taken", at: at(5, 8, 5), by, corrections: [{ _id: "c", status: "missed", at: at(9, 9), by: { name: "Avery", isMe: false } }] };
+    state.pending = [entry("m", "pending", { area: "health", kind: "dose.correct", summary: "Correct the mark of a Dose for Theo" })];
+    state.proposed = { m: { name: "White tablet", amount: "10 mg", dueAt: at(5, 8), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, dose, then: "taken" } };
+    render(<Proposals viewer={parent} />);
+    expect(document.body.textContent).not.toMatch(/tablet|missed/);
+    see();
+    expect(state.asked.filter((q) => q.startsWith("health"))).toEqual(["health:proposedDose m"]);
+    expect(record().textContent).toMatch(
+      /^White tablet 10 mgWas due Dec 5(, 2026)?, 8:00 AMMarked as taken on .*8:05 AM by TheoCorrected to missed on .*9:00 AM by AveryIt would be corrected to takenWhat was marked stays in sight beside it, with your name on the correction\. No other Dose and no Reminder changes\.$/,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "m", approve: true, recordSeen: true });
+  });
+
   describe("that is a Medication", () => {
     const was = { name: "White tablet", amount: "10 mg", times: [480], days: [0, 1, 2, 3, 4, 5, 6], timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
     it.each([

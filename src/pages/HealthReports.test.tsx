@@ -727,6 +727,22 @@ describe("a Child's reports", () => {
     await status("Sent to a Parent as a Proposal.");
   });
 
+  it("are taken back by the Child while they wait, after a question", async () => {
+    state.documents.theo = [report("t2", "labReport", "Checkup", day(12, 25), { isWaiting: true })];
+    state.asked.theo = [{ proposalId: "p1", documentId: "t2", ask: "add" }];
+    state.result = { status: "takenBack" };
+    show("/health/reports", theo);
+    click(/^Open Checkup/);
+    confirmed.mockReturnValue(false);
+    click("Take it back");
+    expect(confirmed).toHaveBeenCalledWith("Take this report back? It is deleted with its file, and no Parent sees it any more.");
+    expect(state.calls).toEqual([]);
+    confirmed.mockReturnValue(true);
+    click("Take it back");
+    await status("Report taken back, and its file deleted.");
+    expect(state.calls).toEqual([["health:takeBackDocument", { documentId: "t2", version: 1 }]]);
+  });
+
   it("show a Parent what their Child asked for, with the way to decide", async () => {
     state.documents.theo = [report("t2", "labReport", "Checkup", day(12, 25), { isWaiting: true })];
     state.asked.theo = [{ proposalId: "p1", documentId: "t2", ask: "add" }];
@@ -737,6 +753,7 @@ describe("a Child's reports", () => {
     // They decide about what was sent, and change nothing of it.
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Take it back" })).toBeNull();
     fireEvent.click(within(screen.getByRole("main")).getByRole("link", { name: /Proposals/ }));
     expect(router.state.location.pathname).toBe("/proposals");
   });

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { MAX_DOSES_DELETED, MAX_MEDICATIONS, NO_SUCH_RECORD } from "./lib/healthAccess";
-import { MAX_AS_NEEDED } from "./lib/medications";
+import { MAX_AS_NEEDED, MAX_CORRECTIONS } from "./lib/medications";
 import { EVERY_DAY, type MedicationFields } from "./lib/medicationRules";
 import { dayOf } from "./lib/repeat";
 import { familyWithParentAndChild, newTest } from "./test.setup";
@@ -844,7 +844,7 @@ describe("past Doses", () => {
     expect(await past(f.pat, f.samId, at(0, 0, 380), at(0, 0, 401))).toMatchObject({ scheduled: [], olderUntil: at(12, 0, 61) });
     expect((await past(f.pat, f.samId, at(0, 0, 41), at(0, 0, 62))).scheduled).toHaveLength(20);
     // A Member without any Medication has none.
-    expect(await past(f.pat, f.patId, at(0), at(0, 0, 21))).toEqual({ scheduled: [], asNeeded: [], mayMark: true });
+    expect(await past(f.pat, f.patId, at(0), at(0, 0, 21))).toEqual({ scheduled: [], asNeeded: [], mayMark: true, mayCorrect: true });
     // Three weeks with a longer day are given, and years are not.
     await past(f.pat, f.samId, at(0), at(1, 0, 21));
     for (const until of [at(0, 0, 366), Infinity, NaN]) expect(await refusal(past(f.pat, f.samId, at(0), until))).toBe("Past Doses are given for at most 22 days");
@@ -875,5 +875,190 @@ describe("past Doses", () => {
     const [{ dose }] = (await past(f.pat, f.samId, at(0), at(0, 0, 21))).asNeeded;
     vi.setSystemTime(at(7, 1, 3));
     expect(await refusal(f.pat.mutation(api.health.takeBackDose, { doseId: dose._id, at: dose.at }))).toBe("A Dose of more than three days ago stays as it is");
+  });
+});
+
+describe("a mark that was wrong", () => {
+  type Status = "taken" | "missed" | "notTaken";
+  type Read = { _id: string; status: string; at: number; by: { name?: string }; corrections: { _id: string; status: string; at: number; by: { name?: string } }[]; asked?: string };
+  const past = async (as: As, f: Family) => await as.query(api.health.pastDoses, { memberId: f.samId, from: at(0), until: at(0, 0, 21) });
+  // "taken by Sam at Mon 5 08:05; missed by Pat at Mon 12 09:00": the first
+  // mark, and each correction after it.
+  const line = ({ corrections, ...first }: Read) => [first, ...corrections].map(({ status, by, at }) => `${status} by ${by.name} at ${date(at)}`).join("; ");
+  const correct = async (as: As, dose: Read, status: Status) => await as.mutation(api.health.correctDose, { doseId: dose._id, at: dose.at, last: dose.corrections.at(-1)?._id, status });
+  // Sam marked Monday's 8:00 as taken. It is a week later.
+  async function wrong(t: T) {
+    const f = await family(t);
+    const medicationId = await added(f, { ...TABLET, times: [8 * 60] });
+    vi.setSystemTime(at(8, 5));
+    await f.sam.mutation(api.health.markDose, { medicationId, dueAt: at(8), status: "taken" });
+    vi.setSystemTime(at(9, 0, 7));
+    const dose = async (as: As = f.pat) => (await past(as, f)).scheduled[0].dose as Read;
+    return { ...f, medicationId, dose };
+  }
+
+  it("is corrected by a Parent beside the first mark, which stays, with who and when for everyone", async () => {
+    const f = await wrong(newTest());
+    expect(await correct(f.pat, await f.dose(), "missed")).toEqual({ status: "applied" });
+    for (const who of [f.pat, f.sam, f.alex]) expect(line(await f.dose(who))).toBe("taken by Sam at Mon 5 08:05; missed by Pat at Mon 12 09:00");
+    // A Parent errs too: each word stays.
+    vi.setSystemTime(at(9, 30, 7));
+    expect(await correct(f.alex, await f.dose(), "taken")).toEqual({ status: "applied" });
+    expect(line(await f.dose())).toBe("taken by Sam at Mon 5 08:05; missed by Pat at Mon 12 09:00; taken by Alex at Mon 12 09:30");
+  });
+
+  it("changes nothing else: no other Dose, no schedule, no Reminder, and nothing of the mark itself", async () => {
+    const t = newTest();
+    const f = await wrong(t);
+    await f.pat.mutation(api.health.editMedication, { medicationId: f.medicationId, version: 1, starts: "now", ...TABLET, times: [8 * 60], remind: true });
+    const all = async () =>
+      await t.run(async (ctx) => ({
+        doses: await ctx.db.query("doses").collect(),
+        medications: await ctx.db.query("medications").collect(),
+        reminders: await ctx.db.query("doseReminders").collect(),
+        jobs: await ctx.db.system.query("_scheduled_functions").collect(),
+      }));
+    const [before, today, others] = [await all(), await day(f.pat, f.samId, at(0, 0, 7)), (await past(f.pat, f)).scheduled.slice(1)];
+    await correct(f.pat, await f.dose(), "missed");
+    expect(await all()).toEqual(before);
+    expect(await day(f.pat, f.samId, at(0, 0, 7))).toEqual(today);
+    expect((await past(f.pat, f)).scheduled.slice(1)).toEqual(others);
+  });
+
+  it("is one of more than three days ago, that someone marked and nobody took back", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, { ...TABLET, times: [8 * 60] });
+    const mark = async (d: number) => await f.pat.mutation(api.health.markDose, { medicationId, dueAt: at(8, 0, d), status: "taken" });
+    vi.setSystemTime(at(9));
+    await mark(0);
+    await mark(1);
+    const doses = async () => (await past(f.pat, f)).scheduled.map((d) => d.dose as Read);
+    await f.pat.mutation(api.health.takeBackDose, { doseId: (await doses())[1]._id, at: at(9) });
+    vi.setSystemTime(at(8, 0, 3));
+    const [marked, back] = await doses();
+    expect(await refusal(correct(f.pat, marked, "missed"))).toBe("The mark of a Dose of the last three days can be taken back instead");
+    vi.setSystemTime(at(8, 0, 3) + 1);
+    expect(await correct(f.pat, marked, "missed")).toEqual({ status: "applied" });
+    vi.setSystemTime(at(9, 0, 9));
+    expect(await refusal(correct(f.pat, back, "missed"))).toBe("Nobody marked that Dose, so there is nothing to correct");
+  });
+
+  it("is corrected as the Parent saw it: the same one twice is one, and another one meanwhile is told", async () => {
+    const f = await wrong(newTest());
+    const seen = await f.dose();
+    expect(await correct(f.pat, seen, "taken")).toEqual({ status: "unchanged" });
+    expect(await correct(f.pat, seen, "missed")).toEqual({ status: "applied" });
+    // A second tap, or the other Parent who saw the same.
+    expect(await correct(f.alex, seen, "missed")).toEqual({ status: "unchanged" });
+    expect((await f.dose()).corrections).toHaveLength(1);
+    await correct(f.pat, await f.dose(), "taken");
+    expect(await refusal(correct(f.alex, seen, "missed"))).toBe("That Dose changed since; look at it again");
+    expect(await refusal(correct(f.pat, { ...(await f.dose()), at: 1 }, "missed"))).toBe("That Dose changed since; look at it again");
+  });
+
+  it("is corrected ten times at most", async () => {
+    const f = await wrong(newTest());
+    for (let i = 0; i < MAX_CORRECTIONS; i++) await correct(f.pat, await f.dose(), i % 2 === 0 ? "missed" : "taken");
+    expect(await refusal(correct(f.pat, await f.dose(), "missed"))).toBe("That Dose was corrected 10 times, so it stays as it is");
+  });
+
+  it("of one taken as needed is taken or not taken, never missed, and stays among the past Doses", async () => {
+    const f = await family(newTest());
+    const medicationId = await added(f, DROPS);
+    vi.setSystemTime(at(9, 7));
+    await f.sam.mutation(api.health.markDose, { medicationId, status: "taken" });
+    vi.setSystemTime(at(9, 0, 7));
+    const dose = async () => (await past(f.pat, f)).asNeeded[0].dose as Read;
+    expect(await refusal(correct(f.pat, await dose(), "missed"))).toBe("That Dose cannot be corrected to this");
+    expect(await correct(f.pat, await dose(), "notTaken")).toEqual({ status: "applied" });
+    expect(line(await dose())).toBe("taken by Sam at Mon 5 09:07; notTaken by Pat at Mon 12 09:00");
+    // The page of today says it of the last one too, which still names the next mark.
+    const [drops] = (await day(f.sam, f.samId, at(0, 0, 7))).asNeeded;
+    expect(line(drops.last[0] as Read)).toBe("taken by Sam at Mon 5 09:07; notTaken by Pat at Mon 12 09:00");
+    expect(await f.sam.mutation(api.health.markDose, { medicationId, status: "taken", last: drops.last[0]._id })).toEqual({ status: "marked" });
+  });
+
+  it("of one that was due is taken or missed", async () => {
+    const f = await wrong(newTest());
+    expect(await refusal(correct(f.pat, await f.dose(), "notTaken"))).toBe("That Dose cannot be corrected to this");
+    for (const status of ["takenBack", "", "toString", 1, undefined]) {
+      expect(await refusal(f.pat.mutation(api.health.correctDose, { doseId: (await f.dose())._id, at: at(8, 5), status: status as Status }))).toBe("A Dose is corrected to taken, missed or not taken");
+    }
+  });
+
+  it("is what a Child asks a Parent to correct, who sees the Dose and answers for it", async () => {
+    const t = newTest();
+    const f = await wrong(t);
+    const { status, proposalId } = (await correct(f.sam, await f.dose(), "missed")) as { status: string; proposalId: Id<"proposals"> };
+    expect(status).toBe("proposed");
+    for (const who of [f.pat, f.sam, f.alex]) {
+      expect(line(await f.dose(who))).toBe("taken by Sam at Mon 5 08:05");
+      expect((await f.dose(who)).asked).toBe("missed");
+      expect(await who.query(api.health.proposedDose, { proposalId })).toMatchObject({ name: "White tablet", amount: "10 mg", dueAt: at(8), timeZone: NY, dose: { status: "taken", at: at(8, 5) }, then: "missed" });
+    }
+    expect(await refusal(correct(f.sam, await f.dose(), "missed"))).toBe("You already asked a Parent about this Dose. It waits for their answer.");
+    expect(await refusal(f.pat.query(api.health.proposed, { proposalId }))).toBe("This is about a Dose. Close the app and open it again to see it.");
+    expect(await refusal(f.pat.query(api.health.proposedMedication, { proposalId }))).toBe(NO_SUCH_RECORD);
+    // The Medication itself can still be asked about.
+    expect(await f.sam.mutation(api.health.stopMedication, { medicationId: f.medicationId, version: 1 })).toMatchObject({ status: "proposed" });
+    vi.setSystemTime(at(18, 0, 7));
+    await f.alex.mutation(api.proposals.decide, { proposalId, approve: true, recordSeen: true });
+    expect(line(await f.dose(f.sam))).toBe("taken by Sam at Mon 5 08:05; missed by Alex at Mon 12 18:00");
+    expect((await f.dose()).asked).toBeUndefined();
+    expect(await f.pat.query(api.health.proposedDose, { proposalId })).toBeNull();
+    const texts = JSON.stringify([await f.pat.query(api.activity.recent, {}), await f.pat.query(api.proposals.pending, {}), await f.sam.query(api.proposals.mine, {}), await t.run(async (ctx) => ctx.db.query("proposals").collect())]);
+    expect(texts).toContain("Correct the mark of a Dose for Sam");
+    expect(texts).not.toMatch(/tablet|10 mg|missed/i);
+  });
+
+  it("that a Parent corrects first, or whose Medication goes, ends what the Child asked", async () => {
+    const f = await wrong(newTest());
+    const ask = async (status: Status) => ((await correct(f.sam, await f.dose(), status)) as { proposalId: Id<"proposals"> }).proposalId;
+    const first = await ask("missed");
+    await correct(f.pat, await f.dose(), "missed");
+    const second = await ask("taken");
+    await f.pat.mutation(api.health.removeMedication, { medicationId: f.medicationId, version: 1 });
+    for (const proposalId of [first, second]) {
+      expect(await f.pat.query(api.health.proposedDose, { proposalId })).toBeNull();
+      expect(await refusal(f.pat.mutation(api.proposals.decide, { proposalId, approve: true, recordSeen: true }))).toBe("What this is about changed or went since; decline it instead");
+    }
+  });
+
+  it("leaves one line in the Activity for a Child's, and none for a Parent's own", async () => {
+    const f = await wrong(newTest());
+    const medicationId = await added(f, DROPS, f.patId);
+    await f.pat.mutation(api.health.markDose, { medicationId, status: "taken" });
+    vi.setSystemTime(at(9, 0, 14));
+    const start = (await f.pat.query(api.activity.recent, {})).length;
+    await correct(f.pat, await f.dose(), "missed");
+    const [{ dose }] = (await f.pat.query(api.health.pastDoses, { memberId: f.patId, from: at(0), until: at(0, 0, 21) })).asNeeded;
+    await correct(f.pat, dose as Read, "notTaken");
+    const lines = (await f.alex.query(api.activity.recent, {})).slice(0, -start || undefined).map((e) => (e as { summary?: string }).summary);
+    expect(lines).toEqual(["corrected the mark of a Dose for Sam"]);
+  });
+
+  it("goes with its Medication, and those of another one stay", async () => {
+    const t = newTest();
+    const f = await wrong(t);
+    const other = await added(f, DROPS);
+    await f.pat.mutation(api.health.markDose, { medicationId: other, status: "taken" });
+    vi.setSystemTime(at(9, 0, 14));
+    await correct(f.pat, await f.dose(), "missed");
+    await correct(f.pat, (await past(f.pat, f)).asNeeded[0].dose as Read, "notTaken");
+    await f.pat.mutation(api.health.removeMedication, { medicationId: f.medicationId, version: 1 });
+    expect(await t.run(async (ctx) => (await ctx.db.query("doseCorrections").collect()).map((c) => c.medicationId))).toEqual([other]);
+  });
+
+  it("is corrected by a Parent whose changes wait, once they say yes, and by nobody who may only look", async () => {
+    const f = await wrong(newTest());
+    const set = async (level: "see" | "suggest") => await f.pat.mutation(api.access.set, { subject: { kind: "member", memberId: f.samId }, area: "health", level });
+    expect(await past(f.sam, f)).toMatchObject({ mayMark: true, mayCorrect: true });
+    await set("suggest");
+    expect(await past(f.sam, f)).toMatchObject({ mayMark: false, mayCorrect: true });
+    expect(await correct(f.sam, await f.dose(), "missed")).toMatchObject({ status: "proposed" });
+    await set("see");
+    expect(await past(f.sam, f)).toMatchObject({ mayMark: false, mayCorrect: false });
+    // Also to what it is already, where nothing would change.
+    for (const status of ["missed", "taken"] as const) expect(await refusal(correct(f.sam, await f.dose(), status))).toBe("Access to Health is See: no changes");
   });
 });

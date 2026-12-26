@@ -9,8 +9,8 @@ import type { WeightUnit } from "../../convex/lib/trainingRules";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { kindName, valueText } from "../lib/health";
-import { formatWhenInYears } from "../lib/time";
-import { changedInMedication } from "../lib/medications";
+import { formatDate, formatWhenInYears } from "../lib/time";
+import { changedInMedication, correctionsOf, dueText, statusWord, whoText } from "../lib/medications";
 import { changedInDocument } from "../lib/documents";
 import { changedParts } from "../lib/visits";
 import { countText } from "../lib/reportValues";
@@ -23,10 +23,11 @@ import { VisitText } from "./VisitText";
 type OfObservation = NonNullable<FunctionReturnType<typeof api.health.proposed>>;
 type OfVisit = NonNullable<FunctionReturnType<typeof api.health.proposedVisit>>;
 type OfMedication = NonNullable<FunctionReturnType<typeof api.health.proposedMedication>>;
+type OfDose = NonNullable<FunctionReturnType<typeof api.health.proposedDose>>;
 type OfDocument = NonNullable<FunctionReturnType<typeof api.health.proposedDocument>>;
 type OfValues = NonNullable<FunctionReturnType<typeof api.health.proposedValues>>;
 
-const isAbout = (what: "visit" | "medication" | "document" | "values", kind: string) => kind.startsWith(`${what}.`);
+const isAbout = (what: "visit" | "medication" | "dose" | "document" | "values", kind: string) => kind.startsWith(`${what}.`);
 
 // What a Parent decides about a Child's Health. The Proposal's own words name
 // the kind of record only, so the record itself is read when the Parent opens
@@ -55,14 +56,16 @@ export function HealthProposal({
     if (isAbout("medication", kind)) return { change: { query: api.health.proposedMedication, args: { proposalId, knowsEvery: true } } };
     const query = isAbout("visit", kind)
       ? api.health.proposedVisit
-      : isAbout("document", kind)
-        ? api.health.proposedDocument
-        : isAbout("values", kind)
-          ? api.health.proposedValues
-          : api.health.proposed;
+      : isAbout("dose", kind)
+        ? api.health.proposedDose
+        : isAbout("document", kind)
+          ? api.health.proposedDocument
+          : isAbout("values", kind)
+            ? api.health.proposedValues
+            : api.health.proposed;
     return { change: { query, args: { proposalId } } };
   }, [open, kind, proposalId]);
-  const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | OfDocument | OfValues | null | undefined | Error;
+  const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | OfDose | OfDocument | OfValues | null | undefined | Error;
 
   // The button that opened it is gone, so what it opened takes the focus.
   const shown = useRef<HTMLDivElement>(null);
@@ -89,6 +92,8 @@ export function HealthProposal({
             <VisitChange {...(change as OfVisit)} />
           ) : isAbout("medication", kind) ? (
             <MedicationChange {...(change as OfMedication)} isStop={kind === "medication.stop"} />
+          ) : isAbout("dose", kind) ? (
+            <DoseChange {...(change as OfDose)} />
           ) : isAbout("document", kind) ? (
             <DocumentChange {...(change as OfDocument)} onSeen={() => setFileSeen(true)} />
           ) : isAbout("values", kind) ? (
@@ -203,6 +208,35 @@ function MedicationChange({ now, from, then, starts, isStop }: OfMedication & { 
         text={(medication) => <MedicationText medication={medication} now={today} span={{ from: medication === now ? from : thenFrom }} isChoice={then !== undefined} />}
       />
       {now && then && starts && <p className="meta">{startsText}</p>}
+    </>
+  );
+}
+
+// The mark of one Dose of days ago, which stays whatever the answer is.
+function DoseChange({ name, amount, dueAt, timeZone, dose, then }: OfDose) {
+  const today = useNow();
+  const when = (at: number) => formatWhenInYears(at, today);
+  return (
+    <>
+      <div>
+        <p className="row-title">
+          {name}
+          {amount !== undefined && <span className="meta"> {amount}</span>}
+        </p>
+        <p className="meta">{dueAt === undefined ? `As needed, ${when(dose.at)}` : `Was due ${formatDate(dueAt, today)}, ${dueText({ dueAt, timeZone })}`}</p>
+      </div>
+      <div>
+        <p className="meta">
+          Marked as {statusWord(dose.status)} on {when(dose.at)} by {whoText(dose)}
+        </p>
+        {correctionsOf(dose).map((c) => (
+          <p key={c._id} className="meta">
+            Corrected to {statusWord(c.status)} on {when(c.at)} by {whoText(c)}
+          </p>
+        ))}
+      </div>
+      <p className="row-title">It would be corrected to {statusWord(then)}</p>
+      <p className="meta">What was marked stays in sight beside it, with your name on the correction. No other Dose and no Reminder changes.</p>
     </>
   );
 }

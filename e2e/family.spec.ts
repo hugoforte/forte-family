@@ -336,6 +336,31 @@ test("a Child's report and then its values wait for a Parent, who sees the file 
   await expect(child.locator("canvas")).toHaveCount(0);
 });
 
+test("a Child takes back a report that waits, and the Parent is asked nothing", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  child.on("dialog", (dialog) => dialog.accept());
+  const title = `Made-up slip ${Date.now()}`;
+  const asks = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: "Add a Health Document for Sam Example" });
+  await parent.goto("/proposals");
+  await expect(parent.getByRole("heading", { name: "Waiting for a Parent" })).toBeVisible();
+  const before = await asks.count();
+
+  await child.goto("/health/reports");
+  await child.getByRole("button", { name: "Add a report" }).click();
+  await child.getByLabel("The file").setInputFiles({ name: "slip.pdf", mimeType: "application/pdf", buffer: Buffer.from(demoPdf([["EXAMPLE LAB (MADE UP)", title]])) });
+  await child.getByLabel("Its date").fill("2026-01-16");
+  await child.getByLabel("Title").fill(title);
+  await child.getByRole("button", { name: "Send to a Parent" }).click();
+  await expect(asks).toHaveCount(before + 1);
+
+  await child.getByRole("button", { name: `Open ${title}` }).click();
+  await child.getByRole("button", { name: "Take it back" }).click();
+  await expect(child.getByText("Report taken back, and its file deleted.")).toBeVisible();
+  await expect(child.getByText(title)).toHaveCount(0);
+  await expect(asks).toHaveCount(before);
+});
+
 test("a photo is kept without the place and the time it was taken, and a file that is neither is refused", async ({ signedIn }) => {
   const page = await signedIn("parent");
   page.on("dialog", (dialog) => dialog.accept());

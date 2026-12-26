@@ -19,7 +19,7 @@ import { readResult, sameLine, VALUE_KIND, type ValueLine } from "./reportValueR
 import type { VisitFields } from "./visitRules";
 
 // Every table that holds Health. A new one is added here, or its test fails.
-export const HEALTH_TABLES = ["observations", "visits", "medications", "doses", "doseReminders", "healthDocuments"] as const;
+export const HEALTH_TABLES = ["observations", "visits", "medications", "doses", "doseCorrections", "doseReminders", "healthDocuments"] as const;
 
 export const NO_SUCH_RECORD = "There is no such Health record, or you may not open it";
 
@@ -335,6 +335,18 @@ export async function deleteDocument(ctx: MutationCtx, caller: Caller, documentI
   return member;
 }
 
+// A Child takes back a file of their own that no Parent has answered yet: its
+// file, its row and the question go at once, so that nobody approves it.
+export async function takeBackWaiting(ctx: MutationCtx, asking: Caller, documentId: string, version: number): Promise<Doc<"members">> {
+  const caller = requireNoAgent(asking);
+  const { document, member } = await openDocument(ctx, caller, documentId, version);
+  if (document.status !== WAITING) throw new ConvexError("A Parent has said yes to this report by now. Ask to delete it instead.");
+  if (caller.member._id !== member._id || member.role !== "child") throw new ConvexError("This report waits for a Parent. Decide about it in Proposals.");
+  for (const proposal of await waitingAbout(ctx, document)) await ctx.db.delete("proposals", proposal._id);
+  await deleteWithFile(ctx, document);
+  return member;
+}
+
 // One that a Parent declined, or whose Member left the Family before an answer.
 // The Parent who decides was asked for by then (proposals.ts).
 export async function dropWaitingDocument(ctx: MutationCtx, documentId: string): Promise<void> {
@@ -409,6 +421,7 @@ export async function putValues(ctx: MutationCtx, caller: Caller, documentId: st
 // What other files may hold of these tables, once it was opened here.
 export type Medication = Doc<"medications">;
 export type Dose = Doc<"doses">;
+export type DoseCorrection = Doc<"doseCorrections">;
 
 // How many Medications one Member takes at most, and how many stopped ones are
 // read.
@@ -489,17 +502,24 @@ export async function changeMedication(
   return member;
 }
 
-// Its Doses go with it.
+// Its Doses go with it, and what was corrected or asked about them.
 export async function deleteMedication(ctx: MutationCtx, caller: Caller, medicationId: string, version: number): Promise<Doc<"members">> {
   const { medication, member } = await openMedication(ctx, caller, medicationId, version);
   const doses = await ctx.db
     .query("doses")
     .withIndex("by_medication_due", (q) => q.eq("medicationId", medication._id))
     .take(MAX_DOSES_DELETED + 1);
-  if (doses.length > MAX_DOSES_DELETED) throw new ConvexError("That Medication has too many Doses to delete at once; stop it instead");
+  const corrections = await ctx.db
+    .query("doseCorrections")
+    .withIndex("by_medication_dose_at", (q) => q.eq("medicationId", medication._id))
+    .take(MAX_DOSES_DELETED + 1);
+  if (doses.length + corrections.length > MAX_DOSES_DELETED) throw new ConvexError("That Medication has too many Doses to delete at once; stop it instead");
+  for (const { _id } of corrections) await ctx.db.delete("doseCorrections", _id);
   for (const dose of doses) await ctx.db.delete("doses", dose._id);
   await ctx.db.delete("medications", medication._id);
   await emptyStaleProposals(ctx, medication);
+  const gone = new Set<unknown>(doses.map(({ _id }) => _id));
+  for (const proposal of await waitingOf(ctx, member._id)) if (gone.has(recordOf(proposal))) await ctx.db.patch("proposals", proposal._id, { args: EMPTIED_ARGS });
   return member;
 }
 
@@ -561,8 +581,37 @@ export async function putDose(ctx: MutationCtx, by: Id<"members">, medication: D
   else await ctx.db.insert("doses", { memberId: medication.memberId, medicationId: medication._id, dueAt: mark.dueAt, ...marked });
 }
 
-// The name of whoever marked a Dose, for someone who may open it.
-export async function whoMarked(ctx: QueryCtx, caller: Caller, { byId }: Doc<"doses">): Promise<{ name?: string; isMe: boolean }> {
+// When a Dose was, for its corrections (schema.ts).
+const doseAtOf = ({ dueAt, _creationTime }: Doc<"doses">): number => dueAt ?? _creationTime;
+
+// The corrections of one Medication's Doses from one instant on and before
+// another, by Dose and the oldest first. Only for a Medication that was opened
+// or read above.
+export async function readCorrections(ctx: QueryCtx | MutationCtx, medicationId: Id<"medications">, from: number, until: number): Promise<Map<Id<"doses">, DoseCorrection[]>> {
+  const rows = await ctx.db
+    .query("doseCorrections")
+    .withIndex("by_medication_dose_at", (q) => q.eq("medicationId", medicationId).gte("doseAt", from).lt("doseAt", until))
+    .collect();
+  const found = new Map<Id<"doses">, DoseCorrection[]>();
+  for (const row of rows.sort((a, b) => a._creationTime - b._creationTime)) found.set(row.doseId, [...(found.get(row.doseId) ?? []), row]);
+  return found;
+}
+
+// Those of one Dose that was opened or read above.
+export async function readCorrectionsOf(ctx: QueryCtx | MutationCtx, dose: Doc<"doses">): Promise<DoseCorrection[]> {
+  const at = doseAtOf(dose);
+  return (await readCorrections(ctx, dose.medicationId, at, at + 1)).get(dose._id) ?? [];
+}
+
+// Adds one, and leaves the mark as it is. What a Child asked about the same
+// Dose can no longer be answered.
+export async function putCorrection(ctx: MutationCtx, by: Id<"members">, dose: Doc<"doses">, status: string): Promise<void> {
+  await ctx.db.insert("doseCorrections", { memberId: dose.memberId, medicationId: dose.medicationId, doseId: dose._id, doseAt: doseAtOf(dose), status, at: Date.now(), byId: by });
+  await emptyStaleProposals(ctx, dose);
+}
+
+// The name of whoever marked a Dose or corrected it, for someone who may open it.
+export async function whoMarked(ctx: QueryCtx, caller: Caller, { byId }: Pick<Doc<"doses">, "byId">): Promise<{ name?: string; isMe: boolean }> {
   const member = await ctx.db.get("members", byId);
   return { name: member?.name, isMe: caller.kind === "member" && caller.member._id === byId };
 }
@@ -614,7 +663,7 @@ export async function dropReminder(ctx: MutationCtx, reminder: DoseReminder): Pr
   await ctx.db.delete("doseReminders", reminder._id);
 }
 
-type RecordOf = { _id: Id<"observations"> | Id<"visits"> | Id<"medications"> | Id<"healthDocuments">; memberId: Id<"members"> };
+type RecordOf = { _id: Id<"observations"> | Id<"visits"> | Id<"medications"> | Id<"doses"> | Id<"healthDocuments">; memberId: Id<"members"> };
 
 // A waiting Proposal about a record that has changed or gone can never be
 // applied, so what it asked for is emptied at once. It stays in the queue for
@@ -638,10 +687,11 @@ async function waitingOf(ctx: QueryCtx | MutationCtx, memberId: Id<"members">): 
 
 // Those about one record.
 export async function waitingAbout(ctx: QueryCtx | MutationCtx, record: RecordOf): Promise<Doc<"proposals">[]> {
-  return (await waitingOf(ctx, record.memberId)).filter((proposal) => {
-    const { observationId, visitId, medicationId, documentId } = JSON.parse(proposal.args) as Record<string, unknown>;
-    return (observationId ?? visitId ?? medicationId ?? documentId) === record._id;
-  });
+  return (await waitingOf(ctx, record.memberId)).filter((proposal) => recordOf(proposal) === record._id);
+}
+function recordOf(proposal: Doc<"proposals">): unknown {
+  const { observationId, visitId, medicationId, doseId, documentId } = JSON.parse(proposal.args) as Record<string, unknown>;
+  return observationId ?? visitId ?? medicationId ?? doseId ?? documentId;
 }
 
 // Those of one Member whose Health the caller may open.

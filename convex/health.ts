@@ -21,6 +21,7 @@ import {
   listDocuments,
   proposedDocument as proposedDocumentChange,
   removeDocument as removeOneDocument,
+  takeBackDocument as takeBackOneDocument,
   type AboutDocument,
   type AddDocument,
   type EditDocument,
@@ -30,18 +31,21 @@ import { healthPeople, NO_SUCH_RECORD } from "./lib/healthAccess";
 import {
   addMedication as addOneMedication,
   askedMedications,
+  correctDose as correctOneDose,
   dosesOf,
   editMedication as editOneMedication,
   listMedications,
   markDose as markOneDose,
   medicationOf,
   pastDosesOf,
+  proposedDose as proposedDoseChange,
   proposedMedication as proposedMedicationChange,
   removeMedication as removeOneMedication,
   stopMedication as stopOneMedication,
   takeBackDose as takeBackOneDose,
   type AboutMedication,
   type AddMedication,
+  type CorrectDose,
   type EditMedication,
   type MarkDose,
   type TakeBackDose,
@@ -260,6 +264,13 @@ export const removeDocument = mutation({
   handler: async (ctx, args: unknown) => await removeOneDocument(ctx, await getCaller(ctx), args),
 });
 
+// A Child's own that still waits for a Parent.
+export const takeBackDocument = mutation({
+  args: unchecked<AboutDocument>(),
+  returns: v.object({ status: v.literal("takenBack") }),
+  handler: async (ctx, args: unknown) => await takeBackOneDocument(ctx, await getCaller(ctx), args),
+});
+
 // The values that were typed in from the file of one Health Document.
 export const values = query({
   args: { documentId: v.string() },
@@ -370,4 +381,17 @@ export const takeBackDose = mutation({
   args: unchecked<TakeBackDose>(),
   returns: v.object({ status: v.literal("takenBack") }),
   handler: async (ctx, args: unknown) => await takeBackOneDose(ctx, await getCaller(ctx), args),
+});
+
+// Corrects a mark that can no longer be taken back. The first one stays.
+export const correctDose = mutation({
+  args: unchecked<CorrectDose>(),
+  returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
+  handler: async (ctx, args: unknown) => await correctOneDose(ctx, await getCaller(ctx), args),
+});
+
+// What a waiting Proposal about the mark of a Dose is about.
+export const proposedDose = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await proposedDoseChange(ctx, await getCaller(ctx), proposalId),
 });

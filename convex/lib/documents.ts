@@ -8,7 +8,7 @@
 import { ConvexError } from "convex/values";
 import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { Caller } from "./access";
+import { requireAccess, type Caller } from "./access";
 import { keptFile, MAX_FILE, MB, parseDocument, sameDocument, type DocumentFields } from "./documentRules";
 import {
   changeDocument,
@@ -24,6 +24,7 @@ import {
   readValues,
   readWaiting,
   storeDocument,
+  takeBackWaiting,
   waitingAbout,
   type HealthDocument,
 } from "./healthAccess";
@@ -185,6 +186,15 @@ export async function editDocument(ctx: MutationCtx, caller: Caller, args: unkno
   const { document } = await openDocument(ctx, caller, parsed.documentId, parsed.version);
   if (sameDocument(document, parsed)) return { status: "unchanged" as const };
   return await applyOrPropose(ctx, caller, "document.edit", args);
+}
+
+// A Child takes back a report that still waits, as if it had not been sent.
+// Whoever may ask may also take back what they asked.
+export async function takeBackDocument(ctx: MutationCtx, caller: Caller, args: unknown): Promise<{ status: "takenBack" }> {
+  const { documentId, version } = parseAbout(args);
+  await requireAccess(ctx, caller, "health", "doOwn");
+  await recordHealthChange(ctx, caller, await takeBackWaiting(ctx, caller, documentId, version), "took back a Health Document that waited");
+  return { status: "takenBack" };
 }
 
 export async function removeDocument(ctx: MutationCtx, caller: Caller, args: unknown) {

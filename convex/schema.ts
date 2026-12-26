@@ -557,6 +557,24 @@ export default defineSchema({
     byId: v.id("members"),
   }).index("by_medication_due", ["medicationId", "dueAt"]),
 
+  // Corrections of the mark of a Dose, made when it could no longer be taken
+  // back: a row for each, so that the first mark and every later word stay in
+  // sight. Apart from the Dose, which code without them then reads as before.
+  doseCorrections: defineTable({
+    memberId: v.id("members"),
+    medicationId: v.id("medications"),
+    doseId: v.id("doses"),
+    // When that Dose was due; for one taken as needed, when its row was made.
+    // Finds the corrections of a few weeks.
+    doseAt: v.number(),
+    // What the Dose is by this correction: taken, missed or notTaken
+    // (lib/medications.ts); a string, as a Visit's kind.
+    status: v.string(),
+    // When, and by which Parent.
+    at: v.number(),
+    byId: v.id("members"),
+  }).index("by_medication_dose_at", ["medicationId", "doseAt"]),
+
   // Reminders (glossary) of Doses: one row for a Medication whose Reminders are
   // on, and none for one whose are off. Apart from the Medication, whose rows
   // then stay as an app from before Reminders knows them.
