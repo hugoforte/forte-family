@@ -7,7 +7,6 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { exerciseByKey, PROGRAMS, programTitle, STRONGLIFTS } from "../../convex/lib/programRules";
 import type { WeightUnit } from "../../convex/lib/trainingRules";
 import { LoadedCurrent, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Notify } from "../design/changedSince";
-import { input, primary, secondary } from "../design/choresUi";
 import { userMessage } from "../lib/errors";
 import { toKg } from "../lib/training";
 import type { Prefill } from "./Training";
@@ -37,7 +36,7 @@ export function ProgramCard({
   const notifyWhileShown = useNotifyWhileShown(notify);
   if (enrollment === undefined) return null;
   return (
-    <section aria-label="Program" className="space-y-3 rounded-lg bg-white p-4">
+    <section aria-label="Program" className="card">
       {enrollment === null ? (
         <StartProgram memberId={memberId} own={own} unit={unit} notify={notify} />
       ) : (
@@ -59,9 +58,9 @@ function StartProgram({ memberId, own, unit, notify }: { memberId: Id<"members">
   if (!open) {
     return (
       <>
-        <h2 className="text-lg font-semibold">Program</h2>
-        <p className="text-sm text-stone-600">{own ? "You follow no Program." : "No Program yet."} {program.name} plans each workout's weights from the last.</p>
-        <button type="button" className={`${secondary} w-full`} onClick={() => setOpen(true)}>
+        <h2>Program</h2>
+        <p className="meta">{own ? "You follow no Program." : "No Program yet."} {program.name} plans each workout's weights from the last.</p>
+        <button type="button" className="btn btn-secondary btn-block" onClick={() => setOpen(true)}>
           Start {program.name}
         </button>
       </>
@@ -88,20 +87,20 @@ function StartProgram({ memberId, own, unit, notify }: { memberId: Id<"members">
     }
   }
   return (
-    <div role="group" aria-label={`Start ${program.name}`} className="space-y-3">
-      <h2 className="text-lg font-semibold">Start {program.name}</h2>
-      <p className="text-sm text-stone-600">Each Exercise starts at the weight shown unless you give one. Weights stay in the unit you start in.</p>
-      <label className="block w-28">
-        <span className="text-sm font-medium">Weights in</span>
-        <select value={chosenUnit} onChange={(e) => setChosenUnit(e.target.value as WeightUnit)} disabled={pending} className={input}>
+    <div role="group" aria-label={`Start ${program.name}`} className="form">
+      <h2>Start {program.name}</h2>
+      <p className="meta">Each Exercise starts at the weight shown unless you give one. Weights stay in the unit you start in.</p>
+      <label className="field w-28">
+        <span>Weights in</span>
+        <select value={chosenUnit} onChange={(e) => setChosenUnit(e.target.value as WeightUnit)} disabled={pending} className="select">
           <option value="kg">kg</option>
           <option value="lb">lb</option>
         </select>
       </label>
       <div className="grid grid-cols-2 gap-3">
         {program.exercises.map((l) => (
-          <label key={l.key} className="block">
-            <span className="text-sm font-medium">{l.name}</span>
+          <label key={l.key} className="field">
+            <span>{l.name}</span>
             <input
               inputMode="decimal"
               maxLength={6}
@@ -109,17 +108,17 @@ function StartProgram({ memberId, own, unit, notify }: { memberId: Id<"members">
               placeholder={String(program.units[chosenUnit].barbell.start[l.key] ?? program.units[chosenUnit].barbell.bar)}
               onChange={(e) => setWeights((w) => ({ ...w, [l.key]: e.target.value }))}
               readOnly={pending}
-              className={input}
+              className="input"
             />
           </label>
         ))}
       </div>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <div className="flex gap-3">
-        <button type="button" disabled={pending} className={`${primary} flex-1`} onClick={() => void save()}>
+      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
+      <div className="btn-row">
+        <button type="button" disabled={pending} className="btn btn-primary" onClick={() => void save()}>
           Start
         </button>
-        <button type="button" disabled={pending} className={`${secondary} flex-1`} onClick={() => setOpen(false)}>
+        <button type="button" disabled={pending} className="btn btn-secondary" onClick={() => setOpen(false)}>
           Cancel
         </button>
       </div>
@@ -164,20 +163,20 @@ function NextWorkout({
   const last = enrollment.recent[0];
   return (
     <>
-      <h2 className="text-lg font-semibold">{name}</h2>
-      <p className="font-medium">Next: {next.title}</p>
-      <ul aria-label={`Exercises of ${next.title}`} className="space-y-2 text-sm">
+      <h2>{name}</h2>
+      <p className="row-title">Next: {next.title}</p>
+      <ul aria-label={`Exercises of ${next.title}`} className="exercise-lines gap-2">
         {next.exercises.map((l) => (
-          <li key={l.key} className="break-words">
-            <span className="font-medium">{l.name}</span>: {reps(l.reps, l.sets)} at {l.weight} {unit}
+          <li key={l.key}>
+            <span className="exercise-name">{l.name}</span>: {reps(l.reps, l.sets)} at {l.weight} {unit}
             {l.plates ? ` (${l.plates})` : ""}
             {l.failures > 0 ? `, missed ${l.failures} time${l.failures === 1 ? "" : "s"} in a row` : ""}
-            {l.warmUps.length > 0 && <span className="block text-stone-600">Warm-up: {l.warmUps.map((w) => `${w.weight} × ${w.reps}`).join(", ")}</span>}
+            {l.warmUps.length > 0 && <span className="meta subline">Warm-up: {l.warmUps.map((w) => `${w.weight} × ${w.reps}`).join(", ")}</span>}
           </li>
         ))}
       </ul>
       {last && (
-        <p className="text-sm text-stone-600">
+        <p className="meta">
           Last: {programTitle(PROGRAMS[enrollment.programId], last.workoutKey)},{" "}
           {last.exercises
             .filter((l) => l.outcome !== "absent")
@@ -185,15 +184,15 @@ function NextWorkout({
             .join(", ")}
         </p>
       )}
-      <p className="text-xs text-stone-600">Rest {Math.round(enrollment.restSeconds / 60)} minutes between work Sets.</p>
+      <p className="meta fine">Rest {Math.round(enrollment.restSeconds / 60)} minutes between work Sets.</p>
       {editing ? (
         <ChangeProgram key={editing.loads} memberId={memberId} editing={editing} notify={notify} onDone={stop} />
       ) : (
-        <div className="flex gap-3">
-          <button type="button" className={`${primary} flex-1`} onClick={() => onLog(prefillFor(memberId, enrollment))}>
+        <div className="btn-row">
+          <button type="button" className="btn btn-primary" onClick={() => onLog(prefillFor(memberId, enrollment))}>
             Log {next.title}
           </button>
-          <button type="button" className={`${secondary} flex-1`} onClick={edit}>
+          <button type="button" className="btn btn-secondary" onClick={edit}>
             Change
           </button>
         </div>
@@ -206,8 +205,8 @@ function NextWorkout({
 function ProgramText({ enrollment: e }: { enrollment: Enrollment }) {
   return (
     <div className="min-w-0">
-      <p className="break-words font-medium">Next: {e.next.title}</p>
-      <p className="text-sm text-stone-600">{[...e.weights.map((l) => `${l.name} ${l.weight} ${e.unit}`), e.warmUps ? "with warm-up Sets" : "no warm-up Sets"].join(" · ")}</p>
+      <p className="row-title">Next: {e.next.title}</p>
+      <p className="meta">{[...e.weights.map((l) => `${l.name} ${l.weight} ${e.unit}`), e.warmUps ? "with warm-up Sets" : "no warm-up Sets"].join(" · ")}</p>
     </div>
   );
 }
@@ -259,20 +258,20 @@ function ChangeProgram({ memberId, editing, notify, onDone }: { memberId: Id<"me
     }, `${program.name} was changed.`);
   const keys = Object.keys(program.workouts);
   return (
-    <div role="group" aria-label={`Change ${program.name}`} className="space-y-3 rounded-lg bg-stone-50 p-3">
+    <div role="group" aria-label={`Change ${program.name}`} className="card secondary">
       {editing.loads > 0 && <LoadedCurrent changed={changed} />}
-      <p className="text-sm text-stone-600">Give a new working weight only for what should change, in {opened.unit}.</p>
+      <p className="meta">Give a new working weight only for what should change, in {opened.unit}.</p>
       <div className="grid grid-cols-2 gap-3">
         {program.exercises.map((l) => (
-          <label key={l.key} className="block">
-            <span className="text-sm font-medium">{l.name}</span>
-            <input inputMode="decimal" maxLength={6} value={weights[l.key] ?? ""} onChange={(e) => setWeights((w) => ({ ...w, [l.key]: e.target.value }))} readOnly={pending} className={input} />
+          <label key={l.key} className="field">
+            <span>{l.name}</span>
+            <input inputMode="decimal" maxLength={6} value={weights[l.key] ?? ""} onChange={(e) => setWeights((w) => ({ ...w, [l.key]: e.target.value }))} readOnly={pending} className="input" />
           </label>
         ))}
       </div>
-      <label className="block">
-        <span className="text-sm font-medium">Next workout</span>
-        <select value={nextKey} onChange={(e) => setNextKey(e.target.value)} disabled={pending} className={input}>
+      <label className="field">
+        <span>Next workout</span>
+        <select value={nextKey} onChange={(e) => setNextKey(e.target.value)} disabled={pending} className="select">
           {keys.map((k) => (
             <option key={k} value={k}>
               {programTitle(program, k)}
@@ -280,25 +279,25 @@ function ChangeProgram({ memberId, editing, notify, onDone }: { memberId: Id<"me
           ))}
         </select>
       </label>
-      <label className="flex min-h-11 items-center gap-2 text-sm">
+      <label className="check">
         <input type="checkbox" checked={warmUps} onChange={(e) => setWarmUps(e.target.checked)} disabled={pending} />
         Plan warm-up Sets
       </label>
       <SaveProblem what="Program" changed={changed} pending={pending} error={error} onLoad={editing.load}>
         <ProgramText enrollment={now} />
       </SaveProblem>
-      <div className="flex gap-3">
-        <button type="button" aria-disabled={pending} className={`${primary} flex-1`} onClick={() => void save()}>
+      <div className="btn-row">
+        <button type="button" aria-disabled={pending} className="btn btn-primary" onClick={() => void save()}>
           Save
         </button>
-        <button type="button" disabled={pending} className={`${secondary} flex-1`} onClick={onDone}>
+        <button type="button" disabled={pending} className="btn btn-secondary" onClick={onDone}>
           Cancel
         </button>
       </div>
       <button
         type="button"
         disabled={pending}
-        className="min-h-11 text-sm font-medium text-red-700"
+        className="btn btn-danger btn-inline"
         onClick={() => {
           if (!window.confirm(`Stop ${program.name}? The Workouts stay.`)) return;
           void run(() => stop({ memberId, version }), `${program.name} was stopped.`);

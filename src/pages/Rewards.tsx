@@ -5,7 +5,8 @@ import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { formatMoney, toMajorUnits, toMinorUnits, type Money } from "../../convex/lib/money";
 import { LoadedCurrent, PageMessage, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
-import { ChoresNav, Group, input, pointsText, primary, secondary, YourPoints } from "../design/choresUi";
+import { ChoresNav, Group, pointsText, YourPoints } from "../design/choresUi";
+import { Empty } from "../design/Empty";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { formatWhen } from "../lib/time";
@@ -22,8 +23,10 @@ const PROPOSED = "Sent to a Parent as a Proposal.";
 // refunds it. A Reward with money is an Allowance.
 export function Rewards({ viewer }: { viewer: Doc<"members"> }) {
   return (
-    <section className="space-y-6 pt-4">
-      <h1 className="text-2xl font-semibold">Rewards</h1>
+    <section className="page page-columns">
+      <div className="page-head">
+        <h1>Rewards</h1>
+      </div>
       <ChoresNav />
       <ShowErrorMessage>
         <RewardsContent viewer={viewer} />
@@ -83,73 +86,79 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
   const balance = mine?.points ?? 0;
 
   return (
-    <div className="space-y-6">
+    <>
       {mine && <YourPoints points={balance} />}
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       {!error && <PageMessage message={message} />}
 
-      <Group title="Waiting for a Parent" empty={isParent ? "Nothing to give." : "Nothing is waiting."} items={list.waiting}>
-        {(p) => (
-          <>
-            <PurchaseText p={p} />
-            {isParent && (
-              <div className="flex gap-3">
-                <button type="button" disabled={busy} className={`${primary} flex-1`} onClick={() => void run(() => m.give({ purchaseId: p._id }), `${p.title} was given.`)}>
-                  Give
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className={`${secondary} flex-1`}
-                  onClick={() => {
-                    if (window.confirm(`Give ${p.memberName ?? "the Child"} back ${pointsText(p.points)} instead of ${p.title}?`)) {
-                      void run(() => m.refund({ purchaseId: p._id }), `${pointsText(p.points)} went back to ${p.memberName ?? "the Child"}.`);
-                    }
-                  }}
-                >
-                  Refund
-                </button>
-              </div>
+      <div className="columns">
+        <div className="col">
+          <Group title="Waiting for a Parent" empty={isParent ? "Nothing to give." : "Nothing is waiting."} items={list.waiting}>
+            {(p) => (
+              <>
+                <PurchaseText p={p} />
+                {isParent && (
+                  <div className="btn-row">
+                    <button type="button" disabled={busy} className="btn btn-primary" onClick={() => void run(() => m.give({ purchaseId: p._id }), `${p.title} was given.`)}>
+                      Give
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        if (window.confirm(`Give ${p.memberName ?? "the Child"} back ${pointsText(p.points)} instead of ${p.title}?`)) {
+                          void run(() => m.refund({ purchaseId: p._id }), `${pointsText(p.points)} went back to ${p.memberName ?? "the Child"}.`);
+                        }
+                      }}
+                    >
+                      Refund
+                    </button>
+                  </div>
+                )}
+              </>
             )}
-          </>
-        )}
-      </Group>
+          </Group>
 
-      <Group title="Rewards" empty="No Rewards yet." items={list.rewards}>
-        {(r) => (
-          <RewardItem r={r} canBuy={!isParent && mine !== undefined} balance={balance} busy={busy} run={run} notify={notify} currency={currency} />
-        )}
-      </Group>
-
-      <AddReward isParent={isParent} currency={currency} />
-
-      <PointsHistory viewer={viewer} kids={kids} />
-
-      {list.recent.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="text-lg font-semibold">Given or refunded lately</h2>
-          <ul aria-label="Given or refunded lately" className="divide-y divide-stone-200 rounded-lg bg-white">
-            {list.recent.map((p) => (
-              <li key={p._id} className="px-4 py-3">
-                <p className="break-words font-medium">{p.title}</p>
-                <p className="text-sm text-stone-600">
-                  {p.memberName ?? "A removed Member"} · {p.status === "given" ? "given" : "refunded"}
-                  {p.decidedByName ? ` by ${p.decidedByName}` : ""}
-                </p>
-              </li>
-            ))}
-          </ul>
+          <Group title="Rewards" empty="No Rewards yet." items={list.rewards}>
+            {(r) => (
+              <RewardItem r={r} canBuy={!isParent && mine !== undefined} balance={balance} busy={busy} run={run} notify={notify} currency={currency} />
+            )}
+          </Group>
         </div>
-      )}
-    </div>
+
+        <div className="col">
+          <AddReward isParent={isParent} currency={currency} />
+
+          <PointsHistory viewer={viewer} kids={kids} />
+
+          {list.recent.length > 0 && (
+            <div className="section">
+              <h2>Given or refunded lately</h2>
+              <ul aria-label="Given or refunded lately" className="list">
+                {list.recent.map((p) => (
+                  <li key={p._id} className="stack">
+                    <p className="row-title">{p.title}</p>
+                    <p className="meta">
+                      {p.memberName ?? "A removed Member"} · {p.status === "given" ? "given" : "refunded"}
+                      {p.decidedByName ? ` by ${p.decidedByName}` : ""}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 
 function PurchaseText({ p }: { p: Purchase }) {
   return (
     <div className="min-w-0">
-      <p className="break-words font-medium">{p.title}</p>
-      <p className="text-sm text-stone-600">
+      <p className="row-title">{p.title}</p>
+      <p className="meta">
         {[p.memberName ?? "A removed Member", rewardText(p), `bought ${formatWhen(p.at)}`].join(" · ")}
       </p>
     </div>
@@ -159,8 +168,8 @@ function PurchaseText({ p }: { p: Purchase }) {
 function RewardSummary({ r }: { r: Reward }) {
   return (
     <div className="min-w-0">
-      <p className="break-words font-medium">{r.title}</p>
-      <p className="text-sm text-stone-600">{rewardText(r)}</p>
+      <p className="row-title">{r.title}</p>
+      <p className="meta">{rewardText(r)}</p>
     </div>
   );
 }
@@ -215,13 +224,13 @@ function RewardItem({
   return (
     <>
       <RewardSummary r={r} />
-      {canBuy && short > 0 && <p className="text-sm text-stone-600">{pointsText(short)} to go.</p>}
-      <div className="flex flex-wrap gap-3">
+      {canBuy && short > 0 && <p className="meta">{pointsText(short)} to go.</p>}
+      <div className="btn-row">
         {canBuy && (
           <button
             type="button"
             disabled={busy || short > 0}
-            className={`${primary} flex-1`}
+            className="btn btn-primary"
             onClick={() => {
               if (window.confirm(`Buy ${r.title} for ${pointsText(r.points)}?`)) {
                 void run(() => m.buy({ rewardId: r._id, version: r.version }), `You bought ${r.title}. A Parent gives it to you.`);
@@ -231,13 +240,13 @@ function RewardItem({
             Buy
           </button>
         )}
-        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={edit}>
+        <button type="button" disabled={busy} className="btn btn-secondary" onClick={edit}>
           Edit
         </button>
         <button
           type="button"
           disabled={busy}
-          className={`${secondary} flex-1`}
+          className="btn btn-secondary"
           onClick={() => {
             if (window.confirm(`Delete the Reward ${r.title}?`)) void run(() => m.remove({ rewardId: r._id, version: r.version }));
           }}
@@ -270,9 +279,9 @@ function mostUsedCurrency(allowances: (Money | undefined)[]): string | null {
 function AddReward({ isParent, currency }: { isParent: boolean; currency: string }) {
   const add = useMutation(api.rewards.add);
   return (
-    <div className="space-y-2 rounded-lg bg-white p-4">
-      <h2 className="text-lg font-semibold">Add a Reward</h2>
-      {!isParent && <p className="text-sm text-stone-600">A Parent approves it first.</p>}
+    <div className="card gap-2">
+      <h2>Add a Reward</h2>
+      {!isParent && <p className="meta">A Parent approves it first.</p>}
       <RewardForm label="Add a Reward" submitText="Add" defaultCurrency={currency} onSubmit={(values) => add(values)} resetOnSuccess />
     </div>
   );
@@ -341,36 +350,36 @@ function RewardForm({
   }
 
   return (
-    <form onSubmit={submit} aria-label={label} className="space-y-3">
+    <form onSubmit={submit} aria-label={label} className="form">
       {editing && editing.loads > 0 && <LoadedCurrent changed={changed} />}
-      <label className="block">
-        <span className="text-sm font-medium">Reward</span>
-        <input required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} readOnly={pending} className={input} />
+      <label className="field">
+        <span>Reward</span>
+        <input required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} readOnly={pending} className="input" />
       </label>
-      <label className="block w-32">
-        <span className="text-sm font-medium">Costs Points</span>
-        <input required type="number" inputMode="numeric" min={1} max={100000} step={1} value={points} onChange={(e) => setPoints(e.target.value)} readOnly={pending} className={input} />
+      <label className="field w-32">
+        <span>Costs Points</span>
+        <input required type="number" inputMode="numeric" min={1} max={100000} step={1} value={points} onChange={(e) => setPoints(e.target.value)} readOnly={pending} className="input" />
       </label>
-      <div className="flex gap-3">
-        <label className="block min-w-0 flex-1">
-          <span className="text-sm font-medium">Allowance (optional)</span>
-          <input inputMode="decimal" maxLength={12} value={amount} onChange={(e) => setAmount(e.target.value)} readOnly={pending} placeholder="None" className={input} />
+      <div className="field-row">
+        <label className="field">
+          <span>Allowance (optional)</span>
+          <input inputMode="decimal" maxLength={12} value={amount} onChange={(e) => setAmount(e.target.value)} readOnly={pending} placeholder="None" className="input" />
         </label>
-        <label className="block w-24">
-          <span className="text-sm font-medium">Currency</span>
-          <input required={amount.trim() !== ""} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} readOnly={pending} className={`${input} uppercase`} />
+        <label className="field narrow w-24">
+          <span>Currency</span>
+          <input required={amount.trim() !== ""} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} readOnly={pending} className="input uppercase" />
         </label>
       </div>
       <SaveProblem what="Reward" changed={changed} pending={pending} error={error} onLoad={editing?.load}>
         {editing && <RewardSummary r={editing.now} />}
       </SaveProblem>
-      {done && !error && <p role="status" className="text-sm text-brand-700">{done}</p>}
-      <div className="flex gap-3">
-        <button type="submit" aria-disabled={pending} className={`${primary} min-h-12 flex-1`}>
+      {done && !error && <p role="status" className="form-msg status-msg">{done}</p>}
+      <div className="btn-row">
+        <button type="submit" aria-disabled={pending} className="btn btn-primary btn-lg">
           {pending ? "Saving…" : submitText}
         </button>
         {onCancel && (
-          <button type="button" disabled={pending} onClick={onCancel} className={`${secondary} min-h-12 flex-1`}>
+          <button type="button" disabled={pending} onClick={onCancel} className="btn btn-secondary btn-lg">
             Cancel
           </button>
         )}
@@ -391,12 +400,12 @@ function PointsHistory({ viewer, kids }: { viewer: Doc<"members">; kids: Kid[] }
   if (!isChild && kids.length === 0) return null;
 
   return (
-    <div className="space-y-2">
-      <h2 className="text-lg font-semibold">Points history</h2>
+    <div className="section">
+      <h2>Points history</h2>
       {!isChild && (
-        <label className="block">
-          <span className="text-sm font-medium">Child</span>
-          <select value={shown} onChange={(e) => setPicked(e.target.value)} className={`${input} bg-white`}>
+        <label className="field">
+          <span>Child</span>
+          <select value={shown} onChange={(e) => setPicked(e.target.value)} className="select">
             {kids.map((k) => (
               <option key={k._id} value={k._id}>
                 {k.name}
@@ -405,24 +414,24 @@ function PointsHistory({ viewer, kids }: { viewer: Doc<"members">; kids: Kid[] }
           </select>
         </label>
       )}
-      {history && history.length === 0 && <p className="text-sm text-stone-600">No Points yet.</p>}
+      {history && history.length === 0 && <Empty>No Points yet.</Empty>}
       {history && history.length > 0 && (
-        <ul aria-label="Points history" className="divide-y divide-stone-200 rounded-lg bg-white">
+        <ul aria-label="Points history" className="list">
           {history.map((h) => (
-            <li key={h._id} className="flex min-h-11 items-center justify-between gap-3 px-4 py-2">
-              <span className="min-w-0">
-                <span className="block break-words">{h.note}</span>
-                <span className="block text-sm text-stone-600">
+            <li key={h._id}>
+              <span className="row-main">
+                <span className="subline">{h.note}</span>
+                <span className="meta subline">
                   {formatWhen(h.at)}
                   {h.byName ? ` · ${h.byName}` : ""}
                 </span>
               </span>
               <span className="shrink-0 text-right">
-                <span className={`block font-medium ${h.amount < 0 ? "text-red-700" : "text-brand-700"}`}>
+                <span className={`number subline ${h.amount < 0 ? "points-minus" : "points-plus"}`}>
                   {h.amount > 0 ? "+" : ""}
                   {h.amount}
                 </span>
-                <span className="block text-sm text-stone-600">{pointsText(h.balanceAfter)}</span>
+                <span className="meta subline">{pointsText(h.balanceAfter)}</span>
               </span>
             </li>
           ))}

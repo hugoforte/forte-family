@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { IMPORT_BATCH } from "../../convex/lib/trainingRules";
-import { input, primary } from "../design/choresUi";
+import { Empty } from "../design/Empty";
 import { ShowErrorMessage } from "../design/notices";
 import { TrainingNav } from "../design/trainingUi";
 import { userMessage } from "../lib/errors";
@@ -57,8 +57,10 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // app: the guide gives its address for the one time it is needed.
 export function TrainingImport({ viewer }: { viewer: Doc<"members"> }) {
   return (
-    <section className="space-y-6 pt-4">
-      <h1 className="text-2xl font-semibold">Training</h1>
+    <section className="page">
+      <div className="page-head">
+        <h1>Training</h1>
+      </div>
       <TrainingNav />
       <ShowErrorMessage>
         <ImportContent viewer={viewer} />
@@ -87,21 +89,21 @@ function ImportContent({ viewer }: { viewer: Doc<"members"> }) {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-2 rounded-lg bg-white p-4">
-        <h2 className="text-lg font-semibold">Bring in your history</h2>
-        <p className="text-sm text-stone-600">
+    <>
+      <div className="card gap-2">
+        <h2>Bring in your history</h2>
+        <p className="meta">
           Choose the file the old planner&apos;s export command wrote. Each Workout comes in once, however often you bring the file in. Tonal sessions come from the Tonal Connection instead.
         </p>
-        <label className="block text-sm font-medium">
-          Export file
-          <input type="file" accept="application/json,.json" className={input} onChange={choose} />
+        <label className="field strong">
+          <span>Export file</span>
+          <input type="file" accept="application/json,.json" className="input" onChange={choose} />
         </label>
-        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       </div>
-      {people?.length === 0 && <p className="text-sm text-stone-600">That export lists no one.</p>}
+      {people?.length === 0 && <Empty>That export lists no one.</Empty>}
       {people?.map((p) => <PersonImport key={p.userId} person={p} targets={targets} />)}
-    </div>
+    </>
   );
 }
 
@@ -153,9 +155,9 @@ function PersonImport({ person, targets }: { person: Person; targets: { _id: Id<
   };
 
   return (
-    <div className="space-y-3 rounded-lg bg-white p-4">
-      <h2 className="text-lg font-semibold">Person {person.userId} in the old planner</h2>
-      <ul className="list-disc pl-5 text-sm text-stone-700">
+    <div className="card">
+      <h2>Person {person.userId} in the old planner</h2>
+      <ul className="bullets">
         <li>
           {plural(person.workouts.length, "Workout")}
           {times.length > 0 && `, ${formatWhen(Math.min(...times))} to ${formatWhen(Math.max(...times))}`}
@@ -174,9 +176,9 @@ function PersonImport({ person, targets }: { person: Person; targets: { _id: Id<
           </li>
         )}
       </ul>
-      <label className="block text-sm font-medium">
-        Bring in as
-        <select className={input} value={memberId} onChange={(e) => setMemberId(e.target.value)} disabled={busy}>
+      <label className="field strong">
+        <span>Bring in as</span>
+        <select className="select" value={memberId} onChange={(e) => setMemberId(e.target.value)} disabled={busy}>
           {targets.length > 1 && <option value="">Choose a Member</option>}
           {targets.map((m) => (
             <option key={m._id} value={m._id}>
@@ -186,24 +188,22 @@ function PersonImport({ person, targets }: { person: Person; targets: { _id: Id<
         </select>
       </label>
       {person.program && (
-        <label className="flex min-h-11 items-center gap-2 text-sm">
+        <label className="check">
           <input type="checkbox" checked={carryOn} onChange={(e) => setCarryOn(e.target.checked)} disabled={busy} />
           Carry on StrongLifts from these weights
         </label>
       )}
-      <button type="button" className={`${primary} w-full`} disabled={busy || memberId === "" || person.workouts.length + (carryOn ? 1 : 0) === 0} onClick={() => void bringIn()}>
+      <button type="button" className="btn btn-primary btn-block" disabled={busy || memberId === "" || person.workouts.length + (carryOn ? 1 : 0) === 0} onClick={() => void bringIn()}>
         Bring in
       </button>
-      {progress && <p role="status" className="text-sm text-brand-700">{progress}</p>}
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {progress && <p role="status" className="form-msg status-msg">{progress}</p>}
+      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       {refused.length > 0 && (
-        <div className="text-sm text-red-700">
+        <div className="alert-text">
           <p>{plural(refused.length, "Workout")} not brought in:</p>
-          <ul className="list-disc pl-5">
+          <ul className="bullets">
             {refused.slice(0, 10).map((r, i) => (
-              <li key={i} className="break-words">
-                {r}
-              </li>
+              <li key={i}>{r}</li>
             ))}
           </ul>
           {refused.length > 10 && <p>and {refused.length - 10} more.</p>}

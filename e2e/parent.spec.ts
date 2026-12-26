@@ -34,6 +34,53 @@ test("on a laptop the navigation is a rail beside the page", async ({ page }) =>
   await expectPhoneLayout(page);
 });
 
+test("a page in two columns on a laptop is read and tabbed through down the left one first", async ({ page }) => {
+  await page.goto("/family");
+  const members = page.getByRole("list", { name: "Members" });
+  const add = page.getByRole("form", { name: "Add a Member" });
+  await expect(add).toBeVisible();
+  // On a phone the same blocks are one under the other.
+  const [listOnPhone, formOnPhone] = [(await members.boundingBox())!, (await add.boundingBox())!];
+  expect(formOnPhone.y).toBeGreaterThanOrEqual(listOnPhone.y + listOnPhone.height);
+  expect(formOnPhone.x).toBe(listOnPhone.x);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const [list, form] = [(await members.boundingBox())!, (await add.boundingBox())!];
+  expect(form.x).toBeGreaterThanOrEqual(list.x + list.width);
+  expect(form.y).toBe(list.y);
+  await expectPhoneLayout(page);
+
+  const submit = add.getByRole("button", { name: "Add" });
+  await page.getByRole("main").focus();
+  const stops: { right: boolean; top: number }[] = [];
+  for (let i = 0; i < 40 && !(await submit.evaluate((el) => el === document.activeElement)); i++) {
+    await page.keyboard.press("Tab");
+    stops.push(
+      await page.evaluate((middle) => {
+        const { left, top } = document.activeElement!.getBoundingClientRect();
+        return { right: left >= middle, top: top + window.scrollY };
+      }, form.x),
+    );
+  }
+  await expect(submit).toBeFocused();
+  expect(stops[0].right).toBe(false);
+  for (let i = 1; i < stops.length; i++) {
+    const [before, now] = [stops[i - 1], stops[i]];
+    if (before.right === now.right) expect(now.top).toBeGreaterThanOrEqual(before.top);
+    else expect(now.right).toBe(true);
+  }
+});
+
+test("no page scrolls sideways when text is twice as large", async ({ page }) => {
+  for (const path of ["/chores", "/chores/rewards", "/training", "/training/connections", "/proposals", "/family", "/access"]) {
+    await page.goto(path);
+    // Every one of these has a second heading once its content is in, but Access.
+    await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).first()).toBeVisible();
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    await expectPhoneLayout(page);
+  }
+});
+
 test("the names on the tab bar stay apart when text is twice as large", async ({ page }) => {
   await page.goto("/more");
   const nav = page.getByRole("navigation", { name: "Main" });

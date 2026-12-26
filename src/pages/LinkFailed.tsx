@@ -5,21 +5,13 @@ import { useAuth } from "@workos-inc/authkit-react";
 export function LinkFailed({ onRetry }: { onRetry: () => void }) {
   const { signOut } = useAuth();
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 px-6">
-      <h1 className="text-2xl font-semibold">We couldn't check your sign-in</h1>
-      <p className="text-stone-600">Something went wrong on our side. Try again in a moment.</p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="min-h-12 rounded-lg bg-brand-700 px-4 text-base font-medium text-white"
-      >
+    <main className="bare-main">
+      <h1>We couldn't check your sign-in</h1>
+      <p className="lede">Something went wrong on our side. Try again in a moment.</p>
+      <button type="button" onClick={onRetry} className="btn btn-primary btn-lg">
         Try again
       </button>
-      <button
-        type="button"
-        onClick={() => signOut()}
-        className="min-h-12 rounded-lg border border-stone-300 px-4 text-base font-medium"
-      >
+      <button type="button" onClick={() => signOut()} className="btn btn-secondary btn-lg">
         Sign out
       </button>
     </main>

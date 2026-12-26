@@ -2,6 +2,7 @@ import { Link, matchPath, useLocation } from "react-router-dom";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { areaOf } from "./area";
 import { Icon, type IconName } from "./Icon";
 import { ShowNothingOnError } from "./notices";
 
@@ -26,25 +27,15 @@ export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
   const { pathname } = useLocation();
   const current = TABS.find((tab) => holds(tab, pathname));
   return (
-    <nav
-      aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-10 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)] print:hidden lg:sticky lg:inset-x-auto lg:bottom-auto lg:top-0 lg:max-h-dvh lg:w-56 lg:shrink-0 lg:self-start lg:overflow-y-auto lg:border-0 lg:bg-transparent lg:p-4"
-    >
-      <ul className="mx-auto flex max-w-xl min-[700px]:max-w-3xl lg:max-w-none lg:flex-col lg:gap-1">
+    <nav aria-label="Main" className="tabbar">
+      <ul>
         {TABS.map((tab) => (
-          <li key={tab.to} className="min-w-0 flex-1 lg:flex-none">
-            <Link
-              to={tab.to}
-              aria-current={tab === current ? "page" : undefined}
-              className={`group relative flex min-h-[3.75rem] flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium lg:min-h-12 lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-base ${
-                tab === current ? "text-brand-700 lg:bg-white lg:shadow-sm" : "text-stone-600 lg:hover:bg-stone-200/60"
-              }`}
-            >
-              <span className="rounded-full px-3 py-0.5 group-aria-[current=page]:bg-brand-50 lg:p-0 lg:group-aria-[current=page]:bg-transparent">
+          <li key={tab.to}>
+            <Link to={tab.to} data-area={areaOf(tab.to)} aria-current={tab === current ? "page" : undefined}>
+              <span className="tab-icon">
                 <Icon name={tab.icon} />
               </span>
-              {/* Large text breaks a long name over two lines, clear of the next tab's. */}
-              <span className="max-w-full break-words text-center">{tab.label}</span>
+              <span className="tab-label">{tab.label}</span>
               {tab.to === "/proposals" && viewer.role === "parent" && (
                 <ShowNothingOnError what="count of waiting Proposals">
                   <WaitingCount />
@@ -65,10 +56,7 @@ function WaitingCount() {
   const count = `${pending.entries.length}${pending.more ? "+" : ""}`;
   return (
     <>
-      <span
-        aria-hidden="true"
-        className="absolute left-[calc(50%+0.375rem)] top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-700 px-1.5 text-xs font-semibold text-white lg:static lg:ml-auto"
-      >
+      <span aria-hidden="true" className="dot">
         {count}
       </span>
       <span className="sr-only">, {count} waiting</span>

@@ -8,9 +8,9 @@ function Warning() {
   const names = (useQuery(api.members.list, {}) ?? []).filter((m) => signInSetupProblem(m) !== null).map((m) => m.name);
   if (names.length === 0) return null;
   return (
-    <p role="alert" className="mx-4 mb-2 break-words rounded-lg bg-amber-100 px-4 py-3 text-sm text-amber-900">
+    <p role="alert" className="notice">
       The sign-in of {new Intl.ListFormat("en").format(names)} is not set up yet.{" "}
-      <Link to="/family" className="inline-flex min-h-11 items-center font-medium underline">
+      <Link to="/family" className="inline-flex min-h-11 items-center">
         See the Family page
       </Link>
     </p>

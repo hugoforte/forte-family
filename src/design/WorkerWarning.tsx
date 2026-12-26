@@ -15,7 +15,7 @@ function Warning() {
   if (!warning) return null;
   const pieces = piecesWaiting(warning.waiting);
   return (
-    <p role="alert" className="mx-4 mb-2 rounded-lg bg-amber-100 px-4 py-3 text-sm text-amber-900">
+    <p role="alert" className="notice">
       {warning.since === null
         ? `${pieces}, and no Worker has ever asked for any.`
         : `${pieces}: the Worker was last seen ${new Date(warning.since).toLocaleString()}.`}{" "}

@@ -36,7 +36,11 @@ export function Access({ viewer }: { viewer: Doc<"members"> }) {
   const [saving, setSaving] = useState<Area | null>(null);
 
   if (viewer.role !== "parent") {
-    return <p className="pt-4 text-stone-600">Only a Parent sets Access.</p>;
+    return (
+      <section className="page">
+        <p className="lede">Only a Parent sets Access.</p>
+      </section>
+    );
   }
   if (!rows || rows.length === 0) return null;
   // When the chosen subject is gone (a Member removed), the first is shown.
@@ -55,63 +59,67 @@ export function Access({ viewer }: { viewer: Doc<"members"> }) {
   }
 
   return (
-    <section className="space-y-6 pt-4">
-      <h1 className="text-2xl font-semibold">Access</h1>
-      <div className="space-y-1 text-sm text-stone-600">
-        {ACCESS_LEVELS.map((level) => (
-          <p key={level}>
-            <span className="font-medium text-stone-800">{ACCESS_LEVEL_NAMES[level]}</span>: {LEVEL_HELP[level]}
-          </p>
-        ))}
-        <p>
-          An Agent never gets more than its Member. Whatever its Access, an Agent&apos;s deleting, assigning a Chore,
-          changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder wait as a
-          Proposal.
-        </p>
+    <section className="page page-columns">
+      <div className="page-head">
+        <h1>Access</h1>
       </div>
-      <label className="block">
-        <span className="text-sm font-medium">Whose Access</span>
-        <select
-          value={subjectKey(row.subject)}
-          onChange={(e) => setSelected(e.target.value)}
-          className="mt-1 block min-h-11 w-full rounded-md border border-stone-300 bg-white px-3"
-        >
-          {rows.map((r) => (
-            <option key={subjectKey(r.subject)} value={subjectKey(r.subject)}>
-              {r.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {!row.editable && <p className="text-sm text-stone-600">A Parent always has Act in every Area.</p>}
-      <ul aria-label={`Access of ${row.label}`} className="divide-y divide-stone-200 rounded-lg bg-white">
-        {AREAS.map((area) => (
-          <li key={area} className="flex items-center justify-between gap-3 px-4 py-2">
-            <div className="min-w-0">
-              <label htmlFor={`access-${area}`} className="font-medium">
-                {AREA_NAMES[area]}
-              </label>
-              {row.actsAs && row.actsAs[area] !== row.levels[area] && (
-                <p className="text-sm text-stone-500">acts as {ACCESS_LEVEL_NAMES[row.actsAs[area]]}</p>
-              )}
-            </div>
-            <select
-              id={`access-${area}`}
-              value={row.levels[area]}
-              disabled={!row.editable || saving !== null}
-              onChange={(e) => void change(area, e.target.value as AccessLevel)}
-              className="min-h-11 rounded-md border border-stone-300 bg-white px-2 disabled:opacity-60"
-            >
-              {ACCESS_LEVELS.map((level) => (
-                <option key={level} value={level}>
-                  {ACCESS_LEVEL_NAMES[level]}
+      <div className="columns">
+        <div className="col">
+          <div className="levels-help">
+            {ACCESS_LEVELS.map((level) => (
+              <p key={level}>
+                <span className="term">{ACCESS_LEVEL_NAMES[level]}</span>: {LEVEL_HELP[level]}
+              </p>
+            ))}
+            <p>
+              An Agent never gets more than its Member. Whatever its Access, an Agent&apos;s deleting, assigning a Chore,
+              changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder wait as a
+              Proposal.
+            </p>
+          </div>
+          <label className="field">
+            <span>Whose Access</span>
+            <select value={subjectKey(row.subject)} onChange={(e) => setSelected(e.target.value)} className="select">
+              {rows.map((r) => (
+                <option key={subjectKey(r.subject)} value={subjectKey(r.subject)}>
+                  {r.label}
                 </option>
               ))}
             </select>
-          </li>
-        ))}
-      </ul>
+          </label>
+        </div>
+        <div className="col">
+          {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
+          {!row.editable && <p className="meta">A Parent always has Act in every Area.</p>}
+          <ul aria-label={`Access of ${row.label}`} className="list">
+            {AREAS.map((area) => (
+              <li key={area}>
+                <div className="row-main">
+                  <label htmlFor={`access-${area}`} className="row-title">
+                    {AREA_NAMES[area]}
+                  </label>
+                  {row.actsAs && row.actsAs[area] !== row.levels[area] && (
+                    <p className="meta-minor">acts as {ACCESS_LEVEL_NAMES[row.actsAs[area]]}</p>
+                  )}
+                </div>
+                <select
+                  id={`access-${area}`}
+                  value={row.levels[area]}
+                  disabled={!row.editable || saving !== null}
+                  onChange={(e) => void change(area, e.target.value as AccessLevel)}
+                  className="select level-select"
+                >
+                  {ACCESS_LEVELS.map((level) => (
+                    <option key={level} value={level}>
+                      {ACCESS_LEVEL_NAMES[level]}
+                    </option>
+                  ))}
+                </select>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
     </section>
   );
 }

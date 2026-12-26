@@ -7,7 +7,7 @@ function Warning() {
   const warning = backupWarning(useQuery(api.backups.status, {}), useNow());
   if (!warning) return null;
   return (
-    <p role="alert" className="mx-4 mb-2 rounded-lg bg-amber-100 px-4 py-3 text-sm text-amber-900">
+    <p role="alert" className="notice">
       {warning.since === null
         ? "No Backup of the Family's data has been recorded yet."
         : `The newest Backup of the Family's data is from ${new Date(warning.since).toLocaleString()}: the nightly Backups have stopped.`}{" "}

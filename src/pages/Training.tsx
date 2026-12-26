@@ -17,7 +17,7 @@ import {
   type WeightUnit,
 } from "../../convex/lib/trainingRules";
 import { LoadedCurrent, PageMessage, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Message, type Notify } from "../design/changedSince";
-import { input, primary, secondary } from "../design/choresUi";
+import { Empty } from "../design/Empty";
 import { ShowErrorMessage } from "../design/notices";
 import { TrainingNav } from "../design/trainingUi";
 import { userMessage } from "../lib/errors";
@@ -40,8 +40,10 @@ const SET_KIND_NAMES: Record<SetKind, string> = { warmup: "Warm-up", normal: "Se
 // changes their own; anyone else's waits as a Proposal for a Child.
 export function Training({ viewer }: { viewer: Doc<"members"> }) {
   return (
-    <section className="space-y-6 pt-4">
-      <h1 className="text-2xl font-semibold">Training</h1>
+    <section className="page page-columns">
+      <div className="page-head">
+        <h1>Training</h1>
+      </div>
       <TrainingNav />
       <ShowErrorMessage>
         <TrainingContent viewer={viewer} />
@@ -64,88 +66,90 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
   const memberId = whose === "" ? undefined : (whose as Id<"members">);
 
   return (
-    <div className="space-y-6">
+    <>
       <PageMessage message={message} />
-      {logging ? (
-        <div className="space-y-2 rounded-lg bg-white p-4">
-          <h2 className="text-lg font-semibold">Log a Workout</h2>
-          <WorkoutForm
-            viewer={viewer}
-            members={members}
-            catalog={catalog.exercises}
-            unit={unit}
-            prefill={logging.prefill}
-            onCancel={() => setLogging(false)}
-            onSaved={(text) => {
-              setLogging(false);
-              setMessage(text);
-            }}
-          />
+      <div className="columns">
+        <div className="col">
+          {logging ? (
+            <div className="card gap-4">
+              <h2>Log a Workout</h2>
+              <WorkoutForm
+                viewer={viewer}
+                members={members}
+                catalog={catalog.exercises}
+                unit={unit}
+                prefill={logging.prefill}
+                onCancel={() => setLogging(false)}
+                onSaved={(text) => {
+                  setLogging(false);
+                  setMessage(text);
+                }}
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary btn-block"
+              onClick={() => {
+                setMessage(null);
+                setLogging({});
+              }}
+            >
+              Log a Workout
+            </button>
+          )}
+
+          {!logging && (
+            <ProgramCard
+              key={memberId ?? viewer._id}
+              memberId={memberId ?? viewer._id}
+              own={(memberId ?? viewer._id) === viewer._id}
+              unit={unit}
+              notify={setMessage}
+              onLog={(prefill) => {
+                setMessage(null);
+                setLogging({ prefill });
+              }}
+            />
+          )}
         </div>
-      ) : (
-        <button
-          type="button"
-          className={`${primary} w-full`}
-          onClick={() => {
-            setMessage(null);
-            setLogging({});
-          }}
-        >
-          Log a Workout
-        </button>
-      )}
 
-      {!logging && (
-        <ProgramCard
-          key={memberId ?? viewer._id}
-          memberId={memberId ?? viewer._id}
-          own={(memberId ?? viewer._id) === viewer._id}
-          unit={unit}
-          notify={setMessage}
-          onLog={(prefill) => {
-            setMessage(null);
-            setLogging({ prefill });
-          }}
-        />
-      )}
+        <div className="col">
+          <div className="field-row flex-wrap items-end">
+            <label className="field">
+              <span>Whose Workouts</span>
+              <select value={whose} onChange={(e) => setWhose(e.target.value)} className="select">
+                <option value="">Everyone's</option>
+                {members.map((m) => (
+                  <option key={m._id} value={m._id}>
+                    {m._id === viewer._id ? "Mine" : m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field narrow w-28">
+              <span>Weights in</span>
+              <select
+                value={unit}
+                onChange={(e) => {
+                  setMessage(null);
+                  setUnit({ unit: e.target.value as WeightUnit }).catch((err: unknown) => setMessage(userMessage(err)));
+                }}
+                className="select"
+              >
+                <option value="kg">kg</option>
+                <option value="lb">lb</option>
+              </select>
+            </label>
+          </div>
 
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="block min-w-0 flex-1">
-          <span className="text-sm font-medium">Whose Workouts</span>
-          <select
-            value={whose}
-            onChange={(e) => setWhose(e.target.value)}
-            className={input}
-          >
-            <option value="">Everyone's</option>
-            {members.map((m) => (
-              <option key={m._id} value={m._id}>
-                {m._id === viewer._id ? "Mine" : m.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block w-28">
-          <span className="text-sm font-medium">Weights in</span>
-          <select
-            value={unit}
-            onChange={(e) => {
-              setMessage(null);
-              setUnit({ unit: e.target.value as WeightUnit }).catch((err: unknown) => setMessage(userMessage(err)));
-            }}
-            className={input}
-          >
-            <option value="kg">kg</option>
-            <option value="lb">lb</option>
-          </select>
-        </label>
+          <div className="section gap-3">
+            <h2>History</h2>
+            <History key={whose} memberId={memberId} viewer={viewer} members={members} catalog={catalog.exercises} unit={unit} notify={setMessage} />
+          </div>
+        </div>
       </div>
-
-      <div className="space-y-3">
-        <h2 className="text-lg font-semibold">History</h2>
-        <History key={whose} memberId={memberId} viewer={viewer} members={members} catalog={catalog.exercises} unit={unit} notify={setMessage} />
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -168,18 +172,18 @@ function History({
   const { results, status, loadMore } = usePaginatedQuery(api.workouts.list, { memberId }, { initialNumItems: WORKOUTS_PAGE });
   const notifyWhileShown = useNotifyWhileShown(notify, status !== "LoadingFirstPage");
   if (status === "LoadingFirstPage") return null;
-  if (results.length === 0) return <p className="text-sm text-stone-600">No Workouts yet.</p>;
+  if (results.length === 0) return <Empty>No Workouts yet.</Empty>;
   return (
     <>
-      <ul aria-label="Workouts" className="space-y-3">
+      <ul aria-label="Workouts" className="cards">
         {results.map((w) => (
-          <li key={w._id} className="space-y-3 rounded-lg bg-white p-4">
+          <li key={w._id} className="card">
             <WorkoutItem w={w} viewer={viewer} members={members} catalog={catalog} unit={unit} notify={notifyWhileShown} />
           </li>
         ))}
       </ul>
       {status === "CanLoadMore" && (
-        <button type="button" className={`${secondary} w-full`} onClick={() => loadMore(WORKOUTS_PAGE)}>
+        <button type="button" className="btn btn-secondary btn-block" onClick={() => loadMore(WORKOUTS_PAGE)}>
           Show older Workouts
         </button>
       )}
@@ -192,18 +196,18 @@ function WorkoutText({ w, unit }: { w: Workout; unit: WeightUnit }) {
   return (
     <>
       <div className="min-w-0">
-        <p className="break-words font-medium">{w.title}</p>
-        <p className="text-sm text-stone-600">{meta.join(" · ")}</p>
+        <p className="row-title">{w.title}</p>
+        <p className="meta">{meta.join(" · ")}</p>
       </div>
-      <ul aria-label={`Exercises of ${w.title}`} className="space-y-1 text-sm">
+      <ul aria-label={`Exercises of ${w.title}`} className="exercise-lines">
         {w.exercises.map((e, i) => (
-          <li key={i} className="break-words">
-            <span className="font-medium">{e.name}</span>
+          <li key={i}>
+            <span className="exercise-name">{e.name}</span>
             {e.equipment ? ` (${e.equipment})` : ""}: {setsText(e.sets, unit)}
           </li>
         ))}
       </ul>
-      {w.notes && <p className="whitespace-pre-wrap break-words text-sm text-stone-600">{w.notes}</p>}
+      {w.notes && <p className="meta whitespace-pre-wrap">{w.notes}</p>}
     </>
   );
 }
@@ -248,15 +252,15 @@ function WorkoutItem({
   return (
     <>
       <WorkoutText w={w} unit={unit} />
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <div className="flex gap-3">
-        <button type="button" disabled={busy} className={`${secondary} flex-1`} onClick={edit}>
+      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
+      <div className="btn-row">
+        <button type="button" disabled={busy} className="btn btn-secondary" onClick={edit}>
           Edit
         </button>
         <button
           type="button"
           disabled={busy}
-          className={`${secondary} flex-1`}
+          className="btn btn-secondary"
           onClick={() => {
             if (!window.confirm(`Delete the Workout ${w.title}?`)) return;
             setBusy(true);
@@ -376,6 +380,7 @@ function WorkoutForm({
   const edit = useMutation(api.workouts.edit);
   const initial = editing?.opened;
   const changed = editing !== undefined && editing.now.version !== editing.opened.version;
+  const loaded = editing !== undefined && editing.loads > 0;
   // As it was when the form opened: the weights were typed in that unit.
   const [unit] = useState(unitNow);
   const start = initial ?? prefill;
@@ -438,17 +443,17 @@ function WorkoutForm({
   }
 
   return (
-    <form onSubmit={submit} aria-label={initial ? `Change ${initial.title}` : "Log a Workout"} className="space-y-4">
-      {editing && editing.loads > 0 && <LoadedCurrent changed={changed} />}
+    <form onSubmit={submit} aria-label={initial ? `Change ${initial.title}` : "Log a Workout"} className={`form gap-4 ${editing && (changed || !loaded) ? "pt-4" : ""}`}>
+      {loaded && <LoadedCurrent changed={changed} />}
       <datalist id="exercise-names">
         {catalog.map((e) => (
           <option key={e.id} value={e.name} />
         ))}
       </datalist>
       {!initial && members.length > 1 && (
-        <label className="block">
-          <span className="text-sm font-medium">Whose</span>
-          <select value={memberId} onChange={(e) => setMemberId(e.target.value)} disabled={pending} className={input}>
+        <label className="field">
+          <span>Whose</span>
+          <select value={memberId} onChange={(e) => setMemberId(e.target.value)} disabled={pending} className="input">
             {members.map((m) => (
               <option key={m._id} value={m._id}>
                 {m._id === viewer._id ? "Mine" : m.name}
@@ -457,18 +462,18 @@ function WorkoutForm({
           </select>
         </label>
       )}
-      <label className="block">
-        <span className="text-sm font-medium">Workout</span>
-        <input required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} readOnly={pending} placeholder="Leg day" className={input} />
+      <label className="field">
+        <span>Workout</span>
+        <input required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} readOnly={pending} placeholder="Leg day" className="input" />
       </label>
-      <div className="flex gap-3">
-        <label className="block min-w-0 flex-1">
-          <span className="text-sm font-medium">When</span>
-          <input required type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} readOnly={pending} className={input} />
+      <div className="field-row">
+        <label className="field">
+          <span>When</span>
+          <input required type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} readOnly={pending} className="input" />
         </label>
-        <label className="block w-28">
-          <span className="text-sm font-medium">Minutes</span>
-          <input type="number" inputMode="numeric" min={1} max={1440} step={1} value={duration} onChange={(e) => setDuration(e.target.value)} readOnly={pending} className={input} />
+        <label className="field narrow w-28">
+          <span>Minutes</span>
+          <input type="number" inputMode="numeric" min={1} max={1440} step={1} value={duration} onChange={(e) => setDuration(e.target.value)} readOnly={pending} className="input" />
         </label>
       </div>
 
@@ -476,10 +481,10 @@ function WorkoutForm({
         const exercise = byId.get(e.exerciseId);
         const fields = exercise ? SET_FIELDS[exercise.type] : [];
         return (
-          <fieldset key={e.key} className="space-y-3 rounded-lg border border-stone-200 p-3">
-            <legend className="px-1 text-sm font-medium">Exercise {i + 1}</legend>
-            <label className="block">
-              <span className="text-sm font-medium">Exercise</span>
+          <fieldset key={e.key} className="card secondary">
+            <legend className="legend">Exercise {i + 1}</legend>
+            <label className="field">
+              <span>Exercise</span>
               <input
                 list="exercise-names"
                 value={e.name}
@@ -500,25 +505,25 @@ function WorkoutForm({
                 }}
                 readOnly={pending}
                 placeholder="Barbell Squat"
-                className={input}
+                className="input"
               />
             </label>
-            {exercise && <p className="text-xs text-stone-600">{EXERCISE_TYPE_NAMES[exercise.type]}</p>}
-            <label className="block">
-              <span className="text-sm font-medium">Equipment</span>
-              <input maxLength={50} value={e.equipment} onChange={(ev) => change(e.key, (d) => ({ ...d, equipment: ev.target.value }))} readOnly={pending} className={input} />
+            {exercise && <p className="meta fine">{EXERCISE_TYPE_NAMES[exercise.type]}</p>}
+            <label className="field">
+              <span>Equipment</span>
+              <input maxLength={50} value={e.equipment} onChange={(ev) => change(e.key, (d) => ({ ...d, equipment: ev.target.value }))} readOnly={pending} className="input" />
             </label>
             {exercise && (
-              <ol aria-label={`Sets of ${exercise.name}`} className="space-y-2">
+              <ol aria-label={`Sets of ${exercise.name}`} className="set-list">
                 {e.sets.map((s, j) => (
-                  <li key={j} className="flex flex-wrap items-end gap-2">
-                    <label className="block w-28">
-                      <span className="text-xs font-medium">Set {j + 1}</span>
+                  <li key={j} className="set-row">
+                    <label className="field w-28">
+                      <span className="set-label">Set {j + 1}</span>
                       <select
                         value={s.kind}
                         onChange={(ev) => change(e.key, (d) => ({ ...d, sets: d.sets.map((x, k) => (k === j ? { ...x, kind: ev.target.value as SetKind } : x)) }))}
                         disabled={pending}
-                        className={input}
+                        className="input"
                       >
                         {SET_KINDS.map((k) => (
                           <option key={k} value={k}>
@@ -537,15 +542,15 @@ function WorkoutForm({
                     )
                       .filter(([field]) => fields.includes(field))
                       .map(([, label, key, mode]) => (
-                        <label key={key} className="block w-20">
-                          <span className="text-xs font-medium">{label}</span>
+                        <label key={key} className="field w-20">
+                          <span className="set-label">{label}</span>
                           <input
                             inputMode={mode}
                             maxLength={8}
                             value={s[key]}
                             onChange={(ev) => change(e.key, (d) => ({ ...d, sets: d.sets.map((x, k) => (k === j ? { ...x, [key]: ev.target.value } : x)) }))}
                             readOnly={pending}
-                            className={input}
+                            className="input"
                           />
                         </label>
                       ))}
@@ -553,7 +558,7 @@ function WorkoutForm({
                       type="button"
                       disabled={pending}
                       aria-label={`Remove Set ${j + 1}`}
-                      className="min-h-11 px-2 text-sm text-stone-600"
+                      className="btn btn-quiet btn-neutral"
                       onClick={() => change(e.key, (d) => ({ ...d, sets: d.sets.filter((_, k) => k !== j) }))}
                     >
                       Remove
@@ -562,16 +567,16 @@ function WorkoutForm({
                 ))}
               </ol>
             )}
-            <div className="flex gap-3">
+            <div className="btn-row">
               <button
                 type="button"
                 disabled={pending || !exercise || e.sets.length >= MAX_SETS}
-                className={`${secondary} flex-1`}
+                className="btn btn-secondary"
                 onClick={() => change(e.key, (d) => ({ ...d, sets: [...d.sets, d.sets.length > 0 ? { ...d.sets[d.sets.length - 1] } : emptySet()] }))}
               >
                 Add a Set
               </button>
-              <button type="button" disabled={pending} className={`${secondary} flex-1`} onClick={() => setExercises((list) => list.filter((x) => x.key !== e.key))}>
+              <button type="button" disabled={pending} className="btn btn-secondary" onClick={() => setExercises((list) => list.filter((x) => x.key !== e.key))}>
                 Remove Exercise
               </button>
             </div>
@@ -581,25 +586,25 @@ function WorkoutForm({
       <button
         type="button"
         disabled={pending || exercises.length >= MAX_EXERCISES}
-        className={`${secondary} w-full`}
+        className="btn btn-secondary btn-block"
         onClick={() => setExercises((list) => [...list, { key: nextKey++, exerciseId: "", name: "", equipment: "", notes: "", sets: [emptySet()] }])}
       >
         Add an Exercise
       </button>
       <AddExercise />
 
-      <label className="block">
-        <span className="text-sm font-medium">Notes (optional)</span>
-        <textarea maxLength={1000} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} readOnly={pending} className={input} />
+      <label className="field">
+        <span>Notes (optional)</span>
+        <textarea maxLength={1000} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} readOnly={pending} className="textarea" />
       </label>
       <SaveProblem what="Workout" changed={changed} pending={pending} error={error} onLoad={editing?.load}>
         {editing && <WorkoutText w={editing.now} unit={unitNow} />}
       </SaveProblem>
-      <div className="flex gap-3">
-        <button type="submit" aria-disabled={pending} className={`${primary} min-h-12 flex-1`}>
+      <div className="btn-row">
+        <button type="submit" aria-disabled={pending} className="btn btn-primary btn-lg">
           {pending ? "Saving…" : initial ? "Save" : "Log"}
         </button>
-        <button type="button" disabled={pending} onClick={onCancel} className={`${secondary} min-h-12 flex-1`}>
+        <button type="button" disabled={pending} onClick={onCancel} className="btn btn-secondary btn-lg">
           Cancel
         </button>
       </div>
@@ -620,9 +625,9 @@ function AddExercise() {
 
   if (!open) {
     return (
-      <div className="space-y-1">
-        {done && <p role="status" className="text-sm text-brand-700">{done}</p>}
-        <button type="button" className="min-h-11 text-sm font-medium text-brand-700" onClick={() => setOpen(true)}>
+      <div className="form gap-1">
+        {done && <p role="status" className="form-msg status-msg">{done}</p>}
+        <button type="button" className="btn btn-quiet btn-accent btn-inline" onClick={() => setOpen(true)}>
           Not in the list? Add an Exercise
         </button>
       </div>
@@ -651,14 +656,14 @@ function AddExercise() {
     if (!pending && name.trim() !== "") void save();
   };
   return (
-    <div role="group" aria-label="Add an Exercise" onKeyDown={onEnter} className="space-y-3 rounded-lg bg-stone-50 p-3">
-      <label className="block">
-        <span className="text-sm font-medium">Exercise</span>
-        <input maxLength={100} value={name} onChange={(e) => setName(e.target.value)} readOnly={pending} className={input} />
+    <div role="group" aria-label="Add an Exercise" onKeyDown={onEnter} className="card secondary">
+      <label className="field">
+        <span>Exercise</span>
+        <input maxLength={100} value={name} onChange={(e) => setName(e.target.value)} readOnly={pending} className="input" />
       </label>
-      <label className="block">
-        <span className="text-sm font-medium">Records</span>
-        <select value={type} onChange={(e) => setType(e.target.value as ExerciseType)} disabled={pending} className={input}>
+      <label className="field">
+        <span>Records</span>
+        <select value={type} onChange={(e) => setType(e.target.value as ExerciseType)} disabled={pending} className="input">
           {EXERCISE_TYPES.map((t) => (
             <option key={t} value={t}>
               {EXERCISE_TYPE_NAMES[t]}
@@ -666,16 +671,16 @@ function AddExercise() {
           ))}
         </select>
       </label>
-      <label className="block">
-        <span className="text-sm font-medium">Equipment (optional)</span>
-        <input maxLength={50} value={equipment} onChange={(e) => setEquipment(e.target.value)} readOnly={pending} className={input} />
+      <label className="field">
+        <span>Equipment (optional)</span>
+        <input maxLength={50} value={equipment} onChange={(e) => setEquipment(e.target.value)} readOnly={pending} className="input" />
       </label>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <div className="flex gap-3">
-        <button type="button" disabled={pending || name.trim() === ""} className={`${primary} flex-1`} onClick={() => void save()}>
+      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
+      <div className="btn-row">
+        <button type="button" disabled={pending || name.trim() === ""} className="btn btn-primary" onClick={() => void save()}>
           Add
         </button>
-        <button type="button" disabled={pending} className={`${secondary} flex-1`} onClick={() => setOpen(false)}>
+        <button type="button" disabled={pending} className="btn btn-secondary" onClick={() => setOpen(false)}>
           Cancel
         </button>
       </div>
