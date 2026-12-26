@@ -286,12 +286,11 @@ const Standing = ({ isTaken }: { isTaken: boolean }) => (
 
 // Never where the button to mark it was: the second tap of two would press it.
 function Back({ dose, what, now, saving, onBack }: { dose: Mark; what: string; now: number; saving: boolean; onBack: (ask?: string) => void }) {
-  const isEasy = canUndo(dose, now);
+  const back = canUndo(dose, now) ? "Undo" : "Take the mark back";
   const asWhat = dose.status === "missed" ? "missed" : "taken";
-  const back = isEasy ? "Undo" : "Take the mark back";
-  const ask = isEasy ? undefined : `${whoText(dose, true)} marked this as ${asWhat} ${atText(dose.at, now)}. Take the mark back? Everyone who sees this Dose then reads that you did.`;
+  const ask = `${whoText(dose, true)} marked this as ${asWhat} ${atText(dose.at, now)}. Take the mark back? Everyone who sees this Dose then reads that you did.`;
   return (
-    <button type="button" aria-disabled={saving} aria-label={saving ? undefined : `${back}: ${what}`} onClick={() => onBack(ask)} className="btn btn-quiet btn-inline">
+    <button type="button" aria-disabled={saving} aria-label={saving ? undefined : `${back}: ${what}`} onClick={() => onBack(canUndo(dose, Date.now()) ? undefined : ask)} className="btn btn-quiet btn-inline">
       {saving ? "Saving…" : back}
     </button>
   );
@@ -299,7 +298,7 @@ function Back({ dose, what, now, saving, onBack }: { dose: Mark; what: string; n
 
 // When the last one was, and no word about when the next may be.
 function AsNeededRow({ d, now, mayMark, isSameDay, during }: RowProps & { d: AsNeeded }) {
-  const { medicationId, name, amount, last } = d;
+  const { medicationId, name, amount, last, takenBack } = d;
   const [newest, ...before] = last;
   const mark = useMutation(api.health.markDose);
   const takeBack = useMutation(api.health.takeBackDose);
@@ -314,6 +313,11 @@ function AsNeededRow({ d, now, mayMark, isSameDay, during }: RowProps & { d: AsN
           {already && "The last one changed just before you tapped, so yours is not added. If you took another one, mark it again. "}
           {newest ? `Last one ${atText(newest.at, now)} by ${whoText(newest)} · ${sinceText(newest.at, now)}` : "None marked yet"}
         </p>
+        {takenBack && (
+          <p className="meta">
+            {whoText(takenBack, true)} took a mark back {atText(takenBack.at, now)}.
+          </p>
+        )}
         {before.length > 0 && <p className="meta">Before that: {before.map((m) => `${atText(m.at, now)} by ${whoText(m)}`).join("; ")}</p>}
         {mayMark && newest && (
           <Back dose={newest} what={`${what}, the last one`} now={now} saving={false} onBack={(question) => void press(() => takeBack({ doseId: newest._id, at: newest.at }), question)} />

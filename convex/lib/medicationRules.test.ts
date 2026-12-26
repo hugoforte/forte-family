@@ -136,8 +136,14 @@ describe("dueIn", () => {
     expect(found.map((d) => new Date(d.dueAt).toISOString().slice(0, 16))).toEqual(["2026-03-08T07:30", "2026-03-08T07:30"]);
   });
 
+  it("leaves a time after the skipped hour where it is, also beside one that moves past it", () => {
+    // 2:30 is due at 3:30 that day, and 3:00 stays 3:00.
+    const found = dueIn([schedule({ times: [2 * 60 + 30, 3 * 60] })], Date.UTC(2026, 2, 8, 5), Date.UTC(2026, 2, 9, 4));
+    expect(found.map((d) => d.dueAt)).toEqual([Date.UTC(2026, 2, 8, 7), Date.UTC(2026, 2, 8, 7, 30)]);
+  });
+
   it("says the same of one Dose whatever the times that are asked about", () => {
-    const schedules = [schedule({ times: [0, 90, 150, 210, 1439] })];
+    const schedules = [schedule({ times: [0, 90, 150, 180, 210, 1439] })];
     const [from, until] = [Date.UTC(2026, 2, 7, 5), Date.UTC(2026, 2, 10, 4)];
     for (const { dueAt } of dueIn(schedules, from, until)) expect(dueIn(schedules, dueAt, dueAt + 1).map((d) => d.dueAt)).toEqual([dueAt]);
   });

@@ -25,7 +25,7 @@ type Props<Opened, Typed> = {
 
 // A page of Health with a list and one form: Visits, and Medications. The form
 // takes the place of the lists while it is open. What is typed lives above the
-// page (openForm.tsx). A button that opens the form says which record in
+// page (openForm.tsx). A button that opens the form says with which record in
 // data-opens, "new" for none, and gets the focus back when the form closes.
 export function HealthFormPage<Opened extends { _id: string }, Typed>(props: Props<Opened, Typed>) {
   return (
@@ -92,7 +92,7 @@ function Content<Opened extends { _id: string }, Typed>({ title, what, lost, ope
   const lists = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (form) {
-      opener.current = form.opened?._id ?? "new";
+      opener.current = form.opener;
       setWhose(form.whose);
     } else if (opener.current !== null) {
       if (document.activeElement === document.body) lists.current?.querySelector<HTMLElement>(`[data-opens="${opener.current}"]`)?.focus();

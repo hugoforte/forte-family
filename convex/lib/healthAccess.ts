@@ -316,21 +316,25 @@ export async function readDosesDue(ctx: QueryCtx | MutationCtx, medication: Doc<
 }
 
 // The Doses of one Medication that were taken as needed, newest first: those
-// from a time on, at most `limit`, and always the last one. One taken back is
-// left out.
-export async function readDosesAsNeeded(ctx: QueryCtx | MutationCtx, medication: Doc<"medications">, from: number, limit: number): Promise<Doc<"doses">[]> {
+// from a time on, at most `limit`, and always the last one. And the mark that
+// was taken back last, among those that are newer.
+export async function readDosesAsNeeded(ctx: QueryCtx | MutationCtx, medication: Doc<"medications">, from: number, limit: number): Promise<{ found: Doc<"doses">[]; takenBack?: Doc<"doses"> }> {
   const found: Doc<"doses">[] = [];
+  let takenBack: Doc<"doses"> | undefined;
   const newestFirst = ctx.db
     .query("doses")
     .withIndex("by_medication_due", (q) => q.eq("medicationId", medication._id).eq("dueAt", undefined))
     .order("desc");
   for await (const dose of newestFirst) {
-    if (dose.status !== "taken") continue;
+    if (dose.status !== "taken") {
+      if (!takenBack || dose.at > takenBack.at) takenBack = dose;
+      continue;
+    }
     if (found.length > 0 && dose.at < from) break;
     found.push(dose);
     if (found.length >= limit) break;
   }
-  return found;
+  return { found, takenBack };
 }
 
 // One marked Dose, and whose it is.

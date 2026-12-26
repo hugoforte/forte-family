@@ -222,7 +222,13 @@ describe("a Proposal about a Child's Health", () => {
         { now: was, then: { ...was, times: [540] }, starts: "now" },
         "Changes when.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeWhite tablet 10 mgEvery day at 9:00 AMIt starts as soon as you approve it: what is still to come today follows it.",
       ],
-      ["medication.edit", { now: was, then: { ...was, name: "Oval tablet" }, starts: "tomorrow" }, "Changes the name.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeOval tablet 10 mgEvery day at 8:00 AM"],
+      ["medication.edit", { now: was, then: { ...was, name: "Oval tablet" } }, "Changes the name.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeOval tablet 10 mgEvery day at 8:00 AM"],
+      // It brings a change forward that waits for tomorrow.
+      [
+        "medication.edit",
+        { now: was, then: { ...was, name: "Oval tablet" }, starts: "now" },
+        "Changes the name.It is nowWhite tablet 10 mgEvery day at 8:00 AMIt would becomeOval tablet 10 mgEvery day at 8:00 AMIt starts as soon as you approve it: what is still to come today follows it.",
+      ],
     ])("shows a Parent %s before they decide: %o", (kind, change, text) => {
       state.pending = [entry("m", "pending", { area: "health", kind, summary: "Change a Medication for Robin" })];
       state.proposed = { m: change };

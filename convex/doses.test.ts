@@ -113,6 +113,16 @@ describe("a Dose", () => {
     expect(await doses(t)).toHaveLength(1);
   });
 
+  it("that was marked early is still in sight on its day once the Medication is stopped", async () => {
+    const t = newTest();
+    const f = await family(t);
+    const medicationId = await added(f);
+    vi.setSystemTime(at(20));
+    await f.pat.mutation(api.health.markDose, { medicationId, dueAt: at(8, 0, 1), status: "taken" });
+    await f.pat.mutation(api.health.stopMedication, { medicationId, version: 1 });
+    expect(await read(f.sam, f.samId, at(0, 0, 1))).toEqual(["08:00 taken by Pat at 20:00"]);
+  });
+
   it("can be marked after midnight for the day before, and stays that day's", async () => {
     const t = newTest();
     const f = await family(t);
@@ -144,7 +154,8 @@ describe("a Dose", () => {
     for (const status of ["takenBack", "Taken", undefined, 1]) {
       expect(await refusal(f.pat.mutation(api.health.markDose, { medicationId, dueAt: at(8), status } as never))).toBe("A Dose is marked as taken or as missed");
     }
-    for (const dueAt of [NaN, Infinity, "8", null]) {
+    // Half a millisecond before a Dose is no other Dose.
+    for (const dueAt of [NaN, Infinity, "8", null, at(8) - 0.5]) {
       expect(await refusal(f.pat.mutation(api.health.markDose, { medicationId, dueAt, status: "taken" } as never))).toBe("A Dose needs the time that it was due");
     }
   });
@@ -243,8 +254,16 @@ describe("a Dose taken as needed", () => {
     const [second] = await last(f.pat, f);
     await f.sam.mutation(api.health.takeBackDose, { doseId: second._id, at: second.at });
     expect((await last(f.pat, f)).map((d) => d._id)).toEqual([first._id]);
+    // Someone may have seen it and gone, so it says who took it back, until
+    // the next one is marked.
+    const takenBack = async () => (await day(f.alex, f.samId)).asNeeded[0].takenBack;
+    expect(await takenBack()).toMatchObject({ status: "takenBack", at: at(12), by: { name: "Sam", isMe: false } });
+    expect((await day(f.alex, f.samId, at(0, 0, 1))).asNeeded[0].takenBack).toBeUndefined();
     // Whoever still saw that one looks again.
     expect(await f.pat.mutation(api.health.markDose, { medicationId, status: "taken", last: second._id })).toEqual({ status: "already" });
+    vi.setSystemTime(at(13));
+    await f.pat.mutation(api.health.markDose, { medicationId, status: "taken", last: first._id });
+    expect(await takenBack()).toBeUndefined();
   });
 
   it("cannot be missed, or be marked for a Medication with times", async () => {
@@ -507,6 +526,24 @@ describe("a Child's Medication", () => {
     const { proposalId } = await ASKS[0].make(f, "");
     expect(await refusal(f.pat.query(api.health.proposed, { proposalId: proposalId! }))).toBe("This is about a Medication. Close the app and open it again to see it.");
     expect(await refusal(f.pat.query(api.health.proposedVisit, { proposalId: proposalId! }))).toBe(NO_SUCH_RECORD);
+  });
+
+  it("says when it starts only where approving moves the start, also with a new name alone", async () => {
+    const t = newTest();
+    const f = await family(t);
+    const medicationId = await added(f);
+    const shown = async (version: number, starts: "now" | "tomorrow", fields: MedicationFields) => {
+      const { proposalId } = (await f.sam.mutation(api.health.editMedication, { medicationId, version, starts, ...fields })) as { proposalId: Id<"proposals"> };
+      const about = await f.pat.query(api.health.proposedMedication, { proposalId });
+      await f.pat.mutation(api.proposals.decide, { proposalId, approve: false });
+      return about!.starts;
+    };
+    expect(await shown(1, "now", { ...TABLET, name: "Oval tablet" })).toBeUndefined();
+    expect(await shown(1, "tomorrow", TYPED)).toBe("tomorrow");
+    // 20 mg waits for tomorrow. A new name with "Now" brings it forward.
+    await f.pat.mutation(api.health.editMedication, { medicationId, version: 1, starts: "tomorrow", ...TABLET, amount: "20 mg" });
+    expect(await shown(2, "now", TYPED)).toBe("now");
+    expect(await shown(2, "tomorrow", TYPED)).toBeUndefined();
   });
 
   it("starts when a Parent says yes, not when the Child asked", async () => {

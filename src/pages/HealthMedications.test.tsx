@@ -436,6 +436,16 @@ describe("a mark that was wrong", () => {
     await act(async () => {});
   });
 
+  it("is asked about from the tenth minute on, also between two looks at the clock", async () => {
+    now(due("white", "White tablet", MORNING, mark(NOW - 9 * MIN - 30_000)));
+    show();
+    confirmed.mockReturnValue(false);
+    vi.advanceTimersByTime(30_000);
+    fireEvent.click(button(/^Undo: White/));
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(state.calls).toEqual([]);
+  });
+
   it("is taken back after a question that says whose it is and when, later or by another", async () => {
     now(due("white", "White tablet", MORNING, mark(day(26, 8, 5))), due("oval", "Oval tablet", MORNING, mark(day(26, 9, 59), avery, "missed", "d2")));
     show();
@@ -476,6 +486,12 @@ describe("a Medication taken as needed", () => {
     state.asNeeded.dana = [asNeeded([])];
     show();
     expect(rows("As needed")).toEqual(["Blue drops 2 dropsNone marked yetMark as taken"]);
+  });
+
+  it("says who took a mark back, and when", () => {
+    state.asNeeded.dana = [{ ...asNeeded([before]), takenBack: mark(day(26, 9), avery, "takenBack", "d3") } as AsNeeded];
+    show();
+    expect(rows("As needed")[0]).toMatch(/^Blue drops 2 dropsLast one yesterday, 10:30 PM by you · 11 h agoAvery Marlowe took a mark back at 9:00 AM\.Take the mark back/);
   });
 
   it("is marked after the last one that was in sight", async () => {
@@ -561,6 +577,10 @@ describe("the list of Medications", () => {
     fireEvent.click(button("Add Pink syrup again"));
     expect(screen.getByRole("heading", { name: "Add a Medication" })).toHaveFocus();
     expect([field("Name").value, field("How much").value, field("Time 1").value]).toEqual(["Pink syrup", "5 ml", "08:15"]);
+    // Cancel gives the focus back to the button that opened the form.
+    fireEvent.click(button("Cancel"));
+    expect(button("Add Pink syrup again")).toHaveFocus();
+    fireEvent.click(button("Add Pink syrup again"));
     fireEvent.click(button("Add"));
     await said("Medication added.");
     expect(state.calls).toEqual([["health:addMedication", { memberId: "dana", name: "Pink syrup", amount: "5 ml", times: [495], days: [1, 5], timeZone: zone }]]);

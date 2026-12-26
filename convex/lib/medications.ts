@@ -201,7 +201,9 @@ export async function medicationOf(ctx: QueryCtx, caller: Caller, medicationId: 
 // disagree about it.
 export async function dosesOf(ctx: QueryCtx, caller: Caller, { memberId, from, until }: { memberId: string; from: number; until: number }) {
   if (!(until - from <= MAX_DOSE_DAYS * DAY)) throw new ConvexError(`Doses are given for at most ${MAX_DOSE_DAYS} days`);
-  const { taken, stopped } = await readMedications(ctx, caller, memberId, from);
+  // Also one stopped the day before: a Dose of these days may have been marked
+  // early.
+  const { taken, stopped } = await readMedications(ctx, caller, memberId, from - EARLY);
   const marked = async (dose: Dose) => ({ _id: dose._id, status: dose.status, at: dose.at, by: await whoMarked(ctx, caller, dose) });
   const all = await Promise.all(
     [...taken, ...stopped].map(async (medication) => {
@@ -218,8 +220,12 @@ export async function dosesOf(ctx: QueryCtx, caller: Caller, { memberId, from, u
         }),
       );
       const asNeeded = schedules.filter((s) => isAsNeeded(s) && s.from < until && (s.until === undefined || s.until > from));
-      const last = asNeeded.length === 0 ? [] : await Promise.all((await readDosesAsNeeded(ctx, medication, from, MAX_AS_NEEDED)).map(marked));
-      return { scheduled, asNeeded: asNeeded.map((s) => ({ medicationId, name, amount: s.amount, from: s.from, until: s.until, last })) };
+      if (asNeeded.length === 0) return { scheduled, asNeeded: [] };
+      const { found, takenBack: back } = await readDosesAsNeeded(ctx, medication, from, MAX_AS_NEEDED);
+      const last = await Promise.all(found.map(marked));
+      // Of use to whoever saw that mark, until the next one is made.
+      const takenBack = back && back.at >= Math.max(from, found[0]?.at ?? 0) ? await marked(back) : undefined;
+      return { scheduled, asNeeded: asNeeded.map((s) => ({ medicationId, name, amount: s.amount, from: s.from, until: s.until, last, takenBack })) };
     }),
   );
   return {
@@ -248,7 +254,8 @@ export async function askedMedications(ctx: QueryCtx, caller: Caller, memberId: 
   });
 }
 
-// What a waiting Proposal about a Medication is about, as proposedVisit says it.
+// What a waiting Proposal about a Medication is about, as proposedVisit says
+// it. `starts` is there where approving it changes when or how much.
 export async function proposedMedication(ctx: QueryCtx, caller: Caller, proposalId: string): Promise<{ now?: MedicationFields; then?: MedicationFields; starts?: Starts } | null> {
   const proposal = await openProposal(ctx, caller, proposalId);
   if (!Object.hasOwn(MEDICATION_CHANGES, proposal.kind)) throw new ConvexError(NO_SUCH_RECORD);
@@ -260,10 +267,11 @@ export async function proposedMedication(ctx: QueryCtx, caller: Caller, proposal
     return { then };
   }
   const { medicationId, version } = about(raw);
-  const now = fieldsOf((await openMedication(ctx, caller, medicationId, version)).medication);
+  const { medication } = await openMedication(ctx, caller, medicationId, version);
+  const now = fieldsOf(medication);
   if (proposal.kind !== "medication.edit") return { now };
   const { medicationId: _, version: __, starts, ...then } = edit.parse(raw);
-  return { now, then, starts };
+  return restarts(medication, then, starts, Date.now()) ? { now, then, starts } : { now, then };
 }
 
 export async function addMedication(ctx: MutationCtx, caller: Caller, args: unknown) {
@@ -302,7 +310,7 @@ export async function markDose(ctx: MutationCtx, caller: Caller, args: unknown):
   const medicationId = idOf(o.medicationId);
   const { status, dueAt, last } = o;
   if (status !== "taken" && status !== "missed") throw new ConvexError("A Dose is marked as taken or as missed");
-  if (dueAt !== undefined && !Number.isFinite(dueAt)) throw new ConvexError("A Dose needs the time that it was due");
+  if (dueAt !== undefined && !Number.isInteger(dueAt)) throw new ConvexError("A Dose needs the time that it was due");
   const by = await requireMarking(ctx, caller, () => openMedication(ctx, caller, medicationId));
   const { medication } = await openMedication(ctx, caller, medicationId);
   const now = Date.now();
@@ -313,7 +321,7 @@ export async function markDose(ctx: MutationCtx, caller: Caller, args: unknown):
     }
     // Nothing names this Dose, so what the caller saw does: with another one
     // marked since, theirs may be the same.
-    const [before] = await readDosesAsNeeded(ctx, medication, now, 1);
+    const [before] = (await readDosesAsNeeded(ctx, medication, now, 1)).found;
     if (before?._id !== (last ?? undefined)) return { status: "already" };
     await putDose(ctx, by, medication, undefined, { status, amount: schedule.amount });
     return { status: "marked" };

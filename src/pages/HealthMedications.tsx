@@ -43,7 +43,7 @@ export function HealthMedications({ viewer }: { viewer: Doc<"members"> }) {
           }}
           onAddAgain={(stopped) => {
             clear();
-            medication.open(person._id, null, { start: typedOf(stopped) });
+            medication.open(person._id, null, { start: typedOf(stopped), opener: stopped._id });
           }}
         />
       )}
@@ -189,7 +189,7 @@ function StoppedRow({ viewer, person, people, now, notify, medication, ask, onAd
       </div>
       {!(isChild && ask) && (
         <div className="flex flex-wrap gap-1">
-          <button type="button" aria-label={`Add ${name} again`} onClick={() => onAddAgain(medication)} className="btn btn-quiet btn-accent">
+          <button type="button" data-opens={medicationId} aria-label={`Add ${name} again`} onClick={() => onAddAgain(medication)} className="btn btn-quiet btn-accent">
             Add again
           </button>
           <button type="button" aria-disabled={deleting} aria-label={`${isChild ? "Ask a Parent to delete" : "Delete"} ${name}`} onClick={deleteIt} className="btn btn-danger">

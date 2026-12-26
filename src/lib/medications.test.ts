@@ -87,8 +87,10 @@ describe("a Dose", () => {
   it("says when it is due here, and there where the clocks differ", () => {
     const at = new Date(2026, 11, 26, 8, 0).getTime();
     expect(dueText({ dueAt: at, timeZone: here })).toBe("8:00 AM");
-    const there = new Date(at).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
-    expect(dueText({ dueAt: at, timeZone: "Asia/Kolkata" })).toBe(`8:00 AM (${there} Kolkata time)`);
+    // One of the two shows another time, wherever this runs.
+    const clock = (timeZone: string) => new Date(at).toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit" });
+    const city = ["Kolkata", "Tokyo"].find((name) => clock(`Asia/${name}`) !== "8:00 AM")!;
+    expect(dueText({ dueAt: at, timeZone: `Asia/${city}` })).toBe(`8:00 AM (${clock(`Asia/${city}`)} ${city} time)`);
   });
 
   it("says who marked it and when", () => {

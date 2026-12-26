@@ -106,10 +106,11 @@ export function dueIn(schedules: Schedule[], from: number, until: number): Due[]
       // Day 0 was a Thursday.
       if (!s.days.includes((day + 4) % 7)) continue;
       let last = -Infinity;
-      for (const minutes of s.times) {
-        // Where the clocks skip an hour, two times can become one instant. A
-        // millisecond keeps them two Doses.
-        const dueAt = Math.max(atMinutes(day, minutes, s.timeZone), last + 1);
+      // Where the clocks skip an hour, a time in it moves past the ones after
+      // it, or onto one of them. A millisecond keeps those two Doses.
+      const instants = s.times.map((minutes) => atMinutes(day, minutes, s.timeZone)).sort((a, b) => a - b);
+      for (const instant of instants) {
+        const dueAt = Math.max(instant, last + 1);
         last = dueAt;
         if (dueAt >= first && dueAt < end) found.push({ dueAt, amount: s.amount, timeZone: s.timeZone });
       }

@@ -129,7 +129,7 @@ function MedicationChange({ now, then, starts, isStop }: OfMedication & { isStop
     <>
       {changed !== "" && <p className="meta">Changes {changed}.</p>}
       <NowAndThen now={now} then={then} gone={isStop ? "This would be stopped, and no Dose of it is due from then on" : "This would be deleted, with every Dose marked for it"} text={(medication) => <MedicationText medication={medication} now={today} />} />
-      {now && then && changed !== "the name" && <p className="meta">{startsText}</p>}
+      {now && then && starts && <p className="meta">{startsText}</p>}
     </>
   );
 }

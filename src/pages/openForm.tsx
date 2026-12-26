@@ -11,6 +11,8 @@ export type Form<Opened, Typed> = {
   whose: string;
   // The record as the form opened with it, and nothing for a new one.
   opened: Opened | null;
+  // What its button says in data-opens, which gets the focus back.
+  opener: string;
   // What was in it when it opened, and what is in it now.
   start: Typed;
   typed: Typed;
@@ -32,7 +34,7 @@ export type Unsaved = {
 export type OpenForm<Opened, Typed> = Unsaved & {
   form: Form<Opened, Typed> | null;
   // Leaves a form that would lose something as it is: the page shows that one.
-  open: (whose: string, opened: Opened | null, how?: { toNote?: boolean; start?: Typed }) => void;
+  open: (whose: string, opened: Opened | null, how?: { toNote?: boolean; start?: Typed; opener?: string }) => void;
   change: (change: Partial<Pick<Form<Opened, Typed>, "whose" | "typed" | "saving" | "error">>) => void;
   // Goes on as a new record, with what is typed.
   makeNew: () => void;
@@ -40,7 +42,7 @@ export type OpenForm<Opened, Typed> = Unsaved & {
   load: (opened: Opened) => void;
 };
 
-export function openForm<Opened, Typed>({ typedOf, isSame }: { typedOf: (opened: Opened | null) => Typed; isSame: (a: Typed, b: Typed) => boolean }) {
+export function openForm<Opened extends { _id: string }, Typed>({ typedOf, isSame }: { typedOf: (opened: Opened | null) => Typed; isSame: (a: Typed, b: Typed) => boolean }) {
   type Shown = Form<Opened, Typed>;
   const isUnsaved = ({ start, typed }: Shown) => !isSame(start, typed);
   const Context = createContext<OpenForm<Opened, Typed> | null>(null);
@@ -70,10 +72,10 @@ export function openForm<Opened, Typed>({ typedOf, isSame }: { typedOf: (opened:
       (): OpenForm<Opened, Typed> => ({
         form,
         unsaved,
-        open: (whose, opened, { toNote = false, start = typedOf(opened) } = {}) =>
-          setForm((now) => (now && (now.saving || isUnsaved(now)) ? now : { whose, opened, start, typed: start, loads: 0, toNote, saving: false, error: null })),
+        open: (whose, opened, { toNote = false, start = typedOf(opened), opener = opened?._id ?? "new" } = {}) =>
+          setForm((now) => (now && (now.saving || isUnsaved(now)) ? now : { whose, opened, opener, start, typed: start, loads: 0, toNote, saving: false, error: null })),
         change: (change) => setForm((now) => now && { ...now, ...change }),
-        makeNew: () => setForm((now) => now && { ...now, opened: null, start: typedOf(null), error: null }),
+        makeNew: () => setForm((now) => now && { ...now, opened: null, opener: "new", start: typedOf(null), error: null }),
         load: (opened) => setForm((now) => now && { ...now, opened, start: typedOf(opened), typed: typedOf(opened), loads: now.loads + 1, error: null }),
         close: () => setForm(null),
       }),
