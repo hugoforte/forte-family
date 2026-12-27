@@ -156,6 +156,16 @@ describe("the board", () => {
     expect(board().Buy).toEqual(["Brush", "Paint", "Nails"]);
   });
 
+  it("stays, by due day and with no way to move, when the backend is one from before it again", async () => {
+    await showBoard();
+    const inRow = ({ _id, title, sectionId, dueDay }: Stored, i: number) => ({ _id, title, sectionId, dueDay, createdAt: i, shownTo: "everyone", isDone: false, tick: "allow" });
+    const open = backend.tasks.filter(({ doneAt }) => doneAt === undefined);
+    backend.answers["projects:project"] = { ...backend.projects[0], tasks: open.map(inRow), done: [], openCount: open.length, doneCount: 0, add: "allow", change: "allow" };
+    refresh();
+    expect(board()).toEqual(LIST);
+    noButton(/^Move: /);
+  });
+
   it("ticks with Undo in the place of Move, and says how many are open by then", async () => {
     await showBoard();
     await act(async () => void fireEvent.click(screen.getByRole("checkbox", { name: "Done: Nails" }), { detail: 0 }));
@@ -412,6 +422,22 @@ describe("the way back to the order by due day", () => {
     await press(SORT);
     expect(sent("projects:sortByDay")).toEqual([{ projectId: "shed", sectionId: "buy" }]);
     expect(board()).toEqual(LIST);
+    expect(screen.getByRole("heading", { name: "Buy" })).toHaveFocus();
+    expect(said()).toContain("The Tasks in “Buy” are by due day again.");
+    noButton(/^Sort/);
+  });
+
+  it("is on the list too, which has the same order, for whoever may change the Project", async () => {
+    backend.projects = backend.projects.map((p) => ({ ...p, orders: [{ sectionId: "buy", taskIds: ["brush"] }] }));
+    show(theo);
+    expect(rows("Buy")).toEqual(["Brush", "Paint", "Nails"]);
+    noButton(/^Sort/);
+    cleanup();
+    show();
+    expect(screen.getAllByRole("button", { name: /^Sort/ })).toHaveLength(1);
+    button(SORT).focus();
+    await press(SORT);
+    expect(rows("Buy")).toEqual(LIST.Buy);
     expect(screen.getByRole("heading", { name: "Buy" })).toHaveFocus();
     expect(said()).toContain("The Tasks in “Buy” are by due day again.");
     noButton(/^Sort/);

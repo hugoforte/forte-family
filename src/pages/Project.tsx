@@ -12,7 +12,7 @@ import { ProjectDot } from "../design/tasksUi";
 import { userMessage } from "../lib/errors";
 import { countText, sectionsOf, seenText, tasksText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
-import { Board } from "./Board";
+import { Board, SortByDay } from "./Board";
 import { NewTaskForm } from "./NewTaskForm";
 import { useFormOnPage } from "./openForm";
 import { toldOf, useOpenProject, type Project } from "./openProject";
@@ -224,13 +224,14 @@ function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, on
           {view === "board" ? (
             <Board project={project} parts={parts} line={line} moves={moves} />
           ) : (
-            parts.map(({ id, name, tasks }) => (
-              <div key={id} className="section">
-                <h2 dir="auto">{name}</h2>
-                {tasks.length === 0 && (id === "" ? <Empty icon="tasks">Nothing to do.</Empty> : <p className="meta">Nothing here.</p>)}
-                <ul aria-label={name} className="list">
-                  {tasks.map((row) => line(row))}
+            parts.map((part) => (
+              <div key={part.id} className="section">
+                <h2 dir="auto" tabIndex={-1}>{part.name}</h2>
+                {part.tasks.length === 0 && (part.id === "" ? <Empty icon="tasks">Nothing to do.</Empty> : <p className="meta">Nothing here.</p>)}
+                <ul aria-label={part.name} className="list">
+                  {part.tasks.map((row) => line(row))}
                 </ul>
+                <SortByDay project={project} part={part} moves={moves} />
               </div>
             ))
           )}

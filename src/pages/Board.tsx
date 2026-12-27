@@ -75,7 +75,7 @@ export function Board({ project, parts, line, moves }: Props) {
               });
             })}
           </ul>
-          {project.change === "allow" && project.orders.some(({ sectionId }) => sectionId === part.id) && <SortByDay part={part} moves={moves} />}
+          <SortByDay project={project} part={part} moves={moves} />
         </div>
       ))}
     </div>
@@ -123,12 +123,15 @@ function MoveTo({ row, above, under, sections, onMove, onClose }: MoveToProps) {
   );
 }
 
-// The way back from an order that somebody gave the section. It is gone once it is
-// pressed: the focus goes to the heading of its column.
-function SortByDay({ part, moves }: { part: Part; moves: Moves }) {
+// The way back from an order that somebody gave the section, on the list too, where a
+// new due day moves nothing either then. It is gone once it is pressed: the focus
+// goes to the heading beside it.
+export function SortByDay({ project, part, moves }: { project: Project; part: Part; moves: Moves }) {
+  // No orders: this page was open when an older backend came back.
+  if (project.change !== "allow" || !project.orders?.some(({ sectionId }) => sectionId === part.id)) return null;
   function press(button: HTMLElement) {
     if (!window.confirm(`Sort the Tasks ${inText(part.name)} by due day? The order that they were given is lost, for everyone.`)) return;
-    button.closest("[data-section]")?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    button.parentElement?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
     void moves.sortByDay(part);
   }
   return (
