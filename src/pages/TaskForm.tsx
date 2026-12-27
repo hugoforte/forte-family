@@ -23,7 +23,7 @@ const NEARLY = MAX_TASK_NOTES - 200;
 
 const PROJECTS: RequestForQueries = { projects: { query: api.projects.list, args: {} } };
 
-const shownOf = (task: Task): ShownTask => task.project ?? { ownerId: task.owner?._id ?? "", ownerRole: task.ownerRole, shownTo: task.shownTo };
+export const shownOf = (task: Task): ShownTask => task.project ?? { ownerId: task.owner?._id ?? "", ownerRole: task.ownerRole, shownTo: task.shownTo };
 
 // The Projects that this Member can put the Task in: whoever added it sees it
 // there, and only who says who sees the Task takes it to where others do.

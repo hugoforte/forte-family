@@ -730,6 +730,21 @@ describe("a Task that is given to a Member", () => {
     expect(got().slice(1)).toEqual(["Mon 8:01 on 2: A Task was given to you"]);
   });
 
+  it("and becomes a Chore is told once, at the time of the Chore, and not as a Task", async () => {
+    const f = await family();
+    const make = async (taskId: string, dueAt?: number) =>
+      await f.as.pat.mutation(api.tasks.makeChore, { taskId, version: 1, shownTo: "everyone", title: "Bins", points: 5, dueAt, timeZone: NY });
+    await settle(f, "sam", MORNING);
+    // Given a moment ago, and due today at ten.
+    const given = await add(f, "pat", { assigneeId: f.ids.sam, ...atTime(10) });
+    await make(given, at(10));
+    // One that has no time as a Chore.
+    await make(await add(f, "pat", { assigneeId: f.ids.sam, ...atTime(11) }));
+    await clockTo(f, at(6, 0, 1));
+    expect(service.got.map(({ at: time, endpoint }) => [time, endpoint])).toEqual([[at(10), endpointOf(DEVICES.sam)]]);
+    expect(messages()[0].url).toMatch(/^\/chores/);
+  });
+
   it("is told once with all others of that minute", async () => {
     const f = await family();
     const first = await add(f, "pat", { assigneeId: f.ids.sam });

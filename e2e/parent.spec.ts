@@ -856,6 +856,60 @@ test("a Parent saves a Project as a template, starts another one from it, change
   await deleteIt(second);
 });
 
+test("a Parent makes a Child's Task a Chore, cannot open the Task until the Chore is deleted, and deletes both", async ({ page }) => {
+  const title = `Rake the leaves ${Date.now()}`;
+  const main = page.getByRole("main");
+  const status = (text: string) => page.getByRole("status").filter({ hasText: text });
+  await page.goto("/tasks");
+  await page.getByRole("button", { name: "Everyone's" }).click();
+  const add = page.getByRole("form", { name: "Add a Task" });
+  await add.getByRole("textbox", { name: "Add a Task" }).fill(title);
+  // The form starts at whoever saw the last one that this browser added.
+  await add.getByLabel("Who sees it").selectOption({ label: "Everyone" });
+  await add.getByLabel("For").selectOption({ label: "Sam Example" });
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("list", { name: "No date" }).getByRole("link", { name: new RegExp(`^${title}`) }).click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  const address = page.url();
+
+  const open = main.getByRole("button", { name: "Make it a Chore" });
+  const form = main.getByRole("form", { name: "Make it a Chore" });
+  await open.click();
+  await expect(form.getByRole("heading", { name: "Make it a Chore" })).toBeFocused();
+  await expect(form.getByLabel("Chore", { exact: true })).toHaveValue(title);
+  await expect(form).toContainText("Sam Example does it, a Parent confirms it, and only then come the Points.");
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(open).toBeFocused();
+  await open.click();
+  await form.getByLabel("Points").fill("5");
+  const send = form.getByRole("button", { name: "Make it a Chore" });
+  await expect(send).not.toHaveAttribute("aria-disabled", "true");
+  await send.click();
+  await expect(status(`“${title}” is a Chore now, for Sam Example: 5 Points once a Parent confirms it.`)).toBeVisible();
+  await expect(main).toContainText("This Task is a Chore now. To have the Task back, delete the Chore first");
+  const box = main.getByRole("checkbox", { name: `Done: ${title}` });
+  await expect(box).toHaveCount(0);
+  await expectPhoneLayout(page);
+
+  await main.getByRole("link", { name: "Open the Chores" }).click();
+  const chore = page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: title });
+  await expect(chore).toContainText("5 Points");
+  await expect(chore).toContainText("Sam Example");
+  page.once("dialog", (dialog) => void dialog.accept());
+  await chore.getByRole("button", { name: "Delete" }).click();
+  await expect(chore).toHaveCount(0);
+
+  await page.goto(address);
+  await expect(box).toBeChecked();
+  await box.click();
+  await expect(box).not.toBeChecked();
+  await expect(open).toBeVisible();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(status(`“${title}” was deleted.`)).toBeVisible();
+});
+
 // These check the page; family.spec.ts makes and decides a real Proposal.
 test("a Parent sees the Proposals waiting for a Parent", async ({ page }) => {
   await page.goto("/");

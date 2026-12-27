@@ -4,12 +4,13 @@ import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { PageMessage, type Message } from "../design/changedSince";
+import { PageMessage, useEditing, type Message } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { doneText, dueInSentence, nextDue } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
+import { MakeChore } from "./MakeChore";
 import { OtherForm, useFormOnPage } from "./openForm";
 import { useOpenTask, type Task } from "./openTask";
 import { TaskFacts } from "./TaskFacts";
@@ -118,6 +119,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
         onDelete={() => askToDelete(live)}
         onSkip={() => void skipIt(live)}
         onDeleteAll={() => void deleteIt(live, true)}
+        notify={setMessage}
       />
     </div>
   );
@@ -130,26 +132,31 @@ export const Waiting = ({ children }: { children: ReactNode }) => (
   </>
 );
 
-type ViewProps = { task: Task; viewer: Doc<"members">; message: Message | null; onEdit: () => void; onAsk: () => void; onDelete: () => void; onSkip: () => void; onDeleteAll: () => void };
-function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDeleteAll }: ViewProps) {
+type ViewProps = { task: Task; viewer: Doc<"members">; message: Message | null; onEdit: () => void; onAsk: () => void; onDelete: () => void; onSkip: () => void; onDeleteAll: () => void; notify: (message: Message | null) => void };
+function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDeleteAll, notify }: ViewProps) {
   const { form, unsaved } = useOpenTask();
   const { held, said, unsaved: isTicking, tick, undo, tickSubtask, subtasks } = useTicks();
   const now = useNow();
   const change = held.get(task._id);
   const isDone = change?.done ?? task.isDone;
+  // One that is a Chore now is not opened again: both would be there to do.
+  const mayTick = task.tick === "allow" && !task.isChore;
   const other = form !== null && unsaved ? form.whose : null;
   // Of one that repeats: when it is due once it is skipped, for who may ask that,
   // and whether the page asks which ones to delete.
   const skipped = task.repeats && !isDone && task.change !== "refuse" ? nextDue(task.repeats, task, now, "skipped") : undefined;
   const skipsTo = skipped && dueInSentence(skipped, now, deviceTimeZone());
   const [isChoosing, setChoosing] = useState(false);
+  const { editing, edit, stop } = useEditing("Task", task, notify, "cannot be opened any more, or did not load,");
   const deletes = useRef<HTMLButtonElement>(null);
-  const isKept = useRef(false);
+  const makes = useRef<HTMLButtonElement>(null);
+  const isAsked = isChoosing || editing !== null;
+  const goesBackTo = useRef<typeof deletes | null>(null);
   useEffect(() => {
     // Back to the button that asked, which was gone while the question was there.
-    if (!isChoosing && isKept.current) deletes.current?.focus();
-    isKept.current = false;
-  }, [isChoosing]);
+    if (!isAsked) goesBackTo.current?.current?.focus();
+    goesBackTo.current = null;
+  }, [isAsked]);
 
   function askToSkip() {
     const question = task.change === "propose" ? "Ask a Parent to skip this Task this time?" : `Skip ${task.title} this time?`;
@@ -165,21 +172,22 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
       <p role="status" className="sr-only">{said}</p>
       <NoConnection saving={isTicking && "No connection. What you changed is saved as soon as there is one: keep this page open."} />
       <div className="card">
-        {task.tick === "allow" && (
+        {mayTick && (
           <div data-task={task._id} className="task-row">
             <TickBox title={task.title} isDone={isDone} onTick={() => tick(task)} />
             <span className="task-text">{isDone ? (task.isDone ? doneText(task, now) : "Done") : "Not done yet"}</span>
             {change?.done && <UndoButton title={task.title} onUndo={() => undo(task._id)} />}
           </div>
         )}
-        {task.tick !== "allow" && task.isDone && <p className="row-title">{doneText(task, now)}</p>}
+        {!mayTick && task.isDone && <p className="row-title">{doneText(task, now)}</p>}
+        {task.isChore && <IsChore task={task} viewer={viewer} />}
         <TaskFacts task={task} viewer={viewer} />
         {task.project && (
           <Link to={`/tasks/project/${task.project._id}`} className="text-link">
             Open the Project
           </Link>
         )}
-        {task.tick === "propose" && (
+        {task.tick === "propose" && !task.isChore && (
           <button type="button" onClick={onAsk} className="btn btn-secondary btn-inline">
             {task.isDone ? "Ask a Parent to open it again" : "Ask a Parent to mark it done"}
           </button>
@@ -225,8 +233,22 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
           }}
           onDeleteAll={onDeleteAll}
           onKeep={() => {
-            isKept.current = true;
+            goesBackTo.current = deletes;
             setChoosing(false);
+          }}
+        />
+      ) : editing ? (
+        <MakeChore
+          key={editing.loads}
+          editing={editing}
+          viewer={viewer}
+          onDone={(said) => {
+            stop();
+            notify(said);
+          }}
+          onCancel={() => {
+            goesBackTo.current = makes;
+            stop();
           }}
         />
       ) : (
@@ -241,6 +263,19 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
               {task.change === "propose" ? "Ask a Parent to skip it" : "Skip this time"}
             </button>
           )}
+          {task.chore && !isDone && (
+            <button
+              type="button"
+              ref={makes}
+              onClick={() => {
+                notify(null);
+                edit();
+              }}
+              className="btn btn-secondary btn-lg"
+            >
+              Make it a Chore
+            </button>
+          )}
           {task.remove !== "refuse" && (
             <button type="button" ref={deletes} onClick={task.repeats && !isDone ? () => setChoosing(true) : onDelete} className="btn btn-danger btn-lg">
               {task.remove === "propose" ? "Ask a Parent to delete it" : "Delete"}
@@ -249,6 +284,24 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
         </div>
       )}
       <TickProblem />
+    </>
+  );
+}
+
+function IsChore({ task, viewer }: { task: Task; viewer: Doc<"members"> }) {
+  const isParent = viewer.role === "parent";
+  return (
+    <>
+      <p className="meta">
+        This Task is a Chore now.
+        {isParent && " To have the Task back, delete the Chore first, then come here and open the Task again."}
+      </p>
+      {/* Whoever else sees the Task may have no Access to Chores. */}
+      {(isParent || task.assignee?._id === viewer._id) && (
+        <Link to="/chores" className="text-link">
+          Open the Chores
+        </Link>
+      )}
     </>
   );
 }

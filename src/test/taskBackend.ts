@@ -28,6 +28,7 @@ import {
   parseStartProject,
   parseTask,
   sortAtOf,
+  whyNoChore,
   wordsOf,
   type ShownTask,
   type TemplateLine,
@@ -71,6 +72,7 @@ export type Stored = {
 export type StoredProject = { _id: string; name: string; ownerId: string; shownTo?: string; color: string; sections: { id: string; name: string }[]; orders?: { sectionId: string; taskIds: string[] }[]; finishedAt?: number; version: number };
 export type StoredImport = { _id: string; key: string; ownerId: string; at: number; total: number; read: number; came: number; takenBack?: number; projectId?: string; taskIds: string[] };
 export type StoredTemplate = Pick<StoredProject, "_id" | "name" | "ownerId" | "shownTo" | "sections" | "version"> & { tasks: { _id: string; sectionId?: string; title: string; notes?: string; subtasks: string[] }[] };
+export type StoredChore = { taskId: string; title: string; points: number; dueAt?: number; assigneeId?: string };
 type Asked = Record<string, unknown> & { taskId: string; projectId?: string | null; subtaskId?: string; done: boolean; finished: boolean; tasks: number; version: number; whose: string; limit: number; doneLimit: number };
 
 const START = {
@@ -83,6 +85,10 @@ const START = {
   // The lists that somebody brought in, the newest first.
   imports: [] as StoredImport[],
   templates: [] as StoredTemplate[],
+  // The Chores that came of a Task, until they are confirmed or deleted.
+  chores: [] as StoredChore[],
+  // Who does not use Chores.
+  noChores: [] as string[],
   // What came of the presses that saved a template or started from one, by their key.
   presses: {} as Record<string, Result>,
   // What the viewer settled for the Reminders of Tasks.
@@ -165,6 +171,10 @@ function rowOf(t: Stored) {
   };
 }
 
+const isChore = (t: Stored) => backend.chores.some(({ taskId }) => taskId === t._id);
+const whyNoChoreOf = (t: Stored) =>
+  whyNoChore({ isDone: isDone(t), assigneeRole: roleOf(t.assigneeId ?? ""), usesChores: !backend.noChores.includes(t.assigneeId ?? ""), repeats: t.repeats !== undefined, isInProject: t.projectId !== undefined, shownTo: (projectOf(t) ?? t).shownTo });
+
 const inside = (p: StoredProject) => backend.tasks.filter((t) => t.projectId === p._id);
 const inOrder = (tasks: Stored[]) => [...tasks].sort((a, b) => sortAtOf(a) - sortAtOf(b));
 const isDone = (t: Stored) => t.doneAt !== undefined;
@@ -199,6 +209,8 @@ function oneOf({ taskId }: Asked) {
   return {
     ...rowOf(t),
     project: project && projectRow(project),
+    chore: viewer.role === "parent" && !isDone(t) && roleOf(t.assigneeId ?? "") === "child" ? { whyNot: whyNoChoreOf(t)?.data } : undefined,
+    isChore: isChore(t),
     next: nextOf(t._id),
     version: t.version,
     ownerRole,
@@ -405,7 +417,10 @@ function answerOf(name: string, args: Asked): unknown {
     return { projects: finished.slice(0, args.limit).map(projectRow), more: finished.length > args.limit };
   }
   if (name === "projects:project") return oneProject(args);
-  if (name === "chores:list") return { chores: [] };
+  if (name === "chores:list") {
+    const chores = backend.chores.map(({ taskId, ...chore }) => ({ ...chore, _id: `chore-of-${taskId}`, assigneeName: named(chore.assigneeId)?.name, status: "open", repeats: "never", timeZone: "America/New_York", version: 1 }));
+    return { chores, points: [], confirmed: [] };
+  }
   // What the rest of the app asks for is not under test here.
   return undefined;
 }
@@ -539,6 +554,7 @@ function apply(name: string, args: Asked): unknown {
       put({ subtasks: t.subtasks.map((s) => (s.id === args.subtaskId ? { ...s, done: args.done } : s)) });
       return APPLIED;
     }
+    if (!args.done && isChore(t)) throw new ConvexError("This Task is a Chore now. To have the Task back, a Parent deletes the Chore first");
     // Whoever did it first stays the one who did.
     if (args.done !== isDone(t)) {
       put(args.done ? { doneAt: Date.now(), doneById: me } : { doneAt: undefined, doneById: undefined });
@@ -546,6 +562,17 @@ function apply(name: string, args: Asked): unknown {
       else takeNextBack(t);
     }
     return { status: "applied", next: nextOf(t._id) };
+  }
+  if (name === "tasks:makeChore") {
+    if (viewer.role !== "parent") throw new ConvexError("Only a Parent can do this");
+    if (isChore(t)) throw new ConvexError("This Task is a Chore already. You find it under Chores");
+    const whyNot = whyNoChoreOf(t);
+    if (whyNot) throw whyNot;
+    if (args.version !== t.version || args.shownTo !== (projectOf(t) ?? t).shownTo) throw new ConvexError("This Task changed since; look at it again");
+    const { title, points, dueAt } = args as unknown as StoredChore;
+    backend.chores = [...backend.chores, { taskId: t._id, title, points, dueAt, assigneeId: t.assigneeId }];
+    put({ doneAt: Date.now(), doneById: me, version: t.version + 1 });
+    return null;
   }
   if (args.version !== t.version) throw new ConvexError("This Task changed since; look at it again");
   if (name === "tasks:skip") {
