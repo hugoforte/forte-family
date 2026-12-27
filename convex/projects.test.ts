@@ -334,6 +334,23 @@ describe("the lists of Projects", () => {
     expect(await finished(3, "robin")).toEqual(["630", false]);
     expect(await finished(2, "robin")).toEqual(["63", true]);
     for (const limit of [0, 1.5, Number.NaN, 501]) expect(await refusal(finished(limit))).toBe("That is not a length for a list");
+    // Newer ones of the same Child that a Parent may not see take no place.
+    await putProject(f, "f9", { ownerId: f.ids.sam, shownTo: "owner", status: "finished", finishedAt: NOW + 9 });
+    for (const key of ["f10", "f11"]) await putProject(f, key, { ownerId: f.ids.sam, shownTo: "neighbors", status: "finished", finishedAt: NOW + 10 });
+    expect(await finished(1)).toEqual(["9", true]);
+    expect(await finished(10)).toEqual(["9876543210", false]);
+  });
+
+  it("leave out no open one, however many there are, and none of their Tasks", async () => {
+    const f = await everybody();
+    const first = await putProject(f, "first", { ownerId: f.ids.pat, shownTo: "everyone" });
+    const taskId = await put(f, "in-the-first", { ownerId: f.ids.pat, projectId: first });
+    await f.t.run(async (ctx) => {
+      const { _id, _creationTime, ...row } = (await ctx.db.get("projects", first))!;
+      for (let i = 0; i < 500; i++) await ctx.db.insert("projects", { ...row, name: `p${i}`, openCount: 0 });
+    });
+    expect((await f.as.robin.query(api.projects.list, {})).projects).toHaveLength(501);
+    expect((await f.as.robin.query(api.tasks.list, { whose: "everyone", limit: 50 })).tasks.map((task) => task._id)).toEqual([taskId]);
   });
 
   it("are the same whatever is hidden, as are the lists of Tasks", async () => {
@@ -1106,6 +1123,63 @@ describe("within what Convex lets one run read and write", () => {
     await remove(f, "pat", _id);
     await settle(f.t);
     expect(await all(f.t)).toHaveLength(0);
+  });
+
+  // A lower limit than that of Convex, for a test with fewer Tasks: less than what
+  // is changed here in all, and more than one run may change.
+  it("a Member leaves however much there is to give away, some at a time", async () => {
+    const f = await familyIn(convexTest({ schema, modules, transactionLimits: { documentsWritten: 2800 } }));
+    const { sam, pat, alex } = f.ids;
+    const putMany = async (count: number, row: Partial<Row>) =>
+      await f.t.run(async (ctx) => {
+        for (let i = 0; i < count; i++) await ctx.db.insert("tasks", { title: "x", ownerId: sam, status: "done", doneAt: NOW + i, hasNotes: false, subtasksTotal: 0, subtasksDone: 0, sortAt: NOW + i, version: 1, ...row });
+      });
+    // Four Private Projects of Sam's, with what Alex added there.
+    const own: Id<"projects">[] = [];
+    for (let i = 0; i < 4; i++) {
+      own.push(await putProject(f, `own${i}`, { ownerId: sam, shownTo: "owner", doneCount: 701 }));
+      await putMany(700, { ownerId: alex, projectId: own[i] });
+      await putMany(1, { projectId: own[i] });
+    }
+    const pats = await putProject(f, "pats", { ownerId: pat, shownTo: "everyone", doneCount: 800 });
+    await putMany(800, { projectId: pats });
+    await putMany(600, { shownTo: "everyone" });
+    await putMany(600, { ownerId: pat, assigneeId: sam, shownTo: "everyone" });
+    await putMany(1, { shownTo: "owner", assigneeId: sam });
+
+    await f.as.pat.mutation(api.members.remove, { memberId: sam });
+    const gone = async () => (await all(f.t)).filter((task) => task.ownerId === sam || task.assigneeId === sam);
+    // Not all in one, and what waits is not seen by more than before.
+    expect((await gone()).length).toBeGreaterThan(1000);
+    expect(await f.t.run(async (ctx) => await ctx.db.get("members", sam))).toBeNull();
+    expect((await f.as.alex.query(api.projects.list, {})).projects.map(({ name }) => name)).toEqual(["Name-of-pats"]);
+
+    await settle(f.t);
+    expect(await gone()).toEqual([]);
+    const count = async (row: Partial<Row>) => (await all(f.t)).filter((task) => Object.entries(row).every(([key, value]) => task[key as keyof Row] === value)).length;
+    expect(await all(f.t)).toHaveLength(4 * 700 + 800 + 600 + 600);
+    expect(await count({ ownerId: alex, shownTo: "parents", projectId: undefined, version: 2 })).toBe(4 * 700);
+    expect(await count({ ownerId: pat, projectId: pats, version: 2 })).toBe(800);
+    expect(await count({ ownerId: pat, shownTo: "everyone", version: 2 })).toBe(600 + 600);
+    expect((await projects(f.t)).map(({ _id }) => _id)).toEqual([pats]);
+    expect((await lines(f)).filter((line) => line.startsWith("Pat took 700 Tasks that Alex added out of a Project"))).toHaveLength(4);
+  }, 30_000);
+
+  it("what a Member leaves goes to a Parent who is there when the one who removed them is gone too", async () => {
+    const f = await everybody();
+    const { sam, pat, alex } = f.ids;
+    const shared = await putProject(f, "shared", { ownerId: sam, shownTo: "everyone" });
+    await put(f, "in-shared", { ownerId: sam, projectId: shared });
+    await put(f, "loose", { ownerId: sam, shownTo: "parents" });
+    const rest = async () => void (await f.t.mutation(internal.members.releaseRest, { memberId: sam, role: "child", parentId: pat }));
+    // Not of a Member who is there.
+    await rest();
+    expect((await all(f.t)).map((task) => task.ownerId)).toEqual([sam, sam]);
+    await f.t.run(async (ctx) => {
+      for (const id of [sam, pat]) await ctx.db.delete("members", id);
+    });
+    await rest();
+    expect([...(await all(f.t)), ...(await projects(f.t))].map((row) => row.ownerId)).toEqual([alex, alex, alex]);
   });
 
   it("a Member who has as many Projects as they can leaves", async () => {

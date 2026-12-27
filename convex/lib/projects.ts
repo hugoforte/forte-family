@@ -16,7 +16,7 @@ import { asObject, parseId, parseVersion } from "./parse";
 import type { ProposalKind } from "./proposals";
 import { goesWithItsOwner, holdsOthers, leavingFrom, openProject, requireViewer } from "./taskAccess";
 import { askAsProject, isOwnersAlone, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
-import { declineAsksOn, deleteSome, memberOf, shownToWords } from "./tasks";
+import { declineAsksOn, deleteSome, memberOf, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, shownToWords, type Leaver } from "./tasks";
 
 // The caller's part of each change. shownTo is absent in a change by someone who
 // does not say who sees the Project.
@@ -121,7 +121,7 @@ async function openToChange(ctx: MutationCtx, args: ChangeProject, caller: Calle
     if (countOf(project) !== args.tasks) throw new ConvexError(CHANGED);
   }
   const seenBy = whoSees(await allMembers(ctx), shown).map((m) => m._id);
-  return { ...opened, shown, seenBy, leaving: shown.shownTo === project.shownTo ? [] : await leavingFrom(ctx, project, seenBy) };
+  return { ...opened, shown, seenBy, leaving: shown.shownTo === project.shownTo ? [] : await leavingFrom(ctx, project, was.ownerRole, seenBy) };
 }
 
 type Leaving = Awaited<ReturnType<typeof leavingFrom>>;
@@ -285,17 +285,31 @@ export const PROJECT_KINDS = {
 } satisfies Record<string, ProposalKind<any>>;
 
 // A Member leaves: their Private Projects go with them, with their Tasks in them,
-// and what they shared becomes the Projects of the Parent who removes them.
-export async function releaseProjectsOf(ctx: MutationCtx, member: Doc<"members">, parent: Doc<"members">): Promise<void> {
+// and what they shared becomes the Projects of the Parent who removes them. Gives
+// back what is left of the room, as releaseTasksOf in tasks.ts does.
+export async function releaseProjectsOf(ctx: MutationCtx, member: Leaver, parent: Doc<"members">, room = RELEASED_AT_ONCE): Promise<number> {
   const owned = await ctx.db
     .query("projects")
     .withIndex("by_owner_status_finished", (q) => q.eq("ownerId", member._id))
-    .collect();
+    .take(Math.ceil(room / PROJECT_AS_TASKS));
   for (const project of owned) {
+    if (room <= 0) break;
+    room -= PROJECT_AS_TASKS;
     if (goesWithItsOwner(project)) {
       // What the Parents added to a Child's stays theirs.
-      await takeOut(ctx, { kind: "member", member: parent }, project, await leavingFrom(ctx, project, [member._id]));
+      const leaving = await leavingFrom(ctx, project, member.role, [member._id]);
+      const left = await takeOut(ctx, { kind: "member", member: parent }, project, leaving);
+      room -= left.size;
       await deleteProject(ctx, project._id);
     } else await ctx.db.patch("projects", project._id, { ownerId: parent._id, version: project.version + 1 });
   }
+  return room;
+}
+
+// All that a Member leaves behind, some at a time: Convex stops a run that
+// changes too much, and nobody may have too much to be removed. Until the rest is
+// done it is seen by no more people than before, and has no Owner.
+export async function releaseAllOf(ctx: MutationCtx, member: Leaver, parent: Doc<"members">): Promise<void> {
+  const room = await releaseTasksOf(ctx, member, parent, await releaseProjectsOf(ctx, member, parent));
+  if (room <= 0) await ctx.scheduler.runAfter(0, internal.members.releaseRest, { memberId: member._id, role: member.role, parentId: parent._id });
 }

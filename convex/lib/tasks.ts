@@ -473,21 +473,33 @@ export async function deleteSome(ctx: MutationCtx, tasks: { take: (n: number) =>
   return some.length === TASKS_AT_ONCE;
 }
 
+// Who leaves, also once they are gone from the Family.
+export type Leaver = Pick<Doc<"members">, "_id" | "role">;
+// How many Tasks one run changes for that before the rest waits for another: as
+// many as a change of one Project can. It ends with the Project at hand, so it
+// may change twice as many. A Project counts for some, for what it takes to read.
+export const RELEASED_AT_ONCE = MAX_IN_PROJECT;
+export const PROJECT_AS_TASKS = 10;
+
 // A Member leaves: their Private Tasks go with them, and what they shared
 // becomes the Tasks of the Parent who removes them, as what they added to a
 // Project does. What was given to them is Anyone's. Nothing here says that there
 // were Private ones. Their Projects are settled before this (releaseProjectsOf
-// in projects.ts): what is left of one that went is deleted there.
-export async function releaseTasksOf(ctx: MutationCtx, member: Doc<"members">, parent: Doc<"members">): Promise<void> {
-  const giveToParent = async (tasks: Doc<"tasks">[]) => {
-    for (const task of tasks) await ctx.db.patch("tasks", task._id, { ownerId: parent._id, version: task.version + 1 });
+// in projects.ts): what is left of one that went is deleted there. Gives back
+// what is left of the room: with none there may be more to do, in another run.
+export async function releaseTasksOf(ctx: MutationCtx, member: Leaver, parent: Doc<"members">, room = RELEASED_AT_ONCE): Promise<number> {
+  const some = async (tasks: { take: (n: number) => Promise<Doc<"tasks">[]> }, what: Partial<Doc<"tasks">>) => {
+    if (room <= 0) return;
+    const found = await tasks.take(room);
+    for (const task of found) await ctx.db.patch("tasks", task._id, { ...what, version: task.version + 1 });
+    room -= found.length;
   };
+  const toParent = { ownerId: parent._id };
   const owned = () => ctx.db.query("tasks");
   for (const to of SHOWN_TO_OTHERS) {
-    await giveToParent(
-      await owned()
-        .withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", member._id).eq("projectId", undefined).eq("shownTo", to))
-        .collect(),
+    await some(
+      owned().withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", member._id).eq("projectId", undefined).eq("shownTo", to)),
+      toParent,
     );
   }
   // From one Project to the next, so that nothing is read of what is in one that
@@ -499,24 +511,23 @@ export async function releaseTasksOf(ctx: MutationCtx, member: Doc<"members">, p
         .withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", member._id).gt("projectId", after))
         .first()
     )?.projectId;
-  for (let projectId = await nextIn(undefined); projectId; projectId = await nextIn(projectId)) {
-    if (!(await ctx.db.get("projects", projectId))) {
-      await ctx.scheduler.runAfter(0, internal.projects.sweep, { projectId });
-      continue;
-    }
-    await giveToParent(
-      await owned()
-        .withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", member._id).eq("projectId", projectId))
-        .collect(),
-    );
+  for (let projectId = await nextIn(undefined); projectId && room > 0; projectId = await nextIn(projectId)) {
+    room -= PROJECT_AS_TASKS;
+    if (await ctx.db.get("projects", projectId)) {
+      await some(
+        owned().withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", member._id).eq("projectId", projectId)),
+        toParent,
+      );
+    } else await ctx.scheduler.runAfter(0, internal.projects.sweep, { projectId });
   }
-  const given = await ctx.db
-    .query("tasks")
-    .withIndex("by_assignee_status_sort", (q) => q.eq("assigneeId", member._id))
-    .collect();
-  // Their own that are left here are Private, and go.
-  for (const task of given) if (task.ownerId !== member._id) await ctx.db.patch("tasks", task._id, { assigneeId: undefined, version: task.version + 1 });
-  await forgetSomeTasks(ctx, member._id);
+  // Their own that are left here are Private, and go. They are for nobody too, so
+  // that none of them is found here again.
+  await some(
+    owned().withIndex("by_assignee_status_sort", (q) => q.eq("assigneeId", member._id)),
+    { assigneeId: undefined },
+  );
+  if (room > 0) await forgetSomeTasks(ctx, member._id);
+  return room;
 }
 
 // Deletes what a Member who leaves still owns in no Project, some at a time.
