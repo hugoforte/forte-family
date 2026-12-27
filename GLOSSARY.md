@@ -257,7 +257,7 @@ The Meals the Family means to eat in one week, settled in the Family Meeting.
 _Avoid_: Menu, food plan
 
 **Recipe**:
-How to cook one dish: its Ingredients and its steps.
+How to cook one dish: its Ingredients and its steps, with a link to the page that it is from, when there is one.
 _Avoid_: Cookbook entry
 
 **Ingredient**:

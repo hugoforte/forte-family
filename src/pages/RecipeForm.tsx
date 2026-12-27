@@ -105,16 +105,14 @@ export function RecipeForm({ live, add: mayAdd, onDone }: Props) {
           <span>Name</span>
           <input required {...input("name")} />
         </label>
-        <div className="field-row">
-          <label className="field">
-            <span>For how many (optional)</span>
-            <input {...input("servings")} />
-          </label>
-          <label className="field">
-            <span>How long (optional)</span>
-            <input {...input("time")} />
-          </label>
-        </div>
+        <label className="field">
+          <span>For how many (optional)</span>
+          <input {...input("servings")} />
+        </label>
+        <label className="field">
+          <span>How long (optional)</span>
+          <input {...input("time")} />
+        </label>
         {!mayRead && <LinkField typed={typed} locked={locked} onType={type} />}
         <label className="field">
           <span>Ingredients, one a line</span>
