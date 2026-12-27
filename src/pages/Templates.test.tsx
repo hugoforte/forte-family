@@ -256,6 +256,20 @@ describe("a Project that is saved as a template", () => {
     expect(sent("projectTemplates:save")).toMatchObject([{ shownTo: "owner" }]);
   });
 
+  it.each([
+    ["party", dana, "Only me", "owner"],
+    ["hut", dana, "The Parents", "parents"],
+    ["hut", theo, "Only me and my Parents", "owner"],
+  ])("is seen by no more people than the form said when %s is shown to more while it is open", async (id, viewer, first, shownTo) => {
+    await open(`/tasks/project/${id}`, viewer);
+    expect(asks()).toBe(false);
+    projectElsewhere(id, { shownTo: "everyone" });
+    expect(options("Who sees it")).toContain("Everyone");
+    expect(picked("Who sees it")).toBe(first);
+    await press("Save");
+    expect(sent("projectTemplates:save")).toMatchObject([{ shownTo }]);
+  });
+
   it("says that no Task goes in where there is none", async () => {
     await open("/tasks/project/hut");
     expect(said()).toBe("1 section goes in.");
@@ -416,7 +430,8 @@ describe("a new Project that starts from a template", () => {
     type("Start from", "");
     type("Name", "Garden");
     await press("Add");
-    expect(sent("projects:add")).toEqual([{ name: "Garden", color: "teal", shownTo: "everyone", sections: [{ name: "Mine" }] }]);
+    // Seen by those whom the form named until then.
+    expect(sent("projects:add")).toEqual([{ name: "Garden", color: "teal", shownTo: "parents", sections: [{ name: "Mine" }] }]);
     expect(sent("projectTemplates:start")).toEqual([]);
   });
 
@@ -433,6 +448,39 @@ describe("a new Project that starts from a template", () => {
     type("Start from", "camping");
     expect(options("Who sees it")).toEqual(["Everyone", "The Parents", "Only me"]);
     expect(main()).not.toHaveTextContent("Not everyone sees");
+  });
+
+  it("is seen by no more people than the form said when its template is shown to more, or is another one", async () => {
+    await open();
+    type("Start from", "tax");
+    expect(picked("Who sees it")).toBe("The Parents");
+    templateElsewhere("tax", { shownTo: "everyone" });
+    expect(options("Who sees it")).toContain("Everyone");
+    expect(picked("Who sees it")).toBe("The Parents");
+    type("Start from", "present");
+    expect(picked("Who sees it")).toBe("Only me");
+    for (const next of ["camping", ""]) {
+      type("Start from", next);
+      expect(picked("Who sees it")).toBe("Only me");
+    }
+    type("Who sees it", "everyone");
+    type("Start from", "camping");
+    expect(picked("Who sees it")).toBe("Everyone");
+  });
+
+  it("is seen by no more people than the form said also when it is begun on the page of the template", async () => {
+    const router = show("/tasks/template/present");
+    await press("Start a Project from it");
+    expect(asks()).toBe(false);
+    templateElsewhere("present", { shownTo: "everyone" });
+    expect(picked("Who sees it")).toBe("Only me");
+    type("Name", "Kim is 40");
+    // One that waits keeps what was picked in it.
+    await go(router, "/tasks/template/camping");
+    await press("Start a Project from it");
+    expect([picked("Start from"), picked("Who sees it")]).toEqual(["Camping", "Only me"]);
+    await press("Add");
+    expect(sent("projectTemplates:start")).toMatchObject([{ templateId: "camping", shownTo: "owner" }]);
   });
 
   it("has no question about templates where there is none, or where they cannot load", async () => {
@@ -781,6 +829,19 @@ describe("a change of a template", () => {
     backend.templates = [template("theos", "Bike trip", { ownerId: "theo", shownTo: "owner" })];
     await open("theos");
     expect(options("Who sees it")).toEqual(["Everyone", "Theo Marlowe and the Parents"]);
+  });
+
+  it("tells a Parent that a Child can show what is written there to others", async () => {
+    backend.templates = [template("theos", "Bike trip", { ownerId: "theo", shownTo: "owner" }), template("kims", "Taxes", { ownerId: "kim", shownTo: "parents" })];
+    const words = "Theo Marlowe can show this template to others, with what you write in it.";
+    await open("theos");
+    expect(main()).toHaveTextContent(words);
+    cleanup();
+    await open("theos", theo);
+    expect(main()).not.toHaveTextContent("can show this template");
+    cleanup();
+    await open("kims");
+    expect(main()).not.toHaveTextContent("can show this template");
   });
 
   it("says when somebody else changed it, and starts again from that", async () => {

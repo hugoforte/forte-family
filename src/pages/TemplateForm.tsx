@@ -238,6 +238,8 @@ export function ChangeTemplateForm({ viewer, live, onDone }: { viewer: Doc<"memb
     <Frame title="Change a template" name="Name" button="Save" isGone={isGone} waits={isShownAnew && members === undefined} onSubmit={submit} onDone={onDone}>
       {loads > 0 && <LoadedCurrent key={loads} changed={changed} />}
       {opened.mayChooseWhoSees && <WhoSees choices={seenChoices(ofChild ? "child" : viewer.role, ofChild ? opened.owner?.name : undefined)} value={typed.shownTo} onChange={(shownTo) => type({ shownTo })} disabled={saving} />}
+      {/* No row says who wrote it, so nobody is asked before the Child shows it. */}
+      {ofChild && opened.owner && <p className="meta">{opened.owner.name} can show this template to others, with what you write in it.</p>}
       <LineFields legend="Sections (optional)" one="section" value={typed.sections} onChange={setSections} disabled={saving} canMove />
       {lists.map(({ key, legend }) => (
         <LineFields

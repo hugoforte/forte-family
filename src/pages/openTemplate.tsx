@@ -24,7 +24,12 @@ export type TypedTemplate = { name: string; shownTo: TaskShownTo; withDone: bool
 export const LOOSE = "";
 export const NEW_TEMPLATE: TypedTemplate = { name: "", shownTo: "everyone", withDone: false, sections: [], tasks: {}, key: "" };
 // Of a Project that is over, what is done is what somebody wants to have again.
-export const templateOf = ({ name, isFinished, openCount }: Pick<Project, "name" | "isFinished" | "openCount">): TypedTemplate => ({ ...NEW_TEMPLATE, name, withDone: isFinished || openCount === 0 });
+export const templateOf = (project: Pick<Project, "name" | "isFinished" | "openCount" | "ownerId" | "ownerRole" | "shownTo">, viewer: Doc<"members">): TypedTemplate => ({
+  ...NEW_TEMPLATE,
+  name: project.name,
+  shownTo: startsAt(viewer, project),
+  withDone: project.isFinished || project.openCount === 0,
+});
 
 export const pathOfTemplate = (templateId: string) => `/tasks/template/${templateId}`;
 const FROM = "from:";
@@ -44,6 +49,9 @@ export const choicesFor = (viewer: Doc<"members">, members: Parameters<typeof is
   seenChoices(viewer.role).filter(([shownTo]) => isSeenByNoMore(members, { ownerId: viewer._id, ownerRole: viewer.role, shownTo }, of));
 // What was picked, or the first choice where that is none of them.
 export const pickedOf = (choices: ReturnType<typeof choicesFor>, picked: TaskShownTo): TaskShownTo => (choices.some(([shownTo]) => shownTo === picked) ? picked : (choices[0]?.[0] ?? "owner"));
+// The same when a copy begins. It is written down in the form then, so that one which
+// said "Only me" does not go to "Everyone" by itself once others see what it is of.
+export const startsAt = (viewer: Doc<"members">, of: ShownTask, picked: TaskShownTo = "everyone"): TaskShownTo => pickedOf(choicesFor(viewer, [viewer], of), picked);
 
 // The templates that this Member sees. Nothing until they are here, and none when
 // they cannot load: the pages of Projects do without them, also when an older

@@ -13,7 +13,7 @@ import { askBeforeShowing, COLOR_NAMES, inWords, leavingText, seenChoices, seenT
 import { LineFields } from "./LineFields";
 import { OtherForm, SubmitButton } from "./openForm";
 import { toldOf, useOpenProject, type Project, type TypedProject } from "./openProject";
-import { choicesFor, pickedOf, useTemplates, type TemplateRow } from "./openTemplate";
+import { choicesFor, pickedOf, startsAt, useTemplates, type TemplateRow } from "./openTemplate";
 import { Fact } from "./TaskFacts";
 
 type Props = {
@@ -53,6 +53,10 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
   }, []);
 
   const type = (what: Partial<TypedProject>) => change({ typed: { ...typed, key: "", ...what } });
+  function startFrom(templateId: string) {
+    const from = templates?.find(({ _id }) => _id === templateId);
+    type({ templateId, ...(from && { shownTo: startsAt(viewer, from, typed.shownTo) }) });
+  }
 
   const mayChoose = opened === null || opened.mayChooseWhoSees;
   const ofChild = opened?.ownerRole === "child" && opened.ownerId !== viewer._id;
@@ -129,7 +133,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
       <form onSubmit={submit} autoComplete="off" aria-label={title} className="card form gap-4">
         {form.loads > 0 && <LoadedCurrent key={form.loads} changed={changed} />}
         {kept && <p role="status" className="form-msg status-msg lost-msg">You wrote this and did not save it yet.</p>}
-        {opened === null && (isFrom || (templates && templates.length > 0)) && <StartFrom templates={templates} value={typed.templateId} onChange={(templateId) => type({ templateId })} disabled={saving} />}
+        {opened === null && (isFrom || (templates && templates.length > 0)) && <StartFrom templates={templates} value={typed.templateId} onChange={startFrom} disabled={saving} />}
         <label className="field">
           <span>Name</span>
           <input required autoComplete="off" value={typed.name} onChange={(e) => type({ name: e.target.value })} readOnly={saving} className="input" />

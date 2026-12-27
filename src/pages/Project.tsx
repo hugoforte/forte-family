@@ -176,7 +176,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
               project={live}
               onOpen={() => {
                 put({ message: null });
-                template.open(whoseFrom(id), null, { start: templateOf(live), opener: whoseFrom(id) });
+                template.open(whoseFrom(id), null, { start: templateOf(live, viewer), opener: whoseFrom(id) });
               }}
             />
           </div>

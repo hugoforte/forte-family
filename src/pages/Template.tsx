@@ -9,8 +9,8 @@ import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
 import { seenText } from "../lib/tasks";
 import { OtherForm, useFormOnPage } from "./openForm";
-import { NEW_PROJECT, useOpenProject } from "./openProject";
-import { partsOf, pathOfTemplate, pathOfTemplateForm, useOpenTemplate, useOtherTemplate, type Template } from "./openTemplate";
+import { NEW_PROJECT, useOpenProject, type TypedProject } from "./openProject";
+import { partsOf, pathOfTemplate, pathOfTemplateForm, startsAt, useOpenTemplate, useOtherTemplate, type Template } from "./openTemplate";
 import { OtherProject, useOtherProject } from "./ProjectForm";
 import { PROJECTS_PATH } from "./Projects";
 import { Waiting } from "./Task";
@@ -105,8 +105,9 @@ function TemplateView({ template, viewer, message, onEdit, onDelete }: { templat
   // Into the form of a new Project, also one that holds something already.
   function start() {
     const { form } = project;
-    if (form?.whose === "new") project.change({ typed: { ...form.typed, templateId: template._id, key: "" } });
-    else project.open("new", null, { start: { ...NEW_PROJECT, templateId: template._id } });
+    const from = (typed: TypedProject) => ({ ...typed, templateId: template._id, shownTo: startsAt(viewer, template, typed.shownTo), key: "" });
+    if (form?.whose === "new") project.change({ typed: from(form.typed) });
+    else project.open("new", null, { start: from(NEW_PROJECT) });
     void navigate(PROJECTS_PATH);
   }
   const facts = [template.owner && `Owner: ${you(template.owner, viewer)}`, `Seen by: ${seenText({ shownTo: template.shownTo, project: template }, viewer)}`, holdsText(template)].filter(Boolean);
