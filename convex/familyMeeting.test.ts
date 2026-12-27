@@ -291,6 +291,24 @@ describe("every function of the Family Meeting itself", () => {
     }
   });
 
+  it("knows nothing of a Meeting of another kind, for a Parent too", async () => {
+    const f = await family();
+    const other = await f.t.run(async (ctx) => {
+      const id = await ctx.db.insert("meetings", { kind: "another", startedAt: NOW - MINUTE, lastChangeAt: NOW, leaderId: f.ids.pat, current: "x-other", step: 1 });
+      await ctx.db.insert("meetingItems", { meetingId: id, key: "x-other", text: "x-other-word", version: 1 });
+      await ctx.db.insert("meetingLines", { meetingId: id, place: "x-other", kind: "minute", text: "other-line-word", key: "line-of-other", version: 1 });
+      return id as string;
+    });
+    for (const who of PEOPLE) {
+      expect((await now(f, who))?.id).toBe(f.on);
+      expect(await past(f, who)).not.toContain(other);
+      expect(await refusal(record(f, who, other))).toBe(NO_SUCH_MEETING);
+      expect(await refusal(linesAt(f, who, other, "x-other"))).toBe(NO_SUCH_MEETING);
+      expect(await refusal(f.as[who].mutation(api.familyMeeting.lead, { meeting: other }))).toBe(NO_SUCH_MEETING);
+      expect(await refusal(f.as[who].mutation(api.familyMeeting.remove, { meeting: other, keepsItems: true }))).toBe(NO_SUCH_MEETING);
+    }
+  });
+
   it("never repeats what was sent, whatever is wrong with it", async () => {
     const f = await family();
     const [meeting, place, key] = [f.on, "f-pat-all", "line-new-1"];
@@ -721,6 +739,11 @@ describe("what was not talked about after all", () => {
 describe("a past Meeting", () => {
   it("is deleted for good, with all that it dealt with, and the Activity says so without a word of it", async () => {
     const f = await family();
+    // What somebody asked to change about it still waits, with its words.
+    await f.t.run(async (ctx) => {
+      const args = JSON.stringify({ key: "p-sam-past", version: 1, text: "softer-past-word", shownTo: "everyone" });
+      await ctx.db.insert("proposals", { proposerKind: "member", proposerId: f.ids.sam, area: "meetings", kind: "agenda.change", summary: "x", args, status: "pending" });
+    });
     await f.as.pat.mutation(api.familyMeeting.remove, { meeting: f.past, keepsItems: false });
     expect(await everything(f)).not.toMatch(/past/);
     expect(await activity(f)).toEqual([expect.stringMatching(/^Pat deleted a Family Meeting$/)]);

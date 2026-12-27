@@ -50,6 +50,8 @@ const ITEMS = [
   stored("e", "About my sister", { addedBy: "mia", shownTo: "parents" }),
 ];
 const meeting = (over: Partial<StoredMeeting> = {}): StoredMeeting => ({ id: "m1", startedAt: NOW - 24 * MINUTE, lastChangeAt: NOW - MINUTE, leaderId: "theo", current: "b", step: 2, ...over });
+// The last answer that a page has, for as long as the server sends no other.
+const atTheCat = { id: "m1", startedAt: NOW - 24 * MINUTE, lastChangeAt: NOW - MINUTE, step: 2, leader: "Theo Marlowe", youLead: false, mayWrite: true, at: "b", items: [{ key: "b", text: "Who feeds the cat", isTalked: false }] };
 const line = (key: string, said: string, over: Partial<StoredLine> = {}): StoredLine => ({ meeting: "m1", place: "b", key, kind: "minute", text: said, addedBy: "mia", version: 1, ...over });
 const past: { meetings: StoredMeeting[]; dealt: StoredItem[]; lines: StoredLine[] } = {
   meetings: [meeting({ startedAt: Date.UTC(2027, 0, 3, 23), lastChangeAt: NOW - 7 * 24 * 60 * MINUTE, endedAt: NOW - 7 * 24 * 60 * MINUTE, leaderId: undefined, current: END })],
@@ -194,6 +196,16 @@ describe("whoever leads", () => {
     expect(screen.queryByRole("link", { name: "What we wrote down" })).toBeNull();
   });
 
+  it("reads that also when the page learns of the end after the answer", async () => {
+    const record = { id: "m1", startedAt: NOW - 24 * MINUTE, isOn: true, mayChange: false, items: [], lines: [] };
+    set({ meetings: [meeting({ current: END })], answers: { "familyMeeting:now": { ...atTheCat, youLead: true, at: END }, "familyMeeting:record": record } });
+    show();
+    await press("End the Meeting");
+    expect(has("End the Meeting")).toBe(true);
+    set({ answers: {} });
+    expect(text()).toContain("Nothing was talked about, so nothing is kept");
+  });
+
   it("is told when what they are at was taken off, and goes on", async () => {
     show();
     set({ items: ITEMS.filter(({ key }) => key !== "b") });
@@ -246,6 +258,7 @@ describe("everybody else", () => {
     expect(screen.getByText("Theo Marlowe leads")).toBeInTheDocument();
     expect(text()).not.toMatch(/minute|so far/);
     expect(screen.queryByRole("group", { name: "Lead the Meeting" })).toBeNull();
+    expect(has("Options")).toBe(false);
     set({ meetings: [meeting({ current: "c", step: 3 })] });
     expect(at()).toBe("The trip in June");
     set({ meetings: [meeting({ current: IMPROVE, step: 4 })] });
@@ -332,6 +345,8 @@ describe("everybody else", () => {
     set({ meetings: [meeting()] });
     show(mia);
     expect(at()).toBe("Who feeds the cat");
+    // The server says nothing new when only time went by.
+    set({ answers: { "familyMeeting:now": atTheCat } });
     await later(SILENT_MS);
     expect(text()).toContain("The Meeting is over.");
   });
@@ -427,6 +442,9 @@ describe("a line", () => {
   it("is added with Enter or with a button, and the field is free for the next one", async () => {
     show(mia);
     type("Every second day");
+    // This Enter picks a word, as in Japanese, and ends no line.
+    await act(async () => void fireEvent.keyDown(field(), { key: "Enter", isComposing: true }));
+    expect(calls("addLine")).toEqual([]);
     await enter();
     expect(field().value).toBe("");
     type("Theo starts");
@@ -511,7 +529,8 @@ describe("a line", () => {
     type("Bananas");
     await enter();
     expect(alerts()).toEqual([expect.stringMatching(/./)]);
-    expect(JSON.stringify(logged.mock.calls)).not.toMatch(/Bananas/);
+    // An Error has no words of its own in JSON.
+    expect(logged.mock.calls.flat().map(String).join()).not.toMatch(/Bananas/);
     expect(logged).toHaveBeenCalled();
   });
 
@@ -626,6 +645,11 @@ describe("a past Meeting", () => {
     expect(written()[0]).toMatch(/^Mornings/);
     await press("Put it back on the agenda");
     expect(calls("bringBack")).toEqual([{ meeting: "m1", item: "p" }]);
+    confirm.mockReturnValue(false);
+    await press("Keep no words of this");
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("The Backups of the app still have it for up to 30 nights."));
+    expect(calls("keepNoWords")).toEqual([]);
+    confirm.mockReturnValue(true);
     await press("Keep no words of this");
     expect(screen.getAllByRole("heading", { level: 3 }).map((one) => one.textContent)).toEqual(["Something we talked about"]);
     expect(list("What we decided")).toEqual(["We take turnsSomething we talked about"]);
@@ -651,6 +675,15 @@ describe("a past Meeting", () => {
     expect(calls("remove")).toEqual([{ meeting: "m1", keepsItems: false }]);
     expect(router.state.location.pathname).toBe("/meetings");
     expect(text()).not.toMatch(/Screens at dinner/);
+  });
+
+  it("is asked for no more while it is being deleted, so that no error shows in between", async () => {
+    show(dana, "/meetings/past/m1");
+    holdLine();
+    await press("Delete it for good");
+    set({ asked: [] });
+    expect(agenda.asked).not.toContain("familyMeeting:record");
+    expect(text()).toContain("Deleting…");
   });
 
   it("stays when it could not be deleted, and says why", async () => {
