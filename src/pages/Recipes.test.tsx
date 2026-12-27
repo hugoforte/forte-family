@@ -165,6 +165,7 @@ describe("a new Recipe", () => {
     await act(() => router.navigate("/food/recipe/soup"));
     // One form at a time.
     expect(has("Change")).toBe(false);
+    expect(has("Delete")).toBe(true);
     expect(screen.getByRole("link", { name: "Go back to it" })).toHaveAttribute("href", "/food/recipes");
     expect(leaves()).toBe(false);
     await press("Sign out");
@@ -240,6 +241,37 @@ describe("one Recipe", () => {
     expect(statuses()).toContain("Saved.");
     expect(screen.getByText("makes 8")).toBeInTheDocument();
     expect(document.activeElement).toBe(button("Change"));
+    // With nothing typed there is nothing to ask about.
+    await press("Change");
+    await press("Cancel");
+    expect(asked).toEqual([]);
+    expect(has("Change")).toBe(true);
+  });
+
+  it("keeps a change that waits for its Member in the place of the button for a new one, and says nothing late", async () => {
+    show("/food/recipe/soup");
+    await press("Change");
+    type("name", "Red soup");
+    await follow(/Back to.*Recipes/);
+    expect(has("New Recipe")).toBe(false);
+    await follow("Go back to it");
+    const go = holdLine();
+    await save();
+    await follow(/Back to.*Recipes/);
+    await go();
+    expect(rows()[0]).toBe("Red soup For 4");
+    await follow(/Red soup/);
+    expect(statuses()).not.toContain("Saved.");
+  });
+
+  it("says who added it, also when that was an Agent", () => {
+    startShop([], [recipe("a", "A", { byAgent: true }), recipe("b", "B", { byAgent: true, addedBy: undefined }), recipe("c", "C", { addedBy: undefined })]);
+    const added = (id: string, viewer = dana) => {
+      cleanup();
+      show(`/food/recipe/${id}`, viewer);
+      return screen.queryByText(/^Added by/)?.textContent;
+    };
+    expect([added("a"), added("a", theo), added("b"), added("c")]).toEqual(["Added by your Agent", "Added by Dana Marlowe's Agent", "Added by the Family Agent", undefined]);
   });
 
   it("asks a Parent where a Child changes or deletes that of somebody else", async () => {
@@ -250,8 +282,12 @@ describe("one Recipe", () => {
     await save();
     expect(statuses()).toContain("Sent to a Parent as a Proposal.");
     expect(lines("Steps")).toHaveLength(2);
+    const go = holdLine();
     await press("Ask a Parent to delete it");
-    expect(asked.at(-1)).toBe("Ask a Parent to delete the Recipe “Lentil soup”?");
+    await press("Ask a Parent to delete it");
+    await go();
+    expect(calls("remove")).toHaveLength(1);
+    expect(asked).toEqual(["Ask a Parent to delete the Recipe “Lentil soup”?"]);
     expect(statuses()).toContain("Sent to a Parent as a Proposal.");
     expect(heading()).toBe("Lentil soup");
     cleanup();
@@ -266,10 +302,17 @@ describe("one Recipe", () => {
     show("/food/recipe/soup");
     await press("Change");
     type("name", "Red soup");
+    recipeElsewhere("soup", { steps: "" });
+    const now = () => screen.getByRole("group", { name: "The Recipe as it is now" }).textContent;
+    expect(now()).toBe("The Recipe as it is nowStepsNoneThe rest is as you opened it.");
     recipeElsewhere("soup", { steps: "Boil it." });
     expect(field("name").value).toBe("Red soup");
-    const now = screen.getByRole("group", { name: "The Recipe as it is now" });
-    expect(now.textContent).toBe("The Recipe as it is nowStepsBoil it.The rest is as you opened it.");
+    expect(now()).toBe("The Recipe as it is nowStepsBoil it.The rest is as you opened it.");
+    // A save goes with the version that was opened, so it writes over nothing.
+    await save();
+    expect(calls("change")).toMatchObject([{ version: 1 }]);
+    expect(shop.recipes.find(({ _id }) => _id === "soup")).toMatchObject({ name: "Lentil soup", steps: "Boil it." });
+    expect(field("name").value).toBe("Red soup");
     await press("Load the current version");
     expect(field("steps").value).toBe("Boil it.");
     type("name", "Red soup");
@@ -281,7 +324,16 @@ describe("one Recipe", () => {
     show("/food/recipe/soup");
     await press("Change");
     type("name", "Red soup");
+    // One that fails to load for a moment is not gone.
+    shop.answers["recipes:recipe"] = new Error("Server Error");
+    refresh();
+    expect(alerts()).toEqual([]);
+    shop.answers = {};
+    const go = holdLine();
+    await save();
     recipeElsewhere("soup", null);
+    expect(alerts()).toEqual([]);
+    await go();
     expect(alerts().join()).toMatch(/^You can no longer open this Recipe\. What you wrote is still here/);
     expect(has("Save")).toBe(false);
     await press("Make it a new Recipe");
@@ -305,6 +357,9 @@ describe("one Recipe", () => {
     expect(router.state.location.pathname).toBe("/food/recipes");
     expect(statuses()).toContain("The Recipe “Lentil soup” was deleted.");
     expect(rows()).toEqual(["Waffles"]);
+    await follow("Shopping List");
+    await follow("Recipes");
+    expect(statuses().join()).not.toMatch(/was deleted/);
   });
 
   it("stays when it could not be deleted, and says why", async () => {

@@ -147,19 +147,18 @@ function RecipeView({ recipe, viewer, message, onEdit, onDelete }: { recipe: Rec
           <RecipeText name="Steps" text={steps} asTyped />
         </div>
       </div>
+      {/* Whoever may change it, or ask for that, may do the same to delete it. */}
       {recipe.change !== "refuse" && other !== null && <OtherRecipe whose={other} />}
-      {(recipe.change !== "refuse" || recipe.remove !== "refuse") && (
+      {recipe.change !== "refuse" && (
         <div className="btn-row">
-          {recipe.change !== "refuse" && other === null && (
+          {other === null && (
             <button type="button" data-opens={recipe._id} onClick={onEdit} className="btn btn-secondary btn-lg">
               Change
             </button>
           )}
-          {recipe.remove !== "refuse" && (
-            <button type="button" onClick={onDelete} className="btn btn-danger btn-lg">
-              {recipe.remove === "propose" ? "Ask a Parent to delete it" : "Delete"}
-            </button>
-          )}
+          <button type="button" onClick={onDelete} className="btn btn-danger btn-lg">
+            {recipe.remove === "propose" ? "Ask a Parent to delete it" : "Delete"}
+          </button>
         </div>
       )}
     </>

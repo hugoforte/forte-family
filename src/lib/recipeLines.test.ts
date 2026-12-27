@@ -68,6 +68,7 @@ describe("an Ingredient as an Item", () => {
     ["3 cloves garlic, minced", "garlic", "3 cloves", ", minced"],
     ["3 garlic cloves", "garlic", "3 cloves", ""],
     ["3 large cloves garlic", "garlic", "3 large cloves", ""],
+    ["2 lemongrass stalks", "lemongrass stalks", "2", ""],
     ["1 pinch salt", "salt", "1 pinch", ""],
     ["a pinch of salt", "salt", "a pinch", ""],
     ["Pinch of salt", "salt", "Pinch", ""],
@@ -90,7 +91,7 @@ describe("an Ingredient as an Item", () => {
     ["Butter: 200 g, softened", "Butter", "200 g", ", softened"],
   ])("%s", (line, name, amount, work) => expect(read(line)).toEqual([name, amount, work]));
 
-  it.each(["Juice of 1 lemon", "7 Up", "Salt", "Chopped walnuts or pecans, whatever is there", "5-spice powder", "whole cloves", "A little love", ", chopped", "(optional)", "2 cups", "for frying", "2, chopped"])("%s stays as it stands", (line) => expect(toBuy(line).name).toBe(line));
+  it.each(["Juice of 1 lemon", "7 Up", "Salt", "Chopped walnuts or pecans, whatever is there", "5-spice powder", "whole cloves", "A little love", ", chopped", "(optional)", "2 cups", "for frying", "2, chopped", "Rice for serving six people", "Chicken thighs (boneless)"])("%s stays as it stands", (line) => expect(toBuy(line).name).toBe(line));
 
   it("fits into an Item, however long the line is", () => {
     const { name, amount } = toBuy(`${"about ".repeat(5)}${"very long names of things ".repeat(20)}`);
@@ -99,6 +100,9 @@ describe("an Ingredient as an Item", () => {
     expect(amount).toBeUndefined();
     const { amount: long } = toBuy(`1 cup (${"a lot ".repeat(40)}) milk`);
     expect(long!.length).toBeLessThanOrEqual(MAX_ITEM_AMOUNT);
+    const [onions] = thingsToBuy("1 onion\n".repeat(100), []);
+    expect(onions.amount).toMatch(/^1 \+ 1 \+ .*…$/);
+    expect(onions.amount!.length).toBeLessThanOrEqual(MAX_ITEM_AMOUNT);
   });
 });
 

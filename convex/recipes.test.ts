@@ -251,6 +251,10 @@ describe("a new Recipe", () => {
     // Another text, or another person, is another Recipe.
     for (const [who, fields] of [["pat", { ...rice, steps: "Fry it." }], ["pat", { ...rice, name: "RICE" }], ["sam", rice]] as const) expect(await refusal(add(f, who, fields))).toBe(NAME_IS_TAKEN);
     expect(await names(f)).toEqual(["Rice"]);
+    // Whoever may not add any more hears that, and not that it is there.
+    await add(f, "sam", { name: "Oats" });
+    await setAccess(f, { kind: "member", memberId: f.ids.sam }, "see");
+    expect(await said(add(f, "sam", { name: "Oats" }))).toBe(NO_CHANGES);
   });
 
   it("is one when two people add the name in the same second", async () => {
@@ -328,6 +332,9 @@ describe("a change", () => {
 
   it("is refused when its name is taken by the time a Parent says yes", async () => {
     const f = await family();
+    // Taken already: whoever asks hears it, and no Parent gets the question.
+    expect(await refusal(change(f, "sam", f.recipes.soup, { name: "waffles-word" }))).toBe(NAME_IS_TAKEN);
+    expect(await waiting(f)).toHaveLength(1);
     await change(f, "sam", f.recipes.soup, { name: "Stew" });
     await put(f, "stew");
     expect(await refusal(decide(f, "Change the Recipe Soup-word: the name to Stew"))).toBe(NAME_IS_TAKEN);

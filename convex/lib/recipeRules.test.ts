@@ -79,6 +79,7 @@ describe("the search", () => {
     ["Crème", ["Crème brûlée"]],
     // Each word, wherever it is.
     ["rice onion", ["(Chicken with rice)"]],
+    ["soup bread", ["(Onion soup)"]],
     ["rice banana", []],
     ["press", []],
     // While it is typed: the beginning of a word, and not its middle.

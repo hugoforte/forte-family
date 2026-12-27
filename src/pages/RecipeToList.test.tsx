@@ -68,6 +68,7 @@ describe("the Ingredients of a Recipe", () => {
     expect(button("Saving…")).toHaveAttribute("aria-disabled", "true");
     // A tick would come too late.
     await tick("onions");
+    expect(rows()[0]).toMatch(/^onions/);
     await answer();
     expect(calls("bringIn")).toEqual([
       {
@@ -90,7 +91,11 @@ describe("the Ingredients of a Recipe", () => {
     expect(button("Nothing to put on the list")).toHaveAttribute("aria-disabled", "true");
     await send();
     expect(calls("bringIn")).toHaveLength(1);
+    const answer = holdLine();
     await press("Take them back");
+    await press("One moment…");
+    await answer();
+    expect(calls("takeBack")).toHaveLength(1);
     expect(onIt().sort()).toEqual(["Lemons: 1", "Milk: 2 l"]);
     expect(statuses()).toContain("2 Items of the Recipe are off the Shopping List again.");
     // What was ticked is still at home.
@@ -117,11 +122,44 @@ describe("the Ingredients of a Recipe", () => {
     cleanup();
   });
 
-  it("are not those of a pasted list to take back", async () => {
-    const router = show();
+  it("are not those of a pasted list to take back, and leave alone what is written there", async () => {
+    const router = show("/food/paste");
+    const pasted = () => screen.getByRole("textbox", { name: "Your list, one Item a line" }) as HTMLTextAreaElement;
+    fireEvent.change(pasted(), { target: { value: "2 figs" } });
+    await act(() => router.navigate(PATH));
     await send();
+    expect(onIt()).toContain("onions: 2");
     await act(() => router.navigate("/food/paste"));
     expect(has(/back$/)).toBe(false);
+    expect(pasted().value).toBe("2 figs");
+  });
+
+  it("are at home for one Recipe, and not for the next one", async () => {
+    startShop([], [soup, recipe("stew", "Stew", { ingredients: "3 onions\nsalt" })]);
+    const router = show();
+    await tick("onions");
+    await act(() => router.navigate("/food/recipe/stew/list"));
+    expect(rows()).toEqual(["onions: 3", "salt"]);
+    await tick("salt");
+    expect(rows()).toEqual(["onions: 3", "✓ salt: At home"]);
+  });
+
+  it("that only bring an amount leave nothing to take back, and none for what is at home", async () => {
+    startShop([item("lemon", "Lemons"), item("milk", "Milk")], [recipe("soup", "Soup", { ingredients: "1 lemon\n1 l milk" })]);
+    show();
+    await tick("Lemons");
+    await press("Put the amount on the list");
+    expect(calls("bringIn")).toEqual([{ items: [{ name: "Milk", amount: "1 l" }] }]);
+    expect(statuses()).toContain("No Item came on the list. 1 that was there got its amount.");
+    expect(has(/back$/)).toBe(false);
+  });
+
+  it("have nothing on the list yet where somebody just got it", async () => {
+    const router = show("/food/shopping");
+    holdLine();
+    await act(async () => void fireEvent.click(screen.getByRole("checkbox", { name: "Got: Milk" })));
+    await act(() => router.navigate(PATH));
+    expect(rows()[2]).toBe("milk: 1 l");
   });
 
   it("that are refused say why, and what is at home stays ticked", async () => {
@@ -141,6 +179,7 @@ describe("the Ingredients of a Recipe", () => {
   it("go on being sent without a connection, and whoever signs out is asked first", async () => {
     const router = show();
     const connect = holdLine(true);
+    expect(statuses().join()).not.toMatch(/keep this page open/);
     await send();
     expect(statuses()).toContain("No connection. The Ingredients go on the Shopping List as soon as there is one: keep this page open.");
     await act(() => router.navigate("/more"));

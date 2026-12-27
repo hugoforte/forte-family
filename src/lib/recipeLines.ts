@@ -140,7 +140,7 @@ export function thingsToBuy(ingredients: string, onList: readonly string[]): (To
     const name = onList.find((there) => isSameThing(there, one.name)) ?? one.name;
     const was = things.find((other) => isSameThing(other.name, name));
     if (!was) things.push({ ...one, name, number });
-    else if (one.amount !== undefined) was.amount = was.amount === undefined ? one.amount : cut(`${was.amount} + ${one.amount}`, MAX_ITEM_AMOUNT);
+    else if (one.amount !== undefined) was.amount = was.amount === undefined ? one.amount : `${was.amount} + ${one.amount}`;
   }
-  return things;
+  return things.map(({ amount, ...one }) => ({ ...one, ...(amount !== undefined && { amount: cut(amount, MAX_ITEM_AMOUNT) }) }));
 }
