@@ -228,11 +228,11 @@ describe("the list", () => {
     const { open, got, ...rest } = await list(f, "sam");
     expect(rest).toEqual({ add: "allow", mayTick: true });
     expect(open).toEqual([
-      { _id: f.items.plums, version: 1, name: "Plums-word", listedAt: NOW - 3000, addedBy: "Pat", byAgent: false, mayChange: false, mayTakeOff: false },
+      { _id: f.items.plums, version: 1, name: "Plums-word", listedAt: NOW - 3000, addedBy: { _id: f.ids.pat, name: "Pat" }, byAgent: false, mayChange: false, mayTakeOff: false },
       { _id: expect.any(String), version: 1, name: "Milk", amount: "2 liters", listedAt: NOW - 2500, byAgent: true, mayChange: false, mayTakeOff: false },
-      expect.objectContaining({ name: "Sultanas-word", addedBy: "Sam", mayChange: true, mayTakeOff: true }),
+      expect.objectContaining({ name: "Sultanas-word", addedBy: { _id: f.ids.sam, name: "Sam" }, mayChange: true, mayTakeOff: true }),
     ]);
-    expect(got.map((item) => [item.name, item.gotBy, item.gotAt])).toEqual([["Bread", "Sam", NOW - 100], ["Garlic-word", "Alex", NOW - 500]]);
+    expect(got.map((item) => [item.name, item.gotBy?.name, item.gotAt])).toEqual([["Bread", "Sam", NOW - 100], ["Garlic-word", "Alex", NOW - 500]]);
     expect((await list(f, "alex")).open.every((item) => item.mayChange && item.mayTakeOff)).toBe(true);
   });
 

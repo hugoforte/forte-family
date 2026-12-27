@@ -62,6 +62,7 @@ html[data-ff-theme="sticker-chart"] {
   --mint: #62d5b9;
   --pink: #ffa3c4;
   --leaf: #9ad873;
+  --tang: #ffb54d;
   --kraft: #e6cfa6;
   --on-tone: #211b14;
 
@@ -125,6 +126,7 @@ html[data-ff-theme="sticker-chart"] [data-area="rewards"] { --tone: var(--mint);
 html[data-ff-theme="sticker-chart"] [data-area="health"] { --tone: var(--pink); }
 html[data-ff-theme="sticker-chart"] [data-area="calendar"] { --tone: var(--mint); }
 html[data-ff-theme="sticker-chart"] [data-area="tasks"] { --tone: var(--leaf); }
+html[data-ff-theme="sticker-chart"] [data-area="food"] { --tone: var(--tang); }
 html[data-ff-theme="sticker-chart"] :is([data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="theme"], [data-area="more"]) { --tone: var(--kraft); }
 html[data-ff-theme="sticker-chart"],
 html[data-ff-theme="sticker-chart"] [data-area] {

@@ -12,6 +12,8 @@ export const CALENDAR = { to: "/calendar", icon: "calendar", name: "Calendar", a
 
 export const TASKS = { to: "/tasks", icon: "tasks", name: "Tasks", about: "What to do, and by when" } as const satisfies AreaWay;
 
+export const FOOD = { to: "/food", icon: "food", name: "Food", about: "The Shopping List" } as const satisfies AreaWay;
+
 // Every Area without a tab, in the order that the rail, More and Home list them,
 // each with what the backend is asked for it, and what it says when this Member
 // has it: Health for someone, a calendar that they may see. A new Area is one more
@@ -20,6 +22,7 @@ const AREAS: { way: AreaWay; query: RequestForQueries[string]; isShown: (answer:
   { way: HEALTH, query: { query: api.health.people, args: {} }, isShown: (people: unknown[]) => people.length > 0 },
   { way: CALENDAR, query: { query: api.calendar.isShown, args: {} }, isShown: (yes: boolean) => yes },
   { way: TASKS, query: { query: api.tasks.isShown, args: {} }, isShown: (yes: boolean) => yes },
+  { way: FOOD, query: { query: api.shopping.isShown, args: {} }, isShown: (yes: boolean) => yes },
 ];
 const QUERIES: RequestForQueries = Object.fromEntries(AREAS.map(({ way, query }) => [way.name, query]));
 

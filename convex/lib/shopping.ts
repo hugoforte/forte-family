@@ -71,7 +71,10 @@ export async function readList(ctx: QueryCtx, caller: Caller) {
   await requireAccess(ctx, caller, "food", "read");
   const viewer = await viewerOf(ctx, caller);
   const names = new Map((await allMembers(ctx)).map(({ _id, name }) => [_id, name]));
-  const nameOf = (id: Id<"members"> | undefined) => (id === undefined ? undefined : names.get(id));
+  const who = (id: Id<"members"> | undefined) => {
+    const name = id && names.get(id);
+    return id && name !== undefined ? { _id: id, name } : undefined;
+  };
   // An Undo may bring back one more than the most that can be added.
   const open = (await openItems(ctx, MAX_ITEMS)).sort((a, b) => a.listedAt - b.listedAt);
   const got = await ctx.db
@@ -85,13 +88,13 @@ export async function readList(ctx: QueryCtx, caller: Caller) {
     name: row.name,
     amount: row.amount,
     listedAt: row.listedAt,
-    addedBy: nameOf(row.addedBy),
+    addedBy: who(row.addedBy),
     byAgent: row.byAgent ?? false,
   });
   const isAllowed = (decision: Decision) => decision === "allow";
   return {
     open: open.map((row) => ({ ...shown(row), mayChange: isAllowed(decideItem(viewer, "change", row)), mayTakeOff: isAllowed(decideItem(viewer, "takeOff", row)) })),
-    got: got.map((row) => ({ ...shown(row), gotAt: row.gotAt!, gotBy: nameOf(row.gotBy) })),
+    got: got.map((row) => ({ ...shown(row), gotAt: row.gotAt!, gotBy: who(row.gotBy) })),
     // Whether the caller adds, asks to, or neither.
     add: decide(viewer.kind, viewer.level, askAs(viewer, "add"), { area: "food", child: viewer.role === "child" }),
     mayTick: mayTick(viewer),

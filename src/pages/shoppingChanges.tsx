@@ -1,0 +1,267 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
+import { api } from "../../convex/_generated/api";
+import { parseItem } from "../../convex/lib/shoppingRules";
+import { wordsOf } from "../../convex/lib/taskRules";
+import { userMessage } from "../lib/errors";
+import type { Unsaved } from "./openForm";
+import { UNDO_MS } from "./taskTicks";
+
+// What a Member does on the Shopping List, shown at once and saved behind it: a
+// shop often has no good connection. A tick shows before it is saved, and its Item
+// stays where it was, with "Undo", for a few seconds: nothing moves under a thumb.
+// A new Item is in the list before it is saved, and stays there with its reason
+// when it could not be.
+//
+// The Convex client keeps a change that has no connection, and sends each once, in
+// order, as soon as there is one. It keeps them in the memory of this page alone,
+// as this does, above the pages: so a look at another page loses nothing, and
+// whoever closes this one or signs out is asked first.
+
+export const SHOPPING_PATH = "/food/shopping";
+
+export type ShoppingList = FunctionReturnType<typeof api.shopping.list>;
+export type OpenItem = ShoppingList["open"][number];
+export type GotItem = ShoppingList["got"][number];
+export type AnyItem = OpenItem | GotItem;
+
+// The second tap of two in a hurry is not meant to take the first one back.
+const DOUBLE_TAP_MS = 700;
+// A change that takes longer than this says that it is not sent yet.
+export const LATE_MS = 1_500;
+
+// `item` is the Item as it was when it was ticked, and `stoodIn` the part of the
+// page it was in. `gotBy` when it was somebody else. `isOver` once its time to undo
+// is up but it is not saved yet.
+export type Held = { item: AnyItem; stoodIn: "open" | "got"; got: boolean; gotBy?: string; isRunning: boolean; isLate: boolean; at: number; isOver: boolean };
+// `asks` when a Parent has to say yes. `error` once it could not be added.
+export type NewItem = { key: string; name: string; amount?: string; asks: boolean; isLate: boolean; error: string | null };
+type Typed = { name: string; amount: string };
+
+type State = {
+  held: ReadonlyMap<string, Held>;
+  added: readonly NewItem[];
+  typed: Typed;
+  // Whether "Done shopping" is on its way.
+  isFinishing: boolean;
+  // What came of the last thing done, and what did not come of it.
+  news: string | null;
+  problem: string | null;
+  // What the last tick did, for a screen reader.
+  said: string;
+};
+const NOTHING: Typed = { name: "", amount: "" };
+const NONE: State = { held: new Map(), added: [], typed: NOTHING, isFinishing: false, news: null, problem: null, said: "" };
+
+type Ways = {
+  // With hasMoved, the row came under the finger that moment, and the tap does not
+  // count.
+  tick: (item: AnyItem, stoodIn: "open" | "got", hasMoved?: boolean) => void;
+  undo: (itemId: string) => void;
+  // What somebody else just got stays in its place for a while too.
+  sawGot: (item: AnyItem, gotBy: string | undefined) => void;
+  type: (typed: Partial<Typed>) => void;
+  // Whether what is typed was taken.
+  add: (on: { asks: boolean; open: readonly Pick<OpenItem, "name">[] }) => boolean;
+  retry: (key: string) => void;
+  discard: (key: string) => void;
+  finish: (itemIds: string[]) => void;
+  say: (said: { news: string } | { problem: string } | null) => void;
+};
+type Changes = State & Ways & Unsaved & { hasNew: boolean; hasTicks: boolean };
+
+const Context = createContext<Changes | null>(null);
+
+export function useShoppingChanges(): Changes {
+  const changes = useContext(Context);
+  if (!changes) throw new Error("Changes of the Shopping List need their provider above them");
+  return changes;
+}
+export const useUnsavedShopping = (): Pick<Changes, "unsaved" | "close" | "hasNew" | "hasTicks"> | null => useContext(Context);
+
+// Whether the keyboard is on the row of an Item, which must not go from under it.
+const isInUse = (itemId: string) => {
+  const at = document.activeElement;
+  return at instanceof HTMLElement && at.closest<HTMLElement>("[data-item]")?.dataset.item === itemId && at.matches(":focus-visible");
+};
+
+const isOnAlready = (name: string, amount: string | undefined) => `“${name}” is on the list already.${amount === undefined ? "" : ` The amount “${amount}” was not added to it.`}`;
+
+export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState(NONE);
+  // The state as it is this moment, also for a tap before the next render.
+  const now = useRef(NONE);
+  const mutations = { tick: useMutation(api.shopping.tick), add: useMutation(api.shopping.add), done: useMutation(api.shopping.done) };
+  const send = useRef(mutations);
+  send.current = mutations;
+
+  const ways = useMemo((): Ways & Pick<Unsaved, "close"> => {
+    const put = (change: Partial<State>) => {
+      now.current = { ...now.current, ...change };
+      setState(now.current);
+    };
+
+    // --- Ticks. ---
+
+    const hold = (itemId: string, held: Held | null) => {
+      const next = new Map(now.current.held);
+      if (held) next.set(itemId, held);
+      else next.delete(itemId);
+      put({ held: next });
+    };
+    // Nothing leaves while anyone goes on ticking.
+    let lastTick = 0;
+    // The one of this change, unless a later tap on the same Item took its place.
+    const still = (itemId: string, { at }: { at: number }) => {
+      const held = now.current.held.get(itemId);
+      return held?.at === at ? held : undefined;
+    };
+    // Two changes of one Item never have the same time, which tells them apart.
+    const timeAfter = (was: { at: number } | undefined) => Math.max(Date.now(), (was?.at ?? 0) + 1);
+
+    function lapse(itemId: string, change: Held) {
+      const held = still(itemId, change);
+      if (!held) return;
+      const rest = lastTick + (change.got ? UNDO_MS : DOUBLE_TAP_MS) - Date.now();
+      if (rest > 0) setTimeout(() => lapse(itemId, change), rest);
+      else if (isInUse(itemId)) setTimeout(() => lapse(itemId, change), 1000);
+      else hold(itemId, held.isRunning ? { ...held, isOver: true } : null);
+    }
+    // One that is to buy again stays for a moment too: the row that took its place
+    // would get the second tap.
+    const holdFor = (change: Held) => {
+      lastTick = Date.now();
+      hold(change.item._id, change);
+      setTimeout(() => lapse(change.item._id, change), change.got ? UNDO_MS : DOUBLE_TAP_MS);
+    };
+
+    async function set(change: Held) {
+      const { _id: itemId, name, version } = change.item;
+      holdFor(change);
+      put({ news: null, problem: null, said: `${name}: ${change.got ? "Got" : "to buy again"}.` });
+      setTimeout(() => {
+        const held = still(itemId, change);
+        if (held?.isRunning) hold(itemId, { ...held, isLate: true });
+      }, LATE_MS);
+      try {
+        const { status } = await send.current.tick({ itemId, version, got: change.got });
+        // What came of a change whose place a later one took is no news.
+        const held = still(itemId, change);
+        if (!held) return;
+        if (status === "applied") return hold(itemId, held.isOver ? null : { ...held, isRunning: false, isLate: false });
+        hold(itemId, null);
+        if (status === "changed") put({ said: "", problem: `“${name}” is still to buy: somebody changed it or put it on the list again since. Look at it, then tick it.` });
+        else put({ said: "", problem: `“${name}” is not on the list any more: somebody took it off${change.got ? "" : " or put it on again since"}.` });
+      } catch (err) {
+        if (!still(itemId, change)) return;
+        hold(itemId, null);
+        put({ said: "", problem: `“${name}” is not saved as ${change.got ? "Got" : "to buy"}. ${userMessage(err)}` });
+      }
+    }
+
+    // --- New Items. ---
+
+    let keys = 0;
+    const patch = (key: string, change: Partial<NewItem>) => put({ added: now.current.added.map((one) => (one.key === key ? { ...one, ...change } : one)) });
+    const drop = (key: string) => put({ added: now.current.added.filter((one) => one.key !== key) });
+
+    async function run({ key, name, amount }: NewItem) {
+      setTimeout(() => patch(key, { isLate: true }), LATE_MS);
+      try {
+        const { status } = await send.current.add({ name, amount });
+        // Signed out or discarded meanwhile.
+        if (!now.current.added.some((one) => one.key === key)) return;
+        drop(key);
+        put({ news: status === "proposed" ? `“${name}” waits for a Parent's yes, as a Proposal.` : status === "already" ? isOnAlready(name, amount) : `“${name}” is on the list.` });
+      } catch (err) {
+        if (!now.current.added.some((one) => one.key === key)) return;
+        // Convex says in the log which function failed, and nothing here names an Item.
+        if (!(err instanceof ConvexError)) console.error("An Item could not be added");
+        patch(key, { error: userMessage(err) });
+        put({ news: null, problem: `“${name}” was not added. ${userMessage(err)}` });
+      }
+    }
+
+    return {
+      tick: (item, stoodIn, hasMoved = false) => {
+        const was = now.current.held.get(item._id);
+        if (was && Date.now() - was.at < DOUBLE_TAP_MS) return;
+        if (hasMoved) {
+          put({ said: "", news: null, problem: "The list changed just as you tapped, so that tap did not count. Look at it, then tap again." });
+          return;
+        }
+        void set({ item, stoodIn: was?.stoodIn ?? stoodIn, got: !(was ? was.got : stoodIn === "got"), isRunning: true, isLate: false, at: timeAfter(was), isOver: false });
+      },
+      undo: (itemId) => {
+        const was = now.current.held.get(itemId);
+        if (was?.got) void set({ item: was.item, stoodIn: was.stoodIn, got: false, isRunning: true, isLate: false, at: timeAfter(was), isOver: false });
+      },
+      sawGot: (item, gotBy) => {
+        if (!now.current.held.has(item._id)) holdFor({ item, stoodIn: "open", got: true, gotBy, isRunning: false, isLate: false, at: Date.now(), isOver: false });
+      },
+      type: (typed) => put({ typed: { ...now.current.typed, ...typed } }),
+      add: ({ asks, open }) => {
+        const { typed, added } = now.current;
+        if (typed.name.trim() === "") return false;
+        let fields;
+        try {
+          fields = parseItem(typed);
+        } catch (err) {
+          put({ news: null, problem: userMessage(err) });
+          return false;
+        }
+        const { name, amount } = fields;
+        const isSame = (one: { name: string }) => wordsOf(one.name) === wordsOf(name);
+        const isOnItsWay = added.some((one) => isSame(one) && one.error === null);
+        // It is sent all the same when the list on this page has it: somebody may
+        // have got it by now, and this page does not know yet.
+        put({ typed: NOTHING, problem: null, news: isOnItsWay || open.some(isSame) ? isOnAlready(name, amount) : null });
+        if (isOnItsWay) return true;
+        const one: NewItem = { key: `new-${++keys}`, name, amount, asks, isLate: false, error: null };
+        put({ added: [...added.filter((other) => !isSame(other)), one] });
+        void run(one);
+        return true;
+      },
+      retry: (key) => {
+        const one = now.current.added.find((other) => other.key === key && other.error !== null);
+        if (!one) return;
+        patch(key, { error: null, isLate: false });
+        put({ news: null, problem: null });
+        void run(one);
+      },
+      discard: (key) => {
+        drop(key);
+        put({ news: null, problem: null });
+      },
+      finish: (itemIds) => {
+        if (now.current.isFinishing) return;
+        // What is ticked leaves its place at once.
+        const held = new Map([...now.current.held].flatMap(([id, one]) => (!one.got ? [[id, one] as const] : one.isRunning ? [[id, { ...one, isOver: true }] as const] : [])));
+        put({ isFinishing: true, held, news: null, problem: null, said: "" });
+        send.current.done({ itemIds }).then(
+          ({ left }) => put({ isFinishing: false, news: `${left} ${left === 1 ? "Item" : "Items"} left the list.` }),
+          (err: unknown) => put({ isFinishing: false, problem: `What is Got did not leave the list. ${userMessage(err)}` }),
+        );
+      },
+      say: (said) => put({ news: null, problem: null, ...said }),
+      close: () => put(NONE),
+    };
+  }, []);
+
+  const value = useMemo((): Changes => {
+    const hasTicks = state.isFinishing || [...state.held.values()].some(({ isRunning }) => isRunning);
+    const hasNew = state.added.length > 0 || state.typed.name.trim() !== "";
+    return { ...state, ...ways, hasTicks, hasNew, unsaved: hasTicks || hasNew };
+  }, [state, ways]);
+  const { unsaved } = value;
+  useEffect(() => {
+    if (!unsaved) return;
+    // Closing the tab or loading it anew: the browser asks in its own words.
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, [unsaved]);
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+}
