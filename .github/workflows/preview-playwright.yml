@@ -225,10 +225,10 @@ jobs:
         env:
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
-      - name: Install Playwright browsers
-        id: browsers
+      - name: Install Playwright browser
+        id: browser
         if: env.HAS_E2E == 'true'
-        run: npx playwright install --with-deps chromium webkit
+        run: npx playwright install --with-deps chromium
       # The backend's files hold the staging key while it runs. They are in
       # node_modules/.cache, which no step caches or uploads.
       - name: Open every page on a small and a large phone
@@ -237,11 +237,19 @@ jobs:
         env:
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
-      # On trial: a failure here is shown and does not fail the job.
+      # On trial: a failure in these two is shown and does not fail the job. Nor does
+      # one that hangs: their own limits end before the job's.
+      - name: Install WebKit, on trial
+        id: webkit-install
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        run: npx playwright install --with-deps webkit
       - name: Open every page in WebKit, on trial
         id: webkit
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
         continue-on-error: true
+        timeout-minutes: 5
         run: node scripts/e2e/local.mjs --project=phone-webkit --output=test-results/webkit
         env:
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
@@ -249,8 +257,8 @@ jobs:
           # Beside the report of the step before, which Playwright deletes otherwise.
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit
       - name: Say that WebKit failed
-        if: ${{ !cancelled() && steps.webkit.outcome == 'failure' }}
-        run: echo "::warning title=WebKit failed::The pages failed in WebKit, which is on trial and fails no pull request. The report is in this run's artifacts."
+        if: ${{ !cancelled() && (steps.webkit-install.outcome == 'failure' || steps.webkit.outcome == 'failure') }}
+        run: echo "::warning title=WebKit failed::WebKit did not install, or the pages failed in it. It is on trial and fails no pull request. A report is in this run's artifacts."
       - name: Upload the report
         if: ${{ failure() || steps.webkit.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
