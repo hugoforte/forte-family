@@ -14,7 +14,7 @@ import { requireAccess, type Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import type { ProposalKind } from "./proposals";
-import { goesWithItsOwner, holdsOthers, leavingFrom, openProject, requireViewer } from "./taskAccess";
+import { goesWithItsOwner, goneOwners, holdsOthers, leavingFrom, openProject, requireViewer } from "./taskAccess";
 import { forgetOrders, leavePlaces } from "./taskOrders";
 import { noteDue } from "./taskReminders";
 import { askAsProject, decideProject, isOwnersAlone, markOf, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
@@ -339,6 +339,19 @@ export async function sortSectionByDay(ctx: MutationCtx, asking: Caller, raw: un
   await forgetOrders(ctx, project._id, (sectionId) => sectionId === asked);
 }
 
+// What Members who are gone too added to a Project that goes, and what was not given away
+// yet, is this Parent's. So it stays when they see that Project, as they do a Child's
+// (leavingFrom), and goes with one that they never saw.
+async function takeOver(ctx: MutationCtx, projectId: Id<"projects">, gone: readonly Id<"members">[], parent: Doc<"members">): Promise<void> {
+  for (const ownerId of gone) {
+    const tasks = await ctx.db
+      .query("tasks")
+      .withIndex("by_owner_project_status_sort", (q) => q.eq("ownerId", ownerId).eq("projectId", projectId))
+      .collect();
+    for (const { _id } of tasks) await ctx.db.patch("tasks", _id, { ownerId: parent._id });
+  }
+}
+
 // A Member leaves: their Private Projects go with them, with their Tasks in them,
 // and what they shared becomes the Projects of the Parent who removes them. Gives
 // back what is left of the room, as releaseTasksOf in tasks.ts does.
@@ -347,10 +360,12 @@ export async function releaseProjectsOf(ctx: MutationCtx, member: Leaver, parent
     .query("projects")
     .withIndex("by_owner_status_finished", (q) => q.eq("ownerId", member._id))
     .take(Math.ceil(room / PROJECT_AS_TASKS));
+  const others = owned.length > 0 ? (await goneOwners(ctx)).filter((id) => id !== member._id) : [];
   for (const project of owned) {
     if (room <= 0) break;
     room -= PROJECT_AS_TASKS;
     if (goesWithItsOwner(project)) {
+      await takeOver(ctx, project._id, others, parent);
       // What the Parents added to a Child's stays theirs.
       const leaving = await leavingFrom(ctx, project, member.role, [member._id]);
       const left = await takeOut(ctx, { kind: "member", member: parent }, project, leaving);

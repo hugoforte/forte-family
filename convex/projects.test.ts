@@ -1343,6 +1343,50 @@ describe("within what Convex lets one run read and write", () => {
     expect(said.slice(0, said.length - before.length)).toEqual(["Pat took 1 Task that Alex added out of a Project. Alex still has it"]);
   });
 
+  // As between two runs of what somebody leaves who had thousands of Tasks.
+  it("what somebody added there who has just left too goes to the Parent who removes the Child, and nothing else does", async () => {
+    const f = await everybody();
+    const { sam, pat, alex, robin } = f.ids;
+    const [sams, robins] = [await putProject(f, "sams", { ownerId: sam, shownTo: "owner" }), await putProject(f, "robins", { ownerId: robin, shownTo: "owner" })];
+    for (const [key, projectId] of [["in-sams", sams], ["in-robins", robins]] as const) await put(f, key, { ownerId: alex, projectId, assigneeId: pat });
+    await put(f, "own", { ownerId: sam, projectId: sams });
+    await put(f, "private", { ownerId: alex, shownTo: "owner" });
+    await f.t.run(async (ctx) => await ctx.db.delete("members", alex));
+
+    await f.as.pat.mutation(api.members.remove, { memberId: sam });
+    await settle(f.t);
+    expect((await all(f.t)).map(({ title, ownerId, projectId, shownTo, assigneeId }) => [title, ownerId, projectId, shownTo, assigneeId])).toEqual([
+      ["Title-of-in-sams", pat, undefined, "parents", pat],
+      ["Title-of-in-robins", alex, robins, undefined, pat],
+      ["Title-of-private", alex, undefined, "owner", undefined],
+    ]);
+  });
+
+  it("a Child who leaves while the rest of another one waits takes their own Private Tasks along, in a later run too", async () => {
+    const f = await everybody();
+    const { sam, alex, pat } = f.ids;
+    const sams = await putProject(f, "sams", { ownerId: sam, shownTo: "owner" });
+    await put(f, "own", { ownerId: sam, projectId: sams });
+    await put(f, "alexs", { ownerId: alex, projectId: sams });
+    await f.t.run(async (ctx) => {
+      for (const id of [sam, alex]) await ctx.db.delete("members", id);
+    });
+    await f.t.mutation(internal.members.releaseRest, { memberId: sam, role: "child", parentId: pat });
+    await settle(f.t);
+    expect((await all(f.t)).map(({ title, ownerId }) => [title, ownerId])).toEqual([["Title-of-alexs", pat]]);
+  });
+
+  it("a Parent who leaves takes along what is in their Private Project, because no other Parent saw it", async () => {
+    const f = await everybody();
+    const { pat, alex, robin } = f.ids;
+    await put(f, "robins", { ownerId: robin, projectId: await putProject(f, "alexs", { ownerId: alex, shownTo: "owner" }) });
+    await f.t.run(async (ctx) => await ctx.db.delete("members", robin));
+    await f.as.pat.mutation(api.members.remove, { memberId: alex });
+    await settle(f.t);
+    expect(await all(f.t)).toEqual([]);
+    expect((await f.as.pat.query(api.members.list, {})).map(({ _id }) => _id)).toContain(pat);
+  });
+
   // An open page asks again after every tick.
   it("a Child's own Project is read with no more reads for each done Task in it", async () => {
     const f = await everybody();

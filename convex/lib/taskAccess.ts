@@ -710,6 +710,16 @@ export async function leavingFrom(ctx: QueryCtx, project: Doc<"projects">, owner
   return each.filter(({ tasks }) => tasks.length > 0);
 }
 
+// Those who are gone from the Family and still own Tasks, because what a Member leaves
+// is given away some at a time (releaseAllOf in projects.ts). Reads one Task for each
+// Owner there is.
+export async function goneOwners(ctx: QueryCtx): Promise<Doc<"members">["_id"][]> {
+  const gone: Doc<"members">["_id"][] = [];
+  const next = async (after?: Doc<"members">["_id"]) => (await ctx.db.query("tasks").withIndex("by_owner_project_status_sort", (q) => (after ? q.gt("ownerId", after) : q)).first())?.ownerId;
+  for (let id = await next(); id; id = await next(id)) if (!(await ctx.db.get("members", id))) gone.push(id);
+  return gone;
+}
+
 // The Tasks that can stand on a page in one section, or in none: the open ones, and
 // those of the newest done ones that are from there. Such a one is still in its
 // place on the page where it was just ticked, and is back in it when that is taken
