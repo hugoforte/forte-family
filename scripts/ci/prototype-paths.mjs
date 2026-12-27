@@ -3,8 +3,8 @@
 // the workflow that publishes it to GitHub Pages. A change made only of these
 // needs no Vercel build and no end-to-end run, since the app does not change.
 // vercel-ignore-build.mjs decides Vercel's build with it, and
-// preview-playwright.yml's paths-ignore lists the same paths
-// (prototype-paths.test.mjs keeps the two equal).
+// the paths-ignore of preview-playwright.yml and of twin.yml list the same paths
+// (prototype-paths.test.mjs keeps them equal).
 
 /** The paths, as a workflow's paths-ignore writes them. */
 export const PROTOTYPE_PATHS = ["prototype/**", ".github/workflows/prototype-pages.yml"];

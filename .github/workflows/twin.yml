@@ -1,0 +1,137 @@
+name: Twin
+
+# The signed-in tests on what a merge brought live: the same commit, with a
+# Convex backend and the built app inside the job (scripts/e2e/local.mjs), on a
+# made-up Family whose data older versions wrote. Each green run keeps an
+# export of that data for the next one, so a change that old data does not fit
+# shows here. It holds no key to the live app and sends it nothing, and it stops
+# no release: a red run opens an issue, and the next green one closes it.
+# See "After a merge: the twin" in docs/guides/ci-and-deploy.md.
+#
+# Never on a pull request: this repository is public, and only what is merged
+# may write the data that the next run starts from.
+#
+# paths-ignore: the paths in scripts/ci/prototype-paths.mjs, as in
+# preview-playwright.yml.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "prototype/**"
+      - ".github/workflows/prototype-pages.yml"
+
+# One run at a time, since each starts from the data of the one before. Without
+# the queue a third merge would cancel the run of the second, which still waits.
+concurrency:
+  group: twin
+  cancel-in-progress: false
+  queue: max
+
+permissions: {}
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # As in preview-playwright.yml: a copy of this repository without these
+      # skips with a notice, and one whose E2E_REQUIRED is "true" fails.
+      HAS_E2E: ${{ secrets.WORKOS_API_KEY != '' && secrets.E2E_PASSWORD != '' && vars.VITE_WORKOS_CLIENT_ID != '' }}
+      E2E_REQUIRED: ${{ vars.E2E_REQUIRED }}
+      VITE_WORKOS_CLIENT_ID: ${{ vars.VITE_WORKOS_CLIENT_ID }}
+      # It has errors in it, so it is not among what is uploaded.
+      PLAYWRIGHT_JSON_OUTPUT_FILE: .twin/results.json
+    outputs:
+      tested: ${{ env.HAS_E2E }}
+      failed: ${{ steps.names.outputs.failed }}
+      stopped-while: ${{ steps.run.outputs.stopped-while }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Skip without secrets
+        if: env.HAS_E2E != 'true'
+        run: |
+          if [ "$E2E_REQUIRED" = "true" ]; then
+            echo "::error title=The twin cannot run::The end-to-end secrets or variables are missing, and E2E_REQUIRED is true."
+            exit 1
+          fi
+          echo "::notice title=The twin skipped::The end-to-end secrets are not configured."
+      - name: Make sure the test accounts exist
+        if: env.HAS_E2E == 'true'
+        run: node scripts/e2e/ensure-test-accounts.mjs
+        env:
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+      - name: Install Playwright browser
+        if: env.HAS_E2E == 'true'
+        run: npx playwright install --with-deps chromium
+      # The newest export there is. Without one the Family starts anew.
+      - name: Get the data of the last green run
+        if: env.HAS_E2E == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .twin/family.zip
+          key: twin-family-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: twin-family-
+      # It writes .twin/family.zip anew only when all tests passed and no key or
+      # token is in the export. The backend's files hold the staging key while it
+      # runs. They are in node_modules/.cache, which no step caches or uploads.
+      - name: Run the signed-in tests on that data
+        id: run
+        if: env.HAS_E2E == 'true'
+        run: node scripts/e2e/local.mjs --data=.twin/family.zip --grep-invert=@fresh-seed
+        env:
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+      - name: Keep the data for the next run
+        if: ${{ success() && steps.run.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .twin/family.zip
+          key: twin-family-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Name the tests that failed
+        id: names
+        if: ${{ failure() && steps.run.outcome == 'failure' }}
+        run: node scripts/e2e/twin-failed.mjs
+      - name: Upload the report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-twin
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  # Apart from the tests, so that no job has both their secrets and the right to
+  # write issues.
+  tell:
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      # The warnings of pull requests about AuthKit's pages.
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Open, add to or close the issue
+        run: node scripts/e2e/twin-tell.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.tests.result }}
+          TESTED: ${{ needs.tests.outputs.tested }}
+          FAILED: ${{ needs.tests.outputs.failed }}
+          STOPPED_WHILE: ${{ needs.tests.outputs.stopped-while }}

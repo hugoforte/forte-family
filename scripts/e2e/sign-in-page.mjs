@@ -21,7 +21,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { verdictOn } from "./sign-in-outcomes.mjs";
+import { AUTHKIT_NOT_TESTED, verdictOn } from "./sign-in-outcomes.mjs";
 
 const MOST_TIMES = 20;
 // WorkOS takes 10 sign-ins a minute for one address, and the other jobs sign the
@@ -64,7 +64,7 @@ for (let time = 1; time <= times; time++) {
   counts[kind]++;
   const took = Date.now() - started;
   console.log(`Sign-in ${time} of ${times}: ${text} (${(took / 1000).toFixed(1)} s)`);
-  if (kind === "notJudged") console.log(`::warning title=AuthKit's pages were not tested::${text}`);
+  if (kind === "notJudged") console.log(`::warning title=${AUTHKIT_NOT_TESTED}::${text}`);
   if (kind === "failed") console.log(`::error title=Signing in through AuthKit failed::${text}. Run it on your own PC to see more: npm run test:e2e -- --project=sign-in-page`);
   if (time < times) await wait(Math.max(0, EVERY_MS - took));
 }

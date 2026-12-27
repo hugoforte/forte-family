@@ -38,7 +38,8 @@ export default defineConfig<Fixtures>({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
+  // With PLAYWRIGHT_JSON_OUTPUT_FILE set, the names of failed tests are read from that file.
+  reporter: process.env.CI ? [["github"], ["html", { open: "never" }], ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [["json"] as ["json"]] : [])] : "list",
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:5173",
     // No traces in CI: they record request bodies (the test accounts' refresh
