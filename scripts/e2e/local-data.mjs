@@ -3,6 +3,10 @@
 // repository is public and so is what its jobs keep: whoever opens a pull request
 // can read the cache of main. So an export with a key, a password or a token in it
 // is not kept.
+//
+// The run knows its own secrets and looks for them as they are. It does not know the
+// sessions of the test accounts, which only the browsers have: those it finds by the
+// look of a value, by the name of a field, and by keeping only the tables named here.
 import { readZip } from "../backup/lib.mjs";
 
 /** What a key or a token looks like, whoever's it is. @type {[string, RegExp][]} */
@@ -14,11 +18,28 @@ const LOOKS = [
   ["a private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
 ];
 
-// Fields that would hold one, such as the sealed sign-in of a Connection and the
-// keys of a device that gets push notifications.
+/** The tables whose rows anyone may read, as they are made up and open nothing. */
+export const KEPT = [
+  ...["access", "activity", "aiWork", "calendarReads", "calendars", "chores", "doseCorrections", "doseReminders", "doses", "earlierVersions", "enrollments", "events"],
+  ...["exercises", "family", "foodSettings", "healthDocuments", "healthShares", "medications", "members", "observations", "pointEntries", "projectTemplateTasks"],
+  ...["projectTemplateUses", "projectTemplates", "projects", "proposals", "purchases", "recipeTexts", "recipes", "refusedWorkouts", "reminders", "rewards", "shoppingItems"],
+  ...["taskChores", "taskDetails", "taskImportKeys", "taskImports", "taskOrders", "taskReminders", "taskRepeats", "taskSeries", "taskTaken", "tasks", "visits", "workouts"],
+];
+/** Those that hold the sign-in to a service, or the keys of a device. A row in one is a reason to keep nothing. */
+export const NEVER_KEPT = ["connections", "pushSubscriptions"];
+// Convex's own: the names of the tables, and the stored files with the sum of each.
+const CONVEX_OWN = ["_tables", "_storage"];
+
 const SECRET_FIELD = /secret|password|passphrase|token|credential|sealed|(api|private|access|signing)_?key|^auth$|^p256dh$/i;
 /** Where the pretend calendar's last read ended. */
-const HARMLESS_FIELDS = ["syncToken"];
+const HARMLESS_FIELDS = ["calendarReads.syncToken"];
+
+const USER_ID = /^user_[0-9A-Z]{26}$/;
+/** Whether a text has a word as WorkOS writes a refresh token: long, with small and capital letters and digits. @param {string} text */
+const hasTokenLook = (text) => (text.match(/[\w-]{20,}/g) ?? []).some((word) => /[a-z]/.test(word) && /[A-Z]/.test(word) && /\d/.test(word) && !USER_ID.test(word));
+
+/** Whether a text has an address of the mail that is not of a domain for examples. @param {string} text */
+const hasRealAddress = (text) => (text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) ?? []).some((address) => !/[@.]example\.(com|net|org)$/i.test(address));
 
 /** The ways in which a value may be written down. @param {string} value */
 const writtenAs = (value) => {
@@ -26,14 +47,26 @@ const writtenAs = (value) => {
   return [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value), bytes.toString("base64").replace(/=+$/, ""), bytes.toString("base64url"), bytes.toString("hex")];
 };
 
-/** The names of the fields, at any depth, that hold something secret. @param {unknown} value @returns {string[]} */
-function secretFields(value) {
-  if (Array.isArray(value)) return value.flatMap(secretFields);
+/** Each text in a value, with the names of the fields that lead to it. @param {unknown} value @param {string[]} [names] @returns {[string[], string][]} */
+function textsIn(value, names = []) {
+  if (typeof value === "string") return value ? [[names, value]] : [];
+  if (Array.isArray(value)) return value.flatMap((one) => textsIn(one, names));
   if (typeof value !== "object" || value === null) return [];
-  return Object.entries(value).flatMap(([name, held]) =>
-    typeof held === "string" ? (held && SECRET_FIELD.test(name) && !HARMLESS_FIELDS.includes(name) ? [name] : []) : secretFields(held),
-  );
+  return Object.entries(value).flatMap(([name, held]) => textsIn(held, [...names, name]));
 }
+
+/** What a row holds that nobody may read, by the name of its field. @param {string} table @param {unknown} row @returns {string[]} */
+function secretFields(table, row) {
+  return textsIn(row).flatMap(([names, text]) => {
+    const secret = names.find((name) => SECRET_FIELD.test(name) && !HARMLESS_FIELDS.includes(`${table}.${name}`));
+    if (secret) return [`has a field "${secret}"`];
+    const field = names.at(-1);
+    return [...(hasTokenLook(text) ? [`has something like a token in "${field}"`] : []), ...(hasRealAddress(text) ? [`has an address that is not made up in "${field}"`] : [])];
+  });
+}
+
+/** @param {Buffer} documents of one table */
+const rowsOf = (documents) => documents.toString("utf8").split("\n").filter((line) => line.trim());
 
 /**
  * Why an export may not be kept: which of its files holds what, without a word of
@@ -55,10 +88,18 @@ export function secretsIn(zip, secrets) {
     }
     const text = bytes.toString("latin1");
     for (const [what, look] of LOOKS) if (look.test(text)) found.push(`${file} holds ${what}`);
-    if (file.endsWith("/documents.jsonl")) {
-      const names = text.split("\n").flatMap((line) => (line.trim() ? secretFields(JSON.parse(line)) : []));
-      for (const name of new Set(names)) found.push(`${file} has a field "${name}"`);
-    }
+    const table = file.endsWith("/documents.jsonl") ? file.slice(0, -"/documents.jsonl".length) : undefined;
+    if (table === undefined || CONVEX_OWN.includes(table)) continue;
+    const rows = rowsOf(bytes);
+    if (rows.length > 0 && !KEPT.includes(table)) found.push(`${file} is of a table that may not be kept`);
+    else for (const what of new Set(rows.flatMap((row) => secretFields(table, JSON.parse(row))))) found.push(`${file} ${what}`);
   }
   return found;
+}
+
+/** Which Family an export is of: its id, which an import keeps and a new start does not. @param {Uint8Array} zip @returns {string} */
+export function familyIn(zip) {
+  const [family] = rowsOf(readZip(zip).get("family/documents.jsonl") ?? Buffer.alloc(0));
+  if (!family) throw new Error("The export has no Family.");
+  return JSON.parse(family)._id;
 }
