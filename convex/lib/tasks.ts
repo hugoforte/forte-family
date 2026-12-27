@@ -205,7 +205,9 @@ export async function insertTask(ctx: MutationCtx, owner: Doc<"members">, args: 
 // one is, also in a finished Project, so that nothing ends without a word.
 async function addNext(ctx: MutationCtx, done: Doc<"tasks">, by: Doc<"members">): Promise<void> {
   const repeat = await repeatOf(ctx, done._id);
-  const rule = repeat && ruleOf(repeat);
+  // Done again after the next one stayed: this tick makes none.
+  if (!repeat) return await leaveSeries(ctx, done._id);
+  const rule = ruleOf(repeat);
   if (!rule || done.dueDay === undefined) return;
   const { title, ownerId, projectId, sectionId, shownTo, assigneeId, dueMinutes, timeZone } = done;
   const dueDay = nextDay(rule, { dueDay: done.dueDay, dueMinutes }, Date.now(), "done");
@@ -216,22 +218,31 @@ async function addNext(ctx: MutationCtx, done: Doc<"tasks">, by: Doc<"members">)
   await ctx.db.patch("taskRepeats", repeat._id, { taskId: next._id, doneIds: await dropOldest(ctx, doneIds, done, by), lastDoneId: done._id });
 }
 
+// A Task that was opened again, and whose next one stayed, is none of that series
+// any more: what is open there did not come of its next tick.
+async function leaveSeries(ctx: MutationCtx, taskId: Id<"tasks">): Promise<void> {
+  const repeat = await repeatAfter(ctx, taskId);
+  if (repeat) await ctx.db.patch("taskRepeats", repeat._id, { doneIds: repeat.doneIds.slice(0, -1), lastDoneId: undefined });
+}
+
 // Deletes the oldest done ones that are too many: over KEPT_DONE, or over what
 // their Project holds, which refuses no tick. One that somebody opened again is
-// a Task like any other, and stays, also once it is done again: later than the
-// one after it. So does one that is in another place than the one `done` now, or
+// a Task like any other, and stays, also once it is done again: later than one
+// that came after it. So does one that is in another place than the one `done` now, or
 // shown in another way: whoever ticks may not see it, and the count of another
 // Project does not go down by a tick that is not in it.
 async function dropOldest(ctx: MutationCtx, doneIds: Id<"tasks">[], done: Doc<"tasks">, by: Doc<"members">): Promise<Id<"tasks">[]> {
   const project = done.projectId && (await ctx.db.get("projects", done.projectId));
   const isFull = project && project.openCount + project.doneCount > MAX_IN_PROJECT;
   const tooMany = Math.max(doneIds.length - KEPT_DONE, isFull && doneIds.length > 1 ? 1 : 0);
-  for (const [i, id] of doneIds.slice(0, tooMany).entries()) {
-    const [old, after] = [await ctx.db.get("tasks", id), await ctx.db.get("tasks", doneIds[i + 1])];
+  if (tooMany <= 0) return doneIds;
+  const rows = await Promise.all(doneIds.map(async (id) => await ctx.db.get("tasks", id)));
+  for (const [i, old] of rows.slice(0, tooMany).entries()) {
     if (old?.status !== "done" || old.projectId !== done.projectId || old.shownTo !== done.shownTo) continue;
-    if (after?.doneAt !== undefined && old.doneAt! > after.doneAt) continue;
+    // Any of them, because the very next one may be gone, open or done again too.
+    if (rows.slice(i + 1).some((after) => after?.doneAt !== undefined && after.doneAt < old.doneAt!)) continue;
     await deleteTask(ctx, old);
-    await declineAsksOn(ctx, { taskId: id }, "gone", by);
+    await declineAsksOn(ctx, { taskId: old._id }, "gone", by);
   }
   return doneIds.slice(tooMany);
 }
@@ -248,14 +259,17 @@ async function takeNextBack(ctx: MutationCtx, opened: Doc<"tasks">): Promise<voi
   if (isTouched || isElsewhere || (await asksOn(ctx, { taskId: next._id })).length > 0) return;
   const doneIds = repeat.doneIds.slice(0, -1);
   const before = doneIds.at(-1);
-  await ctx.db.patch("taskRepeats", repeat._id, { taskId: opened._id, doneIds, lastDoneId: before && (await isStillDone(ctx, before)) ? before : undefined });
+  await ctx.db.patch("taskRepeats", repeat._id, { taskId: opened._id, doneIds, lastDoneId: before && (await isStillDone(ctx, before, opened)) ? before : undefined });
   await deleteTask(ctx, next);
 }
 
-// Not when somebody opened it again since, also when it is done by now for a
-// rule of its own: its tick is not the one that made what is open here.
-const isStillDone = async (ctx: MutationCtx, taskId: Id<"tasks">): Promise<boolean> =>
-  (await ctx.db.get("tasks", taskId))?.status === "done" && !(await repeatAfter(ctx, taskId));
+// Whether the Task is done by the tick that made `opened`. Not when somebody
+// opened it again since, also when it is done by now, for a rule of its own or
+// later than the one that it made.
+async function isStillDone(ctx: MutationCtx, taskId: Id<"tasks">, opened: Doc<"tasks">): Promise<boolean> {
+  const task = await ctx.db.get("tasks", taskId);
+  return task?.status === "done" && task.doneAt! <= opened.doneAt! && !(await repeatAfter(ctx, taskId));
+}
 
 // How the Task repeats once it is changed so: `row` is what there is of it now.
 async function ruleAfter(ctx: MutationCtx, args: ChangeTask, task: Doc<"tasks">) {
@@ -274,10 +288,7 @@ async function ruleAfter(ctx: MutationCtx, args: ChangeTask, task: Doc<"tasks">)
 async function putRule(ctx: MutationCtx, taskId: Id<"tasks">, { row, ends, rule }: Awaited<ReturnType<typeof ruleAfter>>): Promise<void> {
   if (rule && row) await ctx.db.patch("taskRepeats", row._id, rule);
   else if (rule) {
-    // One that was opened again, and whose next one stayed, begins anew: its
-    // tick is not that of the other any more.
-    const other = await repeatAfter(ctx, taskId);
-    if (other) await ctx.db.patch("taskRepeats", other._id, { doneIds: other.doneIds.slice(0, -1), lastDoneId: undefined });
+    await leaveSeries(ctx, taskId);
     await ctx.db.insert("taskRepeats", { taskId, ...rule, doneIds: [] });
   } else if (row && ends) await ctx.db.delete("taskRepeats", row._id);
 }

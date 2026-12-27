@@ -180,14 +180,16 @@ describe("a tick taken back", () => {
       const taskId = await repeating(f, "pat", { subtasks: [{ title: "Glass" }] });
       const nextId = (await tick(f, "pat", taskId)).next!._id;
       await touch(f, nextId);
-      const [count, repeats] = [(await all(f.t)).length, await rules(f.t)];
+      // Which Task has which rule.
+      const given = async () => (await rules(f.t)).map(({ doneIds: _, lastDoneId: __, ...rule }) => rule);
+      const [count, repeats] = [(await all(f.t)).length, await given()];
       const said = await tick(f, "pat", taskId, false);
       // Where the rule is gone, or on a later one, nothing ties the two together.
       expect([how, said.next?._id]).toEqual([how, how === "done" || how === "its repeat ended" ? undefined : nextId]);
       const { isDone, repeats: rule } = await read(f, taskId);
       expect([how, isDone, rule]).toEqual([how, false, undefined]);
       await tick(f, "pat", taskId);
-      expect([how, (await all(f.t)).length, await rules(f.t)]).toEqual([how, count, repeats]);
+      expect([how, (await all(f.t)).length, await given()]).toEqual([how, count, repeats]);
     }
   });
 
@@ -238,6 +240,32 @@ describe("a tick taken back", () => {
     await tick(f, "pat", first, false);
     expect(await days(f)).toEqual([["open", 0], ["open", 7]]);
     expect((await rules(f.t)).map(({ taskId }) => taskId)).toEqual([second]);
+  });
+
+  it("deletes none that is open again since, also when the first one was done again before that", async () => {
+    const f = await everybody();
+    const { first, second } = await reopened(f);
+    vi.setSystemTime(NOW + 60_000);
+    await tick(f, "pat", first);
+    await tick(f, "pat", second, false);
+    await tick(f, "pat", first, false);
+    expect(await days(f)).toEqual([["open", 0], ["open", 7]]);
+    expect([await says(f, first), await says(f, second)]).toEqual([[undefined, undefined], ["week", undefined]]);
+  });
+
+  it("deletes none that stayed once: this one was done again, and that tick made none", async () => {
+    const f = await everybody();
+    const taskId = await repeating(f, "pat", { subtasks: [{ title: "Both bins" }] });
+    const next = (await tick(f, "pat", taskId)).next!._id;
+    const [{ id: subtaskId }] = (await read(f, next)).subtasks;
+    await f.as.alex.mutation(api.tasks.tick, { taskId: next, subtaskId, done: true });
+    // The page says that both stay, and that this one repeats no more.
+    expect((await tick(f, "pat", taskId, false)).next?._id).toBe(next);
+    await f.as.alex.mutation(api.tasks.tick, { taskId: next, subtaskId, done: false });
+    expect(await tick(f, "pat", taskId)).toEqual({ status: "applied" });
+    expect(await tick(f, "pat", taskId, false)).toEqual({ status: "applied" });
+    expect(await days(f)).toEqual([["open", 0], ["open", 7]]);
+    expect([await says(f, taskId), await says(f, next)]).toEqual([[undefined, undefined], ["week", undefined]]);
   });
 
   it("goes back in one series alone when the one before has a rule of its own by now", async () => {
@@ -557,6 +585,24 @@ describe("the done ones of a rule", () => {
     // Those of the first and the second day after it are gone.
     expect((await days(f)).map(([, day]) => day).slice(0, 4)).toEqual([0, 3, 365, 4]);
     expect((await read(f, first)).next).toMatchObject({ dueDay: TODAY + 365 });
+  });
+
+  it("leave alone one that was opened and done again, whatever became of the one after it", async () => {
+    for (const [after, left] of [["done", [0, 3]], ["open again", [0, 1, 3]], ["done again too", [0, 1, 3]], ["deleted", [0, 3]]] as const) {
+      vi.setSystemTime(NOW);
+      const f = await everybody();
+      const first = await repeating(f, "pat", { repeats: DAILY });
+      await live(f, 3);
+      const second = (await all(f.t))[1]._id;
+      await tick(f, "pat", first, false);
+      await tick(f, "pat", first);
+      vi.setSystemTime(Date.now() + 60_000);
+      if (after === "open again" || after === "done again too") await tick(f, "pat", second, false);
+      if (after === "done again too") await tick(f, "pat", second);
+      if (after === "deleted") await f.as.pat.mutation(api.tasks.remove, { taskId: second, version: 1 });
+      for (let i = 0; i < KEPT_DONE; i++) await tick(f, "pat", (await rules(f.t))[0].taskId);
+      expect([after, (await days(f)).map(([, day]) => day).slice(0, left.length)]).toEqual([after, left]);
+    }
   });
 
   it("leave alone one that is Private by now, or in another Project: whoever ticks may not see it", async () => {
