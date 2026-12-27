@@ -493,7 +493,9 @@ describe("an Agenda Item", () => {
     await put(f, "old", { addedBy: f.ids.sam, status: "talked", talkedAt: NOW });
     for (let i = 0; i < MAX_OPEN_OF_ONE; i++) await put(f, `sam${i}`, { addedBy: f.ids.sam });
     expect(await refusal(move(f, "sam", "old", "notYet"))).toMatch(/which is the most/);
-    // To a Parent it would say that all of those are of one Member.
+    // A Parent is not refused: over Sam's it would say that all of those are of one Member, and
+    // Pat's own have nothing to do with it.
+    for (let i = 0; i < MAX_OPEN_OF_ONE; i++) await put(f, `pat${i}`, { addedBy: f.ids.pat });
     expect(await move(f, "pat", "old", "notYet")).toEqual({ status: "applied" });
   });
 
