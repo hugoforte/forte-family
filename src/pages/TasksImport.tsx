@@ -17,14 +17,12 @@ import { formatWhenInYears } from "../lib/time";
 import { SubmitButton } from "./openForm";
 import { PASTE_PATH, useOpenPaste, type Arrived } from "./openPaste";
 import type { ProjectRow } from "./openProject";
+import { count, linesText, Some, takenText } from "./pastedText";
 import { SectionSelect } from "./SectionSelect";
 import { ShortList } from "./ShortList";
 import { useTaskPage } from "./taskList";
 
 type Import = FunctionReturnType<typeof api.taskImports.list>[number];
-
-const linesText = (count: number) => (count === 1 ? "1 line" : `${count} lines`);
-const count = (n: number) => n.toLocaleString("en-US");
 
 // A Parent pastes a list, sees what comes of it, brings it in, and takes back one
 // that was wrong.
@@ -276,28 +274,6 @@ function LeftOut({ read: { empty, done, tooLong }, same, over, inProject }: Left
       )}
     </div>
   );
-}
-
-const FEW = 3;
-const SHORT = 60;
-const inShort = (title: string) => (title.length > SHORT ? `${title.slice(0, SHORT).replace(/[\uD800-\uDBFF]$/, "")}…` : title);
-function Some({ lines, withLength = false }: { lines: Line[]; withLength?: boolean }) {
-  return (
-    <>
-      {lines.slice(0, FEW).map(({ number, title }, i) => (
-        <span key={number}>
-          {i > 0 && ", "}line {number} “<bdi>{inShort(title)}</bdi>”{withLength && ` (${count(title.length)})`}
-        </span>
-      ))}
-      {lines.length > FEW && ` and ${count(lines.length - FEW)} more`}.
-    </>
-  );
-}
-
-// What was taken away from a line, for whoever looks whether it is right.
-function takenText({ without, hidden }: Line): string {
-  const taken = [...(without ? [`“${without}”`] : []), ...(hidden > 0 ? [hidden === 1 ? "a sign that cannot be seen" : `${hidden} signs that cannot be seen`] : [])];
-  return taken.length > 0 ? `Without ${taken.join(" and ")}` : "";
 }
 
 // The last lists that this Parent brought in, each to be taken back.

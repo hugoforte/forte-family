@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
@@ -19,7 +20,7 @@ import { useHasMoved } from "./hasMoved";
 import { ItemForm } from "./ItemForm";
 import { NEW, usePlaces } from "./itemPlaces";
 import { useOpenItem } from "./openItem";
-import { useShoppingChanges, withoutTicked, type AnyItem, type Held, type NewItem, type OpenItem, type ShoppingList } from "./shoppingChanges";
+import { SHOPPING_PASTE_PATH, useShoppingChanges, withoutTicked, type AnyItem, type Held, type NewItem, type OpenItem, type ShoppingList } from "./shoppingChanges";
 
 // The one Shopping List of the Family, for one hand in a shop: a tap anywhere on a
 // row ticks it, and the field to add is under the thumb.
@@ -178,7 +179,12 @@ function Lists({ viewer, list, aisles }: { viewer: Doc<"members">; list: Shoppin
 
   return (
     <div ref={frame} className="shopping-lists">
-      {list.add === "refuse" ? toBuyText : <BoughtOften asks={list.add === "propose"} open={list.open}>{toBuyText}</BoughtOften>}
+      {list.add === "refuse" ? toBuyText : (
+        <BoughtOften asks={list.add === "propose"} open={list.open}>
+          {toBuyText}
+          {list.mayTick && <Link to={SHOPPING_PASTE_PATH} onClick={() => say(null)}>Paste a list</Link>}
+        </BoughtOften>
+      )}
       {isEmpty ? (
         <Empty icon="food">Nothing to buy.</Empty>
       ) : (

@@ -5,7 +5,7 @@ import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
 import { moved, orderFrom, parseMove } from "../../convex/lib/aisles";
 import { aisleOf } from "../../convex/lib/aisleWords";
-import { again, decideItem, isGotLately, mayTick, parseItem, putOn, takenOff, takesAmount, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
+import { again, decideItem, isGotLately, MAX_OPEN_ITEMS, mayTick, parseItem, parseItems, putOn, takenOff, takesAmount, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import type { ShoppingList } from "../pages/shoppingChanges";
 import { dana, kim, mia, theo } from "./taskBackend";
@@ -110,7 +110,7 @@ function answerOf(name: string): unknown {
   return undefined;
 }
 
-type Asked = { itemId: string; version: number; got: boolean; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean };
+type Asked = { itemId: string; version: number; got: boolean; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: { itemId: string; version: number }[] };
 function apply(name: string, args: Asked): unknown {
   const by = shop.viewer._id;
   const was = shop.items.find((one) => one._id === args.itemId);
@@ -141,6 +141,26 @@ function apply(name: string, args: Asked): unknown {
     const item = putOn(there ? withoutId(there) : null, fields, { addedBy: by }, Date.now());
     put(there?._id, item);
     return { status: "applied", aisle: aisleOf(item) };
+  }
+  if (name === "shopping:bringIn") {
+    const came: { itemId: string; version: number }[] = [];
+    let [there, over] = [0, 0];
+    for (const fields of parseItems(args)) {
+      const same = shop.items.find((one) => one.words === wordsOf(fields.name));
+      if (same?.status === "open") there++;
+      else if (shop.items.filter(({ status }) => status === "open").length >= MAX_OPEN_ITEMS) over++;
+      else {
+        const item = putOn(same ? withoutId(same) : null, fields, { addedBy: by }, Date.now() + came.length / 100);
+        put(same?._id, item);
+        came.push({ itemId: shop.items.at(-1)!._id, version: item.version });
+      }
+    }
+    return { came, there, over };
+  }
+  if (name === "shopping:takeBack") {
+    const gone = args.came.flatMap(({ itemId, version }) => shop.items.filter((one) => one._id === itemId && one.version === version && one.status === "open" && one.addedBy === by));
+    for (const one of gone) put(one._id, takenOff(withoutId(one)));
+    return { gone: gone.length, stays: args.came.length - gone.length };
   }
   if (name === "shopping:leaveOut") {
     put(args.itemId, { ...withoutId(was!), isLeftOut: args.isLeftOut || undefined });

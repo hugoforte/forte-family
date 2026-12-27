@@ -38,6 +38,7 @@ const BACK = [
   { from: "/tasks/project/:id", to: "/tasks/projects", label: "Projects" },
   { from: "/tasks/template/:id", to: "/tasks/projects", label: "Projects" },
   { from: "/food/shopping", to: "/more", label: "More" },
+  { from: "/food/paste", to: "/food/shopping", label: "Shopping List" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },

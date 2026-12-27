@@ -10,7 +10,7 @@ import { OpenTaskProvider, useUnsavedTask } from "./openTask";
 import { OpenTemplateProvider, pathOfTemplateForm, useUnsavedTemplate } from "./openTemplate";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
 import { pathOfProjectForm } from "./ProjectForm";
-import { SHOPPING_PATH, ShoppingChangesProvider, useUnsavedShopping } from "./shoppingChanges";
+import { SHOPPING_PASTE_PATH, SHOPPING_PATH, ShoppingChangesProvider, useUnsavedShopping } from "./shoppingChanges";
 import { TaskListProvider, useUnsavedNewTask } from "./taskList";
 import { TicksProvider, useUnsavedTicks } from "./taskTicks";
 
@@ -76,6 +76,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     ...(newTask?.pathnames ?? []).map((pathname) => ({ form: newTask, what: "a new Task", pathname })),
     { form: useUnsavedItem(), what: "an Item", pathname: SHOPPING_PATH },
     { form: shopping?.hasNew ? shopping : null, what: "a new Item", pathname: SHOPPING_PATH },
+    { form: shopping?.hasPasted ? shopping : null, what: "a list of Items", pathname: SHOPPING_PASTE_PATH },
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
   const ticks = useUnsavedTicks();
