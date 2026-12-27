@@ -276,7 +276,7 @@ const add: ProposalKind<AgendaFields> = {
   summarize: () => "Put something on the agenda of the Family Meeting",
   apply: async (ctx, args, caller, proposalId) => {
     await insertAgendaItem(ctx, caller, args);
-    // A Parent who said yes to it has read it.
+    // One that waited for a yes is known to the Parent who gave it.
     if (!isForEveryone(args) && proposalId === undefined) await tellParents(ctx, memberOf(caller)._id);
   },
 };

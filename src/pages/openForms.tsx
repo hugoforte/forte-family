@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
+import { AgendaProvider, MEETING_DAY_PATH, MEETINGS_PATH, OpenAgendaItemProvider, OpenDayProvider, useUnsavedAgenda, useUnsavedAgendaItem, useUnsavedDay } from "./openAgenda";
 import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
 import type { Unsaved } from "./openForm";
 import { OpenItemProvider, useUnsavedItem } from "./openItem";
@@ -16,8 +17,8 @@ import { TaskListProvider, useUnsavedNewTask } from "./taskList";
 import { TicksProvider, useUnsavedTicks } from "./taskTicks";
 
 // Every form that waits for a Member who left its page, and every change of a
-// Dose, of the Shopping List and tick of a Task that is not saved, around the
-// pages of a signed-in Member, so it goes with them.
+// Dose, of the Shopping List, of the agenda and tick of a Task that is not saved,
+// around the pages of a signed-in Member, so it goes with them.
 export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolean) => void; children: ReactNode }) {
   return (
     <OpenVisitProvider>
@@ -34,8 +35,14 @@ export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolea
                           <OpenRecipeProvider>
                             <RecipePagesProvider>
                               <ShoppingChangesProvider>
-                                <Watch onUnsaved={onUnsaved} />
-                                {children}
+                                <OpenAgendaItemProvider>
+                                  <OpenDayProvider>
+                                    <AgendaProvider>
+                                      <Watch onUnsaved={onUnsaved} />
+                                      {children}
+                                    </AgendaProvider>
+                                  </OpenDayProvider>
+                                </OpenAgendaItemProvider>
                               </ShoppingChangesProvider>
                             </RecipePagesProvider>
                           </OpenRecipeProvider>
@@ -70,6 +77,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const newTask = useUnsavedNewTask();
   const recipe = useUnsavedRecipe();
   const shopping = useUnsavedShopping();
+  const agenda = useUnsavedAgenda();
   // The page whose Ingredients are on their way to the Shopping List, or back.
   const fromRecipe = shopping?.bringing === SHOPPING_PASTE_PATH ? null : (shopping?.bringing ?? null);
   const forms: { form: Unsaved | null; what: string; pathname: string }[] = [
@@ -86,6 +94,10 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     { form: shopping?.hasNew ? shopping : null, what: "a new Item", pathname: SHOPPING_PATH },
     { form: shopping?.hasPasted || shopping?.bringing === SHOPPING_PASTE_PATH ? shopping : null, what: "a list of Items", pathname: SHOPPING_PASTE_PATH },
     { form: recipe, what: "a Recipe", pathname: pathOfRecipeForm(recipe?.form?.whose ?? "") },
+    // The same words for both, which do not say that somebody has something for the Parents.
+    { form: agenda?.hasNew ? agenda : null, what: "the Family Meeting", pathname: MEETINGS_PATH },
+    { form: useUnsavedAgendaItem(), what: "the Family Meeting", pathname: MEETINGS_PATH },
+    { form: useUnsavedDay(), what: "the day of the Family Meeting", pathname: MEETING_DAY_PATH },
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
   const ticks = useUnsavedTicks();
@@ -94,6 +106,8 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   if (doses.unsaved) what.push("A change to a Dose is not saved.");
   if (ticks?.unsaved) what.push("A tick of a Task is not saved.");
   if (shopping?.hasTicks) what.push("A tick on the Shopping List is not saved.");
+  const isMeetingChanging = agenda !== null && agenda.running !== null && !agenda.hasNew;
+  if (isMeetingChanging) what.push("A change in Meetings is not saved.");
   if (fromRecipe) what.push("The Ingredients of a Recipe are still on their way to the Shopping List or back.");
   return {
     unsaved: what.length > 0,
@@ -103,6 +117,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
       ...[...doses.changes.values()].map(({ place }) => place),
       ...(ticks?.pathnames ?? []).map((pathname) => ({ pathname })),
       ...(shopping?.hasTicks ? [{ pathname: SHOPPING_PATH }] : []),
+      ...(isMeetingChanging ? [{ pathname: MEETINGS_PATH }] : []),
       ...(fromRecipe ? [{ pathname: fromRecipe }] : []),
     ],
     close: () => {
@@ -110,6 +125,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
       doses.close();
       ticks?.close();
       shopping?.close();
+      agenda?.close();
     },
   };
 }

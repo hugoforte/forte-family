@@ -41,6 +41,8 @@ const BACK = [
   { from: "/food/paste", to: "/food/shopping", label: "Shopping List" },
   { from: "/food/recipes", to: "/more", label: "More" },
   { from: "/food/recipe/:id", to: "/food/recipes", label: "Recipes" },
+  { from: "/meetings", to: "/more", label: "More" },
+  { from: "/meetings/day", to: "/meetings", label: "Meetings" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },

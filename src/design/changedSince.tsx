@@ -2,17 +2,18 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 
 // What the forms that change a Chore, a Reward, a Task, an Item, a Recipe, a
 // Project, a Project Template, a Workout, a Program, an Observation, a Visit, a
-// Medication or a report share when the record is changed elsewhere (by another
-// Member, an Agent, or the same Member on another device) while one is open. The
-// backend refuses a save of a version that is no longer the record's. So the form
-// holds the record as it opened, says when the live one is no longer that, and
-// starts again from the live one when the Member asks.
+// Medication, a report, an Agenda Item or the day of the Family Meeting share when
+// the record is changed elsewhere (by another Member, an Agent, or the same Member
+// on another device) while one is open. The backend refuses a save of a version
+// that is no longer the record's. So the form holds the record as it opened, says
+// when the live one is no longer that, and starts again from the live one when the
+// Member asks.
 
 // One edit: the record as the form opened with it, the record as it is now,
 // and how often the form was started again from that (loads). Key the form by
 // loads, so each load starts it afresh.
 export type Editing<T> = { opened: T; now: T; loads: number; load: () => void };
-type What = "Chore" | "Reward" | "Task" | "Item" | "Recipe" | "Project" | "template" | "Workout" | "Program" | "Observation" | "Visit" | "Medication" | "report" | "list of values";
+type What = "Chore" | "Reward" | "Task" | "Item" | "Recipe" | "Project" | "template" | "Workout" | "Program" | "Observation" | "Visit" | "Medication" | "report" | "list of values" | "Agenda Item" | "day of the Meeting";
 
 // What came of a form that has closed, or of a field that saves at once: saved,
 // or lost with what was typed.

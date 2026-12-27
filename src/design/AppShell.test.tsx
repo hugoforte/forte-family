@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   hasTasks: undefined as boolean | Error | undefined,
   // What shopping:isShown answers, or throws.
   hasFood: undefined as boolean | Error | undefined,
+  hasMeetings: undefined as boolean | Error | undefined,
 }));
 
 vi.mock("convex/react", async () => {
@@ -31,7 +32,7 @@ vi.mock("convex/react", async () => {
     state.asked.push(name);
     if (name === "family:get") return state.family;
     if (name === "health:people") return state.people;
-    const answer = { "proposals:pending": state.pending, "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks, "shopping:isShown": state.hasFood }[name];
+    const answer = { "proposals:pending": state.pending, "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks, "shopping:isShown": state.hasFood, "meetings:isShown": state.hasMeetings }[name];
     if (answer instanceof Error) throw answer;
     return answer;
   };
@@ -85,6 +86,7 @@ afterEach(() => {
   state.hasCalendar = undefined;
   state.hasTasks = undefined;
   state.hasFood = undefined;
+  state.hasMeetings = undefined;
   state.signOut = () => {};
   localStorage.clear();
   state.forget.mockReset();
@@ -229,6 +231,26 @@ describe("the main navigation", () => {
     ])("says nothing of Food while %s, and keeps the others", (_, hasFood) => {
       const logged = vi.spyOn(console, "error").mockImplementation(() => {});
       state.hasFood = hasFood;
+      showAt("/");
+      expect(within(areas()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["Health"]);
+      logged.mockRestore();
+    });
+
+    it("has Meetings after Food, and marks it on the page of the day", () => {
+      state.hasFood = true;
+      state.hasMeetings = true;
+      showAt("/meetings/day");
+      expect(within(areas()!).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Health", "/health"], ["Food", "/food"], ["Meetings", "/meetings"]]);
+      expect(currentTabs()).toEqual(["Meetings"]);
+    });
+
+    it.each([
+      ["it is Off", false],
+      ["it is not known yet", undefined],
+      ["the backend does not know it", new Error("Could not find public function for 'meetings:isShown'")],
+    ])("says nothing of Meetings while %s, and keeps the others", (_, hasMeetings) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      state.hasMeetings = hasMeetings;
       showAt("/");
       expect(within(areas()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["Health"]);
       logged.mockRestore();
