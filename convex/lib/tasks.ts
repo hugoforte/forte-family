@@ -45,7 +45,8 @@ const dayFormat = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "
 const timeFormat = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", hour: "numeric", minute: "2-digit" });
 
 const MOST_WORDS = 300;
-const inShort = (text: string) => (text.length > MOST_WORDS ? `${text.slice(0, MOST_WORDS)}…` : text);
+// Never through an emoji: Convex takes no text with half a sign in it.
+const inShort = (text: string) => (text.length > MOST_WORDS ? `${text.slice(0, MOST_WORDS).replace(/[\uD800-\uDBFF]$/, "")}…` : text);
 
 const dueWords = ({ dueDay, dueMinutes, timeZone }: Pick<TaskFields, "dueDay" | "dueMinutes" | "timeZone">): string => {
   if (dueDay === undefined) return "no due day";

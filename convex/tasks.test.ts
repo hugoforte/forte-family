@@ -705,6 +705,17 @@ describe("changing one", () => {
     expect((await read(f, taskId)).title).toBe("Second");
   });
 
+  // Convex takes no text with half a sign in it, and would refuse the Proposal.
+  it("cuts long notes and subtasks in the summary between two signs, never through one", async () => {
+    const f = await everybody();
+    const taskId = await add(f, "pat");
+    await change(f, "sam", taskId, { notes: `${"n".repeat(299)}😀😀`, subtasks: [{ title: "s".repeat(249) }, { title: `${"s".repeat(48)}😀😀` }] });
+    const [{ summary }] = await waiting(f);
+    // Which throws at half a sign.
+    expect(() => encodeURIComponent(summary)).not.toThrow();
+    expect(summary).toContain(`notes “${"n".repeat(299)}…”`);
+  });
+
   it("says a new time, no day and nothing new too", async () => {
     const f = await everybody();
     const taskId = await add(f, "pat", { dueDay: TODAY, dueMinutes: 1439, timeZone: "UTC" });
