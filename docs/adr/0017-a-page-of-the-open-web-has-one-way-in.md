@@ -6,7 +6,7 @@ status: accepted
 
 A Member pastes a link to a Recipe, and the backend reads that page, because a browser may not read another site's page. So a stranger's server decides what the backend gets, and whoever owns the name in the link decides which machine it asks. That is how a server is made to look behind its own walls, to wait for ever, to unpack a gigabyte, or to carry out what it knows in an address. So there is one file that asks a stranger for anything, `convex/lib/readPage.ts`, and what it does not allow has no other way.
 
-It looks the name up itself, and it goes on only when every address of that name is public. It then connects to one of those addresses and not to the name, so nothing looks the name up a second time and gets another answer. The certificate still has to be that of the name. The other end of the connection is compared with the address once more, and nothing is sent before that. We tried all of this on a Convex backend on a PC, whose actions run in Node as they do in Convex's cloud.
+It looks the name up itself, and it goes on only when every address of that name is public. It then connects to one of those addresses and not to the name, so nothing looks the name up a second time and gets another answer. The certificate still has to be that of the name. The other end of the connection is compared with the address once more, and nothing is sent before that. We tried all of this on a Convex backend on a PC, whose actions run in Node as they do in Convex's cloud. That a page is read there too, a test on each preview shows ([ci-and-deploy.md](../guides/ci-and-deploy.md), "A page read in Convex's cloud").
 
 ## Consequences
 
@@ -20,5 +20,6 @@ It looks the name up itself, and it goes on only when every address of that name
 - **Nothing is kept before the Member saves.** The form is filled in, the Member checks it, and from there it is a Recipe like any other that somebody typed.
 - **A Recipe keeps the link to its page**, without what follows people around (`utm_source` and the like), and shows it as the name of the site. How long it takes is a text, as for how many it is. Both are in a table of their own, `recipeSources`, and the count of a day is in `recipeReads`. So the code can go back one step and find every row that it knows as it was.
 - **The text of a page can still try to steer an Agent that reads the Recipe later.** No filter finds that with certainty. When Agents get a tool for Recipes, it has to say that the text is copied and no instruction. What holds is Access.
+- **A link that an Agent proposes can carry data out once a person presses it**, whether to have the page read or to open it: what the Agent knows can stand in the address. No Agent can propose one today, because Agents have no tool for Recipes. When they get one, it takes no link.
 
 What this cannot do: some sites refuse any server, some have no description for machines, and some describe a Recipe wrong, so the Member has to check it.

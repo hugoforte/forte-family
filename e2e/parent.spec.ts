@@ -1132,8 +1132,9 @@ test("a Parent types a Recipe, finds it by an Ingredient, puts what is not at ho
   await expect(page.getByRole("checkbox", { name: new RegExp(`${run}`) })).toHaveCount(0);
 });
 
-// No test depends on a site outside, and none reads one: this answers the app's question
-// for a page in the place of the backend, over the same socket. How a page is read is in
+// No test depends on a site outside, and only "Convex's cloud reads the page behind a
+// link" has one read: this answers the app's question for a page in the place of the
+// backend, over the same socket. How a page is read is in
 // convex/lib/readPage.test.ts, and what it says in convex/lib/recipePage.test.ts.
 async function answerForPage(page: Page, recipe: Record<"name" | "servings" | "time" | "link" | "ingredients" | "steps", string>): Promise<unknown[]> {
   const asked: unknown[] = [];
@@ -1205,6 +1206,57 @@ test("a link whose page cannot be read says so in the form, where the Recipe can
   page.once("dialog", (dialog) => void dialog.accept());
   await form.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("button", { name: "New Recipe" })).toBeVisible();
+});
+
+// What the backend itself says about the page, next to what the form makes of it: to the
+// form, no answer at all is a page that could not be read.
+type AnswerForPage = { success: boolean; result?: { recipe: unknown; title?: string } };
+function hearAnswerForPage(page: Page): () => AnswerForPage | undefined {
+  let asked: number | undefined;
+  let answer: AnswerForPage | undefined;
+  page.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      const { type, udfPath, requestId } = JSON.parse(String(payload)) as { type: string; udfPath?: string; requestId?: number };
+      if (type === "Action" && udfPath === "recipePages:read") asked = requestId;
+    });
+    socket.on("framereceived", ({ payload }) => {
+      const { type, requestId, ...said } = JSON.parse(String(payload)) as AnswerForPage & { type: string; requestId?: number };
+      if (type === "ActionResponse" && requestId === asked) answer = said;
+    });
+  });
+  return () => answer;
+}
+
+// The way out to a page (ADR-0017) in the one place that nothing else tests. The page is
+// the one that is kept for examples (https://www.iana.org/help/example-domains). It is
+// not ours, so when it is not read the test is skipped, with a warning in the run.
+test("Convex's cloud reads the page behind a link", { tag: "@preview" }, async ({ page, baseURL }) => {
+  test.skip(new URL(baseURL!).hostname === "localhost", "A backend on this machine is not Convex's cloud");
+  test.setTimeout(60_000);
+  const answer = hearAnswerForPage(page);
+  await page.goto("/food/recipes");
+  await page.getByRole("button", { name: "New Recipe" }).click();
+  const form = page.getByRole("form", { name: "New Recipe" });
+  await form.getByLabel("Link (optional)").fill("https://example.com/");
+  await form.getByRole("button", { name: "Read it" }).click();
+
+  // Longer than the ten seconds that the backend gives a page.
+  await expect.poll(answer, { message: "the backend answers", timeout: 20_000 }).toMatchObject({ success: true, result: { recipe: null } });
+  const isRead = answer()?.result?.title !== "";
+  await expect(form.getByRole("alert")).toHaveText("This page could not be read. Paste the Recipe instead.");
+  await expect(form.getByLabel("Name")).toHaveValue(isRead ? "Example Domain" : "");
+
+  // The form is free again, and nothing of it is kept.
+  page.once("dialog", (dialog) => void dialog.accept());
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "New Recipe" })).toBeVisible();
+
+  test.info().annotations.push(
+    isRead
+      ? { type: "notice", description: "The backend read https://example.com/ and found its title." }
+      : { type: "warning", description: "The backend could not read https://example.com/. That is the site's fault, or the way out to a page does not work in Convex's cloud." },
+  );
+  test.skip(!isRead, "https://example.com/ was not read");
 });
 
 test("a Recipe and what it needs stay whole when text is twice as large", async ({ page }) => {
