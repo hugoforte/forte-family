@@ -22,7 +22,7 @@ import type { Caller } from "./access";
 import { hasDevice } from "./notify";
 import { vapid, type PushMessage, type TaskNotice } from "./pushConfig";
 import { atMinutes, dayOf, isTimeZone } from "./repeat";
-import { dueBefore, dueBetween, dueOnDay, momentOf, requireViewer, stillGivenTo } from "./taskAccess";
+import { dueBetween, dueOnDay, lateOnDay, momentOf, requireViewer, stillGivenTo } from "./taskAccess";
 import { LOOKS_EVERY, MORNINGS, noticeOf } from "./taskNotices";
 
 type Row = Doc<"taskReminders">;
@@ -136,7 +136,7 @@ async function tellMorning(ctx: MutationCtx, row: Row): Promise<void> {
   if (morningDay >= day) return;
   await ctx.db.patch("taskReminders", row._id, { morningDay: day });
   if (now - atMinutes(day, morningMinutes, timeZone) >= TOLD_WITHIN || !(await hasDevice(ctx, memberId))) return;
-  if ((await dueOnDay(ctx, memberId, day, timeZone)).length > 0) await send(ctx, memberId, { kind: "morning", day });
+  if ((await dueOnDay(ctx, memberId, day, timeZone, now)).length > 0) await send(ctx, memberId, { kind: "morning", day });
 }
 
 // Tells of what came due since they were told last, and sets a job at each minute
@@ -214,7 +214,7 @@ export async function toSend(ctx: QueryCtx, memberId: MemberId, notice: TaskNoti
   const row = await rowOf(ctx, memberId);
   const found = row && (await stillTrue(ctx, row, notice));
   if (!found || found.tasks.length === 0) return null;
-  const late = notice.kind === "morning" ? (await dueBefore(ctx, memberId, notice.day, row.timeZone!)).length : 0;
+  const late = notice.kind === "morning" ? (await lateOnDay(ctx, memberId, notice.day, row.timeZone!, Date.now())).length : 0;
   return { message: noticeOf(notice, found.tasks, row.showTitles, late), until: found.since + WORTH_FOR[notice.kind] };
 }
 
@@ -226,7 +226,7 @@ async function stillTrue(ctx: QueryCtx, row: Row, notice: TaskNotice): Promise<{
     return due.length > 0 ? { tasks: due.map(({ task }) => task), since: due.at(-1)!.at } : null;
   }
   if (morningMinutes === undefined || timeZone === undefined) return null;
-  return { tasks: await dueOnDay(ctx, memberId, notice.day, timeZone), since: atMinutes(notice.day, morningMinutes, timeZone) };
+  return { tasks: await dueOnDay(ctx, memberId, notice.day, timeZone, Date.now()), since: atMinutes(notice.day, morningMinutes, timeZone) };
 }
 
 // --- After a restore. -----------------------------------------------------------

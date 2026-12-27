@@ -173,26 +173,51 @@ describe("in the morning", () => {
       await pats(f, status, { projectId, shownTo: undefined, dueDay: TODAY - 1, assigneeId: status === "open" ? undefined : f.ids.pat });
     }
     await clockTo(f, at(8, 0, 1));
-    expect(messages()[1]).toMatchObject({ title: "2 Tasks are due today, 3 are late", url: "/tasks" });
+    // The one of 6:00 on that morning is late too.
+    expect(messages()[1]).toMatchObject({ title: "A Task is due today, 4 are late", url: "/tasks" });
     // Late ones alone are no notice.
     await f.as.pat.mutation(api.tasks.tick, { taskId: today, done: true });
     await clockTo(f, at(20, 0, 3));
     expect(got()).toHaveLength(2);
   });
 
+  it("one whose time is over is late, as the page says, and alone it is no notice", async () => {
+    const f = await family();
+    await settle(f, "pat", MORNING);
+    await settle(f, "sam", MORNING);
+    await pats(f, "at 6:30", atTime(6, 30));
+    const both: Partial<Row>[] = [atTime(7, 29), atTime(7, 30)];
+    for (const [i, fields] of both.entries()) await pats(f, `sams ${i}`, { assigneeId: f.ids.sam, ...fields });
+    await clockTo(f, at(7, 30));
+    expect(got()).toEqual(["Mon 7:30 on 2: A Task is due today, 1 is late"]);
+  });
+
+  it("a try that comes after the time of the last one says nothing", async () => {
+    const f = await family();
+    await settle(f, "pat", MORNING);
+    await pats(f, "at 7:31", atTime(7, 31));
+    for (const [time, sent] of [[at(7, 32) - 1, 1], [at(7, 32), 1]]) {
+      vi.setSystemTime(time);
+      await f.t.action(internal.pushNode.send, { memberIds: [f.ids.pat], tasks: { kind: "morning", day: TODAY } });
+      expect(got()).toHaveLength(sent);
+    }
+  });
+
   it("a Task is late by the day of the Member's clock, and never counted twice", async () => {
     const f = await family();
     await settle(f, "pat", MORNING);
     await pats(f, "today");
-    // The last minute of Sunday and the first of Monday in New York, on two
-    // clocks that show another day then; and one of this morning, which is over.
+    // The last minute of Sunday, and the last of Monday and the first of Tuesday in
+    // New York, on two clocks that show another day then; and one of this morning.
     await pats(f, "late, in Kiritimati", { dueDay: TODAY, dueMinutes: 18 * 60 + 59, timeZone: "Pacific/Kiritimati" });
-    await pats(f, "today, in Kiritimati", { dueDay: TODAY, dueMinutes: 19 * 60, timeZone: "Pacific/Kiritimati" });
+    await pats(f, "today, in Kiritimati", { dueDay: TODAY + 1, dueMinutes: 18 * 60 + 59, timeZone: "Pacific/Kiritimati" });
+    await pats(f, "tomorrow, in Kiritimati", { dueDay: TODAY + 1, dueMinutes: 19 * 60, timeZone: "Pacific/Kiritimati" });
     await pats(f, "late, in Honolulu", { dueDay: TODAY - 1, dueMinutes: 18 * 60 + 59, timeZone: "Pacific/Honolulu" });
-    await pats(f, "today, in Honolulu", { dueDay: TODAY - 1, dueMinutes: 19 * 60, timeZone: "Pacific/Honolulu" });
+    await pats(f, "today, in Honolulu", { dueDay: TODAY, dueMinutes: 18 * 60 + 59, timeZone: "Pacific/Honolulu" });
+    await pats(f, "tomorrow, in Honolulu", { dueDay: TODAY, dueMinutes: 19 * 60, timeZone: "Pacific/Honolulu" });
     await pats(f, "at 5", atTime(5));
     await clockTo(f, at(8));
-    expect(got()).toEqual(["Mon 7:30 on 1: 4 Tasks are due today, 2 are late"]);
+    expect(got()).toEqual(["Mon 7:30 on 1: 3 Tasks are due today, 3 are late"]);
   });
 
   it("the late ones are counted again before each try", async () => {
@@ -297,7 +322,8 @@ describe("in the morning", () => {
     await pats(f, "from Honolulu", { dueDay: TODAY, dueMinutes: 0, timeZone: "Pacific/Honolulu" });
     await pats(f, "from Honolulu, too late", { dueDay: TODAY + 1, dueMinutes: 0, timeZone: "Pacific/Honolulu" });
     await clockTo(f, at(20));
-    expect(messages().map(({ title }) => title)).toEqual(["3 Tasks are due today"]);
+    // The first minutes are over by the morning.
+    expect(messages().map(({ title }) => title)).toEqual(["A Task is due today, 2 are late"]);
   });
 
   it("stays at its time when the clocks change, both ways, once a day", async () => {
@@ -927,6 +953,7 @@ describe("a push service that is busy, or gives no answer", () => {
     const f = await family();
     await settle(f, "pat", { ...MORNING, atTime: true });
     await pats(f, "at 9:07", atTime(9, 7));
+    await pats(f, "today");
     const send = async (time: number, tasks: { kind: "morning"; day: number } | { kind: "due"; after: number; until: number }) => {
       vi.setSystemTime(time);
       await f.t.action(internal.pushNode.send, { memberIds: [f.ids.pat], tasks });

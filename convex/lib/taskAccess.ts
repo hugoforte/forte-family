@@ -536,14 +536,20 @@ function dueDayIn(task: Doc<"tasks">, timeZone: string): number {
   return at === undefined ? task.dueDay! : dayOf(at, timeZone);
 }
 
-// Those due on a day of that calendar.
-export const dueOnDay = async (ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string): Promise<Doc<"tasks">[]> =>
-  await onListBetween(ctx, memberId, [(day - 2) * DAY_MINUTES, (day + 3) * DAY_MINUTES], (task) => dueDayIn(task, timeZone) === day);
+// Whether its time is over, as the page says "Late" (isLate in src/lib/tasks.ts), but
+// not before its minute is: a notice of 7:30 goes out some moments after, and one of
+// that time is still due.
+const isOver = (task: Doc<"tasks">, now: number): boolean => (momentOf(task) ?? Infinity) + 60_000 <= now;
 
-// Those that were due before that day. It reads each open one that is late, so it
-// is asked for a notice that goes out, and not at each look.
-export const dueBefore = async (ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string): Promise<Doc<"tasks">[]> =>
-  await onListBetween(ctx, memberId, [0, (day + 2) * DAY_MINUTES], (task) => dueDayIn(task, timeZone) < day);
+// Those due on a day of that calendar and not late by now.
+export const dueOnDay = async (ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string, now: number): Promise<Doc<"tasks">[]> =>
+  await onListBetween(ctx, memberId, [(day - 2) * DAY_MINUTES, (day + 3) * DAY_MINUTES], (task) => dueDayIn(task, timeZone) === day && !isOver(task, now));
+
+// Those that are late by now, on that day: from the days before it, or because their
+// time is over. It reads each open one that is late, so it is asked for a notice that
+// goes out, and not at each look.
+export const lateOnDay = async (ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string, now: number): Promise<Doc<"tasks">[]> =>
+  await onListBetween(ctx, memberId, [0, (day + 2) * DAY_MINUTES], (task) => dueDayIn(task, timeZone) < day || isOver(task, now));
 
 // Which of these Tasks are given to them.
 export async function stillGivenTo(ctx: QueryCtx, memberId: Doc<"members">["_id"], taskIds: readonly Doc<"tasks">["_id"][]): Promise<Doc<"tasks">[]> {
