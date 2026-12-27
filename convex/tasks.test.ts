@@ -11,7 +11,7 @@ import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import { applyOrPropose } from "./lib/proposals";
 import { hasTasks, listTasks, NO_SUCH_TASK, readTask, RECENTLY_DONE, tasksThatGo, type Whose } from "./lib/taskAccess";
 import { MAX_OPEN_TASKS, sortAtOf } from "./lib/taskRules";
-import type { AddTask, ChangeTask } from "./lib/tasks";
+import { releaseTasksOf, type AddTask, type ChangeTask } from "./lib/tasks";
 import { describeActivity } from "../src/lib/activity";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
@@ -405,11 +405,36 @@ describe("the two lists", () => {
           const member = (await ctx.db.get("members", f.ids[person]))!;
           await listTasks({ ...ctx, db: watched(ctx.db, read) } as MutationCtx, { kind: "member", member }, { whose, limit: 50 });
         });
-        // A Child's Task in words that this code does not know is the one that a
-        // Parent's list reads and leaves out.
-        expect([person, whose, [...read].filter((key) => !maySee(person, key as Key) && key !== "samsUnknown")]).toEqual([person, whose, []]);
+        expect([person, whose, [...read].filter((key) => !maySee(person, key as Key))]).toEqual([person, whose, []]);
         if (person !== "robin" || whose === "everyone") expect([person, whose, read.size > 0]).toEqual([person, whose, true]);
       }
+    }
+  });
+
+  // Each tick makes the lists on every open page read again, and a done Task
+  // stays for good. So what is read may not grow with the ones that are there.
+  it("read no more of the done and open ones than they show, however many there are", async () => {
+    const f = await family();
+    const { pat, sam } = f.ids;
+    const cost = async (person: Person, whose: Whose) =>
+      await f.t.run(async (ctx) => {
+        const member = (await ctx.db.get("members", f.ids[person]))!;
+        const before = (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+        await listTasks(ctx, { kind: "member", member }, { whose, limit: 5 });
+        return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
+      });
+    await f.t.run(async (ctx) => {
+      for (const [ownerId, assigneeId, shownTo] of [[pat, pat, "everyone"], [pat, sam, "everyone"], [pat, undefined, "everyone"], [pat, pat, "owner"], [sam, sam, "everyone"], [sam, sam, "owner"]] as const) {
+        for (let i = 0; i < 100; i++) {
+          const doneAt = i % 2 ? NOW + i : undefined;
+          await ctx.db.insert("tasks", { title: "x", ownerId, assigneeId, shownTo, status: doneAt ? "done" : "open", doneAt, hasNotes: false, subtasksTotal: 0, subtasksDone: 0, sortAt: sortAtOf({ doneAt }), version: 1 });
+        }
+      }
+    });
+    // Six parts of a list at most, with 6 open ones and 20 done ones of each, and
+    // the Members.
+    for (const person of ["pat", "alex", "sam"] as const) {
+      for (const whose of ["mine", "everyone"] as const) expect([person, whose, await cost(person, whose)]).toEqual([person, whose, expect.toSatisfy((n: number) => n <= 6 * (6 + RECENTLY_DONE) + 10)]);
     }
   });
 
@@ -845,6 +870,25 @@ describe("a Member who leaves", () => {
     for (const key of ["patsOwn", "patsUnknown", "patsOfAProject"] as const) expect(rows.some((task) => task._id === made[key])).toBe(false);
     expect(rows.filter((task) => task.ownerId === ids.alex)).toHaveLength(4);
     expect(rows.some((task) => task.assigneeId === ids.pat || task.ownerId === ids.pat)).toBe(false);
+  });
+
+  // Convex stops a change at 4,096 reads, and a Member who cannot be removed
+  // would stay. A done Task stays for good, and most have a title alone.
+  it("is removed with no more reads for each Private Task that has a title alone", async () => {
+    const readsToRemove = async (count: number) => {
+      const f = await everybody();
+      return await f.t.run(async (ctx) => {
+        for (let i = 0; i < count; i++) {
+          await ctx.db.insert("tasks", { title: "x", ownerId: f.ids.sam, shownTo: "owner", status: "done", doneAt: NOW + i, hasNotes: false, subtasksTotal: 0, subtasksDone: 0, sortAt: NOW + i, version: 1 });
+        }
+        const [sam, pat] = [(await ctx.db.get("members", f.ids.sam))!, (await ctx.db.get("members", f.ids.pat))!];
+        const before = (await ctx.meta.getTransactionMetrics()).databaseQueries.used;
+        await releaseTasksOf(ctx, sam, pat);
+        expect(await ctx.db.query("tasks").collect()).toEqual([]);
+        return (await ctx.meta.getTransactionMetrics()).databaseQueries.used - before;
+      });
+    };
+    expect(await readsToRemove(30)).toBe(await readsToRemove(0));
   });
 
   it("cannot be given a Task by a Proposal that waited", async () => {

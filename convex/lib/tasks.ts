@@ -127,7 +127,9 @@ export async function insertTask(ctx: MutationCtx, owner: Doc<"members">, { show
 export const areThereTasks = async (ctx: MutationCtx): Promise<boolean> => (await ctx.db.query("tasks").first()) !== null;
 
 async function deleteTask(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
-  const details = await detailsOf(ctx, task._id);
+  // Most have none, and a Member who leaves may take thousands along: one change
+  // may ask the database 4,096 times at most.
+  const details = task.hasNotes || task.subtasksTotal > 0 ? await detailsOf(ctx, task._id) : null;
   if (details) await ctx.db.delete("taskDetails", details._id);
   await ctx.db.delete("tasks", task._id);
 }

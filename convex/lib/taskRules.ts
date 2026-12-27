@@ -45,10 +45,6 @@ export const isOwnersAlone = (task: ShownTask): boolean =>
 export const mayChooseWhoSees = (viewer: Viewer, task: ShownTask): boolean =>
   maySeeTask(viewer, task) && (viewer.memberId === task.ownerId || (viewer.role === "parent" && task.ownerRole === "child"));
 
-// Whose list a Task is on: the Member's it is given to, or else its Owner's.
-export const isMine = (memberId: string | undefined, task: { ownerId: string; assigneeId?: string }): boolean =>
-  memberId !== undefined && (task.assigneeId ?? task.ownerId) === memberId;
-
 // What someone asks to do with a Task. Given to nobody means that anyone may do it.
 type Given = { ownerId: string; assigneeId?: string };
 export type TaskAsk =

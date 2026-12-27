@@ -12,7 +12,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { decideTask, isMine, mayChooseWhoSees, maySeeTask, type Viewer } from "./taskRules";
+import { decideTask, mayChooseWhoSees, maySeeTask, type Viewer } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
 export const TASK_TABLES = ["tasks", "taskDetails"] as const;
@@ -77,6 +77,16 @@ const ownedBy = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], status: Status) 
     .query("tasks")
     .withIndex("by_owner_status_sort", (q) => q.eq("ownerId", ownerId).eq("status", status))
     .order(orderOf(status));
+const ownedAndGiven = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], assigneeId: Doc<"members">["_id"] | undefined, status: Status) =>
+  ctx.db
+    .query("tasks")
+    .withIndex("by_owner_assignee_status_sort", (q) => q.eq("ownerId", ownerId).eq("assigneeId", assigneeId).eq("status", status))
+    .order(orderOf(status));
+const ownedAndShown = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], to: string, status: Status) =>
+  ctx.db
+    .query("tasks")
+    .withIndex("by_owner_shown_status_sort", (q) => q.eq("ownerId", ownerId).eq("shownTo", to).eq("status", status))
+    .order(orderOf(status));
 const shownTo = (ctx: QueryCtx, to: string, status: Status) =>
   ctx.db
     .query("tasks")
@@ -94,26 +104,25 @@ async function firstOf(rows: AsyncIterable<Doc<"tasks">>, limit: number, keep: (
 
 // The first Tasks of a list. Each part of it reads only Tasks that the viewer
 // may see: those given to them, their own, a Child's for a Parent, and those
-// shown to them. maySeeTask is asked of each all the same.
+// shown to them. maySeeTask is asked of each all the same. Each part has an index
+// for what is in it, so that it reads no more than it gives: a done Task stays
+// for good, and every tick makes the open pages read their lists again.
 async function firstTasks(ctx: QueryCtx, viewer: Viewer & { member: Doc<"members"> }, members: Doc<"members">[], whose: Whose, status: Status, limit: number) {
   const { member } = viewer;
   const roles = new Map(members.map((m) => [m._id, m.role]));
   const maySee = (task: Doc<"tasks">) => maySeeTask(viewer, { ...task, ownerRole: roles.get(task.ownerId) });
-  const mine = (task: Doc<"tasks">) => isMine(member._id, task);
   const lists = [];
   if (whose === "mine") {
     lists.push(firstOf(givenTo(ctx, member._id, status), limit, maySee));
-    lists.push(firstOf(ownedBy(ctx, member._id, status), limit, (task) => task.assigneeId === undefined));
+    lists.push(firstOf(ownedAndGiven(ctx, member._id, undefined, status), limit, maySee));
+  } else if (member.role === "parent") {
+    for (const to of ["everyone", "parents"]) lists.push(firstOf(shownTo(ctx, to, status), limit, maySee));
+    for (const child of members.filter((m) => m.role === "child")) lists.push(firstOf(ownedAndShown(ctx, child._id, "owner", status), limit, maySee));
   } else {
-    const shown = member.role === "parent" ? ["everyone", "parents"] : ["everyone"];
-    const isHere = (task: Doc<"tasks">) => task.shownTo !== undefined && shown.includes(task.shownTo);
-    for (const to of shown) lists.push(firstOf(shownTo(ctx, to, status), limit, maySee));
-    // A Private one that is on the viewer's own list is left to that list.
-    lists.push(firstOf(ownedBy(ctx, member._id, status), limit, (task) => !isHere(task) && !mine(task)));
-    if (member.role === "parent") {
-      const children = members.filter((m) => m.role === "child");
-      lists.push(...children.map((child) => firstOf(ownedBy(ctx, child._id, status), limit, (task) => !isHere(task) && maySee(task))));
-    }
+    lists.push(firstOf(shownTo(ctx, "everyone", status), limit, maySee));
+    // The viewer's own Private ones are on their own list, but for those that
+    // they gave to a Parent. Nobody else can be given a Private Task.
+    for (const parent of members.filter((m) => m.role === "parent")) lists.push(firstOf(ownedAndGiven(ctx, member._id, parent._id, status), limit, (task) => task.shownTo !== "everyone" && maySee(task)));
   }
   const sign = status === "open" ? 1 : -1;
   return (await Promise.all(lists))

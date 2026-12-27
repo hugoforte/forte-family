@@ -4,7 +4,6 @@ import { ACCESS_LEVELS } from "./accessRules";
 import {
   askAs,
   decideTask,
-  isMine,
   isOwnersAlone,
   MAX_SUBTASKS,
   MAX_TASK_NOTES,
@@ -71,14 +70,6 @@ describe("who sees a Task", () => {
     // A Parent cannot open one that this code does not know how to show.
     expect(choosers("sam", "neighbors")).toEqual(["sam"]);
   });
-});
-
-it("a Task is on the list of whom it is given to, or else of its Owner", () => {
-  const on = (task: { ownerId: string; assigneeId?: string }) => everybody.filter((person) => isMine(person, task));
-  expect(on({ ownerId: "pat" })).toEqual(["pat"]);
-  expect(on({ ownerId: "pat", assigneeId: "pat" })).toEqual(["pat"]);
-  expect(on({ ownerId: "pat", assigneeId: "sam" })).toEqual(["sam"]);
-  expect(isMine(undefined, { ownerId: "pat" })).toBe(false);
 });
 
 describe("what someone asks", () => {
