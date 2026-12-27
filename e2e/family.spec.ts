@@ -303,9 +303,7 @@ test("a Child adds and deletes an Event of their own at once, and one for everyo
   child.on("dialog", (dialog) => void dialog.accept());
   const title = `Chess club ${Date.now()}`;
   await child.goto("/calendar");
-  await child.getByRole("link", { name: "Next week" }).click();
-  await expect(child).toHaveURL(/\?week=/);
-  const address = child.url();
+  const address = await openNextWeek(child);
   const inWeek = (page: Page, name: string) => page.getByRole("listitem").getByRole("link", { name: new RegExp(`^${name} `) });
   await child.getByRole("link", { name: "Add an Event" }).click();
   const form = child.getByRole("form", { name: "Add an Event" });
