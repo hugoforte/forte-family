@@ -852,12 +852,57 @@ describe("a Task that is given to a Member", () => {
     expect(got()).toEqual(["Mon 6:01 on 4: A Task was given to you"]);
   });
 
+  const taken = async (f: Family) => await f.t.run(async (ctx) => await ctx.db.query("taskTaken").collect());
+
+  it("by mistake and taken back within a minute tells nobody, whoever had it or if it was Anyone's", async () => {
+    const f = await family();
+    const sams = await put(f, "sams", { ownerId: f.ids.pat, assigneeId: f.ids.sam, shownTo: "everyone" });
+    const anyones = await put(f, "anyones", { ownerId: f.ids.pat, shownTo: "everyone" });
+    // By way of a third one, and twice.
+    for (const assigneeId of [f.ids.robin, f.ids.alex, f.ids.sam, f.ids.robin, f.ids.sam]) await change(f, "pat", sams, { assigneeId });
+    for (const assigneeId of [f.ids.robin, undefined]) await change(f, "pat", anyones, { assigneeId });
+    await clockTo(f, at(7));
+    expect(got()).toEqual([]);
+    expect(await taken(f)).toEqual([]);
+  });
+
+  it("is told to whoever had it once, but not a minute ago, or had another one", async () => {
+    const f = await family();
+    const taskId = await put(f, "sams", { ownerId: f.ids.pat, assigneeId: f.ids.sam, shownTo: "everyone" });
+    await change(f, "pat", taskId, { assigneeId: f.ids.robin });
+    await add(f, "pat", { assigneeId: f.ids.sam });
+    await clockTo(f, at(6, 2));
+    expect(got()).toEqual(["Mon 6:01 on 4: A Task was given to you", "Mon 6:01 on 2: A Task was given to you"]);
+    expect(await taken(f)).toEqual([]);
+    // A minute is over, also when the job that forgets it got lost.
+    await f.t.run(async (ctx) => await ctx.db.insert("taskTaken", { taskId, memberId: f.ids.sam }));
+    vi.setSystemTime(at(6, 4));
+    await change(f, "pat", taskId, { assigneeId: f.ids.sam });
+    await clockTo(f, at(7));
+    expect(got().slice(2)).toEqual(["Mon 6:05 on 2: A Task was given to you"]);
+    expect(await taken(f)).toEqual([]);
+  });
+
+  it("is told to whoever has it again and was never told of it", async () => {
+    const f = await family();
+    const taskId = await add(f, "pat", { assigneeId: f.ids.sam });
+    await clockTo(f, at(6) + 50_000);
+    await change(f, "pat", taskId, { assigneeId: undefined });
+    await clockTo(f, at(6) + 70_000);
+    expect(got()).toEqual([]);
+    await change(f, "pat", taskId, { assigneeId: f.ids.sam });
+    await clockTo(f, at(7));
+    expect(got()).toEqual(["Mon 6:02 on 2: A Task was given to you"]);
+  });
+
   it("leaves nothing for someone without a device, or while the Family has no push", async () => {
     const f = await family();
     await f.as.sam.mutation(api.push.unsubscribe, { endpoint: endpointOf(DEVICES.sam) });
-    await add(f, "pat", { assigneeId: f.ids.sam });
+    const taskId = await add(f, "pat", { assigneeId: f.ids.sam });
+    await change(f, "pat", taskId, { assigneeId: undefined });
     vi.stubEnv("VAPID_PRIVATE_KEY", "");
-    await add(f, "pat", { assigneeId: f.ids.robin });
+    await change(f, "pat", await add(f, "pat", { assigneeId: f.ids.robin }), { assigneeId: undefined });
+    expect(await taken(f)).toEqual([]);
     expect(await rows(f)).toEqual([]);
     expect(await jobs(f)).toEqual([]);
   });

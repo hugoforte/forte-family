@@ -183,10 +183,35 @@ export async function noteDue(ctx: MutationCtx, ...tasks: readonly Doc<"tasks">[
 
 // --- What is given to someone. ------------------------------------------------
 
+// Somebody just took the Task from a Member, who may have it back in a moment, when it
+// was a mistake. One who was not told of it yet is told then.
+export async function noteTaken(ctx: MutationCtx, { _id: taskId, assigneeId: memberId }: Doc<"tasks">): Promise<void> {
+  if (memberId === undefined || !vapid() || !(await hasDevice(ctx, memberId))) return;
+  if ((await rowOf(ctx, memberId))?.given?.taskIds.includes(taskId)) return;
+  const takenId = await ctx.db.insert("taskTaken", { taskId, memberId });
+  await ctx.scheduler.runAfter(GIVEN_AFTER, internal.taskReminders.forgetTaken, { takenId });
+}
+
+// The job a minute later.
+export async function forgetTaken(ctx: MutationCtx, takenId: Id<"taskTaken">): Promise<void> {
+  if (await ctx.db.get("taskTaken", takenId)) await ctx.db.delete("taskTaken", takenId);
+}
+
+async function hadItJustNow(ctx: MutationCtx, taskId: Id<"tasks">, memberId: MemberId): Promise<boolean> {
+  const taken = await ctx.db
+    .query("taskTaken")
+    .withIndex("by_task_member", (q) => q.eq("taskId", taskId).eq("memberId", memberId))
+    .collect();
+  for (const { _id } of taken) await ctx.db.delete("taskTaken", _id);
+  // An older one has lost its job, as after a restore.
+  return taken.some(({ _creationTime }) => _creationTime > Date.now() - GIVEN_AFTER);
+}
+
 // Somebody just gave the Task to a Member. Not told to whoever did it: the one
 // who asked, and the Parent who said yes to it.
 export async function noteGiven(ctx: MutationCtx, { _id, assigneeId }: Doc<"tasks">, doneBy: (MemberId | undefined)[]): Promise<void> {
   if (assigneeId === undefined || doneBy.includes(assigneeId) || !vapid() || !(await hasDevice(ctx, assigneeId))) return;
+  if (await hadItJustNow(ctx, _id, assigneeId)) return;
   const row = await rowOf(ctx, assigneeId);
   if (row && !row.onGiven) return;
   const at = Date.now();

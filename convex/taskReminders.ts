@@ -6,7 +6,7 @@ import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { taskNoticeValidator } from "./lib/pushConfig";
-import { changeReminders, lookForDue, readReminders, tellGiven, tellNow, toSend as whatToSend } from "./lib/taskReminders";
+import { changeReminders, forgetTaken as forget, lookForDue, readReminders, tellGiven, tellNow, toSend as whatToSend } from "./lib/taskReminders";
 
 export const settings = query({
   args: {},
@@ -42,6 +42,12 @@ export const due = internalMutation({
 export const given = internalMutation({
   args: { memberId: v.id("members") },
   handler: async (ctx, { memberId }) => await tellGiven(ctx, memberId),
+});
+
+// A minute after a Task was taken from a Member.
+export const forgetTaken = internalMutation({
+  args: { takenId: v.id("taskTaken") },
+  handler: async (ctx, { takenId }) => await forget(ctx, takenId),
 });
 
 // Asked by pushNode.send before each try.

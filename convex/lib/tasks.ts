@@ -24,7 +24,7 @@ import { detailsOf, openProject, openTask, openWhereItGoes, repeatAfter, repeatO
 import { forgetMade, isChoreNow, noteMade } from "./taskChores";
 import { noteWanted } from "./taskImports";
 import { followInPlace, giveOrder, leavePlace } from "./taskOrders";
-import { noteDue, noteGiven } from "./taskReminders";
+import { noteDue, noteGiven, noteTaken } from "./taskReminders";
 import { EVERY_NAMES, KEPT_DONE, nextDay, parseRepeats, ruleFor, ruleOf, type TaskRepeats } from "./taskRepeats";
 import { noteSeries } from "./taskSeries";
 import {
@@ -600,7 +600,10 @@ const change: ProposalKind<ChangeTask> = {
     const now = (await ctx.db.get("tasks", task._id))!;
     if (project?._id !== task.projectId) await recount(ctx, task, now);
     if (project?._id !== task.projectId || shown.shownTo !== was.shownTo) await declineAsksOn(ctx, { taskId: task._id }, shown, caller.member, deciding);
-    if (assignee?._id !== task.assigneeId) await recordGiven(ctx, caller, now, shown, deciding);
+    if (assignee?._id !== task.assigneeId) {
+      await noteTaken(ctx, task);
+      await recordGiven(ctx, caller, now, shown, deciding);
+    }
     await noteDue(ctx, now);
   },
 };

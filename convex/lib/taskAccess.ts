@@ -47,7 +47,7 @@ import {
 } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskImports", "taskImportKeys", "taskOrders", "taskSeries", "taskChores", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskTaken", "taskImports", "taskImportKeys", "taskOrders", "taskSeries", "taskChores", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";

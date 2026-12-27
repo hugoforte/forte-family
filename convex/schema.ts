@@ -886,6 +886,13 @@ export default defineSchema({
     given: v.optional(v.object({ at: v.number(), taskIds: v.array(v.id("tasks")) })),
   }).index("by_member", ["memberId"]),
 
+  // Who had a Task until a moment ago, for a minute: whoever gets it back by then was
+  // not given it (lib/taskReminders.ts).
+  taskTaken: defineTable({
+    taskId: v.id("tasks"),
+    memberId: v.id("members"),
+  }).index("by_task_member", ["taskId", "memberId"]),
+
   // The last lists of Tasks that a Parent brought in, each to be taken back
   // (lib/taskImports.ts), with no word of what was in them. In a table of its own
   // for the same reason.
