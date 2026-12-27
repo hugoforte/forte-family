@@ -1,23 +1,28 @@
-// The only way for anyone to a Task (ADR-0014). In Tasks, Access to the Area is
-// half the question: every function here also asks whether this Member may see
-// this Task. lib/tasks.ts writes them, and opens each through here first.
-// taskAccess.test.ts fails when any other file names one of the tables.
+// The only way for anyone to a Task or a Project (ADR-0014). In Tasks, Access to
+// the Area is half the question: every function here also asks whether this
+// Member may see this Task. lib/tasks.ts and lib/projects.ts write them, and open
+// each through here first. taskAccess.test.ts fails when any other file names one
+// of the tables.
 //
-// One answer for no: a Task that the caller may not see, that is gone or that
-// never was gives the same refusal. A list is read from the Tasks that the
-// caller may see and from no others, so nothing about it can tell of the rest:
+// A Task in a Project is seen by whoever sees the Project, and says nothing of
+// its own about it.
+//
+// One answer for no: a Task or a Project that the caller may not see, that is
+// gone or that never was gives the same refusal. A list is read from what the
+// caller may see and from nothing else, so nothing about it can tell of the rest:
 // not its length, its order, its "more", nor when it is read again.
 import { ConvexError } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { decideTask, mayChooseWhoSees, maySeeTask, TASK_SHOWN_TO, type Viewer } from "./taskRules";
+import { decideProject, decideTask, isOthersIn, maySeeTask, saysWhoSees, TASK_SHOWN_TO, whoSees, type ShownTask, type Viewer } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "projects"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
+export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
 
 // What one read of a list gives at most, and the done ones that it ends with.
 export const MAX_SHOWN_TASKS = 2000;
@@ -43,15 +48,34 @@ export const hasTasks = async (ctx: QueryCtx, asking: Caller): Promise<boolean> 
 
 export const roleOf = async (ctx: QueryCtx, memberId: Doc<"tasks">["ownerId"]) => (await ctx.db.get("members", memberId))?.role;
 
-// A Task that the caller may see, with its Owner's role. Every function that
-// takes a Task's id begins here.
+// A Project that the caller may see, with whom it is shown to. Every function
+// that takes a Project's id begins here.
+export async function openProject(ctx: QueryCtx, asking: Caller, projectId: string) {
+  const viewer = await requireViewer(ctx, asking);
+  const id = ctx.db.normalizeId("projects", projectId);
+  const project = id ? await ctx.db.get("projects", id) : null;
+  const shown = project && { ownerId: project.ownerId, ownerRole: await roleOf(ctx, project.ownerId), shownTo: project.shownTo };
+  if (!project || !shown || !maySeeTask(viewer, shown)) throw new ConvexError(NO_SUCH_PROJECT);
+  return { viewer, project, shown };
+}
+
+// A Task that the caller may see, with its Project, if it is in one, whom it is
+// shown to, and its Owner's role. Every function that takes a Task's id begins
+// here.
 export async function openTask(ctx: QueryCtx, asking: Caller, taskId: string) {
   const viewer = await requireViewer(ctx, asking);
   const id = ctx.db.normalizeId("tasks", taskId);
   const task = id ? await ctx.db.get("tasks", id) : null;
-  const ownerRole = task ? await roleOf(ctx, task.ownerId) : undefined;
-  if (!task || !maySeeTask(viewer, { ...task, ownerRole })) throw new ConvexError(NO_SUCH_TASK);
-  return { viewer, task, ownerRole };
+  if (!task) throw new ConvexError(NO_SUCH_TASK);
+  const project = task.projectId && (await ctx.db.get("projects", task.projectId));
+  // Seen by nobody: what is left of a Project that was deleted.
+  if (project === null) throw new ConvexError(NO_SUCH_TASK);
+  const ownerRole = await roleOf(ctx, task.ownerId);
+  const shown: ShownTask = project
+    ? { ownerId: project.ownerId, ownerRole: await roleOf(ctx, project.ownerId), shownTo: project.shownTo }
+    : { ownerId: task.ownerId, ownerRole, shownTo: task.shownTo };
+  if (!maySeeTask(viewer, shown)) throw new ConvexError(NO_SUCH_TASK);
+  return { viewer, task, project, shown, ownerRole };
 }
 
 export const detailsOf = async (ctx: QueryCtx, taskId: Doc<"tasks">["_id"]) =>
@@ -63,6 +87,7 @@ export const detailsOf = async (ctx: QueryCtx, taskId: Doc<"tasks">["_id"]) =>
 // --- The lists. --------------------------------------------------------------
 
 type Status = "open" | "done";
+type Asking = Viewer & { member: Doc<"members"> };
 
 // The rows of one index, in the order of a list: the open ones soonest first,
 // the done ones newest first.
@@ -72,130 +97,229 @@ const givenTo = (ctx: QueryCtx, assigneeId: Doc<"members">["_id"], status: Statu
     .query("tasks")
     .withIndex("by_assignee_status_sort", (q) => q.eq("assigneeId", assigneeId).eq("status", status))
     .order(orderOf(status));
-const ownedBy = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], status: Status) =>
+// An Owner's that are in no Project: those given to a Member, or for Anyone, those
+// shown so, and those that are both.
+const looseFor = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], assigneeId: Doc<"members">["_id"] | undefined, status: Status) =>
   ctx.db
     .query("tasks")
-    .withIndex("by_owner_status_sort", (q) => q.eq("ownerId", ownerId).eq("status", status))
+    .withIndex("by_owner_project_assignee_status_sort", (q) => q.eq("ownerId", ownerId).eq("projectId", undefined).eq("assigneeId", assigneeId).eq("status", status))
     .order(orderOf(status));
-const ownedAndGiven = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], assigneeId: Doc<"members">["_id"] | undefined, status: Status) =>
+const looseAndShown = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], to: string, status: Status) =>
   ctx.db
     .query("tasks")
-    .withIndex("by_owner_assignee_status_sort", (q) => q.eq("ownerId", ownerId).eq("assigneeId", assigneeId).eq("status", status))
+    .withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", ownerId).eq("projectId", undefined).eq("shownTo", to).eq("status", status))
     .order(orderOf(status));
-const ownedGivenAndShown = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], assigneeId: Doc<"members">["_id"], to: string | undefined, status: Status) =>
+const looseForAndShown = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], assigneeId: Doc<"members">["_id"], to: string | undefined, status: Status) =>
   ctx.db
     .query("tasks")
-    .withIndex("by_owner_assignee_shown_status_sort", (q) => q.eq("ownerId", ownerId).eq("assigneeId", assigneeId).eq("shownTo", to).eq("status", status))
+    .withIndex("by_owner_project_assignee_shown_status_sort", (q) =>
+      q.eq("ownerId", ownerId).eq("projectId", undefined).eq("assigneeId", assigneeId).eq("shownTo", to).eq("status", status),
+    )
     .order(orderOf(status));
-const ownedAndShown = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], to: string, status: Status) =>
+const inProject = (ctx: QueryCtx, projectId: Doc<"projects">["_id"], status: Status) =>
   ctx.db
     .query("tasks")
-    .withIndex("by_owner_shown_status_sort", (q) => q.eq("ownerId", ownerId).eq("shownTo", to).eq("status", status))
+    .withIndex("by_project_status_sort", (q) => q.eq("projectId", projectId).eq("status", status))
     .order(orderOf(status));
+const inProjectFor = (ctx: QueryCtx, projectId: Doc<"projects">["_id"], assigneeId: Doc<"members">["_id"] | undefined, status: Status) =>
+  ctx.db
+    .query("tasks")
+    .withIndex("by_project_assignee_status_sort", (q) => q.eq("projectId", projectId).eq("assigneeId", assigneeId).eq("status", status))
+    .order(orderOf(status));
+// Whoever's they are. One in a Project has no shownTo.
 const shownTo = (ctx: QueryCtx, to: string, status: Status) =>
   ctx.db
     .query("tasks")
     .withIndex("by_shown_status_sort", (q) => q.eq("shownTo", to).eq("status", status))
     .order(orderOf(status));
 
-async function firstOf(rows: AsyncIterable<Doc<"tasks">>, limit: number, keep: (task: Doc<"tasks">) => boolean): Promise<Doc<"tasks">[]> {
-  const kept: Doc<"tasks">[] = [];
-  for await (const task of rows) {
-    if (keep(task)) kept.push(task);
-    if (kept.length === limit) break;
+// A part of a list: rows of one index, and which of them are on the list.
+type Part = { rows: AsyncIterable<Doc<"tasks">>; keep: (task: Doc<"tasks">) => boolean | Promise<boolean> };
+
+// The first rows of all the parts together. It reads each part only as far as
+// the list goes, because every open Project is a part of its own.
+async function firstOf(parts: Part[], status: Status, limit: number): Promise<Doc<"tasks">[]> {
+  const heads = await Promise.all(
+    parts.map(async ({ rows, keep }) => {
+      const iterator = rows[Symbol.asyncIterator]();
+      const next = async () => {
+        for (;;) {
+          const { done, value } = await iterator.next();
+          if (done) return undefined;
+          if (await keep(value as Doc<"tasks">)) return value as Doc<"tasks">;
+        }
+      };
+      return { next, task: await next(), stop: async () => await iterator.return?.() };
+    }),
+  );
+  const sign = status === "open" ? 1 : -1;
+  const isBefore = (a: Doc<"tasks">, b: Doc<"tasks">) => sign * (a.sortAt - b.sortAt || a._creationTime - b._creationTime) < 0;
+  const first: Doc<"tasks">[] = [];
+  while (first.length < limit) {
+    let soonest: (typeof heads)[number] | undefined;
+    for (const head of heads) if (head.task && (!soonest?.task || isBefore(head.task, soonest.task))) soonest = head;
+    if (!soonest?.task) break;
+    first.push(soonest.task);
+    soonest.task = await soonest.next();
   }
-  return kept;
+  await Promise.all(heads.map(async ({ stop }) => await stop()));
+  return first;
 }
 
-// What an Owner's Tasks say in shownTo that this code does not know, or undefined
-// where it is absent: rows of a later version that was taken back. Reads one Task
-// for each word there is, known or not, and not one for each Task.
+const isKnown = (word: string | undefined): boolean => TASK_SHOWN_TO.some((known) => known === word);
+
+// What an Owner's Tasks in no Project say in shownTo that this code does not
+// know, or undefined where it is absent: rows of a later version that was taken
+// back. Reads one Task for each word there is, known or not, and not one for each
+// Task.
 async function unknownWordsOf(ctx: QueryCtx, ownerId: Doc<"members">["_id"]): Promise<(string | undefined)[]> {
   const words: (string | undefined)[] = [];
   const query = () => ctx.db.query("tasks");
   let task = await query()
-    .withIndex("by_owner_shown_status_sort", (q) => q.eq("ownerId", ownerId))
+    .withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", ownerId).eq("projectId", undefined))
     .first();
   while (task) {
     const word = task.shownTo;
-    if (!TASK_SHOWN_TO.some((known) => known === word)) words.push(word);
+    if (!isKnown(word)) words.push(word);
     task = await query()
-      .withIndex("by_owner_shown_status_sort", (q) => q.eq("ownerId", ownerId).gt("shownTo", word))
+      .withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", ownerId).eq("projectId", undefined).gt("shownTo", word))
       .first();
   }
   return words;
 }
 
-// The first Tasks of a list. Each part of it reads only Tasks that the viewer
-// may see: those given to them, their own, a Child's for a Parent, and those
-// shown to them. maySeeTask is asked of each all the same. Each part has an index
-// for what is in it, so that it reads no more than it gives: a done Task stays
-// for good, and every tick makes the open pages read their lists again.
-async function firstTasks(ctx: QueryCtx, viewer: Viewer & { member: Doc<"members"> }, members: Doc<"members">[], whose: Whose, status: Status, limit: number) {
+// The words that show something to the viewer, whoever's it is.
+const shownToThem = (viewer: Asking) => (viewer.member.role === "parent" ? ["everyone", "parents"] : ["everyone"]);
+
+// The Projects that the viewer may see, each once: those shown to them, their
+// own and, for a Parent, a Child's. The newest finished ones, up to the limit.
+async function projectsOf(ctx: QueryCtx, viewer: Asking, members: Doc<"members">[], status: "open" | "finished", limit: number): Promise<Doc<"projects">[]> {
+  const { member } = viewer;
+  const owners = [member, ...(member.role === "parent" ? members.filter((m) => m.role === "child") : [])];
+  const found = await Promise.all([
+    ...shownToThem(viewer).map(
+      async (to) =>
+        await ctx.db
+          .query("projects")
+          .withIndex("by_shown_status_finished", (q) => q.eq("shownTo", to).eq("status", status))
+          .order("desc")
+          .take(limit),
+    ),
+    ...owners.map(
+      async ({ _id }) =>
+        await ctx.db
+          .query("projects")
+          .withIndex("by_owner_status_finished", (q) => q.eq("ownerId", _id).eq("status", status))
+          .order("desc")
+          .take(limit),
+    ),
+  ]);
+  const roles = new Map(members.map((m) => [m._id, m.role]));
+  const each = new Map(found.flat().map((project) => [project._id, project]));
+  return [...each.values()].filter((project) => maySeeTask(viewer, { ...project, ownerRole: roles.get(project.ownerId) }));
+}
+
+// A Project that a Task says it is in, for the viewer: undefined when it is gone
+// or not theirs to see. Each is read once, and those that the list has already
+// found not again.
+function projectReader(ctx: QueryCtx, viewer: Asking, members: Doc<"members">[], found: Doc<"projects">[]) {
+  const roles = new Map(members.map((m) => [m._id, m.role]));
+  const read = new Map<Doc<"projects">["_id"], Doc<"projects"> | undefined>(found.map((project) => [project._id, project]));
+  return async (projectId: Doc<"projects">["_id"]): Promise<Doc<"projects"> | undefined> => {
+    if (!read.has(projectId)) {
+      const project = await ctx.db.get("projects", projectId);
+      read.set(projectId, project && maySeeTask(viewer, { ...project, ownerRole: roles.get(project.ownerId) }) ? project : undefined);
+    }
+    return read.get(projectId);
+  };
+}
+
+// The first Tasks of the viewer's own list: what is given to them, and their own
+// for Anyone that is in no Project. An open one in a finished Project is on no
+// list, only on the Project's page.
+async function firstOfMine(ctx: QueryCtx, viewer: Asking, members: Doc<"members">[], projectOfTask: ReturnType<typeof projectReader>, status: Status, limit: number) {
   const { member } = viewer;
   const roles = new Map(members.map((m) => [m._id, m.role]));
-  const maySee = (task: Doc<"tasks">) => maySeeTask(viewer, { ...task, ownerRole: roles.get(task.ownerId) });
-  const lists = [];
-  if (whose === "mine") {
-    lists.push(firstOf(givenTo(ctx, member._id, status), limit, maySee));
-    lists.push(firstOf(ownedAndGiven(ctx, member._id, undefined, status), limit, maySee));
-  } else if (member.role === "parent") {
-    for (const to of ["everyone", "parents"]) lists.push(firstOf(shownTo(ctx, to, status), limit, maySee));
-    for (const child of members.filter((m) => m.role === "child")) lists.push(firstOf(ownedAndShown(ctx, child._id, "owner", status), limit, maySee));
+  const isOnIt = async (task: Doc<"tasks">) => {
+    if (task.projectId === undefined) return maySeeTask(viewer, { ...task, ownerRole: roles.get(task.ownerId) });
+    const project = await projectOfTask(task.projectId);
+    return project !== undefined && (status === "done" || project.status === "open");
+  };
+  return await firstOf([{ rows: givenTo(ctx, member._id, status), keep: isOnIt }, { rows: looseFor(ctx, member._id, undefined, status), keep: isOnIt }], status, limit);
+}
+
+// The first of the Tasks that the viewer may see, but for their own Private ones
+// that are on their own list. Each part has an index for what is in it, so that
+// it reads no more than it gives: a done Task stays for good, and every tick
+// makes the open pages read their lists again.
+async function firstOfEveryones(ctx: QueryCtx, viewer: Asking, members: Doc<"members">[], projects: Doc<"projects">[], status: Status, limit: number) {
+  const { member } = viewer;
+  const roles = new Map(members.map((m) => [m._id, m.role]));
+  const maySee = (task: Doc<"tasks">) => task.projectId === undefined && maySeeTask(viewer, { ...task, ownerRole: roles.get(task.ownerId) });
+  const parts: Part[] = shownToThem(viewer).map((to) => ({ rows: shownTo(ctx, to, status), keep: maySee }));
+  if (member.role === "parent") {
+    for (const child of members.filter((m) => m.role === "child")) parts.push({ rows: looseAndShown(ctx, child._id, "owner", status), keep: maySee });
   } else {
-    lists.push(firstOf(shownTo(ctx, "everyone", status), limit, maySee));
     // The viewer's own that not everyone sees are on their own list, but for
     // those that they gave to a Parent. Nobody else can be given one.
     for (const parent of members.filter((m) => m.role === "parent")) {
-      for (const to of ["owner", "parents"]) lists.push(firstOf(ownedGivenAndShown(ctx, member._id, parent._id, to, status), limit, maySee));
+      for (const to of ["owner", "parents"]) parts.push({ rows: looseForAndShown(ctx, member._id, parent._id, to, status), keep: maySee });
     }
   }
-  if (whose === "everyone") {
-    // One that its Owner alone sees and that is given to someone else is on no
-    // other part of a list.
-    const others = members.filter((m) => m._id !== member._id);
-    for (const to of await unknownWordsOf(ctx, member._id)) {
-      for (const other of others) lists.push(firstOf(ownedGivenAndShown(ctx, member._id, other._id, to, status), limit, maySee));
+  // One that its Owner alone sees and that is given to someone else is on no
+  // other part of a list.
+  const others = members.filter((m) => m._id !== member._id);
+  for (const to of await unknownWordsOf(ctx, member._id)) {
+    for (const other of others) parts.push({ rows: looseForAndShown(ctx, member._id, other._id, to, status), keep: maySee });
+  }
+  for (const project of projects) {
+    const isPrivate = project.ownerId === member._id && !shownToThem(viewer).includes(project.shownTo);
+    if (!isPrivate) parts.push({ rows: inProject(ctx, project._id, status), keep: () => true });
+    else {
+      // Those that are not given to the viewer. As above, one may be given to
+      // someone who does not see it only where the word is unknown.
+      const given = isKnown(project.shownTo) ? whoSees(others, { ...project, ownerRole: member.role }) : others;
+      for (const id of [undefined, ...given.map((m) => m._id)]) parts.push({ rows: inProjectFor(ctx, project._id, id, status), keep: () => true });
     }
   }
-  const sign = status === "open" ? 1 : -1;
-  return (await Promise.all(lists))
-    .flat()
-    .sort((a, b) => sign * (a.sortAt - b.sortAt || a._creationTime - b._creationTime))
-    .slice(0, limit);
+  return await firstOf(parts, status, limit);
 }
 
 export const WHOSE = ["mine", "everyone"] as const;
 export type Whose = (typeof WHOSE)[number];
 
-// What a list and the Task's own page show of a Task.
-function rowOf(viewer: Viewer, members: Doc<"members">[], task: Doc<"tasks">) {
-  const named = (id: Doc<"members">["_id"] | undefined) => members.filter((m) => m._id === id).map(({ _id, name }) => ({ _id, name }))[0];
+const named = (members: Doc<"members">[], id: Doc<"members">["_id"] | undefined) => members.filter((m) => m._id === id).map(({ _id, name }) => ({ _id, name }))[0];
+
+// What a list and the Task's own page show of a Task. In a Project, whom that is
+// shown to is whom the Task is shown to.
+function rowOf(viewer: Viewer, members: Doc<"members">[], task: Doc<"tasks">, project: Doc<"projects"> | undefined) {
   return {
     _id: task._id,
     // The order among those that are due alike.
     createdAt: task._creationTime,
     title: task.title,
-    owner: named(task.ownerId),
-    assignee: named(task.assigneeId),
+    owner: named(members, task.ownerId),
+    assignee: named(members, task.assigneeId),
     dueDay: task.dueDay,
     dueMinutes: task.dueMinutes,
     timeZone: task.timeZone,
-    shownTo: task.shownTo,
+    project: project && { _id: project._id, name: project.name, color: project.color },
+    sectionId: task.sectionId,
+    shownTo: project ? project.shownTo : task.shownTo,
     hasNotes: task.hasNotes,
     subtasksTotal: task.subtasksTotal,
     subtasksDone: task.subtasksDone,
     isDone: task.status === "done",
     doneAt: task.doneAt,
-    doneBy: named(task.doneById)?.name,
+    doneBy: named(members, task.doneById)?.name,
     tick: decideTask(viewer, { ask: "tick", ...task }),
   };
 }
 
-// "mine": what is given to the caller, and their own that is given to Anyone.
-// "everyone": each Task that they may see, but for those of their own list that
-// are Private. The open ones, soonest due first, up to the limit, whether there
-// are more, and the newest done ones.
+// "mine": what is given to the caller, and their own that is given to Anyone and
+// in no Project. "everyone": each Task that they may see, but for those of their
+// own list that are Private. The open ones, soonest due first, up to the limit,
+// whether there are more, and the newest done ones.
 export async function listTasks(ctx: QueryCtx, asking: Caller, args: { whose: string; limit: number }) {
   const viewer = await requireViewer(ctx, asking);
   const whose = WHOSE.find((w) => w === args.whose);
@@ -203,12 +327,16 @@ export async function listTasks(ctx: QueryCtx, asking: Caller, args: { whose: st
   const { limit } = args;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SHOWN_TASKS) throw new ConvexError(`A list gives from 1 to ${MAX_SHOWN_TASKS} Tasks`);
   const members = await allMembers(ctx);
-  const open = await firstTasks(ctx, viewer, members, whose, "open", limit + 1);
-  const done = await firstTasks(ctx, viewer, members, whose, "done", RECENTLY_DONE);
+  const projects = whose === "everyone" ? await projectsOf(ctx, viewer, members, "open", MOST_PROJECTS_READ) : [];
+  const projectOfTask = projectReader(ctx, viewer, members, projects);
+  const first = async (status: Status, most: number) =>
+    whose === "mine" ? await firstOfMine(ctx, viewer, members, projectOfTask, status, most) : await firstOfEveryones(ctx, viewer, members, projects, status, most);
+  const [open, done] = [await first("open", limit + 1), await first("done", RECENTLY_DONE)];
+  const rows = async (tasks: Doc<"tasks">[]) => await Promise.all(tasks.map(async (task) => rowOf(viewer, members, task, task.projectId && (await projectOfTask(task.projectId)))));
   return {
-    tasks: open.slice(0, limit).map((task) => rowOf(viewer, members, task)),
+    tasks: await rows(open.slice(0, limit)),
     more: open.length > limit,
-    done: done.map((task) => rowOf(viewer, members, task)),
+    done: await rows(done),
     // What the caller may do with a new one of their own.
     add: decideTask(viewer, { ask: "add" }),
   };
@@ -217,38 +345,129 @@ export async function listTasks(ctx: QueryCtx, asking: Caller, args: { whose: st
 // One Task with all that it holds, and what the caller may do with it: "allow",
 // "propose" for what waits for a Parent's yes, or "refuse".
 export async function readTask(ctx: QueryCtx, asking: Caller, taskId: string) {
-  const { viewer, task, ownerRole } = await openTask(ctx, asking, taskId);
+  const { viewer, task, project, ownerRole } = await openTask(ctx, asking, taskId);
   const details = await detailsOf(ctx, task._id);
+  const members = await allMembers(ctx);
   return {
-    ...rowOf(viewer, await allMembers(ctx), task),
+    ...rowOf(viewer, members, task, project),
+    // All of it, because a finished one is not among those to choose from.
+    project: project && projectOf(members, project),
     version: task.version,
     ownerRole,
     notes: details?.notes,
     subtasks: details?.subtasks ?? [],
     change: decideTask(viewer, { ask: "change", ownerId: task.ownerId, assigneeId: task.assigneeId, newAssigneeId: task.assigneeId }),
     remove: decideTask(viewer, { ask: "delete", ...task }),
-    mayChooseWhoSees: mayChooseWhoSees(viewer, { ...task, ownerRole }),
+    mayChooseWhoSees: saysWhoSees(viewer, { ownerId: task.ownerId, ownerRole }),
+  };
+}
+
+// --- Projects. ----------------------------------------------------------------
+
+// The open Projects that one read gives at most. Each Owner has at most
+// MAX_OPEN_PROJECTS, so no Family of a size that this app is for comes near it.
+const MOST_PROJECTS_READ = 500;
+
+// What a list and the Project's own page show of it. The counts tell nothing
+// new: whoever sees the Project sees each Task in it.
+function projectOf(members: Doc<"members">[], project: Doc<"projects">) {
+  return {
+    _id: project._id,
+    name: project.name,
+    color: project.color,
+    sections: project.sections,
+    owner: named(members, project.ownerId),
+    // With shownTo, who sees it: the app names them before a Task goes in.
+    ownerId: project.ownerId,
+    ownerRole: members.find((m) => m._id === project.ownerId)?.role,
+    shownTo: project.shownTo,
+    openCount: project.openCount,
+    doneCount: project.doneCount,
+    isFinished: project.status === "finished",
+    finishedAt: project.finishedAt,
+  };
+}
+
+// The open Projects that the caller may see, by name.
+export async function listProjects(ctx: QueryCtx, asking: Caller) {
+  const viewer = await requireViewer(ctx, asking);
+  const members = await allMembers(ctx);
+  const projects = await projectsOf(ctx, viewer, members, "open", MOST_PROJECTS_READ);
+  return {
+    projects: projects.map((project) => projectOf(members, project)).sort((a, b) => a.name.localeCompare(b.name, "en-US")),
+    add: decideProject(viewer, { ask: "add" }),
+  };
+}
+
+// The finished ones, the newest first.
+export async function listFinished(ctx: QueryCtx, asking: Caller, limit: number) {
+  const viewer = await requireViewer(ctx, asking);
+  requireLimit(limit, MOST_PROJECTS_READ);
+  const members = await allMembers(ctx);
+  const projects = (await projectsOf(ctx, viewer, members, "finished", limit + 1)).sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
+  return { projects: projects.slice(0, limit).map((project) => projectOf(members, project)), more: projects.length > limit };
+}
+
+function requireLimit(limit: number, most: number): void {
+  if (!Number.isInteger(limit) || limit < 1 || limit > most) throw new ConvexError("That is not a length for a list");
+}
+
+// Whether a Task in the Project is someone else's (isOthersIn). It is asked of a
+// Child's own only: of any other, what the caller may do does not hang on it.
+export async function holdsOthers(ctx: QueryCtx, viewer: Viewer, project: Doc<"projects">): Promise<boolean> {
+  if (viewer.role !== "child" || viewer.memberId !== project.ownerId) return false;
+  for (const status of ["open", "done"] as const) {
+    for await (const task of inProject(ctx, project._id, status)) if (isOthersIn(project, task)) return true;
+  }
+  return false;
+}
+
+// One Project with all its open Tasks, soonest due first, its newest done ones up
+// to the limit, and what the caller may do with it.
+export async function readProject(ctx: QueryCtx, asking: Caller, projectId: string, doneLimit: number) {
+  const { viewer, project, shown } = await openProject(ctx, asking, projectId);
+  requireLimit(doneLimit, MAX_SHOWN_TASKS);
+  const members = await allMembers(ctx);
+  const row = (task: Doc<"tasks">) => rowOf(viewer, members, task, project);
+  const others = await holdsOthers(ctx, viewer, project);
+  const { ownerId } = project;
+  return {
+    ...projectOf(members, project),
+    version: project.version,
+    tasks: (await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS)).map(row),
+    done: (await inProject(ctx, project._id, "done").take(doneLimit)).map(row),
+    add: decideTask(viewer, { ask: "add" }),
+    change: decideProject(viewer, { ask: "change", ownerId }),
+    show: decideProject(viewer, { ask: "show", ownerId, holdsOthers: others }),
+    finish: decideProject(viewer, { ask: "finish", ownerId }),
+    remove: decideProject(viewer, { ask: "delete", ownerId, holdsOthers: others }),
+    mayChooseWhoSees: saysWhoSees(viewer, shown),
   };
 }
 
 // --- A Member who leaves. -----------------------------------------------------
 
-// A Task that others see stays for them when its Owner leaves, and each other
-// one goes with its Owner.
+// A Task or a Project that others see stays for them when its Owner leaves, and
+// each other one goes with its Owner.
 export const SHOWN_TO_OTHERS = ["parents", "everyone"] as const;
-const goesWithItsOwner = (task: { shownTo?: string }): boolean => !SHOWN_TO_OTHERS.some((to) => to === task.shownTo);
+export const goesWithItsOwner = (owned: { shownTo?: string }): boolean => !SHOWN_TO_OTHERS.some((to) => to === owned.shownTo);
 
-// How many Private Tasks go when a Child is removed, for the Parent who is about
-// to do it. Of anybody else there is no number: a Parent's Private Tasks are
-// nobody's to count, nor whether there are any.
-export async function tasksThatGo(ctx: QueryCtx, asking: Caller, memberId: string): Promise<{ privateTasks: number | null }> {
+// How many Private Projects go when a Child is removed, and how many Private
+// Tasks, those in the Projects too, for the Parent who is about to do it. Of
+// anybody else there is no number: what is Private to a Parent is nobody's to
+// count, nor whether there is any.
+export async function tasksThatGo(ctx: QueryCtx, asking: Caller, memberId: string): Promise<Record<"privateTasks" | "privateProjects", number | null>> {
   const viewer = await requireViewer(ctx, asking);
   if (viewer.role !== "parent") throw new ConvexError("Only a Parent can do this");
   const id = ctx.db.normalizeId("members", memberId);
-  if (!id || (await roleOf(ctx, id)) !== "child") return { privateTasks: null };
-  let privateTasks = 0;
-  for (const status of ["open", "done"] as const) {
-    for await (const task of ownedBy(ctx, id, status)) if (goesWithItsOwner(task)) privateTasks++;
+  if (!id || (await roleOf(ctx, id)) !== "child") return { privateTasks: null, privateProjects: null };
+  let [privateTasks, privateProjects] = [0, 0];
+  const loose = ctx.db.query("tasks").withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", id).eq("projectId", undefined));
+  for await (const task of loose) if (goesWithItsOwner(task)) privateTasks++;
+  for await (const project of ctx.db.query("projects").withIndex("by_owner_status_finished", (q) => q.eq("ownerId", id))) {
+    if (!goesWithItsOwner(project)) continue;
+    privateProjects++;
+    privateTasks += project.openCount + project.doneCount;
   }
-  return { privateTasks };
+  return { privateTasks, privateProjects };
 }

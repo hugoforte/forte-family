@@ -7,23 +7,30 @@
 // What others read holds no word of a Task that its Owner alone sees: record
 // leaves such a one out of the Activity, and only a Child asks for a change, who
 // sees no Task that the Parents do not. No refusal here names a title.
+//
+// Whoever has a Task can see it: its Owner, and the Member it is given to. No
+// change here leaves one of them without it.
 import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { allMembers } from "../members";
 import { levelFor, type Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { markDecided, type ProposalKind } from "./proposals";
-import { detailsOf, openTask, requireViewer, roleOf, SHOWN_TO_OTHERS } from "./taskAccess";
+import { detailsOf, openProject, openTask, requireViewer, roleOf, SHOWN_TO_OTHERS } from "./taskAccess";
 import {
   askAs,
   isOwnersAlone,
+  MAX_IN_PROJECT,
+  MAX_OPEN_IN_PROJECT,
   MAX_OPEN_TASKS,
-  mayChooseWhoSees,
   maySeeTask,
   parseShownTo,
   parseTask,
+  sameAudience,
+  saysWhoSees,
   sortAtOf,
   type ShownTask,
   type SubtaskInput,
@@ -32,9 +39,13 @@ import {
 } from "./taskRules";
 
 // The caller's part of each change. shownTo is absent in a change by someone who
-// does not say who sees the Task.
-export type AddTask = TaskFields & { shownTo: TaskShownTo };
-export type ChangeTask = TaskFields & { taskId: string; version: number; shownTo?: TaskShownTo };
+// does not say who sees the Task. For a Task that goes into a Project it is
+// whom the caller read that the Project is shown to, so that nobody shows a Task
+// to more people than they were told.
+export type AddTask = TaskFields & { shownTo: TaskShownTo; projectId?: string; sectionId?: string };
+// Without a projectId the Task stays where it is; null takes it out of its
+// Project.
+export type ChangeTask = TaskFields & { taskId: string; version: number; shownTo?: TaskShownTo; projectId?: string | null; sectionId?: string };
 // With a subtaskId, the tick of that one.
 export type TickTask = { taskId: string; subtaskId?: string; done: boolean };
 export type DeleteTask = { taskId: string; version: number };
@@ -56,7 +67,12 @@ const dueWords = ({ dueDay, dueMinutes, timeZone }: Pick<TaskFields, "dueDay" | 
 };
 const notesWords = (notes: string | undefined) => (notes === undefined ? "no notes" : `notes “${inShort(notes)}”`);
 const subtasksWords = (subtasks: readonly { title: string }[]) => (subtasks.length === 0 ? "no subtasks" : `subtasks “${inShort(subtasks.map((s) => s.title).join(", "))}”`);
-const shownToWords = (shownTo: string | undefined) => (shownTo === "everyone" ? "shown to everyone" : "shown to the Parents only");
+export const shownToWords = (shownTo: string | undefined) => (shownTo === "everyone" ? "shown to everyone" : "shown to the Parents only");
+const placeWords = (project: Doc<"projects"> | undefined, sectionId: string | undefined) => {
+  if (!project) return "in no Project";
+  const section = project.sections.find((s) => s.id === sectionId);
+  return `in the Project ${project.name}${section ? `, under ${section.name}` : ""}`;
+};
 
 // --- Writing one. ------------------------------------------------------------
 
@@ -76,12 +92,49 @@ async function assigneeOf(ctx: MutationCtx, raw: string | undefined, task: Shown
   return member;
 }
 
+// Room for one more open Task that is in no Project. Only the Owner is told that
+// there is none, or a Parent about a Child, who sees each of them anyway.
 async function requireRoom(ctx: MutationCtx, owner: Doc<"members">): Promise<void> {
   const open = await ctx.db
     .query("tasks")
-    .withIndex("by_owner_status_sort", (q) => q.eq("ownerId", owner._id).eq("status", "open"))
+    .withIndex("by_owner_project_status_sort", (q) => q.eq("ownerId", owner._id).eq("projectId", undefined).eq("status", "open"))
     .take(MAX_OPEN_TASKS);
   if (open.length >= MAX_OPEN_TASKS) throw new ConvexError(`${owner.name} has ${MAX_OPEN_TASKS} open Tasks, which is the most. Finish or delete some first`);
+}
+
+// --- In a Project. -----------------------------------------------------------
+
+const SHOWN_CHANGED = "Who sees that Project changed since; look at it again";
+
+function requireSection(project: Doc<"projects">, sectionId: string | undefined): void {
+  if (sectionId !== undefined && !project.sections.some((s) => s.id === sectionId)) throw new ConvexError("That section is gone; pick another");
+}
+
+// The Project that a Task goes into.
+async function openToFill(ctx: MutationCtx, caller: Caller, place: { projectId: string; sectionId?: string; shownTo?: string }, status: string) {
+  const { project, shown } = await openProject(ctx, caller, place.projectId);
+  if (place.shownTo !== project.shownTo) throw new ConvexError(SHOWN_CHANGED);
+  if (project.status === "finished") throw new ConvexError("This Project is finished. Open it again first");
+  requireSection(project, place.sectionId);
+  if (status === "open" && project.openCount >= MAX_OPEN_IN_PROJECT) {
+    throw new ConvexError(`This Project has ${MAX_OPEN_IN_PROJECT} open Tasks, which is the most. Finish or delete some first`);
+  }
+  if (project.openCount + project.doneCount >= MAX_IN_PROJECT) throw new ConvexError(`This Project has ${MAX_IN_PROJECT} Tasks, which is the most. Start another one`);
+  return { project, shown };
+}
+
+// Where a Task is counted.
+type Counted = { projectId?: Id<"projects">; status: string };
+
+// Keeps the counts of the Projects right when a Task comes (no `was`), goes (no
+// `now`), moves or is ticked. Whatever changes one of these calls it in the same
+// mutation.
+async function recount(ctx: MutationCtx, was: Counted | undefined, now: Counted | undefined): Promise<void> {
+  for (const [task, one] of [[was, -1], [now, 1]] as const) {
+    const project = task?.projectId && (await ctx.db.get("projects", task.projectId));
+    if (!project) continue;
+    await ctx.db.patch("projects", project._id, task.status === "open" ? { openCount: project.openCount + one } : { doneCount: project.doneCount + one });
+  }
 }
 
 const dueFields = ({ dueDay, dueMinutes, timeZone }: TaskFields) => ({ dueDay, dueMinutes, timeZone });
@@ -104,17 +157,26 @@ async function putDetails(ctx: MutationCtx, taskId: Id<"tasks">, notes: string |
   return { hasNotes: notes !== undefined, subtasksTotal: subtasks.length, subtasksDone: subtasks.filter((s) => s.done).length };
 }
 
-export async function insertTask(ctx: MutationCtx, owner: Doc<"members">, { shownTo, ...fields }: AddTask): Promise<Doc<"tasks">> {
-  await requireRoom(ctx, owner);
-  const assignee = await assigneeOf(ctx, fields.assigneeId, { ownerId: owner._id, ownerRole: owner.role, shownTo });
+// Where a new Task goes, who sees it there, and whom it is given to.
+async function openToAdd(ctx: MutationCtx, args: AddTask, owner: Doc<"members">) {
+  const { projectId, sectionId, shownTo } = args;
+  const filled = projectId === undefined ? undefined : await openToFill(ctx, { kind: "member", member: owner }, { projectId, sectionId, shownTo }, "open");
+  if (!filled) await requireRoom(ctx, owner);
+  const shown: ShownTask = filled?.shown ?? { ownerId: owner._id, ownerRole: owner.role, shownTo };
+  return { project: filled?.project, shown, assignee: await assigneeOf(ctx, args.assigneeId, shown) };
+}
+
+export async function insertTask(ctx: MutationCtx, owner: Doc<"members">, args: AddTask) {
+  const { project, shown, assignee } = await openToAdd(ctx, args, owner);
+  const { shownTo, projectId: _, sectionId, ...fields } = args;
   const due = dueFields(fields);
   const taskId = await ctx.db.insert("tasks", {
     title: fields.title,
     ownerId: owner._id,
+    ...(project ? { projectId: project._id, sectionId } : { shownTo }),
     assigneeId: assignee?._id,
     status: "open",
     ...due,
-    shownTo,
     hasNotes: false,
     subtasksTotal: 0,
     subtasksDone: 0,
@@ -122,18 +184,20 @@ export async function insertTask(ctx: MutationCtx, owner: Doc<"members">, { show
     version: 1,
   });
   await ctx.db.patch("tasks", taskId, await putDetails(ctx, taskId, fields.notes, fields.subtasks));
-  return (await ctx.db.get("tasks", taskId))!;
+  const task = (await ctx.db.get("tasks", taskId))!;
+  await recount(ctx, undefined, task);
+  return { task, shown };
 }
 
 // Whether there is any at all, for the made-up Family (seed.ts), and nobody else.
 export const areThereTasks = async (ctx: MutationCtx): Promise<boolean> => (await ctx.db.query("tasks").first()) !== null;
 
 async function deleteTask(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
-  // Most have none, and a Member who leaves may take thousands along: one change
-  // may ask the database 4,096 times at most.
+  // Most have none, and one change may ask the database 4,096 times at most.
   const details = task.hasNotes || task.subtasksTotal > 0 ? await detailsOf(ctx, task._id) : null;
   if (details) await ctx.db.delete("taskDetails", details._id);
   await ctx.db.delete("tasks", task._id);
+  await recount(ctx, task, undefined);
 }
 
 // A line in the Activity, which both Parents read, so there is none about a Task
@@ -142,24 +206,31 @@ async function record(ctx: MutationCtx, caller: Caller, task: ShownTask, subject
   if (!isOwnersAlone(task)) await recordChangeIn(ctx, "tasks", "task.changed", caller, subjectId, summary);
 }
 
-async function recordGiven(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, task: Doc<"tasks">, ownerRole: ShownTask["ownerRole"]): Promise<void> {
+async function recordGiven(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, task: Doc<"tasks">, shown: ShownTask): Promise<void> {
   if (task.assigneeId === undefined || task.assigneeId === caller.member._id) return;
   const assignee = await ctx.db.get("members", task.assigneeId);
-  await record(ctx, caller, { ...task, ownerRole }, task.assigneeId, `gave ${assignee?.name ?? "someone"} the Task ${task.title}`);
+  await record(ctx, caller, shown, task.assigneeId, `gave ${assignee?.name ?? "someone"} the Task ${task.title}`);
 }
 
-// Declines what waits on a Task for those who no longer see it, or for all once
-// it is gone: a yes could not be carried out any more, and would tell the Parent
-// who gives it that the Task is there. `by` is whose change it was.
-async function declineAsksOn(ctx: MutationCtx, task: Doc<"tasks">, now: ShownTask | "gone", by: Doc<"members">, deciding?: Id<"proposals">): Promise<void> {
+// Declines what waits on a Task, or on a Project and each Task in it, for those
+// who no longer see it, or for all once it is gone: a yes could not be carried
+// out any more, and would tell the Parent who gives it that the Task is there.
+// `by` is whose change it was. The rows are read as they are now, so a Task that
+// is deleted or moved is named itself.
+export async function declineAsksOn(ctx: MutationCtx, about: { taskId: Id<"tasks"> } | { projectId: Id<"projects"> }, now: ShownTask | "gone", by: Doc<"members">, deciding?: Id<"proposals">): Promise<void> {
+  const isAbout = async (args: Record<string, unknown>): Promise<boolean> => {
+    const taskId = typeof args.taskId === "string" ? ctx.db.normalizeId("tasks", args.taskId) : null;
+    if ("taskId" in about) return taskId === about.taskId;
+    if (typeof args.projectId === "string" && ctx.db.normalizeId("projects", args.projectId) === about.projectId) return true;
+    return taskId !== null && (await ctx.db.get("tasks", taskId))?.projectId === about.projectId;
+  };
   const waiting = await ctx.db
     .query("proposals")
     .withIndex("by_status", (q) => q.eq("status", "pending"))
     .collect();
   for (const proposal of waiting) {
     if (proposal.area !== "tasks" || proposal._id === deciding) continue;
-    const { taskId } = asObject(JSON.parse(proposal.args));
-    if (typeof taskId !== "string" || ctx.db.normalizeId("tasks", taskId) !== task._id) continue;
+    if (!(await isAbout(asObject(JSON.parse(proposal.args))))) continue;
     const role = proposal.proposerId && (await roleOf(ctx, proposal.proposerId));
     const seesIt = now !== "gone" && maySeeTask({ kind: proposal.proposerKind, memberId: proposal.proposerId, role, level: "see" }, now);
     if (!seesIt) await markDecided(ctx, proposal, false, by);
@@ -169,9 +240,16 @@ async function declineAsksOn(ctx: MutationCtx, task: Doc<"tasks">, now: ShownTas
 // --- The kinds of change. -----------------------------------------------------
 
 // The Member who asks. The door has refused everybody else by then.
-function memberOf(caller: Caller): Caller & { member: Doc<"members"> } {
+export function memberOf(caller: Caller): Caller & { member: Doc<"members"> } {
   if (caller.kind === "familyAgent") throw new Error("The Family Agent has no Tasks");
   return caller;
+}
+
+// A section says nothing without its Project.
+function parsePlace(o: Record<string, unknown>): { projectId?: string; sectionId?: string } {
+  const projectId = optionalId(o.projectId, "projectId");
+  const sectionId = projectId && optionalId(o.sectionId, "sectionId");
+  return { ...(projectId && { projectId }), ...(sectionId && { sectionId }) };
 }
 
 const add: ProposalKind<AddTask> = {
@@ -179,18 +257,14 @@ const add: ProposalKind<AddTask> = {
   operation: async (args, caller, ctx) => askAs(await requireViewer(ctx, caller), { ask: "add", assigneeId: args.assigneeId }),
   parse: (raw) => {
     const o = asObject(raw);
-    return { ...parseTask(o), shownTo: parseShownTo(o.shownTo) };
+    return { ...parseTask(o), shownTo: parseShownTo(o.shownTo), ...parsePlace(o) };
   },
-  check: async (ctx, args, caller) => {
-    const { member } = memberOf(caller);
-    await requireRoom(ctx, member);
-    await assigneeOf(ctx, args.assigneeId, { ownerId: member._id, ownerRole: member.role, shownTo: args.shownTo });
-  },
+  check: async (ctx, args, caller) => void (await openToAdd(ctx, args, memberOf(caller).member)),
   summarize: async (args, ctx, caller) => {
-    const { member } = memberOf(caller);
-    const assignee = await assigneeOf(ctx, args.assigneeId, { ownerId: member._id, ownerRole: member.role, shownTo: args.shownTo });
+    const { project, assignee } = await openToAdd(ctx, args, memberOf(caller).member);
     const parts = [
       `for ${assignee?.name ?? "Anyone"}`,
+      ...(project ? [placeWords(project, args.sectionId)] : []),
       ...(args.dueDay === undefined ? [] : [dueWords(args)]),
       ...(args.notes === undefined ? [] : [notesWords(args.notes)]),
       ...(args.subtasks.length === 0 ? [] : [subtasksWords(args.subtasks)]),
@@ -200,18 +274,57 @@ const add: ProposalKind<AddTask> = {
   },
   apply: async (ctx, args, proposer) => {
     const caller = memberOf(proposer);
-    await recordGiven(ctx, caller, await insertTask(ctx, caller.member, args), caller.member.role);
+    const { task, shown } = await insertTask(ctx, caller.member, args);
+    await recordGiven(ctx, caller, task, shown);
   },
 };
 
+const NOT_YOURS_TO_SHOW = "Only the Owner says who sees this Task";
+
+type Opened = Awaited<ReturnType<typeof openTask>>;
+// What a Task becomes: where it is, and who sees it there.
+type Place = { project?: Doc<"projects">; sectionId?: string; shown: ShownTask };
+
+// Out of a Project, or in none before and after. Whoever says who sees the Task
+// takes it out, because from then on it has a word of its own for that.
+async function placeOutside(ctx: MutationCtx, args: ChangeTask, { viewer, task, project, ownerRole }: Opened): Promise<Place> {
+  const mayShow = saysWhoSees(viewer, { ownerId: task.ownerId, ownerRole });
+  if (project && !mayShow) throw new ConvexError(NOT_YOURS_TO_SHOW);
+  if (project && args.shownTo === undefined) throw new ConvexError("Say who sees this Task outside the Project");
+  const shownTo = args.shownTo ?? task.shownTo;
+  if (shownTo !== task.shownTo && !mayShow) throw new ConvexError(NOT_YOURS_TO_SHOW);
+  if (project && task.status === "open") await requireRoom(ctx, (await ctx.db.get("members", task.ownerId))!);
+  return { shown: { ownerId: task.ownerId, ownerRole, shownTo } };
+}
+
+// In a Project: the one that it is in, or another. Anyone who may change the Task
+// may move it to where the same people see it.
+async function placeInside(ctx: MutationCtx, args: ChangeTask, caller: Caller, { viewer, task, shown: was, ownerRole }: Opened, projectId: string): Promise<Place> {
+  const { project, shown } = await openProject(ctx, caller, projectId);
+  if (project._id === task.projectId) {
+    if (args.shownTo !== undefined && args.shownTo !== project.shownTo) throw new ConvexError(SHOWN_CHANGED);
+    const sectionId = args.projectId === undefined ? task.sectionId : args.sectionId;
+    requireSection(project, sectionId);
+    return { project, sectionId, shown };
+  }
+  await openToFill(ctx, caller, { projectId, sectionId: args.sectionId, shownTo: args.shownTo }, task.status);
+  const members = await allMembers(ctx);
+  if (!sameAudience(members, was, shown) && !saysWhoSees(viewer, { ownerId: task.ownerId, ownerRole })) throw new ConvexError(NOT_YOURS_TO_SHOW);
+  const owner = members.find((m) => m._id === task.ownerId);
+  if (owner && !maySeeTask({ kind: "member", memberId: owner._id, role: owner.role, level: "see" }, shown)) {
+    throw new ConvexError(`${owner.name} added this Task and could not see it in that Project`);
+  }
+  return { project, sectionId: args.sectionId, shown };
+}
+
 // The Task as the caller saw it when they gave its version, and what it becomes.
 async function openToChange(ctx: MutationCtx, args: ChangeTask, caller: Caller) {
-  const { viewer, task, ownerRole } = await openTask(ctx, caller, args.taskId);
+  const opened = await openTask(ctx, caller, args.taskId);
+  const { task } = opened;
   if (task.version !== args.version) throw new ConvexError("This Task changed since; look at it again");
-  const shownTo = args.shownTo ?? task.shownTo;
-  if (shownTo !== task.shownTo && !mayChooseWhoSees(viewer, { ...task, ownerRole })) throw new ConvexError("Only the Owner says who sees this Task");
-  const shown = { ownerId: task.ownerId, ownerRole, shownTo };
-  return { task, shown, assignee: await assigneeOf(ctx, args.assigneeId, shown, task.assigneeId) };
+  const projectId = args.projectId === undefined ? task.projectId : args.projectId;
+  const place = projectId ? await placeInside(ctx, args, caller, opened, projectId) : await placeOutside(ctx, args, opened);
+  return { ...opened, place, assignee: await assigneeOf(ctx, args.assigneeId, place.shown, task.assigneeId) };
 }
 
 const change: ProposalKind<ChangeTask> = {
@@ -223,12 +336,14 @@ const change: ProposalKind<ChangeTask> = {
   parse: (raw) => {
     const o = asObject(raw);
     const shownTo = o.shownTo === undefined || o.shownTo === null ? undefined : parseShownTo(o.shownTo);
-    return { ...parseTask(o), taskId: parseId(o.taskId, "taskId"), version: parseVersion(o.version), ...(shownTo && { shownTo }) };
+    const place = o.projectId === null ? { projectId: null } : parsePlace(o);
+    return { ...parseTask(o), taskId: parseId(o.taskId, "taskId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...place };
   },
   check: async (ctx, args, caller) => void (await openToChange(ctx, args, caller)),
   // It says each thing that changes, because the Parent reads nothing else.
   summarize: async (args, ctx, caller) => {
-    const { task, shown, assignee } = await openToChange(ctx, args, caller);
+    const { task, shown: was, place, assignee } = await openToChange(ctx, args, caller);
+    const { project, sectionId, shown } = place;
     const details = await detailsOf(ctx, task._id);
     const before = details?.subtasks ?? [];
     const parts = [
@@ -237,25 +352,31 @@ const change: ProposalKind<ChangeTask> = {
       ...(sortAtOf(args) === sortAtOf({ ...task, doneAt: undefined }) && args.dueMinutes === task.dueMinutes && args.timeZone === task.timeZone ? [] : [dueWords(args)]),
       ...(args.notes === details?.notes ? [] : [notesWords(args.notes)]),
       ...(args.subtasks.length === before.length && args.subtasks.every((s, i) => s.id === before[i].id && s.title === before[i].title) ? [] : [subtasksWords(args.subtasks)]),
-      ...(shown.shownTo === task.shownTo ? [] : [shownToWords(shown.shownTo)]),
+      ...(project?._id === task.projectId && sectionId === task.sectionId ? [] : [placeWords(project, sectionId)]),
+      ...(shown.shownTo === was.shownTo ? [] : [shownToWords(shown.shownTo)]),
     ];
     return `Change the Task ${task.title}: ${parts.join(", ") || "nothing new"}`;
   },
   apply: async (ctx, args, proposer, deciding) => {
     const caller = memberOf(proposer);
-    const { task, shown, assignee } = await openToChange(ctx, args, caller);
+    const { task, shown: was, place, assignee } = await openToChange(ctx, args, caller);
+    const { project, sectionId, shown } = place;
     const due = dueFields(args);
     await ctx.db.patch("tasks", task._id, {
       title: args.title,
       assigneeId: assignee?._id,
       ...due,
-      shownTo: shown.shownTo,
+      projectId: project?._id,
+      sectionId,
+      shownTo: project ? undefined : shown.shownTo,
       ...(await putDetails(ctx, task._id, args.notes, args.subtasks)),
       sortAt: sortAtOf({ ...due, doneAt: task.doneAt }),
       version: task.version + 1,
     });
-    if (shown.shownTo !== task.shownTo) await declineAsksOn(ctx, task, shown, caller.member, deciding);
-    if (assignee?._id !== task.assigneeId) await recordGiven(ctx, caller, (await ctx.db.get("tasks", task._id))!, shown.ownerRole);
+    const now = (await ctx.db.get("tasks", task._id))!;
+    if (project?._id !== task.projectId) await recount(ctx, task, now);
+    if (project?._id !== task.projectId || shown.shownTo !== was.shownTo) await declineAsksOn(ctx, { taskId: task._id }, shown, caller.member, deciding);
+    if (assignee?._id !== task.assigneeId) await recordGiven(ctx, caller, now, shown);
   },
 };
 
@@ -291,7 +412,9 @@ const tick: ProposalKind<TickTask> = {
     }
     if ((task.status === "done") === args.done) return;
     const done = args.done ? { doneAt: Date.now(), doneById: memberOf(proposer).member._id } : { doneAt: undefined, doneById: undefined };
-    await ctx.db.patch("tasks", task._id, { status: args.done ? "done" : "open", ...done, sortAt: sortAtOf({ ...task, ...done }) });
+    const status = args.done ? "done" : "open";
+    await ctx.db.patch("tasks", task._id, { status, ...done, sortAt: sortAtOf({ ...task, ...done }) });
+    await recount(ctx, task, { projectId: task.projectId, status });
   },
 };
 
@@ -323,10 +446,10 @@ const remove: ProposalKind<DeleteTask> = {
   check: async (ctx, args, caller) => void (await openToDelete(ctx, args, caller)),
   summarize: async (args, ctx, caller) => `Delete the Task ${(await openToDelete(ctx, args, caller)).task.title}`,
   apply: async (ctx, args, proposer, deciding) => {
-    const { task, ownerRole } = await openToDelete(ctx, args, proposer);
+    const { task, shown } = await openToDelete(ctx, args, proposer);
     await deleteTask(ctx, task);
-    await declineAsksOn(ctx, task, "gone", memberOf(proposer).member, deciding);
-    await record(ctx, proposer, { ...task, ownerRole }, task.assigneeId, `deleted the Task ${task.title}`);
+    await declineAsksOn(ctx, { taskId: task._id }, "gone", memberOf(proposer).member, deciding);
+    await record(ctx, proposer, shown, task.assigneeId, `deleted the Task ${task.title}`);
   },
 };
 
@@ -337,20 +460,53 @@ export const TASK_KINDS = {
   "task.delete": remove,
 } satisfies Record<string, ProposalKind<any>>;
 
-// Private Tasks deleted at once: well below what one function may read, with
-// the longest notes and subtasks on each.
-export const PRIVATE_TASKS_AT_ONCE = 200;
+// Deletes some of what is left of a Member or a Project that is gone, and says
+// whether there may be more: one function cannot read the notes of thousands.
+// This many, with the longest notes and subtasks on each, are half of the 16 MB
+// that one may read.
+export const TASKS_AT_ONCE = 100;
+export async function deleteSome(ctx: MutationCtx, tasks: { take: (n: number) => Promise<Doc<"tasks">[]> }): Promise<boolean> {
+  const some = await tasks.take(TASKS_AT_ONCE);
+  for (const task of some) await deleteTask(ctx, task);
+  return some.length === TASKS_AT_ONCE;
+}
 
 // A Member leaves: their Private Tasks go with them, and what they shared
-// becomes the Tasks of the Parent who removes them. What was given to them is
-// Anyone's. Nothing here says that there were Private ones.
+// becomes the Tasks of the Parent who removes them, as what they added to a
+// Project does. What was given to them is Anyone's. Nothing here says that there
+// were Private ones. Their Projects are settled before this (releaseProjectsOf
+// in projects.ts): what is left of one that went is deleted there.
 export async function releaseTasksOf(ctx: MutationCtx, member: Doc<"members">, parent: Doc<"members">): Promise<void> {
+  const giveToParent = async (tasks: Doc<"tasks">[]) => {
+    for (const task of tasks) await ctx.db.patch("tasks", task._id, { ownerId: parent._id, version: task.version + 1 });
+  };
+  const owned = () => ctx.db.query("tasks");
   for (const to of SHOWN_TO_OTHERS) {
-    const shared = await ctx.db
-      .query("tasks")
-      .withIndex("by_owner_shown_status_sort", (q) => q.eq("ownerId", member._id).eq("shownTo", to))
-      .collect();
-    for (const task of shared) await ctx.db.patch("tasks", task._id, { ownerId: parent._id, version: task.version + 1 });
+    await giveToParent(
+      await owned()
+        .withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", member._id).eq("projectId", undefined).eq("shownTo", to))
+        .collect(),
+    );
+  }
+  // From one Project to the next, so that nothing is read of what is in one that
+  // is gone, but its first Task. Its sweep is asked for again, because a Backup
+  // from the middle of one brings back Tasks and no sweep.
+  const nextIn = async (after: Id<"projects"> | undefined) =>
+    (
+      await owned()
+        .withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", member._id).gt("projectId", after))
+        .first()
+    )?.projectId;
+  for (let projectId = await nextIn(undefined); projectId; projectId = await nextIn(projectId)) {
+    if (!(await ctx.db.get("projects", projectId))) {
+      await ctx.scheduler.runAfter(0, internal.projects.sweep, { projectId });
+      continue;
+    }
+    await giveToParent(
+      await owned()
+        .withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", member._id).eq("projectId", projectId))
+        .collect(),
+    );
   }
   const given = await ctx.db
     .query("tasks")
@@ -361,14 +517,9 @@ export async function releaseTasksOf(ctx: MutationCtx, member: Doc<"members">, p
   await forgetSomeTasks(ctx, member._id);
 }
 
-// Deletes what a Member who leaves still owns, some at a time: one function
-// cannot read the notes of thousands. Nobody sees the rest from the moment that
-// the Member is gone (maySeeTask).
+// Deletes what a Member who leaves still owns in no Project, some at a time.
+// Nobody sees the rest from the moment that the Member is gone (maySeeTask).
 export async function forgetSomeTasks(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
-  const tasks = await ctx.db
-    .query("tasks")
-    .withIndex("by_owner_status_sort", (q) => q.eq("ownerId", memberId))
-    .take(PRIVATE_TASKS_AT_ONCE);
-  for (const task of tasks) await deleteTask(ctx, task);
-  if (tasks.length === PRIVATE_TASKS_AT_ONCE) await ctx.scheduler.runAfter(0, internal.members.forgetTasks, { memberId });
+  const tasks = ctx.db.query("tasks").withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", memberId).eq("projectId", undefined));
+  if (await deleteSome(ctx, tasks)) await ctx.scheduler.runAfter(0, internal.members.forgetTasks, { memberId });
 }

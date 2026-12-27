@@ -182,7 +182,7 @@ describe("seed.preview", () => {
     vi.useFakeTimers({ now: Date.parse("2027-01-04T23:00:00-05:00") });
     await t.mutation(internal.seed.preview, {});
     await t.mutation(internal.seed.preview, {});
-    const tasks = async () => await t.run(async (ctx) => await ctx.db.query("tasks").collect());
+    const tasks = async () => await t.run(async (ctx) => (await ctx.db.query("tasks").collect()).filter((task) => task.projectId === undefined));
     expect((await tasks()).map((task) => task.shownTo)).toEqual(["parents", "owner", "everyone", "everyone", "parents", "everyone", "owner", "everyone"]);
     const today = dayOf(Date.now(), "America/New_York");
     expect((await tasks()).map((task) => task.dueDay && task.dueDay - today)).toEqual([-2, 20, 0, 3, 0, 1, undefined, undefined]);
@@ -197,6 +197,37 @@ describe("seed.preview", () => {
     });
     await t.mutation(internal.seed.preview, {});
     expect((await tasks()).map((task) => task.title)).toEqual(["Renew the car insurance", "Birthday present for Alex", "Water the plants", "Fix the bike light"]);
+  });
+
+  it("seeds made-up Projects once, a Private one too, also where there are Tasks already", async () => {
+    const t = newTest();
+    vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    await t.mutation(internal.seed.preview, {});
+    const seeded = async () =>
+      await t.run(async (ctx) =>
+        Promise.all(
+          (await ctx.db.query("projects").collect()).map(async ({ _id, name, shownTo, sections, openCount }) => {
+            const tasks = await ctx.db.query("tasks").withIndex("by_project_status_sort", (q) => q.eq("projectId", _id)).collect();
+            return [name, shownTo, openCount, ...tasks.map((task) => [task.title, sections.find((s) => s.id === task.sectionId)?.name ?? null])];
+          }),
+        ),
+      );
+    const expected = [
+      ["Paint the shed", "everyone", 4, ["Buy green paint", "Buy"], ["Sand the door", "Do"], ["Pick a color for the shelf", "Do"], ["Ask to borrow a ladder", null]],
+      ["Alex's birthday", "owner", 1, ["Book the boat", null]],
+    ];
+    expect(await seeded()).toEqual(expected);
+    await t.mutation(internal.seed.preview, {});
+    expect(await seeded()).toEqual(expected);
+    // As a preview from before Projects is, where someone turned Tasks Off for Sam.
+    await t.run(async (ctx) => {
+      for (const task of await ctx.db.query("tasks").collect()) if (task.projectId) await ctx.db.delete("tasks", task._id);
+      for (const project of await ctx.db.query("projects").collect()) await ctx.db.delete("projects", project._id);
+      const sam = (await ctx.db.query("members").collect()).find((m) => m.email === "e2e-child@example.org")!;
+      await ctx.db.insert("access", { subjectKind: "member", memberId: sam._id, area: "tasks", level: "off" });
+    });
+    await t.mutation(internal.seed.preview, {});
+    expect((await seeded()).map((project) => project.length - 3)).toEqual([2, 1]);
   });
 
   it("leaves a started Family alone", async () => {

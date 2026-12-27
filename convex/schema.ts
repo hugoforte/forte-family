@@ -729,12 +729,19 @@ export default defineSchema({
     .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"]),
 
   // Tasks (ADR-0014): things to do that a tick finishes, with no Points. Only
-  // lib/taskAccess.ts and lib/tasks.ts name these two tables. Words that a later
-  // version may add to (status, shownTo) are strings, which the code checks, so
-  // that taking a version back leaves no row that the schema refuses.
+  // lib/taskAccess.ts, lib/tasks.ts and lib/projects.ts name these three tables.
+  // Words that a later version may add to (status, shownTo) are strings, which
+  // the code checks, so that taking a version back leaves no row that the schema
+  // refuses.
   tasks: defineTable({
     title: v.string(),
     ownerId: v.id("members"),
+    // The Project that the Task is in, which says who sees it: a Task in one has
+    // no shownTo. One whose Project is gone is seen by nobody, and is deleted
+    // soon (sweepProject in lib/projects.ts).
+    projectId: v.optional(v.id("projects")),
+    // The id of one of the Project's sections; absent: in none.
+    sectionId: v.optional(v.string()),
     // Absent: Anyone.
     assigneeId: v.optional(v.id("members")),
     // "open" or "done".
@@ -759,11 +766,38 @@ export default defineSchema({
     version: v.number(),
   })
     .index("by_assignee_status_sort", ["assigneeId", "status", "sortAt"])
-    .index("by_owner_status_sort", ["ownerId", "status", "sortAt"])
-    .index("by_owner_assignee_status_sort", ["ownerId", "assigneeId", "status", "sortAt"])
-    .index("by_owner_assignee_shown_status_sort", ["ownerId", "assigneeId", "shownTo", "status", "sortAt"])
-    .index("by_owner_shown_status_sort", ["ownerId", "shownTo", "status", "sortAt"])
+    // Without a projectId, an Owner's Tasks that are in no Project.
+    .index("by_owner_project_status_sort", ["ownerId", "projectId", "status", "sortAt"])
+    .index("by_owner_project_assignee_status_sort", ["ownerId", "projectId", "assigneeId", "status", "sortAt"])
+    .index("by_owner_project_assignee_shown_status_sort", ["ownerId", "projectId", "assigneeId", "shownTo", "status", "sortAt"])
+    .index("by_owner_project_shown_status_sort", ["ownerId", "projectId", "shownTo", "status", "sortAt"])
+    .index("by_project_status_sort", ["projectId", "status", "sortAt"])
+    .index("by_project_assignee_status_sort", ["projectId", "assigneeId", "status", "sortAt"])
     .index("by_shown_status_sort", ["shownTo", "status", "sortAt"]),
+
+  // Projects (ADR-0014): Tasks that belong together.
+  projects: defineTable({
+    name: v.string(),
+    ownerId: v.id("members"),
+    // As in tasks: any word that the code does not know shows it to its Owner
+    // alone.
+    shownTo: v.string(),
+    // One of PROJECT_COLORS (lib/taskRules.ts).
+    color: v.string(),
+    // In their order.
+    sections: v.array(v.object({ id: v.string(), name: v.string() })),
+    // "open" or "finished".
+    status: v.string(),
+    finishedAt: v.optional(v.number()),
+    // How many of its Tasks are open and done. They change with the Task, in the
+    // same mutation (recount in lib/tasks.ts), so that a list of Projects reads no Task.
+    openCount: v.number(),
+    doneCount: v.number(),
+    // One more with each change to what the Project says, and not with a Task.
+    version: v.number(),
+  })
+    .index("by_owner_status_finished", ["ownerId", "status", "finishedAt"])
+    .index("by_shown_status_finished", ["shownTo", "status", "finishedAt"]),
 
   // The notes and subtasks of a Task that has any.
   taskDetails: defineTable({

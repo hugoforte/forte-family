@@ -22,9 +22,9 @@ export function parseVersion(raw: unknown): number {
 }
 
 // A trimmed title of 1 to `max` characters; `what` names it in the message.
-export function parseTitle(raw: unknown, what: string, max: number): string {
+export function parseTitle(raw: unknown, what: string, max: number, called = "title"): string {
   const title = typeof raw === "string" ? raw.trim() : "";
-  if (title.length === 0) throw new ConvexError(`${what} needs a title`);
-  if (title.length > max) throw new ConvexError(`${what}'s title is at most ${max} characters`);
+  if (title.length === 0) throw new ConvexError(`${what} needs a ${called}`);
+  if (title.length > max) throw new ConvexError(`${what}'s ${called} is at most ${max} characters`);
   return title;
 }

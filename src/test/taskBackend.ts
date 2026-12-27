@@ -4,7 +4,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { AccessLevel } from "../../convex/lib/accessRules";
-import { decideTask, mayChooseWhoSees, maySeeTask, parseShownTo, parseTask, sortAtOf, type Viewer } from "../../convex/lib/taskRules";
+import { decideTask, maySeeTask, parseShownTo, parseTask, saysWhoSees, sortAtOf, type Viewer } from "../../convex/lib/taskRules";
 
 // The Tasks of a made-up Family in memory, for the tests of the pages: who sees
 // a Task and what they may do with it comes from the same rules as in the
@@ -123,7 +123,7 @@ function oneOf({ taskId }: Asked) {
     subtasks: t.subtasks,
     change: decideTask(viewer, { ask: "change", ...t, newAssigneeId: t.assigneeId }),
     remove: decideTask(viewer, { ask: "delete", ...t }),
-    mayChooseWhoSees: mayChooseWhoSees(viewer, { ...t, ownerRole }),
+    mayChooseWhoSees: saysWhoSees(viewer, { ownerId: t.ownerId, ownerRole }),
   };
 }
 

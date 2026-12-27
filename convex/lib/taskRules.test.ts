@@ -3,16 +3,27 @@ import { describe, expect, it } from "vitest";
 import { ACCESS_LEVELS } from "./accessRules";
 import {
   askAs,
+  askAsProject,
+  decideProject,
   decideTask,
+  isOthersIn,
   isOwnersAlone,
+  MAX_NAME,
+  MAX_SECTIONS,
   MAX_SUBTASKS,
   MAX_TASK_NOTES,
   MAX_TASK_TITLE,
-  mayChooseWhoSees,
   maySeeTask,
+  parseProject,
   parseShownTo,
   parseTask,
+  PROJECT_COLORS,
+  sameAudience,
+  saysWhoSees,
   sortAtOf,
+  whoSees,
+  type ProjectAsk,
+  type ShownTask,
   type TaskAsk,
   type Viewer,
 } from "./taskRules";
@@ -62,13 +73,75 @@ describe("who sees a Task", () => {
   });
 
   it("is said by its Owner, and by a Parent for a Child's", () => {
-    const choosers = (ownerId: Person, shownTo: string) => everybody.filter((person) => mayChooseWhoSees(PEOPLE[person], { ownerId, ownerRole: PEOPLE[ownerId].role, shownTo }));
-    expect(choosers("pat", "everyone")).toEqual(["pat"]);
-    expect(choosers("pat", "parents")).toEqual(["pat"]);
-    expect(choosers("sam", "everyone")).toEqual(["pat", "alex", "sam"]);
-    expect(choosers("sam", "owner")).toEqual(["pat", "alex", "sam"]);
-    // A Parent cannot open one that this code does not know how to show.
-    expect(choosers("sam", "neighbors")).toEqual(["sam"]);
+    const choosers = (ownerId: Person) => everybody.filter((person) => saysWhoSees(PEOPLE[person], { ownerId, ownerRole: PEOPLE[ownerId].role }));
+    expect(choosers("pat")).toEqual(["pat"]);
+    expect(choosers("sam")).toEqual(["pat", "alex", "sam"]);
+    // One of somebody who left is nobody's to show.
+    expect(everybody.filter((person) => saysWhoSees(PEOPLE[person], { ownerId: "gone" }))).toEqual([]);
+  });
+
+  it("is told by name, also of those whose Access is Off", () => {
+    const family = everybody.map((_id) => ({ _id, role: PEOPLE[_id].role }));
+    for (const [ownerId, shownTo, seenBy] of TABLE) {
+      expect(whoSees(family, { ownerId, ownerRole: PEOPLE[ownerId].role, shownTo }).map((m) => m._id)).toEqual(seenBy);
+    }
+  });
+
+  it("is the same only when it stays so for whoever joins the Family", () => {
+    const [pats, sams] = (["pat", "sam"] as const).map((ownerId) => (shownTo: string) => ({ ownerId, ownerRole: PEOPLE[ownerId].role, shownTo }));
+    const family = everybody.map((_id) => ({ _id, role: PEOPLE[_id].role }));
+    const same = (a: ShownTask, b: ShownTask, of = family) => sameAudience(of, a, b);
+    expect(same(pats("everyone"), sams("everyone"))).toBe(true);
+    expect(same(sams("owner"), sams("parents"))).toBe(true);
+    // The same number of people, and others.
+    expect(same(pats("owner"), { ...pats("owner"), ownerId: "alex" })).toBe(false);
+    for (const [a, b] of [[pats("everyone"), pats("parents")], [pats("parents"), pats("owner")], [pats("parents"), sams("parents")]] as const) {
+      expect([same(a, b), same(b, a)]).toEqual([false, false]);
+    }
+    // Without a Child, "Parents" and "Everyone" name the same people today.
+    const parents = family.filter((m) => m.role === "parent");
+    expect(same(pats("everyone"), pats("parents"), parents)).toBe(false);
+    expect(same(pats("owner"), pats("parents"), parents.slice(0, 1))).toBe(false);
+  });
+});
+
+describe("what someone asks of a Project", () => {
+  // As Sam asks it, a Child at Act, and what Access says to them.
+  const TABLE: [string, ProjectAsk, ReturnType<typeof askAsProject>, "allow" | "propose"][] = [
+    ["add one", { ask: "add" }, "doOwn", "allow"],
+    ["change their own", { ask: "change", ownerId: "sam" }, "doOwn", "allow"],
+    ["finish their own", { ask: "finish", ownerId: "sam" }, "doOwn", "allow"],
+    ["show their own to others", { ask: "show", ownerId: "sam", holdsOthers: false }, "doOwn", "allow"],
+    ["show others a Task that is not theirs, with their own Project", { ask: "show", ownerId: "sam", holdsOthers: true }, "edit", "propose"],
+    ["delete their own", { ask: "delete", ownerId: "sam", holdsOthers: false }, "doOwn", "allow"],
+    ["delete a Task that is not theirs, with their own Project", { ask: "delete", ownerId: "sam", holdsOthers: true }, "delete", "propose"],
+    ["change one of someone else", { ask: "change", ownerId: "pat" }, "edit", "propose"],
+    ["finish one of someone else", { ask: "finish", ownerId: "pat" }, "edit", "propose"],
+    ["show one of someone else to others", { ask: "show", ownerId: "pat", holdsOthers: false }, "edit", "propose"],
+    ["delete one of someone else", { ask: "delete", ownerId: "pat", holdsOthers: false }, "delete", "propose"],
+  ];
+  it.each(TABLE)("to %s", (_, ask, operation, decision) => {
+    expect(askAsProject(PEOPLE.sam, ask)).toBe(operation);
+    expect(decideProject(PEOPLE.sam, ask)).toBe(decision);
+    // A Parent does each of them.
+    expect(decideProject(PEOPLE.pat, ask)).toBe("allow");
+    expect(["off", "see", "suggest"].map((level) => decideProject({ ...PEOPLE.sam, level: level as "off" }, ask))).toEqual(["refuse", "refuse", "propose"]);
+  });
+
+  it("an Agent's delete waits, whatever its Access", () => {
+    expect(decideProject({ ...PEOPLE.pat, kind: "agent" }, { ask: "delete", ownerId: "pat", holdsOthers: false })).toBe("propose");
+    expect(askAsProject({ kind: "familyAgent" }, { ask: "change", ownerId: "pat" })).toBe("edit");
+  });
+
+  it("a Task is someone else's in it when they added it or were given it", () => {
+    const sams = { ownerId: "sam" };
+    expect([{ ownerId: "sam" }, { ownerId: "sam", assigneeId: "sam" }, { ownerId: "sam", assigneeId: "pat" }, { ownerId: "pat" }, { ownerId: "pat", assigneeId: "sam" }].map((task) => isOthersIn(sams, task))).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
   });
 });
 
@@ -121,6 +194,42 @@ it("the lists sort by due day, then time, those without a day last, and the done
   expect(new Set(numbers).size).toBe(numbers.length);
   expect(sortAtOf({ dueDay: 5 })).toBeGreaterThan(sortAtOf({ dueDay: 5, dueMinutes: 1438 }));
   expect(sortAtOf({ dueDay: 5, doneAt: 1234 })).toBe(1234);
+});
+
+describe("what a Project holds", () => {
+  const PAINT = { name: "Paint the shed", color: "teal" };
+  const refusal = (o: Record<string, unknown>) => {
+    try {
+      parseProject({ ...PAINT, ...o });
+    } catch (err) {
+      return (err as ConvexError<string>).data;
+    }
+    return "no refusal";
+  };
+
+  it("is kept as it was typed, without the spaces around it", () => {
+    expect(parseProject({ ...PAINT, name: "  Paint the shed ", extra: "dropped" })).toEqual({ ...PAINT, sections: [] });
+    expect(parseProject({ ...PAINT, sections: [{ id: "a", name: " Buy ", extra: 1 }, { name: "Do" }] }).sections).toEqual([{ id: "a", name: "Buy" }, { name: "Do" }]);
+    for (const color of PROJECT_COLORS) expect(refusal({ color })).toBe("no refusal");
+  });
+
+  it("has limits, and a refusal repeats nothing", () => {
+    const TABLE: [Record<string, unknown>, string][] = [
+      [{ name: " " }, "A Project needs a name"],
+      [{ name: 5 }, "A Project needs a name"],
+      [{ name: "x".repeat(MAX_NAME + 1) }, `A Project's name is at most ${MAX_NAME} characters`],
+      [{ color: "secret" }, "That is not a color for a Project"],
+      [{ color: undefined }, "That is not a color for a Project"],
+      [{ sections: "secret" }, "Sections are a list"],
+      [{ sections: ["secret"] }, "Expected an object"],
+      [{ sections: [{ name: "" }] }, "A section needs a name"],
+      [{ sections: [{ name: "x".repeat(MAX_NAME + 1) }] }, `A section's name is at most ${MAX_NAME} characters`],
+      [{ sections: [{ id: 7, name: "Buy" }] }, "A section's id must be an id"],
+      [{ sections: Array.from({ length: MAX_SECTIONS + 1 }, () => ({ name: "x" })) }, `A Project has at most ${MAX_SECTIONS} sections`],
+    ];
+    for (const [over, message] of TABLE) expect(refusal(over)).toBe(message);
+    expect(refusal({ name: "x".repeat(MAX_NAME), sections: Array.from({ length: MAX_SECTIONS }, () => ({ name: "x".repeat(MAX_NAME) })) })).toBe("no refusal");
+  });
 });
 
 describe("what a Task holds", () => {
