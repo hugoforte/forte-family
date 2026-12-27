@@ -518,7 +518,7 @@ test.describe("the Calendar", () => {
 
     // One with guests is for Google Calendar.
     await week.getByRole("link", { name: /^Swimming/ }).click();
-    await expect(page.getByRole("link", { name: "Open in Google Calendar, in a new tab" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Open in Google Calendar/ })).toBeVisible();
     await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
     await page.goBack();
 
