@@ -81,7 +81,10 @@ describe("members.resetSignInByEmail", () => {
 });
 
 describe("seed.preview", () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
 
   it("refuses to run where ALLOW_DEMO_SEED is not true", async () => {
     const t = newTest();
@@ -175,6 +178,8 @@ describe("seed.preview", () => {
   it("seeds made-up Tasks once, one shown in each way, for the Members who are there and use Tasks", async () => {
     const t = newTest();
     vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    // Still this day where the Family lives, and the next one by UTC.
+    vi.useFakeTimers({ now: Date.parse("2027-01-04T23:00:00-05:00") });
     await t.mutation(internal.seed.preview, {});
     await t.mutation(internal.seed.preview, {});
     const tasks = async () => await t.run(async (ctx) => await ctx.db.query("tasks").collect());
