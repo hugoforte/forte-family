@@ -5,7 +5,7 @@ import { ConvexError } from "convex/values";
 import { decide, type AccessLevel, type CallerKind, type Change, type Decision } from "./accessRules";
 import { CALENDAR_COLORS, isDay } from "./calendarRules";
 import { asObject, optionalId, parseId, parseTitle } from "./parse";
-import { isTimeZone } from "./repeat";
+import { atMinutes, dayOf, isTimeZone } from "./repeat";
 
 // For each Owner, so that nobody learns from a limit how many Tasks others keep.
 export const MAX_OPEN_TASKS = 500;
@@ -80,6 +80,8 @@ export type TaskAsk =
   | ({ ask: "change"; newAssigneeId?: string } & Given)
   // Its tick, and those of its subtasks, on or off.
   | ({ ask: "tick" } & Given)
+  // Its section and its place there, in the Project of projectOwnerId.
+  | ({ ask: "move"; projectOwnerId: string } & Given)
   | ({ ask: "delete" } & Given);
 
 // The operation Access judges it as. A Member's own part (doOwn), which is all
@@ -88,10 +90,16 @@ export type TaskAsk =
 // nobody else, and to tick one given to them or to Anyone. Once a Parent said
 // yes to give theirs to someone else, a change to it needs a yes too. An Agent's
 // delete is a delete, whoever's Task it is (ADR-0005).
+//
+// To move one on the board is part of the work, as a tick is: it says how far the
+// Task is, shows it to nobody new, and the next move takes it back. So it is free
+// with each one that they may tick or that they added, and in a Project of their
+// own with every one.
 export function askAs(caller: { kind: CallerKind; memberId?: string }, t: TaskAsk): Change {
   const isForOthers = (assigneeId: string | undefined) => assigneeId !== undefined && assigneeId !== caller.memberId;
   if (t.ask === "add") return isForOthers(t.assigneeId) ? "assignTaskToSomeoneElse" : "doOwn";
   if (t.ask === "tick") return isForOthers(t.assigneeId) ? "edit" : "doOwn";
+  if (t.ask === "move") return isForOthers(t.assigneeId) && ![t.ownerId, t.projectOwnerId].some((id) => id === caller.memberId) ? "edit" : "doOwn";
   const isOwn = caller.memberId !== undefined && t.ownerId === caller.memberId && !isForOthers(t.assigneeId);
   if (t.ask === "delete") return isOwn && caller.kind === "member" ? "doOwn" : "delete";
   if (t.newAssigneeId !== t.assigneeId && isForOthers(t.newAssigneeId)) return "assignTaskToSomeoneElse";
@@ -133,6 +141,79 @@ const DAY_MINUTES = 24 * 60;
 // day after all others; for a done one, when it was done.
 export const sortAtOf = (task: { dueDay?: number; dueMinutes?: number; doneAt?: number }): number =>
   task.doneAt ?? (task.dueDay === undefined ? Number.MAX_SAFE_INTEGER : task.dueDay * DAY_MINUTES + (task.dueMinutes ?? DAY_MINUTES - 1));
+
+// --- The order in a section of a Project. ---------------------------------------
+
+export type Due = { dueDay?: number; dueMinutes?: number; timeZone?: string };
+
+// The day it is due by the calendar of a time zone, and the moment when it has
+// one: another clock may show that on another day.
+export function dueIn({ dueDay, dueMinutes, timeZone }: Due, zone: string): { day: number; at?: number } | undefined {
+  if (dueDay === undefined) return undefined;
+  if (dueMinutes === undefined || timeZone === undefined || !isTimeZone(timeZone)) return { day: dueDay };
+  const at = atMinutes(dueDay, dueMinutes, timeZone);
+  return { day: dayOf(at, zone), at };
+}
+
+// What has no time is due at the end of its day, and what has no day comes last.
+export function soonestFirst<T extends Due>(tasks: readonly T[], zone: string): T[] {
+  const never = Number.MAX_SAFE_INTEGER;
+  const place = (task: T) => {
+    const due = dueIn(task, zone);
+    return due ? [due.day, due.at ?? never] : [never, never];
+  };
+  return tasks
+    .map((task) => ({ task, place: place(task) }))
+    .sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1])
+    .map(({ task }) => task);
+}
+
+// The Tasks of one section as they stand there, on its Project's page and for the
+// server alike. `placed` is the order that people gave it: with none they stand by
+// due day, and whatever came since is behind those that have a place, by due day.
+export function inPlace<T extends Due & { _id: string }>(tasks: readonly T[], zone: string, placed: readonly string[] = []): T[] {
+  const places = new Map(placed.map((id, i) => [id, i]));
+  const placeOf = ({ _id }: T) => places.get(_id) ?? placed.length;
+  return soonestFirst(tasks, zone).sort((a, b) => placeOf(a) - placeOf(b));
+}
+
+// Right above or right below another Task, which is how a person sees a place. So
+// two people who move at once both get what they asked for.
+export const SIDES = ["before", "after"] as const;
+export type Beside = { taskId: string; side: (typeof SIDES)[number] };
+
+// The order of a section with the Task in that place, where each of the others has
+// the one that it stands in now, so that none of them jumps. Undefined when the
+// other one is not among them, and null when it stands there already: only in a
+// section with an order does it get a place by that, before whatever comes later.
+export function putBeside<T extends Due & { _id: string }>(tasks: readonly T[], zone: string, placed: readonly string[] | undefined, taskId: string, { taskId: other, side }: Beside): string[] | null | undefined {
+  const order = inPlace(tasks, zone, placed).map(({ _id }) => _id);
+  const rest = order.filter((id) => id !== taskId);
+  if (!rest.includes(other)) return undefined;
+  const at = rest.indexOf(other) + (side === "before" ? 0 : 1);
+  const next = [...rest.slice(0, at), taskId, ...rest.slice(at)];
+  const isSame = next.every((id, i) => id === order[i]) && (!placed || placed.includes(taskId));
+  return isSame ? null : next;
+}
+
+// A move in a Project. Without a sectionId the Task stays in its section, and null
+// is for none; without `beside` it has no place of its own there.
+export type MoveTask = { projectId: string; taskId: string; sectionId?: string | null; beside?: Beside; timeZone: string };
+
+export function parseMove(raw: unknown): MoveTask {
+  const o = asObject(raw);
+  const beside = given(o.beside) ? asObject(o.beside) : undefined;
+  const side = SIDES.find((one) => one === beside?.side);
+  if (beside && !side) throw new ConvexError("A Task goes before or after another one");
+  if (typeof o.timeZone !== "string" || !isTimeZone(o.timeZone)) throw new ConvexError("That is not a time zone");
+  return {
+    projectId: parseId(o.projectId, "projectId"),
+    taskId: parseId(o.taskId, "taskId"),
+    ...(o.sectionId !== undefined && { sectionId: o.sectionId === null ? null : parseId(o.sectionId, "sectionId") }),
+    ...(beside && side && { beside: { taskId: parseId(beside.taskId, "beside"), side } }),
+    timeZone: o.timeZone,
+  };
+}
 
 // --- What a Task holds, parsed from what any caller sent. No refusal here
 // repeats a word of it. --------------------------------------------------------

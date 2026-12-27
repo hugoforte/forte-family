@@ -2,8 +2,9 @@
 // the Area is half the question: every function here also asks whether this
 // Member may see this Task. lib/tasks.ts and lib/projects.ts write them, and open
 // each through here first. taskAccess.test.ts fails when any other file names one
-// of the tables, but for the settings of a Member's Reminders, which
-// lib/taskReminders.ts keeps.
+// of the tables, but for the three that hold no word of a Task: the settings of a
+// Member's Reminders, the lists that came in, and the order in a section, each in a
+// file of its own (lib/taskReminders.ts, lib/taskImports.ts, lib/taskOrders.ts).
 //
 // A Task in a Project is seen by whoever sees the Project, and says nothing of
 // its own about it.
@@ -18,6 +19,7 @@ import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
 import { atMinutes, dayOf } from "./repeat";
+import { ordersOf } from "./taskOrders";
 import { ruleOf } from "./taskRepeats";
 import {
   decideProject,
@@ -35,7 +37,7 @@ import {
 } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskImports", "projects"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskImports", "taskOrders", "projects"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
@@ -397,6 +399,7 @@ async function rowOf(ctx: QueryCtx, viewer: Viewer, members: Doc<"members">[], t
     doneAt: task.doneAt,
     doneBy: named(members, task.doneById)?.name,
     tick: decideTask(viewer, { ask: "tick", ...task }),
+    mayMove: project !== undefined && decideTask(viewer, { ask: "move", ...task, projectOwnerId: project.ownerId }) === "allow",
   };
 }
 
@@ -606,8 +609,20 @@ export async function leavingFrom(ctx: QueryCtx, project: Doc<"projects">, owner
   return each.filter(({ tasks }) => tasks.length > 0);
 }
 
+// The Tasks that can stand on a page in one section, or in none: the open ones, and
+// those of the newest done ones that are from there. Such a one is still in its
+// place on the page where it was just ticked, and is back in it when that is taken
+// back. In the order in which they were added, as a page has those that are due
+// alike.
+export const PLACED_DONE = 50;
+export async function standingIn(ctx: QueryCtx, projectId: Doc<"projects">["_id"], sectionId: string | undefined): Promise<Doc<"tasks">[]> {
+  const all = [...(await inProject(ctx, projectId, "open").take(MAX_SHOWN_TASKS)), ...(await inProject(ctx, projectId, "done").take(PLACED_DONE))];
+  return all.filter((task) => task.sectionId === sectionId).sort((a, b) => a._creationTime - b._creationTime);
+}
+
 // One Project with all its open Tasks, soonest due first, its newest done ones up
-// to the limit, and what the caller may do with it.
+// to the limit, the order that somebody gave to those of a section, and what the
+// caller may do with it.
 export async function readProject(ctx: QueryCtx, asking: Caller, projectId: string, doneLimit: number) {
   const { viewer, project, shown } = await openProject(ctx, asking, projectId);
   requireLimit(doneLimit, MAX_SHOWN_TASKS);
@@ -615,11 +630,13 @@ export async function readProject(ctx: QueryCtx, asking: Caller, projectId: stri
   const rows = async (tasks: Doc<"tasks">[]) => await Promise.all(tasks.map(async (task) => await rowOf(ctx, viewer, members, task, project)));
   const others = await holdsOthers(ctx, viewer, project);
   const { ownerId } = project;
+  const [tasks, done] = [await rows(await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS)), await rows(await inProject(ctx, project._id, "done").take(doneLimit))];
   return {
     ...projectOf(members, project),
     version: project.version,
-    tasks: await rows(await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS)),
-    done: await rows(await inProject(ctx, project._id, "done").take(doneLimit)),
+    tasks,
+    done,
+    orders: await ordersOf(ctx, project._id, [...tasks, ...done].map(({ _id }) => _id)),
     add: decideTask(viewer, { ask: "add" }),
     change: decideProject(viewer, { ask: "change", ownerId }),
     show: decideProject(viewer, { ask: "show", ownerId, holdsOthers: others }),

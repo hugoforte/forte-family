@@ -826,6 +826,17 @@ export default defineSchema({
     .index("by_owner_status_finished", ["ownerId", "status", "finishedAt"])
     .index("by_shown_status_finished", ["shownTo", "status", "finishedAt"]),
 
+  // The order that somebody gave the Tasks in a section (lib/taskOrders.ts). No row:
+  // by due day. In a table of its own, so that a version from before it can be
+  // deployed again: every section stands by due day there.
+  taskOrders: defineTable({
+    projectId: v.id("projects"),
+    // "" for the Tasks in no section.
+    sectionId: v.string(),
+    // Any of them may be elsewhere by now, done or gone.
+    taskIds: v.array(v.id("tasks")),
+  }).index("by_project_section", ["projectId", "sectionId"]),
+
   // The notes and subtasks of a Task that has any.
   taskDetails: defineTable({
     taskId: v.id("tasks"),
@@ -871,7 +882,8 @@ export default defineSchema({
     came: v.number(),
     // Those Tasks. Any of them may be gone.
     taskIds: v.array(v.id("tasks")),
-    // Which of them somebody ticked and opened again: such a Task says nothing of it.
+    // Which of them somebody ticked and opened again, or gave another place on the
+    // board: such a Task says nothing of it.
     openedAgain: v.optional(v.array(v.id("tasks"))),
     // Once somebody took it back, how many Tasks went. No more come in then.
     takenBack: v.optional(v.number()),

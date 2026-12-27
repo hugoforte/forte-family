@@ -10,13 +10,14 @@ import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { allMembers } from "../members";
-import type { Caller } from "./access";
+import { requireAccess, type Caller } from "./access";
 import { recordChangeIn } from "./activity";
-import { asObject, parseId, parseVersion } from "./parse";
+import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import type { ProposalKind } from "./proposals";
 import { goesWithItsOwner, holdsOthers, leavingFrom, openProject, requireViewer } from "./taskAccess";
+import { forgetOrders } from "./taskOrders";
 import { noteDue } from "./taskReminders";
-import { askAsProject, isOwnersAlone, markOf, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
+import { askAsProject, decideProject, isOwnersAlone, markOf, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
 import { declineAsksOn, deleteSome, memberOf, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, shownToWords, type Leaver } from "./tasks";
 
 // The caller's part of each change. shownTo is absent in a change by someone who
@@ -105,6 +106,7 @@ export const areThereProjects = async (ctx: MutationCtx): Promise<boolean> => (a
 // The Tasks themselves are deleted right after, some at a time.
 async function deleteProject(ctx: MutationCtx, projectId: Id<"projects">): Promise<void> {
   await ctx.db.delete("projects", projectId);
+  await forgetOrders(ctx, projectId);
   await ctx.scheduler.runAfter(0, internal.projects.sweep, { projectId });
 }
 
@@ -219,7 +221,11 @@ const change: ProposalKind<ChangeProject> = {
     await ctx.db.patch("projects", project._id, { name: args.name, color: args.color, sections, shownTo: shown.shownTo, version: project.version + 1 });
     const isShownAnew = shown.shownTo !== project.shownTo;
     const left = await takeOut(ctx, caller, project, leaving);
-    if (isShownAnew || project.sections.some((s) => !sections.some(({ id }) => id === s.id))) await settleTasksIn(ctx, project, sections, seenBy);
+    const isGone = (sectionId: string) => sectionId !== "" && !sections.some(({ id }) => id === sectionId);
+    if (isShownAnew || project.sections.some(({ id }) => isGone(id))) {
+      await settleTasksIn(ctx, project, sections, seenBy);
+      await forgetOrders(ctx, project._id, isGone);
+    }
     if (isShownAnew) await declineAsksOn(ctx, { projectId: project._id, left }, shown, caller.member, deciding);
   },
 };
@@ -314,6 +320,18 @@ export const PROJECT_KINDS = {
   "project.finish": finish,
   "project.delete": remove,
 } satisfies Record<string, ProposalKind<any>>;
+
+// A section stands by due day again: the order that the Family gave it is gone for
+// good. That is more than a move, so it is for whoever may change the Project, and
+// it is no Proposal either.
+export async function sortSectionByDay(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<void> {
+  const o = asObject(raw);
+  const { viewer, project } = await openProject(ctx, asking, parseId(o.projectId, "projectId"));
+  await requireAccess(ctx, asking, "tasks", "doOwn");
+  if (decideProject(viewer, { ask: "change", ownerId: project.ownerId }) !== "allow") throw new ConvexError("Only a Parent, or whoever added this Project, does this");
+  const asked = optionalId(o.sectionId, "sectionId") ?? "";
+  await forgetOrders(ctx, project._id, (sectionId) => sectionId === asked);
+}
 
 // A Member leaves: their Private Projects go with them, with their Tasks in them,
 // and what they shared becomes the Projects of the Parent who removes them. Gives

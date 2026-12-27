@@ -402,6 +402,25 @@ describe("at the time of a Task", () => {
     expect(got()).toEqual(["Mon 9:05 on 1: A Task is due", "Mon 9:14 on 1: A Task is due"]);
   });
 
+  it("a move on the board sets no job for any notice, to another section or beside another one, of a Task that any other change sets one for", async () => {
+    const f = await family();
+    for (const who of ["pat", "sam"] as const) await settle(f, who, { atTime: true, onGiven: true, ...MORNING });
+    await clockTo(f, at(9, 1));
+    const projectId = await putProject(f, "deck", { ownerId: f.ids.pat, shownTo: "everyone" });
+    const inDeck = { ownerId: f.ids.pat, projectId, sectionId: "buy", ...atTime(9, 4) };
+    const sams = await put(f, "sams", { ...inDeck, assigneeId: f.ids.sam });
+    const other = await put(f, "other", { ...inDeck, assigneeId: f.ids.pat });
+    const before = [await jobs(f), await rows(f)];
+    const move = async (over: object) => await f.as.pat.mutation(api.projects.moveTask, { projectId, taskId: sams, timeZone: NY, ...over });
+    await move({ beside: { taskId: other, side: "after" } });
+    await move({ sectionId: "do" });
+    await move({ sectionId: "buy", beside: { taskId: other, side: "before" } });
+    await f.as.pat.mutation(api.projects.sortByDay, { projectId, sectionId: "buy" });
+    expect([await jobs(f), await rows(f)]).toEqual(before);
+    await change(f, "pat", sams, { sectionId: "do" });
+    expect((await pending(f)).map(({ scheduledTime }) => scheduledTime)).toEqual([at(9, 4)]);
+  });
+
   it("those of a Member who is removed are told on the minute to the Parent who has them then, with one job for each minute", async () => {
     const f = await family();
     await settle(f, "pat", { atTime: true });

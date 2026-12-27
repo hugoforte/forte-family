@@ -6,8 +6,10 @@ import { v, type Validator } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { applyOrPropose } from "./lib/proposals";
-import { sweepProject, type AddProject, type ChangeProject } from "./lib/projects";
+import { sortSectionByDay, sweepProject, type AddProject, type ChangeProject } from "./lib/projects";
 import { listFinished, listProjects, readProject } from "./lib/taskAccess";
+import type { MoveTask } from "./lib/taskRules";
+import { moveTaskIn } from "./lib/tasks";
 
 const unchecked = <T>() => v.any() as unknown as Validator<T, "required", string>;
 
@@ -49,6 +51,19 @@ export const finish = mutation({
 export const remove = mutation({
   args: { projectId: v.string(), version: v.number(), tasks: v.number(), which: v.optional(v.string()) },
   handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "project.delete", args),
+});
+
+// Moves a Task on the board: to another section, to a place beside another one, or
+// both.
+export const moveTask = mutation({
+  args: unchecked<MoveTask>(),
+  handler: async (ctx, args: unknown) => await moveTaskIn(ctx, await getCaller(ctx), args),
+});
+
+// Puts a section, or the Tasks in none, back in order of due day.
+export const sortByDay = mutation({
+  args: { projectId: v.string(), sectionId: v.optional(v.string()) },
+  handler: async (ctx, args) => await sortSectionByDay(ctx, await getCaller(ctx), args),
 });
 
 // Deletes what is left of a Project that is gone.

@@ -579,6 +579,8 @@ describe("the two lists", () => {
       subtasksDone: 0,
       isDone: false,
       tick: "allow",
+      // It is in no Project, so there is no board to move it on.
+      mayMove: false,
     });
     expect((await row("sam", "patsForEveryone"))?.tick).toBe("allow");
     expect((await row("robin", "patsGivenToSam"))?.tick).toBe("propose");

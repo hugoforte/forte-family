@@ -104,9 +104,9 @@ export async function takeBack(ctx: MutationCtx, asking: Caller, raw: unknown): 
   return { gone, stays: others };
 }
 
-// The Task was done and is open again, so somebody wants it: it stays when its list
-// is taken back.
-export async function noteOpenedAgain(ctx: MutationCtx, { _id, ownerId }: Doc<"tasks">): Promise<void> {
+// The Task was done and is open again, or somebody gave it another place on the
+// board, so somebody wants it: it stays when its list is taken back.
+export async function noteWanted(ctx: MutationCtx, { _id, ownerId }: Doc<"tasks">): Promise<void> {
   const row = (await rowsOf(ctx, ownerId).collect()).find(({ taskIds }) => taskIds.includes(_id));
   if (row && !row.openedAgain?.includes(_id)) await ctx.db.patch("taskImports", row._id, { openedAgain: [...(row.openedAgain ?? []), _id] });
 }

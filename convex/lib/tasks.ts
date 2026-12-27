@@ -15,22 +15,25 @@ import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { allMembers } from "../members";
-import { levelFor, requireParent, type Caller } from "./access";
+import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { markDecided, type ProposalKind } from "./proposals";
-import { detailsOf, openProject, openTask, openWhereItGoes, repeatAfter, repeatOf, requireViewer, roleOf, SHOWN_TO_OTHERS } from "./taskAccess";
-import { noteOpenedAgain } from "./taskImports";
+import { detailsOf, openProject, openTask, openWhereItGoes, repeatAfter, repeatOf, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn } from "./taskAccess";
+import { noteWanted } from "./taskImports";
+import { followInPlace, giveOrder, leavePlace } from "./taskOrders";
 import { noteDue, noteGiven } from "./taskReminders";
 import { EVERY_NAMES, KEPT_DONE, nextDay, parseRepeats, ruleFor, ruleOf, type TaskRepeats } from "./taskRepeats";
 import {
   askAs,
+  decideTask,
   isOwnersAlone,
   MAX_IN_PROJECT,
   MAX_OPEN_IN_PROJECT,
   MAX_OPEN_TASKS,
   mayChooseWhoSees,
   maySeeTask,
+  parseMove,
   parseShownTo,
   parseTask,
   sameAudience,
@@ -267,6 +270,7 @@ async function addNext(ctx: MutationCtx, done: Doc<"tasks">, doneAt: number, by:
   if (dueDay === undefined) return await touch(ctx, repeat);
   const details = await detailsOf(ctx, done._id);
   const next = await insertOpen(ctx, { title, ownerId, projectId, sectionId, shownTo, assigneeId, dueDay, dueMinutes, timeZone }, details?.notes, details?.subtasks ?? []);
+  await followInPlace(ctx, done, next._id, repeat.done.map(({ taskId }) => taskId));
   const all = [...repeat.done, { taskId: done._id, doneAt }];
   await ctx.db.patch("taskRepeats", repeat._id, { taskId: next._id, done: await dropOldest(ctx, all, done, by), lastDoneId: done._id, isTouched: undefined });
 }
@@ -326,6 +330,7 @@ async function takeNextBack(ctx: MutationCtx, opened: Doc<"tasks">): Promise<voi
   // This one was done and opened again, so it stays when the one before it is
   // opened. With none before it, nothing asks.
   await ctx.db.patch("taskRepeats", repeat._id, { taskId: opened._id, done, lastDoneId, isTouched: lastDoneId && true });
+  await leavePlace(ctx, next);
   await deleteTask(ctx, next);
 }
 
@@ -564,6 +569,7 @@ const change: ProposalKind<ChangeTask> = {
       version: task.version + 1,
     });
     await putRule(ctx, task._id, repeats);
+    if (project?._id !== task.projectId || sectionId !== task.sectionId) await leavePlace(ctx, task);
     const now = (await ctx.db.get("tasks", task._id))!;
     if (project?._id !== task.projectId) await recount(ctx, task, now);
     if (project?._id !== task.projectId || shown.shownTo !== was.shownTo) await declineAsksOn(ctx, { taskId: task._id }, shown, caller.member, deciding);
@@ -613,7 +619,7 @@ const tick: ProposalKind<TickTask> = {
     if (args.done) await addNext(ctx, task, doneAt, member);
     else {
       await takeNextBack(ctx, task);
-      await noteOpenedAgain(ctx, task);
+      await noteWanted(ctx, task);
       await noteDue(ctx, { ...task, status });
     }
   },
@@ -713,6 +719,43 @@ export const TASK_KINDS = {
   "task.skip": skip,
   "task.delete": remove,
 } satisfies Record<string, ProposalKind<any>>;
+
+// --- A move on the board. -----------------------------------------------------
+//
+// To another section of its Project, to a place beside another Task, or both. The
+// same people see the Task before and after. It is no kind of change for a
+// Proposal: a question about a place is an old one by the time that a Parent reads
+// it, and each would be a notice. Whoever may not move a Task can still ask for
+// another section with its form. Nobody is told of a move, and the Activity has
+// none, as it has none of a change to a Task.
+
+export async function moveTaskIn(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<void> {
+  const args = parseMove(raw);
+  const { viewer, project } = await openProject(ctx, asking, args.projectId);
+  await requireAccess(ctx, asking, "tasks", "doOwn");
+  const id = ctx.db.normalizeId("tasks", args.taskId);
+  const task = id && (await ctx.db.get("tasks", id));
+  if (!task || task.projectId !== project._id) throw new ConvexError("This Task is not in this Project any more");
+  if (decideTask(viewer, { ask: "move", ...task, projectOwnerId: project.ownerId }) !== "allow") throw new ConvexError("This Task is not yours to move");
+  if (task.status !== "open") throw new ConvexError("This Task is done by now. Open it again to move it");
+  const sectionId = args.sectionId === undefined ? task.sectionId : (args.sectionId ?? undefined);
+  requireSection(project, sectionId);
+  const isElsewhere = sectionId !== task.sectionId;
+  if (isElsewhere) {
+    await leavePlace(ctx, task);
+    // A form that is open on it says the section, and would put it back.
+    await ctx.db.patch("tasks", task._id, { sectionId, version: task.version + 1 });
+  }
+  if (!args.beside) return;
+  const there = await standingIn(ctx, project._id, sectionId);
+  const { isNew } = await giveOrder(ctx, { projectId: project._id, sectionId: sectionId ?? "" }, there, task._id, args.beside, args.timeZone);
+  // A new place is no word of the Task, so its version stays, and no form is told
+  // of it. But somebody did something with it, so it stays when a list is taken
+  // back, or the tick that it came of. Any other change makes a second version.
+  if (isElsewhere || !isNew || task.version > 1) return;
+  await touch(ctx, await repeatOf(ctx, task._id));
+  await noteWanted(ctx, task);
+}
 
 // Deletes some of what is left of a Member or a Project that is gone, and says
 // whether there may be more: one function cannot read the notes of thousands.
