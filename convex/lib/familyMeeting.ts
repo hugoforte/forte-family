@@ -13,8 +13,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { recordChangeIn } from "./activity";
-import { END, endOf, following, goesOn, IMPROVE, isUnderWay, LATE_LINE_MS, MAX_LINES, mayChangeLine, parseLine, parseLineKey, START, type LineFields, type LineViewer } from "./familyMeetingRules";
-import { forgetAsksAbout, NO_SUCH_AGENDA_ITEM, openForEveryone, putOnAgenda, takeFromAgenda, viewerWith } from "./meetings";
+import { END, endOf, following, goesOn, IMPROVE, isUnderWay, LATE_LINE_MS, MAX_ITEMS, MAX_LINES, mayChangeLine, parseLine, parseLineKey, START, type LineFields, type LineViewer } from "./familyMeetingRules";
+import { forgetAsksAbout, hasRoom, NO_SUCH_AGENDA_ITEM, openForEveryone, putOnAgenda, takeFromAgenda, viewerWith } from "./meetings";
 import { FAMILY_KIND, newestMeeting } from "./meetingUnderWay";
 import { asObject, parseId, parseVersion } from "./parse";
 
@@ -42,6 +42,7 @@ export const LINE_CHANGED = "This line changed since. Look at it again";
 export const NOT_YOUR_LINE = "Only whoever wrote this line, whoever leads or a Parent changes it";
 export const NO_WORDS_KEPT = "The Family keeps no words of this, so nothing is written under it but a Decision";
 export const SOMETHING_IS_WRITTEN = "Something is written under this, so it stays in this Meeting. Put it on the agenda anew for the next one";
+export const NO_ROOM_ON_AGENDA = "There is no room for this on the agenda now. Take something else off first";
 export const END_IT_FIRST = "This Meeting is under way. End it first";
 export const MAX_PAST = 100;
 
@@ -268,6 +269,7 @@ export async function leadMeeting(ctx: MutationCtx, caller: Caller, raw: unknown
 async function dealWith(ctx: MutationCtx, meeting: Meeting, key: string): Promise<Item> {
   const there = await itemOf(ctx, meeting._id, key);
   if (there) return there;
+  if ((await itemsOf(ctx, meeting._id)).length >= MAX_ITEMS) throw new ConvexError(`A Meeting is about at most ${MAX_ITEMS} things. The others wait for the next one`);
   const { text, addedBy, version } = await takeFromAgenda(ctx, key);
   const id = await ctx.db.insert("meetingItems", { meetingId: meeting._id, key, text, addedBy, version });
   return (await ctx.db.get("meetingItems", id))!;
@@ -353,11 +355,11 @@ export async function deleteLine(ctx: MutationCtx, caller: Caller, raw: unknown)
 
 // --- What becomes of an Agenda Item. -------------------------------------------------------
 
-async function itemToSettle(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ meeting: Meeting; key: string }> {
+async function itemToSettle(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ seat: Seat; meeting: Meeting; key: string }> {
   const seat = await writerOf(ctx, caller);
   const meeting = await meetingOf(ctx, raw);
   if (!seat.isParent && !isLeading(meeting, seat)) throw new ConvexError(isOn(meeting) ? LEADER_OR_PARENT : ONLY_A_PARENT_AFTER);
-  return { meeting, key: parseId(asObject(raw).item, "item") };
+  return { seat, meeting, key: parseId(asObject(raw).item, "item") };
 }
 
 // Its words and its Minutes are deleted, here and in a Proposal about it, and so is whose
@@ -374,10 +376,12 @@ export async function keepNoWords(ctx: MutationCtx, caller: Caller, raw: unknown
 
 // It was not talked about after all, and waits for the next Meeting.
 export async function bringBack(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<Done> {
-  const { meeting, key } = await itemToSettle(ctx, caller, raw);
+  const { seat, meeting, key } = await itemToSettle(ctx, caller, raw);
   const item = await dealtItem(ctx, meeting, key);
   if (item.isWordless) throw new ConvexError(NO_WORDS_KEPT);
   if ((await linesUnder(ctx, meeting._id, key)).length > 0) throw new ConvexError(SOMETHING_IS_WRITTEN);
+  // Only for their own: to a Parent it would say how many of what is open are of one Member.
+  if (item.addedBy === seat.memberId && !(await hasRoom(ctx, seat.memberId))) throw new ConvexError(NO_ROOM_ON_AGENDA);
   await putOnAgenda(ctx, item);
   await deleteItem(ctx, item);
   await touch(ctx, meeting);

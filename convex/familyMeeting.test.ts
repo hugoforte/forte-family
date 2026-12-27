@@ -22,6 +22,7 @@ import {
   LEADER_OR_PARENT,
   LINE_CHANGED,
   MAX_PAST,
+  NO_ROOM_ON_AGENDA,
   NO_SUCH_LINE,
   NO_SUCH_MEETING,
   NO_WORDS_KEPT,
@@ -37,7 +38,8 @@ import {
   SOMETHING_IS_WRITTEN,
   startMeeting,
 } from "./lib/familyMeeting";
-import { END, GO_ON_MS, IMPROVE, LATE_LINE_MS, MAX_LINES, SILENT_MS, type LineKind } from "./lib/familyMeetingRules";
+import { END, GO_ON_MS, IMPROVE, LATE_LINE_MS, MAX_ITEMS, MAX_LINES, SILENT_MS, type LineKind } from "./lib/familyMeetingRules";
+import { MAX_OPEN_OF_ONE } from "./lib/meetingRules";
 import { AFTER_THE_MEETING_MS, NO_AGENT, NO_SUCH_AGENDA_ITEM } from "./lib/meetings";
 import { describeActivity } from "../src/lib/activity";
 import { everybody, NOBODY, NOW, PEOPLE, refusal, type As, type Family, type Person } from "./test.tasks";
@@ -636,6 +638,23 @@ describe("a line", () => {
     });
     expect(await refusal(write(f, "sam", f.on, IMPROVE, "one-more"))).toBe(`A Meeting has at most ${MAX_LINES} lines. Delete one first`);
   });
+
+  it(`takes nothing more off the agenda after ${MAX_ITEMS} things, and still goes on and ends`, async () => {
+    const f = await family();
+    await f.t.run(async (ctx) => {
+      const meetingId = ctx.db.normalizeId("meetings", f.on)!;
+      for (let i = 1; i < MAX_ITEMS; i++) await ctx.db.insert("meetingItems", { meetingId, key: `many-${i}`, text: "x", version: 1 });
+    });
+    const full = `A Meeting is about at most ${MAX_ITEMS} things. The others wait for the next one`;
+    expect(await refusal(write(f, "sam", f.on, "f-pat-all", "one-more"))).toBe(full);
+    expect(await refusal(next(f, "sam"))).toBe(full);
+    expect(await onAgenda(f)).toEqual(["a-sam-all-word", "f-pat-all-word"]);
+    await write(f, "sam", f.on, "m-robin-now", "still-word");
+    await next(f, "sam", { isTalked: false });
+    expect((await theMeeting(f)).at).toBe("f-pat-all");
+    await end(f, "sam");
+    expect(await now(f, "pat")).toBeNull();
+  });
 });
 
 // --- What becomes of it. ---------------------------------------------------------------------
@@ -679,6 +698,18 @@ describe("what was not talked about after all", () => {
     const { open } = await f.as.sam.query(api.meetings.agenda, {});
     expect(open.find(({ key }) => key === "p-sam-past")).toMatchObject({ text: "p-sam-past-word", isYours: true, version: 1 });
     expect((await record(f, "sam", f.past)).items.map(({ key }) => key)).toEqual(["q-pat-past"]);
+  });
+
+  it("stays when whoever leads has no room for it on the agenda, in words that do not say that it is theirs", async () => {
+    const f = await family();
+    await next(f, "sam");
+    for (let i = 0; i < MAX_OPEN_OF_ONE; i++) await putItem(f, `z-${i}`, { addedBy: f.ids.sam });
+    expect(await refusal(f.as.sam.mutation(api.familyMeeting.bringBack, { meeting: f.on, item: "a-sam-all" }))).toBe(NO_ROOM_ON_AGENDA);
+    expect(NO_ROOM_ON_AGENDA).not.toMatch(/\byou/i);
+    expect(await onAgenda(f)).not.toContain("a-sam-all-word");
+    // To a Parent it would say how much of what is open is of one Member.
+    await f.as.pat.mutation(api.familyMeeting.bringBack, { meeting: f.on, item: "a-sam-all" });
+    expect(await onAgenda(f)).toContain("a-sam-all-word");
   });
 
   it("stays when something is written under it", async () => {

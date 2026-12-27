@@ -8,6 +8,8 @@ import { asObject, parseId } from "./parse";
 export const MAX_LINE_TEXT = 500;
 // Of one Meeting, Minutes and Decisions together.
 export const MAX_LINES = 200;
+// Agenda Items that one Meeting deals with.
+export const MAX_ITEMS = 200;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

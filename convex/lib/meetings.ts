@@ -245,8 +245,10 @@ async function openedItem(ctx: QueryCtx, caller: Caller, { key, version }: TakeO
   throw new ConvexError(viewer.level === "suggest" ? ASK_A_PARENT : NOT_NOW);
 }
 
+export const hasRoom = async (ctx: QueryCtx, memberId: Id<"members">): Promise<boolean> => (await ofMember(ctx, memberId, "open")).length < MAX_OPEN_OF_ONE;
+
 async function requireRoom(ctx: QueryCtx, _args: unknown, caller: Caller): Promise<void> {
-  if ((await ofMember(ctx, memberOf(caller)._id, "open")).length >= MAX_OPEN_OF_ONE) {
+  if (!(await hasRoom(ctx, memberOf(caller)._id))) {
     throw new ConvexError(`${MAX_OPEN_OF_ONE} things of yours wait to be talked about, which is the most. Take one off first`);
   }
 }
