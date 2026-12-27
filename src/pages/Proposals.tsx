@@ -7,6 +7,7 @@ import { AREA_NAMES, PROPOSAL_STATUS_NAMES } from "../../convex/lib/accessRules"
 import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { userMessage } from "../lib/errors";
+import { AgendaProposal } from "./AgendaProposal";
 import { HealthProposal } from "./HealthProposal";
 import { RecipeProposal, writesRecipe } from "./RecipeProposal";
 import { TakeBackAsk } from "./TakeBackAsk";
@@ -54,6 +55,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                   <li key={p._id} className="card">
                     <ProposalText p={p} />
                     {writesRecipe(p.kind) && <RecipeProposal proposalId={p._id} />}
+                    {p.area === "meetings" && <AgendaProposal proposalId={p._id} />}
                     {p.area === "health" ? (
                       <OnlyDeclineOnError disabled={deciding !== null} onDecline={() => void run(p._id, false)}>
                         <HealthProposal

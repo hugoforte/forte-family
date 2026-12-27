@@ -12,6 +12,7 @@ import { CHORE_KINDS } from "./chores";
 import { DOCUMENT_CHANGES, dropFileOf } from "./documents";
 import { EXERCISE_KINDS } from "./exercises";
 import { MEDICATION_CHANGES } from "./medications";
+import { AGENDA_KINDS } from "./meetings";
 import { OBSERVATION_CHANGES } from "./observations";
 import { PROGRAM_KINDS } from "./programs";
 import { PROJECT_KINDS } from "./projects";
@@ -30,8 +31,10 @@ export const MAX_WAITING_PER_PROPOSER = 50;
 
 // What a Health Proposal's arguments become once it is decided, or once the
 // record it is about changed or went (healthAccess.ts): they may hold a health
-// value, which stays in Health only (ADR-0012).
+// value, which stays in Health only (ADR-0012). Those of a Proposal in Meetings go
+// too, once it is decided: they say who wrote an Agenda Item (ADR-0019).
 export const EMPTIED_ARGS = "{}";
+const EMPTIED_AREAS: readonly Area[] = ["health", "meetings"];
 
 // One kind of change: the Area it belongs to, the operation Access judges it
 // as, how to check its arguments, how to say it in words, and how to apply it.
@@ -77,7 +80,7 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
 // modules that import this one, so at load time their kinds may not exist yet.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
 export function proposalKinds(): ProposalKinds {
-  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES, ...VISIT_CHANGES, ...MEDICATION_CHANGES, ...DOCUMENT_CHANGES, ...VALUE_CHANGES, ...SHARE_CHANGES, ...TASK_KINDS, ...PROJECT_KINDS, ...TEMPLATE_KINDS, ...FOOD_KINDS, ...RECIPE_KINDS };
+  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES, ...VISIT_CHANGES, ...MEDICATION_CHANGES, ...DOCUMENT_CHANGES, ...VALUE_CHANGES, ...SHARE_CHANGES, ...TASK_KINDS, ...PROJECT_KINDS, ...TEMPLATE_KINDS, ...FOOD_KINDS, ...RECIPE_KINDS, ...AGENDA_KINDS };
 }
 
 function kindOf(kinds: ProposalKinds, kind: string) {
@@ -156,7 +159,7 @@ export async function markDecided(
     decidedById: parent._id,
     decidedByName: parent.name,
     decidedAt: Date.now(),
-    ...(proposal.area === "health" ? { args: EMPTIED_ARGS } : {}),
+    ...(EMPTIED_AREAS.includes(proposal.area) ? { args: EMPTIED_ARGS } : {}),
   });
   const subject = proposal.proposerId ? await ctx.db.get("members", proposal.proposerId) : null;
   await recordActivity(ctx, approve ? "proposal.approved" : "proposal.declined", parent._id, subject, {

@@ -14,6 +14,7 @@ const sources = Object.fromEntries(
 const OTHER_TABLES = [
   "access",
   "activity",
+  "agendaItems",
   "aiWork",
   "calendarReads",
   "calendars",
@@ -25,6 +26,7 @@ const OTHER_TABLES = [
   "exercises",
   "family",
   "foodSettings",
+  "meetingSettings",
   "members",
   "pointEntries",
   "projectTemplates",

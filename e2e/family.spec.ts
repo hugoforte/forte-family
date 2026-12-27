@@ -286,6 +286,114 @@ test("a Private Project gives a Child no sign of itself or its Tasks, until its 
   expect(asked).toEqual([expect.stringMatching(new RegExp(`Robin Example.* will see “${name}” and its 1 Task\\. Go on\\?$`))]);
 });
 
+// Everything that the backend sends to a page from here on, as text.
+function heard(page: Page): string[] {
+  const frames: string[] = [];
+  page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => void frames.push(String(payload))));
+  return frames;
+}
+// Each Agenda Item with these words in what was sent.
+const sentOf = (frames: string[], text: string): Record<string, unknown>[] => {
+  const found: Record<string, unknown>[] = [];
+  for (const frame of frames.filter((one) => one.includes(text))) {
+    JSON.parse(frame, (_, value: unknown) => {
+      if (typeof value === "object" && value !== null && (value as { text?: unknown }).text === text) found.push(value as Record<string, unknown>);
+      return value;
+    });
+  }
+  return found;
+};
+const agendaRow = (page: Page, text: string, list = "On the agenda") => page.getByRole("list", { name: list }).getByRole("listitem").filter({ hasText: text });
+async function putOnAgenda(page: Page, text: string, who: "for everyone" | "for the Parents first"): Promise<void> {
+  await page.getByRole("textbox", { name: "What do you want to talk about?" }).fill(text);
+  await page.getByRole("button", { name: `Add it ${who}` }).click();
+  await expect(page.getByRole("textbox", { name: "What do you want to talk about?" })).toHaveValue("");
+}
+
+test("what is on the agenda for everyone has no name, also not in what is sent, and what is for the Parents is not sent to a Child", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const [toParent, toChild] = [heard(parent), heard(child)];
+  const run = Date.now();
+  const [open, hidden, last] = [`A dog for the house ${run}`, `The present for Robin ${run}`, `The garden ${run}`];
+  for (const page of [parent, child]) {
+    await page.goto("/meetings");
+    await expect(page.getByRole("heading", { level: 2, name: "On the agenda" })).toBeVisible();
+  }
+
+  await putOnAgenda(child, open, "for everyone");
+  await expect(agendaRow(parent, open)).toBeVisible();
+  await expect(agendaRow(parent, open)).not.toContainText("Sam");
+  const sent = sentOf(toParent, open);
+  expect(sent.length).toBeGreaterThan(0);
+  for (const item of sent) expect(Object.keys(item).sort()).toEqual(["isYours", "key", "may", "text", "version"]);
+
+  // The Child hears of the last one, and never of the one before it.
+  await putOnAgenda(parent, hidden, "for the Parents first");
+  await putOnAgenda(parent, last, "for everyone");
+  await expect(agendaRow(child, last)).toBeVisible();
+  await child.getByRole("button", { name: "Show: Between you and the Parents" }).click();
+  await expect(child.getByText("Only you and the Parents see what is here.")).toBeVisible();
+  await expect(child.getByText(hidden)).toHaveCount(0);
+  expect(toChild.filter((frame) => frame.includes(hidden))).toEqual([]);
+  for (const item of sentOf(toChild, last)) expect(item).toEqual({ key: expect.any(String), text: last, isYours: false, may: [] });
+
+  // A Parent wants to talk about it first: the Child reads that, and it comes back.
+  await agendaRow(parent, open).getByRole("button", { name: "Options" }).click();
+  await agendaRow(parent, open).getByRole("button", { name: "Take it out, to talk about it first" }).click();
+  await expect(agendaRow(child, open, "The Parents first")).toContainText("A Parent wants to talk with you about it first");
+  await expect(agendaRow(child, open)).toHaveCount(0);
+  await expectPhoneLayout(child);
+  await parent.getByRole("button", { name: "Put it back" }).click();
+  await expect(agendaRow(child, open)).toBeVisible();
+
+  // The Family talked about it.
+  await agendaRow(child, open).getByRole("button", { name: /ptions$/ }).waitFor();
+  if ((await agendaRow(child, open).getByRole("group", { name: "Options" }).count()) === 0) await agendaRow(child, open).getByRole("button", { name: "Options" }).click();
+  await agendaRow(child, open).getByRole("button", { name: "We talked about it" }).click();
+  await parent.getByRole("button", { name: "Show: Talked about" }).click();
+  await expect(agendaRow(parent, open, "Talked about")).toBeVisible();
+
+  await child.getByRole("button", { name: "Show: Talked about" }).click();
+  await takeOffAgenda(child, open, "Talked about");
+  await takeOffAgenda(parent, last);
+  await parent.getByRole("button", { name: "Show: For the Parents first" }).click();
+  await takeOffAgenda(parent, hidden, "The Parents first");
+});
+
+async function takeOffAgenda(page: Page, text: string, list?: string): Promise<void> {
+  const row = agendaRow(page, text, list);
+  await expect(row).toBeVisible();
+  if ((await row.getByRole("group", { name: "Options" }).count()) === 0) await row.getByRole("button", { name: "Options" }).click();
+  await row.getByRole("button", { name: "Take it off" }).click();
+  await expect(row).toHaveCount(0);
+}
+
+test("what a Child changes on the agenda is not saved over a Parent who took it out meanwhile, and stays to read", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const text = `Longer weekends ${Date.now()}`;
+  for (const page of [parent, child]) await page.goto("/meetings");
+  await putOnAgenda(child, text, "for everyone");
+  await agendaRow(child, text).getByRole("button", { name: "Options" }).click();
+  await agendaRow(child, text).getByRole("button", { name: "Change it" }).click();
+  const form = child.getByRole("form", { name: "Change what you wrote" });
+  await form.getByRole("textbox").fill(`${text} in June`);
+
+  await agendaRow(parent, text).getByRole("button", { name: "Options" }).click();
+  await agendaRow(parent, text).getByRole("button", { name: "Take it out, to talk about it first" }).click();
+  await expect(form.getByRole("alert")).toContainText("This cannot be changed any more");
+  await expect(form.getByRole("textbox")).toHaveValue(`${text} in June`);
+  await expect(form.getByRole("button", { name: /^Save/ })).toHaveCount(0);
+  await expectPhoneLayout(child);
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await child.getByRole("button", { name: "Show: Between you and the Parents" }).click();
+  // It cannot be put back, so there is a question first.
+  child.once("dialog", (dialog) => void dialog.accept());
+  await takeOffAgenda(child, text, "The Parents first");
+  await expect(child.getByRole("button", { name: "Put it back" })).toHaveCount(0);
+});
+
 test("two Members tick the same Task, which is done once for both", async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const child = await signedIn("child");
