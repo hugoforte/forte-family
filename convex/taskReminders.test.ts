@@ -856,6 +856,8 @@ describe("after a Backup is restored", () => {
   it("nothing is sent from a deployment for made-up data, where a drill puts the Family's for a while", async () => {
     vi.stubEnv("ALLOW_DEMO_SEED", "true");
     const f = await family();
+    // Before the next look too.
+    await pats(f, "at 6:05", atTime(6, 5));
     await settle(f, "pat", { ...MORNING, atTime: true });
     await pats(f, "at 9:07", atTime(9, 7));
     await clockTo(f, at(12));
