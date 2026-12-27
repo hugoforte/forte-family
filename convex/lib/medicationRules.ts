@@ -5,7 +5,7 @@
 // Nothing here checks an amount, or says when a Dose may be taken: the app
 // keeps a list and gives no advice.
 import { ConvexError } from "convex/values";
-import { atMinutes, dayOf, isTimeZone } from "./repeat";
+import { atMinutes, dayOf, isTimeZone, weekdayOf } from "./repeat";
 
 export const MAX_NAME = 100;
 export const MAX_AMOUNT = 100;
@@ -174,8 +174,7 @@ export function dueIn(schedules: Schedule[], from: number, until: number): Due[]
     const start = dayOf(first, s.timeZone);
     const lastDay = dayOf(end, s.timeZone);
     for (let day = every ? dayInTurn(every, start) : start; day <= lastDay; day += every ? every.days : 1) {
-      // Day 0 was a Thursday.
-      if (!every && !s.days.includes((day + 4) % 7)) continue;
+      if (!every && !s.days.includes(weekdayOf(day))) continue;
       let last = -Infinity;
       // Where the clocks skip an hour, a time in it moves past the ones after
       // it, or onto one of them. A millisecond keeps those two Doses.
