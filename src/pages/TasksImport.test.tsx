@@ -405,8 +405,28 @@ describe("bringing it in", () => {
     // Another tab was faster, and this one did not hear of it yet.
     backend.tasks = [...backend.tasks, task("milk", "Milk"), task("tape", "Tape")];
     await press("Bring in 3 Tasks");
-    expect(status()[0]).toBe("1 Task came in. 1 line said the same as a Task that was there already. For the last 1 line there was no room.");
+    expect(status()[0]).toBe("1 Task came in. 1 line said the same as a Task that was there already. For the last 1 line there was no room. Your list is still here.");
     expect(titles().slice(-3)).toEqual(["Milk", "Tape", "Eggs"]);
+    // What found none is still in the field, and nothing comes in twice.
+    expect(field().value).toBe("Milk\nEggs\nSalt");
+    expect(comes()).toEqual([]);
+    expect(leftOut().at(-1)).toContain("line 3 “Salt”");
+  });
+
+  it("keeps the list when the preview had no room for all of it, and says so after", async () => {
+    backend.tasks = many(498).map((title) => task(title, `There ${title}`));
+    show();
+    await paste("Milk\nMilk\nEggs\nSalt\nRice");
+    await tick(/^Bring in what says the same/);
+    await press("Bring in 2 Tasks");
+    expect(titles().slice(-2)).toEqual(["Milk", "Milk"]);
+    expect(status()[0]).toBe("2 Tasks came in. For the last 3 lines there was no room. Your list is still here.");
+    expect(field().value).toBe("Milk\nMilk\nEggs\nSalt\nRice");
+    expect(asksToLeave()).toBe(true);
+    // Once there is room, only those come.
+    backend.tasks = backend.tasks.slice(10);
+    refresh();
+    expect(comes()).toEqual(["Eggs", "Salt", "Rice"]);
   });
 
   it("goes on while the Parent looks at another page, and is there when they come back", async () => {

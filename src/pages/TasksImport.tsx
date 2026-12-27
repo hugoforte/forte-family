@@ -43,12 +43,12 @@ export function TasksImport({ viewer }: { viewer: Doc<"members"> }) {
   );
 }
 
-function arrivedText({ came, read, lines, isFull }: Arrived): string {
+function arrivedText({ came, read, over }: Arrived): string {
   const there = read - came;
   return [
     came === 0 ? "No Task came in." : `${tasksText(came)} came in.`,
     ...(there > 0 ? [`${linesText(there)} said the same as a Task that was there already.`] : []),
-    ...(isFull ? [`For the last ${linesText(lines - read)} there was no room.`] : []),
+    ...(over > 0 ? [`For the last ${linesText(over)} there was no room. Your list is still here.`] : []),
   ].join(" ");
 }
 
@@ -151,6 +151,7 @@ function PasteForm({ viewer }: { viewer: Doc<"members"> }) {
     if (question !== null && !window.confirm(question)) return;
     bringIn(
       choice.comes.map(({ title }) => title),
+      choice.over.length,
       { again, shownTo: will.shownTo as TaskShownTo, ...(project && { projectId: project._id, ...(sectionId && { sectionId }) }) },
     );
   }

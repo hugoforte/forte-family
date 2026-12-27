@@ -20,18 +20,19 @@ const NOTHING: Pasted = { text: "", keepMarks: false, again: false, projectId: "
 
 // Where the lines go, as the page said it when somebody pressed the button.
 type Place = Pick<Lines, "again" | "shownTo" | "projectId" | "sectionId">;
-// The lines that were on the preview, how many of them the server read by now, and
-// how many Tasks came of these. `problem` is why it stopped.
-export type OnItsWay = { key: string; titles: string[]; place: Place; read: number; came: number; problem: string | null };
-// What came of the last one.
-export type Arrived = Pick<OnItsWay, "came" | "read"> & { lines: number; isFull: boolean };
+// The lines that were on the preview, for how many more it had no room (`over`), how
+// many of them the server read by now, and how many Tasks came of these. `problem` is
+// why it stopped.
+export type OnItsWay = { key: string; titles: string[]; over: number; place: Place; read: number; came: number; problem: string | null };
+// What came of the last one, and for how many lines there was no room.
+export type Arrived = Pick<OnItsWay, "came" | "read" | "over">;
 
 type OpenPaste = Unsaved & {
   pasted: Pasted;
   type: (change: Partial<Pasted>) => void;
   sending: OnItsWay | null;
   arrived: Arrived | null;
-  bringIn: (titles: string[], place: Place) => void;
+  bringIn: (titles: string[], over: number, place: Place) => void;
   // After it stopped: with the next line that is not in, or not at all.
   goOn: () => void;
   stop: () => void;
@@ -75,6 +76,9 @@ export function OpenPasteProvider({ children }: { children: ReactNode }) {
       onItsWay.current = null;
       setSending(null);
     };
+    // The list stays in the field, where the preview has what is in by now as there
+    // already.
+    const keepTheRest = () => setPasted((now) => ({ ...now, again: false }));
     // One part after another: each waits for its answer, also without a connection.
     async function send(list: OnItsWay): Promise<void> {
       const { key, titles, place } = list;
@@ -92,9 +96,11 @@ export function OpenPasteProvider({ children }: { children: ReactNode }) {
           now = { ...now, read: answer.read, came: answer.came };
           setSending(now);
         }
+        const over = list.over + titles.length - now.read;
         letGo();
-        setPasted(NOTHING);
-        setArrived({ came: now.came, read: now.read, lines: titles.length, isFull });
+        if (over > 0) keepTheRest();
+        else setPasted(NOTHING);
+        setArrived({ came: now.came, read: now.read, over });
       } catch (err) {
         if (!(err instanceof ConvexError)) console.error("A list could not be brought in");
         if (onItsWay.current !== key) return;
@@ -105,15 +111,14 @@ export function OpenPasteProvider({ children }: { children: ReactNode }) {
     return {
       type: (change: Partial<Pasted>) => setPasted((now) => ({ ...now, ...change })),
       send,
-      bringIn: (titles: string[], place: Place) => {
+      bringIn: (titles: string[], over: number, place: Place) => {
         setArrived(null);
         // Made up here, so that each line comes in once, however often it is sent.
-        void send({ key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`, titles, place, read: 0, came: 0, problem: null });
+        void send({ key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`, titles, over, place, read: 0, came: 0, problem: null });
       },
-      // What is in by now is on the preview as there already.
       stop: () => {
         letGo();
-        setPasted((now) => ({ ...now, again: false }));
+        keepTheRest();
       },
       seen: () => setArrived(null),
       close: () => {
