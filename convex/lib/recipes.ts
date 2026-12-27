@@ -12,14 +12,14 @@ import type { Decision } from "./accessRules";
 import { addedBy, askerOf, membersByName, record, viewerOf } from "./foodCaller";
 import { asObject, parseId, parseVersion } from "./parse";
 import { applyOrPropose, type ProposalKind } from "./proposals";
-import { askAsRecipe, decideRecipe, findsOf, isSameRecipe, MAX_RECIPES, parseRecipe, type RecipeFields } from "./recipeRules";
+import { askAsRecipe, decideRecipe, findsOf, isSameRecipe, MAX_READS, MAX_RECIPES, parseRecipe, type RecipeFields } from "./recipeRules";
 import { mayTick } from "./shoppingRules";
 import { wordsOf } from "./taskRules";
 
 type Row = Doc<"recipes">;
 
 // The caller's part of each change. `version` is that of the Recipe they saw.
-export type AddRecipe = { name: string; servings?: string; ingredients?: string; steps?: string };
+export type AddRecipe = { name: string; servings?: string; time?: string; link?: string; ingredients?: string; steps?: string };
 export type ChangeRecipe = AddRecipe & { recipeId: string; version: number };
 export type DeleteRecipe = { recipeId: string; version: number };
 
@@ -27,6 +27,7 @@ export const NO_SUCH_RECIPE = "This Recipe is not there any more";
 export const RECIPE_CHANGED = "This Recipe changed since. Look at it again";
 export const NAME_IS_TAKEN = "A Recipe has that name already. Give this one another name";
 const ONLY_A_PARENT = "Only a Parent decides a Proposal";
+export const ONLY_A_MEMBER_READS = "Only a Member who may add a Recipe has the app read a page";
 const NOT_ASKED = "This Proposal is not about a Recipe, or was decided already";
 
 // --- Reading. ----------------------------------------------------------------
@@ -51,9 +52,16 @@ async function textOf(ctx: QueryCtx, recipeId: Id<"recipes">): Promise<Doc<"reci
   return text;
 }
 
+const sourceOf = async (ctx: QueryCtx, recipeId: Id<"recipes">): Promise<Doc<"recipeSources"> | null> =>
+  await ctx.db
+    .query("recipeSources")
+    .withIndex("by_recipe", (q) => q.eq("recipeId", recipeId))
+    .unique();
+
 async function fieldsOf(ctx: QueryCtx, row: Row): Promise<RecipeFields> {
   const { ingredients, steps } = await textOf(ctx, row._id);
-  return { name: row.name, ...(row.servings !== undefined && { servings: row.servings }), ingredients, steps };
+  const { time, link } = (await sourceOf(ctx, row._id)) ?? {};
+  return { name: row.name, ...(row.servings !== undefined && { servings: row.servings }), ...(time !== undefined && { time }), ...(link !== undefined && { link }), ingredients, steps };
 }
 
 // All of them by name, with the words by which the page finds one: a document for each
@@ -119,7 +127,14 @@ export async function insertRecipe(ctx: MutationCtx, caller: Caller, fields: Rec
   await requireRoom(ctx, fields);
   const recipeId = await ctx.db.insert("recipes", { ...rowFields(fields), ...addedBy(caller), version: 1 });
   await ctx.db.insert("recipeTexts", { recipeId, ingredients: fields.ingredients, steps: fields.steps });
+  await writeSource(ctx, recipeId, fields);
   return recipeId;
+}
+
+async function writeSource(ctx: MutationCtx, recipeId: Id<"recipes">, { time, link }: Pick<RecipeFields, "time" | "link">): Promise<void> {
+  const row = await sourceOf(ctx, recipeId);
+  if (row) await ctx.db.delete("recipeSources", row._id);
+  if (time !== undefined || link !== undefined) await ctx.db.insert("recipeSources", { recipeId, time, link });
 }
 
 const add: ProposalKind<RecipeFields> = {
@@ -141,6 +156,8 @@ function partsInWords(was: RecipeFields, now: RecipeFields): string {
   const parts = [
     ...(was.name !== now.name ? [`the name to ${now.name}`] : []),
     ...(was.servings !== now.servings ? ["how many it serves"] : []),
+    ...(was.time !== now.time ? ["how long it takes"] : []),
+    ...(was.link !== now.link ? ["the link"] : []),
     ...(was.ingredients !== now.ingredients ? ["the Ingredients"] : []),
     ...(was.steps !== now.steps ? ["the steps"] : []),
   ];
@@ -170,6 +187,7 @@ const change: ProposalKind<Change> = {
     if (isSameRecipe(await fieldsOf(ctx, row), args)) return;
     await ctx.db.patch("recipes", row._id, { ...rowFields(args), version: row.version + 1 });
     await ctx.db.patch("recipeTexts", (await textOf(ctx, row._id))._id, { ingredients: args.ingredients, steps: args.steps });
+    await writeSource(ctx, row._id, args);
   },
 };
 
@@ -192,6 +210,7 @@ const remove: ProposalKind<DeleteRecipe> = {
   apply: async (ctx, args, caller, proposalId) => {
     const row = await openedRecipe(ctx, args);
     await ctx.db.delete("recipeTexts", (await textOf(ctx, row._id))._id);
+    await writeSource(ctx, row._id, {});
     await ctx.db.delete("recipes", row._id);
     await record(ctx, caller, `deleted the Recipe ${row.name}`, proposalId);
   },
@@ -214,6 +233,28 @@ export async function addRecipe(ctx: MutationCtx, caller: Caller, raw: unknown):
   return status === "applied" ? { status, recipeId: (await byWords(ctx, fields.name))!._id } : { status };
 }
 
+// --- To read one from a page. --------------------------------------------------
+
+// One page more for this Member today, before it is read. Only a Member themselves has
+// the app read a page, and never an Agent, at any Access: the address of a page can
+// carry out what an Agent knows. And only one who adds a Recipe without a Parent.
+export async function countRead(ctx: MutationCtx, caller: Caller): Promise<void> {
+  await requireAccess(ctx, caller, "food", "doOwn");
+  if (caller.kind !== "member" || !mayTick(await viewerOf(ctx, caller))) throw new ConvexError(ONLY_A_MEMBER_READS);
+  const day = new Date().toISOString().slice(0, 10);
+  const row = await readsOf(ctx, caller.member._id);
+  const count = row?.day === day ? row.count : 0;
+  if (count >= MAX_READS) throw new ConvexError(`You had ${MAX_READS} pages read today, which is the most. Paste the Recipe, or try again tomorrow`);
+  if (row) await ctx.db.patch("recipeReads", row._id, { day, count: count + 1 });
+  else await ctx.db.insert("recipeReads", { memberId: caller.member._id, day, count: 1 });
+}
+
+const readsOf = async (ctx: QueryCtx, memberId: Id<"members">): Promise<Doc<"recipeReads"> | null> =>
+  await ctx.db
+    .query("recipeReads")
+    .withIndex("by_member", (q) => q.eq("memberId", memberId))
+    .unique();
+
 // --- The rest. -----------------------------------------------------------------
 
 // A Member leaves the Family: their Recipes stay, and say nothing of them any more.
@@ -223,6 +264,8 @@ export async function releaseRecipesOf(ctx: MutationCtx, memberId: Id<"members">
     .withIndex("by_addedBy", (q) => q.eq("addedBy", memberId))
     .take(MAX_RECIPES);
   for (const { _id } of rows) await ctx.db.patch("recipes", _id, { addedBy: undefined, byAgent: undefined });
+  const reads = await readsOf(ctx, memberId);
+  if (reads) await ctx.db.delete("recipeReads", reads._id);
 }
 
 export async function areThereRecipes(ctx: QueryCtx): Promise<boolean> {

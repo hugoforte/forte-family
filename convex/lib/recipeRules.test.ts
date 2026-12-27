@@ -1,7 +1,8 @@
 // What a Recipe may say, and how one is found. All Recipes are made up.
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
-import { findRecipes, findsOf, isSameRecipe, MAX_FINDS, MAX_INGREDIENTS, MAX_RECIPE_NAME, MAX_SERVINGS, MAX_STEPS, parseRecipe } from "./recipeRules";
+import { findRecipes, findsOf, isSameRecipe, MAX_FINDS, MAX_INGREDIENTS, MAX_RECIPE_NAME, MAX_SERVINGS, MAX_STEPS, MAX_TIME, parseRecipe } from "./recipeRules";
+import { MAX_LINK } from "./pageLink";
 
 const refused = (raw: unknown): unknown => {
   try {
@@ -33,25 +34,29 @@ describe("what a Recipe may say", () => {
     expect(steps).toBe("Boil.\nServe.");
     expect(servings).toBe("4 to 6");
     expect(parseRecipe({ name: "Cre\u0301pes", ingredients: "cre\u0301me" })).toMatchObject({ name: "Cr\u00E9pes", ingredients: "cr\u00E9me" });
-    expect(parseRecipe({ name: "Soup", servings: "  " })).not.toHaveProperty("servings");
+    expect(parseRecipe({ name: "Soup", time: " 1 h\n 30 min ", link: " https://example.com/soup?utm_source=a " })).toEqual({ name: "Soup", time: "1 h 30 min", link: "https://example.com/soup", ingredients: "", steps: "" });
+    expect(Object.keys(parseRecipe({ name: "Soup", servings: "  ", time: "\n", link: " " }))).toEqual(["name", "ingredients", "steps"]);
   });
 
   it("has a longest name, text and number of servings, and a refusal never repeats what was sent", () => {
-    const most = { name: "n".repeat(MAX_RECIPE_NAME), servings: "s".repeat(MAX_SERVINGS), ingredients: "i".repeat(MAX_INGREDIENTS), steps: "t".repeat(MAX_STEPS) };
+    const most = { name: "n".repeat(MAX_RECIPE_NAME), servings: "s".repeat(MAX_SERVINGS), time: "h".repeat(MAX_TIME), link: `https://example.com/${"a".repeat(MAX_LINK - 20)}`, ingredients: "i".repeat(MAX_INGREDIENTS), steps: "t".repeat(MAX_STEPS) };
     expect(parseRecipe(most)).toEqual(most);
     expect(refused({ ...most, name: `${most.name}n` })).toBe("A Recipe's name is at most 120 characters");
     expect(refused({ ...most, servings: `${most.servings}s` })).toBe("How many a Recipe serves is at most 40 characters");
     expect(refused({ ...most, ingredients: `${most.ingredients}i` })).toBe("The Ingredients are at most 8000 characters");
     expect(refused({ ...most, steps: `${most.steps}t` })).toBe("The steps are at most 30000 characters");
+    expect(refused({ ...most, time: `${most.time}h` })).toBe("How long a Recipe takes is at most 40 characters");
+    expect(refused({ ...most, link: "http://example.com/" })).toBe("A link begins with https:// and the name of a site");
     expect(refused({ ...most, servings: 4 })).toBe("How many a Recipe serves must be text");
+    expect(refused({ ...most, time: 90 })).toBe("How long a Recipe takes must be text");
     expect(refused({ ...most, ingredients: ["2 onions"] })).toBe("The Ingredients must be text");
     expect(refused({ ...most, steps: { one: "Boil" } })).toBe("The steps must be text");
   });
 
   it("is the same as another with the same words in each part", () => {
-    const soup = { name: "Soup", servings: "4", ingredients: "1 onion", steps: "Boil." };
+    const soup = { name: "Soup", servings: "4", time: "1 h", link: "https://example.com/soup", ingredients: "1 onion", steps: "Boil." };
     expect(isSameRecipe(soup, { ...soup })).toBe(true);
-    for (const other of [{ name: "soup" }, { servings: undefined }, { ingredients: "2 onions" }, { steps: "Fry." }]) expect(isSameRecipe(soup, { ...soup, ...other })).toBe(false);
+    for (const other of [{ name: "soup" }, { servings: undefined }, { time: "2 h" }, { link: undefined }, { ingredients: "2 onions" }, { steps: "Fry." }]) expect(isSameRecipe(soup, { ...soup, ...other })).toBe(false);
   });
 });
 

@@ -4,6 +4,7 @@
 import { ConvexError } from "convex/values";
 
 export const MAX_LINK = 2_000;
+const NOT_A_LINK = "A link begins with https:// and the name of a site";
 
 // A name of the internet as URL writes it: small letters, an international one as
 // "xn--…", at least two parts, and a last part that begins with a letter. So it is no
@@ -42,7 +43,7 @@ export function parseLink(raw: unknown): string | undefined {
   if (typeof text !== "string") throw new ConvexError("A link must be text");
   if (text.trim() === "") return undefined;
   const page = pageOf(text.trim());
-  if (!page) throw new ConvexError("A link begins with https:// and the name of a site");
+  if (!page) throw new ConvexError(NOT_A_LINK);
   const link = withoutTraces(page);
   if (link.length > MAX_LINK) throw new ConvexError(`A link is at most ${MAX_LINK} characters`);
   return link;

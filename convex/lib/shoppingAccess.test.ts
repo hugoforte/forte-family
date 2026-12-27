@@ -14,12 +14,26 @@ const files = (pattern: RegExp) => Object.keys(sources).filter((path) => pattern
 
 describe("the way to the Recipes", () => {
   it("is lib/recipes.ts: no other file names their tables", () => {
-    expect(files(/["'`]recipe(s|Texts)["'`]/)).toEqual(["lib/recipes.ts", "schema.ts"]);
+    expect(files(/["'`]recipes["'`]/)).toEqual(["lib/recipes.ts", "schema.ts"]);
+    expect(files(/recipe(Texts|Sources|Reads)/)).toEqual(["lib/recipes.ts", "schema.ts"]);
   });
 
   it("is asked for by these files only", () => {
     expect(files(/from "(\.\/|\.\.\/)*(lib\/)?recipes"/)).toEqual(["lib/proposals.ts", "members.ts", "recipes.ts", "seed.ts"]);
-    expect(files(/\b(api|internal)\s*\.\s*recipes\b/)).toEqual([]);
+    expect(files(/\b(api|internal)\s*\.\s*recipes\b/)).toEqual(["recipePages.ts"]);
+  });
+});
+
+// ADR-0017: a page of the open web is read when a Member asks for it in the app, and by
+// nothing that an Agent, the Worker or the clock starts.
+describe("the way to a page of the open web", () => {
+  it("is asked for by these files only", () => {
+    expect(files(/\/readPage"/)).toEqual(["recipePages.ts"]);
+    expect(files(/\b(api|internal)\s*\.\s*recipePages\b|\/recipePages"/)).toEqual([]);
+  });
+
+  it("is the only one that a stranger names", () => {
+    expect(files(/from "node:(https?|http2|net|tls|dgram|dns(\/promises)?)"/)).toEqual(["lib/readPage.ts", "pushNode.ts"]);
   });
 });
 
@@ -38,7 +52,7 @@ describe("the way to the Shopping List", () => {
   });
 
   it("writes nothing into a log, and no word of an Item or a Recipe into a refusal", () => {
-    const own = ["shopping.ts", "recipes.ts", "lib/shopping.ts", "lib/recipes.ts", "lib/foodCaller.ts", "lib/shoppingRules.ts", "lib/recipeRules.ts", "lib/aisles.ts", "lib/aisleWords.ts"];
+    const own = ["shopping.ts", "recipes.ts", "recipePages.ts", "lib/pageLink.ts", "lib/readPage.ts", "lib/recipePage.ts", "lib/shopping.ts", "lib/recipes.ts", "lib/foodCaller.ts", "lib/shoppingRules.ts", "lib/recipeRules.ts", "lib/aisles.ts", "lib/aisleWords.ts"];
     for (const path of own) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text, or the name of one in this file, with nothing in it but a limit.
