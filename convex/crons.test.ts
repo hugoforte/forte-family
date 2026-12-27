@@ -9,7 +9,7 @@ const timers = async () => {
 describe("the timers", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it.each([undefined, "", "false"])("run where ALLOW_DEMO_SEED is %j", async (value) => {
+  it.each([undefined, "", "false", "True", "true "])("run where ALLOW_DEMO_SEED is %j", async (value) => {
     vi.stubEnv("ALLOW_DEMO_SEED", value);
     expect(await timers()).toEqual(["poll Connections", "mend Reminders of Doses", "look for Tasks that are due"]);
   });
