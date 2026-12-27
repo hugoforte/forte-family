@@ -180,6 +180,8 @@ export async function listTasks(ctx: QueryCtx, asking: Caller, args: { whose: st
     tasks: open.slice(0, limit).map((task) => rowOf(viewer, members, task)),
     more: open.length > limit,
     done: done.map((task) => rowOf(viewer, members, task)),
+    // What the caller may do with a new one of their own.
+    add: decideTask(viewer, { ask: "add" }),
   };
 }
 

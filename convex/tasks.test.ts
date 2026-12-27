@@ -474,6 +474,16 @@ describe("the two lists", () => {
     expect((await row("sam", "patsForEveryone"))?.tick).toBe("refuse");
   });
 
+  it.each([
+    ["act", "allow"],
+    ["suggest", "propose"],
+    ["see", "refuse"],
+  ] as const)("say to a Child at %s that to add one is: %s", async (level, add) => {
+    const f = await everybody();
+    await setAccess(f, "sam", level);
+    for (const whose of ["mine", "everyone"] as const) expect((await f.as.sam.query(api.tasks.list, { whose, limit: 50 })).add).toBe(add);
+  });
+
   it("are refused by another name or length, without repeating it", async () => {
     const f = await everybody();
     expect(await refusal(f.as.pat.query(api.tasks.list, { whose: "secret", limit: 50 }))).toBe("A list of Tasks is mine or everyone's");

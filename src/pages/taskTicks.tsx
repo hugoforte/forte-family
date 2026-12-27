@@ -1,0 +1,164 @@
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "../../convex/_generated/api";
+import type { Whose } from "../../convex/lib/taskAccess";
+import { userMessage } from "../lib/errors";
+import type { Unsaved } from "./openForm";
+
+// The ticks of Tasks that a Member just set. One shows at once, before it is
+// saved, and its Task stays where it was, with "Undo", for a few seconds: nothing
+// moves under a thumb, and a wrong tap is taken back in the same place. They are
+// kept above the pages, because one can still be on its way, or fail, while the
+// Member looks at another page.
+
+export type TaskRow = FunctionReturnType<typeof api.tasks.list>["tasks"][number];
+
+export const UNDO_MS = 6_000;
+// The second tap of two in a hurry is not meant to take the first one back.
+const DOUBLE_TAP_MS = 700;
+
+// `row` is the Task as it was when it was ticked, on the list `whose`, and
+// `stoodIn` the part of it. `isOver` once its time to undo is up but it is not
+// saved yet.
+export type Held = { row: TaskRow; whose?: Whose; stoodIn: "open" | "done"; done: boolean; isRunning: boolean; at: number; isOver: boolean };
+type HeldSubtask = { done: boolean; at: number };
+
+type Ticks = Unsaved & {
+  held: ReadonlyMap<string, Held>;
+  subtasks: ReadonlyMap<string, HeldSubtask>;
+  // One that was not saved, in words, until the next tick.
+  problem: string | null;
+  // What the last one did, for a screen reader.
+  said: string;
+  // With hasMoved, the row came under the finger that moment, and the tap does
+  // not count.
+  tick: (row: TaskRow, whose?: Whose, hasMoved?: boolean) => void;
+  undo: (taskId: string) => void;
+  tickSubtask: (taskId: string, subtask: { id: string; title: string; done: boolean }) => void;
+};
+
+const Context = createContext<Ticks | null>(null);
+
+export function useTicks(): Ticks {
+  const ticks = useContext(Context);
+  if (!ticks) throw new Error("Ticks need their provider above them");
+  return ticks;
+}
+export const useUnsavedTicks = (): Unsaved | null => useContext(Context);
+
+// Whether the keyboard is on the row of a Task, which must not go from under it.
+const isInUse = (taskId: string) => {
+  const at = document.activeElement;
+  return at instanceof HTMLElement && at.closest<HTMLElement>("[data-task]")?.dataset.task === taskId && at.matches(":focus-visible");
+};
+
+type State = Pick<Ticks, "held" | "subtasks" | "problem" | "said">;
+const NONE: State = { held: new Map(), subtasks: new Map(), problem: null, said: "" };
+
+export function TicksProvider({ children }: { children: ReactNode }) {
+  const send = useMutation(api.tasks.tick);
+  const [state, setState] = useState(NONE);
+  // The state as it is this moment, also for a tap before the next render.
+  const now = useRef(NONE);
+  // When each subtask was last tapped.
+  const tapped = useRef(new Map<string, number>());
+  const sending = useRef(send);
+  sending.current = send;
+
+  const value = useMemo((): Omit<Ticks, keyof State | "unsaved"> => {
+    const put = (change: Partial<State>) => {
+      now.current = { ...now.current, ...change };
+      setState(now.current);
+    };
+    const withOne = <T,>(map: ReadonlyMap<string, T>, key: string, one: T | null): ReadonlyMap<string, T> => {
+      const next = new Map(map);
+      if (one === null) next.delete(key);
+      else next.set(key, one);
+      return next;
+    };
+    const hold = (taskId: string, held: Held | null) => put({ held: withOne(now.current.held, taskId, held) });
+    // Nothing leaves while the Member goes on ticking others.
+    let lastTick = 0;
+    // A later tap on the same Task took its place.
+    const isPast = (taskId: string, { at }: { at: number }) => now.current.held.get(taskId)?.at !== at;
+
+    function lapse(taskId: string, change: Held) {
+      const held = now.current.held.get(taskId);
+      if (!held || isPast(taskId, change)) return;
+      const rest = lastTick + (change.done ? UNDO_MS : DOUBLE_TAP_MS) - Date.now();
+      if (rest > 0) setTimeout(() => lapse(taskId, change), rest);
+      else if (isInUse(taskId)) setTimeout(() => lapse(taskId, change), 1000);
+      else hold(taskId, held.isRunning ? { ...held, isOver: true } : null);
+    }
+
+    // What came of a change whose place a later one took is no news.
+    async function set(change: Held) {
+      const taskId = change.row._id;
+      lastTick = Date.now();
+      put({ held: withOne(now.current.held, taskId, change), problem: null, said: `${change.row.title}: ${change.done ? "done" : "open again"}.` });
+      // One that is open again stays for a moment too: the row that took its
+      // place would get the second tap.
+      setTimeout(() => lapse(taskId, change), change.done ? UNDO_MS : DOUBLE_TAP_MS);
+      try {
+        const { status } = await sending.current({ taskId, done: change.done });
+        const held = now.current.held.get(taskId);
+        if (!held || isPast(taskId, change)) return;
+        if (status === "proposed") {
+          put({ said: "", problem: `“${change.row.title}” waits for a Parent's yes, as a Proposal.` });
+          hold(taskId, null);
+        } else hold(taskId, held.isOver ? null : { ...held, isRunning: false });
+      } catch (err) {
+        if (isPast(taskId, change)) return;
+        put({ said: "", problem: `“${change.row.title}” is not saved as ${change.done ? "done" : "open"}. ${userMessage(err)}` });
+        hold(taskId, null);
+      }
+    }
+
+    // Two changes of one Task never have the same time, which tells them apart.
+    const timeAfter = (was: { at: number } | undefined) => Math.max(Date.now(), (was?.at ?? 0) + 1);
+
+    return {
+      tick: (row, whose, hasMoved = false) => {
+        const was = now.current.held.get(row._id);
+        if (was && Date.now() - was.at < DOUBLE_TAP_MS) return;
+        if (hasMoved) {
+          put({ said: "", problem: "The list changed just as you tapped, so that tap did not count. Look at it, then tap again." });
+          return;
+        }
+        const done = !(was ? was.done : row.isDone);
+        void set({ row, whose: was ? was.whose : whose, stoodIn: was?.stoodIn ?? (row.isDone ? "done" : "open"), done, isRunning: true, at: timeAfter(was), isOver: false });
+      },
+      undo: (taskId) => {
+        const was = now.current.held.get(taskId);
+        if (was?.done) void set({ ...was, done: false, isRunning: true, at: timeAfter(was), isOver: false });
+      },
+      tickSubtask: (taskId, { id, title, done }) => {
+        // A saved one is gone from here before the second tap comes.
+        const lastTap = tapped.current.get(id) ?? 0;
+        if (Date.now() - lastTap < DOUBLE_TAP_MS) return;
+        const change = { done: !(now.current.subtasks.get(id)?.done ?? done), at: timeAfter({ at: lastTap }) };
+        tapped.current.set(id, change.at);
+        put({ subtasks: withOne(now.current.subtasks, id, change), problem: null, said: "" });
+        const settle = () => {
+          if (now.current.subtasks.get(id)?.at === change.at) put({ subtasks: withOne(now.current.subtasks, id, null) });
+        };
+        sending.current({ taskId, subtaskId: id, done: change.done }).then(
+          ({ status }) => {
+            if (status === "proposed") put({ problem: `“${title}” waits for a Parent's yes, as a Proposal.` });
+            settle();
+          },
+          (err: unknown) => {
+            put({ problem: `“${title}” is not saved as ${change.done ? "done" : "open"}. ${userMessage(err)}` });
+            settle();
+          },
+        );
+      },
+      close: () => put(NONE),
+    };
+  }, []);
+
+  const unsaved = state.subtasks.size > 0 || [...state.held.values()].some(({ isRunning }) => isRunning);
+  const all = useMemo((): Ticks => ({ ...value, ...state, unsaved }), [value, state, unsaved]);
+  return <Context.Provider value={all}>{children}</Context.Provider>;
+}

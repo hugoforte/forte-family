@@ -475,6 +475,25 @@ describe("the Areas", () => {
     ]);
   });
 
+  // A count would tell a glance over the shoulder that there are Private Tasks.
+  it.each([dana, theo])("have one for Tasks with the same words for everyone, and no count, for $name", (viewer) => {
+    state.answers["tasks:isShown"] = true;
+    show(viewer);
+    expect(link("Tasks What to do, and by when")).toHaveAttribute("href", "/tasks");
+    expect([...state.asked].filter((name) => name.startsWith("tasks:"))).toEqual(["tasks:isShown"]);
+  });
+
+  it.each([
+    ["Off", false],
+    ["not known yet", undefined],
+    ["not known to the backend", new Error("Could not find public function for 'tasks:isShown'")],
+  ])("say nothing of Tasks while they are %s", (_, isShown) => {
+    state.answers["tasks:isShown"] = isShown;
+    show(theo);
+    expect(link(/Tasks/)).not.toBeInTheDocument();
+    expect(link(/^Training Workouts/)).toBeInTheDocument();
+  });
+
   it("tell a Child their Points, not what a Parent has to confirm", () => {
     show(theo);
     expect(link("Chores and Rewards 62 Points")).toBeInTheDocument();

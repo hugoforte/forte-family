@@ -102,6 +102,8 @@ html[data-ff-theme="rooms"]:has(.shell[data-area="health"]),
 html[data-ff-theme="rooms"] [data-area="health"] { --tone: #be123c; }
 html[data-ff-theme="rooms"]:has(.shell[data-area="calendar"]),
 html[data-ff-theme="rooms"] [data-area="calendar"] { --tone: #1d4ed8; }
+html[data-ff-theme="rooms"]:has(.shell[data-area="tasks"]),
+html[data-ff-theme="rooms"] [data-area="tasks"] { --tone: #0f766e; }
 html[data-ff-theme="rooms"]:has(.shell[data-area="proposals"]),
 html[data-ff-theme="rooms"] [data-area="proposals"] { --tone: #a16207; }
 /* The house's other rooms share one slate. */
@@ -303,6 +305,7 @@ html[data-ff-theme="rooms"] :is(.input, .select, .textarea) { border: 1.5px soli
 html[data-ff-theme="rooms"] .card :is(.input, .select, .textarea) { background-color: var(--ff-sunken); }
 html[data-ff-theme="rooms"] .card.secondary :is(.input, .select, .textarea) { background-color: var(--ff-field); }
 html[data-ff-theme="rooms"] .textarea { padding: 0.75rem 0.875rem; }
+html[data-ff-theme="rooms"] .tick-mark { border-color: var(--field-line); }
 html[data-ff-theme="rooms"] .input::file-selector-button { border: 1px solid var(--tone-line); background: var(--tone-soft); color: var(--tone-ink); font-weight: 650; }
 html[data-ff-theme="rooms"] :is(.input, .select, .textarea):focus {
   outline: 2px solid var(--tone-mark); outline-offset: -1px; border-color: var(--tone-mark); box-shadow: 0 0 0 5px color-mix(in srgb, var(--tone-mark) 22%, transparent);

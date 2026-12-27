@@ -17,10 +17,10 @@ export function LostWithSession() {
   );
 }
 
-// Asked at a sign-out that would lose what is typed in a form of Health, or a
-// change of a Dose. The page is hidden behind it from the tap on, and it never
-// holds up the sign-out of a Member who walked away: with no answer it goes on
-// by itself (ADR-0012).
+// Asked at a sign-out that would lose what is typed in a form of Health or about
+// a Task, a change of a Dose, or a tick of a Task. The page is hidden behind it
+// from the tap on, and it never holds up the sign-out of a Member who walked
+// away: with no answer it goes on by itself (ADR-0012).
 export function UnsavedForms({ unsaved, what, onBack, onLose, onSignOut }: { unsaved: boolean; what: string; onBack: () => void; onLose: () => void; onSignOut: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);

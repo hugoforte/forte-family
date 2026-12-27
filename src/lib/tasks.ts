@@ -1,0 +1,135 @@
+// A Task on this device: when it is late, the group it stands in, and the words
+// for its day and for who sees it. A day is a number (convex/lib/repeat.ts), the
+// same on every device. One with a time is due at one moment, which another
+// clock may show on another day. The time zone is the device's, handed in.
+import { ConvexError } from "convex/values";
+import { atMinutes, dayOf, isTimeZone, minutesOfDay } from "../../convex/lib/repeat";
+import type { TaskShownTo } from "../../convex/lib/taskRules";
+import { agoText, fromDateInput, toDateInput } from "./time";
+
+const DAY_MS = 24 * 60 * 60_000;
+
+export type Due = { dueDay?: number; dueMinutes?: number; timeZone?: string };
+
+// The day it is due here, and the moment when it has one.
+function dueHere({ dueDay, dueMinutes, timeZone }: Due, zone: string): { day: number; at?: number } | undefined {
+  if (dueDay === undefined) return undefined;
+  if (dueMinutes === undefined || timeZone === undefined || !isTimeZone(timeZone)) return { day: dueDay };
+  const at = atMinutes(dueDay, dueMinutes, timeZone);
+  return { day: dayOf(at, zone), at };
+}
+
+export function isLate(task: Due, now: number, zone: string): boolean {
+  const due = dueHere(task, zone);
+  if (!due) return false;
+  return due.at === undefined ? due.day < dayOf(now, zone) : due.at < now;
+}
+
+// --- The groups of a list. ----------------------------------------------------
+
+// Not "This week": on a Sunday that would be over, and Monday's Tasks later.
+const NEAR_DAYS = 7;
+const GROUPS = ["Late", "Today", "Next 7 days", "Later", "No date"] as const;
+export type GroupName = (typeof GROUPS)[number];
+
+function groupOf(task: Due, now: number, zone: string): GroupName {
+  const due = dueHere(task, zone);
+  if (!due) return "No date";
+  if (isLate(task, now, zone)) return "Late";
+  const days = due.day - dayOf(now, zone);
+  return days === 0 ? "Today" : days <= NEAR_DAYS ? "Next 7 days" : "Later";
+}
+
+// The groups that hold something, each with the soonest first. What has no time
+// is due at the end of its day.
+export function groupsOf<T extends Due>(tasks: readonly T[], now: number, zone: string): { name: GroupName; tasks: T[] }[] {
+  const place = (task: T) => {
+    const due = dueHere(task, zone);
+    return due ? [due.day, due.at ?? Number.MAX_SAFE_INTEGER] : [0, 0];
+  };
+  const inOrder = tasks
+    .map((task) => ({ task, group: groupOf(task, now, zone), place: place(task) }))
+    .sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1]);
+  return GROUPS.map((name) => ({ name, tasks: inOrder.filter(({ group }) => group === name).map(({ task }) => task) })).filter(({ tasks }) => tasks.length > 0);
+}
+
+// --- Words. -------------------------------------------------------------------
+
+const yearOf = (day: number) => new Date(day * DAY_MS).getUTCFullYear();
+
+function dayWords(day: number, today: number): string {
+  const near = { [-1]: "Yesterday", 0: "Today", 1: "Tomorrow" }[day - today];
+  if (near) return near;
+  return new Date(day * DAY_MS).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(yearOf(day) !== yearOf(today) && { year: "numeric" }), timeZone: "UTC" });
+}
+
+// "Tomorrow, 4:00 PM", and nothing for a Task without a day.
+export function dueText(task: Due, now: number, zone: string): string {
+  const due = dueHere(task, zone);
+  if (!due) return "";
+  const day = dayWords(due.day, dayOf(now, zone));
+  return due.at === undefined ? day : `${day}, ${new Date(due.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: zone })}`;
+}
+
+export function doneText({ doneBy, doneAt }: { doneBy?: string; doneAt?: number }, now: number): string {
+  const when = doneAt === undefined ? "" : agoText(doneAt, now);
+  return `Done${doneBy ? ` by ${doneBy}` : ""}${doneBy && when ? "," : ""}${when && ` ${when}`}`;
+}
+
+// --- The fields of a form. ------------------------------------------------------
+
+export type TypedDue = { day: string; time: string };
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+// By this device's clock.
+export function typedDue(task: Due, zone: string): TypedDue {
+  const due = dueHere(task, zone);
+  if (!due) return { day: "", time: "" };
+  if (due.at === undefined) return { day: toDateInput(due.day), time: "" };
+  const minutes = minutesOfDay(due.at, zone);
+  return { day: toDateInput(due.day), time: `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}` };
+}
+
+// What the fields say. When nobody touched them, that is what the Task `had`, in
+// the time zone it was set in.
+export function dueOf(typed: TypedDue, zone: string, had?: Due): Due {
+  if (had) {
+    const before = typedDue(had, zone);
+    if (before.day === typed.day && before.time === typed.time) return { dueDay: had.dueDay, dueMinutes: had.dueMinutes, timeZone: had.timeZone };
+  }
+  const dueDay = fromDateInput(typed.day);
+  if (dueDay === undefined) {
+    if (typed.time) throw new ConvexError("Say on which day, too");
+    return {};
+  }
+  if (!typed.time) return { dueDay };
+  const [hours, minutes] = typed.time.split(":").map(Number);
+  return { dueDay, dueMinutes: hours * 60 + minutes, timeZone: zone };
+}
+
+// --- Who sees it. ---------------------------------------------------------------
+
+type Role = "parent" | "child";
+
+// The choices that the Owner has. `name` is the Child's, for a Parent who
+// chooses for them. The Parents see a Child's Private Task, and the words say so.
+export function seenChoices(ownerRole: Role, name?: string): [TaskShownTo, string][] {
+  if (ownerRole === "child") {
+    return [
+      ["everyone", "Everyone"],
+      ["owner", name ? `${name} and the Parents` : "Only me and my Parents"],
+    ];
+  }
+  return [
+    ["everyone", "Everyone"],
+    ["parents", "The Parents"],
+    ["owner", "Only me"],
+  ];
+}
+
+export function seenText({ owner, shownTo }: { owner?: { _id: string; name: string }; shownTo?: string }, viewer: { _id: string; role: Role }): string {
+  if (shownTo === "everyone") return "Everyone";
+  if (owner?._id === viewer._id) return viewer.role === "child" ? "Only you and your Parents" : shownTo === "parents" ? "The Parents" : "Only you";
+  return shownTo === "parents" || !owner ? "The Parents" : `${owner.name} and the Parents`;
+}

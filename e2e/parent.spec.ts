@@ -9,6 +9,7 @@ test("a Parent reaches every page without a tab from More, and comes back", asyn
   for (const [name, back] of [
     ["Health", "More"],
     ["Calendar", "More"],
+    ["Tasks", "More"],
     ["Family", "More"],
     ["Access", "Family"],
     ["Activity", "More"],
@@ -103,7 +104,7 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
     // Access and the form to add an Observation.
@@ -449,6 +450,75 @@ test.describe("the Calendar", () => {
     await expect(name).toHaveText(/^This week, /);
     await expect(name).toBeFocused();
   });
+});
+
+test("a Parent adds a Task, ticks it, takes that back, ticks it again, and deletes it", async ({ page }) => {
+  // Previews keep their data between runs, so each run adds its own Task.
+  const title = `Return the ladder ${Date.now()}`;
+  const said = (what: string) => page.getByRole("status").filter({ hasText: what });
+  await page.goto("/");
+  await openFromMore(page, "Tasks");
+  // One of the made-up Tasks of the seed (convex/seedData.ts), late from the first day on.
+  await expect(page.getByRole("list", { name: "Late" }).getByRole("link", { name: /^Renew the car insurance/ })).toBeVisible();
+
+  const add = page.getByRole("form", { name: "Add a Task" });
+  await add.getByRole("textbox", { name: "Add a Task" }).fill(title);
+  await add.getByLabel("Who sees it").selectOption({ label: "Only me" });
+  await add.getByLabel("Due (optional)").fill(new Date(Date.now() + 3 * 24 * 60 * 60_000).toISOString().slice(0, 10));
+  await expectPhoneLayout(page);
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(said(`“${title}” was added.`)).toBeVisible();
+
+  const row = page.getByRole("list", { name: "Next 7 days" }).getByRole("listitem").filter({ hasText: title });
+  await expect(row).toContainText("Only you");
+  const box = row.getByRole("checkbox", { name: `Done: ${title}` });
+  // A press just after another one, or after the rows moved, does not count, so
+  // each is tried again.
+  const tick = () =>
+    expect(async () => {
+      await box.click();
+      await expect(box).toBeChecked({ timeout: 500 });
+    }).toPass();
+  await tick();
+  await expectPhoneLayout(page);
+  await row.getByRole("button", { name: `Undo: ${title}` }).click();
+  await expect(box).not.toBeChecked();
+  await tick();
+  // Its row stays for some seconds, with Undo, before it goes there.
+  const done = page.getByRole("list", { name: "Done lately" }).getByRole("link", { name: new RegExp(`^${title}`) });
+  await expect(done).toBeVisible({ timeout: 20_000 });
+  await done.click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  expect(`${page.url()} ${await page.title()}`).not.toMatch(/ladder/i);
+  await expectPhoneLayout(page);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(said(`“${title}” was deleted.`)).toBeVisible();
+  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(page.getByRole("link", { name: new RegExp(`^${title}`) })).toHaveCount(0);
+});
+
+test("a Parent does not lose what they wrote about a Task on another page", async ({ page }) => {
+  await page.goto("/tasks");
+  await page.getByRole("link", { name: /^Birthday present for Alex/ }).click();
+  await page.getByRole("button", { name: "Change" }).click();
+  const form = page.getByRole("form", { name: "Change a Task" });
+  await form.getByRole("button", { name: "Add a subtask" }).click();
+  await expect(form.getByRole("textbox", { name: "Subtask 1" })).toBeFocused();
+  await page.keyboard.type("Wrap it");
+  await page.keyboard.press("Enter");
+  await expect(form.getByRole("textbox", { name: "Subtask 2" })).toBeFocused();
+  await form.getByLabel("Notes").fill("Made up.");
+  await expectPhoneLayout(page);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chores" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Chores" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText("You wrote this and did not save it yet.")).toBeVisible();
+  await expect(form.getByLabel("Notes")).toHaveValue("Made up.");
+  await expect(form.getByRole("textbox", { name: "Subtask 1" })).toHaveValue("Wrap it");
+  page.once("dialog", (dialog) => void dialog.accept());
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Change" })).toBeFocused();
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

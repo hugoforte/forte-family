@@ -208,8 +208,90 @@ test("the address of an Event on the Parents' calendar opens nothing for a Child
   await expect(child.getByText("Budget evening")).toHaveCount(0);
 });
 
+test("a Parent's Private Task gives a Child no sign of itself, also not by its address, and is there once it is shown to everyone", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const title = `Order the telescope ${Date.now()}`;
+  await parent.goto("/tasks");
+  await addTask(parent, title, { "Who sees it": "Only me", For: "Me" });
+  await parent.getByRole("link", { name: new RegExp(`^${title}`) }).click();
+  await expect(parent.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  const address = new URL(parent.url()).pathname;
+
+  await child.goto("/tasks");
+  await child.getByRole("button", { name: "Everyone's" }).click();
+  await expect(child.getByRole("link", { name: /^Fix the bike light/ })).toBeVisible();
+  await expect(child.getByText(title)).toHaveCount(0);
+  // The same page for one that never was.
+  const pages: string[] = [];
+  for (const at of ["/tasks/task/nothing", address]) {
+    await child.goto(at);
+    await expect(child.getByRole("alert")).toBeVisible();
+    pages.push(await child.getByRole("main").innerText());
+  }
+  expect(pages[1]).toBe(pages[0]);
+
+  // Its page is still open, and is no longer refused.
+  await parent.getByRole("button", { name: "Change" }).click();
+  await parent.getByRole("form", { name: "Change a Task" }).getByLabel("Who sees it").selectOption({ label: "Everyone" });
+  await parent.getByRole("button", { name: "Save" }).click();
+  await expect(child.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(child.getByRole("button", { name: "Ask a Parent to mark it done" })).toBeVisible();
+});
+
+test("two Members tick the same Task, which is done once for both", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const title = `Empty the mailbox ${Date.now()}`;
+  await parent.goto("/tasks");
+  await parent.getByRole("button", { name: "Everyone's" }).click();
+  await addTask(parent, title, { "Who sees it": "Everyone", For: "Anyone" });
+  const { held, letThrough } = await holdChanges(child, "tasks");
+  await child.goto("/tasks");
+  await child.getByRole("button", { name: "Everyone's" }).click();
+  const box = (page: Page) => page.getByRole("checkbox", { name: `Done: ${title}` });
+  // The Child's tick is on its way while the Parent's is saved.
+  await box(child).click();
+  await expect(box(child)).toBeChecked();
+  await expect.poll(() => held).toEqual(["tasks:tick"]);
+  await box(parent).click();
+  for (const page of [parent, child]) {
+    if (page === child) letThrough();
+    await expect(page.getByRole("list", { name: "Done lately" }).getByRole("link", { name: new RegExp(`^${title} .*Done by Pat Example`) })).toBeVisible({ timeout: 20_000 });
+    await expect(box(page)).toBeChecked();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  }
+});
+
+test("a Task changed in another browser is not overwritten, and what was typed stays", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const other = await signedIn("parent");
+  const title = `Clean the gutters ${Date.now()}`;
+  await parent.goto("/tasks");
+  await addTask(parent, title, { For: "Me" });
+  await parent.getByRole("link", { name: new RegExp(`^${title}`) }).click();
+  await parent.getByRole("button", { name: "Change" }).click();
+  const form = parent.getByRole("form", { name: "Change a Task" });
+  await form.getByLabel("Notes").fill("The long ladder.");
+
+  await other.goto(new URL(parent.url()).pathname);
+  await other.getByRole("button", { name: "Change" }).click();
+  await other.getByRole("form", { name: "Change a Task" }).getByLabel("Notes").fill("On a dry day.");
+  await other.getByRole("button", { name: "Save" }).click();
+  await expect(other.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+
+  const notice = form.getByRole("alert");
+  await expect(notice).toContainText("This Task was changed while you were editing it.");
+  await expect(form.getByRole("group", { name: "The Task as it is now" })).toContainText("On a dry day.");
+  await expect(form.getByLabel("Notes")).toHaveValue("The long ladder.");
+  await expectPhoneLayout(parent);
+  await form.getByRole("button", { name: "Load the current version" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(form.getByLabel("Notes")).toHaveValue("On a dry day.");
+});
+
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {
-  const { held } = await holdHealthChanges(page);
+  const { held } = await holdChanges(page, "health");
   // Playwright presses "Leave" when the browser asks before a page goes.
   let asked = 0;
   page.on("dialog", (dialog) => (asked++, dialog.accept()));
@@ -249,7 +331,7 @@ test("a sign-out asks about a mark of a Dose on its way, and the next Member on 
 
 test("a mark of a Dose is still on its way after the Parent left the page and came back, and is made once", async ({ signedIn }) => {
   const parent = await signedIn("parent");
-  const { held, hold, letThrough } = await holdHealthChanges(parent);
+  const { held, hold, letThrough } = await holdChanges(parent, "health");
   letThrough();
   const name = `Example ${Date.now()}`;
   const said = (what: string) => parent.getByRole("status").filter({ hasText: what });
@@ -578,9 +660,9 @@ test("a Child asks to share a Visit with the other Child, takes that back and as
   await expect(child.getByText("No longer shared with Robin Example.")).toBeVisible();
 });
 
-// Keeps each change of Health on its way, from now on, until `letThrough`.
+// Keeps each change of one Area on its way, from now on, until `letThrough`.
 // `held` has the names of those kept since the last `hold`.
-async function holdHealthChanges(page: Page): Promise<{ held: string[]; hold: () => void; letThrough: () => void }> {
+async function holdChanges(page: Page, area: "health" | "tasks"): Promise<{ held: string[]; hold: () => void; letThrough: () => void }> {
   const held: string[] = [];
   let sends: (() => void)[] = [];
   let isHolding = true;
@@ -588,7 +670,7 @@ async function holdHealthChanges(page: Page): Promise<{ held: string[]; hold: ()
     const backend = socket.connectToServer();
     socket.onMessage((message) => {
       const { type, udfPath } = JSON.parse(String(message)) as { type: string; udfPath?: string };
-      if (isHolding && type === "Mutation" && udfPath?.startsWith("health")) {
+      if (isHolding && type === "Mutation" && udfPath?.startsWith(area)) {
         held.push(udfPath);
         sends.push(() => backend.send(message));
       } else backend.send(message);
@@ -607,6 +689,25 @@ async function holdHealthChanges(page: Page): Promise<{ held: string[]; hold: ()
       for (const send of waiting) send();
     },
   };
+}
+
+// A Task of this run alone, on the page of Tasks that is open, which goes again.
+async function addTask(parent: Page, title: string, how: Partial<Record<"Who sees it" | "For", string>>): Promise<void> {
+  const add = parent.getByRole("form", { name: "Add a Task" });
+  await add.getByRole("textbox", { name: "Add a Task" }).fill(title);
+  // Its last choice of who sees it is where it starts.
+  for (const [label, name] of Object.entries({ "Who sees it": "Everyone", ...how })) await add.getByLabel(label).selectOption({ label: name });
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  const link = parent.getByRole("link", { name: new RegExp(`^${title}`) });
+  await expect(link).toBeVisible();
+  const address = await link.getAttribute("href");
+  cleanUps.push(async () => {
+    parent.removeAllListeners("dialog");
+    parent.on("dialog", (dialog) => void dialog.accept());
+    await parent.goto(address!);
+    await parent.getByRole("button", { name: "Delete" }).click();
+    await expect(parent.getByRole("status").filter({ hasText: `“${title}” was deleted.` })).toBeVisible();
+  });
 }
 
 // A made-up Visit of this run alone, which goes again, and its shares with it.

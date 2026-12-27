@@ -28,6 +28,12 @@ const ICONS = {
       <path d="M3.5 10h17M8 3v4M16 3v4" />
     </>
   ),
+  tasks: (
+    <>
+      <path d="M10.5 6H20M10.5 12H20M10.5 18H20" />
+      <path d="M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17" />
+    </>
+  ),
   proposals: (
     <>
       <path d="M4 13l2-8h12l2 8" />

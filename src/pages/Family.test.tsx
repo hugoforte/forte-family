@@ -9,21 +9,33 @@ const state = vi.hoisted(() => ({
   members: [] as unknown[],
   calls: [] as [string, unknown][],
   failure: null as Error | null,
+  // What tasks:thatGo answers, or throws, and for whom it was asked.
+  thatGo: undefined as { privateTasks: number | null } | Error | undefined,
+  askedFor: [] as string[],
 }));
 
-vi.mock("convex/react", () => ({
-  useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
-    const name = getFunctionName(query);
-    if (name === "members:list") return state.members;
-    if (name === "aiWork:status") return undefined;
-    throw new Error(`Unexpected query ${name}`);
-  },
-  useMutation: (fn: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
-    state.calls.push([getFunctionName(fn), args]);
-    if (state.failure) throw state.failure;
-    return "robin";
-  },
-}));
+vi.mock("convex/react", async () => {
+  const { queriesFrom } = await import("../test/queriesFrom");
+  return {
+    useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
+      const name = getFunctionName(query);
+      if (name === "members:list") return state.members;
+      if (name === "aiWork:status") return undefined;
+      throw new Error(`Unexpected query ${name}`);
+    },
+    useQueries: queriesFrom((query, args) => {
+      if (getFunctionName(query) !== "tasks:thatGo") throw new Error("Unexpected query");
+      state.askedFor.push((args as { memberId: string }).memberId);
+      if (state.thatGo instanceof Error) throw state.thatGo;
+      return state.thatGo;
+    }),
+    useMutation: (fn: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
+      state.calls.push([getFunctionName(fn), args]);
+      if (state.failure) throw state.failure;
+      return "robin";
+    },
+  };
+});
 
 import { SignInSetupWarning } from "../design/SignInSetupWarning";
 import { Family } from "./Family";
@@ -41,6 +53,44 @@ afterEach(() => {
   state.members = [];
   state.calls = [];
   state.failure = null;
+  state.thatGo = undefined;
+  state.askedFor = [];
+});
+
+describe("removing a Member", () => {
+  const alex = { ...pat, _id: "alex", name: "Alex" };
+  const MAYBE = "If they have Private Tasks, those are deleted too.";
+
+  it.each([
+    ["how many Private Tasks of a Child go", robin, { privateTasks: 3 }, "Remove Robin from the Family? Their 3 Private Tasks are deleted too. The Tasks that they shared stay."],
+    ["it of one", robin, { privateTasks: 1 }, "Remove Robin from the Family? Their Private Task is deleted too. The Tasks that they shared stay."],
+    ["nothing of Tasks where none goes", robin, { privateTasks: 0 }, "Remove Robin from the Family?"],
+    ["that some may go while it is not known", robin, undefined, `Remove Robin from the Family? ${MAYBE}`],
+    ["that some may go where this Parent has no Access", robin, new ConvexError("No Access to Tasks"), `Remove Robin from the Family? ${MAYBE}`],
+    ["the same of every Parent, whether there are any or not", alex, undefined, `Remove Alex from the Family? ${MAYBE}`],
+  ])("says %s, and does it on a yes", (_, member, thatGo, question) => {
+    const confirmed = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    state.members = [pat, member];
+    state.thatGo = thatGo;
+    show();
+    const press = () => fireEvent.click(within(rowOf(member.name)).getByRole("button", { name: "Remove" }));
+    press();
+    expect(confirmed).toHaveBeenLastCalledWith(question);
+    expect(state.calls).toEqual([]);
+    press();
+    expect(state.calls).toEqual([["members:remove", { memberId: member._id }]]);
+    confirmed.mockRestore();
+  });
+
+  it("asks for that of the Children alone, and only for a Parent", () => {
+    state.members = [pat, alex, robin];
+    show();
+    expect(new Set(state.askedFor)).toEqual(new Set(["robin"]));
+    cleanup();
+    state.askedFor = [];
+    render(<Family viewer={{ _id: "robin", name: "Robin", role: "child" } as Doc<"members">} />, { wrapper: MemoryRouter });
+    expect(state.askedFor).toEqual([]);
+  });
 });
 
 describe("the Family page", () => {
