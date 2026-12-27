@@ -146,7 +146,12 @@ export function SaveTemplateForm({ viewer, project, onDone }: { viewer: Doc<"mem
           <WhatIsKept kept={kept} project={now} />
         </>
       )}
-      {isGone && <p role="alert" className="form-msg alert-msg">You can no longer open this Project, so no template can be made of it.</p>}
+      {isGone && (
+        <p role="alert" className="form-msg alert-msg">
+          {/* With a key it was sent, and nobody knows what came of it. */}
+          You can no longer open this Project{typed.key === "" ? ", so no template can be made of it." : ". Look on the page of Projects whether the template was saved."}
+        </p>
+      )}
       {!isGone && error && <p role="alert" className="form-msg alert-msg">{error}</p>}
     </Frame>
   );

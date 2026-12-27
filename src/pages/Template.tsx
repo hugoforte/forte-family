@@ -102,9 +102,12 @@ function TemplateView({ template, viewer, message, onEdit, onDelete }: { templat
   const otherProject = useOtherProject("new");
   const project = useOpenProject();
   const navigate = useNavigate();
-  // Into the form of a new Project, also one that holds something already.
+  const { form } = project;
+  const isSaving = form?.saving === true;
+  // Into the form of a new Project, also one that holds something already, and not
+  // while that one is on its way: it closes with whatever is in it by then.
   function start() {
-    const { form } = project;
+    if (isSaving) return;
     const from = (typed: TypedProject) => ({ ...typed, templateId: template._id, shownTo: startsAt(viewer, template, typed.shownTo), key: "" });
     if (form?.whose === "new") project.change({ typed: from(form.typed) });
     else project.open("new", null, { start: from(NEW_PROJECT) });
@@ -121,8 +124,8 @@ function TemplateView({ template, viewer, message, onEdit, onDelete }: { templat
       <NoConnection />
       {template.start !== "refuse" &&
         (otherProject === null ? (
-          <button type="button" onClick={start} className="btn btn-primary btn-lg">
-            Start a Project from it
+          <button type="button" aria-disabled={isSaving} onClick={start} className="btn btn-primary btn-lg">
+            {isSaving ? "Saving a Project…" : "Start a Project from it"}
           </button>
         ) : (
           <OtherProject whose={otherProject} />

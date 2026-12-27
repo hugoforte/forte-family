@@ -95,7 +95,10 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
     if (saving || waits) return;
     try {
       if (!agree()) return;
-      if (isFrom && !template) throw new ConvexError("You can no longer open that template. Start from another one, or from nothing");
+      // A press that was sent before is sent again also without its template: only the
+      // backend knows by the key whether it added the Project before the answer got
+      // lost. If it did not, it says that the template is gone.
+      if (isFrom && !template && typed.key === "") throw new ConvexError("You can no longer open that template. Start from another one, or from nothing");
       const fields = {
         name: typed.name.trim(),
         color: typed.color,
@@ -108,8 +111,8 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
       // refused rather than overwritten; and the Tasks that the question was about.
       const { status } = opened
         ? await edit({ projectId: opened._id, version: opened.version, ...fields, ...(isShownAnew && current && { shownTo: typed.shownTo, ...toldOf(current) }) })
-        : template
-          ? await start({ templateId: template._id, version: template.version, key, name: fields.name, color: fields.color, shownTo })
+        : isFrom
+          ? await start({ templateId: typed.templateId, version: template?.version ?? 1, key, name: fields.name, color: fields.color, shownTo })
           : await add({ ...fields, shownTo });
       close();
       onDone(status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : `“${fields.name}” was added.`);

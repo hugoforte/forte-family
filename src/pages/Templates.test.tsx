@@ -187,6 +187,11 @@ describe("a Project that is saved as a template", () => {
     backend.tasks = [...backend.tasks, task("late", "Late", { projectId: "trip" }), task("later", "Later", { projectId: "trip" })];
     refresh();
     expect(rowsOf("Not in it")[1]).toMatch(/^2 Tasks have no room,/);
+    // They go in as they stand on the page, so one in a section before others does.
+    backend.projects = backend.projects.map((p) => (p._id === "trip" ? { ...p, sections: [{ id: "first", name: "First" }, { id: "rest", name: "Rest" }] } : p));
+    backend.tasks = [...backend.tasks.map((t) => (t.projectId === "trip" ? { ...t, sectionId: "rest" } : t)), task("newest", "Newest", { projectId: "trip", sectionId: "first" })];
+    refresh();
+    expect(rowsOf("What goes in")![0]).toContain("Newest");
   });
 
   it("says before it saves what goes in, and saves nothing while that is not known, nor where it is nothing", async () => {
@@ -368,6 +373,15 @@ describe("a Project that is saved as a template", () => {
     await press("Cancel");
     expect(confirmed).toHaveBeenLastCalledWith("Leave this without saving what you wrote?");
     expect(alert()).toContain("There is no such Project");
+  });
+
+  it("does not say that nothing was saved when the answer got lost and the Project went since", async () => {
+    await open();
+    backend.losesAnswer = true;
+    await press("Save");
+    projectElsewhere("trip", null);
+    expect(alert()).toBe("You can no longer open this Project. Look on the page of Projects whether the template was saved.");
+    noButton("Save");
   });
 
   it("waits when the Member looks at another page, is in the way of another one, and is asked about at a sign-out", async () => {
@@ -568,11 +582,41 @@ describe("a new Project that starts from a template", () => {
     expect(new Set(sent("projectTemplates:start").map(({ key }) => key)).size).toBe(2);
   });
 
-  it("goes to a Parent first when a Child may only suggest", async () => {
+  it("says that it was added when the answer got lost and the template went since", async () => {
+    await open();
+    type("Start from", "camping");
+    type("Name", "Camping in May");
+    backend.losesAnswer = true;
+    await press("Add");
+    backend.losesAnswer = false;
+    templateElsewhere("camping", null);
+    await press("Add");
+    expect(screen.getByText("“Camping in May” was added.")).toBeInTheDocument();
+    expect(backend.projects.filter(({ name }) => name === "Camping in May")).toHaveLength(1);
+  });
+
+  it("is refused when the press did not get there and the template went since", async () => {
+    await open();
+    type("Start from", "camping");
+    type("Name", "Camping in May");
+    backend.failure = new Error("Server Error");
+    await press("Add");
+    backend.failure = null;
+    templateElsewhere("camping", null);
+    await press("Add");
+    expect(alert()).toContain("There is no such template");
+    expect(sent("projects:add")).toEqual([]);
+    expect(backend.projects).toHaveLength(4);
+  });
+
+  it("goes to a Parent first when a Child may only suggest, also when the answer got lost", async () => {
     backend.levels.theo = "suggest";
     await open(theo);
     type("Start from", "camping");
     type("Name", "Camping in May");
+    backend.losesAnswer = true;
+    await press("Send to a Parent");
+    backend.losesAnswer = false;
     await press("Send to a Parent");
     expect(screen.getByText("Sent to a Parent as a Proposal.")).toBeInTheDocument();
     expect(backend.projects).toHaveLength(4);
@@ -657,6 +701,24 @@ describe("the page of a template", () => {
     const [first, second] = sent("projectTemplates:start");
     expect(second).toMatchObject({ templateId: "present", name: "Camping in May" });
     expect(second.key).not.toBe(first.key);
+  });
+
+  it("leaves the form of a new Project alone while that one is being saved", async () => {
+    const router = show("/tasks/projects");
+    await press("New Project");
+    type("Start from", "camping");
+    type("Name", "Camping in May");
+    let answered = () => {};
+    backend.answer = new Promise((resolve) => (answered = resolve));
+    await press("Add");
+    await go(router, "/tasks/template/present");
+    expect(button("Saving a Project…")).toHaveAttribute("aria-disabled", "true");
+    await press("Saving a Project…");
+    expect(router.state.location.pathname).toBe("/tasks/template/present");
+    await act(async () => answered());
+    await press("Start a Project from it");
+    expect(picked("Start from")).toBe("Birthday of Kim");
+    expect(sent("projectTemplates:start")).toMatchObject([{ templateId: "camping" }]);
   });
 
   it("starts nothing where Access is See", () => {

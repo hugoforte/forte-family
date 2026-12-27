@@ -83,8 +83,8 @@ const START = {
   // The lists that somebody brought in, the newest first.
   imports: [] as StoredImport[],
   templates: [] as StoredTemplate[],
-  // The keys of the presses that saved a template or started from one.
-  presses: [] as string[],
+  // What came of the presses that saved a template or started from one, by their key.
+  presses: {} as Record<string, Result>,
   // What the viewer settled for the Reminders of Tasks.
   reminders: { morningMinutes: null, atTime: false, onGiven: true, showTitles: false, hasDevice: true } as FunctionReturnType<typeof api.taskReminders.settings>,
   // Instead of the answer to a query, by its name: "loading", or an Error.
@@ -265,9 +265,8 @@ function templateAnswer(name: string, args: Asked): unknown {
 // Once for each press.
 function pressed(key: string, run: () => Result): Result {
   const press = `${backend.viewer._id} ${key}`;
-  if (backend.presses.includes(press)) return APPLIED;
-  const result = run();
-  backend.presses = [...backend.presses, press];
+  const result = backend.presses[press] ?? run();
+  backend.presses = { ...backend.presses, [press]: result };
   return result;
 }
 const requireNoMore = (shownTo: string, than: ShownTask, said: string) => {
@@ -279,8 +278,9 @@ function goingIn(p: StoredProject, withDone: boolean, timeZone: string) {
   const [open, done] = [inside(p).filter((t) => !isDone(t)), withDone ? inOrder(inside(p).filter(isDone)).reverse() : []];
   const series = done.flatMap(({ _id, nextId }) => (nextId ? [[_id, nextId]] : []));
   const once = onceEach(open as unknown as Doc<"tasks">[], done as unknown as Doc<"tasks">[], series as Doc<"tasks">["_id"][][]) as unknown as Stored[];
-  const fit = [...open, ...once].slice(0, MAX_IN_TEMPLATE);
-  const tasks = sectionsOf(fit, p.sections, timeZone, p.orders).flatMap((part) => part.tasks.map((t) => ({ ...t, sectionId: part.id || undefined })));
+  const onPage = (some: Stored[]) => sectionsOf(some, p.sections, timeZone, p.orders).flatMap((part) => part.tasks.map((t) => ({ ...t, sectionId: part.id || undefined })));
+  const fit = [...onPage(open), ...once].slice(0, MAX_IN_TEMPLATE);
+  const tasks = onPage(fit);
   return { tasks, repeats: done.length - once.length, tooMany: open.length + once.length - fit.length };
 }
 
