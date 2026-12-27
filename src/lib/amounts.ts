@@ -89,8 +89,8 @@ const of = ({ low, high }: Range, unit: Unit, times = 1): Read => ({ low: low * 
 
 const TWO = new RegExp(`^(${ONE_NUMBER}) ?([a-z]+) (${ONE_NUMBER}) ?([a-z]+)$`, "i");
 const TIMES = new RegExp(`^(\\d{1,2}) ?[x×] ?(${ONE_NUMBER}) ?([a-z]+)$`, "i");
-// 400 g tin, 2 x 400 g tins and 1 14-oz can.
-const EACH_FIRST = new RegExp(`^(?:(\\d{1,2})(?: ?[x×])? )?(${ONE_NUMBER})[ -]?([a-z]+) ([a-z]+)$`, "i");
+// 400 g tin, 2 x 400 g tins and 1 14-oz can. The 1 of "1 1/2 lb bag" counts no bags.
+const EACH_FIRST = new RegExp(`^(?:(\\d{1,2})(?: ?[x×] | (?!\\d\\/\\d|[¼½¾⅓⅔])))?(${ONE_NUMBER})[ -]?([a-z]+) ([a-z]+)$`, "i");
 const EACH_INSIDE = new RegExp(`^(\\d{1,2}) \\((${ONE_NUMBER})[ -]?([a-z]+)\\) ([a-z]+)$`, "i");
 const EACH_LAST = new RegExp(`^(1|an?|one) ([a-z]+) \\((${ONE_NUMBER})[ -]?([a-z]+)\\)$`, "i");
 const PLAIN = new RegExp(`^(?:(${SOME})(?: |(?=[a-z]+\\.?$)|$))?(?:(${SIZE})(?: |$))?(fl\\.? oz|[a-z]+\\.?)?$`, "i");
@@ -112,10 +112,12 @@ function readAmount(text: string): Read | null {
   }
   // 1 lb 4 oz.
   const [, n1, u1, n2, u2] = TWO.exec(text) ?? [];
-  if (n1) {
-    const [big, small] = [unitOf(u1), unitOf(u2)];
+  // "1 to 2 lb" is no such one.
+  const big = n1 && unitOf(u1);
+  if (big) {
+    const small = unitOf(u2);
     const [a, b] = [rangeOf(n1), rangeOf(n2)];
-    if (!big || !small || !a || !b || big.kind !== small.kind || big.size <= small.size) return null;
+    if (!small || !a || !b || big.kind !== small.kind || big.size <= small.size) return null;
     const all = a.low * big.size + b.low * small.size;
     return { low: all, high: all, unit: big };
   }

@@ -37,6 +37,8 @@ describe("amounts of the same kind are added up", () => {
     [["2 dl", "5 cl"], "250 ml"],
     [["200-300 g", "200 g"], "400-500 g"],
     [["500-600 g", "500-600 g"], "1-1.2 kg"],
+    [["1 to 2 lb", "1 to 2 lb"], "2-4 lb"],
+    [["1/2 to 3/4 cup", "1 cup"], "1 1/2 to 1 3/4 cups"],
     [["1 liter", "1 litre"], "2 l"],
     // tsp, tbsp and cup.
     [["1/2 cup", "4 tbsp"], "3/4 cup"],
@@ -69,6 +71,10 @@ describe("amounts of the same kind are added up", () => {
     [["2 x 400 g tins", "1 x 400 g tin"], "3 tins (400 g each)"],
     [["2 x 400 g", "200 g"], "1 kg"],
     [["200 g can", "200 g can"], "2 cans (200 g each)"],
+    // One bag of a pound and a half, and not one of half a pound.
+    [["1 1/2 lb bag", "1 1/2 lb bag"], "2 bags (1 1/2 lb each)"],
+    [["1½-oz packet", "1½-oz packet"], "2 packets (1½ oz each)"],
+    [["2 x 1/2 lb bags", "1 x 1/2 lb bag"], "3 bags (1/2 lb each)"],
     [["1/2 pint", "1/4 pint"], "3/4 pint"],
     [["2 pt", "1 pint"], "3 pints"],
   ])("%j is %s", (amounts, all) => expect(sum(...amounts)).toBe(all));
@@ -99,6 +105,8 @@ describe("what cannot be added up", () => {
     [["3-2", "1"], "3-2 + 1"],
     [["1 lb 4 g", "1 lb"], "1 lb 4 g + 1 lb"],
     [["8 oz 8 oz", "8 oz"], "8 oz 8 oz + 8 oz"],
+    // Two packets of a quarter ounce, or some of two and a quarter.
+    [["2 1/4-oz packets", "1 packet"], "2 1/4-oz packets + 1 packet"],
   ])("%j stands side by side: %s", (amounts, all) => expect(sum(...amounts)).toBe(all));
 
   it("is said how many times when it is the same", () => {
@@ -184,5 +192,63 @@ describe("for more people or for fewer", () => {
             // Nor much more: a third more at the most.
             expect(gets, said).toBeLessThanOrEqual(needs * 1.34);
           }
+  });
+});
+
+// Lines by chance, always the same ones, of which this knows by itself how much each is.
+describe("any lines together", () => {
+  let seed = 7;
+  const chance = () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed / 2147483647;
+  };
+  const oneOf = <T,>(from: readonly T[]): T => from[Math.floor(chance() * from.length)];
+  const NUMBERS: readonly (readonly [string, number, number])[] = [
+    ...([["1", 1], ["2", 2], ["3", 3], ["12", 12], ["1/4", 1 / 4], ["½", 1 / 2], ["2/3", 2 / 3], ["1 1/2", 3 / 2], ["1½", 3 / 2], ["2 ⅓", 7 / 3], ["1.25", 5 / 4], ["0,5", 1 / 2]] as const).map(([text, size]) => [text, size, size] as const),
+    ["2-3", 2, 3],
+    ["1 to 2", 1, 2],
+  ];
+  // How a line writes a unit, how a sum does, and how much of its kind that is.
+  const UNITS: readonly (readonly [kind: string, size: number, ...names: string[]])[] = [
+    ...([["weight", 1, " g", "g", " grams"], ["weight", 1000, " kg", "kg", " Kilo"], ["volume", 1, " ml"], ["volume", 10, " cl"], ["volume", 100, " dl"], ["volume", 1000, " l", " liters"]] as const),
+    ...([["spoons", 1, " tsp", " t", " teaspoons"], ["spoons", 3, " tbsp", " T", " Tbsp."], ["spoons", 48, " cups", " cup", " c."], ["pounds", 1, " oz", " ounces"], ["pounds", 16, " lb", "lbs", " pounds"]] as const),
+    ...([["fl oz", 1, " fl oz", " fl. oz"], ["pint", 1, " pints", " pint", " pt"], ["count", 1, ""], ["count", 12, " dozen"], ["large", 1, " large"], ["can", 1, " cans", " can"], ["clove", 1, " cloves", " clove"], ["package", 1, " packages", " package", " pkgs"]] as const),
+  ];
+  const CAN = "can of 14 oz";
+  type Amount = { kind: string; low: number; high: number };
+  function anyLine(): { text: string } & Amount {
+    const [text, low, high] = oneOf(NUMBERS);
+    if (chance() < 0.1) return { text: oneOf(["1 (14 oz) can", "1 can (14 oz)", "1 14-oz can"]), kind: CAN, low: 1, high: 1 };
+    if (chance() < 0.1) return { text: oneOf(["1 lb 4 oz", "1 pound 4 ounces"]), kind: "pounds", low: 20, high: 20 };
+    const [kind, size, ...names] = oneOf(UNITS);
+    return { text: text + oneOf(names), kind, low: low * size, high: high * size };
+  }
+
+  const valueOf = (number: string) => number.split(" ").reduce((all, one) => all + (one.includes("/") ? Number(one.split("/")[0]) / Number(one.split("/")[1]) : Number(one)), 0);
+  function readSum(text: string): Amount {
+    const [, numbers, rest] = /^([\d./]+(?: \d\/\d)?(?:(?:-| to )[\d./]+(?: \d\/\d)?)?)(.*)$/.exec(text)!;
+    const [low, high = low] = numbers.split(/-| to /).map(valueOf);
+    if (/^ cans? \(14 oz(?: each)?\)$/.test(rest)) return { kind: CAN, low, high };
+    const unit = UNITS.find(([, , ...names]) => names.includes(rest));
+    if (!unit) throw new Error(`“${text}” is in no unit that this knows`);
+    return { kind: unit[0], low: low * unit[1], high: high * unit[1] };
+  }
+
+  it("come to no less than they are, and each kind by itself", () => {
+    for (let round = 0; round < 3_000; round++) {
+      const lines = Array.from({ length: 1 + Math.floor(chance() * 6) }, () => ({ ...anyLine(), times: oneOf([1, 1, 1, 2, 1 / 2, 3 / 4, 7 / 4, 4 / 3, 5 / 3, 7 / 6, 9 / 8]) }));
+      const said = sumOf(lines.map(({ text, times }) => ({ amount: text, times })))!;
+      const about = `${lines.map(({ text, times }) => `${times} × ${text}`).join(", ")} is ${said}`;
+      const needs = new Map<string, Amount>();
+      for (const { kind, low, high, times } of lines) needs.set(kind, { kind, low: (needs.get(kind)?.low ?? 0) + low * times, high: (needs.get(kind)?.high ?? 0) + high * times });
+      const got = said.split(" + ").map((part) => lines.find(({ text }) => text === part) ?? readSum(part));
+      expect(got.map(({ kind }) => kind), about).toEqual([...needs.keys()]);
+      for (const { kind, low, high } of got) {
+        expect(low, about).toBeGreaterThanOrEqual(needs.get(kind)!.low - 1e-6);
+        expect(high, about).toBeGreaterThanOrEqual(needs.get(kind)!.high - 1e-6);
+        // Nor much more: a third, or one more of what nobody buys a part of.
+        expect(high, about).toBeLessThanOrEqual(needs.get(kind)!.high * 1.34 + 1);
+      }
+    }
   });
 });

@@ -177,6 +177,34 @@ describe("what a Recipe needs", () => {
     expect(all("5-spice powder\n5-spice powder\nParsley\nParsley")).toEqual(["5-spice powder", "Parsley"]);
   });
 
+  // Listed once and without a word, the Family would buy half of it.
+  it.each([
+    "1-1/2 cups flour",
+    "1/2-3/4 cup water",
+    "1½-2 cups water",
+    "1⁄2 cup sugar",
+    "⅛ tsp cayenne",
+    "1⅛ tsp salt",
+    ".5 lb butter",
+    "an 8-ounce steak",
+    "seven onions",
+    "twelve eggs",
+    "a dozen eggs",
+    "a couple of onions",
+    "several onions",
+    "can tomatoes",
+    "a handful spinach",
+    "heaping cup sugar",
+  ])("says how many times “%s” is needed, which it does not read", (line) => {
+    expect(all(line)).toEqual([line]);
+    expect(all(`${line}\n${line}`)).toEqual([`${line}: × 2`]);
+    expect(thingsOf([{ ingredients: line, times: 1.5 }], []).map(({ amount }) => amount)).toEqual(["× 1 1/2"]);
+  });
+
+  it("says no such thing of a name that has a number in it", () => {
+    for (const line of ["5-spice powder", "2% milk", "Canned tomatoes", "Cupcakes", "Half & half", "Salt & pepper"]) expect(all(`${line}\n${line}`)).toEqual([line]);
+  });
+
   it("is pepper as well as peppers", () => {
     expect(all("2 peppers, sliced\nPepper", ["Peppers"])).toEqual(["Peppers: 2", "Pepper"]);
     expect(all("1 tsp pepper", ["Peppers"])).toEqual(["pepper: 1 tsp"]);

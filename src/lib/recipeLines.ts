@@ -178,9 +178,11 @@ export function thingsOf(sources: readonly Source[], onList: readonly string[]):
   });
 }
 
-// "2 eggs + 1 yolk" is a name with numbers in it, so nothing is worked out of it. Needed
-// twice, it says so.
-const HOLDS_NUMBER = new RegExp(String.raw`${ONE_MORE.source}|\b(?:half an?|one|two|three|four|five|six)\b`, "iu");
+// "2 eggs + 1 yolk", "⅛ tsp salt" and "a dozen eggs" are names that say how much, so
+// nothing is worked out of them. Needed twice, they say so. "2% milk" and "5-spice powder"
+// say no such thing.
+const HOW_MANY = "half(?! (?:and|&) half)(?<!half (?:and|&) half)|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozens?|couple|few|several";
+const HOLDS_NUMBER = new RegExp(String.raw`\p{N}(?!\p{N}*(?:%|-\p{L}))|\b(?:${HOW_MANY})\b|\p{N}-(?:${SHORTS}|${PACK})\b|^(?:an? )?(?:${SIZE} )?${PACK} `, "iu");
 function timesOf({ name, wants }: Thing): string | undefined {
   const times = wants.reduce((all, one) => all + one.times, 0);
   return times !== 1 && HOLDS_NUMBER.test(name) ? `× ${timesInWords(times)}` : undefined;
