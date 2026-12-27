@@ -371,7 +371,7 @@ function Imports({ onDone }: { onDone: (message: string | { lost: string }) => v
                   ) : projectId ? "In a Project" : "In no Project"}
                 </p>
                 {read < total && takenBack === 0 && sending?.key !== key && (
-                  <p className="meta">Only {count(read)} of {linesText(total)} came in. Bring in the same list again for the rest.</p>
+                  <p className="meta">Only {count(read)} of {linesText(total)} came in. Bring in the same list again for the rest. A line whose Task is done or was changed by then comes in once more.</p>
                 )}
               </div>
               {takenBack < came && sending?.key !== key && (

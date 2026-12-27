@@ -378,7 +378,7 @@ describe("bringing it in", () => {
     expect(status()[0]).toBe("50 Tasks came in. Your list is still here.");
     expect(main().getAllByRole("status")[0]).toHaveFocus();
     expect(status()).toContain("20 Tasks in no Project");
-    expect(lists()).toEqual([expect.stringContaining("Only 50 of 70 lines came in. Bring in the same list again for the rest.")]);
+    expect(lists()).toEqual([expect.stringContaining("Only 50 of 70 lines came in. Bring in the same list again for the rest. A line whose Task is done or was changed by then comes in once more.")]);
     await press("Bring in 20 Tasks");
     expect(titles().slice(-70)).toEqual(many(70));
   });
