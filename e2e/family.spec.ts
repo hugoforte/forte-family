@@ -351,9 +351,7 @@ test("a Child adds and deletes an Event of their own at once, and one for everyo
   await expect(asked).toContainText("Pat Example said yes. The Event is on the calendar.");
   await parent.goto(address);
   await expect(inWeek(parent, everyones)).toHaveCount(1);
-  await parent.getByRole("link", { name: "Next week" }).click();
-  await expect(parent).not.toHaveURL(address);
-  const second = parent.url();
+  const second = await openNextWeek(parent);
   await expect(inWeek(parent, everyones)).toHaveCount(1);
   await parent.goto("/activity");
   await expect(parent.getByRole("list", { name: "Activity" }).getByText("Add an Event that repeats for the whole Family").first()).toBeVisible();
