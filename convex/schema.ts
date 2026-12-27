@@ -729,7 +729,8 @@ export default defineSchema({
     .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"]),
 
   // Tasks (ADR-0014): things to do that a tick finishes, with no Points. Only
-  // lib/taskAccess.ts, lib/tasks.ts and lib/projects.ts name these four tables.
+  // lib/taskAccess.ts, lib/tasks.ts and lib/projects.ts name these four tables,
+  // and lib/taskReminders.ts the fifth, taskReminders.
   // Words that a later version may add to (status, shownTo) are strings, which
   // the code checks, so that taking a version back leaves no row that the schema
   // refuses.
@@ -831,6 +832,29 @@ export default defineSchema({
     notes: v.optional(v.string()),
     subtasks: v.array(v.object({ id: v.string(), title: v.string(), done: v.boolean() })),
   }).index("by_task", ["taskId"]),
+
+  // The Reminders of Tasks that a Member wants (lib/taskReminders.ts), and what
+  // they were told already. No row: none but of what is given to them. In a
+  // table of its own, so that a version from before it can be deployed again.
+  taskReminders: defineTable({
+    memberId: v.id("members"),
+    // When their morning is, in minutes past midnight on the wall clock of the
+    // time zone; both absent: no notice then.
+    morningMinutes: v.optional(v.number()),
+    timeZone: v.optional(v.string()),
+    // At the time of each Task that has one.
+    atTime: v.boolean(),
+    // When someone gives them a Task.
+    onGiven: v.boolean(),
+    // Whether a notice says the titles.
+    showTitles: v.boolean(),
+    // The last day whose morning is over, by its number in that time zone, and
+    // the instant up to which they were told what is due.
+    morningDay: v.optional(v.number()),
+    toldUntil: v.optional(v.number()),
+    // What was given to them in the last minute, and since when it waits.
+    given: v.optional(v.object({ at: v.number(), taskIds: v.array(v.id("tasks")) })),
+  }).index("by_member", ["memberId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

@@ -101,7 +101,7 @@ An Event of which the app knows only the times, because Google marks it private 
 _Avoid_: Blocked, private event, unavailable
 
 **Reminder**:
-A message at a set time to the Member it concerns, such as a Dose to take or a Chore that is due; a Chore open to any Child reminds every Child.
+A message at a set time to the Member it concerns, such as a Dose to take or a Chore that is due; a Chore open to any Child reminds every Child. Of their Tasks, each Member settles which they get: in the morning how many are due that day and how many are late, at the time of one that has a time, and when someone gives them one.
 _Avoid_: Ping, nudge
 
 ## Tasks and rewards

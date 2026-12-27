@@ -2,7 +2,8 @@
 // the Area is half the question: every function here also asks whether this
 // Member may see this Task. lib/tasks.ts and lib/projects.ts write them, and open
 // each through here first. taskAccess.test.ts fails when any other file names one
-// of the tables.
+// of the tables, but for the settings of a Member's Reminders, which
+// lib/taskReminders.ts keeps.
 //
 // A Task in a Project is seen by whoever sees the Project, and says nothing of
 // its own about it.
@@ -16,11 +17,12 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
+import { atMinutes, dayOf } from "./repeat";
 import { ruleOf } from "./taskRepeats";
 import { decideProject, decideTask, MAX_FINISHED_SHOWN, mayChooseWhoSees, maySeeTask, TASK_SHOWN_TO, whoSees, type ShownTask, type Viewer } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "projects"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "projects"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
@@ -286,18 +288,24 @@ function projectReader(ctx: QueryCtx, viewer: Asking, members: Doc<"members">[],
   };
 }
 
-// The first Tasks of the viewer's own list: what is given to them, and their own
-// for Anyone that is in no Project. An open one in a finished Project is on no
-// list, only on the Project's page.
-async function firstOfMine(ctx: QueryCtx, viewer: Asking, members: Doc<"members">[], projectOfTask: ReturnType<typeof projectReader>, status: Status, limit: number) {
-  const { member } = viewer;
+// Whether one that is given to the viewer, or their own for Anyone, is on their
+// own list. An open one in a finished Project is on no list, only on the
+// Project's page.
+function onTheirList(viewer: Asking, members: Doc<"members">[], projectOfTask: ReturnType<typeof projectReader>, status: Status) {
   const roles = new Map(members.map((m) => [m._id, m.role]));
-  const isOnIt = async (task: Doc<"tasks">) => {
+  return async (task: Doc<"tasks">): Promise<boolean> => {
     if (task.projectId === undefined) return maySeeTask(viewer, { ...task, ownerRole: roles.get(task.ownerId) });
     const project = await projectOfTask(task.projectId);
     return project !== undefined && (status === "done" || project.status === "open");
   };
-  return await firstOf([{ rows: givenTo(ctx, member._id, status), keep: isOnIt }, { rows: looseFor(ctx, member._id, undefined, status), keep: isOnIt }], status, limit);
+}
+
+// The first Tasks of the viewer's own list: what is given to them, and their own
+// for Anyone that is in no Project.
+async function firstOfMine(ctx: QueryCtx, viewer: Asking, members: Doc<"members">[], projectOfTask: ReturnType<typeof projectReader>, status: Status, limit: number) {
+  const { member } = viewer;
+  const keep = onTheirList(viewer, members, projectOfTask, status);
+  return await firstOf([{ rows: givenTo(ctx, member._id, status), keep }, { rows: looseFor(ctx, member._id, undefined, status), keep }], status, limit);
 }
 
 // The first of the Tasks that the viewer may see, but for their own Private ones
@@ -419,6 +427,81 @@ export async function readTask(ctx: QueryCtx, asking: Caller, taskId: string) {
     remove: decideTask(viewer, { ask: "delete", ...task }),
     mayChooseWhoSees: mayChooseWhoSees(viewer, { ownerId: task.ownerId, ownerRole }),
   };
+}
+
+// --- For Reminders (lib/taskReminders.ts). No caller asks for these: a job does,
+// about one Member. Each gives open Tasks of that Member's own list, as it is at
+// this moment, and nothing once they left or their Access is Off. --------------
+
+// More than a list of a day ever has.
+export const MAX_REMINDED = 1000;
+
+async function theirList(ctx: QueryCtx, memberId: Doc<"members">["_id"]) {
+  const member = await ctx.db.get("members", memberId);
+  const viewer = member && (await viewerOf(ctx, { kind: "member", member }));
+  if (!viewer || viewer.level === "off") return null;
+  const members = await allMembers(ctx);
+  return onTheirList(viewer, members, projectReader(ctx, viewer, members, []), "open");
+}
+
+const DAY_MINUTES = 24 * 60;
+// Clocks are at most 14 hours from UTC, and a time that they skip is an hour later.
+const FURTHEST_CLOCK = 15 * 60;
+
+// Those that sort from one minute to another (sortAtOf), and are wanted. It reads
+// no other ones, and no done one.
+async function onListBetween(ctx: QueryCtx, memberId: Doc<"members">["_id"], [first, last]: [number, number], isWanted: (task: Doc<"tasks">) => boolean): Promise<Doc<"tasks">[]> {
+  const isOnIt = await theirList(ctx, memberId);
+  if (!isOnIt) return [];
+  // The others do not count for the limit, or late ones would hide today's.
+  const keep = async (task: Doc<"tasks">) => isWanted(task) && (await isOnIt(task));
+  const given = ctx.db.query("tasks").withIndex("by_assignee_status_sort", (q) => q.eq("assigneeId", memberId).eq("status", "open").gte("sortAt", first).lte("sortAt", last));
+  const loose = ctx.db
+    .query("tasks")
+    .withIndex("by_owner_project_assignee_status_sort", (q) =>
+      q.eq("ownerId", memberId).eq("projectId", undefined).eq("assigneeId", undefined).eq("status", "open").gte("sortAt", first).lte("sortAt", last),
+    );
+  return await firstOf([{ rows: given, keep }, { rows: loose, keep }], "open", MAX_REMINDED);
+}
+
+// When a Task that has a time is due.
+export const momentOf = ({ dueDay, dueMinutes, timeZone }: Doc<"tasks">): number | undefined =>
+  dueDay === undefined || dueMinutes === undefined || timeZone === undefined ? undefined : atMinutes(dueDay, dueMinutes, timeZone);
+
+// Those with a time that is after one instant and not after another, soonest first.
+export async function dueBetween(ctx: QueryCtx, memberId: Doc<"members">["_id"], after: number, until: number): Promise<{ task: Doc<"tasks">; at: number }[]> {
+  const minuteOf = (at: number) => Math.floor(at / 60_000);
+  const atOf = (task: Doc<"tasks">) => momentOf(task) ?? Infinity;
+  const tasks = await onListBetween(ctx, memberId, [minuteOf(after) - FURTHEST_CLOCK, minuteOf(until) + FURTHEST_CLOCK], (task) => atOf(task) > after && atOf(task) <= until);
+  return tasks.map((task) => ({ task, at: atOf(task) })).sort((a, b) => a.at - b.at);
+}
+
+// The day on which a Task is due by the calendar of a time zone. One with a time
+// is due at one moment, which another clock may show on another day.
+function dueDayIn(task: Doc<"tasks">, timeZone: string): number {
+  const at = momentOf(task);
+  return at === undefined ? task.dueDay! : dayOf(at, timeZone);
+}
+
+// Those due on a day of that calendar.
+export const dueOnDay = async (ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string): Promise<Doc<"tasks">[]> =>
+  await onListBetween(ctx, memberId, [(day - 2) * DAY_MINUTES, (day + 3) * DAY_MINUTES], (task) => dueDayIn(task, timeZone) === day);
+
+// Those that were due before that day. It reads each open one that is late, so it
+// is asked for a notice that goes out, and not at each look.
+export const dueBefore = async (ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string): Promise<Doc<"tasks">[]> =>
+  await onListBetween(ctx, memberId, [0, (day + 2) * DAY_MINUTES], (task) => dueDayIn(task, timeZone) < day);
+
+// Which of these Tasks are given to them.
+export async function stillGivenTo(ctx: QueryCtx, memberId: Doc<"members">["_id"], taskIds: readonly Doc<"tasks">["_id"][]): Promise<Doc<"tasks">[]> {
+  const keep = await theirList(ctx, memberId);
+  if (!keep) return [];
+  const still: Doc<"tasks">[] = [];
+  for (const id of taskIds) {
+    const task = await ctx.db.get("tasks", id);
+    if (task?.assigneeId === memberId && task.status === "open" && (await keep(task))) still.push(task);
+  }
+  return still;
 }
 
 // --- Projects. ----------------------------------------------------------------

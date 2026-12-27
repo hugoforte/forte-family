@@ -100,7 +100,8 @@ describe("the made-up Family's calendars", () => {
     }
     read.mockRestore();
     expect(asked.map((kinds) => [...kinds])).toEqual([[true], [true], [true], [true], [true], [true], [false]]);
-  });
+    // It reads all the calendars for each of seven days: seconds, even on a PC with nothing else to do.
+  }, 30_000);
 
   it("are not there, nor anything that reads one, where the made-up Family may not be", async () => {
     vi.stubEnv("ALLOW_DEMO_SEED", "");

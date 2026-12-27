@@ -30,6 +30,8 @@ self.addEventListener("push", (event) => {
       body: message.body || "",
       icon: "/apple-touch-icon.png",
       data: { url: appUrl(message.url) },
+      // A second copy of one takes its place.
+      ...(typeof message.tag === "string" && { tag: message.tag }),
     }),
   );
 });

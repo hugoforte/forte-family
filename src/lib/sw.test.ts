@@ -68,6 +68,12 @@ describe("the service worker", () => {
     });
   });
 
+  it("shows a second copy in the place of the first, by the tag that both have", async () => {
+    const { self, fire } = loadWorker([]);
+    await fire("push", { data: { json: () => ({ title: "A Task is due", body: "Open the app to see it.", url: "/tasks", tag: "tasks-due-1" }) } });
+    expect(self.registration.showNotification).toHaveBeenCalledWith("A Task is due", expect.objectContaining({ tag: "tasks-due-1" }));
+  });
+
   it("opens only this app's pages, whatever the url says", async () => {
     for (const url of ["https://evil.example/x", "//evil.example/x", "/\\evil.example/x", "javascript:alert(1)", 42]) {
       const { self, fire } = loadWorker([]);

@@ -649,6 +649,8 @@
   .input[type="file"] { padding: 0.4375rem 0.5rem; }
   .input::file-selector-button { min-height: 1.875rem; margin-right: 0.625rem; padding: 0 0.75rem; border-radius: 999px; font-size: 0.875rem; }
   .select { -webkit-appearance: none; appearance: none; padding-right: 2.5rem; background: var(--ff-arrow) var(--ff-field); }
+  /* Of times: on a small phone with large text they need the room. */
+  .select.times { padding-right: min(2.5rem, 11vw); padding-left: min(0.875rem, 4vw); }
   /* A select in a row, beside its label. */
   .level-select { width: auto; min-height: 2.75rem; margin-top: 0; }
   /* As wide as its words: Safari makes a legend as wide as its fieldset. */

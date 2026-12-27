@@ -4,9 +4,21 @@
 import { v, type Infer } from "convex/values";
 import { env } from "../_generated/server";
 
-// url is a path in the app; the service worker opens nothing else.
-export const pushMessageValidator = v.object({ title: v.string(), body: v.string(), url: v.string() });
+// url is a path in the app; the service worker opens nothing else. Of two with
+// one tag a device shows the second in the place of the first.
+export const pushMessageValidator = v.object({ title: v.string(), body: v.string(), url: v.string(), tag: v.optional(v.string()) });
 export type PushMessage = Infer<typeof pushMessageValidator>;
+
+// What a push about Tasks is about, to one Member (lib/taskReminders.ts): the
+// Tasks due on a day, those due after one instant and up to another, or those
+// given to them. Ids and times only: Convex keeps the arguments of a job, so the
+// words are made when it is sent.
+export const taskNoticeValidator = v.union(
+  v.object({ kind: v.literal("morning"), day: v.number() }),
+  v.object({ kind: v.literal("due"), after: v.number(), until: v.number() }),
+  v.object({ kind: v.literal("given"), at: v.number(), taskIds: v.array(v.id("tasks")) }),
+);
+export type TaskNotice = Infer<typeof taskNoticeValidator>;
 
 export type Vapid = { publicKey: string; privateKey: string; subject: string };
 
