@@ -86,6 +86,24 @@ for (const who of ["parent", "child"] as const) {
       await page.getByRole("button", { name: "Cancel" }).tap();
       await expect(page.getByRole("heading", { level: 2, name: "Steps" })).toBeVisible();
     });
+
+    test("opens the form of a new Recipe and gives it a link that is none, also with text twice as large, and it does not scroll sideways", async ({ page }) => {
+      await page.goto("/food/recipes");
+      await page.getByRole("button", { name: "New Recipe" }).tap();
+      const form = page.getByRole("form", { name: "New Recipe" });
+      // It loads until the list says who may have a page read.
+      await expect(form.getByRole("button", { name: "Read it" })).toBeVisible();
+      await expectPage(page, "New Recipe");
+      // Refused in the form, so no page is read.
+      const link = form.getByLabel("Link (optional)");
+      await link.fill(`http://example.com/${"a-long-name-".repeat(10)}`);
+      await form.getByRole("button", { name: "Read it" }).tap();
+      await expect(form.getByRole("alert")).toHaveText("A link begins with https:// and the name of a site");
+      await expectPage(page, "New Recipe");
+      await link.fill("");
+      await form.getByRole("button", { name: "Cancel" }).tap();
+      await expect(page.getByRole("button", { name: "New Recipe" })).toBeVisible();
+    });
   });
 }
 
