@@ -775,7 +775,11 @@ export default defineSchema({
     .index("by_owner_project_shown_status_sort", ["ownerId", "projectId", "shownTo", "status", "sortAt"])
     .index("by_project_status_sort", ["projectId", "status", "sortAt"])
     .index("by_project_assignee_status_sort", ["projectId", "assigneeId", "status", "sortAt"])
-    .index("by_shown_status_sort", ["shownTo", "status", "sortAt"]),
+    .index("by_shown_status_sort", ["shownTo", "status", "sortAt"])
+    // For Reminders, which ask what is due at a moment: sortAt is a time on the clock
+    // of the Task. Those without a time have no zone.
+    .index("by_assignee_status_zone_sort", ["assigneeId", "status", "timeZone", "sortAt"])
+    .index("by_owner_project_assignee_status_zone_sort", ["ownerId", "projectId", "assigneeId", "status", "timeZone", "sortAt"]),
 
   // The rule of a Task that repeats, on the one that is open now. In a table of
   // its own, so that a version from before it can be deployed again: the Task is a

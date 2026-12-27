@@ -22,7 +22,7 @@ import type { Caller } from "./access";
 import { hasDevice } from "./notify";
 import { vapid, type PushMessage, type TaskNotice } from "./pushConfig";
 import { atMinutes, dayOf, isTimeZone } from "./repeat";
-import { dueBetween, dueOnDay, lateOnDay, momentOf, requireViewer, stillGivenTo } from "./taskAccess";
+import { dueBetween, dueOnDay, lateOnDay, membersOnce, momentOf, requireViewer, stillGivenTo } from "./taskAccess";
 import { LOOKS_EVERY, MORNINGS, noticeOf } from "./taskNotices";
 
 type Row = Doc<"taskReminders">;
@@ -122,13 +122,14 @@ const sendsAny = (): boolean => env.ALLOW_DEMO_SEED !== "true" && vapid() !== nu
 // Every quarter of an hour.
 export async function lookForDue(ctx: MutationCtx): Promise<void> {
   if (!sendsAny()) return;
+  const members = membersOnce(ctx);
   for (const row of await allRows(ctx)) {
-    await tellMorning(ctx, row);
-    await tellDue(ctx, row, LOOKS_EVERY);
+    await tellMorning(ctx, row, members);
+    await tellDue(ctx, row, LOOKS_EVERY, members);
   }
 }
 
-async function tellMorning(ctx: MutationCtx, row: Row): Promise<void> {
+async function tellMorning(ctx: MutationCtx, row: Row, members: ReturnType<typeof membersOnce>): Promise<void> {
   const { memberId, morningMinutes, timeZone, morningDay = -Infinity } = row;
   if (morningMinutes === undefined || timeZone === undefined) return;
   const now = Date.now();
@@ -136,20 +137,20 @@ async function tellMorning(ctx: MutationCtx, row: Row): Promise<void> {
   if (morningDay >= day) return;
   await ctx.db.patch("taskReminders", row._id, { morningDay: day });
   if (now - atMinutes(day, morningMinutes, timeZone) >= TOLD_WITHIN || !(await hasDevice(ctx, memberId))) return;
-  if ((await dueOnDay(ctx, memberId, day, timeZone, now)).length > 0) await send(ctx, memberId, { kind: "morning", day });
+  if ((await dueOnDay(ctx, memberId, day, timeZone, now, members)).length > 0) await send(ctx, memberId, { kind: "morning", day });
 }
 
 // Tells of what came due since they were told last, and sets a job at each minute
 // `ahead` at which something is due, so that it is told on time. What comes to be
 // due before the next look, and after this one, gets its job from noteDue.
-async function tellDue(ctx: MutationCtx, row: Row, ahead: number): Promise<void> {
+async function tellDue(ctx: MutationCtx, row: Row, ahead: number, members = membersOnce(ctx)): Promise<void> {
   const { memberId, atTime } = row;
   if (!atTime) return;
   const now = Date.now();
   const after = Math.max(row.toldUntil ?? now, now - TOLD_WITHIN);
   await ctx.db.patch("taskReminders", row._id, { toldUntil: Math.max(row.toldUntil ?? now, now) });
   if (!(await hasDevice(ctx, memberId))) return;
-  const moments = (await dueBetween(ctx, memberId, after, now + ahead)).map(({ at }) => at);
+  const moments = (await dueBetween(ctx, memberId, after, now + ahead, members)).map(({ at }) => at);
   if (moments.some((at) => at <= now)) await send(ctx, memberId, { kind: "due", after, until: now });
   for (const at of new Set(moments.filter((one) => one > now))) await ctx.scheduler.runAt(at, internal.taskReminders.due, { memberId });
 }

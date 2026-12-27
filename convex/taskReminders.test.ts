@@ -8,7 +8,7 @@ import crons from "./crons";
 import { dayOf } from "./lib/repeat";
 import { MAX_REMINDED } from "./lib/taskAccess";
 import { MORNINGS } from "./lib/taskNotices";
-import { GIVEN_AFTER, WORTH_FOR, type ReminderSettings } from "./lib/taskReminders";
+import { GIVEN_AFTER, lookForDue, WORTH_FOR, type ReminderSettings } from "./lib/taskReminders";
 import { sortAtOf } from "./lib/taskRules";
 import { MAX_ATTEMPTS, RETRY_AFTER_MS } from "./pushNode";
 import { add, approve, change, everybody, MILK, newest, put, putProject, read, refusal, setAccess, toldOf, type Family, type Person, type Row } from "./test.tasks";
@@ -726,7 +726,8 @@ describe("at the time of a Task", () => {
   });
 
   it("is an hour later on the night that skips it, and at the first of two on the night that has it twice", async () => {
-    for (const [day, hour, expected] of [[Date.UTC(2027, 2, 14), 2.5, 3.5 + 4], [Date.UTC(2027, 10, 7), 1.5, 1.5 + 4]] as const) {
+    // The third: five minutes before the clock shows one o'clock again.
+    for (const [day, hour, expected] of [[Date.UTC(2027, 2, 14), 2.5, 3.5 + 4], [Date.UTC(2027, 10, 7), 1.5, 1.5 + 4], [Date.UTC(2027, 10, 7), 1 + 55 / 60, 1 + 55 / 60 + 4]] as const) {
       service.got = [];
       vi.setSystemTime(day);
       const f = await family();
@@ -1029,6 +1030,58 @@ describe("what it costs", () => {
     vi.stubEnv("VAPID_PRIVATE_KEY", "");
     await clockTo(f, at(12, 0, 1));
     expect(await names(f)).toEqual([]);
+  });
+
+  // How many documents the look at eight reads, when each of the four Members has one
+  // Task that is due then, and so many others over some days, from today on or from
+  // another day: half of them with a time in the afternoon, on two clocks, and one in
+  // five for Anyone.
+  const readsOfALook = async (settings: Partial<ReminderSettings>, others: number, days: number, from = TODAY) => {
+    vi.setSystemTime(at(6));
+    const f = await family();
+    const members = (Object.keys(DEVICES) as Person[]).map((who) => f.ids[who]);
+    for (const who of Object.keys(DEVICES) as Person[]) await settle(f, who, settings);
+    for (const [i, memberId] of members.entries()) await put(f, `due ${i}`, { ownerId: f.ids.pat, assigneeId: memberId, shownTo: "everyone", ...atTime(8) });
+    for (let i = 0; i < others; i++) {
+      const memberId = members[i % 4];
+      const whose = i % 5 === 0 ? { ownerId: memberId } : { ownerId: f.ids.pat, assigneeId: memberId, shownTo: "everyone" };
+      const time = { dueMinutes: 12 * 60 + ((i * 7) % 720), timeZone: i % 3 === 0 ? "Pacific/Kiritimati" : NY };
+      await put(f, `${i}`, { ...whose, dueDay: from + (i % days), ...(i % 8 < 4 && time) });
+    }
+    vi.setSystemTime(at(8));
+    return await f.t.run(async (ctx) => {
+      await lookForDue(ctx);
+      return (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+    });
+  };
+
+  it("is as little to read with 500 open Tasks as with 50, and as with none but for one on each clock", { timeout: 60_000 }, async () => {
+    expect(await readsOfALook({ atTime: true }, 0, 1)).toBe(28);
+    // Two clocks more in some lists, three in others.
+    expect(await readsOfALook({ atTime: true }, 50, 2)).toBe(37);
+    expect(await readsOfALook({ atTime: true }, 500, 2)).toBe(40);
+    // Once a day the morning reads what is due on that day, and not the days around it.
+    expect(await readsOfALook({ ...MORNING, atTime: true }, 500, 14, TODAY - 7)).toBe(108);
+  });
+
+  it("reads the Members once for all, and not where nothing is due", async () => {
+    // A Member more is one document more for each time that they are read.
+    const withMoreMembers = async (others: number, isDue: boolean) => {
+      vi.setSystemTime(at(6));
+      const f = await family();
+      for (const who of ["pat", "sam", "alex"] as const) {
+        await settle(f, who, { atTime: true });
+        if (isDue) await put(f, who, { ownerId: f.ids.pat, assigneeId: f.ids[who], shownTo: "everyone", ...atTime(8) });
+      }
+      for (let i = 0; i < others; i++) await f.t.run(async (ctx) => await ctx.db.insert("members", { name: `Marlowe ${i}`, email: `marlowe${i}@example.com`, role: "child" }));
+      vi.setSystemTime(at(8));
+      return await f.t.run(async (ctx) => {
+        await lookForDue(ctx);
+        return (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+      });
+    };
+    expect((await withMoreMembers(5, true)) - (await withMoreMembers(0, true))).toBe(5);
+    expect((await withMoreMembers(5, false)) - (await withMoreMembers(0, false))).toBe(0);
   });
 
   it("is one job for a minute at which many are due, and one for all that is given in a minute", async () => {
