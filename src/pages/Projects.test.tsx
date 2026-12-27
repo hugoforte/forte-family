@@ -420,6 +420,22 @@ describe("a new Task in a Project", () => {
     expect(rows("Do")).toHaveLength(2);
   });
 
+  it("is not added at once when the Project is shown to others since it was begun", async () => {
+    show("/tasks/project/party");
+    type("Add a Task", "Hide the present");
+    elsewhere("party", { shownTo: "everyone" });
+    await press("Add");
+    expect(backend.calls).toEqual([]);
+    expect(screen.getByRole("alert")).toHaveTextContent("Who sees this Project changed while you wrote. Seen by: Everyone. Add it again if that is right.");
+    expect(field("Add a Task").value).toBe("Hide the present");
+    await press("Add");
+    expect(sent("tasks:add")).toMatchObject([{ title: "Hide the present", projectId: "party", shownTo: "everyone" }]);
+    // The next one begins with who sees it now.
+    type("Add a Task", "Rent a tent");
+    await press("Add");
+    expect(sent("tasks:add")).toHaveLength(2);
+  });
+
   it("stays when the Project goes from under it, and can be added without it", async () => {
     show("/tasks/project/shed", kim);
     type("Add a Task", "Buy tape");

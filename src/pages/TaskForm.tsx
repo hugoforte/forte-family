@@ -76,12 +76,15 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
   const isProjectGone = typed.projectId !== "" && !project;
 
   // Why it cannot be saved like this, and what is asked first: a Task that goes to
-  // another Project is seen by others from then on.
+  // another Project is seen by others from then on, and so is what is typed when
+  // others see its own Project since the form opened.
   function agree(): boolean {
     if (isProjectGone) throw new ConvexError(all ? "You can no longer put it in that Project. Pick another one" : "The Projects did not load yet. Try again in a moment");
-    if (!opened || !current || typed.projectId === (current.project?._id ?? "")) return true;
+    if (!opened || !current) return true;
+    const isMoved = typed.projectId !== (current.project?._id ?? "");
+    if (!isMoved && current.project?.shownTo === opened.project?.shownTo) return true;
     if (!members) throw new ConvexError("The Family did not load yet. Try again in a moment");
-    const question = askBeforeShowing(members, "this Task", shownOf(current), project ?? { ...shownOf({ ...current, project: undefined }), shownTo: typed.shownTo });
+    const question = askBeforeShowing(members, "this Task", shownOf(isMoved ? current : opened), project ?? { ...shownOf({ ...current, project: undefined }), shownTo: typed.shownTo });
     return question === null || window.confirm(question);
   }
 

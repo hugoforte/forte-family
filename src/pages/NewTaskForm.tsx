@@ -58,6 +58,11 @@ export function NewTaskForm({ viewer, asks, pathname, into }: Props) {
       title.current?.focus();
       return;
     }
+    if (project && typed.shownTo && typed.shownTo !== project.shownTo) {
+      type({ shownTo: project.shownTo as TaskShownTo });
+      put({ error: `Who sees this Project changed while you wrote. Seen by: ${seen}. Add it again if that is right.`, message: null });
+      return;
+    }
     put({ isSending: true, error: null, message: null });
     try {
       const dueDay = fromDateInput(typed.day);
@@ -90,7 +95,8 @@ export function NewTaskForm({ viewer, asks, pathname, into }: Props) {
           autoComplete="off"
           enterKeyHint="done"
           value={typed.title}
-          onChange={(e) => type({ title: e.target.value })}
+          // In a Project, with who sees it as the first letter is typed.
+          onChange={(e) => type({ title: e.target.value, ...(project && !isOpen && { shownTo: project.shownTo as TaskShownTo }) })}
           readOnly={isSending}
           className="input"
         />

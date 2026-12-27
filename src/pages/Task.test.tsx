@@ -805,6 +805,22 @@ describe("a Task and its Project", () => {
     expect(sent()).toMatchObject({ shownTo: "parents" });
   });
 
+  it("asks before what was written goes to more people than saw the Project when the form opened", async () => {
+    inside("party");
+    await change();
+    type("Notes", "It is under the stairs");
+    backend.projects = PROJECTS.map((p) => (p._id === "party" ? { ...p, shownTo: "everyone" } : p));
+    refresh();
+    confirmed.mockReturnValue(false);
+    await press("Save");
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("Kim Marlowe, Theo Marlowe, and Mia Marlowe will see this Task. Go on?");
+    expect(backend.calls).toEqual([]);
+    expect(field("Notes").value).toBe("It is under the stairs");
+    confirmed.mockReturnValue(true);
+    await press("Save");
+    expect(sent()).toMatchObject({ projectId: "party", shownTo: "everyone", notes: "It is under the stairs" });
+  });
+
   it("says nothing of Projects where there are none", async () => {
     show();
     await press("Change");
