@@ -7,7 +7,7 @@ What a Family needs from ForteFamily. The words follow [GLOSSARY.md](../GLOSSARY
 - Parents and Children, each with their own sign-in, on their phones, iPhone first.
 - Parents add and invite Members in the app.
 - English only.
-- It works anywhere, with no VPN, and sends push notifications for Chores, Events and Doses.
+- It works anywhere, with no VPN, and sends push notifications for Chores, Tasks, Events and Doses.
 
 ## Who sees what
 
@@ -21,7 +21,7 @@ What a Family needs from ForteFamily. The words follow [GLOSSARY.md](../GLOSSARY
 ## Areas
 
 - **Calendar**: the Family's Google Calendar stays its calendar. ForteFamily reads and writes it. A Parent chooses which calendars the app shows and to whom: everyone, the Parents or named Members ([ADR-0013](adr/0013-the-app-decides-who-sees-a-calendar.md)). A Visit becomes an Event only when its Owner chooses.
-- **Tasks**: family Tasks move in from Microsoft To Do and Asana. Each is shown to its Owner only, to the Parents or to everyone ([ADR-0014](adr/0014-a-task-is-checked-by-record.md)). A Project is shown in the same three ways, and each Task in it is seen by whoever sees the Project. Projects have sections, subtasks, assignees, due dates, repeating Tasks, a board view and templates. A Task repeats every day, weekday, week, month, 3 months or year, counted from its due day or from the day it is done; only the next one is open, and one can be skipped.
+- **Tasks**: family Tasks move in from Microsoft To Do and Asana. Each is shown to its Owner only, to the Parents or to everyone ([ADR-0014](adr/0014-a-task-is-checked-by-record.md)). A Project is shown in the same three ways, and each Task in it is seen by whoever sees the Project. Projects have sections, subtasks, assignees, due dates, repeating Tasks, a board view and templates. A Task repeats every day, weekday, week, month, 3 months or year, counted from its due day or from the day it is done; only the next one is open, and one can be skipped. Each Member settles their own Reminders of Tasks: in the morning how many are due that day, at the time of a Task that has one, and when someone gives them a Task. Only the last is on from the start, and none shows a title unless the Member asks for that.
 - **Chores and Rewards**: Chores earn Points once a Parent confirms them; Children spend Points on Rewards, an Allowance among them.
 - **Food**: Recipes (imported from a web link or suggested by an Agent), the weekly Meal Plan, the Pantry with barcodes and expiry dates, and one Shopping List. A grocery store's cart comes later.
 - **Health**, for every Member: Observations (weight, body fat, blood pressure, pulse and more), Lab Reports and Lab Results, Body Scans, Medications, Schedules and Doses, Visits, and growth. Trends against the lab's reference range and the Member's Baseline, Alerts on drift, Agent write-ups, links to training, sleep and diet, and a summary for a doctor.

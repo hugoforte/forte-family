@@ -82,6 +82,35 @@ test("a Child finds where to turn notifications on for their device", async ({ p
   expect(worker.text).toContain("showNotification");
 });
 
+test("a Child settles their Reminders of Tasks, and finds them so after a reload", async ({ page }) => {
+  await page.goto("/notifications");
+  const tasks = page.getByRole("region", { name: "Tasks" });
+  const morning = tasks.getByRole("checkbox", { name: "In the morning, how many are due that day" });
+  const atTime = tasks.getByRole("checkbox", { name: "When a Task with a time is due" });
+  const time = tasks.getByLabel("Time in the morning");
+  const saved = tasks.getByRole("status").filter({ hasText: "Saved." });
+  // No device of a preview can turn them on.
+  await expect(tasks.getByText(/^None of your devices has notifications on yet/)).toBeVisible();
+  await expect(tasks.getByRole("checkbox", { name: "When someone gives you a Task" })).toBeChecked();
+  try {
+    // A preview keeps its data between runs, so these may be on already.
+    await morning.check();
+    await time.selectOption({ value: "390" });
+    await atTime.check();
+    await expect(saved).toBeVisible();
+    await expectPhoneLayout(page);
+    await page.reload();
+    await expect(time).toHaveValue("390");
+    await expect(atTime).toBeChecked();
+    await expect(tasks.getByRole("checkbox", { name: "Show the titles of the Tasks" })).not.toBeChecked();
+  } finally {
+    await morning.uncheck();
+    await atTime.uncheck();
+    await expect(saved).toBeVisible();
+  }
+  await expect(time).toHaveCount(0);
+});
+
 test("a Child logs a Workout, sees it in their history and deletes it", async ({ page }) => {
   const title = `Leg day ${Date.now()}`;
   await page.goto("/");
