@@ -13,6 +13,7 @@ test("a Parent reaches every page without a tab from More, and comes back", { ta
     ["Calendar", "More"],
     ["Tasks", "More"],
     ["Food", "More", "Shopping List"],
+    ["Meetings", "More"],
     ["Family", "More"],
     ["Access", "Family"],
     ["Activity", "More"],
@@ -109,13 +110,14 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
   // It loads the app once for each page.
   test.slow();
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/food/paste", "/food/recipes", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/food/paste", "/food/recipes", "/meetings", "/meetings/day", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
     // Access, the Projects, what is to buy, the Recipes and the forms to add an
-    // Observation and to paste a list.
-    const form = page.getByRole("form", { name: /^(Add an Observation|Bring in a list|Paste a list)$/ });
+    // Observation, to paste a list and for the day of the Family Meeting.
+    const form = page.getByRole("form", { name: /^(Add an Observation|Bring in a list|Paste a list|Day of the Meeting)$/ });
     const list = page.getByRole("list", { name: /^(Projects|To buy|Recipes)$/ });
+    if (path === "/meetings") await expect(page.getByRole("heading", { level: 2, name: "On the agenda" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).or(list).or(form).first()).toBeVisible();
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     // A small phone, a phone, and a small laptop, which has no room for two
@@ -1285,6 +1287,37 @@ test("a Recipe and what it needs stay whole when text is twice as large", async 
   await expect(page.getByRole("heading", { level: 1, name: "What is at home?" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Ingredients" })).toBeVisible();
   await checkEachWidth();
+});
+
+test("a Parent leaves a Family Meeting out and has it after all, and moves the Meetings to another day and back", async ({ page }) => {
+  await page.goto("/meetings");
+  const card = page.getByRole("heading", { level: 2, name: "Next Family Meeting" }).locator("..");
+  // The made-up Family meets on Sundays at five (convex/seedData.ts), and a run that broke
+  // off may have left another day.
+  const setDay = async (weekday: string, time: string) => {
+    await card.getByRole("link", { name: "Change the day" }).click();
+    const form = page.getByRole("form", { name: "Day of the Meeting" });
+    await form.getByLabel("Every").selectOption({ label: weekday });
+    await form.getByLabel("At").fill(time);
+    await expect(form.getByText(new RegExp(`^The next one would be ${weekday}`))).toBeVisible();
+    await expectPhoneLayout(page);
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "The day of the Family Meeting is saved." })).toBeVisible();
+  };
+  await setDay("Saturday", "10:30");
+  await expect(card).toContainText(/Saturday, .+, 10:30\sAM/);
+  await setDay("Sunday", "17:00");
+  await expect(card).toContainText(/Sunday, .+, 5:00\sPM/);
+
+  const next = await card.getByRole("paragraph").first().innerText();
+  await card.getByRole("button", { name: "Leave this one out" }).click();
+  const leftOut = card.getByRole("list", { name: "Left out" }).getByRole("listitem");
+  await expect(leftOut).toHaveCount(1);
+  await expect(card.getByRole("paragraph").first()).not.toHaveText(next);
+  await expectPhoneLayout(page);
+  await leftOut.getByRole("button", { name: /^Have it after all/ }).click();
+  await expect(leftOut).toHaveCount(0);
+  expect(await card.getByRole("paragraph").first().innerText()).toBe(next);
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

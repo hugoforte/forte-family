@@ -293,6 +293,57 @@ test("a Child adds a Recipe of their own, changes and deletes it, and asks a Par
   await expect(page.getByRole("status").filter({ hasText: `The Recipe “${name}” was deleted.` })).toBeVisible();
 });
 
+test("a Child writes for the Family Meeting, changes it, gives it to the Parents alone and takes it off, by keyboard", async ({ page }) => {
+  // Previews keep their data between runs, so each run writes its own.
+  const text = `More pancakes ${Date.now()}`;
+  await page.goto("/");
+  await page.getByRole("main").getByRole("list", { name: "Areas" }).getByRole("link", { name: /^Meetings/ }).click();
+  const list = page.getByRole("list", { name: "On the agenda" }).getByRole("listitem");
+  // One of the made-up Agenda Items of the seed (convex/seedData.ts), of the other Child.
+  const other = list.filter({ hasText: "Whose turn is it to pick the movie?" });
+  await expect(other).toBeVisible();
+  await expect(other.getByRole("button")).toHaveCount(0);
+  await expect(page.getByText("half an hour later on Fridays")).toHaveCount(0);
+  await expectPhoneLayout(page);
+
+  // Enter sends nothing: it goes to the two buttons that say who sees it.
+  await page.getByRole("textbox", { name: "What do you want to talk about?" }).fill(text);
+  await expect(page.getByRole("button", { name: "Add it for everyone" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Add it for everyone" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  const row = list.filter({ hasText: text });
+  await expect(row).toContainText("Yours: only you see that");
+  await expect(page.getByRole("status").filter({ hasText: "It is on the agenda." })).toBeFocused();
+
+  await row.getByRole("button", { name: "Options" }).press("Enter");
+  await row.getByRole("button", { name: "Change it" }).press("Enter");
+  const form = page.getByRole("form", { name: "Change what you wrote" });
+  await expect(form.getByRole("textbox")).toBeFocused();
+  await form.getByRole("textbox").fill(`${text} on Sundays`);
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Save, only the Parents see it" }).press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Saved. Only the Parents see it." })).toBeVisible();
+  await expect(page.getByText(text)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Show: Between you and the Parents" }).press("Enter");
+  const mine = page.getByRole("list", { name: "The Parents first" }).getByRole("listitem").filter({ hasText: `${text} on Sundays` });
+  await expect(mine).toContainText("Yours: the Parents see that it is from you");
+  await expectPhoneLayout(page);
+  await mine.getByRole("button", { name: /ptions$/ }).first().waitFor();
+  if ((await mine.getByRole("group", { name: "Options" }).count()) === 0) await mine.getByRole("button", { name: "Options" }).press("Enter");
+  await mine.getByRole("button", { name: "Take it off" }).press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "It is off the agenda." })).toBeVisible();
+  await expect(mine).toHaveCount(0);
+});
+
+test("a Child is not asked for the day of the Family Meeting", async ({ page }) => {
+  await page.goto("/meetings/day");
+  await expect(page.getByText("Only a Parent sets the day of the Family Meeting.")).toBeVisible();
+  await expect(page.getByRole("form")).toHaveCount(0);
+});
+
 test("a Child sees their Visits, and sends each change to a Parent first", async ({ page }) => {
   await page.goto("/health/visits");
   await expect(page.getByRole("heading", { level: 1, name: "Visits" })).toBeVisible();
