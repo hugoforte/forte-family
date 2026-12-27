@@ -7,6 +7,7 @@ import App from "../App";
 import { leftBehind } from "../test/leftBehind";
 import { holdLine, item, recipe, recipeElsewhere, refresh, shop, startShop } from "../test/shoppingBackend";
 import { dana, theo } from "../test/taskBackend";
+import { READ_WITHIN_MS } from "./openRecipe";
 
 const signOut = vi.hoisted(() => vi.fn());
 vi.mock("convex/react", async () => (await import("../test/shoppingBackend")).convexReact);
@@ -282,9 +283,9 @@ describe("a Recipe from a link", () => {
       expect(values()).toEqual([`${LINK}s`, "Pie", "", "", "2 leeks", ""]);
     }
     expect(JSON.stringify(logged.mock.calls)).not.toContain("example.com");
-    shop.page = new ConvexError("You had 20 pages read today, which is the most. Paste the Recipe, or try again tomorrow");
+    shop.page = new ConvexError("You had 20 pages read today, which is the most. Paste the Recipe, or try again a day later");
     await press("Read it");
-    expect(alerts()).toEqual(["You had 20 pages read today, which is the most. Paste the Recipe, or try again tomorrow"]);
+    expect(alerts()).toEqual(["You had 20 pages read today, which is the most. Paste the Recipe, or try again a day later"]);
     await save();
     expect(calls("add")).toEqual([{ name: "Pie", link: `${LINK}s`, ingredients: "2 leeks", steps: "" }]);
   });
@@ -347,6 +348,31 @@ describe("a Recipe from a link", () => {
     expect(field("name")).toHaveValue("Leek pie");
     expect(statuses()).toContain("Filled in from example.com. Check it before you add it.");
     expect(button("Add")).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("that has no answer after a while, as without a connection, gives the form back", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      shop.page = { recipe: pie };
+      await open();
+      type("link", LINK);
+      type("ingredients", "2 leeks");
+      const go = holdLine(true);
+      await press("Read it");
+      await act(async () => void (await vi.advanceTimersByTimeAsync(READ_WITHIN_MS - 1)));
+      expect(field("ingredients")).toHaveAttribute("readonly");
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1)));
+      expect(alerts()).toEqual(["This page could not be read. Paste the Recipe instead."]);
+      expect(field("ingredients")).not.toHaveAttribute("readonly");
+      expect(button("Add")).toHaveAttribute("aria-disabled", "false");
+      // The Member went on by hand, so an answer after that fills nothing.
+      type("ingredients", "2 leeks\n1 egg");
+      await go();
+      await act(async () => {});
+      expect(values()).toEqual([LINK, "", "", "", "2 leeks\n1 egg", ""]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("that comes after the form was left fills nothing", async () => {

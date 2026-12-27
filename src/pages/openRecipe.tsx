@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import { isSameThing } from "../../convex/lib/aisleWords";
+import { inTime } from "../../convex/lib/inTime";
 import { siteOf } from "../../convex/lib/pageLink";
 import { NOT_READ } from "../../convex/lib/recipeRules";
 import type { Message } from "../design/changedSince";
@@ -89,7 +90,12 @@ export function useRecipePages(): Pages {
 
 export const isAtHome = ({ atHome }: State, recipeId: string, name: string) => atHome?.recipeId === recipeId && atHome.names.some((one) => isSameThing(one, name));
 
-function usePageRead(): Pick<Pages, "page" | "readPage" | "forgetPage"> {
+// How long the form waits for a page: the time that the backend gives one
+// (convex/lib/readPage.ts), and as much again for the way there. Without a connection
+// the question waits for one, and the form does not wait with it.
+export const READ_WITHIN_MS = 20_000;
+
+function usePageRead():Pick<Pages, "page" | "readPage" | "forgetPage"> {
   const read = useAction(api.recipePages.read);
   const { change } = useOpenRecipe();
   const [page, setPage] = useState<PageRead>(null);
@@ -105,7 +111,7 @@ function usePageRead(): Pick<Pages, "page" | "readPage" | "forgetPage"> {
     setPage("reading");
     let [next, came]: [TypedRecipe, PageRead] = [typed, { lost: NOT_READ }];
     try {
-      const { recipe, title } = await ways.current.read({ link: typed.link });
+      const { recipe, title } = await inTime(READ_WITHIN_MS, () => new Error("No answer about a page"), () => ways.current.read({ link: typed.link }));
       next = recipe ? typedOf(recipe) : { ...typed, name: typed.name.trim() === "" ? title : typed.name };
       if (recipe) came = { site: siteOf(recipe.link) };
     } catch (err) {
