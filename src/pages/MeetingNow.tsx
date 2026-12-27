@@ -168,16 +168,14 @@ function Place({ now, place }: { now: Now; place: string | undefined }) {
   if (place === END) return <TheEnd now={now} />;
   const item = now.items.find(({ key }) => key === place);
   const isWordless = item?.isWordless === true;
+  const waits = unsent.filter((line) => line.meeting === now.id && line.place === place);
   return (
     <div className="card" data-at={place}>
       <h2 dir="auto" className="meeting-item">{placeName(place, now.items)}</h2>
       {place === IMPROVE && <p className="lede">What went well? What do we want to change?</p>}
       {isWordless && <p className="meta">We keep no words of this.</p>}
-      {lines === undefined ? (
-        <p role="status" className="meta">Loading…</p>
-      ) : (
-        <Lines label="What we wrote down" meeting={now.id} place={place} lines={lines} mayAny={now.mayWrite} unsent={unsent.filter((line) => line.meeting === now.id && line.place === place)} isWordless={isWordless} />
-      )}
+      {lines === undefined && <p role="status" className="meta">Loading…</p>}
+      {(lines !== undefined || waits.length > 0) && <Lines label="What we wrote down" meeting={now.id} place={place} lines={lines ?? []} mayAny={now.mayWrite} unsent={waits} isWordless={isWordless} />}
       {news?.at === "line" && <PageMessage message={news.text} takesFocus />}
       {now.mayWrite ? <AddLine meeting={now.id} place={place} isWordless={isWordless} /> : <p className="meta">You can follow here, and not write: a Parent sets that under Access.</p>}
       {item && now.mayWrite && <Options now={now} place={place} isTalked={item.isTalked} isWordless={isWordless} hasLines={lines === undefined || lines.length > 0} />}

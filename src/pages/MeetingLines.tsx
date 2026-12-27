@@ -62,11 +62,11 @@ export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWor
       <ul aria-label={label} className="list lines">
         {lines.map((line) =>
           isFormHere && form.whose === line.key ? (
-            <li key={line.key} data-item={line.key} className="item-form">
+            <li key={line.key} className="item-form">
               <LineForm now={line.version === undefined ? undefined : line} isWordless={isWordless} />
             </li>
           ) : (
-            <li key={line.key} data-item={line.key} className="item-row">
+            <li key={line.key} className="item-row">
               <span id={`line-${line.key}`} className="item-text">
                 <Line {...line} />
               </span>

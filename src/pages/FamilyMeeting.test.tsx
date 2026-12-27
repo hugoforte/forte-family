@@ -462,6 +462,16 @@ describe("a line", () => {
     expect(written()).toEqual(["One"]);
   });
 
+  it("is in sight also while the other lines are not here yet", async () => {
+    set({ answers: { "familyMeeting:lines": "loading" } });
+    show(mia);
+    holdLine();
+    type("One");
+    await enter();
+    expect(written()).toEqual(["OneSaving…"]);
+    expect(text()).toContain("Loading…");
+  });
+
   it("waits and says so while there is no connection, as do the next ones, and each is there once", async () => {
     show(mia);
     const back = holdLine(true);
