@@ -667,6 +667,126 @@ describe("the Aisles", () => {
   });
 });
 
+describe("what is bought often", () => {
+  const often = () => within(screen.getByRole("list", { name: "Buy again" })).queryAllByRole("listitem").map((row) => [...row.querySelectorAll(".item-text > *, button")].map((part) => part.textContent).join(" | "));
+  beforeEach(() => {
+    shop.items = [...shop.items, item("eggs", "Eggs", { status: "away", timesBought: 9, amount: "12", addedBy: "theo", aisle: "other", listedAt: NOW - 24 * HOUR })];
+    edited("tea", { listedAt: NOW - 24 * HOUR });
+  });
+
+  it("is one press each, with the last amount, and moves none of its rows and no page", async () => {
+    const seen = vi.fn();
+    HTMLElement.prototype.scrollIntoView = seen;
+    show();
+    await later(0);
+    await press("Buy again");
+    expect(often()).toEqual(["Eggs | 12 | Leave out | Add", "Tea | Leave out | Add"]);
+    type("name", "Flo");
+    const answer = holdLine();
+    button("Add Eggs").focus();
+    await press("Add Eggs");
+    expect(rows().at(-1)).toBe("Eggs: 12");
+    expect(often()).toEqual(["Eggs | 12 | Leave out | On the list", "Tea | Leave out | Add"]);
+    expect(button("On the list: Eggs")).toHaveFocus();
+    await press("On the list: Eggs");
+    await answer();
+    expect(calls("add")).toEqual([{ name: "Eggs", amount: "12" }]);
+    expect(rows().at(-1)).toBe("Eggs: 12");
+    // What is typed waits for its own press.
+    expect(field("name").value).toBe("Flo");
+    expect(seen).not.toHaveBeenCalled();
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    // Opened again, it says how it is by then.
+    await press("Buy again");
+    await press("Buy again");
+    expect(often()).toEqual(["Tea | Leave out | Add"]);
+  });
+
+  it("is offered only when there is any, and says when all of it is on the list", async () => {
+    shop.items = shop.items.filter(({ _id }) => _id !== "eggs");
+    show();
+    await later(0);
+    await press("Buy again");
+    await press("Add Tea");
+    await press("Buy again");
+    await press("Buy again");
+    expect(statuses()).toContain("All that you buy often is on the list.");
+    cleanup();
+    show();
+    await later(0);
+    expect(has("Buy again")).toBe(false);
+  });
+
+  it("can be added again when it could not be, or was taken off since", async () => {
+    show();
+    await later(0);
+    await press("Buy again");
+    shop.failure = new Error("Server Error");
+    await press("Add Eggs");
+    expect(rows().at(-1)).toBe("Eggs: 12 · Not added");
+    await press("Add Eggs");
+    expect(rows().filter((row) => row.startsWith("Eggs"))).toEqual(["Eggs: 12"]);
+    edited("eggs", { status: "away" });
+    expect(has("Add Eggs")).toBe(true);
+  });
+
+  it("is left out for good by one press, with Undo in its place", async () => {
+    show();
+    await later(0);
+    await press("Buy again");
+    const answer = holdLine();
+    button("Leave out Eggs").focus();
+    await press("Leave out Eggs");
+    expect(often()[0]).toBe("Eggs | Not offered any more | Undo | Add");
+    expect(button("Undo: offer Eggs")).toHaveFocus();
+    await answer();
+    expect(calls("leaveOut")).toEqual([{ itemId: "eggs", isLeftOut: true }]);
+    await press("Undo: offer Eggs");
+    expect(often()[0]).toBe("Eggs | 12 | Leave out | Add");
+    expect(calls("leaveOut").at(-1)).toEqual({ itemId: "eggs", isLeftOut: false });
+    shop.failure = new Error("Server Error");
+    await press("Leave out Eggs");
+    expect(often()[0]).toBe("Eggs | 12 | Leave out | Add");
+    expect(alerts()).toEqual(["“Eggs” is still offered. Something went wrong. Try again."]);
+  });
+
+  it("lets a Child leave out what they put on the list last, and is asked for at Suggest", async () => {
+    show("/food/shopping", theo);
+    await later(0);
+    await press("Buy again");
+    expect(often()).toEqual(["Eggs | 12 | Leave out | Add", "Tea | Add"]);
+    cleanup();
+    shop.level = "suggest";
+    show("/food/shopping", theo);
+    await later(0);
+    await press("Buy again");
+    await press("Ask for Tea");
+    expect(often()[1]).toBe("Tea | Asked");
+    expect(statuses()).toContain("“Tea” waits for a Parent's yes, as a Proposal.");
+    cleanup();
+    shop.level = "see";
+    show("/food/shopping", theo);
+    await later(0);
+    expect(has("Buy again")).toBe(false);
+  });
+
+  it("says why it did not load, and is asked for anew the next time", async () => {
+    show();
+    await later(0);
+    shop.answers["shopping:again"] = new Error("Server Error");
+    await press("Buy again");
+    expect(alerts()).toEqual(["What you buy often could not load. Something went wrong. Try again."]);
+    expect(button("Buy again")).toHaveAttribute("aria-expanded", "false");
+    shop.answers = {};
+    const answer = holdLine();
+    await press("Buy again");
+    expect(statuses()).toContain("Loading…");
+    await answer();
+    await later(0);
+    expect(often()).toHaveLength(2);
+  });
+});
+
 describe("done shopping", () => {
   it("takes what is Got off the list, with what was ticked a moment ago, and says how many", async () => {
     show();

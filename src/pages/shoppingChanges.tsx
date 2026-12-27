@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import { aisleName, OTHER } from "../../convex/lib/aisles";
-import { parseItem, takesAmount } from "../../convex/lib/shoppingRules";
+import { parseItem, takesAmount, type ItemFields } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { userMessage } from "../lib/errors";
 import type { Unsaved } from "./openForm";
@@ -38,7 +38,7 @@ export const LATE_MS = 1_500;
 // is up but it is not saved yet.
 export type Held = { item: AnyItem; stoodIn: "open" | "got"; got: boolean; gotBy?: string; isRunning: boolean; isLate: boolean; at: number; isOver: boolean };
 // `asks` when a Parent has to say yes. `error` once it could not be added.
-export type NewItem = { key: string; name: string; amount?: string; asks: boolean; isLate: boolean; error: string | null };
+export type NewItem = { key: string; name: string; amount?: string; asks: boolean; isTyped: boolean; isLate: boolean; error: string | null };
 type Typed = { name: string; amount: string };
 
 type State = {
@@ -66,8 +66,9 @@ type Ways = {
   // What somebody else just got stays in its place for a while too.
   sawGot: (item: AnyItem, gotBy: string | undefined) => void;
   type: (typed: Partial<Typed>) => void;
-  // Whether what is typed was taken.
-  add: (on: { asks: boolean; open: readonly OpenItem[] }) => boolean;
+  // What is typed, or `given`, which leaves what is typed as it is. Whether it was
+  // taken.
+  add: (on: { asks: boolean; open: readonly OpenItem[] }, given?: ItemFields) => boolean;
   retry: (key: string) => void;
   discard: (key: string) => void;
   finish: (itemIds: string[]) => void;
@@ -218,12 +219,12 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         if (!now.current.held.has(item._id)) holdFor({ item, stoodIn: "open", got: true, gotBy, isRunning: false, isLate: false, at: Date.now(), isOver: false });
       },
       type: (typed) => put({ ...goOnAdding(), typed: { ...now.current.typed, ...typed } }),
-      add: ({ asks, open }) => {
+      add: ({ asks, open }, given) => {
         const { typed, added } = now.current;
-        if (typed.name.trim() === "") return false;
+        if (!given && typed.name.trim() === "") return false;
         let fields;
         try {
-          fields = parseItem(typed);
+          fields = parseItem(given ?? typed);
         } catch (err) {
           put({ news: null, problem: userMessage(err) });
           return false;
@@ -236,9 +237,9 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         const isTaken = !isOnItsWay && there?.mayChange && takesAmount(there, fields);
         // It is sent all the same when the list on this page has it: somebody may
         // have got it by now, and this page does not know yet.
-        put({ typed: NOTHING, problem: null, news: isOnItsWay || there ? isOnAlready(name, isTaken ? undefined : amount) : null });
+        put({ ...(!given && { typed: NOTHING }), problem: null, news: isOnItsWay || there ? isOnAlready(name, isTaken ? undefined : amount) : null });
         if (isOnItsWay) return true;
-        const one: NewItem = { key: `new-${++keys}`, name, amount, asks, isLate: false, error: null };
+        const one: NewItem = { key: `new-${++keys}`, name, amount, asks, isTyped: !given, isLate: false, error: null };
         put({ added: [...added.filter((other) => !isSame(other)), one] });
         void run(one);
         return true;

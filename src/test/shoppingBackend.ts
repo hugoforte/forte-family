@@ -5,7 +5,7 @@ import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
 import { moved, orderFrom, parseMove } from "../../convex/lib/aisles";
 import { aisleOf } from "../../convex/lib/aisleWords";
-import { decideItem, isGotLately, mayTick, parseItem, putOn, takenOff, takesAmount, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
+import { again, decideItem, isGotLately, mayTick, parseItem, putOn, takenOff, takesAmount, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import type { ShoppingList } from "../pages/shoppingChanges";
 import { dana, kim, mia, theo } from "./taskBackend";
@@ -104,11 +104,13 @@ function answerOf(name: string): unknown {
   if (name === "shopping:isShown") return !isOff;
   if (name === "shopping:list") return isOff ? new ConvexError("No Access to Food") : listNow();
   if (name === "shopping:aisles") return isOff ? new ConvexError("No Access to Food") : { order: orderFrom(shop.order), mayOrder: decideItem(viewerNow(), "change") === "allow" };
+  if (name === "shopping:again")
+    return again(shop.items, Date.now()).map((one) => ({ _id: one._id, name: one.name, amount: one.amount, mayLeaveOut: decideItem(viewerNow(), "change", one) === "allow" }));
   // What the rest of the app asks for is not under test here.
   return undefined;
 }
 
-type Asked = { itemId: string; version: number; got: boolean; itemIds: string[]; name: string; amount?: string; aisle?: string };
+type Asked = { itemId: string; version: number; got: boolean; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean };
 function apply(name: string, args: Asked): unknown {
   const by = shop.viewer._id;
   const was = shop.items.find((one) => one._id === args.itemId);
@@ -140,6 +142,10 @@ function apply(name: string, args: Asked): unknown {
     put(there?._id, item);
     return { status: "applied", aisle: aisleOf(item) };
   }
+  if (name === "shopping:leaveOut") {
+    put(args.itemId, { ...withoutId(was!), isLeftOut: args.isLeftOut || undefined });
+    return { status: "applied" };
+  }
   if (name === "shopping:orderAisles") {
     shop.order = moved(orderFrom(shop.order), parseMove(args));
     return { status: "applied" };
@@ -170,6 +176,16 @@ function send(mutation: Query, args: Asked): Promise<unknown> {
   return run;
 }
 
+// For a query that is asked once: it waits for the line, as a change does.
+const client = {
+  query: async (query: Query) => {
+    await shop.line;
+    const answer = answerOf(getFunctionName(query));
+    if (answer instanceof Error) throw answer;
+    return answer;
+  },
+};
+
 // What takes the place of the module convex/react.
 export const convexReact = {
   useConvexAuth: () => {
@@ -177,6 +193,7 @@ export const convexReact = {
     return { isLoading: false, isAuthenticated: shop.signedIn };
   },
   useAction: () => async () => null,
+  useConvex: () => client,
   useQuery: (query: Query) => {
     useLive();
     const answer = answerOf(getFunctionName(query));

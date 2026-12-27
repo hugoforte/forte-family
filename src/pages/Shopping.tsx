@@ -14,6 +14,7 @@ import { ShowErrorMessage, useNow } from "../design/notices";
 import { agoText } from "../lib/time";
 import { canKeepScreenOn, useScreenOn } from "../lib/wakeLock";
 import { AisleOrder } from "./AisleOrder";
+import { BoughtOften } from "./BoughtOften";
 import { useHasMoved } from "./hasMoved";
 import { ItemForm } from "./ItemForm";
 import { NEW, usePlaces } from "./itemPlaces";
@@ -172,23 +173,23 @@ function Lists({ viewer, list, aisles }: { viewer: Doc<"members">; list: Shoppin
       row(shown, "open")
     );
   const isNew = groups.at(-1)?.aisle === NEW;
+  const isEmpty = open.length + coming.length === 0;
+  const toBuyText = !isEmpty && <p className="meta">{toBuy} to buy</p>;
 
   return (
     <div ref={frame} className="shopping-lists">
-      {open.length + coming.length === 0 ? (
+      {list.add === "refuse" ? toBuyText : <BoughtOften asks={list.add === "propose"} open={list.open}>{toBuyText}</BoughtOften>}
+      {isEmpty ? (
         <Empty icon="food">Nothing to buy.</Empty>
       ) : (
-        <>
-          <p className="meta">{toBuy} to buy</p>
-          <ul aria-label="To buy" className="list">
-            {/* One list, so that a row that goes to its Aisle is still the same one. */}
-            {[
-              ...groups.flatMap(({ aisle, rows }) => [head(aisle === NEW ? NEW_NAME : aisleName(aisle)), ...rows.map(openRow)]),
-              coming.length > 0 && !isNew && head(NEW_NAME),
-              ...coming.map((one) => <ComingRow key={one.key} one={one} />),
-            ]}
-          </ul>
-        </>
+        <ul aria-label="To buy" className="list">
+          {/* One list, so that a row that goes to its Aisle is still the same one. */}
+          {[
+            ...groups.flatMap(({ aisle, rows }) => [head(aisle === NEW ? NEW_NAME : aisleName(aisle)), ...rows.map(openRow)]),
+            coming.length > 0 && !isNew && head(NEW_NAME),
+            ...coming.map((one) => <ComingRow key={one.key} one={one} />),
+          ]}
+        </ul>
       )}
       {got.length > 0 && (
         <div className="section">
@@ -329,16 +330,17 @@ function gotText(item: AnyItem, held: Held | undefined, viewer: Doc<"members">, 
 }
 
 // A new Item that is not saved yet, or could not be.
-function ComingRow({ one: { key, name, amount, asks, isLate, error } }: { one: NewItem }) {
+function ComingRow({ one: { key, name, amount, asks, isTyped, isLate, error } }: { one: NewItem }) {
   const { retry, discard } = useShoppingChanges();
   const isLost = useIsLost();
   const status = error !== null ? "Not added" : isLate || isLost ? NOT_SENT : asks ? "Asking a Parent…" : "";
   const details = [amount && <span dir="auto" className="amount">{amount}</span>, status].filter(Boolean);
   const row = useRef<HTMLLIElement>(null);
   // It is last in the list: under the bar to add with, or further down. Where that
-  // bar scrolls along, the field that is typed in stays in sight instead. jsdom
-  // cannot scroll.
+  // bar scrolls along, the field that is typed in stays in sight instead, and so does
+  // what is pressed to buy again. jsdom cannot scroll.
   useEffect(() => {
+    if (!isTyped) return;
     for (const one of [row.current, document.activeElement]) void one?.scrollIntoView?.({ block: "nearest" });
   }, []);
   return (
