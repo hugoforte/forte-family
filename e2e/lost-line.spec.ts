@@ -93,6 +93,9 @@ test("without a line what a Child writes for the Family Meeting stays in its fie
   await expect(field).toHaveValue("");
   await child.getByRole("button", { name: "Take it off again" }).click();
   await expect(onAgenda(parent)).toHaveCount(0);
+  // The words are in the field again, for the other button.
+  await expect(field).toHaveValue(text);
+  await field.fill("");
   await child.goto("/meetings");
   await expect(child.getByRole("heading", { level: 2, name: "On the agenda" })).toBeVisible();
   await expect(onAgenda(child)).toHaveCount(0);

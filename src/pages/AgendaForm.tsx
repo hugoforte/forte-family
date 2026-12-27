@@ -4,13 +4,13 @@ import { api } from "../../convex/_generated/api";
 import { parseAgendaItem, type ShownTo } from "../../convex/lib/meetingRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { userMessage } from "../lib/errors";
-import { ASKED, useAgenda, useOpenAgendaItem, type AgendaItem } from "./openAgenda";
+import { ASKED, useAgenda, useOpenAgendaItem, type ListedItem } from "./openAgenda";
 
 const SAVE: Record<ShownTo, string> = { everyone: "Save, everyone sees it", parents: "Save, only the Parents see it" };
 
 // Changes an Agenda Item in the place of its row. Each of the two buttons says who sees it
 // then. `now` is the Item as it is now, and absent once it cannot be changed any more.
-export function AgendaForm({ now, asks }: { now: AgendaItem | undefined; asks: boolean }) {
+export function AgendaForm({ now, asks }: { now: ListedItem | undefined; asks: boolean }) {
   const { form, change, load, close } = useOpenAgendaItem();
   const { say } = useAgenda();
   const send = useMutation(api.meetings.change);
@@ -60,8 +60,9 @@ export function AgendaForm({ now, asks }: { now: AgendaItem | undefined; asks: b
       {isGone ? (
         <p role="alert" className="form-msg alert-msg">This cannot be changed any more: somebody moved it or took it off meanwhile. What you wrote is not saved.</p>
       ) : (
-        <SaveProblem what="Agenda Item" changed={changed} pending={saving} error={error} onLoad={() => now && load({ ...now, _id: key, shownTo: was })}>
+        <SaveProblem what="Agenda Item" changed={changed} pending={saving} error={error} onLoad={() => now && load({ ...now, _id: key })}>
           <p dir="auto" className="meta">{now?.text}</p>
+          {now && now.shownTo !== was && <p className="meta">{now.shownTo === "everyone" ? "Everyone sees it." : "Only the Parents see it."}</p>}
         </SaveProblem>
       )}
       <div ref={buttons} role="group" aria-label="Save, and who sees it" tabIndex={-1} className="section">

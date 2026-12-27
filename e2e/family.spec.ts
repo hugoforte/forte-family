@@ -388,7 +388,10 @@ test("what a Child changes on the agenda is not saved over a Parent who took it 
   await expectPhoneLayout(child);
   await form.getByRole("button", { name: "Cancel" }).click();
   await child.getByRole("button", { name: "Show: Between you and the Parents" }).click();
+  // It cannot be put back, so there is a question first.
+  child.once("dialog", (dialog) => void dialog.accept());
   await takeOffAgenda(child, text, "The Parents first");
+  await expect(child.getByRole("button", { name: "Put it back" })).toHaveCount(0);
 });
 
 test("two Members tick the same Task, which is done once for both", async ({ signedIn }) => {

@@ -314,7 +314,7 @@ test("a Child writes for the Family Meeting, changes it, gives it to the Parents
   await expect(page.getByRole("button", { name: "Add it for everyone" })).toBeFocused();
   await page.keyboard.press("Enter");
   const row = list.filter({ hasText: text });
-  await expect(row).toContainText("Yours: only you see that");
+  await expect(row).toContainText("Yours: the others see no name");
   // Said under the buttons, and neither that nor its undo is behind the tabs.
   const writing = page.getByRole("form", { name: "Put something on the agenda" });
   await expect(writing.getByRole("status").filter({ hasText: "It is on the agenda." })).toBeInViewport();

@@ -5,19 +5,21 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { Decision } from "../../convex/lib/accessRules";
-import { MAX_TALKED, type AgendaMove, type Deed, type ShownTo } from "../../convex/lib/meetingRules";
+import { LEFT_OUT_WEEKS, MAX_TALKED, type AgendaMove, type Deed, type ShownTo } from "../../convex/lib/meetingRules";
 import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { longDay, nextMeetingText } from "../lib/meetings";
 import { AgendaForm } from "./AgendaForm";
-import { askedText, MEETING_DAY_PATH, useAgenda, useOpenAgendaItem, type Agenda, type AgendaItem, type Ask, type Days } from "./openAgenda";
+import { askedText, MEETING_DAY_PATH, useAgenda, useOpenAgendaItem, type Agenda, type AgendaItem, type Ask, type Days, type ListedItem } from "./openAgenda";
 
 // The agenda of the Family Meeting: when the next one is, a field to write what one wants
 // to talk about, and what everyone wrote. What is for the Parents first is behind a button
 // that says the same to whoever looks on, whatever is there.
 export function Meetings({ viewer }: { viewer: Doc<"members"> }) {
+  const { leave } = useAgenda();
+  useEffect(() => leave, [leave]);
   return (
     <section className="page page-columns">
       <div className="page-head">
@@ -42,7 +44,8 @@ function Content({ isParent }: { isParent: boolean }) {
   const [isTalkedShown, setIsTalkedShown] = useState(false);
   const talked = useQuery(api.meetings.talked, isTalkedShown ? {} : "skip");
 
-  const all = [...(agenda?.open ?? []), ...(agenda?.first ?? []), ...(talked?.items ?? [])];
+  const inList = (shownTo: ShownTo, items: AgendaItem[] = []): ListedItem[] => items.map((item) => ({ ...item, shownTo }));
+  const all = [...inList("everyone", agenda?.open), ...inList("parents", agenda?.first), ...inList("everyone", talked?.items)];
   const isRowShown = (key: string | undefined) => [agenda?.open, isFirstShown && agenda?.first, isTalkedShown && talked?.items].some((list) => list && list.some((item) => item.key === key));
   // Where what is said of a change is in sight, beside what was pressed.
   const isSaidThere = (at: string) => (at === "add" ? agenda?.add !== "refuse" : at === "day" || (at === openKey && isRowShown(at)) || (isFirstShown && agenda?.asks.some((ask) => atAsk(ask) === at) === true));
@@ -117,7 +120,7 @@ function useFocusAfterForm(frame: { current: HTMLElement | null }, whose: string
 
 // Said at the top, unless it is said beside what was pressed. What of a row can be taken
 // back is said here, over the button for it.
-function Said({ items, isSaidThere }: { items: AgendaItem[]; isSaidThere: (at: string) => boolean }) {
+function Said({ items, isSaidThere }: { items: ListedItem[]; isSaidThere: (at: string) => boolean }) {
   const { news, problem, undo, running } = useAgenda();
   const at = news?.at ?? running?.at;
   const isInRow = at !== undefined && undo === null && items.some(({ key }) => key === at) && isSaidThere(at);
@@ -130,10 +133,11 @@ function Said({ items, isSaidThere }: { items: AgendaItem[]; isSaidThere: (at: s
 }
 
 // What is done now, and the button to take it back.
-function News({ items }: { items: AgendaItem[] }) {
+function News({ items }: { items: ListedItem[] }) {
   const { news, undo, running, takeBack } = useAgenda();
-  // What was just added is known by its words.
-  const added = undo?.how === "takeOff" ? items.find((item) => item.isYours && item.text === undo.text && item.may.includes("takeOff")) : undefined;
+  // What was just added is known by its words and its list. One that can be changed still
+  // waits to be talked about, as it does.
+  const added = undo?.how === "takeOff" ? items.find((item) => item.text === undo.text && item.shownTo === undo.shownTo && item.may.includes("change")) : undefined;
   const canUndo = undo !== null && (undo.how !== "takeOff" || added !== undefined);
   return (
     <>
@@ -149,7 +153,7 @@ function News({ items }: { items: AgendaItem[] }) {
 
 // --- To write something. ------------------------------------------------------------------
 
-function Write({ may, isParent, items }: { may: Decision | undefined; isParent: boolean; items: AgendaItem[] }) {
+function Write({ may, isParent, items }: { may: Decision | undefined; isParent: boolean; items: ListedItem[] }) {
   const { typed, type, add, running, problem, news } = useAgenda();
   const who = useRef<HTMLDivElement>(null);
   const cameOf = useRef<HTMLDivElement>(null);
@@ -197,7 +201,7 @@ function Write({ may, isParent, items }: { may: Decision | undefined; isParent: 
         <button type="button" aria-disabled={may === undefined || running !== null} aria-describedby="for-parents" onClick={press("parents")} className="btn btn-secondary btn-block">
           {button("parents", asks ? "Ask to add it for the Parents first" : "Add it for the Parents first")}
         </button>
-        <p id="for-parents" className="meta">Only the Parents see it, and that it is from you.</p>
+        <p id="for-parents" className="meta">Every Parent sees it, and that it is from you. Nobody else does. A Parent&apos;s phone may say that something is waiting, and not what.</p>
       </div>
       {asks && <p className="meta">Your Access is Suggest: a Parent looks at it first, and sees that it is from you, both ways.</p>}
       {/* Last, so that the buttons stay where they were pressed. */}
@@ -244,7 +248,7 @@ type RowProps = { item: AgendaItem; shownTo: ShownTo; isParent: boolean; asks: b
 function Row({ item, shownTo, isParent, asks, isOpen, onToggle }: RowProps) {
   const { key, text, isYours, isApart, from, may } = item;
   const isWithParents = shownTo === "parents" && !isApart;
-  const about = [isYours && (isWithParents ? "Yours: the Parents see that it is from you" : "Yours: only you see that"), from && `From ${from}`, isApart && (isYours ? "A Parent wants to talk with you about it first" : "Taken out of the Meeting, to talk about it first")].filter(Boolean).join(" · ");
+  const about = [isYours && (isWithParents ? "Yours: the Parents see that it is from you" : "Yours: the others see no name"), from && `From ${from}`, isApart && (isYours ? "A Parent wants to talk with you about it first" : "Taken out of the Meeting, to talk about it first")].filter(Boolean).join(" · ");
   return (
     <li data-item={key} className="item-row">
       <div className="item-text">
@@ -262,7 +266,7 @@ function Row({ item, shownTo, isParent, asks, isOpen, onToggle }: RowProps) {
 }
 
 function Options({ item, shownTo, isParent, asks }: Pick<RowProps, "item" | "shownTo" | "isParent" | "asks">) {
-  const { key, text, may, from } = item;
+  const { key, text, may, from, isApart } = item;
   const version = item.version!;
   const { run, running, news, problem, undo, say } = useAgenda();
   const { form, unsaved, open } = useOpenAgendaItem();
@@ -277,10 +281,15 @@ function Options({ item, shownTo, isParent, asks }: Pick<RowProps, "item" | "sho
       say(null);
       return open(key, { ...item, _id: key, shownTo });
     }
-    if (deed === "takeOff") return void run(on, () => takeOff({ key, version }), { news: "It is off the agenda.", undo: { how: "add", text, shownTo } });
+    if (deed === "takeOff") {
+      // The Parents see no name with one that a Parent took out. Put back, it would be a new
+      // one for the Parents, who would then see whose it is: so there is a question first.
+      if (isApart && !asks && !window.confirm("Take it off for good? The Parents do not see it any more either, and it cannot be put back.")) return;
+      return void run(on, () => takeOff({ key, version }), { news: "It is off the agenda.", ...(!isApart && { undo: { how: "add" as const, text, shownTo } }) });
+    }
     if (deed === "settle" && !window.confirm(`Delete this for good? ${from ? `It goes from the page of ${from} too.` : "It goes from the page of whoever wrote it too."}`)) return;
     const { news, undo: back } = MOVES[deed]!;
-    void run(on, () => move({ key, version, deed }), { news, ...(back && { undo: { how: "move" as const, key, version: version + 1, deed: back } }) });
+    void run(on, () => move({ key, version, deed }), { news, ...(back && { undo: { how: "move" as const, key, version: version + 1, deed: back, news: MOVES[back]!.news } }) });
   }
   const name = (deed: Deed) => (deed === "change" ? "Change it" : deed === "takeOff" ? "Take it off" : MOVES[deed]!.what);
 
@@ -400,7 +409,7 @@ function NextMeeting({ days, isKnown, maySet }: { days: Days | undefined; isKnow
           <span className="row-title">{next.when}</span> <span className="meta">{next.far}</span>
         </p>
       ) : (
-        <p className="meta">Every week that can be left out is.</p>
+        <p className="meta">There is no Meeting in the next {LEFT_OUT_WEEKS} weeks: each one is left out.</p>
       )}
       {next?.elsewhere && <p className="meta">{next.elsewhere}</p>}
       {leftOut.length > 0 && (

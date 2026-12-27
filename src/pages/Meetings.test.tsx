@@ -73,7 +73,7 @@ afterEach(() => {
 describe("the agenda", () => {
   it("shows what everyone wrote without a name, and only to the writer that it is theirs", () => {
     show();
-    expect(rows()).toEqual(["A later bedtime", "Who feeds the cat: Yours: only you see that", "The trip in June"]);
+    expect(rows()).toEqual(["A later bedtime", "Who feeds the cat: Yours: the others see no name", "The trip in June"]);
     expect(document.body.textContent).not.toMatch(/Mia|Dana|school|sister|noise|Pocket/);
   });
 
@@ -118,7 +118,7 @@ describe("the agenda", () => {
     expect(agenda.asked).toContain("meetings:agenda");
     expect(agenda.asked).not.toContain("meetings:talked");
     await press("Show: Talked about");
-    expect(rows("Talked about")).toEqual(["Pocket money: Yours: only you see that"]);
+    expect(rows("Talked about")).toEqual(["Pocket money: Yours: the others see no name"]);
     await press("Hide: Talked about");
     expect(document.body.textContent).not.toMatch(/Pocket/);
   });
@@ -136,7 +136,7 @@ describe("to write something", () => {
     type("More  dogs\nin the park ");
     await press("Add it for everyone");
     expect(calls("add")).toEqual([{ text: "More dogs in the park", shownTo: "everyone" }]);
-    expect(rows()).toContain("More dogs in the park: Yours: only you see that");
+    expect(rows()).toContain("More dogs in the park: Yours: the others see no name");
     expect(statuses()).toEqual(["It is on the agenda. Everyone sees it, without your name."]);
     expect(field().value).toBe("");
   });
@@ -155,7 +155,7 @@ describe("to write something", () => {
   it("says before, at each button, who sees it and what they may still guess", () => {
     show();
     expect(button("Add it for everyone")).toHaveAccessibleDescription(/no name\. They may still guess whose it is/);
-    expect(button("Add it for the Parents first")).toHaveAccessibleDescription("Only the Parents see it, and that it is from you.");
+    expect(button("Add it for the Parents first")).toHaveAccessibleDescription("Every Parent sees it, and that it is from you. Nobody else does. A Parent's phone may say that something is waiting, and not what.");
   });
 
   it("sends nothing at Enter, which goes to the two buttons", async () => {
@@ -193,9 +193,59 @@ describe("to write something", () => {
     // No button but its own says that something is sent.
     expect(writing().getAllByRole("button").map((one) => one.textContent)).toEqual(["Add it for everyone", "Add it for the Parents first", "Saving…"]);
     await act(async () => {});
-    expect(rows()).not.toContain("Bikes: Yours: only you see that");
-    expect(statuses()).toEqual(["It is off again. Somebody may have read it already."]);
+    expect(rows()).not.toContain("Bikes: Yours: the others see no name");
+    expect(statuses()).toEqual(["It is off again, and your words are back in the field. Somebody may have read it already."]);
     expect(writing().getByRole("status")).toHaveFocus();
+    // Whoever pressed the wrong one of the two has not lost what they wrote.
+    expect(field().value).toBe("Bikes");
+  });
+
+  it("takes off again the one that was just added, and not another one with the same words", async () => {
+    startAgenda([stored("a", "Bikes", { addedBy: "theo" }), stored("b", "Bikes", { addedBy: "theo", status: "talked" })]);
+    show();
+    await press("Show: Talked about");
+    type("Bikes");
+    await press("Add it for the Parents first");
+    await press("Take it off again");
+    expect(calls("takeOff")).toEqual([{ key: "new1", version: 1 }]);
+  });
+
+  it("does not write over what was typed since when it takes one off again", async () => {
+    show();
+    type("Bikes");
+    await press("Add it for everyone");
+    type("Skates");
+    await press("Take it off again");
+    expect(field().value).toBe("Skates");
+    expect(statuses()).toEqual(["It is off again. Somebody may have read it already."]);
+  });
+
+  // Whoever takes this phone next does not read that there was something for the Parents.
+  it("says no more what came of it once somebody went to another page", async () => {
+    const router = show();
+    type("Bikes");
+    await press("Add it for the Parents first");
+    await act(async () => void (await router.navigate("/more")));
+    await act(async () => void (await router.navigate("/meetings")));
+    expect(statuses()).toEqual([]);
+    expect(has("Take it off again")).toBe(false);
+  });
+
+  it("still says it after a look at another page when it was saved meanwhile, and what was taken off can still be put back", async () => {
+    const router = show();
+    type("Bikes");
+    const answer = holdLine();
+    await press("Add it for everyone");
+    await act(async () => void (await router.navigate("/more")));
+    await answer();
+    await act(async () => void (await router.navigate("/meetings")));
+    expect(statuses()).toEqual(["It is on the agenda. Everyone sees it, without your name."]);
+    await options("Who feeds the cat");
+    await press("Take it off");
+    await act(async () => void (await router.navigate("/more")));
+    await act(async () => void (await router.navigate("/meetings")));
+    await press("Put it back");
+    expect(calls("add").at(-1)).toEqual({ text: "Who feeds the cat", shownTo: "everyone" });
   });
 
   it("brings into sight what came of it, and moves the page for nothing else", async () => {
@@ -332,7 +382,7 @@ describe("what somebody does with an Agenda Item", () => {
     expect(statuses()).toEqual(["It is off the agenda."]);
     expect(document.activeElement).toHaveTextContent("It is off the agenda.");
     await press("Put it back");
-    expect(rows()).toContain("Who feeds the cat: Yours: only you see that");
+    expect(rows()).toContain("Who feeds the cat: Yours: the others see no name");
     expect(calls("add")).toEqual([{ text: "Who feeds the cat", shownTo: "everyone" }]);
   });
 
@@ -346,12 +396,39 @@ describe("what somebody does with an Agenda Item", () => {
     expect(rows()).not.toContain("Something at school");
   });
 
+  // A Parent took it out without a name. Written anew, it would come to them with one.
+  it("asks before a Child takes off what a Parent took out, and never gives it back with a name", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    startAgenda([stored("b", "Who feeds the cat", { addedBy: "theo", shownTo: "parents", status: "apart" })]);
+    show();
+    await press(`Show: ${FIRST_OF.child}`);
+    await options("Who feeds the cat");
+    await press("Take it off");
+    expect(confirm).toHaveBeenCalledWith("Take it off for good? The Parents do not see it any more either, and it cannot be put back.");
+    expect(calls("takeOff")).toEqual([]);
+    confirm.mockReturnValue(true);
+    await press("Take it off");
+    expect(calls("takeOff")).toEqual([{ key: "b", version: 1 }]);
+    expect(statuses()).toContain("It is off the agenda.");
+    expect(has("Put it back")).toBe(false);
+  });
+
+  it("says where one is after a Parent let back what was talked about before", async () => {
+    show(dana);
+    await press("Show: Talked about");
+    await options("Pocket money");
+    await press("Take it out, to talk about it first");
+    await press("Put it back");
+    expect(rows()).toContain("Pocket money");
+    expect(statuses()).toEqual(["It is on the agenda again, and everyone sees it."]);
+  });
+
   it("moves it to what was talked about, and back", async () => {
     show(dana);
     await options("A later bedtime");
     await press("We talked about it");
     expect(calls("move")).toEqual([{ key: "a", version: 1, deed: "talked" }]);
-    expect(rows()).toEqual(["Who feeds the cat", "The trip in June: Yours: only you see that"]);
+    expect(rows()).toEqual(["Who feeds the cat", "The trip in June: Yours: the others see no name"]);
     await press("Put it back");
     expect(calls("move")[1]).toEqual({ key: "a", version: 2, deed: "notYet" });
     expect(rows()).toHaveLength(3);
@@ -375,7 +452,7 @@ describe("what somebody does with an Agenda Item", () => {
     startAgenda([stored("b", "Who feeds the cat", { addedBy: "theo", shownTo: "parents", status: "apart" })]);
     show();
     await press(`Show: ${FIRST_OF.child}`);
-    expect(rows("The Parents first")).toEqual(["Who feeds the cat: Yours: only you see that · A Parent wants to talk with you about it first"]);
+    expect(rows("The Parents first")).toEqual(["Who feeds the cat: Yours: the others see no name · A Parent wants to talk with you about it first"]);
   });
 
   it("deletes for a Parent only after a yes", async () => {
@@ -443,7 +520,7 @@ describe("the form that changes one", () => {
     type("Who feeds both cats", input());
     await press("Save, everyone sees it");
     expect(calls("change")).toEqual([{ key: "b", version: 1, text: "Who feeds both cats", shownTo: "everyone" }]);
-    expect(rows()[1]).toBe("Who feeds both cats: Yours: only you see that");
+    expect(rows()[1]).toBe("Who feeds both cats: Yours: the others see no name");
     expect(statuses()).toEqual(["Saved. Everyone sees it."]);
     expect(document.activeElement).toBe(button("Close the options"));
   });
@@ -487,6 +564,16 @@ describe("the form that changes one", () => {
     type("Who feeds the dog and the cat", input());
     await press("Save, everyone sees it");
     expect(calls("change")).toEqual([{ key: "b", version: 2, text: "Who feeds the dog and the cat", shownTo: "everyone" }]);
+  });
+
+  it("goes by who sees it now, once it is loaded anew, and not by who saw it before", async () => {
+    show();
+    await open();
+    elsewhere("b", { shownTo: "parents" });
+    expect(screen.getByRole("group", { name: "The Agenda Item as it is now" })).toHaveTextContent("Who feeds the catOnly the Parents see it.");
+    await press("Load the current version");
+    expect(within(screen.getByRole("group", { name: "Save, and who sees it" })).getAllByRole("button").map((one) => one.textContent)).toEqual(["Save, only the Parents see it", "Save, everyone sees it", "Cancel"]);
+    expect(screen.getByText("For everyone it has no name. The Parents know already that it is from you.")).toBeInTheDocument();
   });
 
   it.each([

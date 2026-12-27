@@ -19,6 +19,8 @@ export const MEETING_DAY_PATH = "/meetings/day";
 
 export type Agenda = FunctionReturnType<typeof api.meetings.agenda>;
 export type AgendaItem = Agenda["open"][number];
+// With the list that it is in.
+export type ListedItem = AgendaItem & { shownTo: ShownTo };
 export type Days = NonNullable<Agenda["days"]>;
 export type Ask = Agenda["asks"][number];
 
@@ -32,7 +34,7 @@ export const {
   Provider: OpenAgendaItemProvider,
   useOpen: useOpenAgendaItem,
   useUnsaved: useUnsavedAgendaItem,
-} = openForm<AgendaItem & { _id: string; shownTo: ShownTo }, { text: string }>({
+} = openForm<ListedItem & { _id: string }, { text: string }>({
   typedOf: (item) => ({ text: item?.text ?? "" }),
   isSame: (a, b) => a.text.trim() === b.text.trim(),
 });
@@ -51,11 +53,11 @@ export const {
 // --- What is written, and what is done. ----------------------------------------------
 
 // How to take back the last thing done: to take off again what was just added, which the
-// page finds by its words, to put on again what was taken off, or to move one back.
+// page finds by its words and who sees it, to put on again what was taken off, or to move
+// one back.
 export type Undo =
-  | { how: "takeOff"; text: string }
-  | { how: "add"; text: string; shownTo: ShownTo }
-  | { how: "move"; key: string; version: number; deed: AgendaMove };
+  | { how: "takeOff" | "add"; text: string; shownTo: ShownTo }
+  | { how: "move"; key: string; version: number; deed: AgendaMove; news: string };
 
 // `at` is the key of an Agenda Item, or the part of the page: what came of a change is
 // said where it was pressed, as long as that is there.
@@ -70,6 +72,7 @@ type Ways = {
   run: (on: { at: string; what: string }, send: () => Promise<{ status: string }>, done: { news: string; undo?: Undo }) => Promise<boolean>;
   takeBack: (undo: Undo, item: AgendaItem | undefined) => void;
   say: (said: Partial<Pick<State, "news" | "problem">> | null) => void;
+  leave: () => void;
 };
 type Changes = State & Ways & Unsaved & { hasNew: boolean };
 
@@ -129,14 +132,25 @@ export function AgendaProvider({ children }: { children: ReactNode }) {
         }
         const news = shownTo === "parents" && isParent ? "Only the Parents see it." : ADDED[shownTo];
         // What was written stays in its field until it is saved.
-        void run({ at: "add", what: shownTo }, () => send.current.add(fields), { news, undo: { how: "takeOff", text: fields.text } }).then((isSaved) => isSaved && put({ typed: "" }));
+        void run({ at: "add", what: shownTo }, () => send.current.add(fields), { news, undo: { how: "takeOff", ...fields } }).then((isSaved) => isSaved && put({ typed: "" }));
       },
       takeBack: (undo, item) => {
         // What was added is taken off again where it was written.
         const on = { at: undo.how === "takeOff" ? "add" : "undo", what: "undo" };
         if (undo.how === "add") void run(on, () => send.current.add({ text: undo.text, shownTo: undo.shownTo }), { news: "It is back." });
-        else if (undo.how === "move") void run(on, () => send.current.move({ key: undo.key, version: undo.version, deed: undo.deed }), { news: "It is back where it was." });
-        else if (item?.version) void run(on, () => send.current.takeOff({ key: item.key, version: item.version! }), { news: "It is off again. Somebody may have read it already." });
+        else if (undo.how === "move") void run(on, () => send.current.move({ key: undo.key, version: undo.version, deed: undo.deed }), { news: undo.news });
+        else if (item?.version) {
+          // Whoever pressed the wrong one of the two buttons has the words again for the other.
+          const isBack = now.current.typed.trim() === "";
+          const news = `It is off again${isBack ? ", and your words are back in the field" : ""}. Somebody may have read it already.`;
+          void run(on, () => send.current.takeOff({ key: item.key, version: item.version! }), { news }).then((isOff) => isOff && isBack && put({ typed: undo.text }));
+        }
+      },
+      // Whoever takes this phone next does not read there that something is with the Parents.
+      // What was taken off can still be put back.
+      leave: () => {
+        const { running, undo, news } = now.current;
+        if (!running && undo?.how !== "add" && news?.at !== "day") put({ news: null, undo: null });
       },
       say: (said) => put({ news: null, problem: null, undo: null, ...said }),
       close: () => put(NONE),
