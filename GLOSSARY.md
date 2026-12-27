@@ -281,7 +281,7 @@ One thing on the Shopping List, with how much of it when somebody says so. The s
 _Avoid_: Entry, product, article
 
 **Got**:
-What an Item is once a Member has it in hand. It leaves the Shopping List when that Member is done shopping, or by itself after a day.
+What an Item is once a Member has it in hand. It leaves the Shopping List when a Member says that they are done shopping, or by itself after a day.
 _Avoid_: Bought, checked off, done
 
 ## Meetings and notes

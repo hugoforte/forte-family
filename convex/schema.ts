@@ -979,7 +979,7 @@ export default defineSchema({
     words: v.string(),
     // As it was typed: "2 liters", "a big one".
     amount: v.optional(v.string()),
-    // "open", "got" or "away" (ItemStatus in shoppingRules.ts).
+    // "open", "got" or "away" (Item in shoppingRules.ts).
     status: v.string(),
     listedAt: v.number(),
     // Absent once that Member was removed, and for the Family Agent.
