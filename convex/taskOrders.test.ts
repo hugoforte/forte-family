@@ -400,6 +400,64 @@ describe("a list that was brought in", () => {
   });
 });
 
+describe("whatever the Family does, in any order", () => {
+  // The same acts in each run, picked by a number and not by chance.
+  const dice = (seed: number) => (sides: number) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+    return (seed >> 8) % sides;
+  };
+
+  it("every open Task stands once, none jumps but the one that somebody did something with, and that one is where they put it", async () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const roll = dice(seed);
+      const f = await shed(["a", "b", "c", "d", "e", "f"]);
+      await put(f, "weekly", { title: "weekly", ownerId: f.ids.pat, projectId: f.projectId, sectionId: "do", dueDay: TODAY }, "week");
+      const pageNow = async () => {
+        const { tasks, sections, orders, done } = await project(f);
+        const parts = sectionsOf([...tasks].sort((x, y) => x.createdAt - y.createdAt), sections, "UTC", orders);
+        return { sections, tasks, done, parts: Object.fromEntries(parts.map(({ id, tasks }) => [id, tasks.map(({ _id }) => _id as string)])) };
+      };
+      let before = await pageNow();
+      for (let step = 0; step < 45; step++) {
+        const as = PEOPLE[roll(2)];
+        const one = before.tasks[roll(before.tasks.length)];
+        const other = before.tasks[roll(before.tasks.length)];
+        const act = roll(9);
+        const args = { projectId: f.projectId, taskId: one._id, timeZone: "UTC" };
+        const side = roll(2) ? "before" : "after";
+        const isPlaced = act < 3 && one !== other;
+        if (isPlaced) await f.as[as].mutation(api.projects.moveTask, { ...args, sectionId: other.sectionId ?? null, beside: { taskId: other._id, side } });
+        else if (act < 4) await f.as[as].mutation(api.projects.moveTask, { ...args, sectionId: [null, ...before.sections.map(({ id }) => id)][roll(before.sections.length + 1)] });
+        else if (act === 4) await f.as[as].mutation(api.tasks.tick, { taskId: one._id, done: true });
+        else if (act === 5 && before.done.length > 0) await f.as[as].mutation(api.tasks.tick, { taskId: before.done[roll(before.done.length)]._id, done: false });
+        else if (act === 6) await change(f, as, one._id, { dueDay: TODAY + roll(20) });
+        else if (act === 7) await add(f, as, { title: `new ${step}`, dueDay: TODAY + roll(9), projectId: f.projectId, sectionId: before.sections[0]?.id });
+        else if (act === 8 && roll(4) === 0) await alter(f, { sections: [...before.sections.slice(1), { name: `Part ${step}` }] });
+
+        const now = await pageNow();
+        const at = [seed, step, act];
+        expect([...at, Object.values(now.parts).flat().sort()]).toEqual([...at, now.tasks.map(({ _id }) => _id as string).sort()]);
+        // Those that were together before and still are stand as they stood.
+        for (const [id, ids] of Object.entries(now.parts)) {
+          const was = (before.parts[id] ?? []).filter((taskId) => taskId !== one._id && ids.includes(taskId));
+          expect([...at, ids.filter((taskId) => was.includes(taskId))]).toEqual([...at, was]);
+        }
+        if (isPlaced) {
+          const ids = now.parts[other.sectionId ?? ""];
+          expect([...at, ids.indexOf(one._id) - ids.indexOf(other._id)]).toEqual([...at, side === "before" ? -1 : 1]);
+        }
+        const rows = await orders(f);
+        expect(new Set(rows.map(({ sectionId }) => sectionId)).size).toBe(rows.length);
+        for (const { sectionId, taskIds } of rows) {
+          expect(["", ...now.sections.map(({ id }) => id)]).toContain(sectionId);
+          expect(new Set(taskIds).size).toBe(taskIds.length);
+        }
+        before = now;
+      }
+    }
+  }, 30_000);
+});
+
 describe("who moves what", () => {
   it("is whoever may tick it or added it, and in a Project of their own a Child too, and nobody has to say yes", async () => {
     // What a Child may do without a yes, by whom a Task is of and for.
