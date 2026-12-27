@@ -282,15 +282,71 @@ describe("at the time of a Task", () => {
     expect(messages()[0].url).toBe("/tasks");
   });
 
-  it("one that is added for before the next look is told by that look at the latest", async () => {
+  // What somebody does at 9:01, between two looks, that lets a Task of Sam's be
+  // due at 9:04.
+  const SOON: Record<string, (f: Family) => Promise<unknown>> = {
+    "is added": (f) => add(f, "sam", { ...atTime(9, 4), assigneeId: f.ids.sam }),
+    "is added for Anyone": (f) => add(f, "sam", atTime(9, 4)),
+    "is moved there": async (f) => change(f, "pat", await sams(f, atTime(18)), atTime(9, 4)),
+    "gets a time": async (f) => change(f, "pat", await sams(f, { dueDay: TODAY }), atTime(9, 4)),
+    "is given to them": async (f) => change(f, "pat", await sams(f, { ...atTime(9, 4), assigneeId: f.ids.pat }), { assigneeId: f.ids.sam }),
+    "is opened again": async (f) => f.as.sam.mutation(api.tasks.tick, { taskId: await sams(f, { ...atTime(9, 4), status: "done", doneAt: at(8) }), done: false }),
+    "is skipped until then": async (f) => f.as.pat.mutation(api.tasks.skip, { taskId: await sams(f, { ...atTime(9, 4), dueDay: TODAY - 1 }, "day"), version: 1 }),
+    "comes after one that is done": async (f) => f.as.sam.mutation(api.tasks.tick, { taskId: await sams(f, { ...atTime(9, 4), dueDay: TODAY - 1 }, "day"), done: true }),
+    "is there when they turn it on": async (f) => {
+      await settle(f, "sam", { atTime: false });
+      await sams(f, atTime(9, 4));
+      await settle(f, "sam", { atTime: true });
+    },
+  };
+  const sams = async (f: Family, fields: Partial<Row>, every?: string) => {
+    const taskId = await put(f, "sams", { ownerId: f.ids.pat, assigneeId: f.ids.sam, shownTo: "everyone", ...fields }, every);
+    await f.t.run(async (ctx) => {
+      for (const { _id } of await ctx.db.query("taskRepeats").collect()) await ctx.db.patch("taskRepeats", _id, { timeZone: NY });
+    });
+    return taskId;
+  };
+  for (const [what, happens] of Object.entries(SOON)) {
+    it(`one that ${what} a few minutes before its time is told on the minute`, async () => {
+      const f = await family();
+      await settle(f, "sam", { atTime: true, onGiven: false });
+      await clockTo(f, at(9, 1));
+      await happens(f);
+      await clockTo(f, at(12));
+      expect(got()).toEqual(["Mon 9:04 on 2: A Task is due"]);
+    });
+  }
+
+  it("one that is due before the next look needs no job when nobody is to hear of it then", async () => {
+    const f = await family();
+    await settle(f, "pat", { atTime: true });
+    await f.as.alex.mutation(api.push.unsubscribe, { endpoint: endpointOf(DEVICES.alex) });
+    await settle(f, "alex", { atTime: true });
+    await clockTo(f, at(9, 1));
+    // For someone who did not ask for it, for someone without a device, for
+    // Anyone in a Project, for a minute that is over, and for one that the next
+    // look sets a job for.
+    await add(f, "sam", { ...atTime(9, 4), assigneeId: f.ids.sam });
+    await add(f, "alex", { ...atTime(9, 4), assigneeId: f.ids.alex });
+    await add(f, "pat", { ...atTime(9, 4), projectId: await putProject(f, "deck", { ownerId: f.ids.pat, shownTo: "everyone" }) });
+    await add(f, "pat", { ...atTime(8, 50), assigneeId: f.ids.pat });
+    await add(f, "pat", { ...atTime(9, 17), assigneeId: f.ids.pat });
+    expect(await jobs(f)).toEqual([]);
+    vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    await add(f, "pat", { ...atTime(9, 4), assigneeId: f.ids.pat });
+    vi.stubEnv("ALLOW_DEMO_SEED", undefined);
+    vi.stubEnv("VAPID_PRIVATE_KEY", "");
+    await add(f, "pat", { ...atTime(9, 4), assigneeId: f.ids.pat });
+    expect(await jobs(f)).toEqual([]);
+  });
+
+  it("ten that are added for one minute, and changed, are one notice", async () => {
     const f = await family();
     await settle(f, "pat", { atTime: true });
     await clockTo(f, at(9, 1));
-    await add(f, "pat", { ...atTime(9, 4), assigneeId: f.ids.pat });
-    // The minute is over: whoever types it knows.
-    await add(f, "pat", { ...atTime(8, 50), assigneeId: f.ids.pat });
+    for (let i = 0; i < 10; i++) await change(f, "pat", await add(f, "pat", { ...atTime(9, 4), assigneeId: f.ids.pat }), { title: "Buy bread" });
     await clockTo(f, at(12));
-    expect(got()).toEqual(["Mon 9:15 on 1: A Task is due"]);
+    expect(got()).toEqual(["Mon 9:04 on 1: 10 Tasks are due"]);
   });
 
   it("nothing that was due before it was turned on, or while it was off, is told", async () => {

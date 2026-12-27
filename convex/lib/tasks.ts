@@ -20,7 +20,7 @@ import { recordChangeIn } from "./activity";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { markDecided, type ProposalKind } from "./proposals";
 import { detailsOf, openProject, openTask, repeatAfter, repeatOf, requireViewer, roleOf, SHOWN_TO_OTHERS } from "./taskAccess";
-import { noteGiven } from "./taskReminders";
+import { noteDue, noteGiven } from "./taskReminders";
 import { EVERY_NAMES, KEPT_DONE, nextDay, parseRepeats, ruleFor, ruleOf, type TaskRepeats } from "./taskRepeats";
 import {
   askAs,
@@ -183,6 +183,7 @@ async function insertOpen(ctx: MutationCtx, row: NewRow, notes: string | undefin
   await ctx.db.patch("tasks", taskId, await putDetails(ctx, taskId, notes, subtasks));
   const task = (await ctx.db.get("tasks", taskId))!;
   await recount(ctx, undefined, task);
+  await noteDue(ctx, task);
   return task;
 }
 
@@ -515,6 +516,7 @@ const change: ProposalKind<ChangeTask> = {
     if (project?._id !== task.projectId) await recount(ctx, task, now);
     if (project?._id !== task.projectId || shown.shownTo !== was.shownTo) await declineAsksOn(ctx, { taskId: task._id }, shown, caller.member, deciding);
     if (assignee?._id !== task.assigneeId) await recordGiven(ctx, caller, now, shown, deciding);
+    await noteDue(ctx, now);
   },
 };
 
@@ -557,7 +559,10 @@ const tick: ProposalKind<TickTask> = {
     await ctx.db.patch("tasks", task._id, { status, ...done, sortAt: sortAtOf({ ...task, ...done }) });
     await recount(ctx, task, { projectId: task.projectId, status });
     if (args.done) await addNext(ctx, task, doneAt, member);
-    else await takeNextBack(ctx, task);
+    else {
+      await takeNextBack(ctx, task);
+      await noteDue(ctx, { ...task, status });
+    }
   },
 };
 
@@ -611,6 +616,7 @@ const skip: ProposalKind<SkipTask> = {
     const details = task.subtasksDone > 0 ? await detailsOf(ctx, task._id) : null;
     if (details) await ctx.db.patch("taskDetails", details._id, { subtasks: details.subtasks.map((s) => ({ ...s, done: false })) });
     await ctx.db.patch("tasks", task._id, { dueDay, subtasksDone: 0, sortAt: sortAtOf({ dueDay, dueMinutes: task.dueMinutes }), version: task.version + 1 });
+    await noteDue(ctx, { ...task, dueDay });
   },
 };
 

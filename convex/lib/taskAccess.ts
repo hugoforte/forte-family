@@ -462,7 +462,8 @@ async function onListBetween(ctx: QueryCtx, memberId: Doc<"members">["_id"], fir
   return await firstOf([{ rows: given, keep }, { rows: loose, keep }], "open", MAX_REMINDED);
 }
 
-const momentOf = ({ dueDay, dueMinutes, timeZone }: Doc<"tasks">): number | undefined =>
+// When a Task that has a time is due.
+export const momentOf = ({ dueDay, dueMinutes, timeZone }: Doc<"tasks">): number | undefined =>
   dueDay === undefined || dueMinutes === undefined || timeZone === undefined ? undefined : atMinutes(dueDay, dueMinutes, timeZone);
 
 // Those with a time that is after one instant and not after another, soonest first.

@@ -21,7 +21,7 @@ import type { Caller } from "./access";
 import { hasDevice } from "./notify";
 import { vapid, type PushMessage, type TaskNotice } from "./pushConfig";
 import { atMinutes, dayOf, isTimeZone } from "./repeat";
-import { dueBetween, dueOnDay, requireViewer, stillGivenTo } from "./taskAccess";
+import { dueBetween, dueOnDay, momentOf, requireViewer, stillGivenTo } from "./taskAccess";
 import { LOOKS_EVERY, MORNINGS, noticeOf } from "./taskNotices";
 
 type Row = Doc<"taskReminders">;
@@ -99,6 +99,8 @@ export async function changeReminders(ctx: MutationCtx, asking: Caller, asked: P
   };
   if (row) await ctx.db.patch("taskReminders", row._id, what);
   else await ctx.db.insert("taskReminders", { memberId: member._id, ...UNSET, ...what });
+  // What is due before the next look is told on time too.
+  if (what.toldUntil !== undefined && sendsAny()) await tellDue(ctx, (await rowOf(ctx, member._id))!, LOOKS_EVERY);
   return await readReminders(ctx, asking);
 }
 
@@ -112,10 +114,13 @@ export async function forgetRemindersOf(ctx: MutationCtx, memberId: MemberId): P
 const send = async (ctx: MutationCtx, memberId: MemberId, tasks: TaskNotice) =>
   await ctx.scheduler.runAfter(0, internal.pushNode.send, { memberIds: [memberId], tasks });
 
-// Every quarter of an hour. Not where made-up data is allowed: a restore drill
-// puts the Family's data there for a while, and none of it may send a push.
+// Not where made-up data is allowed: a restore drill puts the Family's data there
+// for a while, and none of it may send a push.
+const sendsAny = (): boolean => env.ALLOW_DEMO_SEED !== "true" && vapid() !== null;
+
+// Every quarter of an hour.
 export async function lookForDue(ctx: MutationCtx): Promise<void> {
-  if (env.ALLOW_DEMO_SEED === "true" || !vapid()) return;
+  if (!sendsAny()) return;
   for (const row of await allRows(ctx)) {
     await tellMorning(ctx, row);
     await tellDue(ctx, row, LOOKS_EVERY);
@@ -134,9 +139,8 @@ async function tellMorning(ctx: MutationCtx, row: Row): Promise<void> {
 }
 
 // Tells of what came due since they were told last, and sets a job at each minute
-// `ahead` at which something is due, so that it is told on time. What somebody
-// adds or moves to before the next look, and after this one, is told by a job for
-// a later minute or by that look.
+// `ahead` at which something is due, so that it is told on time. What comes to be
+// due before the next look, and after this one, gets its job from noteDue.
 async function tellDue(ctx: MutationCtx, row: Row, ahead: number): Promise<void> {
   const { memberId, atTime } = row;
   if (!atTime) return;
@@ -153,6 +157,18 @@ async function tellDue(ctx: MutationCtx, row: Row, ahead: number): Promise<void>
 export async function tellNow(ctx: MutationCtx, memberId: MemberId): Promise<void> {
   const row = await rowOf(ctx, memberId);
   if (row) await tellDue(ctx, row, 0);
+}
+
+// The Task, as it is now, was just added, changed or opened again: the look that
+// would set a job for its time may be over. A job too many finds nothing to tell.
+export async function noteDue(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
+  const at = momentOf(task);
+  const now = Date.now();
+  if (task.status !== "open" || at === undefined || at <= now || at > now + LOOKS_EVERY || !sendsAny()) return;
+  // Whose list it is on. One for Anyone in a Project is on nobody's.
+  const memberId = task.assigneeId ?? (task.projectId === undefined ? task.ownerId : undefined);
+  if (!memberId || !(await rowOf(ctx, memberId))?.atTime || !(await hasDevice(ctx, memberId))) return;
+  await ctx.scheduler.runAt(at, internal.taskReminders.due, { memberId });
 }
 
 // --- What is given to someone. ------------------------------------------------
