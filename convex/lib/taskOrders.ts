@@ -54,6 +54,14 @@ export async function leavePlace(ctx: MutationCtx, { _id, projectId, sectionId =
   if (row?.taskIds.includes(_id)) await ctx.db.patch("taskOrders", row._id, { taskIds: row.taskIds.filter((id) => id !== _id) });
 }
 
+// The same for those that leave the Project together.
+export async function leavePlaces(ctx: MutationCtx, projectId: Id<"projects">, left: ReadonlySet<string>): Promise<void> {
+  for (const { _id, taskIds } of await rowsOf(ctx, projectId)) {
+    const rest = taskIds.filter((id) => !left.has(id));
+    if (rest.length < taskIds.length) await ctx.db.patch("taskOrders", _id, { taskIds: rest });
+  }
+}
+
 // The next one of a Task that repeats stands where that one stood, which keeps its
 // own place, for a tick that is taken back. The done ones before it lose theirs, or
 // the row would grow with every tick.

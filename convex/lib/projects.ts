@@ -15,7 +15,7 @@ import { recordChangeIn } from "./activity";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import type { ProposalKind } from "./proposals";
 import { goesWithItsOwner, holdsOthers, leavingFrom, openProject, requireViewer } from "./taskAccess";
-import { forgetOrders } from "./taskOrders";
+import { forgetOrders, leavePlaces } from "./taskOrders";
 import { noteDue } from "./taskReminders";
 import { askAsProject, decideProject, isOwnersAlone, markOf, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
 import { declineAsksOn, deleteSome, memberOf, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, shownToWords, type Leaver } from "./tasks";
@@ -181,8 +181,12 @@ async function takeOut(ctx: MutationCtx, caller: Caller & { member: Doc<"members
     }
   }
   const open = left.filter((task) => task.status === "open").length;
-  if (left.length > 0) await ctx.db.patch("projects", project._id, { openCount: project.openCount - open, doneCount: project.doneCount - (left.length - open) });
-  return new Set(left.map((task) => task._id));
+  const ids = new Set(left.map((task) => task._id));
+  if (left.length > 0) {
+    await ctx.db.patch("projects", project._id, { openCount: project.openCount - open, doneCount: project.doneCount - (left.length - open) });
+    await leavePlaces(ctx, project._id, ids);
+  }
+  return ids;
 }
 
 const change: ProposalKind<ChangeProject> = {

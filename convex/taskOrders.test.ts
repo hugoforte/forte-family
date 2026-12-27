@@ -263,6 +263,18 @@ describe("the order of a section", () => {
     expect(await standing(f)).toEqual(["wood", "paint", "nails", "brush"]);
   });
 
+  it("goes from a Task that leaves the Project with its author, and from no other", async () => {
+    const f = await shed();
+    f.of.theirs = await put(f, "theirs", { title: "theirs", ownerId: f.ids.sam, projectId: f.projectId, sectionId: "buy", dueDay: TODAY + 9 });
+    await beside(f, "theirs", "before", "paint");
+    await beside(f, "wood", "before", "nails");
+    await alter(f, { shownTo: "parents", ...(await toldOf(f, f.projectId)) });
+    expect((await task(f, f.of.theirs)).projectId).toBeUndefined();
+    await alter(f, { shownTo: "everyone", ...(await toldOf(f, f.projectId)) });
+    await change(f, "sam", f.of.theirs, { projectId: f.projectId, sectionId: "buy", shownTo: "everyone" });
+    expect(await standing(f)).toEqual(["paint", "wood", "nails", "brush", "theirs"]);
+  });
+
   it("is gone with its Project", async () => {
     const f = await shed();
     await beside(f, "wood", "before", "paint");

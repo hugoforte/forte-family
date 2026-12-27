@@ -353,7 +353,8 @@ function applyMove(name: string, args: Asked): null {
   const after = afterMove(before, move);
   if (after === before) throw new ConvexError("The Task beside it was moved or finished meanwhile; look at them again");
   put(after.orders);
-  if (move.sectionId !== undefined) edit(t._id, { sectionId: move.sectionId ?? undefined, version: t.version + 1 });
+  const sectionId = move.sectionId === undefined ? t.sectionId : (move.sectionId ?? undefined);
+  if (sectionId !== t.sectionId) edit(t._id, { sectionId, version: t.version + 1 });
   return null;
 }
 
