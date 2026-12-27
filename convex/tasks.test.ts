@@ -133,7 +133,7 @@ const list = (whose: Whose): TaskFunction => ({
 });
 const LIST: Lines = { key: "one", from: 0, total: 1, titles: ["New-title"], again: false, shownTo: "everyone" };
 const CHANGED = { version: 1, title: "New-title", notes: "New-notes", subtasks: [], dueDay: TODAY };
-const CHORE = { version: 1, shownTo: "everyone", key: "one", title: "New-title", points: 5, timeZone: "UTC" };
+const CHORE = { version: 1, shownTo: "everyone", title: "New-title", points: 5, timeZone: "UTC" };
 
 const FUNCTIONS: Record<string, TaskFunction> = {
   "tasks:isShown": {

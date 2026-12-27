@@ -733,7 +733,7 @@ describe("a Task that is given to a Member", () => {
   it("and becomes a Chore is told once, at the time of the Chore, and not as a Task", async () => {
     const f = await family();
     const make = async (taskId: string, dueAt?: number) =>
-      await f.as.pat.mutation(api.tasks.makeChore, { taskId, version: 1, shownTo: "everyone", key: "one", title: "Bins", points: 5, dueAt, timeZone: NY });
+      await f.as.pat.mutation(api.tasks.makeChore, { taskId, version: 1, shownTo: "everyone", title: "Bins", points: 5, dueAt, timeZone: NY });
     await settle(f, "sam", MORNING);
     // Given a moment ago, and due today at ten.
     const given = await add(f, "pat", { assigneeId: f.ids.sam, ...atTime(10) });

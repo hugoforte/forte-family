@@ -21,7 +21,7 @@ import { addChore, parseFields } from "./chores";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { markDecided, type ProposalKind } from "./proposals";
 import { detailsOf, openProject, openTask, openWhereItGoes, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, whyNotAChore } from "./taskAccess";
-import { forgetMade, isChoreNow, madeOf, noteMade } from "./taskChores";
+import { forgetMade, isChoreNow, noteMade } from "./taskChores";
 import { noteWanted } from "./taskImports";
 import { followInPlace, giveOrder, leavePlace } from "./taskOrders";
 import { noteDue, noteGiven } from "./taskReminders";
@@ -793,15 +793,14 @@ export async function moveTaskIn(ctx: MutationCtx, asking: Caller, raw: unknown)
 // --- A Task that becomes a Chore. -----------------------------------------------
 //
 // A Parent's alone, so it is no kind of change for a Proposal. The Chore is there and
-// the Task is done, in one change, or neither. The Chore is open: its Points are
-// earned when a Parent confirms it, as with every other one, and never by this.
+// the Task is done, in one change, or neither, so whoever presses twice or second
+// finds no open Task. The Chore is open: its Points are earned when a Parent confirms
+// it, as with every other one, and never by this.
 
 export async function makeChore(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<void> {
   const { member } = await requireParentViewer(ctx, asking);
-  const { taskId, version, shownTo, key } = parseMakeChore(raw);
+  const { taskId, version, shownTo } = parseMakeChore(raw);
   const { task, project, shown } = await openTask(ctx, asking, taskId);
-  // The same press, sent again after an answer got lost.
-  if ((await madeOf(ctx, task._id))?.key === key) return;
   if (await isChoreNow(ctx, task)) throw new ConvexError("This Task is a Chore already. You find it under Chores");
   const assignee = task.assigneeId && (await ctx.db.get("members", task.assigneeId));
   const whyNot = await whyNotAChore(ctx, task, assignee, project);
@@ -810,7 +809,9 @@ export async function makeChore(ctx: MutationCtx, asking: Caller, raw: unknown):
   if (task.version !== version || shown.shownTo !== shownTo) throw new ConvexError(CHANGED);
   const choreId = await addChore(ctx, { ...parseFields({ ...asObject(raw), repeats: "never" }), assigneeId: task.assigneeId }, asking);
   await finish(ctx, task, member);
-  await noteMade(ctx, task._id, choreId, key);
+  // Once the Task is open again, a press from before this makes no second Chore.
+  await ctx.db.patch("tasks", task._id, { version: task.version + 1 });
+  await noteMade(ctx, task._id, choreId);
   // Above all a tick that waits: the Child did the Task before it was a Chore.
   await declineAsksOn(ctx, { taskId: task._id }, "gone", member);
 }

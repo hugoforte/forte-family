@@ -853,8 +853,6 @@ export default defineSchema({
     taskId: v.id("tasks"),
     // Gone, once somebody deleted the Chore.
     choreId: v.id("chores"),
-    // Made up by the page for one press of its button.
-    key: v.string(),
   }).index("by_task", ["taskId"]),
 
   // The notes and subtasks of a Task that has any.

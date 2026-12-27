@@ -72,7 +72,7 @@ export type Stored = {
 export type StoredProject = { _id: string; name: string; ownerId: string; shownTo?: string; color: string; sections: { id: string; name: string }[]; orders?: { sectionId: string; taskIds: string[] }[]; finishedAt?: number; version: number };
 export type StoredImport = { _id: string; key: string; ownerId: string; at: number; total: number; read: number; came: number; takenBack?: number; projectId?: string; taskIds: string[] };
 export type StoredTemplate = Pick<StoredProject, "_id" | "name" | "ownerId" | "shownTo" | "sections" | "version"> & { tasks: { _id: string; sectionId?: string; title: string; notes?: string; subtasks: string[] }[] };
-export type StoredChore = { taskId: string; key: string; title: string; points: number; dueAt?: number; assigneeId?: string };
+export type StoredChore = { taskId: string; title: string; points: number; dueAt?: number; assigneeId?: string };
 type Asked = Record<string, unknown> & { taskId: string; projectId?: string | null; subtaskId?: string; done: boolean; finished: boolean; tasks: number; version: number; whose: string; limit: number; doneLimit: number };
 
 const START = {
@@ -418,7 +418,7 @@ function answerOf(name: string, args: Asked): unknown {
   }
   if (name === "projects:project") return oneProject(args);
   if (name === "chores:list") {
-    const chores = backend.chores.map(({ taskId, key: _key, ...chore }) => ({ ...chore, _id: `chore-of-${taskId}`, assigneeName: named(chore.assigneeId)?.name, status: "open", repeats: "never", timeZone: "America/New_York", version: 1 }));
+    const chores = backend.chores.map(({ taskId, ...chore }) => ({ ...chore, _id: `chore-of-${taskId}`, assigneeName: named(chore.assigneeId)?.name, status: "open", repeats: "never", timeZone: "America/New_York", version: 1 }));
     return { chores, points: [], confirmed: [] };
   }
   // What the rest of the app asks for is not under test here.
@@ -565,13 +565,13 @@ function apply(name: string, args: Asked): unknown {
   }
   if (name === "tasks:makeChore") {
     if (viewer.role !== "parent") throw new ConvexError("Only a Parent can do this");
-    if (backend.chores.some(({ taskId, key }) => taskId === t._id && key === args.key)) return null;
+    if (isChore(t)) throw new ConvexError("This Task is a Chore already. You find it under Chores");
     const whyNot = whyNoChoreOf(t);
     if (whyNot) throw whyNot;
     if (args.version !== t.version || args.shownTo !== (projectOf(t) ?? t).shownTo) throw new ConvexError("This Task changed since; look at it again");
-    const { key, title, points, dueAt } = args as unknown as StoredChore;
-    backend.chores = [...backend.chores, { taskId: t._id, key, title, points, dueAt, assigneeId: t.assigneeId }];
-    put({ doneAt: Date.now(), doneById: me });
+    const { title, points, dueAt } = args as unknown as StoredChore;
+    backend.chores = [...backend.chores, { taskId: t._id, title, points, dueAt, assigneeId: t.assigneeId }];
+    put({ doneAt: Date.now(), doneById: me, version: t.version + 1 });
     return null;
   }
   if (args.version !== t.version) throw new ConvexError("This Task changed since; look at it again");

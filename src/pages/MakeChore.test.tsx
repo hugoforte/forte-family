@@ -30,7 +30,7 @@ const elsewhere = (id: string, over: Partial<Stored> | null, isTick = false) => 
   refresh();
 };
 const madeElsewhere = (id: string) => {
-  backend.chores = [{ taskId: id, key: "kims", title: "Bins", points: 9, assigneeId: "theo" }];
+  backend.chores = [{ taskId: id, title: "Bins", points: 9, assigneeId: "theo" }];
   elsewhere(id, { doneAt: NOW, doneById: "kim" }, true);
 };
 
@@ -86,7 +86,7 @@ describe("Make it a Chore", () => {
     type("Chore", " Bins to the street ");
     await send();
     expect(made()).toEqual([
-      { taskId: "bins", version: 1, shownTo: "everyone", key: expect.any(String), title: "Bins to the street", points: 5, dueAt: fromLocalInput("2026-12-27T18:00"), timeZone: "America/New_York" },
+      { taskId: "bins", version: 1, shownTo: "everyone", title: "Bins to the street", points: 5, dueAt: fromLocalInput("2026-12-27T18:00"), timeZone: "America/New_York" },
     ]);
     // Everyone saw the Task already.
     expect(confirmed).not.toHaveBeenCalled();
@@ -201,10 +201,12 @@ describe("Make it a Chore", () => {
     let answer = () => {};
     backend.answer = new Promise((resolve) => (answer = resolve));
     await send();
-    const { key } = made()[0] as { key: string };
-    backend.chores = [{ taskId: "bins", key, title: "Take out the bins", points: 5, assigneeId: "theo" }];
-    act(() => elsewhere("bins", { doneAt: NOW, doneById: "dana" }, true));
+    const { tasks } = backend;
+    backend.chores = [{ taskId: "bins", title: "Take out the bins", points: 5, assigneeId: "theo" }];
+    act(() => elsewhere("bins", { doneAt: NOW, doneById: "dana" }));
     expect(form()).toBeInTheDocument();
+    // The made-up backend makes the change only now.
+    Object.assign(backend, { tasks, chores: [] });
     await act(async () => answer());
     expect(form()).toBeNull();
     expect(screen.getByText("“Take out the bins” is a Chore now, for Theo Marlowe: 5 Points once a Parent confirms it.")).toBeInTheDocument();
@@ -226,7 +228,7 @@ describe("Make it a Chore", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("keeps what is typed when it is not saved, and sends it as the same press until something is typed", async () => {
+  it("keeps what is typed when it is not saved, and can be sent again", async () => {
     show();
     await open();
     type("Points", "5");
@@ -234,13 +236,11 @@ describe("Make it a Chore", () => {
     await send();
     expect(screen.getByRole("alert")).toHaveTextContent("A Family has at most 200 Chores to do at once");
     expect(field("Points").value).toBe("5");
-    await send();
-    type("Points", "6");
-    await send();
-    const [first, second, third] = made().map(({ key }) => key);
-    expect(second).toBe(first);
-    expect(third).not.toBe(first);
     expect(stored("bins").doneAt).toBeUndefined();
+    backend.failure = null;
+    type("Points", "06");
+    await send();
+    expect(screen.getByText("“Take out the bins” is a Chore now, for Theo Marlowe: 6 Points once a Parent confirms it.")).toBeInTheDocument();
   });
 
   it("says that it is one when the answer got lost", async () => {
@@ -362,7 +362,7 @@ describe("a Task that cannot become a Chore", () => {
 
 describe("a Task that is a Chore now", () => {
   beforeEach(() => {
-    backend.chores = [{ taskId: "bins", key: "one", title: "Take out the bins", points: 5, assigneeId: "theo" }];
+    backend.chores = [{ taskId: "bins", title: "Take out the bins", points: 5, assigneeId: "theo" }];
     elsewhere("bins", { doneAt: NOW, doneById: "dana" }, true);
   });
 

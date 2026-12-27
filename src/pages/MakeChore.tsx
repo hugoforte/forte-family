@@ -4,10 +4,10 @@ import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { dueIn } from "../../convex/lib/taskRules";
 import { LoadedCurrent, SaveProblem, type Editing } from "../design/changedSince";
+import { pointsText } from "../design/choresUi";
 import { NoConnection } from "../design/healthUi";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { newKey } from "../lib/newKey";
 import { askBeforeShowing, doneText, inWords } from "../lib/tasks";
 import { deviceTimeZone, fromLocalInput, toDateInput, toLocalInput } from "../lib/time";
 import { SubmitButton } from "./openForm";
@@ -75,15 +75,9 @@ function ChoreForm({ editing, viewer, onDone, onCancel, pending, setPending }: P
   const [points, setPoints] = useState("");
   const [due, setDue] = useState(() => dueOfTask(opened));
   const [error, setError] = useState<string | null>(null);
-  // Of the last press, until something is typed: one that is sent again makes no
-  // second Chore.
-  const key = useRef("");
-  const type = (set: (value: string) => void) => (e: { target: { value: string } }) => {
-    key.current = "";
-    set(e.target.value);
-  };
 
   const child = opened.assignee?.name ?? "the Child";
+  const dueAt = fromLocalInput(due);
   const changed = now.version !== opened.version || now.shownTo !== opened.shownTo || now.isDone;
   const length = title.trim().length;
   const stays = [...(opened.notes ? ["notes"] : []), ...(opened.subtasks.length > 0 ? ["subtasks"] : []), ...(opened.project ? ["Project"] : [])];
@@ -96,11 +90,10 @@ function ChoreForm({ editing, viewer, onDone, onCancel, pending, setPending }: P
     const shown = shownOf(opened);
     const question = askBeforeShowing(members, "the Chore", shown, { ...shown, shownTo: "everyone" });
     if (question !== null && !window.confirm(question)) return;
-    key.current ||= newKey();
     setPending(true);
     try {
-      await make({ taskId: opened._id, version: opened.version, shownTo: opened.shownTo, key: key.current, title: title.trim(), points: Number(points), dueAt: fromLocalInput(due), timeZone: deviceTimeZone() });
-      onDone(`“${title.trim()}” is a Chore now, for ${child}: ${points} ${Number(points) === 1 ? "Point" : "Points"} once a Parent confirms it.`);
+      await make({ taskId: opened._id, version: opened.version, shownTo: opened.shownTo, title: title.trim(), points: Number(points), dueAt, timeZone: deviceTimeZone() });
+      onDone(`“${title.trim()}” is a Chore now, for ${child}: ${pointsText(Number(points))} once a Parent confirms it.`);
     } catch (err) {
       setError(userMessage(err));
       setPending(false);
@@ -120,7 +113,7 @@ function ChoreForm({ editing, viewer, onDone, onCancel, pending, setPending }: P
       <div className="flex flex-col gap-2">
         <label className="field">
           <span>Chore</span>
-          <input required autoComplete="off" value={title} onChange={type(setTitle)} readOnly={pending} aria-describedby={length > MAX_TITLE ? "too-long" : undefined} className="input" />
+          <input required autoComplete="off" value={title} onChange={(e) => setTitle(e.target.value)} readOnly={pending} aria-describedby={length > MAX_TITLE ? "too-long" : undefined} className="input" />
         </label>
         {/* It counts, and never cuts off what the Task says. */}
         {length > MAX_TITLE && (
@@ -132,11 +125,11 @@ function ChoreForm({ editing, viewer, onDone, onCancel, pending, setPending }: P
       <div className="field-row">
         <label className="field narrow w-24">
           <span>Points</span>
-          <input required type="number" inputMode="numeric" min={1} max={MAX_POINTS} step={1} value={points} onChange={type(setPoints)} readOnly={pending} className="input" />
+          <input required type="number" inputMode="numeric" min={1} max={MAX_POINTS} step={1} value={points} onChange={(e) => setPoints(e.target.value)} readOnly={pending} className="input" />
         </label>
         <label className="field">
           <span>Due (optional)</span>
-          <input type="datetime-local" value={due} onChange={type(setDue)} readOnly={pending} className="input" />
+          <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} readOnly={pending} className="input" />
         </label>
       </div>
       <p className="meta">Everyone who uses Chores sees it, and so does each Agent that a Parent lets see Chores.</p>

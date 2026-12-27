@@ -296,11 +296,11 @@ export function parseTask(o: Record<string, unknown>): TaskFields {
 
 // What a Parent sends for it: the Task as they saw it, whom it was shown to then, and
 // what the Chore holds, which lib/chores.ts parses.
-export type MakeChore = { taskId: string; version: number; shownTo?: string; key: string; title: string; points: number; dueAt?: number; timeZone: string };
+export type MakeChore = { taskId: string; version: number; shownTo?: string; title: string; points: number; dueAt?: number; timeZone: string };
 
-export function parseMakeChore(raw: unknown): Pick<MakeChore, "taskId" | "version" | "shownTo" | "key"> {
+export function parseMakeChore(raw: unknown): Pick<MakeChore, "taskId" | "version" | "shownTo"> {
   const o = asObject(raw);
-  return { taskId: parseId(o.taskId, "taskId"), version: parseVersion(o.version), key: parseId(o.key, "key"), ...(typeof o.shownTo === "string" && { shownTo: o.shownTo }) };
+  return { taskId: parseId(o.taskId, "taskId"), version: parseVersion(o.version), ...(typeof o.shownTo === "string" && { shownTo: o.shownTo }) };
 }
 
 // Why a Task cannot be made a Chore, in words for the Parent: a Chore is one Child's

@@ -22,7 +22,7 @@ const HOUR = 60 * 60_000;
 
 // A Task of Pat's that everyone sees, for Sam.
 const sams = async (f: Family, over: Partial<Row> = {}, every?: string) => await put(f, "bins", { ownerId: f.ids.pat, assigneeId: f.ids.sam, shownTo: "everyone", ...over }, every);
-const PRESS = { version: 1, shownTo: "everyone", key: "first", title: "Take out the bins", points: 5, timeZone: "UTC" } satisfies Omit<MakeChore, "taskId">;
+const PRESS = { version: 1, shownTo: "everyone", title: "Take out the bins", points: 5, timeZone: "UTC" } satisfies Omit<MakeChore, "taskId">;
 const make = async (f: Family, taskId: string, over: Partial<Record<keyof MakeChore, unknown>> = {}, as: Person = "pat") =>
   await f.as[as].mutation(api.tasks.makeChore, { taskId, ...PRESS, ...over } as MakeChore);
 const tick = async (f: Family, taskId: string, done: boolean, as: Person = "pat") => await f.as[as].mutation(api.tasks.tick, { taskId, done });
@@ -49,7 +49,7 @@ describe("a Task that becomes a Chore", () => {
     expect(await chores(f)).toEqual([
       expect.objectContaining({ title: "Take out the bins", points: 5, assigneeId: f.ids.sam, dueAt: NOW + HOUR, dueMinutes: 13 * 60, timeZone: "UTC", repeats: "never", status: "open", version: 1 }),
     ]);
-    expect(await task(f, taskId)).toMatchObject({ status: "done", doneAt: expect.any(Number), doneById: f.ids.pat, version: 1 });
+    expect(await task(f, taskId)).toMatchObject({ status: "done", doneAt: expect.any(Number), doneById: f.ids.pat, version: 2 });
     expect((await activity(f))[0]).toMatch(/Pat.*Take out the bins \(5 Points, for Sam, due Mon, Jan 4, 1:00 PM\)/);
   });
 
@@ -72,10 +72,6 @@ describe("a Task that becomes a Chore", () => {
     expect(await points(f)).toEqual({ Sam: 0, Robin: 0 });
     await f.as.alex.mutation(api.chores.confirm, { choreId });
     expect(await points(f)).toEqual({ Sam: 5, Robin: 0 });
-    // The answer to the press got lost, and it is sent again a day later.
-    await make(f, taskId);
-    expect(await chores(f)).toHaveLength(1);
-    expect(await points(f)).toEqual({ Sam: 5, Robin: 0 });
   });
 
   it("is counted as done in its Project", async () => {
@@ -87,21 +83,13 @@ describe("a Task that becomes a Chore", () => {
   });
 });
 
-describe("the same press", () => {
-  it("makes one Chore, however often it comes", async () => {
+describe("a second press", () => {
+  it("makes no second Chore, whoever's it is, at the same moment or later, and hears that there is one", async () => {
     const f = await everybody();
     const taskId = await sams(f);
-    await make(f, taskId);
-    const before = await everything(f.t);
-    for (let i = 0; i < 3; i++) expect(await make(f, taskId)).toBeNull();
-    expect(await everything(f.t)).toBe(before);
-  });
-
-  it("of two at the same moment makes one, and the other Parent hears that it is one already", async () => {
-    const f = await everybody();
-    const taskId = await sams(f);
-    const said = await Promise.all([refusal(make(f, taskId)), refusal(make(f, taskId)), refusal(make(f, taskId, { key: "alexs" }, "alex"))]);
-    expect(said).toEqual(["no refusal", "no refusal", IS_CHORE]);
+    const said = await Promise.all([refusal(make(f, taskId)), refusal(make(f, taskId)), refusal(make(f, taskId, {}, "alex"))]);
+    expect(said).toEqual(["no refusal", IS_CHORE, IS_CHORE]);
+    await expectRefusal(f, () => make(f, taskId), IS_CHORE);
     expect(await chores(f)).toHaveLength(1);
     expect(await made(f)).toHaveLength(1);
   });
@@ -151,7 +139,6 @@ describe("neither changes", () => {
       [{ title: " " }, "A Chore needs a title"],
       [{ title: "x".repeat(101) }, "A Chore's title is at most 100 characters"],
       ...[undefined, 0, -5, 1.5, 1001, "5", NaN].map((points): [object, string] => [{ points }, "A Chore earns from 1 to 1000 Points"]),
-      [{ key: undefined }, "key must be an id"],
     ];
     for (const [over, said] of TABLE) await expectRefusal(f, () => make(f, taskId, over), said);
     for (const over of [{ dueAt: "today" }, { timeZone: "Mars/Olympus" }, { version: "1" }, { taskId: undefined }]) await expectRefusal(f, () => make(f, taskId, over), expect.not.stringMatching(/^no refusal$|Mars/));
@@ -293,10 +280,25 @@ describe("the way back", () => {
     expect(await tick(f, taskId, false, "sam")).toEqual({ status: "applied" });
     expect(await task(f, taskId)).toMatchObject({ status: "open" });
     expect(await made(f)).toEqual([]);
-    // Even the first press, sent again: it is a Chore that the Parent wants.
-    await make(f, taskId, { key: "second" });
-    expect(await chores(f)).toHaveLength(1);
-    expect(await made(f)).toEqual([expect.objectContaining({ taskId, key: "second" })]);
+    await make(f, taskId, { version: 2 });
+    const [again] = await chores(f);
+    expect(await made(f)).toEqual([expect.objectContaining({ taskId, choreId: again._id })]);
+  });
+
+  it("is not for a press from before it: nothing comes of that, whatever became of the Chore", async () => {
+    const ENDS: Record<string, (f: Family, choreId: Id<"chores">) => Promise<unknown>> = {
+      deleted: async (f, choreId) => await f.as.pat.mutation(api.chores.remove, { choreId, version: 1 }),
+      confirmed: async (f, choreId) => await f.as.pat.mutation(api.chores.confirm, { choreId }),
+    };
+    for (const [what, end] of Object.entries(ENDS)) {
+      const { f, taskId, choreId } = await start();
+      await end(f, choreId);
+      // There is no Chore to do, so the answer is not that there is one.
+      for (const who of ["pat", "alex"] as const) await expectRefusal(f, () => make(f, taskId, {}, who), IS_DONE);
+      await tick(f, taskId, false);
+      for (const who of ["pat", "alex"] as const) await expectRefusal(f, () => make(f, taskId, {}, who), CHANGED);
+      expect([what, (await chores(f)).filter(({ status }) => status === "open")]).toEqual([what, []]);
+    }
   });
 
   it("is open again once the Chore is confirmed", async () => {
@@ -312,7 +314,7 @@ describe("the way back", () => {
     await change(f, "pat", taskId, { title: "Bins", assigneeId: f.ids.robin });
     expect((await read(f, taskId)).isChore).toBe(true);
     const before = await chores(f);
-    await f.as.pat.mutation(api.tasks.remove, { taskId, version: 2 });
+    await f.as.pat.mutation(api.tasks.remove, { taskId, version: 3 });
     expect(await chores(f)).toEqual(before);
     expect(await made(f)).toEqual([]);
   });
@@ -320,8 +322,8 @@ describe("the way back", () => {
   it("works for a Task that a version from before this opened again, which left its row", async () => {
     const { f, taskId, choreId } = await start();
     await f.t.run(async (ctx) => await ctx.db.patch("tasks", taskId, { status: "open", doneAt: undefined, doneById: undefined }));
-    await make(f, taskId, { key: "second" });
-    expect(await made(f)).toEqual([expect.objectContaining({ taskId, key: "second", choreId: expect.not.stringContaining(choreId) })]);
+    await make(f, taskId, { version: 2 });
+    expect(await made(f)).toEqual([expect.objectContaining({ taskId, choreId: expect.not.stringContaining(choreId) })]);
     expect((await read(f, taskId)).isChore).toBe(true);
   });
 
