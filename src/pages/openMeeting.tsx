@@ -49,6 +49,7 @@ type Said = { at: string; text: string };
 const lineKey = (): string => [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 type State = { draft: Draft | null; unsent: Unsent[]; running: { at: string; what: string } | null; problem: Said | null; news: Said | null; last: string | null };
+const TAKES_ITS_BUTTON_AWAY = ["lead", "words", "back", "end"];
 const NONE: State = { draft: null, unsent: [], running: null, problem: null, news: null, last: null };
 
 type Ways = {
@@ -149,6 +150,16 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
     const hasLines = hasDraft || state.unsent.length > 0;
     return { ...state, ...ways, hasDraft, hasLines, unsaved: hasLines || state.running !== null };
   }, [state, ways]);
+  // The focus would be nowhere then.
+  const { running } = state;
+  const ran = useRef(running);
+  useEffect(() => {
+    const what = ran.current?.what;
+    ran.current = running;
+    if (running === null && what !== undefined && TAKES_ITS_BUTTON_AWAY.includes(what) && document.activeElement === document.body) {
+      document.querySelector("h1")?.focus();
+    }
+  }, [running]);
   const { unsaved } = value;
   useEffect(() => {
     if (!unsaved) return;

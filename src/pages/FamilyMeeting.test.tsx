@@ -320,6 +320,18 @@ describe("everybody else", () => {
     expect(has("We talked about it")).toBe(true);
   });
 
+  it("keeps a place on the page for the keyboard when a press takes its own button away", async () => {
+    show(mia);
+    const heading = screen.getByRole("heading", { level: 1 });
+    for (const names of [["I lead now"], ["We talked about it", /Who feeds the cat/, "Options", "We did not talk about it"], ["Keep no words of this"], ["The end", "End the Meeting"]]) {
+      for (const name of names) {
+        button(name).focus();
+        await press(name);
+      }
+      expect([names.at(-1), document.activeElement]).toEqual([names.at(-1), heading]);
+    }
+  });
+
   it("reads that nobody leads once that Member left, and takes over", () => {
     set({ meetings: [meeting({ leaderId: undefined })] });
     show(mia);
