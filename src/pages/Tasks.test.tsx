@@ -119,6 +119,17 @@ describe("the page of Tasks", () => {
     expect(lists().Late).toContain("Call the plumber Today, 1:00 PM · The Parents");
   });
 
+  it("goes along when this device comes to another time zone, in the words of a row as in the lists", () => {
+    // 21:00 in New York is the next day in Paris.
+    vi.setSystemTime(NOW + 11 * 3_600_000);
+    show();
+    expect(lists()["Next 7 days"]).toContain("Pack for the lake From Kim Marlowe · Tomorrow · 1 of 2 subtasks");
+    zone.is = "Europe/Paris";
+    vi.setSystemTime(Date.now() + 1000);
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(lists().Today).toEqual(["Pack for the lake From Kim Marlowe · 1 of 2 subtasks"]);
+  });
+
   it("leads from a Task to its page, and only its box ticks it", async () => {
     const router = show();
     await act(async () => void fireEvent.click(screen.getByRole("link", { name: /^Buy bread/ })));

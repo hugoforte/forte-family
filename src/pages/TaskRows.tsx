@@ -122,7 +122,9 @@ export function useTaskRows(list: ListName, viewer: Doc<"members">, view: Projec
   const { held, tick } = useTicks();
   const { frame, hasMoved } = useHasMoved(`${view} ${list}`);
   const here = [...held.values()].filter((change) => change.list === list);
-  // Once for all of them: a browser takes its time to say it.
+  // Once for all of them: a browser takes its time to say it. And again with the
+  // clock, because a device can come to another one.
+  useNow();
   const zone = deviceTimeZone();
   return {
     frame,
