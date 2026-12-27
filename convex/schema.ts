@@ -761,6 +761,7 @@ export default defineSchema({
     .index("by_assignee_status_sort", ["assigneeId", "status", "sortAt"])
     .index("by_owner_status_sort", ["ownerId", "status", "sortAt"])
     .index("by_owner_assignee_status_sort", ["ownerId", "assigneeId", "status", "sortAt"])
+    .index("by_owner_assignee_shown_status_sort", ["ownerId", "assigneeId", "shownTo", "status", "sortAt"])
     .index("by_owner_shown_status_sort", ["ownerId", "shownTo", "status", "sortAt"])
     .index("by_shown_status_sort", ["shownTo", "status", "sortAt"]),
 

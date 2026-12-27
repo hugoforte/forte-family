@@ -82,6 +82,11 @@ const ownedAndGiven = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], assigneeId
     .query("tasks")
     .withIndex("by_owner_assignee_status_sort", (q) => q.eq("ownerId", ownerId).eq("assigneeId", assigneeId).eq("status", status))
     .order(orderOf(status));
+const ownedGivenAndShown = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], assigneeId: Doc<"members">["_id"], to: string, status: Status) =>
+  ctx.db
+    .query("tasks")
+    .withIndex("by_owner_assignee_shown_status_sort", (q) => q.eq("ownerId", ownerId).eq("assigneeId", assigneeId).eq("shownTo", to).eq("status", status))
+    .order(orderOf(status));
 const ownedAndShown = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], to: string, status: Status) =>
   ctx.db
     .query("tasks")
@@ -120,9 +125,11 @@ async function firstTasks(ctx: QueryCtx, viewer: Viewer & { member: Doc<"members
     for (const child of members.filter((m) => m.role === "child")) lists.push(firstOf(ownedAndShown(ctx, child._id, "owner", status), limit, maySee));
   } else {
     lists.push(firstOf(shownTo(ctx, "everyone", status), limit, maySee));
-    // The viewer's own Private ones are on their own list, but for those that
-    // they gave to a Parent. Nobody else can be given a Private Task.
-    for (const parent of members.filter((m) => m.role === "parent")) lists.push(firstOf(ownedAndGiven(ctx, member._id, parent._id, status), limit, (task) => task.shownTo !== "everyone" && maySee(task)));
+    // The viewer's own that not everyone sees are on their own list, but for
+    // those that they gave to a Parent. Nobody else can be given one.
+    for (const parent of members.filter((m) => m.role === "parent")) {
+      for (const to of ["owner", "parents"]) lists.push(firstOf(ownedGivenAndShown(ctx, member._id, parent._id, to, status), limit, maySee));
+    }
   }
   const sign = status === "open" ? 1 : -1;
   return (await Promise.all(lists))

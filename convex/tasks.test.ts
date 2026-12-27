@@ -424,7 +424,7 @@ describe("the two lists", () => {
         return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
       });
     await f.t.run(async (ctx) => {
-      for (const [ownerId, assigneeId, shownTo] of [[pat, pat, "everyone"], [pat, sam, "everyone"], [pat, undefined, "everyone"], [pat, pat, "owner"], [sam, sam, "everyone"], [sam, sam, "owner"]] as const) {
+      for (const [ownerId, assigneeId, shownTo] of [[pat, pat, "everyone"], [pat, sam, "everyone"], [pat, undefined, "everyone"], [pat, pat, "owner"], [sam, sam, "everyone"], [sam, sam, "owner"], [sam, pat, "everyone"], [sam, f.ids.alex, "everyone"]] as const) {
         for (let i = 0; i < 100; i++) {
           const doneAt = i % 2 ? NOW + i : undefined;
           await ctx.db.insert("tasks", { title: "x", ownerId, assigneeId, shownTo, status: doneAt ? "done" : "open", doneAt, hasNotes: false, subtasksTotal: 0, subtasksDone: 0, sortAt: sortAtOf({ doneAt }), version: 1 });
