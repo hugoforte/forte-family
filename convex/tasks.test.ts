@@ -424,7 +424,7 @@ describe("the two lists", () => {
         return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
       });
     await f.t.run(async (ctx) => {
-      for (const [ownerId, assigneeId, shownTo] of [[pat, pat, "everyone"], [pat, sam, "everyone"], [pat, undefined, "everyone"], [pat, pat, "owner"], [sam, sam, "everyone"], [sam, sam, "owner"], [sam, pat, "everyone"], [sam, f.ids.alex, "everyone"]] as const) {
+      for (const [ownerId, assigneeId, shownTo] of [[pat, pat, "everyone"], [pat, sam, "everyone"], [pat, undefined, "everyone"], [pat, pat, "owner"], [sam, sam, "everyone"], [sam, sam, "owner"], [sam, pat, "everyone"], [sam, f.ids.alex, "everyone"], [sam, pat, undefined], [sam, pat, "neighbors"], [sam, sam, "neighbors"], [pat, sam, undefined], [pat, pat, "neighbors"]] as const) {
         for (let i = 0; i < 100; i++) {
           const doneAt = i % 2 ? NOW + i : undefined;
           await ctx.db.insert("tasks", { title: "x", ownerId, assigneeId, shownTo, status: doneAt ? "done" : "open", doneAt, hasNotes: false, subtasksTotal: 0, subtasksDone: 0, sortAt: sortAtOf({ doneAt }), version: 1 });
@@ -446,6 +446,31 @@ describe("the two lists", () => {
     expect(await titles(f.as.robin, "everyone")).toEqual(["everyone"]);
   });
 
+  // As rows are whose version was taken back: the word for who sees them is one
+  // that this code does not know, or is not there.
+  it("hold for its Owner alone a Task whose shownTo is absent or unknown, whoever it was given to", async () => {
+    const f = await everybody();
+    const { ids } = f;
+    const givenBy: Record<Person, string[]> = { pat: [], alex: [], sam: [], robin: [] };
+    for (const owner of PEOPLE) {
+      for (const assignee of PEOPLE.filter((person) => person !== owner)) {
+        for (const shownTo of [undefined, "a-word", "neighbors", "zebras"]) {
+          for (const status of ["open", "done"]) {
+            const name = `${owner}-${assignee}-${shownTo}-${status}`;
+            await put(f, name, { ownerId: ids[owner], assigneeId: ids[assignee], shownTo, status, doneAt: status === "done" ? NOW : undefined });
+            givenBy[owner].push(name);
+          }
+        }
+      }
+    }
+    for (const person of PEOPLE) {
+      const { tasks, done } = await f.as[person].query(api.tasks.list, { whose: "everyone", limit: 50 });
+      expect([person, [...tasks, ...done].map((task) => task.title.replace("Title-of-", "")).sort()]).toEqual([person, givenBy[person].sort()]);
+      const mine = await f.as[person].query(api.tasks.list, { whose: "mine", limit: 50 });
+      expect([...mine.tasks, ...mine.done]).toEqual([]);
+    }
+  });
+
   it("leave out one that was given to someone who may not see it, were there one", async () => {
     const f = await everybody();
     await put(f, "wrong", { ownerId: f.ids.pat, shownTo: "parents", assigneeId: f.ids.sam });
@@ -457,6 +482,7 @@ describe("the two lists", () => {
     const row = async (person: Person, key: Key, whose: Whose = "everyone") => (await f.as[person].query(api.tasks.list, { whose, limit: 50 })).tasks.find((task) => task._id === f.made[key]);
     expect(await row("sam", "patsGivenToSam")).toEqual({
       _id: f.made.patsGivenToSam,
+      createdAt: expect.any(Number),
       title: "Title-of-patsGivenToSam",
       owner: { _id: f.ids.pat, name: "Pat" },
       assignee: { _id: f.ids.sam, name: "Sam" },
@@ -472,6 +498,16 @@ describe("the two lists", () => {
     expect((await row("alex", "patsGivenToSam"))?.tick).toBe("allow");
     await setAccess(f, "sam", "see");
     expect((await row("sam", "patsForEveryone"))?.tick).toBe("refuse");
+  });
+
+  it.each([
+    ["act", "allow"],
+    ["suggest", "propose"],
+    ["see", "refuse"],
+  ] as const)("say to a Child at %s that to add one is: %s", async (level, add) => {
+    const f = await everybody();
+    await setAccess(f, "sam", level);
+    for (const whose of ["mine", "everyone"] as const) expect((await f.as.sam.query(api.tasks.list, { whose, limit: 50 })).add).toBe(add);
   });
 
   it("are refused by another name or length, without repeating it", async () => {
@@ -969,8 +1005,9 @@ describe("a Member who leaves", () => {
 });
 
 describe("after a restore", () => {
-  // An import keeps each id, which convex-test cannot: the rows come back as new
-  // ones with the same fields, and the details follow their Task.
+  // An import keeps each id and when it was added, which convex-test cannot: the
+  // rows come back as new ones with the same fields, and the details follow their
+  // Task.
   async function restore(t: T) {
     await t.run(async (ctx) => {
       const [tasks, details] = [await ctx.db.query("tasks").collect(), await ctx.db.query("taskDetails").collect()];
@@ -990,7 +1027,7 @@ describe("after a restore", () => {
     await put(f, "done", { ownerId: f.ids.pat, shownTo: "owner", status: "done", doneAt: NOW, doneById: f.ids.pat });
     const shown = async () => {
       const lists = await Promise.all(PEOPLE.flatMap((person) => (["mine", "everyone"] as const).map(async (whose) => await f.as[person].query(api.tasks.list, { whose, limit: 50 }))));
-      return JSON.parse(JSON.stringify(lists, (key, value: unknown) => (key === "_id" ? undefined : value))) as unknown;
+      return JSON.parse(JSON.stringify(lists, (key, value: unknown) => (key === "_id" || key === "createdAt" ? undefined : value))) as unknown;
     };
     const before = await shown();
     await restore(f.t);

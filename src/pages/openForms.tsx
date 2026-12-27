@@ -3,20 +3,29 @@ import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
 import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
 import type { Unsaved } from "./openForm";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
+import { OpenTaskProvider, useUnsavedTask } from "./openTask";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
+import { TaskListProvider, useUnsavedNewTask } from "./taskList";
+import { TicksProvider, useUnsavedTicks } from "./taskTicks";
 
-// Every form of Health that waits for a Member who left its page, and every
-// change of a Dose that is not saved, around the pages of a signed-in Member,
-// so it goes with them.
+// Every form that waits for a Member who left its page, and every change of a
+// Dose and tick of a Task that is not saved, around the pages of a signed-in
+// Member, so it goes with them.
 export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolean) => void; children: ReactNode }) {
   return (
     <OpenVisitProvider>
       <OpenMedicationProvider>
         <OpenDocumentProvider>
-          <DoseChangesProvider>
-            <Watch onUnsaved={onUnsaved} />
-            {children}
-          </DoseChangesProvider>
+          <OpenTaskProvider>
+            <TaskListProvider>
+              <TicksProvider>
+                <DoseChangesProvider>
+                  <Watch onUnsaved={onUnsaved} />
+                  {children}
+                </DoseChangesProvider>
+              </TicksProvider>
+            </TaskListProvider>
+          </OpenTaskProvider>
         </OpenDocumentProvider>
       </OpenMedicationProvider>
     </OpenVisitProvider>
@@ -34,22 +43,28 @@ function Watch({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
 // For the frame around the pages, which asks before a sign-out loses something:
 // what is not saved, where it waits, and how to let all of it go.
 export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
-  const forms = [
+  const task = useUnsavedTask();
+  const forms: { form: Unsaved | null; what: string; pathname: string }[] = [
     { form: useUnsavedVisit(), what: "a Visit", pathname: "/health/visits" },
     { form: useUnsavedMedication(), what: "a Medication", pathname: "/health/medications" },
     { form: useUnsavedDocument(), what: "a report", pathname: "/health/reports" },
+    { form: task, what: "a Task", pathname: `/tasks/task/${task?.form?.whose}` },
+    { form: useUnsavedNewTask(), what: "a new Task", pathname: "/tasks" },
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
+  const ticks = useUnsavedTicks();
   const what: string[] = [];
   if (forms.length > 0) what.push(`What you wrote about ${forms.map(({ what }) => what).join(" and ")} is not saved.`);
   if (doses.unsaved) what.push("A change to a Dose is not saved.");
+  if (ticks?.unsaved) what.push("A tick of a Task is not saved.");
   return {
     unsaved: what.length > 0,
     what: what.join(" "),
-    places: [...forms.map(({ pathname }) => ({ pathname })), ...[...doses.changes.values()].map(({ place }) => place)],
+    places: [...forms.map(({ pathname }) => ({ pathname })), ...[...doses.changes.values()].map(({ place }) => place), ...(ticks?.unsaved ? [{ pathname: "/tasks" }] : [])],
     close: () => {
       forms.forEach(({ form }) => form?.close());
       doses.close();
+      ticks?.close();
     },
   };
 }

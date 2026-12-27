@@ -1,0 +1,45 @@
+import type { ReactNode } from "react";
+import type { Doc } from "../../convex/_generated/dataModel";
+import { useNow } from "../design/notices";
+import { dueText, isLate, seenText } from "../lib/tasks";
+import { deviceTimeZone } from "../lib/time";
+import type { Task } from "./openTask";
+
+const you = (member: { _id: string; name: string } | undefined, viewer: Doc<"members">) => (member?._id === viewer._id ? "You" : member?.name);
+
+// What a Task says of itself: on its page, and with all its words in a form whose
+// Task was changed meanwhile.
+export function TaskFacts({ task, viewer, withTitle = false }: { task: Task; viewer: Doc<"members">; withTitle?: boolean }) {
+  const now = useNow();
+  const zone = deviceTimeZone();
+  const due = dueText(task, now, zone);
+  return (
+    <dl className="kv">
+      {withTitle && <Fact name="Task">{task.title}</Fact>}
+      <Fact name="For">{you(task.assignee, viewer) ?? "Anyone"}</Fact>
+      <Fact name="Due">
+        {due || "No date"}
+        {!task.isDone && isLate(task, now, zone) && " (late)"}
+      </Fact>
+      <Fact name="Seen by">{seenText(task, viewer)}</Fact>
+      {!withTitle && task.owner && <Fact name="Added by">{you(task.owner, viewer)}</Fact>}
+      {withTitle && task.subtasks.length > 0 && <Fact name="Subtasks">{task.subtasks.map(({ title }) => title).join(", ")}</Fact>}
+      {withTitle && task.notes && (
+        <Fact name="Notes">
+          <span dir="auto" className="event-text">
+            {task.notes}
+          </span>
+        </Fact>
+      )}
+    </dl>
+  );
+}
+
+function Fact({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt>{name}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}

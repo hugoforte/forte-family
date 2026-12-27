@@ -1,14 +1,31 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { userMessage } from "../lib/errors";
 import { offersSignInSetup, signInSetupProblem, signInSetupProgress } from "../lib/signInSetup";
 import { WorkerCheck } from "./WorkerCheck";
 
+type ThatGo = FunctionReturnType<typeof api.tasks.thatGo>;
+
+// What a Parent is asked before a Member goes. Only of a Child it says how many
+// Private Tasks go too: a Parent's are nobody's to count (ADR-0014).
+function removeQuestion(name: string, thatGo: ThatGo | Error | undefined): string {
+  const question = `Remove ${name} from the Family?`;
+  const count = thatGo === undefined || thatGo instanceof Error ? null : thatGo.privateTasks;
+  if (count === null) return `${question} If they have Private Tasks, those are deleted too.`;
+  if (count === 0) return question;
+  return `${question} Their ${count === 1 ? "Private Task is" : `${count} Private Tasks are`} deleted too. The Tasks that they shared stay.`;
+}
+
 export function Family({ viewer }: { viewer: Doc<"members"> }) {
   const members = useQuery(api.members.list, {});
+  const children = (viewer.role === "parent" ? (members ?? []) : []).filter((m) => m.role === "child").map((m) => m._id);
+  // Not useQuery, which throws where this Parent has no Access to Tasks.
+  const ofChildren = useMemo((): RequestForQueries => Object.fromEntries(children.map((memberId) => [memberId, { query: api.tasks.thatGo, args: { memberId } }])), [children.join()]);
+  const thatGo = useQueries(ofChildren) as Record<string, ThatGo | Error | undefined>;
   const remove = useMutation(api.members.remove);
   const resetSignIn = useMutation(api.members.resetSignIn);
   const setUpSignIn = useMutation(api.signInSetup.start);
@@ -75,7 +92,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
                     )}
                     <button
                       type="button"
-                      onClick={() => void confirmAndRun(`Remove ${m.name} from the Family?`, () => remove({ memberId: m._id }))}
+                      onClick={() => void confirmAndRun(removeQuestion(m.name, thatGo[m._id]), () => remove({ memberId: m._id }))}
                       className="btn btn-danger"
                     >
                       Remove

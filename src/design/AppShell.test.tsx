@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
   people: undefined as unknown[] | undefined,
   // What calendar:isShown answers, or throws.
   hasCalendar: undefined as boolean | Error | undefined,
+  // What tasks:isShown answers, or throws.
+  hasTasks: undefined as boolean | Error | undefined,
 }));
 
 vi.mock("convex/react", async () => {
@@ -27,7 +29,7 @@ vi.mock("convex/react", async () => {
     state.asked.push(name);
     if (name === "family:get") return state.family;
     if (name === "health:people") return state.people;
-    const answer = name === "proposals:pending" ? state.pending : name === "calendar:isShown" ? state.hasCalendar : undefined;
+    const answer = { "proposals:pending": state.pending, "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks }[name];
     if (answer instanceof Error) throw answer;
     return answer;
   };
@@ -79,6 +81,7 @@ afterEach(() => {
   state.family = undefined;
   state.people = undefined;
   state.hasCalendar = undefined;
+  state.hasTasks = undefined;
   state.signOut = () => {};
   localStorage.clear();
   state.forget.mockReset();
@@ -137,6 +140,8 @@ describe("the main navigation", () => {
     ["/health/add", "More"],
     ["/calendar", "More"],
     ["/calendar/event/e1", "More"],
+    ["/tasks", "More"],
+    ["/tasks/task/t1", "More"],
     // The router opens these spellings too.
     ["/Chores/Rewards", "Chores"],
     ["/Family/", "More"],
@@ -186,6 +191,26 @@ describe("the main navigation", () => {
       logged.mockRestore();
     });
 
+    it.each(["/tasks", "/tasks/task/t1"])("has Tasks after the Calendar, and marks them at %s", (path) => {
+      state.hasCalendar = true;
+      state.hasTasks = true;
+      showAt(path);
+      expect(within(areas()!).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Health", "/health"], ["Calendar", "/calendar"], ["Tasks", "/tasks"]]);
+      expect(currentTabs()).toEqual(["Tasks"]);
+    });
+
+    it.each([
+      ["they are Off", false],
+      ["it is not known yet", undefined],
+      ["the backend does not know them", new Error("Could not find public function for 'tasks:isShown'")],
+    ])("says nothing of Tasks while %s, and keeps the others", (_, hasTasks) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      state.hasTasks = hasTasks;
+      showAt("/");
+      expect(within(areas()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["Health"]);
+      logged.mockRestore();
+    });
+
     it.each([["Off", []], ["not known yet", undefined]])("has no list, nor its heading, while Health is %s", (_, people) => {
       state.people = people;
       showAt("/");
@@ -200,6 +225,7 @@ describe("the main navigation", () => {
     expect(within(mainNav()).getAllByRole("link")).toHaveLength(5);
     expect(state.asked).not.toContain("health:people");
     expect(state.asked).not.toContain("calendar:isShown");
+    expect(state.asked).not.toContain("tasks:isShown");
   });
 
   it("marks no tab on a page that does not exist", () => {

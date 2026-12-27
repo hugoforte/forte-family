@@ -43,6 +43,8 @@ html[data-ff-theme="fridge-door"] {
   --pink-ink: #9d174d;
   --red: #b91c1c;
   --red-ink: #991b1b;
+  --teal: #0f766e;
+  --teal-ink: #115e59;
   --on-tone: #ffffff;
   --gloss: rgb(255 255 255 / 0.34);
 
@@ -96,6 +98,8 @@ html[data-ff-theme="fridge-door"] {
     --pink-ink: #f9a8d4;
     --red: #f87171;
     --red-ink: #fca5a5;
+    --teal: #2dd4bf;
+    --teal-ink: #5eead4;
     --on-tone: #1a1612;
     --gloss: rgb(255 255 255 / 0.42);
 
@@ -122,6 +126,8 @@ html[data-ff-theme="fridge-door"]:has(.shell[data-area="health"]),
 html[data-ff-theme="fridge-door"] [data-area="health"] { --tone: var(--pink); --tone-ink: var(--pink-ink); }
 html[data-ff-theme="fridge-door"]:has(.shell[data-area="calendar"]),
 html[data-ff-theme="fridge-door"] [data-area="calendar"] { --tone: var(--red); --tone-ink: var(--red-ink); }
+html[data-ff-theme="fridge-door"]:has(.shell[data-area="tasks"]),
+html[data-ff-theme="fridge-door"] [data-area="tasks"] { --tone: var(--teal); --tone-ink: var(--teal-ink); }
 /* What is no Area of its own has Home's. */
 html[data-ff-theme="fridge-door"] :is([data-area="more"], [data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="theme"]) { --tone: var(--orange); --tone-ink: var(--orange-ink); }
 /* Points are the Chores'. */
@@ -232,7 +238,7 @@ html[data-ff-theme="fridge-door"] .card.warn { border-color: var(--warn-line); b
 html[data-ff-theme="fridge-door"] .row:is(:hover, :active) { background: var(--tone-wash); }
 /* An Area's own link wears its magnet. */
 html[data-ff-theme="fridge-door"] .row-icon { width: 40px; height: 40px; border-radius: 13px; background: var(--tone-soft); color: var(--tone-ink); }
-html[data-ff-theme="fridge-door"] :is([data-area="chores"], [data-area="training"], [data-area="health"], [data-area="calendar"]) > .row-icon { background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
+html[data-ff-theme="fridge-door"] :is([data-area="chores"], [data-area="training"], [data-area="health"], [data-area="calendar"], [data-area="tasks"]) > .row-icon { background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
 html[data-ff-theme="fridge-door"] .row-icon svg { width: 22px; height: 22px; }
 html[data-ff-theme="fridge-door"] .link-row { gap: 12px; min-height: 3.5rem; padding: 0.5rem 16px; border-radius: 1.125rem; color: var(--ff-ink); }
 html[data-ff-theme="fridge-door"] .chev,
@@ -282,6 +288,8 @@ html[data-ff-theme="fridge-door"] .number { font-weight: 750; font-variant-numer
 html[data-ff-theme="fridge-door"] .bullets li::marker { color: var(--tone); }
 html[data-ff-theme="fridge-door"] .exercise-lines { gap: 0.5rem; }
 html[data-ff-theme="fridge-door"] .exercise-lines > li { padding-left: 0.75rem; border-left: 3px solid var(--tone-line); }
+
+html[data-ff-theme="fridge-door"] .tick-mark { border-color: var(--field-line); }
 
 /* What is not there yet: a note on the door, held by a magnet. Its sides are
    in px: large text needs the room for its words. */
@@ -439,5 +447,5 @@ html[data-ff-theme="fridge-door"] .btn:not(:disabled, [aria-disabled="true"], .b
   html[data-ff-theme="fridge-door"] :is(.page-head, .page-head:has(+ .seg), .page-home > .page-head) { min-height: 0; margin-top: 0; padding: 0; }
   html[data-ff-theme="fridge-door"] .page-head + .seg { margin-top: 0; }
   html[data-ff-theme="fridge-door"] :is(.btn-primary, .seg :is([aria-current="page"], [aria-pressed="true"])) { border-color: var(--tone); background: none; color: var(--tone-ink); box-shadow: none; }
-  html[data-ff-theme="fridge-door"] :is(.family-mark, .callout-star, .area-tile > svg, .row-icon, [data-area="chores"] > .row-icon, [data-area="training"] > .row-icon, [data-area="health"] > .row-icon, [data-area="calendar"] > .row-icon) { background: none; color: var(--tone-ink); box-shadow: none; }
+  html[data-ff-theme="fridge-door"] :is(.family-mark, .callout-star, .area-tile > svg, .row-icon, [data-area="chores"] > .row-icon, [data-area="training"] > .row-icon, [data-area="health"] > .row-icon, [data-area="calendar"] > .row-icon, [data-area="tasks"] > .row-icon) { background: none; color: var(--tone-ink); box-shadow: none; }
 }

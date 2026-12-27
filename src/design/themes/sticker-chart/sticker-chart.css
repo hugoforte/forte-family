@@ -61,6 +61,7 @@ html[data-ff-theme="sticker-chart"] {
   --sky: #8dbbff;
   --mint: #62d5b9;
   --pink: #ffa3c4;
+  --leaf: #9ad873;
   --kraft: #e6cfa6;
   --on-tone: #211b14;
 
@@ -123,6 +124,7 @@ html[data-ff-theme="sticker-chart"] [data-area="training"] { --tone: var(--sky);
 html[data-ff-theme="sticker-chart"] [data-area="rewards"] { --tone: var(--mint); }
 html[data-ff-theme="sticker-chart"] [data-area="health"] { --tone: var(--pink); }
 html[data-ff-theme="sticker-chart"] [data-area="calendar"] { --tone: var(--mint); }
+html[data-ff-theme="sticker-chart"] [data-area="tasks"] { --tone: var(--leaf); }
 html[data-ff-theme="sticker-chart"] :is([data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="theme"], [data-area="more"]) { --tone: var(--kraft); }
 html[data-ff-theme="sticker-chart"],
 html[data-ff-theme="sticker-chart"] [data-area] {
@@ -298,6 +300,7 @@ html[data-ff-theme="sticker-chart"] .btn:is(:disabled, [aria-disabled="true"]) {
 html[data-ff-theme="sticker-chart"] .field.strong { font-weight: 600; }
 html[data-ff-theme="sticker-chart"] :is(.input, .select, .textarea) { border: 2px solid var(--field-line); }
 html[data-ff-theme="sticker-chart"] .textarea { padding: 0.625rem 0.875rem; }
+html[data-ff-theme="sticker-chart"] .tick[aria-checked="true"] > .tick-mark { border-color: var(--ff-line); background: var(--tone); color: var(--on-tone); }
 html[data-ff-theme="sticker-chart"] .input::file-selector-button { border: 2px solid var(--ff-line); background: var(--ff-sunken); color: var(--ff-ink); font-weight: 700; }
 html[data-ff-theme="sticker-chart"] :is(.input, .select, .textarea):focus {
   outline: 2px solid var(--ff-ink); outline-offset: 0; border-color: var(--ff-ink); box-shadow: 5px 5px 0 var(--tone);

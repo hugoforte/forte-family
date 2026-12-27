@@ -32,6 +32,8 @@ const BACK = [
   { from: "/health", to: "/more", label: "More" },
   { from: "/calendar", to: "/more", label: "More" },
   { from: "/calendar/event/:id", to: "/calendar", label: "Calendar" },
+  { from: "/tasks", to: "/more", label: "More" },
+  { from: "/tasks/task/:id", to: "/tasks", label: "Tasks" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },

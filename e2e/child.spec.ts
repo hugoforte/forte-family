@@ -46,7 +46,7 @@ test("a Child's Home shows their Chores and Points, and nothing only a Parent de
   const main = page.getByRole("main");
   await expect(main.getByText(/^You have \d+ Points?\.$/)).toBeVisible();
   await expect(main.getByRole("heading", { name: "Your Chores" })).toBeVisible();
-  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(4);
+  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(5);
   await expect(main.getByRole("heading", { name: "Waiting for you" })).toHaveCount(0);
   await expect(main.getByText(/to confirm|to give/)).toHaveCount(0);
   await expectPhoneLayout(page);
@@ -145,6 +145,29 @@ test("a Child sees the Family's Events, and nothing of the Parents' calendar or 
   await expect(page.getByRole("list", { name: "What is shown" }).getByRole("listitem")).toHaveText(["Family", "Chores"]);
   await expect(page.getByRole("main").getByText(/Parents|Budget evening|Busy|band/i)).toHaveCount(0);
   await expectPhoneLayout(page);
+});
+
+test("a Child sees their Tasks and the Family's, nothing of the Parents', and asks to change one of a Parent", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("main").getByRole("list", { name: "Areas" }).getByRole("link", { name: /^Tasks/ }).click();
+  // The made-up Tasks of the seed (convex/seedData.ts).
+  await expect(page.getByRole("link", { name: /^Practice the class speech Only you and your Parents$/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Your Chores" })).toBeVisible();
+  await expectPhoneLayout(page);
+  await page.getByRole("button", { name: "Everyone's" }).click();
+  await expect(page.getByRole("link", { name: /^Fix the bike light/ })).toBeVisible();
+  await expect(page.getByRole("main").getByText(/insurance|Birthday|plumber|The Parents/)).toHaveCount(0);
+  await expectPhoneLayout(page);
+
+  await page.getByRole("link", { name: /^Water the plants/ }).click();
+  await expect(page.getByRole("button", { name: "Ask a Parent to delete it" })).toBeVisible();
+  await page.getByRole("button", { name: "Change" }).click();
+  const form = page.getByRole("form", { name: "Change a Task" });
+  await expect(form.getByRole("button", { name: "Send to a Parent" })).toBeVisible();
+  await expect(form.getByLabel("Who sees it")).toHaveCount(0);
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Change" })).toBeFocused();
 });
 
 test("a Child sees their Visits, and sends each change to a Parent first", async ({ page }) => {

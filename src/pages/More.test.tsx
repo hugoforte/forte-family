@@ -6,13 +6,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 
 // What health:people answers: nobody for a Member whose Access to it is Off. And
-// calendar:isShown.
-const state = vi.hoisted(() => ({ people: undefined as unknown[] | Error | undefined, hasCalendar: undefined as boolean | Error | undefined }));
+// calendar:isShown and tasks:isShown.
+const state = vi.hoisted(() => ({
+  people: undefined as unknown[] | Error | undefined,
+  hasCalendar: undefined as boolean | Error | undefined,
+  hasTasks: undefined as boolean | Error | undefined,
+}));
 vi.mock("convex/react", async () => {
   const { queriesFrom } = await import("../test/queriesFrom");
   return {
     useQueries: queriesFrom((query) => {
-      const answer = getFunctionName(query) === "calendar:isShown" ? state.hasCalendar : state.people;
+      const name = getFunctionName(query);
+      const answer = name === "calendar:isShown" ? state.hasCalendar : name === "tasks:isShown" ? state.hasTasks : state.people;
       if (answer instanceof Error) throw answer;
       return answer;
     }),
@@ -40,6 +45,7 @@ afterEach(() => {
   cleanup();
   state.people = undefined;
   state.hasCalendar = undefined;
+  state.hasTasks = undefined;
 });
 
 describe("More", () => {
@@ -100,6 +106,28 @@ describe("More", () => {
     show(dana);
     expect(screen.queryByText(/Calendar/)).toBeNull();
     expect(linksIn("Areas")).toEqual(["/health"]);
+    logged.mockRestore();
+  });
+
+  it("lists Tasks last of the Areas, with no word of what is in them", () => {
+    state.hasCalendar = true;
+    state.hasTasks = true;
+    show(theo);
+    expect(linksIn("Areas")).toEqual(["/calendar", "/tasks"]);
+    expect(screen.getByRole("link", { name: "Tasks What to do, and by when" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["while they are Off for the Member", false],
+    ["while that is not known yet", undefined],
+    ["where the backend does not know them", new Error("Could not find public function for 'tasks:isShown'")],
+  ])("says nothing of Tasks %s, and keeps the Calendar", (_, hasTasks) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.hasCalendar = true;
+    state.hasTasks = hasTasks;
+    show(theo);
+    expect(screen.queryByText(/Tasks/)).toBeNull();
+    expect(linksIn("Areas")).toEqual(["/calendar"]);
     logged.mockRestore();
   });
 
