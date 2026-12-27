@@ -310,7 +310,7 @@ describe("a Meal that is on the list", () => {
   it("is said on its page and by a change of it, and an undo brings that back", async () => {
     kitchen.marks = { wed: LISTED };
     show(`/food/plan/${WED}/dinner`);
-    expect(page()).toContain("What it needs is on the Shopping List");
+    expect(page()).toContain("It was put on the Shopping List");
     await press("Take it off the plan");
     expect(statuses().join()).toContain("Lentil soup is off the plan: dinner on Wednesday, January 6. What Lentil soup needs is still on the Shopping List.");
     await press("Undo");
@@ -328,7 +328,7 @@ describe("a Meal that is on the list", () => {
     await press(/^Leftovers/);
     await act(async () => void (await router.navigate(`/food/plan/${WED}/dinner`)));
     expect(heading()).toBe("Leftovers");
-    expect(page()).not.toContain("What it needs is on the Shopping List");
+    expect(page()).not.toContain("It was put on the Shopping List");
     await answer();
     cleanup();
     startKitchen({ recipes: RECIPES, meals: WEEK });
@@ -336,7 +336,7 @@ describe("a Meal that is on the list", () => {
     vi.setSystemTime(at(THU, "08:00"));
     show(`/food/plan/${WED}/dinner`);
     expect(heading()).toBe("Lentil soup");
-    expect(page()).not.toContain("What it needs is on the Shopping List");
+    expect(page()).not.toContain("It was put on the Shopping List");
   });
 
   it("says what is on the list still when it becomes another one, or feeds more", async () => {

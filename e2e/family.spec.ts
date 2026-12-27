@@ -644,10 +644,10 @@ test("two Parents who put the same Meal on the Shopping List put it there once",
 
   // The Meal says so too, until the press is taken back.
   await other.goto(`/food/plan/${dates[0]}/dinner`);
-  await expect(other.getByText("What it needs is on the Shopping List")).toBeVisible();
+  await expect(other.getByText("It was put on the Shopping List")).toBeVisible();
   await parent.getByRole("button", { name: "Take that back" }).click();
   await expect(parent.getByRole("status").filter({ hasText: "1 Item of that Meal is off the Shopping List again." })).toBeVisible();
-  await expect(other.getByText("What it needs is on the Shopping List")).toHaveCount(0);
+  await expect(other.getByText("It was put on the Shopping List")).toHaveCount(0);
   await takeOffAndDelete(parent, name, dates);
 });
 
