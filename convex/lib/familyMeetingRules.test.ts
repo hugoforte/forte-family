@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { END, endOf, following, GO_ON_MS, goesOn, IMPROVE, isUnderWay, MAX_LINE_TEXT, mayChangeLine, parseLine, parseLineKey, SILENT_MS, START, type LineViewer, type Stop } from "./familyMeetingRules";
+import { END, endOf, following, GO_ON_MS, goesOn, IMPROVE, isUnderWay, LOOK_BACK, MAX_LINE_TEXT, mayChangeLine, parseLine, parseLineKey, SILENT_MS, START, type LineViewer, type Stop } from "./familyMeetingRules";
 
 const NOW = Date.UTC(2027, 0, 3, 23);
 
@@ -41,6 +41,9 @@ describe("what comes next", () => {
   it("is found from a place that is gone, and with nothing on the agenda", () => {
     expect(following(stops, "bb")).toBe("c");
     expect(following([], START)).toBe(IMPROVE);
+    // After what the last Meeting agreed on comes the first one that waits.
+    expect(following(stops, LOOK_BACK)).toBe(following(stops, START));
+    expect(following([{ key: "0", isTalked: false }], LOOK_BACK)).toBe("0");
     expect(following([{ key: "a", isTalked: true }], START)).toBe(IMPROVE);
   });
 });

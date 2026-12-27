@@ -31,25 +31,29 @@ import {
   ONLY_A_PARENT_AFTER,
   ONLY_A_PARENT_FORGETS,
   ONLY_AT_ACT,
+  makeTask,
   readLast,
   readLines,
+  readLookBack,
   readNow,
   readPast,
   readRecord,
+  readTasks,
   SOMETHING_IS_WRITTEN,
   startMeeting,
+  takeBackTask,
 } from "./lib/familyMeeting";
 import { END, GO_ON_MS, IMPROVE, LATE_LINE_MS, MAX_ITEMS, MAX_LINES, SILENT_MS, type LineKind } from "./lib/familyMeetingRules";
 import { MAX_OPEN_OF_ONE } from "./lib/meetingRules";
 import { AFTER_THE_MEETING_MS, NO_AGENT, NO_SUCH_AGENDA_ITEM } from "./lib/meetings";
 import { describeActivity } from "../src/lib/activity";
-import { everybody, NOBODY, NOW, PEOPLE, refusal, type As, type Family, type Person } from "./test.tasks";
+import { NO_SUCH_TASK } from "./lib/taskAccess";
+import { everybody, NOBODY, NOW, PEOPLE, put, refusal, TODAY, type As, type Family, type Person } from "./test.tasks";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-type Ids = { on: string; past: string };
-type AtTable = Family & Ids;
+type AtTable = Family & { on: string; past: string; task: string };
 
 const putItem = async ({ t }: Pick<Family, "t">, key: string, row: Partial<Doc<"agendaItems">> = {}) =>
   await t.run(async (ctx) => await ctx.db.insert("agendaItems", { key, text: `${key}-word`, shownTo: "everyone", status: "open", version: 1, ...row }));
@@ -76,9 +80,19 @@ async function family(): Promise<AtTable> {
     await ctx.db.insert("meetingItems", { meetingId: on, key: "m-robin-now", text: "m-robin-now-word", ...robin, version: 1 });
     await ctx.db.insert("meetingLines", { meetingId: on, place: "m-robin-now", kind: "minute", text: "sam-line-word", ...sam, key: "line-of-sam", version: 1 });
     await ctx.db.insert("meetingLines", { meetingId: on, place: "m-robin-now", kind: "decision", text: "robin-line-word", ...robin, key: "line-of-robin", version: 1 });
-    return { on: on as string, past: past as string };
+    return { on, past };
   });
-  return { ...f, ...ids };
+  // One Task came of a line of each Meeting, and one of the last Meeting is Private now.
+  const everyones = { shownTo: "everyone", ownerId: f.ids.sam, assigneeId: f.ids.robin };
+  const task = await put(f, "now", { ...everyones, title: "now-task-word" });
+  const pastTask = await put(f, "past", { ...everyones, ownerId: f.ids.pat, title: "past-task-word", dueDay: TODAY - 1 });
+  const isPrivate = await put(f, "private", { ownerId: f.ids.sam, shownTo: "owner", title: "hidden-task-word" });
+  await f.t.run(async (ctx) => {
+    await ctx.db.insert("meetingTasks", { meetingId: ids.on, line: "line-of-sam", taskId: task });
+    await ctx.db.insert("meetingTasks", { meetingId: ids.past, line: "line-past", taskId: isPrivate });
+    await ctx.db.insert("meetingTasks", { meetingId: ids.past, line: "line-gone", taskId: pastTask });
+  });
+  return { ...f, on: ids.on, past: ids.past, task };
 }
 
 const now = async (f: Family, who: Person) => await f.as[who].query(api.familyMeeting.now, {});
@@ -96,11 +110,13 @@ const write = async (f: Family, who: Person, meeting: string, place: string, tex
 });
 const linesAt = async (f: Family, who: Person, meeting: string, place: string) => await f.as[who].query(api.familyMeeting.lines, { meeting, place });
 const record = async (f: Family, who: Person, meeting: string) => await f.as[who].query(api.familyMeeting.record, { meeting });
+const agreed = async (f: Family, who: Person, meeting: string) => await f.as[who].query(api.familyMeeting.tasks, { meeting });
+const lookBack = async (f: Family, who: Person = "robin") => await f.as[who].query(api.familyMeeting.lookBack, {});
 const past = async (f: Family, who: Person = "robin") => (await f.as[who].query(api.familyMeeting.past, {})).meetings.map(({ id }) => id);
 const onAgenda = async (f: Family, who: Person = "robin") => (await f.as[who].query(api.meetings.agenda, {})).open.map(({ text }) => text);
 const activity = async (f: Family) => (await f.as.alex.query(api.activity.recent, {})).filter((e) => e.area === "meetings").map((e) => describeActivity(e));
 
-const TABLES = ["agendaItems", "meetingSettings", "meetings", "meetingItems", "meetingLines", "proposals", "activity"] as const;
+const TABLES = ["agendaItems", "meetingSettings", "meetings", "meetingItems", "meetingLines", "meetingTasks", "tasks", "proposals", "activity"] as const;
 const rowsOf = async <T extends (typeof TABLES)[number]>({ t }: Pick<Family, "t">, table: T): Promise<Doc<T>[]> => await t.run(async (ctx) => (await ctx.db.query(table).collect()) as Doc<T>[]);
 const everything = async (f: Pick<Family, "t">) => JSON.stringify(await Promise.all(TABLES.map((table) => rowsOf(f, table))));
 
@@ -108,8 +124,8 @@ const everything = async (f: Pick<Family, "t">) => JSON.stringify(await Promise.
 
 type Call = {
   // As the app calls it, and what it does for any caller, an Agent too.
-  call: (as: As, ids: Ids) => Promise<unknown>;
-  core: (ctx: MutationCtx, caller: Caller, ids: Ids) => Promise<unknown>;
+  call: (as: As, f: AtTable) => Promise<unknown>;
+  core: (ctx: MutationCtx, caller: Caller, f: AtTable) => Promise<unknown>;
   // What a Parent gets, Sam who leads, Robin, and Sam at Suggest and at See.
   parent: string;
   leader: string;
@@ -125,12 +141,15 @@ const AFTER = { ...CHANGE, leader: no(ONLY_A_PARENT_AFTER), sibling: no(ONLY_A_P
 const FORGETS = { ...CHANGE, leader: no(ONLY_A_PARENT_FORGETS), sibling: no(ONLY_A_PARENT_FORGETS) };
 const NOWHERE = { ...CHANGE, parent: no(NO_SUCH_AGENDA_ITEM), leader: no(NO_SUCH_AGENDA_ITEM), sibling: no(NO_SUCH_AGENDA_ITEM) };
 
-type Fn = "addLine" | "changeLine" | "deleteLine" | "keepNoWords" | "bringBack" | "remove" | "goOn" | "end" | "lead";
-const CORE = { addLine, changeLine, deleteLine, keepNoWords, bringBack, remove: deleteMeeting, goOn, end: endMeeting, lead: leadMeeting };
-const changing = (fn: Fn, args: object, of: keyof Ids = "on"): Pick<Call, "call" | "core"> => ({
-  call: (as, ids) => as.mutation(api.familyMeeting[fn], { meeting: ids[of], ...args } as never),
-  core: (ctx, caller, ids) => CORE[fn](ctx, caller, { meeting: ids[of], ...args }),
-});
+const CORE = { addLine, changeLine, deleteLine, keepNoWords, bringBack, remove: deleteMeeting, goOn, end: endMeeting, lead: leadMeeting, makeTask, takeBackTask };
+type Args = object | ((f: AtTable) => object);
+const changing = (fn: keyof typeof CORE, args: Args, of: "on" | "past" = "on"): Pick<Call, "call" | "core"> => {
+  const sent = (f: AtTable) => ({ meeting: f[of], ...(typeof args === "function" ? args(f) : args) });
+  return {
+    call: (as, f) => as.mutation(api.familyMeeting[fn], sent(f) as never),
+    core: (ctx, caller, f) => CORE[fn](ctx, caller, sent(f)),
+  };
+};
 const line = (place: string) => ({ place, key: "line-new-1", kind: "minute", text: "new-word" });
 const words = { kind: "minute", text: "new-word", version: 1 };
 
@@ -167,6 +186,14 @@ const CALLS: Record<string, Call> = {
   "bringBack": { ...changing("bringBack", { item: "p-sam-past" }, "past"), ...AFTER },
   "bringBack, of the one under way": { ...changing("bringBack", { item: "m-robin-now" }), ...CHANGE, parent: no(SOMETHING_IS_WRITTEN), leader: no(SOMETHING_IS_WRITTEN), sibling: no(LEADER_OR_PARENT) },
   "remove": { ...changing("remove", { keepsItems: true }, "past"), ...AFTER },
+  "tasks": { call: (as, { on }) => as.query(api.familyMeeting.tasks, { meeting: on }), core: (ctx, caller, { on }) => readTasks(ctx, caller, { meeting: on }), ...READ },
+  "tasks, of a past one": { call: (as, f) => as.query(api.familyMeeting.tasks, { meeting: f.past }), core: (ctx, caller, f) => readTasks(ctx, caller, { meeting: f.past }), ...READ },
+  "lookBack": { call: (as) => as.query(api.familyMeeting.lookBack, {}), core: (ctx, caller) => readLookBack(ctx, caller), ...READ },
+  "makeTask, for Anyone": { ...changing("makeTask", { line: "line-of-robin", title: "new-word" }), ...CHANGE },
+  "makeTask, for a Parent": { ...changing("makeTask", ({ ids }) => ({ line: "line-of-robin", title: "new-word", assigneeId: ids.alex })), ...CHANGE, leader: "proposed", sibling: "proposed" },
+  "makeTask, of a line that is one": { ...changing("makeTask", { line: "line-of-sam", title: "new-word" }), ...CHANGE, parent: "already", leader: "already", sibling: "already" },
+  "makeTask, of a past line whose Task is Private now": { ...changing("makeTask", { line: "line-past", title: "new-word" }, "past"), ...AFTER },
+  "takeBackTask": { ...changing("takeBackTask", ({ task }) => ({ task })), ...CHANGE, parent: no(NO_SUCH_TASK), sibling: no(NO_SUCH_TASK) },
   "remove, the one under way": { ...changing("remove", { keepsItems: true }), ...AFTER, parent: no(END_IT_FIRST) },
 };
 
@@ -200,9 +227,9 @@ afterEach(() => {
 async function expectNoNames(f: Family, answer: unknown): Promise<void> {
   const all = JSON.stringify(answer ?? null);
   for (const [name, id] of Object.entries(f.ids)) expect([name, all.includes(id)]).toEqual([name, false]);
-  // The name of who leads is the one that is shown.
-  expect(all.replace(/"leader":"\w+"/g, "")).not.toMatch(/"(Pat|Alex|Sam|Robin)"|_id|_creationTime|addedBy|leaderId|hidden/);
-  for (const table of ["agendaItems", "meetingItems", "meetingLines"] as const) {
+  // The name of who leads is shown, and that of whom a Task is for.
+  expect(all.replace(/"(leader|who)":"\w+"/g, "")).not.toMatch(/"(Pat|Alex|Sam|Robin)"|_id|_creationTime|addedBy|leaderId|hidden/);
+  for (const table of ["agendaItems", "meetingItems", "meetingLines", "meetingTasks"] as const) {
     for (const row of await rowsOf(f, table)) expect([all.includes(row._id), all.includes(String(row._creationTime))]).toEqual([false, false]);
   }
 }
@@ -230,10 +257,10 @@ describe("every function of the Family Meeting itself", () => {
           const before = await everything(f);
           const { said, answer } = await outcome(fn.call(f.as[person], f));
           expect([person, said]).toEqual([person, expected]);
-          if (expected !== "applied") expect(await everything(f)).toBe(before);
+          if (!/applied|proposed/.test(expected)) expect(await everything(f)).toBe(before);
           await expectNoNames(f, answer);
           // What it did shows no more than what was there.
-          for (const who of PEOPLE) await expectNoNames(f, [await now(f, who), await record(f, who, f.on)]);
+          for (const who of PEOPLE) await expectNoNames(f, [await now(f, who), await record(f, who, f.on), await agreed(f, who, f.on), await lookBack(f, who)]);
         }
       });
 
@@ -806,7 +833,10 @@ describe("a past Meeting", () => {
       await ctx.db.insert("proposals", { proposerKind: "member", proposerId: f.ids.sam, area: "meetings", kind: "agenda.change", summary: "x", args, status: "pending" });
     });
     await f.as.pat.mutation(api.familyMeeting.remove, { meeting: f.past, keepsItems: false });
-    expect(await everything(f)).not.toMatch(/past/);
+    // The Task that came of it stays, and nothing says any more that it did.
+    expect(await everything(f)).not.toMatch(/past(?!-task-word)/);
+    expect((await rowsOf(f, "tasks")).map(({ title }) => title)).toContain("past-task-word");
+    expect((await rowsOf(f, "meetingTasks")).map(({ meetingId }) => meetingId)).toEqual([f.on]);
     expect(await activity(f)).toEqual([expect.stringMatching(/^Pat deleted a Family Meeting$/)]);
     expect(await onAgenda(f)).not.toContain("p-sam-past-word");
   });

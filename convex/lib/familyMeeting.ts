@@ -13,10 +13,13 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { recordChangeIn } from "./activity";
-import { END, endOf, following, goesOn, IMPROVE, isUnderWay, LATE_LINE_MS, MAX_ITEMS, MAX_LINES, mayChangeLine, parseLine, parseLineKey, START, type LineFields, type LineViewer } from "./familyMeetingRules";
+import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, MAX_ITEMS, MAX_LINES, mayChangeLine, parseLine, parseLineKey, START, type LineFields, type LineViewer } from "./familyMeetingRules";
 import { forgetAsksAbout, hasRoom, NO_SUCH_AGENDA_ITEM, openForEveryone, putOnAgenda, takeFromAgenda, viewerWith } from "./meetings";
+import { forgetTasksGivenTo, forgetTasksOfMeeting, hasTaskOf, isTaskOf, noteTaskOf, requireRoomForTask, tasksOfMeeting } from "./meetingTasks";
 import { FAMILY_KIND, newestMeeting } from "./meetingUnderWay";
 import { asObject, parseId, parseVersion } from "./parse";
+import { mayAddTasks, NO_SUCH_TASK } from "./taskAccess";
+import { addForMeeting, takeBackAdded, type AddTask } from "./tasks";
 
 type Meeting = Doc<"meetings">;
 type Item = Doc<"meetingItems">;
@@ -30,6 +33,8 @@ export type OfLine = OfMeeting & { key: string; version: number };
 export type ChangeLine = OfLine & LineFields;
 export type OfItem = OfMeeting & { item: string };
 export type DeleteMeeting = OfMeeting & { keepsItems: boolean };
+export type MakeTask = OfMeeting & { line: string } & Pick<AddTask, "title" | "assigneeId" | "dueDay">;
+export type OfTask = OfMeeting & { task: string };
 
 export const NO_SUCH_MEETING = "There is no such Meeting";
 export const IT_IS_OVER = "This Meeting is over";
@@ -69,6 +74,8 @@ async function meetingOf(ctx: QueryCtx, raw: unknown): Promise<Meeting> {
   return row;
 }
 const isOn = (meeting: Meeting): boolean => isUnderWay(meeting, Date.now());
+// What was sent while there was no connection still comes in for a while after the end.
+const isLongOver = (meeting: Meeting): boolean => !isOn(meeting) && Date.now() - endOf(meeting) >= LATE_LINE_MS;
 const isLeading = (meeting: Meeting, { memberId }: Seat): boolean => isOn(meeting) && meeting.leaderId === memberId;
 
 async function ledBy(ctx: QueryCtx, caller: Caller, raw: unknown): Promise<Meeting> {
@@ -117,7 +124,7 @@ const isEmpty = async (ctx: QueryCtx, meetingId: Id<"meetings">): Promise<boolea
     .query("meetingLines")
     .withIndex("by_meeting_place", (q) => q.eq("meetingId", meetingId))
     .first();
-  return item === null && line === null;
+  return item === null && line === null && (await tasksOfMeeting(ctx, meetingId)).length === 0;
 };
 
 const leaderName = async (ctx: QueryCtx, { leaderId }: Meeting): Promise<string | undefined> => (leaderId ? (await ctx.db.get("members", leaderId))?.name : undefined);
@@ -147,7 +154,7 @@ export async function readNow(ctx: QueryCtx, caller: Caller) {
   if (!meeting || !isOn(meeting)) return null;
   const items = await agendaOf(ctx, meeting._id);
   const leader = await leaderName(ctx, meeting);
-  const isThere = meeting.current === IMPROVE || meeting.current === END || items.some(({ key }) => key === meeting.current);
+  const isThere = isFixedPlace(meeting.current) || meeting.current === END || items.some(({ key }) => key === meeting.current);
   return {
     id: meeting._id as string,
     startedAt: meeting.startedAt,
@@ -209,12 +216,90 @@ export async function readPast(ctx: QueryCtx, caller: Caller) {
   return { meetings: [...(isShown ? [newest] : []), ...older].map(({ _id, startedAt }) => ({ id: _id as string, startedAt })), more: rows.length > MAX_PAST };
 }
 
+// --- The Tasks that came of it. ----------------------------------------------------------
+//
+// No answer of a Meeting says whose a Task is and that it is not done, both: that would
+// show, at the table, who did not do what they said. readTasks says for whom each one is,
+// and readLookBack how each one stands.
+
+// Who agreed to do what, in the order in which it was said, and the lines for which a
+// Parent is asked. `add` is what Access says to one more. Null for whoever has no Access to
+// Tasks.
+export async function readTasks(ctx: QueryCtx, caller: Caller, raw: unknown) {
+  await seatOf(ctx, caller);
+  const meeting = await meetingOf(ctx, raw);
+  const add = await mayAddTasks(ctx, caller);
+  if (add === null) return null;
+  const came = await tasksOfMeeting(ctx, meeting._id);
+  return {
+    add,
+    tasks: came.flatMap(({ line, task }) => (task ? [{ id: task._id as string, line, title: task.title, dueDay: task.dueDay, dueMinutes: task.dueMinutes, timeZone: task.timeZone, ...(task.who && { who: task.who }) }] : [])),
+    asked: came.flatMap(({ line, task }) => (task ? [] : [line])),
+  };
+}
+
+// The Meeting whose Tasks the next one begins with, or the one that is under way: the last
+// one that is over. One with nothing in it, that nobody ended, is none.
+async function lastOver(ctx: QueryCtx): Promise<Meeting | undefined> {
+  const newest = await ctx.db
+    .query("meetings")
+    .withIndex("by_kind_startedAt", (q) => q.eq("kind", FAMILY_KIND))
+    .order("desc")
+    .take(3);
+  for (const meeting of newest) if (!isOn(meeting) && !(await isEmpty(ctx, meeting._id))) return meeting;
+  return undefined;
+}
+
+const agreedIn = async (ctx: QueryCtx, meeting: Meeting) => (await tasksOfMeeting(ctx, meeting._id)).flatMap(({ task }) => (task ? [task] : []));
+
+// What the Family said last time that it would do, and how it stands: for the page of the
+// agenda, and for the first place of a Meeting. Null when there is nothing, and for whoever
+// has no Access to Tasks.
+export async function readLookBack(ctx: QueryCtx, caller: Caller) {
+  await seatOf(ctx, caller);
+  if ((await mayAddTasks(ctx, caller)) === null) return null;
+  const last = await lastOver(ctx);
+  const agreed = last ? await agreedIn(ctx, last) : [];
+  if (!last || agreed.length === 0) return null;
+  return {
+    startedAt: last.startedAt,
+    tasks: agreed.map(({ _id, title, stands, dueDay, dueMinutes, timeZone }) => ({ id: _id as string, title, stands, ...(stands === "open" && { dueDay, dueMinutes, timeZone }) })),
+  };
+}
+
+// A line becomes a Task that everyone sees, added by whoever presses, by the rules of Tasks.
+export async function makeTask(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied"; task: string } | { status: "proposed" } | { status: "already" }> {
+  const { isParent } = await writerOf(ctx, caller);
+  const { title, assigneeId, dueDay, ...args } = asObject(raw);
+  const key = parseLineKey(args.line);
+  const meeting = await meetingOf(ctx, raw);
+  if (!isParent && isLongOver(meeting)) throw new ConvexError(ONLY_A_PARENT_AFTER);
+  if (!(await lineOf(ctx, meeting._id, key))) throw new ConvexError(NO_SUCH_LINE);
+  // Somebody else made it one a moment before: theirs is the one.
+  if (await hasTaskOf(ctx, meeting._id, key)) return ALREADY;
+  await requireRoomForTask(ctx, meeting._id);
+  const made = await addForMeeting(ctx, caller, { title, assigneeId, dueDay, shownTo: "everyone", subtasks: [] });
+  await noteTaskOf(ctx, meeting._id, key, made);
+  await touch(ctx, meeting);
+  return "taskId" in made ? { status: "applied", task: made.taskId } : { status: "proposed" };
+}
+
+// The Undo of whoever just made it.
+export async function takeBackTask(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<Done> {
+  await writerOf(ctx, caller);
+  const meeting = await meetingOf(ctx, raw);
+  const task = parseId(asObject(raw).task, "task");
+  if (!(await isTaskOf(ctx, meeting._id, task))) throw new ConvexError(NO_SUCH_TASK);
+  await takeBackAdded(ctx, caller, task);
+  return DONE;
+}
+
 // --- To hold it. -----------------------------------------------------------------------
 
 type Done = { status: "applied" | "already" };
-const DONE: Done = { status: "applied" };
+const DONE = { status: "applied" } as const;
 // Somebody else did it a moment before, or the same press came twice.
-const ALREADY: Done = { status: "already" };
+const ALREADY = { status: "already" } as const;
 
 const deleteItem = async (ctx: MutationCtx, { _id }: Item) => await ctx.db.delete("meetingItems", _id);
 const deleteLines = async (ctx: MutationCtx, lines: Line[]) => {
@@ -224,6 +309,7 @@ const deleteLines = async (ctx: MutationCtx, lines: Line[]) => {
 // A Meeting with nothing in it leaves nothing behind.
 async function close(ctx: MutationCtx, meeting: Meeting, endedAt: number): Promise<"kept" | "nothing"> {
   if (await isEmpty(ctx, meeting._id)) {
+    await forgetTasksOfMeeting(ctx, meeting._id);
     await ctx.db.delete("meetings", meeting._id);
     return "nothing";
   }
@@ -252,7 +338,9 @@ export async function startMeeting(ctx: MutationCtx, caller: Caller): Promise<Do
   }
   if (newest && newest.endedAt === undefined) await close(ctx, newest, endOf(newest));
   const waits = (await openForEveryone(ctx)).map(({ key }) => ({ key, isTalked: false }));
-  await ctx.db.insert("meetings", { kind: FAMILY_KIND, startedAt: now, lastChangeAt: now, leaderId: memberId, current: following(waits, START), step: 1 });
+  const last = await lastOver(ctx);
+  const looksBack = last !== undefined && (await agreedIn(ctx, last)).length > 0;
+  await ctx.db.insert("meetings", { kind: FAMILY_KIND, startedAt: now, lastChangeAt: now, leaderId: memberId, current: looksBack ? LOOK_BACK : following(waits, START), step: 1 });
   return DONE;
 }
 
@@ -301,7 +389,7 @@ export async function goOn(ctx: MutationCtx, caller: Caller, raw: unknown): Prom
   if (typeof step !== "number" || typeof isTalked !== "boolean") throw new ConvexError("Say from where, and whether it was talked about");
   if (step !== meeting.step) return ALREADY;
   const stops = await agendaOf(ctx, meeting._id);
-  const isPlace = (place: unknown): place is string => place === IMPROVE || place === END || stops.some(({ key }) => key === place);
+  const isPlace = (place: unknown): place is string => typeof place === "string" && (isFixedPlace(place) || place === END || stops.some(({ key }) => key === place));
   if (to !== undefined && !isPlace(to)) throw new ConvexError(NO_SUCH_AGENDA_ITEM);
   if (isTalked && stops.some(({ key }) => key === meeting.current)) await dealWith(ctx, meeting, meeting.current);
   await ctx.db.patch("meetings", meeting._id, { current: to ?? following(stops, meeting.current), step: meeting.step + 1, lastChangeAt: Date.now() });
@@ -324,10 +412,10 @@ export async function addLine(ctx: MutationCtx, caller: Caller, raw: unknown): P
   const [fields, key, place] = [parseLine(raw), parseLineKey(args.key), parseId(args.place, "place")];
   const meeting = await meetingOf(ctx, raw);
   if (await lineOf(ctx, meeting._id, key)) return ALREADY;
-  const isLate = !isOn(meeting) && Date.now() - endOf(meeting) >= LATE_LINE_MS;
+  const isLate = isLongOver(meeting);
   if (isLate && !isParent) throw new ConvexError(IT_IS_OVER);
   if ((await linesOf(ctx, meeting._id)).length >= MAX_LINES) throw new ConvexError(`A Meeting has at most ${MAX_LINES} lines. Delete one first`);
-  if (place !== IMPROVE) {
+  if (!isFixedPlace(place)) {
     const { isWordless } = isLate ? await dealtItem(ctx, meeting, place) : await dealWith(ctx, meeting, place);
     if (isWordless && fields.kind === "minute") throw new ConvexError(NO_WORDS_KEPT);
   }
@@ -374,8 +462,9 @@ export async function deleteLine(ctx: MutationCtx, caller: Caller, raw: unknown)
 // --- What becomes of an Agenda Item. -------------------------------------------------------
 
 // Its words and its Minutes are deleted, here and in a Proposal about it, and so is whose
-// it was. What was decided stays: that is what the Family wants to remember of it. For a
-// Parent alone: it cannot be undone, and anybody takes the lead with one press.
+// it was. What was decided stays, and so does a Task that came of it, with its words: that
+// is what the Family wants to remember of it, and the page says so first. For a Parent
+// alone: it cannot be undone, and anybody takes the lead with one press.
 export async function keepNoWords(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<Done> {
   const { isParent } = await writerOf(ctx, caller);
   const meeting = await meetingOf(ctx, raw);
@@ -421,6 +510,8 @@ export async function deleteMeeting(ctx: MutationCtx, caller: Caller, raw: unkno
     await deleteItem(ctx, item);
   }
   await deleteLines(ctx, await linesOf(ctx, meeting._id));
+  // The Tasks themselves stay: somebody may be at one of them by now.
+  await forgetTasksOfMeeting(ctx, meeting._id);
   await ctx.db.delete("meetings", meeting._id);
   await recordChangeIn(ctx, "meetings", "meeting.changed", caller, undefined, keepsItems ? "deleted a Family Meeting, and put what it was about back on the agenda" : "deleted a Family Meeting");
   return DONE;
@@ -443,4 +534,5 @@ export async function releaseMeetingsOf(ctx: MutationCtx, memberId: Id<"members"
     .withIndex("by_addedBy", (q) => q.eq("addedBy", memberId))
     .take(1000);
   for (const { _id } of lines) await ctx.db.patch("meetingLines", _id, { addedBy: undefined });
+  await forgetTasksGivenTo(ctx, memberId);
 }

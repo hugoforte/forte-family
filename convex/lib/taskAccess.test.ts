@@ -17,7 +17,7 @@ const reaches = (text: string) => TASK_TABLES.some((table) => new RegExp(`\\bdb\
 describe("the way to a table of Tasks", () => {
   it("is lib/taskAccess.ts to read, and lib/tasks.ts, lib/projects.ts and lib/projectTemplates.ts to write: no other file reaches one", () => {
     expect(Object.keys(sources)).toEqual(expect.arrayContaining(["tasks.ts", "projects.ts", "mcp.ts", "worker.ts", "seed.ts", "lib/taskRules.ts"]));
-    expect(Object.keys(sources).filter((path) => reaches(sources[path])).sort()).toEqual(["lib/projectTemplates.ts", "lib/projects.ts", "lib/taskAccess.ts", "lib/taskChores.ts", "lib/taskImports.ts", "lib/taskOrders.ts", "lib/taskReminders.ts", "lib/taskSeries.ts", "lib/tasks.ts"]);
+    expect(Object.keys(sources).filter((path) => reaches(sources[path])).sort()).toEqual(["lib/meetingTasks.ts", "lib/projectTemplates.ts", "lib/projects.ts", "lib/taskAccess.ts", "lib/taskChores.ts", "lib/taskImports.ts", "lib/taskOrders.ts", "lib/taskReminders.ts", "lib/taskSeries.ts", "lib/tasks.ts"]);
     // A template is a copy, and its file reaches nothing but templates.
     expect([...sources["lib/projectTemplates.ts"].matchAll(/\bdb\s*\.\s*\w+\(\s*"(\w+)"/g)].map(([, table]) => table).filter((table) => !table.startsWith("projectTemplate"))).toEqual([]);
   });
@@ -28,6 +28,9 @@ describe("the way to a table of Tasks", () => {
       expect([...tables(`lib/${own[0]}.ts`)].sort()).toEqual([...own].sort());
       for (const table of own) expect(Object.keys(sources).filter((path) => tables(path).has(table))).toEqual([`lib/${own[0]}.ts`]);
     }
+    // What came of a Meeting: with whether a Proposal still waits, and never a Task itself.
+    expect([...tables("lib/meetingTasks.ts")].sort()).toEqual(["meetingTasks", "proposals"]);
+    expect(Object.keys(sources).filter((path) => tables(path).has("meetingTasks"))).toEqual(["lib/meetingTasks.ts"]);
   });
 
   it("changes nothing where it reads", () => {
@@ -38,7 +41,11 @@ describe("the way to a table of Tasks", () => {
   // new file here is looked at.
   it("is asked for by these files only", () => {
     const importers = (name: string) => Object.keys(sources).filter((path) => new RegExp(`from "(\\./|\\.\\./)*(lib/)?${name}"`).test(sources[path]));
-    expect(importers("taskAccess").sort()).toEqual(["lib/projectTemplates.ts", "lib/projects.ts", "lib/taskImports.ts", "lib/taskReminders.ts", "lib/tasks.ts", "projectTemplates.ts", "projects.ts", "tasks.ts"]);
+    // The Family Meeting asks for what everyone sees, and adds by the rules of Tasks.
+    expect(importers("meetingTasks").sort()).toEqual(["lib/familyMeeting.ts", "lib/tasks.ts"]);
+    expect(sources["lib/meetingTasks.ts"].match(/import \{([^}]*)\} from "\.\/taskAccess"/)?.[1].trim()).toBe("taskForEveryone, type TaskForEveryone");
+    expect(sources["lib/familyMeeting.ts"].match(/import \{([^}]*)\} from "\.\/taskAccess"/)?.[1].trim()).toBe("mayAddTasks, NO_SUCH_TASK");
+    expect(importers("taskAccess").sort()).toEqual(["lib/familyMeeting.ts", "lib/meetingTasks.ts", "lib/projectTemplates.ts", "lib/projects.ts", "lib/taskImports.ts", "lib/taskReminders.ts", "lib/tasks.ts", "projectTemplates.ts", "projects.ts", "tasks.ts"]);
     expect(importers("projectTemplates").sort()).toEqual(["lib/proposals.ts", "members.ts", "projectTemplates.ts"]);
     expect(importers("taskReminders").sort()).toEqual(["lib/projects.ts", "lib/tasks.ts", "members.ts", "push.ts", "taskReminders.ts"]);
     expect(importers("taskImports").sort()).toEqual(["lib/tasks.ts", "members.ts", "taskImports.ts"]);
@@ -48,7 +55,7 @@ describe("the way to a table of Tasks", () => {
     // Chores know nothing of Tasks: these two make one, and ask what became of it.
     expect(importers("chores").filter((path) => /task/.test(path)).sort()).toEqual(["lib/taskChores.ts", "lib/tasks.ts"]);
     expect(sources["lib/chores.ts"] + sources["chores.ts"]).not.toMatch(/from "[^"]*task/i);
-    expect(importers("tasks").sort()).toEqual(["lib/projectTemplates.ts", "lib/projects.ts", "lib/proposals.ts", "lib/taskImports.ts", "members.ts", "projects.ts", "seed.ts", "tasks.ts"]);
+    expect(importers("tasks").sort()).toEqual(["lib/familyMeeting.ts", "lib/projectTemplates.ts", "lib/projects.ts", "lib/proposals.ts", "lib/taskImports.ts", "members.ts", "projects.ts", "seed.ts", "tasks.ts"]);
     expect(importers("projects").sort()).toEqual(["lib/projectTemplates.ts", "lib/proposals.ts", "members.ts", "projects.ts", "seed.ts"]);
     // What is left of a Project is deleted by a function that they call by name.
     expect(Object.keys(sources).filter((path) => /\b(api|internal)\s*\.\s*(tasks|projects)\b/.test(sources[path]))).toEqual(["lib/projects.ts", "lib/tasks.ts"]);
@@ -61,9 +68,10 @@ describe("the way to a table of Tasks", () => {
     expect(own).toHaveLength(17);
     for (const path of own) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
-      // Each is a text of its own, or the name of one in this file, with nothing
-      // in it but a limit or a Member's name.
-      const texts = [...sources[path].matchAll(/^(?:export )?const ([A-Z_]+) = "[^"$]*";$/gm)].map(([, name]) => name);
+      // Each is a text of its own, or the name of one in this file or of the one
+      // for a Task that is not there, with nothing in it but a limit or a Member's
+      // name.
+      const texts = ["NO_SUCH_TASK", ...[...sources[path].matchAll(/^(?:export )?const ([A-Z_]+) = "[^"$]*";$/gm)].map(([, name]) => name)];
       for (const [, said] of sources[path].matchAll(/new (?:Convex)?Error\((.*)\)/g)) {
         const isNamed = texts.some((name) => said.startsWith(`${name})`) || said === name);
         if (!isNamed) expect([path, said.replace(/\$\{(MAX_\w+|(member|owner)\.name)\}/g, "")]).toEqual([path, expect.stringMatching(/^("[^"]*"|`[^`$]*`)\)?/)]);

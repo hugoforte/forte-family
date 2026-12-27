@@ -19,8 +19,9 @@ import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { addChore, parseFields } from "./chores";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
+import { noteTaskOfAsk } from "./meetingTasks";
 import { applyOrPropose, markDecided, type ProposalKind } from "./proposals";
-import { detailsOf, openProject, openTask, openWhereItGoes, readNext, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, whyNotAChore } from "./taskAccess";
+import { detailsOf, NO_SUCH_TASK, openProject, openTask, openWhereItGoes, readNext, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, untouchedOf, whyNotAChore } from "./taskAccess";
 import { forgetMade, isChoreNow, noteMade } from "./taskChores";
 import { noteWanted } from "./taskImports";
 import { followInPlace, giveOrder, leavePlace } from "./taskOrders";
@@ -492,12 +493,36 @@ const add: ProposalKind<AddTask> = {
     ];
     return `Add the Task ${args.title} (${parts.join(", ")})`;
   },
-  apply: async (ctx, args, proposer, deciding) => {
-    const caller = memberOf(proposer);
-    const { task, shown } = await insertTask(ctx, caller.member, args);
-    await recordGiven(ctx, caller, task, shown, deciding);
-  },
+  apply: async (ctx, args, proposer, deciding) => void (await addTask(ctx, args, proposer, deciding)),
 };
+
+async function addTask(ctx: MutationCtx, args: AddTask, proposer: Caller, deciding?: Id<"proposals">): Promise<Id<"tasks">> {
+  const caller = memberOf(proposer);
+  const { task, shown } = await insertTask(ctx, caller.member, args);
+  await recordGiven(ctx, caller, task, shown, deciding);
+  if (deciding) await noteTaskOfAsk(ctx, deciding, task._id);
+  return task._id;
+}
+
+// The change "task.add", for the Family Meeting, which keeps what came of a line there: the
+// Task, or the Proposal that waits for a Parent. No rule of it is another one.
+export async function addForMeeting(ctx: MutationCtx, caller: Caller, args: unknown): Promise<{ taskId: Id<"tasks"> } | { proposalId: Id<"proposals"> }> {
+  let taskId: Id<"tasks"> | undefined;
+  const kept: ProposalKind<AddTask> = { ...add, apply: async (ctx, args, proposer) => void (taskId = await addTask(ctx, args, proposer)) };
+  const done = await applyOrPropose(ctx, caller, "task.add", args, { "task.add": kept });
+  return done.status === "proposed" ? { proposalId: done.proposalId } : { taskId: taskId! };
+}
+
+export const TOUCHED = "Somebody did something with this Task since, so it stays. You find it under Tasks";
+
+// The Undo of whoever just added a Task: it goes if nobody did anything with it, a tick or
+// a question to a Parent too, which make no version.
+export async function takeBackAdded(ctx: MutationCtx, caller: Caller, taskId: string): Promise<void> {
+  const { viewer, task } = await openTask(ctx, caller, taskId);
+  if (task.ownerId !== viewer.memberId) throw new ConvexError(NO_SUCH_TASK);
+  if ((await untouchedOf(ctx, { taskIds: [task._id] })).untouched.length === 0) throw new ConvexError(TOUCHED);
+  await applyOrPropose(ctx, caller, "task.delete", { taskId, version: task.version }, TASK_KINDS);
+}
 
 const CHANGED = "This Task changed since; look at it again";
 const NOT_YOURS_TO_SHOW = "Only the Owner says who sees this Task";
