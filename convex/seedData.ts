@@ -201,6 +201,15 @@ export const DEMO_PROJECTS: {
   },
 ];
 
+// The made-up Shopping List.
+export const DEMO_ITEMS: { addedBy: DemoEmail; name: string; amount?: string; got?: true }[] = [
+  { addedBy: "e2e-parent@example.org", name: "Oranges", amount: "a net" },
+  { addedBy: "e2e-child@example.org", name: "Strawberry jam" },
+  { addedBy: "alex@example.org", name: "Rice", amount: "2 bags" },
+  { addedBy: "robin@example.org", name: "Dish soap" },
+  { addedBy: "alex@example.org", name: "Matches", got: true },
+];
+
 const DEMO_POINTS = 10;
 const DEMO_DAYS = 45;
 const DAY = 24 * 60 * 60 * 1000;

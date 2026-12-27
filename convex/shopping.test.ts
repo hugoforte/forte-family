@@ -1,0 +1,485 @@
+// Every public function of the Shopping List, called by every kind of caller. A new
+// function is added to CALLS, or the first test here fails. All Members and Items
+// are made up.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
+import type { Caller } from "./lib/access";
+import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
+import { applyOrPropose } from "./lib/proposals";
+import { addItem, CHANGED_SINCE, finishShopping, hasFood, NOT_ON_THE_LIST, ON_IT_ALREADY, readList, releaseItemsOf, tickItem } from "./lib/shopping";
+import { GOT_SHOWN_MS, MAX_ITEMS, MAX_OPEN_ITEMS } from "./lib/shoppingRules";
+import { wordsOf } from "./lib/taskRules";
+import { describeActivity } from "../src/lib/activity";
+import { everybody, NOBODY, NOW, refusal, type As, type Family, type Person } from "./test.tasks";
+
+// convex-test moves the clock on by a few milliseconds.
+const JUST_NOW = expect.closeTo(NOW, -2);
+
+type Row = Omit<import("./_generated/dataModel").Doc<"shoppingItems">, "_id" | "_creationTime">;
+
+// Puts an Item there as it would be in the database.
+const put = async ({ t }: Pick<Family, "t">, name: string, over: Partial<Row> = {}): Promise<Id<"shoppingItems">> =>
+  await t.run(async (ctx) => await ctx.db.insert("shoppingItems", { name, words: wordsOf(name), status: "open", listedAt: NOW - 1000, timesBought: 0, version: 1, ...over }));
+
+// Plums are Pat's, sultanas are Sam's, and Alex got the garlic.
+async function family() {
+  const f = await everybody();
+  const { pat, alex, sam } = f.ids;
+  const items = {
+    plums: await put(f, "Plums-word", { addedBy: pat, listedAt: NOW - 3000 }),
+    sultanas: await put(f, "Sultanas-word", { addedBy: sam, listedAt: NOW - 2000 }),
+    garlic: await put(f, "Garlic-word", { addedBy: pat, status: "got", gotAt: NOW - 500, gotBy: alex, timesBought: 1 }),
+  };
+  return { ...f, items };
+}
+type Food = Awaited<ReturnType<typeof family>>;
+type Items = Food["items"];
+
+const rows = async (f: Pick<Family, "t">) => await f.t.run(async (ctx) => await ctx.db.query("shoppingItems").collect());
+const everything = async (f: Pick<Family, "t">) =>
+  JSON.stringify(await f.t.run(async (ctx) => [await ctx.db.query("shoppingItems").collect(), await ctx.db.query("proposals").collect(), await ctx.db.query("activity").collect()]));
+const lines = async (f: Family) => (await f.as.alex.query(api.activity.recent, {})).filter((e) => e.area === "food").map((e) => describeActivity(e));
+const waiting = async (f: Family) => (await f.as.pat.query(api.proposals.pending, {})).entries;
+const decide = async (f: Family, approve = true) => await f.as.pat.mutation(api.proposals.decide, { proposalId: (await waiting(f))[0]._id, approve });
+const setAccess = async (f: Family, subject: { kind: "member" | "agent"; memberId: Id<"members"> } | { kind: "familyAgent" }, level: AccessLevel) => await f.as.pat.mutation(api.access.set, { subject, area: "food", level });
+
+const list = async (f: Family, who: Person = "pat") => await f.as[who].query(api.shopping.list, {});
+const names = async (f: Family) => (await list(f)).open.map((item) => item.name);
+const add = async (f: Family, who: Person, name: string, amount?: string) => await f.as[who].mutation(api.shopping.add, { name, amount });
+const tick = async (f: Family, who: Person, itemId: string, version = 1, got = true) => await f.as[who].mutation(api.shopping.tick, { itemId, version, got });
+
+// --- Every function, for every caller. ------------------------------------------
+
+type Call = {
+  // As the app calls it, and what it does for any caller, an Agent too.
+  call: (as: As, items: Items) => Promise<unknown>;
+  core: (ctx: MutationCtx, caller: Caller, items: Items) => Promise<unknown>;
+  // What a Parent and a Child at Act get, what a Parent's and a Child's Agent and
+  // the Family Agent get at Act, and what anyone gets at Suggest and at See.
+  parent: string;
+  child: string;
+  parentsAgent: string;
+  childsAgent: string;
+  familyAgent: string;
+  suggest: string;
+  see: string;
+};
+const NO_CHANGES = "refused: Access to Food is See: no changes";
+const NO_TICK = "refused: Only a Member with Act in Food can tick Items";
+const READ = { parent: "read", child: "read", parentsAgent: "read", childsAgent: "read", familyAgent: "read", suggest: "read", see: "read" };
+const TICK = { parent: "applied", child: "applied", parentsAgent: NO_TICK, childsAgent: NO_TICK, familyAgent: NO_TICK, suggest: NO_TICK, see: NO_CHANGES };
+
+const CALLS: Record<string, Call> = {
+  "isShown": { call: (as) => as.query(api.shopping.isShown, {}), core: (ctx, caller) => hasFood(ctx, caller), ...READ, parent: "true", child: "true", parentsAgent: "true", childsAgent: "true", familyAgent: "true", suggest: "true", see: "true" },
+  "list": { call: (as) => as.query(api.shopping.list, {}), core: (ctx, caller) => readList(ctx, caller), ...READ },
+  "add": {
+    call: (as) => as.mutation(api.shopping.add, { name: "Radish-word" }),
+    core: (ctx, caller) => addItem(ctx, caller, { name: "Radish-word" }),
+    ...{ parent: "applied", child: "applied", parentsAgent: "applied", childsAgent: "applied", familyAgent: "applied", suggest: "proposed", see: NO_CHANGES },
+  },
+  "add, what is on it": {
+    call: (as) => as.mutation(api.shopping.add, { name: "plums-WORD" }),
+    core: (ctx, caller) => addItem(ctx, caller, { name: "plums-WORD" }),
+    ...{ parent: "already", child: "already", parentsAgent: "already", childsAgent: "already", familyAgent: "already", suggest: "already", see: NO_CHANGES },
+  },
+  "change, Pat's": {
+    call: (as, { plums }) => as.mutation(api.shopping.change, { itemId: plums, version: 1, name: "Radish-word" }),
+    core: (ctx, caller, { plums }) => applyOrPropose(ctx, caller, "item.change", { itemId: plums, version: 1, name: "Radish-word" }),
+    ...{ parent: "applied", child: "proposed", parentsAgent: "applied", childsAgent: "proposed", familyAgent: "applied", suggest: "proposed", see: NO_CHANGES },
+  },
+  "change, Sam's": {
+    call: (as, { sultanas }) => as.mutation(api.shopping.change, { itemId: sultanas, version: 1, name: "Radish-word" }),
+    core: (ctx, caller, { sultanas }) => applyOrPropose(ctx, caller, "item.change", { itemId: sultanas, version: 1, name: "Radish-word" }),
+    ...{ parent: "applied", child: "applied", parentsAgent: "applied", childsAgent: "applied", familyAgent: "applied", suggest: "proposed", see: NO_CHANGES },
+  },
+  "takeOff, Pat's": {
+    call: (as, { plums }) => as.mutation(api.shopping.takeOff, { itemId: plums, version: 1 }),
+    core: (ctx, caller, { plums }) => applyOrPropose(ctx, caller, "item.takeOff", { itemId: plums, version: 1 }),
+    ...{ parent: "applied", child: "proposed", parentsAgent: "proposed", childsAgent: "proposed", familyAgent: "proposed", suggest: "proposed", see: NO_CHANGES },
+  },
+  "takeOff, Sam's": {
+    call: (as, { sultanas }) => as.mutation(api.shopping.takeOff, { itemId: sultanas, version: 1 }),
+    core: (ctx, caller, { sultanas }) => applyOrPropose(ctx, caller, "item.takeOff", { itemId: sultanas, version: 1 }),
+    ...{ parent: "applied", child: "applied", parentsAgent: "proposed", childsAgent: "proposed", familyAgent: "proposed", suggest: "proposed", see: NO_CHANGES },
+  },
+  "tick": { call: (as, { plums }) => as.mutation(api.shopping.tick, { itemId: plums, version: 1, got: true }), core: (ctx, caller, { plums }) => tickItem(ctx, caller, { itemId: plums, version: 1, got: true }), ...TICK },
+  "tick, back": { call: (as, { garlic }) => as.mutation(api.shopping.tick, { itemId: garlic, version: 1, got: false }), core: (ctx, caller, { garlic }) => tickItem(ctx, caller, { itemId: garlic, version: 1, got: false }), ...TICK },
+  "done": { call: (as, { garlic }) => as.mutation(api.shopping.done, { itemIds: [garlic] }), core: (ctx, caller, { garlic }) => finishShopping(ctx, caller, [garlic]), ...TICK, parent: "1 left", child: "1 left" },
+};
+const READS = ["isShown", "list"];
+
+const said = async (run: Promise<unknown>): Promise<string> => {
+  try {
+    const result = (await run) as boolean | { status?: string; left?: number; open?: unknown };
+    if (typeof result === "boolean") return String(result);
+    return result.status ?? (result.open ? "read" : `${result.left} left`);
+  } catch (err) {
+    return `refused: ${await refusal(Promise.reject(err))}`;
+  }
+};
+
+const modules = import.meta.glob<Record<string, unknown>>("./shopping.ts", { eager: true });
+type Registered = { isPublic?: boolean; isInternal?: boolean; exportArgs: () => string; exportReturns: () => string };
+const functions = Object.entries(modules["./shopping.ts"]).filter(([, f]) => (f as Registered).isPublic || (f as Registered).isInternal) as [string, Registered][];
+
+const logs = (["log", "info", "warn", "error", "debug"] as const).map((method) => vi.spyOn(console, method));
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+  for (const log of logs) log.mockClear();
+});
+afterEach(() => {
+  // Whatever a test did: no log holds a word of an Item.
+  expect(JSON.stringify(logs.map((log) => log.mock.calls))).not.toMatch(/-word|milk|bread/i);
+  vi.useRealTimers();
+});
+
+describe("every function of the Shopping List", () => {
+  it("is in the table above, and is public", () => {
+    expect(functions.map(([name]) => name).sort()).toEqual([...new Set(Object.keys(CALLS).map((name) => name.split(",")[0]))].sort());
+    expect(functions.filter(([, f]) => !f.isPublic)).toEqual([]);
+  });
+
+  // Convex puts the whole value in the log when a validator refuses it.
+  it("gives Convex no name or amount to check, going in or out", () => {
+    for (const [name, f] of functions) {
+      expect([name, f.exportReturns()]).toEqual([name, "null"]);
+      const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
+      if (args.type !== "any") expect([name, Object.keys(args.value!).filter((arg) => !["itemId", "itemIds", "version", "got"].includes(arg))]).toEqual([name, []]);
+    }
+  });
+
+  for (const [name, fn] of Object.entries(CALLS)) {
+    describe(name, () => {
+      it("does its part for each Member at Act, a Parent's own Access whatever a row says", async () => {
+        for (const [person, expected] of [["pat", fn.parent], ["alex", fn.parent], ["sam", fn.child]] as const) {
+          const f = await family();
+          expect([person, await said(fn.call(f.as[person], f.items))]).toEqual([person, expected]);
+        }
+      });
+
+      it("gives a Child what their Access is", async () => {
+        for (const [level, expected] of [["off", "refused: No Access to Food"], ["see", fn.see], ["suggest", fn.suggest]] as const) {
+          const f = await family();
+          await setAccess(f, { kind: "member", memberId: f.ids.sam }, level);
+          const before = await everything(f);
+          expect([level, await said(fn.call(f.as.sam, f.items))]).toEqual([level, name === "isShown" && level === "off" ? "false" : expected]);
+          if (expected !== "proposed") expect(await everything(f)).toBe(before);
+        }
+      });
+
+      it("does nothing for a removed Member, a stranger or someone signed out", async () => {
+        const f = await family();
+        const before = await everything(f);
+        for (const who of NOBODY) expect([who, await said(fn.call(f.as[who], f.items))]).toEqual([who, "refused: Not signed in, or not a Member of this Family"]);
+        expect(await everything(f)).toBe(before);
+      });
+
+      it("does nothing for an Agent until a Parent gives it Access, and then what the level says", async () => {
+        for (const kind of ["parentsAgent", "childsAgent", "familyAgent"] as const) {
+          for (const level of ["none", ...ACCESS_LEVELS] as const) {
+            const f = await family();
+            const memberId = kind === "parentsAgent" ? f.ids.pat : f.ids.sam;
+            if (level !== "none") await setAccess(f, kind === "familyAgent" ? { kind } : { kind: "agent", memberId }, level);
+            const before = await everything(f);
+            const asked = f.t.run(async (ctx) => await fn.core(ctx, kind === "familyAgent" ? { kind } : { kind: "agent", member: (await ctx.db.get("members", memberId))! }, f.items));
+            const isOff = level === "none" || level === "off";
+            const expected = isOff ? (name === "isShown" ? "false" : "refused: No Access to Food") : level === "act" ? fn[kind] : fn[level];
+            expect([kind, level, await said(asked)]).toEqual([kind, level, expected]);
+            if (READS.includes(name) || expected === "already" || expected.startsWith("refused")) expect(await everything(f)).toBe(before);
+          }
+        }
+      });
+    });
+  }
+
+  it("refuses alike an id that is none, one of another table and one of an Item that is no more", async () => {
+    const f = await family();
+    await f.t.run(async (ctx) => await ctx.db.delete("shoppingItems", f.items.plums));
+    for (const itemId of ["no such id", f.ids.pat, f.items.plums]) {
+      expect(await refusal(f.as.pat.mutation(api.shopping.change, { itemId, version: 1, name: "Milk" }))).toBe(NOT_ON_THE_LIST);
+      expect(await refusal(f.as.pat.mutation(api.shopping.takeOff, { itemId, version: 1 }))).toBe(NOT_ON_THE_LIST);
+      expect(await tick(f, "pat", itemId)).toEqual({ status: "gone" });
+      expect(await f.as.pat.mutation(api.shopping.done, { itemIds: [itemId] })).toEqual({ left: 0 });
+    }
+  });
+
+  it("never repeats what was sent, whatever is wrong with it", async () => {
+    const f = await family();
+    const run = async (name: "add" | "change", args: unknown) => await refusal(f.as.pat.mutation(api.shopping[name] as typeof api.shopping.add, args as { name: string }));
+    const wrong = [[], { name: ["Milk"] }, { name: "Milk".repeat(50) }, { name: "Bread", amount: "Milk".repeat(50) }, { name: "Bread", amount: { of: "Milk" } }];
+    for (const args of wrong) expect(await run("add", args)).not.toMatch(/milk|bread|no refusal/i);
+    for (const args of wrong) expect(await run("change", { itemId: f.items.plums, version: 1, ...args })).not.toMatch(/milk|bread|no refusal/i);
+    for (const args of [{ name: "Milk" }, { name: "Milk", itemId: f.items.plums }, { name: "Milk", itemId: 7, version: 1 }]) expect(await run("change", args)).not.toMatch(/milk|no refusal/i);
+  });
+});
+
+// --- What the Family does. -------------------------------------------------------
+
+describe("the list", () => {
+  it("shows what is to buy in the order it was put on, and what was got with who got it, the newest first", async () => {
+    const f = await family();
+    await put(f, "Milk", { listedAt: NOW - 2500, amount: "2 liters", byAgent: true });
+    await put(f, "Bread", { status: "got", gotAt: NOW - 100, gotBy: f.ids.sam, timesBought: 4 });
+    await put(f, "Yesterday's", { status: "got", gotAt: NOW - GOT_SHOWN_MS });
+    await put(f, "Gone", { status: "away" });
+    await put(f, "Of a later version", { status: "next week" });
+    const { open, got, ...rest } = await list(f, "sam");
+    expect(rest).toEqual({ add: "allow", mayTick: true });
+    expect(open).toEqual([
+      { _id: f.items.plums, version: 1, name: "Plums-word", listedAt: NOW - 3000, addedBy: "Pat", byAgent: false, mayChange: false, mayTakeOff: false },
+      { _id: expect.any(String), version: 1, name: "Milk", amount: "2 liters", listedAt: NOW - 2500, byAgent: true, mayChange: false, mayTakeOff: false },
+      expect.objectContaining({ name: "Sultanas-word", addedBy: "Sam", mayChange: true, mayTakeOff: true }),
+    ]);
+    expect(got.map((item) => [item.name, item.gotBy, item.gotAt])).toEqual([["Bread", "Sam", NOW - 100], ["Garlic-word", "Alex", NOW - 500]]);
+    expect((await list(f, "alex")).open.every((item) => item.mayChange && item.mayTakeOff)).toBe(true);
+  });
+
+  it("says what each level may do, so that the page offers no more", async () => {
+    const f = await family();
+    for (const [level, add] of [["see", "refuse"], ["suggest", "propose"], ["act", "allow"]] as const) {
+      await setAccess(f, { kind: "member", memberId: f.ids.sam }, level);
+      const shown = await list(f, "sam");
+      expect([shown.add, shown.mayTick, shown.open.some((item) => item.mayChange)]).toEqual([add, level === "act", level === "act"]);
+    }
+  });
+});
+
+describe("adding", () => {
+  it("keeps one line for one thing, however it is typed", async () => {
+    const f = await everybody();
+    expect(await add(f, "pat", " Oat   milk ", "2 liters")).toEqual({ status: "applied" });
+    expect(await add(f, "sam", "OAT MILK", "one")).toEqual({ status: "already" });
+    expect(await rows(f)).toMatchObject([{ name: "Oat milk", amount: "2 liters", addedBy: f.ids.pat, version: 1, listedAt: JUST_NOW }]);
+  });
+
+  it("keeps one line when two people add it in the same second", async () => {
+    const f = await everybody();
+    const answers = await Promise.all([add(f, "pat", "Milk"), add(f, "sam", "milk"), add(f, "alex", "MILK")]);
+    expect(answers.map((a) => a.status).sort()).toEqual(["already", "already", "applied"]);
+    expect(await rows(f)).toHaveLength(1);
+  });
+
+  it("puts what was got or left the list on it again: the same row, last on the list, as it is typed now", async () => {
+    const f = await family();
+    await put(f, "Milk", { status: "away", amount: "2 liters", addedBy: f.ids.pat, gotAt: NOW - 9 * GOT_SHOWN_MS, gotBy: f.ids.alex, timesBought: 7, version: 4, byAgent: true });
+    expect(await add(f, "sam", "milk")).toEqual({ status: "applied" });
+    expect(await add(f, "sam", "garlic-word", "a string")).toEqual({ status: "applied" });
+    const [, , garlic, milk] = await rows(f);
+    expect(garlic).toMatchObject({ _id: f.items.garlic, name: "garlic-word", amount: "a string", status: "open", addedBy: f.ids.sam, version: 2, timesBought: 1 });
+    expect(milk).toEqual({ _id: milk._id, _creationTime: milk._creationTime, name: "milk", words: "milk", status: "open", listedAt: JUST_NOW, addedBy: f.ids.sam, timesBought: 7, version: 5 });
+    expect((await names(f)).slice(0, 2)).toEqual(["Plums-word", "Sultanas-word"]);
+  });
+
+  it(`stops at ${MAX_OPEN_ITEMS} on the list, for a Proposal too, but an Undo always finds room`, async () => {
+    const f = await everybody();
+    const got = await put(f, "Milk", { status: "got", gotAt: NOW, timesBought: 1 });
+    for (let i = 0; i < MAX_OPEN_ITEMS - 1; i++) await put(f, `Item ${i}`);
+    await setAccess(f, { kind: "member", memberId: f.ids.sam }, "suggest");
+    expect(await add(f, "pat", "One more")).toEqual({ status: "applied" });
+    const full = `The Shopping List has ${MAX_OPEN_ITEMS} Items, which is the most. Take some off first`;
+    expect(await refusal(add(f, "pat", "And one"))).toBe(full);
+    expect(await refusal(add(f, "sam", "And one"))).toBe(full);
+    expect(await refusal(add(f, "pat", "Milk"))).toBe(full);
+    expect(await add(f, "pat", "item 7")).toEqual({ status: "already" });
+    expect(await tick(f, "pat", got, 1, false)).toEqual({ status: "applied" });
+    expect((await list(f)).open).toHaveLength(MAX_OPEN_ITEMS + 1);
+  });
+
+  it(`forgets what left the list longest ago when there are ${MAX_ITEMS}`, async () => {
+    const f = await everybody();
+    for (let i = 0; i < MAX_ITEMS; i++) await put(f, `Item ${i}`, { status: i === 1 ? "open" : "away", listedAt: i });
+    await add(f, "pat", "One more");
+    const left = await rows(f);
+    expect(left).toHaveLength(MAX_ITEMS);
+    expect(left.slice(0, 2).map((row) => row.name)).toEqual(["Item 1", "Item 2"]);
+  });
+});
+
+describe("a tick", () => {
+  it("says who got it and when, counts it, and is no change that another phone must know of", async () => {
+    const f = await family();
+    expect(await tick(f, "sam", f.items.plums)).toEqual({ status: "applied" });
+    expect((await rows(f))[0]).toMatchObject({ status: "got", gotAt: JUST_NOW, gotBy: f.ids.sam, timesBought: 1, version: 1 });
+    // Both had it in their hand: whoever was first stays.
+    expect(await tick(f, "alex", f.items.plums)).toEqual({ status: "applied" });
+    expect((await rows(f))[0]).toMatchObject({ gotBy: f.ids.sam, timesBought: 1 });
+    expect(await tick(f, "sam", f.items.plums, 1, false)).toEqual({ status: "applied" });
+    const back = (await rows(f))[0];
+    expect(back).toMatchObject({ status: "open", timesBought: 0, version: 1, listedAt: NOW - 3000 });
+    expect(back).not.toHaveProperty("gotBy");
+  });
+
+  it("that comes late leaves alone what was put on the list again since", async () => {
+    const f = await family();
+    await tick(f, "pat", f.items.plums);
+    await add(f, "sam", "Plums-word");
+    expect(await tick(f, "alex", f.items.plums)).toEqual({ status: "changed" });
+    expect(await names(f)).toContain("Plums-word");
+  });
+
+  it("that comes late leaves alone what somebody wants more of since", async () => {
+    const f = await family();
+    await f.as.pat.mutation(api.shopping.change, { itemId: f.items.plums, version: 1, name: "Plums-word", amount: "3 bags" });
+    expect(await tick(f, "alex", f.items.plums)).toEqual({ status: "changed" });
+    expect(await tick(f, "alex", f.items.plums, 2)).toEqual({ status: "applied" });
+  });
+
+  it("taken back brings an Item back at its place, also after somebody was done shopping", async () => {
+    const f = await family();
+    await tick(f, "pat", f.items.plums);
+    await f.as.alex.mutation(api.shopping.done, { itemIds: [f.items.plums] });
+    expect(await tick(f, "pat", f.items.plums, 1, false)).toEqual({ status: "applied" });
+    expect(await names(f)).toEqual(["Plums-word", "Sultanas-word"]);
+  });
+});
+
+describe("done shopping", () => {
+  it("takes what the page showed as Got off the list, and nothing that is to buy", async () => {
+    const f = await family();
+    const late = await put(f, "Milk", { status: "got", gotAt: NOW, gotBy: f.ids.sam });
+    expect(await f.as.pat.mutation(api.shopping.done, { itemIds: [f.items.garlic, f.items.plums, f.items.garlic] })).toEqual({ left: 1 });
+    expect((await list(f)).got.map((item) => item._id)).toEqual([late]);
+    expect(await names(f)).toEqual(["Plums-word", "Sultanas-word"]);
+    expect((await rows(f)).find((row) => row._id === f.items.garlic)).toMatchObject({ status: "away", version: 1, timesBought: 1 });
+  });
+});
+
+describe("a change", () => {
+  const change = async (f: Food, who: Person, itemId: string, name: string, amount?: string, version = 1) => await f.as[who].mutation(api.shopping.change, { itemId, version, name, amount });
+
+  it("keeps the place and who added it, and makes one of the page's Items an old one", async () => {
+    const f = await family();
+    await change(f, "alex", f.items.plums, "Plums-word", "a bag");
+    expect((await rows(f))[0]).toMatchObject({ _id: f.items.plums, amount: "a bag", addedBy: f.ids.pat, listedAt: NOW - 3000, version: 2 });
+    expect(await refusal(change(f, "pat", f.items.plums, "Plums-word", "two bags"))).toBe(CHANGED_SINCE);
+    expect(await refusal(f.as.pat.mutation(api.shopping.takeOff, { itemId: f.items.plums, version: 1 }))).toBe(CHANGED_SINCE);
+    expect((await rows(f))[0].amount).toBe("a bag");
+    // Without an amount it has none.
+    await change(f, "pat", f.items.plums, "Plums-word", undefined, 2);
+    expect((await rows(f))[0]).not.toHaveProperty("amount");
+  });
+
+  it("does not make two lines of one thing", async () => {
+    const f = await family();
+    expect(await refusal(change(f, "pat", f.items.plums, "SULTANAS-word"))).toBe(ON_IT_ALREADY);
+    // Its own name in another way is no other thing.
+    await change(f, "pat", f.items.plums, "PLUMS-word");
+    expect(await names(f)).toEqual(["PLUMS-word", "Sultanas-word"]);
+  });
+
+  it("to another name gives a slip of the thumb that name", async () => {
+    const f = await family();
+    await change(f, "pat", f.items.plums, "Milk");
+    expect((await rows(f)).map((row) => [row.name, row.status])).toEqual([["Milk", "open"], ["Sultanas-word", "open"], ["Garlic-word", "got"]]);
+  });
+
+  it("to another name keeps what was bought before for the next time, and counts nothing of it for the other", async () => {
+    const f = await family();
+    const bread = await put(f, "Bread", { timesBought: 5, listedAt: NOW - 2500, addedBy: f.ids.sam });
+    await change(f, "pat", bread, "Milk");
+    expect((await rows(f)).slice(-2)).toMatchObject([
+      { _id: bread, name: "Bread", status: "away", timesBought: 5, version: 2 },
+      { name: "Milk", status: "open", timesBought: 0, listedAt: NOW - 2500, addedBy: f.ids.sam },
+    ]);
+    // And the other way about, into the row that is there.
+    const milk = (await rows(f)).at(-1)!;
+    await change(f, "pat", milk._id, "bread");
+    expect((await rows(f)).filter((row) => row.words === "bread" || row.words === "milk")).toMatchObject([{ _id: bread, name: "bread", status: "open", timesBought: 5, version: 3, listedAt: NOW - 2500 }]);
+  });
+
+  it("is refused for what is Got or left the list", async () => {
+    const f = await family();
+    expect(await refusal(change(f, "pat", f.items.garlic, "Milk"))).toBe(NOT_ON_THE_LIST);
+    expect(await refusal(f.as.pat.mutation(api.shopping.takeOff, { itemId: f.items.garlic, version: 1 }))).toBe(NOT_ON_THE_LIST);
+  });
+});
+
+describe("a Proposal", () => {
+  const atSuggest = async () => {
+    const f = await family();
+    await setAccess(f, { kind: "member", memberId: f.ids.sam }, "suggest");
+    return f;
+  };
+
+  it("to add says what and how much, and a yes puts it on for whoever asked", async () => {
+    const f = await atSuggest();
+    expect(await add(f, "sam", "Milk", "2 liters")).toEqual({ status: "proposed" });
+    expect((await waiting(f)).map((p) => p.summary)).toEqual(["Put Milk (2 liters) on the Shopping List"]);
+    await decide(f);
+    expect((await rows(f)).at(-1)).toMatchObject({ name: "Milk", amount: "2 liters", addedBy: f.ids.sam });
+  });
+
+  it("to add what somebody put on the list since makes no second line", async () => {
+    const f = await atSuggest();
+    await add(f, "sam", "Milk");
+    await add(f, "pat", "milk", "3 liters");
+    await decide(f);
+    expect((await rows(f)).filter((row) => row.words === "milk")).toMatchObject([{ name: "milk", amount: "3 liters" }]);
+  });
+
+  it("to change or take off names both, and waits when the Item changed since", async () => {
+    const f = await atSuggest();
+    await f.as.sam.mutation(api.shopping.change, { itemId: f.items.plums, version: 1, name: "Plums-word", amount: "a bag" });
+    expect((await waiting(f))[0].summary).toBe("Change Plums-word on the Shopping List to Plums-word (a bag)");
+    await decide(f);
+    expect((await rows(f))[0]).toMatchObject({ amount: "a bag", addedBy: f.ids.pat });
+    await f.as.sam.mutation(api.shopping.takeOff, { itemId: f.items.plums, version: 2 });
+    expect((await waiting(f))[0].summary).toBe("Take Plums-word (a bag) off the Shopping List");
+    await f.as.pat.mutation(api.shopping.change, { itemId: f.items.plums, version: 2, name: "Plums-word" });
+    expect(await refusal(decide(f))).toBe(CHANGED_SINCE);
+    expect(await waiting(f)).toHaveLength(1);
+    await decide(f, false);
+    expect(await names(f)).toContain("Plums-word");
+  });
+});
+
+describe("the Activity", () => {
+  it("says what was taken off, and nothing of what people add, change or tick", async () => {
+    const f = await family();
+    await add(f, "sam", "Milk");
+    await f.as.sam.mutation(api.shopping.change, { itemId: f.items.sultanas, version: 1, name: "Bread" });
+    await tick(f, "sam", f.items.plums);
+    await f.as.sam.mutation(api.shopping.done, { itemIds: [f.items.plums] });
+    expect(await lines(f)).toEqual([]);
+    await f.as.sam.mutation(api.shopping.takeOff, { itemId: f.items.sultanas, version: 2 });
+    expect(await lines(f)).toEqual(["Sam took Bread off the Shopping List"]);
+  });
+
+  it("says all that an Agent did, and an approved Proposal once", async () => {
+    const f = await family();
+    await setAccess(f, { kind: "agent", memberId: f.ids.pat }, "act");
+    await f.t.run(async (ctx) => {
+      const caller: Caller = { kind: "agent", member: (await ctx.db.get("members", f.ids.pat))! };
+      await addItem(ctx, caller, { name: "Milk", amount: "2 liters" });
+      await applyOrPropose(ctx, caller, "item.change", { itemId: f.items.sultanas, version: 1, name: "Bread" });
+      await applyOrPropose(ctx, caller, "item.takeOff", { itemId: f.items.plums, version: 1 });
+    });
+    expect((await rows(f)).at(-1)).toMatchObject({ name: "Milk", addedBy: f.ids.pat, byAgent: true });
+    await decide(f);
+    expect((await lines(f)).reverse()).toEqual([
+      "Pat set the Access of Pat's Agent in Food to Act",
+      "Pat's Agent put Milk (2 liters) on the Shopping List",
+      "Pat's Agent changed Sultanas-word on the Shopping List to Bread",
+      expect.stringContaining("proposed in Food: Take Plums-word off the Shopping List"),
+      expect.stringContaining("Pat approved what"),
+    ]);
+  });
+});
+
+describe("a Member who leaves", () => {
+  it("leaves what they put on the list there, without their name", async () => {
+    const f = await family();
+    await put(f, "Milk", { addedBy: f.ids.sam, byAgent: true, status: "got", gotAt: NOW, gotBy: f.ids.sam });
+    await put(f, "Bread", { addedBy: f.ids.pat, byAgent: true, gotBy: f.ids.sam, status: "away" });
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
+    const after = await rows(f);
+    expect(JSON.stringify(after)).not.toContain(f.ids.sam);
+    expect(after.map((row) => [row.name, row.addedBy, row.byAgent])).toEqual([["Plums-word", f.ids.pat, undefined], ["Sultanas-word", undefined, undefined], ["Garlic-word", f.ids.pat, undefined], ["Milk", undefined, undefined], ["Bread", f.ids.pat, true]]);
+    expect(await names(f)).toEqual(["Plums-word", "Sultanas-word"]);
+    // One who has nothing there changes nothing.
+    await f.t.run(async (ctx) => await releaseItemsOf(ctx, f.ids.robin));
+    expect(await rows(f)).toEqual(after);
+  });
+});
