@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useRef, useState, type FormEvent } from "react";
+import { useDeferredValue, useMemo, useState, type FormEvent } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { parseFood, type Food } from "../../convex/lib/mealRules";
@@ -29,7 +29,6 @@ export function ChooseFood({ at, label, meals, isResting = false, onChoose }: Pr
   const { typed, type } = usePlanChanges();
   const list = useQuery(api.recipes.list, {});
   const wishes = useQuery(api.meals.wishes, {});
-  const field = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const text = typed[at] ?? "";
   // The field goes first, and the rows follow.
@@ -69,8 +68,6 @@ export function ChooseFood({ at, label, meals, isResting = false, onChoose }: Pr
     e.preventDefault();
     if (text.trim() === "") return;
     choose({ food: { kind: "words", words: text }, name: text });
-    // The keyboard stays for the next one.
-    field.current?.focus();
   }
 
   return (
@@ -78,7 +75,7 @@ export function ChooseFood({ at, label, meals, isResting = false, onChoose }: Pr
       <form onSubmit={submit} autoComplete="off" aria-label={label}>
         <label className="field">
           <span>A Recipe, or your own words</span>
-          <input ref={field} enterKeyHint="done" value={text} onChange={(e) => type(at, e.target.value)} className="input" />
+          <input enterKeyHint="send" value={text} onChange={(e) => type(at, e.target.value)} className="input" />
         </label>
       </form>
       {error && <p role="alert" className="form-msg alert-msg">{error}</p>}

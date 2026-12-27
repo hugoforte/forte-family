@@ -52,7 +52,8 @@ export const ALWAYS_PROPOSALS = [
 // Task for themselves or Anyone, changing or deleting that one, and ticking one
 // given to them or to Anyone, or adding an Item to the Shopping List, changing
 // that one or taking it off, and saying of any Item that they got it, or adding a
-// Recipe, and changing or deleting that one.
+// Recipe, and changing or deleting that one, or wishing for a Meal and taking
+// that back.
 export type Change = "add" | "edit" | "doOwn" | (typeof ALWAYS_PROPOSALS)[number];
 export type Operation = "read" | Change;
 
@@ -65,7 +66,8 @@ export type Operation = "read" | Change;
 // touching an Event that is not theirs alone (askAs in calendarRules.ts); in
 // Tasks, from giving one to someone else, and from changing or deleting one
 // that is not theirs (askAs in taskRules.ts); in Food, from changing an Item or
-// a Recipe that someone else added, or taking it away (askAs in shoppingRules.ts).
+// a Recipe that someone else added, or taking it away (askAs in shoppingRules.ts),
+// and from any change of the Meal Plan (askAsMeal in mealRules.ts).
 export const CHILD_MAY_ONLY: Partial<Record<Area, readonly Change[]>> = {
   calendar: ["doOwn"],
   tasks: ["doOwn"],

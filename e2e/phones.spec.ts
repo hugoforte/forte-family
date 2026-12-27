@@ -18,6 +18,7 @@ const FOR_BOTH = [
   ["/food/shopping", "Shopping List"],
   ["/food/paste", "Paste a list"],
   ["/food/recipes", "Recipes"],
+  ["/food/plan", "Meal Plan"],
   ["/proposals", "Proposals"],
   ["/theme", "Theme"],
 ] as const;
@@ -27,6 +28,7 @@ const PAGES = {
     ...FOR_BOTH,
     ["/health/medications", "Medications"],
     ["/tasks/projects", "Projects"],
+    ["/food/plan/week", "Plan the week"],
     ["/family", "Family"],
     ["/access", "Access"],
     ["/activity", "Activity"],
@@ -47,7 +49,7 @@ async function goInApp(page: Page, path: string): Promise<void> {
 const textSize = (page: Page, size: "100%" | "200%") => page.evaluate((to) => document.documentElement.style.setProperty("font-size", to, "important"), size);
 
 // The page with this heading, once its content is in.
-async function expectPage(page: Page, heading: string): Promise<void> {
+async function expectPage(page: Page, heading: string | RegExp): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
   await expect(page.getByText("Loading…")).toHaveCount(0);
   await expectPhoneLayout(page);
@@ -103,6 +105,30 @@ for (const who of ["parent", "child"] as const) {
       await link.fill("");
       await form.getByRole("button", { name: "Cancel" }).tap();
       await expect(page.getByRole("button", { name: "New Recipe" })).toBeVisible();
+    });
+
+    test.describe("on the Meal Plan", () => {
+      // The made-up Meals are by the days of UTC.
+      test.use({ timezoneId: "UTC" });
+
+      test("opens a Meal, the days it can move to and who eats, also with text twice as large, and none scrolls sideways", async ({ page }) => {
+        await page.goto("/food/plan");
+        // One of the made-up Meals of the seed (convex/seedData.ts), which no test changes.
+        await page.getByRole("link", { name: /^Red lentil soup/ }).tap();
+        const isDay = /^[A-Z][a-z]+day, [A-Z][a-z]+ \d+$/;
+        await expect(page.getByRole("heading", { level: 2, name: "Red lentil soup" })).toBeVisible();
+        await expectPage(page, isDay);
+        for (const [button, there] of [
+          ["Move to another day", page.getByRole("list", { name: "Days" })],
+          ["Choose something else", page.getByRole("list", { name: "What there is to choose from" }).getByRole("button", { name: /^Sheet-pan chicken/ })],
+          ["Who eats", page.getByRole("checkbox", { name: "Sam Example" })],
+        ] as const) {
+          await page.getByRole("button", { name: button }).tap();
+          await expect(there).toBeVisible();
+          await expectPage(page, isDay);
+          await page.getByRole("button", { name: "Cancel" }).tap();
+        }
+      });
     });
   });
 }

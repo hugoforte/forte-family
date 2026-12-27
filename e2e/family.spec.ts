@@ -464,6 +464,52 @@ test("a Recipe that a Parent changes meanwhile keeps what a Child typed, and the
   await expect(parent.getByRole("status").filter({ hasText: `The Recipe “${name}” was deleted.` })).toBeVisible();
 });
 
+test("a Child's Wish is the first thing a Parent can plan, and two who plan the same dinner overwrite nothing", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const other = await signedIn("parent");
+  const child = await signedIn("child");
+  const run = Date.now();
+  const [ramen, chili] = [`Ramen ${run}`, `Chili ${run}`];
+  // Days that no other test plans.
+  const from = new Date(run + 35 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+  const wish = child.getByRole("list", { name: "Wishes" }).getByRole("listitem").filter({ hasText: ramen });
+  await child.goto(`/food/plan?week=${from}`);
+  await child.getByRole("textbox", { name: "A Meal that you wish for" }).fill(ramen);
+  await child.keyboard.press("Enter");
+  await expect(wish).toBeVisible();
+
+  // Both Parents are at the same day.
+  const { held, letThrough } = await holdChanges(other, "meals");
+  for (const page of [parent, other]) await page.goto(`/food/plan/week?from=${from}`);
+  const day = parent.getByRole("heading", { level: 2 });
+  const wished = parent.getByRole("button", { name: `${ramen} Wish of Sam` });
+  await expect(wished).toBeVisible();
+  const first = (await day.textContent())!;
+  await expect(other.getByRole("heading", { level: 2 })).toHaveText(first);
+  await expectPhoneLayout(parent);
+  // One plans it while the change of the other one is on its way.
+  await other.getByRole("textbox", { name: "A Recipe, or your own words" }).fill(chili);
+  await other.keyboard.press("Enter");
+  await expect.poll(() => held).toEqual(["meals:plan"]);
+  await wished.click();
+  await expect(parent.getByRole("status").filter({ hasText: `Dinner on ${first}: ${ramen}.` })).toBeVisible();
+  await expect(child.getByRole("link", { name: ramen })).toBeVisible();
+  await expect(wish).toHaveCount(0);
+  letThrough();
+  await expect(other.getByRole("alert").filter({ hasText: `“${chili}” is not planned for dinner on ${first}. Somebody planned something else there meanwhile.` })).toBeVisible();
+  await expect(child.getByRole("link", { name: chili })).toHaveCount(0);
+
+  // The Wish is there again with the Meal off the plan.
+  await child.getByRole("link", { name: ramen }).click();
+  await expect(child.getByText(/Wish of Sam · Planned by Pat Example$/)).toBeVisible();
+  await parent.goto(new URL(child.url()).pathname);
+  await parent.getByRole("button", { name: "Take it off the plan" }).click();
+  await expect(parent.getByRole("status").filter({ hasText: `${ramen} is off the plan` })).toBeVisible();
+  await child.goto("/food/plan");
+  await child.getByRole("button", { name: `Take back the Wish for ${ramen}` }).click();
+  await expect(child.getByRole("status").filter({ hasText: `The Wish for “${ramen}” is gone.` })).toBeVisible();
+});
+
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {
   const { held } = await holdChanges(page, "health");
   // Playwright presses "Leave" when the browser asks before a page goes.
@@ -836,7 +882,7 @@ test("a Child asks to share a Visit with the other Child, takes that back and as
 
 // Keeps each change of one Area on its way, from now on, until `letThrough`.
 // `held` has the names of those kept since the last `hold`.
-async function holdChanges(page: Page, area: "health" | "tasks" | "shopping"): Promise<{ held: string[]; hold: () => void; letThrough: () => void }> {
+async function holdChanges(page: Page, area: "health" | "tasks" | "shopping" | "meals"): Promise<{ held: string[]; hold: () => void; letThrough: () => void }> {
   const held: string[] = [];
   let sends: (() => void)[] = [];
   let isHolding = true;

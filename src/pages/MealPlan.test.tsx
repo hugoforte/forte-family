@@ -126,9 +126,31 @@ describe("the weeks", () => {
     const box = screen.getAllByRole("list", { name: /^Meals, / })[0].parentElement!;
     expect(box).toHaveClass("folds-past");
     expect([...box.querySelectorAll(".day-past")]).toHaveLength(2);
+    expect(button("Show the days that are over")).toHaveAttribute("aria-expanded", "false");
     await press("Show the days that are over");
     expect(box).not.toHaveClass("folds-past");
+    expect(button("Hide the days that are over")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getAllByRole("button", { name: /that are over/ })).toHaveLength(1);
+    cleanup();
+    // Whoever goes back to a week that is over wants to see it.
+    show("/food/plan?week=2026-12-28");
+    const boxes = screen.getAllByRole("list", { name: /^Meals, / }).map((list) => list.parentElement!.classList.contains("folds-past"));
+    expect(boxes).toEqual([false, true]);
+    expect(screen.getAllByRole("button", { name: /that are over/ })).toHaveLength(1);
+  });
+
+  it("offers to plan the week while a dinner is missing, and comes back to the weeks it was opened from", async () => {
+    const router = show("/food/plan?week=2027-01-11");
+    await follow("Plan the week");
+    expect(where(router)).toBe("/food/plan/week?from=2027-01-11");
+    await follow(/Back to.*Meal Plan/);
+    expect(where(router)).toBe("/food/plan?week=2027-01-11");
+    act(() => planElsewhere(() => Array.from({ length: 14 }, (_, i) => meal(`m${i}`, new Date((day("2027-01-11") + i) * 86_400_000).toISOString().slice(0, 10), "Rice"))));
+    expect(screen.queryByRole("link", { name: "Plan the week" })).toBeNull();
+    cleanup();
+    show("/food/plan?week=2026-12-21");
+    expect(week(1)).toEqual(Array(7).fill("No dinner planned"));
+    expect(screen.queryByRole("link", { name: "Plan the week" })).toBeNull();
   });
 
   it("says that it loads, and why not when there is no Access", () => {
@@ -206,6 +228,32 @@ describe("planning the week", () => {
     expect(has("Undo")).toBe(true);
   });
 
+  it("goes on saying what was done last when an earlier answer comes", async () => {
+    show("/food/plan/week");
+    const goFirst = holdLine();
+    await choose("Waffles");
+    await rest();
+    const goLast = holdLine();
+    await press("Leftovers");
+    await goFirst();
+    expect(statuses()).toEqual(["Dinner on Saturday, January 9: Leftovers."]);
+    expect(has("Undo")).toBe(false);
+    await goLast();
+    await press("Undo");
+    expect(planned().slice(2)).toEqual(["01-07 dinner waffles", "01-08 dinner pasta"]);
+  });
+
+  it("stays at the top when it opens, once the plan is there", async () => {
+    shop.answers["meals:days"] = "loading";
+    show("/food/plan/week");
+    vi.mocked(window.scrollTo).mockClear();
+    delete shop.answers["meals:days"];
+    refresh();
+    expect(heading(2)).toEqual(["Thursday, January 7"]);
+    expect(screen.getByRole("heading", { level: 2 })).not.toHaveFocus();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+
   it("does not take the second tap of two for the next day, but takes words at once", async () => {
     show("/food/plan/week");
     await choose("Waffles");
@@ -251,10 +299,14 @@ describe("planning the week", () => {
   it("takes the last one back and asks for that day again", async () => {
     show("/food/plan/week");
     await choose("Waffles");
+    await rest();
     const go = holdLine();
     await press("Undo");
     expect(heading(2)).toEqual(["Thursday, January 7"]);
     expect(screen.queryByText(/meanwhile/)).toBeNull();
+    // The second tap on "Undo" is not meant for what stands there now.
+    await choose("Lentil soup");
+    expect(calls("plan")).toHaveLength(1);
     await go();
     expect(statuses()).toContain("Taken back.");
     expect(planned()).toHaveLength(3);
@@ -281,7 +333,9 @@ describe("planning the week", () => {
     await write("Tacos");
     await enter();
     expect(alerts()).toEqual(["“Tacos” is not planned for dinner on Thursday, January 7. Somebody planned something else there meanwhile. Look at it, then choose again"]);
-    expect(has("Undo")).toBe(false);
+    expect([statuses(), has("Undo")]).toEqual([[], false]);
+    // A refusal is no fault of the app.
+    expect(logged).not.toHaveBeenCalled();
     for (const _ of [1, 2, 3, 4]) {
       await rest();
       await press("Leftovers");
@@ -296,7 +350,7 @@ describe("planning the week", () => {
     await write("Secret stew");
     await enter();
     expect(alerts()).toEqual(["“Secret stew” is not planned for dinner on Thursday, January 7. Something went wrong. Try again."]);
-    expect(leftBehind(logged.mock.calls)).not.toContain("stew");
+    expect(logged.mock.calls).toEqual([["A change of the Meal Plan was not saved"]]);
   });
 
   it.each([
@@ -539,6 +593,13 @@ describe("moving a Meal", () => {
     expect(week(0).slice(3, 5)).toEqual(["Curry", "Pasta with peas Dana, Kim · For 5"]);
   });
 
+  it("offers no day that is too far ahead, and not the day it is on", async () => {
+    startKitchen({ meals: [meal("far", "2027-03-05", "Tacos")] });
+    show("/food/plan/2027-03-05/dinner");
+    await press("Move to another day");
+    expect(days().map(text)).toEqual(["Monday, March 1 Free", "Tuesday, March 2 Free", "Wednesday, March 3 Free", "Thursday, March 4 Free", "Saturday, March 6 Free", "Sunday, March 7 Free"]);
+  });
+
   it("takes a Meal that was not cooked to an empty day only, for good", async () => {
     show(`/food/plan/${MON}/dinner`);
     await press("Move to another day");
@@ -617,6 +678,8 @@ describe("the Wishes", () => {
   it("come from anyone in their own words, and go again", async () => {
     shop.level = "act";
     show("/food/plan", theo);
+    await wishFor("  ");
+    expect(calls("wish")).toEqual([]);
     await wishFor(" Sushi ");
     expect(wishes()).toEqual(["Sushi Your WishTake back"]);
     expect(statuses()).toEqual(["“Sushi” is among the Wishes now."]);
@@ -631,10 +694,13 @@ describe("the Wishes", () => {
   });
 
   it("are above the weeks for a Child and under them for a Parent, who may delete one after a question", async () => {
-    kitchen.wishes = [{ _id: "w1", memberId: "theo", kind: "words", words: "Sushi" }];
+    kitchen.wishes = [{ _id: "w1", memberId: "theo", kind: "words", words: "Sushi" }, { _id: "w2", memberId: "mia", kind: "words", words: "Pizza" }];
     show("/food/plan", theo);
     expect(heading(2)[0]).toBe("Wishes");
+    // Only a Parent deletes the Wish of somebody else.
+    expect(wishes()).toEqual(["Sushi Your WishTake back", "Pizza Wish of Mia"]);
     cleanup();
+    kitchen.wishes = kitchen.wishes.slice(0, 1);
     show();
     expect(heading(2).at(-1)).toBe("Wishes");
     expect(wishes()).toEqual(["Sushi Wish of TheoDelete"]);
@@ -710,6 +776,21 @@ describe("what is not saved", () => {
     expect(leaves()).toBe(true);
   });
 
+  it.each([
+    ["words", () => write("Tacos")],
+    ["a change on its way", () => (holdLine(true), choose("Waffles"))],
+  ])("is let go by whoever signs out all the same: %s", async (_, start) => {
+    show("/food/plan/week");
+    await start();
+    await press("Sign out");
+    await press("Sign out and lose it");
+    expect(signOut).toHaveBeenCalled();
+    shop.signedIn = false;
+    refresh();
+    // Nobody is told a second time that it is lost.
+    expect(alerts()).toEqual([]);
+  });
+
   it("says so of a change that is on its way", async () => {
     show(`/food/plan/${THU}/dinner`);
     const go = holdLine(true);
@@ -737,6 +818,26 @@ describe("what is not saved", () => {
     await follow("Recipes");
     await follow("Meal Plan");
     expect(alerts()).toEqual([]);
+    cleanup();
+    const router = show("/food/plan/week");
+    await choose("Lentil soup");
+    await act(() => router.navigate("/"));
+    await act(() => router.navigate("/food/plan"));
+    expect(statuses()).toEqual([]);
+  });
+
+  it("says nothing old on the page of another day, or where the week is planned", async () => {
+    show(`/food/plan/${THU}/dinner`);
+    await choose("Waffles");
+    expect(statuses()).toEqual(["Dinner on Thursday, January 7: Waffles."]);
+    await follow("Plan the week");
+    expect([statuses(), has("Undo")]).toEqual([[], false]);
+    // What is done there is told on the plan.
+    await press("Leftovers");
+    await follow(/Back to.*Meal Plan/);
+    expect(statuses()[0]).toMatch(/: Leftovers\.$/);
+    await follow(/^Waffles/);
+    expect([statuses(), has("Undo")]).toEqual([[], false]);
   });
 
   it("tells whoever left before the answer came", async () => {
@@ -767,7 +868,12 @@ describe("Home", () => {
   });
 
   it("says nothing for a Family without a plan, without Access, while it loads and when it fails", () => {
-    for (const set of [() => void (kitchen.meals = []), () => void (shop.level = "off"), () => void (shop.answers["meals:dinner"] = "loading"), () => void (shop.answers["meals:dinner"] = new Error("Could not find public function"))]) {
+    kitchen.meals = [];
+    show("/");
+    expect(line()).toBeNull();
+    expect(logged).not.toHaveBeenCalled();
+    cleanup();
+    for (const set of [() => void (shop.level = "off"), () => void (shop.answers["meals:dinner"] = "loading"), () => void (shop.answers["meals:dinner"] = new Error("Could not find public function"))]) {
       set();
       show("/", theo);
       expect(line()).toBeNull();

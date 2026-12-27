@@ -432,7 +432,7 @@
   /* The Meal Plan: a Meal has the color of its Area. The days that are over can be
      folded away in a list, and keep their column on a laptop. */
   .ev.meal { --ff-item: var(--ff-cal-green); }
-  .past-days { align-self: flex-start; }
+  .past-days, .day-items > .btn { align-self: flex-start; }
   .folds-past .day-past { display: none; }
   /* What came of a change, and its button beside it. */
   .plan-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.75rem; min-height: 2.75rem; }
@@ -870,6 +870,7 @@
       .folds-past .day-past { display: flex; }
       .day-items { justify-content: flex-start; }
       .day-items > .meta-minor { text-align: center; }
+      .day-items > .btn { align-self: stretch; }
       .ev-title { -webkit-line-clamp: 6; }
       .ev-who { display: block; }
       .ev-dot { display: none; }

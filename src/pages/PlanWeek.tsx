@@ -96,7 +96,6 @@ function Content() {
     <>
       <PlanSaid
         onUndo={(place) => {
-          setSkipped((now) => now.filter((one) => one !== place.day));
           setDay(place.day);
           setResting(true);
         }}

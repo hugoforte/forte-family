@@ -453,6 +453,15 @@ describe("a Wish", () => {
     expect(await wish(f, "sam", say("Wish 7"))).toBe("already");
   });
 
+  it("is there once when a Parent says yes to one that the Member has by then", async () => {
+    const f = await family();
+    await setAccess(f, { kind: "member", memberId: f.ids.sam }, "suggest");
+    expect(await wish(f, "sam", say("Waffles"))).toBe("proposed");
+    await wishFor(f, f.ids.sam, { words: "waffles" });
+    await decide(f, "Wish for Waffles");
+    expect(await wishesOf(f)).toEqual(["Sam: Pizza-word", "Sam: waffles"]);
+  });
+
   it("is fulfilled by its food on the plan, whoever puts it there, and the Meal says whose it was", async () => {
     const f = await family();
     await wish(f, "robin", say("pizza-word"));
@@ -474,9 +483,15 @@ describe("a Wish", () => {
 
   it("is there again when its Meal goes from the plan, once, but not after it was eaten", async () => {
     const f = await family();
-    const { meal } = await plan(f, WED, say("Pizza-word"));
+    const planned = async () => (await plan(f, WED, say("Pizza-word"))).meal!;
+    const meal = await planned();
+    expect(await wishesOf(f)).toEqual([]);
+    await f.as.pat.mutation(api.meals.takeOff, meal);
+    expect(await wishesOf(f)).toEqual(["Sam: Pizza-word"]);
+    // Also when the Member wished for it again meanwhile.
+    const again = await planned();
     await wish(f, "sam", say("Pizza-word"));
-    await f.as.pat.mutation(api.meals.takeOff, meal!);
+    await f.as.pat.mutation(api.meals.takeOff, again);
     expect(await wishesOf(f)).toEqual(["Sam: Pizza-word"]);
     const eaten = await put(f, { day: MON - 2, wishedBy: [f.ids.robin] });
     await f.as.pat.mutation(api.meals.takeOff, { mealId: eaten, version: 1 });
@@ -519,6 +534,8 @@ describe("what the plan stands on", () => {
     expect(await mealOn(f, WED)).toMatchObject({ _id: meal, name: "Stew-word", eaters: [], wishedBy: [], plannedBy: undefined, byAgent: false });
     expect(await mealOn(f, THU)).toMatchObject({ eaters: [{ name: "Robin" }], wishedBy: [{ name: "Robin" }], plannedBy: { name: "Pat" } });
     expect(await mealOn(f, MON)).toMatchObject({ plannedBy: { name: "Pat" }, version: 1 });
+    // A page that was open since before still has their name.
+    expect(await refusal(plan(f, MON + 4, say("Soup"), { who: { eaters: [f.ids.sam] } }))).toBe("Choose Members of the Family");
     expect(JSON.stringify(await f.t.run(async (ctx) => [await ctx.db.query("meals").collect(), await ctx.db.query("mealWishes").collect()]))).not.toContain(f.ids.sam);
   });
 
@@ -571,6 +588,7 @@ describe("the Activity", () => {
     await move(f, { mealId: f.meals.stew, version: 2, day: THU });
     await f.as.pat.mutation(api.meals.takeOff, { mealId: f.meals.stew, version: 3 });
     await f.as.sam.mutation(api.meals.takeBackWish, { wishId: f.meals.pizza });
+    await f.as.robin.mutation(api.meals.wish, say("Ramen"));
     await asAgent(f, null, async (ctx, caller) => await planMeal(ctx, caller, { day: THU, slot: "dinner", food: say("Pasta"), who: { servings: 6 } }));
     await asAgent(f, f.ids.pat, async (ctx, caller) => await addWish(ctx, caller, say("Waffles")));
     // What an Agent would change waits, and has the line of its Proposal.
@@ -584,7 +602,7 @@ describe("the Activity", () => {
     ]);
     expect(await mealOn(f, TUE)).toMatchObject({ name: "Soup", plannedBy: { name: "Pat" }, byAgent: true });
     expect(await mealOn(f, THU)).toMatchObject({ plannedBy: undefined, byAgent: true });
-    expect(await wishesOf(f)).toEqual(["Pat: Waffles"]);
+    expect(await wishesOf(f)).toEqual(["Robin: Ramen", "Pat: Waffles"]);
   });
 });
 

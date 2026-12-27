@@ -131,7 +131,7 @@ export function PlanChangesProvider({ children }: { children: ReactNode }) {
       },
       changeFood: (meal, { food, name }, may) => {
         const asks = may === "propose";
-        const back = { ...seen(meal), version: meal.version + 1, food: foodOf(meal), who: whoOf(meal) };
+        const back = { ...seen(meal), version: meal.version + 1, food: foodOf(meal) };
         void run({
           change: asks ? { kind: "other" } : { kind: "change", seen: meal, to: { kind: food.kind, name, recipeId: undefined } },
           text: asks ? null : `${capital(atText(placeOf(meal)))}: ${name}, and not ${meal.name}.`,
@@ -205,14 +205,15 @@ export function PlanChangesProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Whoever leaves the pages that say what came of a change has read it. What comes
-  // later waits for them there.
+  // Whoever leaves the pages that say what came of a change has read it. So has whoever
+  // leaves the plan for a day of it: each change of a day is told on the plan. What comes
+  // later waits for them on the next one.
   const { pathname } = useLocation();
   const wasAt = useRef(pathname);
   useEffect(() => {
     const [from, isOnPlan] = [wasAt.current, pathname.startsWith(PLAN_PATH)];
     wasAt.current = pathname;
-    if (from !== pathname && !isOnPlan && (from.startsWith(PLAN_PATH) || matchPath("/food/recipe/:id", from))) ways.tidy();
+    if (from !== pathname && (from === PLAN_PATH || (!isOnPlan && (from.startsWith(PLAN_PATH) || matchPath("/food/recipe/:id", from))))) ways.tidy();
   }, [pathname, ways]);
 
   const value = useMemo((): Changes => {

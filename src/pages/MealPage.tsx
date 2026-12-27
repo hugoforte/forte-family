@@ -145,7 +145,7 @@ function Planned({ meal, place, plan, today, viewer, onDone }: PlannedProps) {
       {!isSaved(meal) && <p role="status" className="meta">Saving…</p>}
       {isOpen && plan.change === "propose" && ASKS}
       {isOpen && doing === null && (
-        <div ref={buttons} className="stack gap-3">
+        <div ref={buttons} className="grid gap-3">
           <button type="button" data-does="move" onClick={() => start("move")} className="btn btn-secondary btn-lg">
             Move to another day
           </button>
@@ -199,7 +199,7 @@ function Part({ title, onCancel, children }: { title: string; onCancel: () => vo
   return (
     <div className="section">
       <div className="section-head">
-        <h3 ref={head} dir="auto" tabIndex={-1}>
+        <h3 ref={head} dir="auto" tabIndex={-1} className="row-title">
           {title}
         </h3>
         <button type="button" onClick={onCancel} className="btn btn-quiet btn-neutral">
