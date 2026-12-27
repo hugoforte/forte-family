@@ -438,6 +438,14 @@ describe("the two lists", () => {
     }
   });
 
+  it("hold what a Child gave to a Parent once, whoever sees it", async () => {
+    const f = await everybody();
+    for (const shownTo of ["everyone", "owner"]) await put(f, shownTo, { ownerId: f.ids.sam, assigneeId: f.ids.alex, shownTo });
+    expect([await titles(f.as.sam, "everyone"), await titles(f.as.sam, "mine")]).toEqual([["everyone", "owner"], []]);
+    for (const whose of ["everyone", "mine"] as const) expect(await titles(f.as.alex, whose)).toEqual(["everyone", "owner"]);
+    expect(await titles(f.as.robin, "everyone")).toEqual(["everyone"]);
+  });
+
   it("leave out one that was given to someone who may not see it, were there one", async () => {
     const f = await everybody();
     await put(f, "wrong", { ownerId: f.ids.pat, shownTo: "parents", assigneeId: f.ids.sam });
