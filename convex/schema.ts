@@ -729,7 +729,7 @@ export default defineSchema({
     .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"]),
 
   // Tasks (ADR-0014): things to do that a tick finishes, with no Points. Only
-  // lib/taskAccess.ts, lib/tasks.ts and lib/projects.ts name these three tables.
+  // lib/taskAccess.ts, lib/tasks.ts and lib/projects.ts name these four tables.
   // Words that a later version may add to (status, shownTo) are strings, which
   // the code checks, so that taking a version back leaves no row that the schema
   // refuses.
@@ -774,6 +774,27 @@ export default defineSchema({
     .index("by_project_status_sort", ["projectId", "status", "sortAt"])
     .index("by_project_assignee_status_sort", ["projectId", "assigneeId", "status", "sortAt"])
     .index("by_shown_status_sort", ["shownTo", "status", "sortAt"]),
+
+  // The rule of a Task that repeats, on the one that is open now. In a table of
+  // its own, so that a version from before it can be deployed again: the Task is a
+  // plain one there, and the rule waits. As above, words are strings that the code
+  // checks (ruleOf in lib/taskRepeats.ts).
+  taskRepeats: defineTable({
+    taskId: v.id("tasks"),
+    // One of TASK_EVERY, and one of COUNTED_FROM.
+    every: v.string(),
+    from: v.string(),
+    // The day of the first one, from which the steps are counted.
+    firstDay: v.number(),
+    // Which day is today, for the next one; that of the Task's time, if it has one.
+    timeZone: v.string(),
+    // The done ones before it, the last one last, up to KEPT_DONE there, and that
+    // last one, whose tick can be taken back. Any of them may be gone.
+    doneIds: v.array(v.id("tasks")),
+    lastDoneId: v.optional(v.id("tasks")),
+  })
+    .index("by_task", ["taskId"])
+    .index("by_last_done", ["lastDoneId"]),
 
   // Projects (ADR-0014): Tasks that belong together.
   projects: defineTable({

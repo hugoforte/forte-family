@@ -30,6 +30,9 @@ export type TaskRepeats = { every: TaskEvery; from: CountedFrom; timeZone: strin
 // shorter month.
 export type TaskRule = TaskRepeats & { firstDay: number };
 
+// So many done ones stay for each rule: with every day, the last month of them.
+export const KEPT_DONE = 30;
+
 export function parseRepeats(raw: unknown): TaskRepeats {
   const o = asObject(raw);
   const every = TASK_EVERY.find((one) => one === o.every);

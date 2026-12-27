@@ -183,9 +183,11 @@ describe("seed.preview", () => {
     await t.mutation(internal.seed.preview, {});
     await t.mutation(internal.seed.preview, {});
     const tasks = async () => await t.run(async (ctx) => (await ctx.db.query("tasks").collect()).filter((task) => task.projectId === undefined));
-    expect((await tasks()).map((task) => task.shownTo)).toEqual(["parents", "owner", "everyone", "everyone", "parents", "everyone", "owner", "everyone"]);
+    expect((await tasks()).map((task) => task.shownTo)).toEqual(["parents", "owner", "everyone", "everyone", "everyone", "parents", "everyone", "owner", "everyone"]);
     const today = dayOf(Date.now(), "America/New_York");
-    expect((await tasks()).map((task) => task.dueDay && task.dueDay - today)).toEqual([-2, 20, 0, 3, 0, 1, undefined, undefined]);
+    expect((await tasks()).map((task) => task.dueDay && task.dueDay - today)).toEqual([-2, 20, 0, 3, 1, 0, 1, undefined, undefined]);
+    const trash = (await tasks()).find((task) => task.title === "Put the trash out")!;
+    expect(await t.run(async (ctx) => await ctx.db.query("taskRepeats").collect())).toMatchObject([{ taskId: trash._id, every: "week", from: "due", firstDay: today + 1 }]);
     // As a preview from before Tasks is, where someone removed Alex and turned
     // Tasks Off for Sam.
     await t.run(async (ctx) => {

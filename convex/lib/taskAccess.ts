@@ -16,10 +16,11 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
+import { ruleOf } from "./taskRepeats";
 import { decideProject, decideTask, MAX_FINISHED_SHOWN, mayChooseWhoSees, maySeeTask, TASK_SHOWN_TO, whoSees, type ShownTask, type Viewer } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "projects"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "projects"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
@@ -65,17 +66,58 @@ export async function openProject(ctx: QueryCtx, asking: Caller, projectId: stri
 export async function openTask(ctx: QueryCtx, asking: Caller, taskId: string) {
   const viewer = await requireViewer(ctx, asking);
   const id = ctx.db.normalizeId("tasks", taskId);
-  const task = id ? await ctx.db.get("tasks", id) : null;
-  if (!task) throw new ConvexError(NO_SUCH_TASK);
+  const found = id && (await findTask(ctx, viewer, id));
+  if (!found) throw new ConvexError(NO_SUCH_TASK);
+  return { viewer, ...found };
+}
+
+// The same, and null for one that they may not see or that is gone.
+async function findTask(ctx: QueryCtx, viewer: Viewer, id: Doc<"tasks">["_id"]) {
+  const task = await ctx.db.get("tasks", id);
+  if (!task) return null;
   const project = task.projectId && (await ctx.db.get("projects", task.projectId));
   // Seen by nobody: what is left of a Project that was deleted.
-  if (project === null) throw new ConvexError(NO_SUCH_TASK);
+  if (project === null) return null;
   const ownerRole = await roleOf(ctx, task.ownerId);
   const shown: ShownTask = project
     ? { ownerId: project.ownerId, ownerRole: await roleOf(ctx, project.ownerId), shownTo: project.shownTo }
     : { ownerId: task.ownerId, ownerRole, shownTo: task.shownTo };
-  if (!maySeeTask(viewer, shown)) throw new ConvexError(NO_SUCH_TASK);
-  return { viewer, task, project, shown, ownerRole };
+  return maySeeTask(viewer, shown) ? { task, project, shown, ownerRole } : null;
+}
+
+// --- One that repeats. --------------------------------------------------------
+
+// The row with the rule of a Task, which only the open one of those that repeat
+// has.
+export const repeatOf = async (ctx: QueryCtx, taskId: Doc<"tasks">["_id"]) =>
+  await ctx.db
+    .query("taskRepeats")
+    .withIndex("by_task", (q) => q.eq("taskId", taskId))
+    .unique();
+// The one in which this Task was the last to be done, so that the open one there
+// came of its tick.
+export const repeatAfter = async (ctx: QueryCtx, taskId: Doc<"tasks">["_id"]) =>
+  await ctx.db
+    .query("taskRepeats")
+    .withIndex("by_last_done", (q) => q.eq("lastDoneId", taskId))
+    .unique();
+
+// The Task that came of this one's tick and is still there, for whoever may see
+// it: someone may have shown it to fewer people since.
+async function nextOf(ctx: QueryCtx, viewer: Viewer, task: Doc<"tasks">) {
+  // Without a day it does not repeat.
+  const repeat = task.dueDay === undefined ? null : await repeatAfter(ctx, task._id);
+  const found = repeat && (await findTask(ctx, viewer, repeat.taskId));
+  if (!found) return undefined;
+  const { _id, dueDay, dueMinutes, timeZone } = found.task;
+  return { _id, dueDay, dueMinutes, timeZone };
+}
+
+// What the page says after a tick: when the next one is due, or, once the tick is
+// taken back, that the next one is still there.
+export async function readNext(ctx: QueryCtx, asking: Caller, taskId: string) {
+  const { viewer, task } = await openTask(ctx, asking, taskId);
+  return await nextOf(ctx, viewer, task);
 }
 
 export const detailsOf = async (ctx: QueryCtx, taskId: Doc<"tasks">["_id"]) =>
@@ -302,7 +344,9 @@ const named = (members: Doc<"members">[], id: Doc<"members">["_id"] | undefined)
 
 // What a list and the Task's own page show of a Task. In a Project, whom that is
 // shown to is whom the Task is shown to.
-function rowOf(viewer: Viewer, members: Doc<"members">[], task: Doc<"tasks">, project: Doc<"projects"> | undefined) {
+async function rowOf(ctx: QueryCtx, viewer: Viewer, members: Doc<"members">[], task: Doc<"tasks">, project: Doc<"projects"> | undefined) {
+  // Only an open one with a day repeats, so the rest need no read for it.
+  const repeat = task.status === "open" && task.dueDay !== undefined ? await repeatOf(ctx, task._id) : null;
   return {
     _id: task._id,
     // The order among those that are due alike.
@@ -313,6 +357,7 @@ function rowOf(viewer: Viewer, members: Doc<"members">[], task: Doc<"tasks">, pr
     dueDay: task.dueDay,
     dueMinutes: task.dueMinutes,
     timeZone: task.timeZone,
+    repeats: repeat ? ruleOf(repeat) : undefined,
     // With its Owner, because the Project is shown by them and not by whoever
     // added the Task.
     project: project && { _id: project._id, name: project.name, color: project.color, owner: named(members, project.ownerId) },
@@ -344,7 +389,7 @@ export async function listTasks(ctx: QueryCtx, asking: Caller, args: { whose: st
   const first = async (status: Status, most: number) =>
     whose === "mine" ? await firstOfMine(ctx, viewer, members, projectOfTask, status, most) : await firstOfEveryones(ctx, viewer, members, projects, status, most);
   const [open, done] = [await first("open", limit + 1), await first("done", RECENTLY_DONE)];
-  const rows = async (tasks: Doc<"tasks">[]) => await Promise.all(tasks.map(async (task) => rowOf(viewer, members, task, task.projectId && (await projectOfTask(task.projectId)))));
+  const rows = async (tasks: Doc<"tasks">[]) => await Promise.all(tasks.map(async (task) => await rowOf(ctx, viewer, members, task, task.projectId && (await projectOfTask(task.projectId)))));
   return {
     tasks: await rows(open.slice(0, limit)),
     more: open.length > limit,
@@ -361,9 +406,11 @@ export async function readTask(ctx: QueryCtx, asking: Caller, taskId: string) {
   const details = await detailsOf(ctx, task._id);
   const members = await allMembers(ctx);
   return {
-    ...rowOf(viewer, members, task, project),
+    ...(await rowOf(ctx, viewer, members, task, project)),
     // All of it, because a finished one is not among those to choose from.
     project: project && projectOf(members, project),
+    // Of a done one that repeats.
+    next: await nextOf(ctx, viewer, task),
     version: task.version,
     ownerRole,
     notes: details?.notes,
@@ -463,14 +510,14 @@ export async function readProject(ctx: QueryCtx, asking: Caller, projectId: stri
   const { viewer, project, shown } = await openProject(ctx, asking, projectId);
   requireLimit(doneLimit, MAX_SHOWN_TASKS);
   const members = await allMembers(ctx);
-  const row = (task: Doc<"tasks">) => rowOf(viewer, members, task, project);
+  const rows = async (tasks: Doc<"tasks">[]) => await Promise.all(tasks.map(async (task) => await rowOf(ctx, viewer, members, task, project)));
   const others = await holdsOthers(ctx, viewer, project);
   const { ownerId } = project;
   return {
     ...projectOf(members, project),
     version: project.version,
-    tasks: (await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS)).map(row),
-    done: (await inProject(ctx, project._id, "done").take(doneLimit)).map(row),
+    tasks: await rows(await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS)),
+    done: await rows(await inProject(ctx, project._id, "done").take(doneLimit)),
     add: decideTask(viewer, { ask: "add" }),
     change: decideProject(viewer, { ask: "change", ownerId }),
     show: decideProject(viewer, { ask: "show", ownerId, holdsOthers: others }),

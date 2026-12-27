@@ -1275,8 +1275,9 @@ describe("within what Convex lets one run read and write", () => {
       return [tasks.map((task) => task.title), await ctx.meta.getTransactionMetrics()] as const;
     });
     expect(listed).toEqual(made.map((_, i) => `${i}-0`));
-    // The Projects, the 100 Tasks, and at most one more of each.
+    // The Projects, the 100 Tasks, and at most one more of each; and for each of
+    // the 100 whether it repeats.
     expect(metrics.documentsRead.used).toBeLessThan(330);
-    expect(metrics.databaseQueries.used).toBeLessThan(250);
+    expect(metrics.databaseQueries.used).toBeLessThan(350);
   });
 });

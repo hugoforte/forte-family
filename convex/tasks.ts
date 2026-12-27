@@ -11,7 +11,7 @@ import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { applyOrPropose } from "./lib/proposals";
-import { hasTasks, listTasks, readTask, tasksThatGo } from "./lib/taskAccess";
+import { hasTasks, listTasks, readNext, readTask, tasksThatGo } from "./lib/taskAccess";
 import type { AddTask, ChangeTask } from "./lib/tasks";
 
 // Arguments that the app's code sees as T and Convex does not check. A handler
@@ -51,13 +51,26 @@ export const change = mutation({
   handler: async (ctx, args: unknown) => await applyOrPropose(ctx, await getCaller(ctx), "task.change", args),
 });
 
-// Finishes a Task or opens it again, or one of its subtasks.
+// Finishes a Task or opens it again, or one of its subtasks. With the next one of
+// a Task that repeats: after the tick, and after it is taken back when that one
+// is still there.
 export const tick = mutation({
   args: { taskId: v.string(), subtaskId: v.optional(v.string()), done: v.boolean() },
-  handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "task.tick", args),
+  handler: async (ctx, args) => {
+    const caller = await getCaller(ctx);
+    const result = await applyOrPropose(ctx, caller, "task.tick", args);
+    return { status: result.status, next: result.status === "applied" && args.subtaskId === undefined ? await readNext(ctx, caller, args.taskId) : undefined };
+  },
 });
 
-export const remove = mutation({
+// Moves a Task that repeats on to its next day, and counts nothing as done.
+export const skip = mutation({
   args: { taskId: v.string(), version: v.number() },
+  handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "task.skip", args),
+});
+
+// Of one that repeats, it and all to come.
+export const remove = mutation({
+  args: { taskId: v.string(), version: v.number(), andAllToCome: v.optional(v.boolean()) },
   handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "task.delete", args),
 });
