@@ -34,13 +34,15 @@ const HEADS: Record<TaskNotice["kind"], (isOne: boolean) => string> = {
 // It names no Task and nobody, unless the Member asked for the titles: a lock
 // screen shows it to whoever is near. It opens the one Task that it is about, or
 // their list. The tag tells the device that a second copy is the same notice.
-export function noticeOf(notice: TaskNotice, tasks: readonly { _id: string; title: string }[], showTitles: boolean): PushMessage {
+// `late` is how many more are late, of which it says only that.
+export function noticeOf(notice: TaskNotice, tasks: readonly { _id: string; title: string }[], showTitles: boolean, late = 0): PushMessage {
   const isOne = tasks.length === 1;
+  const isAlone = isOne && late === 0;
   const moment = notice.kind === "morning" ? notice.day : notice.kind === "due" ? notice.until : notice.at;
   return {
-    title: `${isOne ? "A Task" : `${tasks.length} Tasks`} ${HEADS[notice.kind](isOne)}`,
-    body: showTitles ? titlesOf(tasks) : `Open the app to see ${isOne ? "it" : "them"}.`,
-    url: isOne ? `/tasks/task/${tasks[0]._id}` : "/tasks",
+    title: `${isOne ? "A Task" : `${tasks.length} Tasks`} ${HEADS[notice.kind](isOne)}${late > 0 ? `, ${late} ${late === 1 ? "is" : "are"} late` : ""}`,
+    body: showTitles ? titlesOf(tasks) : `Open the app to see ${isAlone ? "it" : "them"}.`,
+    url: isAlone ? `/tasks/task/${tasks[0]._id}` : "/tasks",
     tag: `tasks-${notice.kind}-${moment}`,
   };
 }

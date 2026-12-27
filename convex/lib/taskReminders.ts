@@ -1,7 +1,8 @@
-// Reminders (glossary) of Tasks: one in the morning with how many are due today,
-// one at the time of a Task that has one, and one when somebody gives a Member a
-// Task. Each Member settles their own. The first two are off until they turn
-// them on, and each goes to them alone, about the Tasks on their own list.
+// Reminders (glossary) of Tasks: one in the morning with how many are due today
+// and how many are late (late ones alone send none), one at the time of a Task
+// that has one, and one when somebody gives a Member a Task. Each Member settles
+// their own. The first two are off until they turn them on, and each goes to them
+// alone, about the Tasks on their own list.
 //
 // Every quarter of an hour the deployment looks at what is due (crons.ts). What a
 // Member was told is written down in the same mutation that hands a notice to
@@ -21,7 +22,7 @@ import type { Caller } from "./access";
 import { hasDevice } from "./notify";
 import { vapid, type PushMessage, type TaskNotice } from "./pushConfig";
 import { atMinutes, dayOf, isTimeZone } from "./repeat";
-import { dueBetween, dueOnDay, momentOf, requireViewer, stillGivenTo } from "./taskAccess";
+import { dueBefore, dueBetween, dueOnDay, momentOf, requireViewer, stillGivenTo } from "./taskAccess";
 import { LOOKS_EVERY, MORNINGS, noticeOf } from "./taskNotices";
 
 type Row = Doc<"taskReminders">;
@@ -204,7 +205,8 @@ export async function toSend(ctx: QueryCtx, memberId: MemberId, notice: TaskNoti
   const row = await rowOf(ctx, memberId);
   const found = row && (await stillTrue(ctx, row, notice));
   if (!found || found.tasks.length === 0) return null;
-  return { message: noticeOf(notice, found.tasks, row.showTitles), until: found.since + WORTH_FOR[notice.kind] };
+  const late = notice.kind === "morning" ? (await dueBefore(ctx, memberId, notice.day, row.timeZone!)).length : 0;
+  return { message: noticeOf(notice, found.tasks, row.showTitles, late), until: found.since + WORTH_FOR[notice.kind] };
 }
 
 async function stillTrue(ctx: QueryCtx, row: Row, notice: TaskNotice): Promise<{ tasks: Doc<"tasks">[]; since: number } | null> {

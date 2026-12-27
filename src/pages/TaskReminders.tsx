@@ -123,7 +123,7 @@ function Settings() {
           When a Task with a time is due
         </label>
         <p id={`${id}-list`} className="meta">
-          The morning and the time are about your own list, “Mine”. Late ones do not count in the morning. Nobody is told of a Task for Anyone in a Project.
+          The morning and the time are about your own list, “Mine”. The morning also says how many are late, but only on a day when one is due. Nobody is told of a Task for Anyone in a Project.
         </p>
       </div>
       <div className="flex flex-col gap-1">

@@ -448,11 +448,13 @@ const DAY_MINUTES = 24 * 60;
 // Clocks are at most 14 hours from UTC, and a time that they skip is an hour later.
 const FURTHEST_CLOCK = 15 * 60;
 
-// Those that sort from one minute to another (sortAtOf). It reads no other ones,
-// and no done one.
-async function onListBetween(ctx: QueryCtx, memberId: Doc<"members">["_id"], first: number, last: number): Promise<Doc<"tasks">[]> {
-  const keep = await theirList(ctx, memberId);
-  if (!keep) return [];
+// Those that sort from one minute to another (sortAtOf), and are wanted. It reads
+// no other ones, and no done one.
+async function onListBetween(ctx: QueryCtx, memberId: Doc<"members">["_id"], [first, last]: [number, number], isWanted: (task: Doc<"tasks">) => boolean): Promise<Doc<"tasks">[]> {
+  const isOnIt = await theirList(ctx, memberId);
+  if (!isOnIt) return [];
+  // The others do not count for the limit, or late ones would hide today's.
+  const keep = async (task: Doc<"tasks">) => isWanted(task) && (await isOnIt(task));
   const given = ctx.db.query("tasks").withIndex("by_assignee_status_sort", (q) => q.eq("assigneeId", memberId).eq("status", "open").gte("sortAt", first).lte("sortAt", last));
   const loose = ctx.db
     .query("tasks")
@@ -469,22 +471,26 @@ export const momentOf = ({ dueDay, dueMinutes, timeZone }: Doc<"tasks">): number
 // Those with a time that is after one instant and not after another, soonest first.
 export async function dueBetween(ctx: QueryCtx, memberId: Doc<"members">["_id"], after: number, until: number): Promise<{ task: Doc<"tasks">; at: number }[]> {
   const minuteOf = (at: number) => Math.floor(at / 60_000);
-  const tasks = await onListBetween(ctx, memberId, minuteOf(after) - FURTHEST_CLOCK, minuteOf(until) + FURTHEST_CLOCK);
-  return tasks
-    .map((task) => ({ task, at: momentOf(task) ?? Infinity }))
-    .filter(({ at }) => at > after && at <= until)
-    .sort((a, b) => a.at - b.at);
+  const atOf = (task: Doc<"tasks">) => momentOf(task) ?? Infinity;
+  const tasks = await onListBetween(ctx, memberId, [minuteOf(after) - FURTHEST_CLOCK, minuteOf(until) + FURTHEST_CLOCK], (task) => atOf(task) > after && atOf(task) <= until);
+  return tasks.map((task) => ({ task, at: atOf(task) })).sort((a, b) => a.at - b.at);
 }
 
-// Those due on a day of the time zone's calendar. One with a time is due at one
-// moment, which another clock may show on another day.
-export async function dueOnDay(ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string): Promise<Doc<"tasks">[]> {
-  const tasks = await onListBetween(ctx, memberId, (day - 2) * DAY_MINUTES, (day + 3) * DAY_MINUTES);
-  return tasks.filter((task) => {
-    const at = momentOf(task);
-    return (at === undefined ? task.dueDay : dayOf(at, timeZone)) === day;
-  });
+// The day on which a Task is due by the calendar of a time zone. One with a time
+// is due at one moment, which another clock may show on another day.
+function dueDayIn(task: Doc<"tasks">, timeZone: string): number {
+  const at = momentOf(task);
+  return at === undefined ? task.dueDay! : dayOf(at, timeZone);
 }
+
+// Those due on a day of that calendar.
+export const dueOnDay = async (ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string): Promise<Doc<"tasks">[]> =>
+  await onListBetween(ctx, memberId, [(day - 2) * DAY_MINUTES, (day + 3) * DAY_MINUTES], (task) => dueDayIn(task, timeZone) === day);
+
+// Those that were due before that day. It reads each open one that is late, so it
+// is asked for a notice that goes out, and not at each look.
+export const dueBefore = async (ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string): Promise<Doc<"tasks">[]> =>
+  await onListBetween(ctx, memberId, [0, (day + 2) * DAY_MINUTES], (task) => dueDayIn(task, timeZone) < day);
 
 // Which of these Tasks are given to them.
 export async function stillGivenTo(ctx: QueryCtx, memberId: Doc<"members">["_id"], taskIds: readonly Doc<"tasks">["_id"][]): Promise<Doc<"tasks">[]> {

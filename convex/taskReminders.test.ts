@@ -6,8 +6,10 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import crons from "./crons";
 import { dayOf } from "./lib/repeat";
+import { MAX_REMINDED } from "./lib/taskAccess";
 import { MORNINGS } from "./lib/taskNotices";
 import { GIVEN_AFTER, WORTH_FOR, type ReminderSettings } from "./lib/taskReminders";
+import { sortAtOf } from "./lib/taskRules";
 import { MAX_ATTEMPTS, RETRY_AFTER_MS } from "./pushNode";
 import { add, approve, change, everybody, MILK, newest, put, putProject, read, refusal, setAccess, type Family, type Person, type Row } from "./test.tasks";
 
@@ -132,8 +134,7 @@ describe("in the morning", () => {
     await pats(f, "with a time", atTime(18));
     // Their own for Anyone.
     await pats(f, "anyones", { assigneeId: undefined });
-    // Not these: late, tomorrow, without a day, done, someone else's.
-    await pats(f, "late", { dueDay: TODAY - 1 });
+    // Not these: tomorrow, without a day, done, someone else's.
     await pats(f, "tomorrow", { dueDay: TODAY + 1 });
     await pats(f, "no day", { dueDay: undefined });
     await pats(f, "done", { status: "done", doneAt: at(5) });
@@ -149,6 +150,74 @@ describe("in the morning", () => {
     const taskId = await pats(f, "today");
     await clockTo(f, at(8));
     expect(messages()).toEqual([{ title: "A Task is due today", body: "Open the app to see it.", url: `/tasks/task/${taskId}`, tag: `tasks-morning-${TODAY}` }]);
+  });
+
+  it("it also says how many are late, of the Member's own list alone, and opens that", async () => {
+    const f = await family();
+    await settle(f, "pat", { ...MORNING, showTitles: true });
+    const today = await pats(f, "today");
+    await pats(f, "yesterday", { dueDay: TODAY - 1 });
+    await clockTo(f, at(8));
+    expect(messages()).toEqual([{ title: "A Task is due today, 1 is late", body: "Title-of-today", url: "/tasks", tag: `tasks-morning-${TODAY}` }]);
+    // The day after there is one more, and one for Anyone of last year.
+    await pats(f, "tomorrow", { dueDay: TODAY + 1 });
+    await pats(f, "tomorrow too", atTime(6, 0, TODAY + 1));
+    await pats(f, "anyones", { assigneeId: undefined, dueDay: TODAY - 300 });
+    // Not these: done, without a day, someone else's, hidden, and on no list.
+    await pats(f, "done", { dueDay: TODAY - 1, status: "done", doneAt: at(5) });
+    await pats(f, "no day", { dueDay: undefined });
+    await pats(f, "sams", { dueDay: TODAY - 1, assigneeId: f.ids.sam });
+    await put(f, "hidden", { ownerId: f.ids.alex, assigneeId: f.ids.pat, shownTo: "owner", dueDay: TODAY - 1 });
+    for (const status of ["open", "finished"] as const) {
+      const projectId = await putProject(f, status, { ownerId: f.ids.pat, shownTo: "everyone", status });
+      await pats(f, status, { projectId, shownTo: undefined, dueDay: TODAY - 1, assigneeId: status === "open" ? undefined : f.ids.pat });
+    }
+    await clockTo(f, at(8, 0, 1));
+    expect(messages()[1]).toMatchObject({ title: "2 Tasks are due today, 3 are late", url: "/tasks" });
+    // Late ones alone are no notice.
+    await f.as.pat.mutation(api.tasks.tick, { taskId: today, done: true });
+    await clockTo(f, at(20, 0, 3));
+    expect(got()).toHaveLength(2);
+  });
+
+  it("a Task is late by the day of the Member's clock, and never counted twice", async () => {
+    const f = await family();
+    await settle(f, "pat", MORNING);
+    await pats(f, "today");
+    // The last minute of Sunday and the first of Monday in New York, on two
+    // clocks that show another day then; and one of this morning, which is over.
+    await pats(f, "late, in Kiritimati", { dueDay: TODAY, dueMinutes: 18 * 60 + 59, timeZone: "Pacific/Kiritimati" });
+    await pats(f, "today, in Kiritimati", { dueDay: TODAY, dueMinutes: 19 * 60, timeZone: "Pacific/Kiritimati" });
+    await pats(f, "late, in Honolulu", { dueDay: TODAY - 1, dueMinutes: 18 * 60 + 59, timeZone: "Pacific/Honolulu" });
+    await pats(f, "today, in Honolulu", { dueDay: TODAY - 1, dueMinutes: 19 * 60, timeZone: "Pacific/Honolulu" });
+    await pats(f, "at 5", atTime(5));
+    await clockTo(f, at(8));
+    expect(got()).toEqual(["Mon 7:30 on 1: 4 Tasks are due today, 2 are late"]);
+  });
+
+  it("the late ones are counted again before each try", async () => {
+    const f = await family();
+    await settle(f, "pat", MORNING);
+    await pats(f, "today");
+    const taskId = await pats(f, "late", { dueDay: TODAY - 1 });
+    service.status.set(endpointOf(DEVICES.pat), 503);
+    await clockTo(f, at(7, 30));
+    await f.as.pat.mutation(api.tasks.tick, { taskId, done: true });
+    service.status.clear();
+    await clockTo(f, at(8));
+    expect(got()).toEqual(["Mon 7:30 on 1: A Task is due today"]);
+  });
+
+  it("many late ones hide none of today's", { timeout: 60_000 }, async () => {
+    const f = await family();
+    await settle(f, "pat", MORNING);
+    await f.t.run(async (ctx) => {
+      const row = { title: "Late", ownerId: f.ids.pat, assigneeId: f.ids.pat, shownTo: "everyone", status: "open", hasNotes: false, subtasksTotal: 0, subtasksDone: 0, version: 1, dueDay: TODAY - 1 };
+      for (let i = 0; i < MAX_REMINDED; i++) await ctx.db.insert("tasks", { ...row, sortAt: sortAtOf(row) });
+    });
+    await pats(f, "today");
+    await clockTo(f, at(8));
+    expect(got()).toEqual([`Mon 7:30 on 1: A Task is due today, ${MAX_REMINDED} are late`]);
   });
 
   it("500 are one notice", { timeout: 60_000 }, async () => {
@@ -186,7 +255,7 @@ describe("in the morning", () => {
     await settle(f, "pat", MORNING);
     await settle(f, "sam", { ...MORNING, morningMinutes: 8 * 60 });
     await clockTo(f, at(12, 0, 1));
-    expect(got()).toEqual(["Mon 8:00 on 2: A Task is due today", "Tue 7:30 on 1: A Task is due today"]);
+    expect(got()).toEqual(["Mon 8:00 on 2: A Task is due today", "Tue 7:30 on 1: A Task is due today, 1 is late"]);
   });
 
   it("a later time on the same day is one that the Member asks for", async () => {
@@ -253,7 +322,7 @@ describe("in the morning", () => {
     // The first look is at 8:30.
     await clockTo(f, at(8, 29), true);
     await clockTo(f, at(12, 0, 1));
-    expect(got()).toEqual(["Mon 8:30 on 2: A Task is due today", "Tue 7:30 on 1: A Task is due today"]);
+    expect(got()).toEqual(["Mon 8:30 on 2: A Task is due today", "Tue 7:30 on 1: A Task is due today, 1 is late"]);
   });
 });
 
