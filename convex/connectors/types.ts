@@ -182,7 +182,8 @@ export type CalendarWrites = {
   // Puts an Event that repeats on the calendar, in one write, under the one id. Gives the
   // version of the series, and its occurrences as the service then has them, or none where
   // it could not be asked for those: they are there all the same, and a read brings them.
-  // isLater: as in Written.
+  // isLater: as in Written. The version is empty when somebody has changed how it repeats
+  // by then.
   addSeries: (calendar: OneCalendar, event: NewSeries) => Promise<{ version: string; occurrences: ImportedEvent[]; isLater?: boolean }>;
   // Deletes a whole series of that version, with every occurrence, as long as nobody
   // changed or deleted one of them alone either. If not done, somebody did, or the service

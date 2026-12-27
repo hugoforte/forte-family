@@ -206,6 +206,21 @@ describe("a new Event that repeats", () => {
     expect([(await history(s))[0].mayTakeBack, await refusal(takeBack(s, again))]).toEqual([false, CHANGED_SINCE]);
   });
 
+  // The app keeps 400 days, so that its Events there are all as they were asked for.
+  it("is not the app's to take back when somebody let it end on another day before the other try found it", async () => {
+    for (const until of ["20281001T035959Z", "20300101T045959Z"]) {
+      const s = await setup();
+      s.google.onTheWay = ({ method }, own) => (method === "POST" ? answer(500, "secret") : own);
+      const { changeId } = await add(s, { repeats: { every: "week", times: MAX_TIMES } });
+      await settle(s, 60);
+      s.google.onTheWay = undefined;
+      s.google.put((await written(s))[0].externalId, { recurrence: [`RRULE:FREQ=WEEKLY;UNTIL=${until}`] });
+      const again = (await s.asPat.mutation(api.calendar.tryAgain, { changeId: changeId! })).changeId;
+      await settle(s);
+      expect([until, await outcome(s, again), (await history(s))[0].mayTakeBack, await refusal(takeBack(s, again))]).toEqual([until, SENT, false, CHANGED_SINCE]);
+    }
+  });
+
   it("is sent also when Google does not say what its occurrences are, and the next read brings them", async () => {
     const s = await setup();
     s.google.instead = ({ url }) => (url.pathname.endsWith("/instances") ? answer(500, "secret") : undefined);

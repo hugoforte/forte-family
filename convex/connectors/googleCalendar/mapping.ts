@@ -120,6 +120,7 @@ function isForOf(raw: unknown): string[] | undefined {
 
 export const isDeleted = (event: unknown): boolean => isObject(event) && event.status === "cancelled";
 export const isSeries = (event: unknown): boolean => isObject(event) && event.recurrence !== undefined;
+export const hasRule = (event: unknown, rules: readonly string[]): boolean => isObject(event) && JSON.stringify(event.recurrence) === JSON.stringify(rules);
 // Whether an edit arrived, and the Event is there.
 export const hasMark = (event: unknown, mark: string): boolean => isObject(event) && !isDeleted(event) && ownProperty(event.extendedProperties, MARK) === mark;
 
