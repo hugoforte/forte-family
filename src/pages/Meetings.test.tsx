@@ -461,13 +461,32 @@ describe("what somebody does with an Agenda Item", () => {
     await press(`Show: ${FIRST_OF.parent}`);
     expect(await options("Something at school")).toEqual(["Delete it"]);
     await press("Delete it");
-    expect(confirm).toHaveBeenCalledWith("Delete this for good? It goes from the page of Theo Marlowe too.");
+    expect(confirm).toHaveBeenCalledWith("Delete this for good? It goes from the page of Theo Marlowe too, who then reads that a Parent took something off.");
     expect(calls("move")).toEqual([]);
     confirm.mockReturnValue(true);
     await press("Delete it");
     expect(calls("move")).toEqual([{ key: "d", version: 1, deed: "settle" }]);
     expect(statuses()).toEqual(["It is deleted."]);
     expect(has("Put it back")).toBe(false);
+  });
+
+  it("tells whoever wrote it that a Parent took it off, once, and only behind the button that looks alike for all", async () => {
+    const isTold = () => document.body.textContent!.includes("A Parent took something of yours off.");
+    startAgenda([], { takenOff: ["theo"] });
+    for (const viewer of [dana, { ...theo, _id: "ivy" } as typeof theo]) {
+      show(viewer);
+      await press(`Show: ${FIRST_OF[viewer.role]}`);
+      expect(isTold()).toBe(false);
+      cleanup();
+    }
+    show();
+    expect(isTold()).toBe(false);
+    await press(`Show: ${FIRST_OF.child}`);
+    expect(isTold()).toBe(true);
+    await press("I have read it");
+    expect(calls("sawTakenOff")).toEqual([{}]);
+    expect(isTold()).toBe(false);
+    expect(statuses()).toEqual(["You will not read that again."]);
   });
 
   it("says beside the button what is wrong, and once", async () => {

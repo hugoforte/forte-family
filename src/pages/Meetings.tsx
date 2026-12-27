@@ -295,7 +295,7 @@ function Options({ item, shownTo, isParent, asks }: Pick<RowProps, "item" | "sho
       if (isApart && !asks && !window.confirm("Take it off for good? The Parents do not see it any more either, and it cannot be put back.")) return;
       return void run(on, () => takeOff({ key, version }), { news: "It is off the agenda.", ...(!isApart && { undo: { how: "add" as const, text, shownTo } }) });
     }
-    if (deed === "settle" && !window.confirm(`Delete this for good? ${from ? `It goes from the page of ${from} too.` : "It goes from the page of whoever wrote it too."}`)) return;
+    if (deed === "settle" && !window.confirm(`Delete this for good? It goes from the page of ${from ?? "whoever wrote it"} too, who then reads that a Parent took something off.`)) return;
     const { news, undo: back } = MOVES[deed]!;
     void run(on, () => move({ key, version, deed }), { news, ...(back && { undo: { how: "move" as const, key, version: version + 1, deed: back, news: MOVES[back]!.news } }) });
   }
@@ -323,6 +323,7 @@ function First({ agenda, isParent, children }: { agenda: Agenda; isParent: boole
   return (
     <>
       <p className="meta">{isParent ? "What somebody wrote for the Parents, and what a Parent took out of the Meeting. The other Children do not see it." : "Only you and the Parents see what is here."}</p>
+      {agenda.takenOff && <TakenOff />}
       {isEmpty && <Empty icon="meetings">Nothing is here.</Empty>}
       {agenda.first.length > 0 && (
         <ul aria-label="The Parents first" className="list">
@@ -340,6 +341,20 @@ function First({ agenda, isParent, children }: { agenda: Agenda; isParent: boole
         </>
       )}
     </>
+  );
+}
+
+// For whoever wrote it alone, and in here, where nobody reads it over their shoulder.
+function TakenOff() {
+  const { run, running } = useAgenda();
+  const saw = useMutation(api.meetings.sawTakenOff);
+  return (
+    <div className="card">
+      <p>A Parent took something of yours off. It was good that you wrote it: you can ask them about it, and you can always write again.</p>
+      <button type="button" aria-disabled={running !== null} onClick={() => void run({ at: "takenOff", what: "saw" }, () => saw({}), { news: "You will not read that again." })} className="btn btn-secondary btn-block">
+        {running?.what === "saw" ? "Saving…" : "I have read it"}
+      </button>
+    </div>
   );
 }
 

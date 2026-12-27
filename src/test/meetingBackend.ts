@@ -23,6 +23,8 @@ const START = {
   level: "act" as AccessLevel,
   items: [] as Stored[],
   asks: [] as StoredAsk[],
+  // Whose Items a Parent deleted, until they read it.
+  takenOff: [] as (string | undefined)[],
   days: undefined as Days | undefined,
   // The Meetings themselves (heldMeeting.ts).
   meetings: [] as StoredMeeting[],
@@ -45,7 +47,7 @@ let last: Promise<unknown> = Promise.resolve();
 export function startAgenda(items: Stored[], over: Partial<typeof START> = {}) {
   made = 0;
   last = Promise.resolve();
-  Object.assign(agenda, { ...START, answers: {}, calls: [], asked: [], asks: [], line: Promise.resolve(), items, ...over });
+  Object.assign(agenda, { ...START, answers: {}, calls: [], asked: [], asks: [], takenOff: [], line: Promise.resolve(), items, ...over });
 }
 export const stored = (key: string, text: string, over: Partial<Stored> = {}): Stored => ({ key, text, shownTo: "everyone", status: "open", version: 1, ...over });
 
@@ -104,6 +106,7 @@ function agendaNow(): Agenda {
     open: inOrder().filter((row) => isForEveryone(row) && row.status === "open").map(shown),
     first: inOrder().filter((row) => !isForEveryone(row)).map(shown),
     asks: agenda.asks.filter(({ by }) => by === memberId).map(({ by: _by, key: _key, ...ask }) => ask),
+    ...(agenda.takenOff.includes(memberId) && { takenOff: true }),
   } as Agenda;
 }
 
@@ -138,6 +141,10 @@ function apply(name: string, args: Sent): unknown {
     agenda.asks = agenda.asks.filter(({ proposalId }) => proposalId !== args.proposalId);
     return { status: "takenBack" };
   }
+  if (what === "sawTakenOff") {
+    agenda.takenOff = agenda.takenOff.filter((by) => by !== viewer.memberId);
+    return { status: "applied" };
+  }
   if (what === "setDay" || what === "clearDay") {
     if (args.version !== (agenda.days?.version ?? 0)) throw new ConvexError("The day of the Family Meeting changed since. Look at it again");
     agenda.days = what === "clearDay" ? undefined : ({ ...parseMeetingTime(args), leftOut: [], version: args.version + 1 } as unknown as Days);
@@ -165,6 +172,7 @@ function apply(name: string, args: Sent): unknown {
   const deed: Deed = what === "move" ? args.deed : (what as Deed);
   if (!mayDo(viewer, was).includes(deed)) throw new ConvexError("That cannot be done with it now");
   if (viewer.level === "suggest") return deed === "change" ? ask({ kind: "change", key: was.key, ...parseAgendaItem(args), was: was.text }) : ask({ kind: "takeOff", key: was.key, text: was.text, shownTo: was.shownTo });
+  if (deed === "settle") agenda.takenOff = [...agenda.takenOff, was.addedBy];
   const next = deed === "takeOff" ? null : deed === "change" ? { ...was, ...parseAgendaItem(args) } : movedBy(was, deed as AgendaMove);
   agenda.items = agenda.items.flatMap((one) => (one !== was ? [one] : next ? [{ ...next, version: was.version + 1 }] : []));
   return { status: "applied" };

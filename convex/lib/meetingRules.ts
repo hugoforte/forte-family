@@ -13,6 +13,8 @@ export const MAX_AGENDA_TEXT = 500;
 export const MAX_OPEN_OF_ONE = 30;
 // Of those that were talked about, how many the page shows.
 export const MAX_TALKED = 100;
+// For so long somebody reads that a Parent deleted something of theirs.
+export const SAY_TAKEN_OFF_MS = 14 * 24 * 60 * 60_000;
 
 // Who an Agenda Item is for. The database holds a string, and only "everyone" is shown to
 // everyone: whatever else stands there is for the Parents.

@@ -1099,6 +1099,12 @@ export default defineSchema({
     .index("by_key", ["key"])
     .index("by_shownTo_status", ["shownTo", "status", "talkedAt"])
     .index("by_addedBy_status", ["addedBy", "status"]),
+  // That a Parent deleted an Agenda Item of this Member, who reads it once. At most one row
+  // of each Member, with no word of what it was.
+  agendaTakenOff: defineTable({
+    memberId: v.id("members"),
+    at: v.number(),
+  }).index("by_member", ["memberId"]),
   // At most one row: when the Family Meeting is, once a Parent set it.
   meetingSettings: defineTable({
     // 0 is Sunday.

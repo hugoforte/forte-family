@@ -30,6 +30,7 @@ import {
   parseKeyAndVersion,
   parseMeetingTime,
   parseMove,
+  SAY_TAKEN_OFF_MS,
   type AgendaFields,
   type AgendaMove,
   type Deed,
@@ -153,7 +154,39 @@ export async function readAgenda(ctx: QueryCtx, caller: Caller) {
     open: (await openForEveryone(ctx)).sort(byKey).map((row) => shown(viewer, row)),
     first: (await ofParents(ctx, viewer)).sort(byKey).map((row) => shown(viewer, row, names)),
     asks: isParent ? [] : await asksOf(ctx, viewer),
+    // For whoever wrote it alone, and not how many or when.
+    ...((await isToldTakenOff(ctx, viewer.memberId)) && { takenOff: true as const }),
   };
+}
+
+// --- What a Parent deleted of somebody else. ---------------------------------------------
+
+// Whoever wrote it reads that it was taken off, so that nobody has to wonder.
+const takenOffRow = async (ctx: QueryCtx, memberId: Id<"members">): Promise<Doc<"agendaTakenOff"> | null> =>
+  await ctx.db
+    .query("agendaTakenOff")
+    .withIndex("by_member", (q) => q.eq("memberId", memberId))
+    .unique();
+
+async function isToldTakenOff(ctx: QueryCtx, memberId: Id<"members">): Promise<boolean> {
+  const row = await takenOffRow(ctx, memberId);
+  return row !== null && Date.now() - row.at < SAY_TAKEN_OFF_MS;
+}
+
+async function tellTakenOff(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const row = await takenOffRow(ctx, memberId);
+  if (row) await ctx.db.patch("agendaTakenOff", row._id, { at: Date.now() });
+  else await ctx.db.insert("agendaTakenOff", { memberId, at: Date.now() });
+}
+
+async function forgetTakenOff(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const row = await takenOffRow(ctx, memberId);
+  if (row) await ctx.db.delete("agendaTakenOff", row._id);
+}
+
+export async function sawTakenOff(ctx: MutationCtx, caller: Caller): Promise<{ status: "applied" }> {
+  await forgetTakenOff(ctx, (await viewerWith(ctx, caller, "read")).memberId);
+  return { status: "applied" };
 }
 
 // What was talked about, the newest first: whoever was there knows when that was.
@@ -348,7 +381,10 @@ export async function moveAgendaItem(ctx: MutationCtx, caller: Caller, raw: unkn
   // Only for their own: to a Parent it would say how many of what is open are of one Member.
   if (next?.status === "open" && row.addedBy === memberOf(caller)._id) await requireRoom(ctx, args, caller);
   if (next) await ctx.db.patch("agendaItems", row._id, { shownTo: next.shownTo, status: next.status, talkedAt: next.status === "talked" ? Date.now() : undefined, version: row.version + 1 });
-  else await ctx.db.delete("agendaItems", row._id);
+  else {
+    await ctx.db.delete("agendaItems", row._id);
+    if (row.addedBy) await tellTakenOff(ctx, row.addedBy);
+  }
   const line = deed === "settle" && row.status !== "apart" ? undefined : LINES[deed];
   if (line) await recordChangeIn(ctx, "meetings", "meeting.changed", caller, undefined, line);
   return { status: "applied" };
@@ -435,6 +471,7 @@ export async function forgetAsksAbout(ctx: MutationCtx, key: string): Promise<vo
 // A Member leaves the Family. What they wrote for the Parents goes. What everyone sees
 // stays and is nobody's: were it to go with them, everyone would know that it was theirs.
 export async function releaseAgendaOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  await forgetTakenOff(ctx, memberId);
   const rows = await ctx.db
     .query("agendaItems")
     .withIndex("by_addedBy_status", (q) => q.eq("addedBy", memberId))

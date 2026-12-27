@@ -18,6 +18,7 @@ describe("the way to the Family Meeting", () => {
   it("is one file for the agenda and one for the Meeting: no other names their tables", () => {
     expect(Object.keys(sources)).toEqual(expect.arrayContaining(["meetings.ts", "familyMeeting.ts", "mcp.ts", "worker.ts", "seed.ts", "lib/meetingRules.ts"]));
     expect(files(/"agendaItems"/)).toEqual(["lib/meetings.ts"]);
+    expect(files(/"agendaTakenOff"/)).toEqual(["lib/meetings.ts"]);
     expect(files(/"meetingSettings"/)).toEqual(["lib/meetings.ts"]);
     expect(files(/"meetingItems"/)).toEqual(["lib/familyMeeting.ts"]);
     expect(files(/"meetingLines"/)).toEqual(["lib/familyMeeting.ts"]);
