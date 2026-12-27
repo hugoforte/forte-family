@@ -971,7 +971,7 @@ describe("a Member who leaves", () => {
 
   // Convex stops a change at 4,096 reads, and a Member who cannot be removed
   // would stay. A done Task stays for good, and most have a title alone.
-  it("is removed with no more reads for each Private Task that has a title alone", async () => {
+  it("is removed with one read more, for a rule, for each Private Task that has a title alone", async () => {
     const readsToRemove = async (count: number) => {
       const f = await everybody();
       return await f.t.run(async (ctx) => {
@@ -985,7 +985,7 @@ describe("a Member who leaves", () => {
         return (await ctx.meta.getTransactionMetrics()).databaseQueries.used - before;
       });
     };
-    expect(await readsToRemove(30)).toBe(await readsToRemove(0));
+    expect(await readsToRemove(30)).toBe((await readsToRemove(0)) + 30);
   });
 
   it("is removed at once however many Private Tasks have notes: nobody sees one from then on, and the rows go some at a time", async () => {

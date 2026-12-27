@@ -6,7 +6,7 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { KEPT_DONE, type TaskRepeats } from "./lib/taskRepeats";
 import { MAX_IN_PROJECT, MAX_OPEN_IN_PROJECT, MAX_OPEN_TASKS, sortAtOf } from "./lib/taskRules";
-import type { AddTask } from "./lib/tasks";
+import { PROJECT_AS_TASKS, releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
 import {
   add,
   all,
@@ -294,6 +294,171 @@ describe("the next one", () => {
   });
 });
 
+describe("the rule goes where its Task goes", () => {
+  // Pat's Project with one that repeats in it, done once.
+  const inHome = async (f: Family, author: Person, over: Partial<AddTask> = {}) => {
+    const projectId = await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "everyone" });
+    const done = await repeating(f, author, { projectId, subtasks: [{ title: "Paper" }], ...over });
+    await tick(f, author, done);
+    return { projectId, done, open: (await newest(f.t))._id };
+  };
+  const showTo = async (f: Family, projectId: Id<"projects">, shownTo: "owner" | "parents" | "everyone", tasks: number) =>
+    await f.as.pat.mutation(api.projects.change, { projectId, version: 1, name: "Home", color: "teal", sections: [], shownTo, tasks });
+  const whoSee = async (f: Family, taskId: string) => {
+    const each = await Promise.all((["pat", "alex", "sam", "robin"] as const).map(async (person) => ((await refusal(read(f, taskId, person))) === "no refusal" ? [person] : [])));
+    return each.flat();
+  };
+  const ruleOn = async (f: Family) => (await rules(f.t)).map(({ taskId, every }) => [taskId, every]);
+  const settle = async (f: Family) => await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+
+  it.each([
+    { author: "alex", shownTo: "parents", see: ["pat", "alex"] },
+    { author: "sam", shownTo: "owner", see: ["pat", "alex", "sam"] },
+  ] as const)("out of a Project that $author no longer sees, and the next one is seen by the same people", async ({ author, shownTo, see }) => {
+    const f = await everybody();
+    const { projectId, open: left } = await inHome(f, author);
+    expect(await skip(f, "robin", left)).toMatchObject({ status: "proposed" });
+    await showTo(f, projectId, "owner", 2);
+    expect(await waiting(f)).toEqual([]);
+    expect(await ruleOn(f)).toEqual([[left, "week"]]);
+    expect(await whoSee(f, left)).toEqual(see);
+    expect(await tick(f, author, left)).toMatchObject({ next: { dueDay: TODAY + 14 } });
+    const next = await newest(f.t);
+    expect([next.ownerId, next.projectId, next.sectionId, next.shownTo]).toEqual([f.ids[author], undefined, undefined, shownTo]);
+    expect(await whoSee(f, next._id)).toEqual(see);
+    expect(await ruleOn(f)).toEqual([[next._id, "week"]]);
+    expect(await f.t.run(async (ctx) => await ctx.db.get("projects", projectId))).toMatchObject({ openCount: 0, doneCount: 0 });
+  });
+
+  it("and a tick from before it left, taken back, leaves both", async () => {
+    const f = await everybody();
+    const { projectId, done, open: left } = await inHome(f, "alex");
+    await showTo(f, projectId, "owner", 2);
+    expect(await tick(f, "alex", done, false)).toMatchObject({ next: { _id: left } });
+    expect(await days(f)).toEqual([["open", 0], ["open", 7]]);
+    expect(await ruleOn(f)).toEqual([[left, "week"]]);
+  });
+
+  it("and stays in a Project whose author still sees it", async () => {
+    const f = await everybody();
+    const { projectId, open: stays } = await inHome(f, "alex");
+    await showTo(f, projectId, "parents", 2);
+    await tick(f, "alex", stays);
+    const next = await newest(f.t);
+    expect([next.projectId, await whoSee(f, next._id)]).toEqual([projectId, ["pat", "alex"]]);
+  });
+
+  it("and a tick meanwhile is one Task more than the caller was told: who sees the Project stays, and so does the Project", async () => {
+    const f = await everybody();
+    const { projectId, open: ticked } = await inHome(f, "alex");
+    await tick(f, "sam", ticked);
+    const before = await everything(f.t);
+    const changed = "This Project changed since; look at it again";
+    expect(await refusal(showTo(f, projectId, "owner", 2))).toBe(changed);
+    expect(await refusal(f.as.pat.mutation(api.projects.remove, { projectId, version: 1, tasks: 2 }))).toBe(changed);
+    expect(await everything(f.t)).toBe(before);
+    expect(await showTo(f, projectId, "owner", 3)).toEqual({ status: "applied" });
+  });
+
+  it("and away with a Project that is deleted: nobody can tick it before the rest is", async () => {
+    const f = await everybody();
+    const { projectId, open: gone } = await inHome(f, "alex");
+    await f.as.pat.mutation(api.projects.remove, { projectId, version: 1, tasks: 2 });
+    expect(await refusal(tick(f, "alex", gone))).toBe("There is no such Task, or you may not open it");
+    await settle(f);
+    expect([await all(f.t), await rules(f.t)]).toEqual([[], []]);
+  });
+
+  it("and out of the Private Project of a Child who leaves, when a Parent added it; the Child's own go, with their rules", async () => {
+    const f = await everybody();
+    const projectId = await putProject(f, "secret", { ownerId: f.ids.sam, shownTo: "owner" });
+    const alexs = await repeating(f, "alex", { projectId, shownTo: "owner", assigneeId: f.ids.sam });
+    await repeating(f, "sam", { projectId, shownTo: "owner" });
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
+    await settle(f);
+    expect(await ruleOn(f)).toEqual([[alexs, "week"]]);
+    await tick(f, "alex", alexs);
+    const next = await newest(f.t);
+    expect([next.ownerId, next.projectId, next.shownTo, next.assigneeId]).toEqual([f.ids.alex, undefined, "parents", undefined]);
+    expect(await whoSee(f, next._id)).toEqual(["pat", "alex"]);
+    expect(await all(f.t)).toHaveLength(2);
+  });
+
+  it("and away with the Private ones of a Member who has more than one run deletes", async () => {
+    const f = await everybody();
+    for (let i = 0; i < TASKS_AT_ONCE; i++) await put(f, `done${i}`, { ownerId: f.ids.sam, shownTo: "owner", status: "done", doneAt: NOW });
+    const last = await repeating(f, "sam", { shownTo: "owner" });
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
+    // The first run is over, and this one waits for the next: for nobody.
+    expect((await all(f.t)).map((task) => task._id)).toEqual([last]);
+    expect(await refusal(tick(f, "pat", last))).toBe("There is no such Task, or you may not open it");
+    await settle(f);
+    expect([await all(f.t), await rules(f.t)]).toEqual([[], []]);
+  });
+
+  // A Member who leaves much behind: one Task changes in each run here, and the
+  // Family goes on meanwhile.
+  const leaving = async (f: Family, inProject = false) => {
+    const run = async () =>
+      await f.t.run(async (ctx) => {
+        const pat = (await ctx.db.get("members", f.ids.pat))!;
+        return await releaseTasksOf(ctx, { _id: f.ids.sam, role: "child" }, pat, inProject ? PROJECT_AS_TASKS + 1 : 1);
+      });
+    await f.t.run(async (ctx) => await ctx.db.delete("members", f.ids.sam));
+    const rest = async () => {
+      for (let runs = 0; (await run()) <= 0; runs++) if (runs > 20) throw new Error("It never ends");
+    };
+    return { run, rest };
+  };
+  const ofPatForAnyone = async (f: Family) => expect((await all(f.t)).every((task) => task.ownerId === f.ids.pat && task.assigneeId === undefined)).toBe(true);
+
+  it.each([{ inProject: false }, { inProject: true }])("and to the Parent when its Owner leaves in many runs, also when it is ticked between two (in a Project: $inProject)", async ({ inProject }) => {
+    const f = await everybody();
+    const projectId = inProject ? await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "everyone" }) : undefined;
+    const first = await repeating(f, "sam", { projectId, assigneeId: f.ids.sam });
+    await tick(f, "sam", first);
+    const second = (await newest(f.t))._id;
+    const { run, rest } = await leaving(f, inProject);
+    await run();
+    // The done one is Pat's by now, and the open one is nobody's.
+    expect((await all(f.t)).map((task) => task.ownerId)).toEqual([f.ids.pat, f.ids.sam]);
+    expect(await tick(f, "alex", second)).toMatchObject({ next: { dueDay: TODAY + 14 } });
+    const third = (await newest(f.t))._id;
+    await rest();
+    await ofPatForAnyone(f);
+    expect(await ruleOn(f)).toEqual([[third, "week"]]);
+    expect(await days(f)).toEqual([["done", 0], ["done", 7], ["open", 14]]);
+    expect(await whoSee(f, third)).toEqual(["pat", "alex", "robin"]);
+  });
+
+  it("and back to the done one when its tick is taken back between two runs", async () => {
+    const f = await everybody();
+    const first = await repeating(f, "sam", { assigneeId: f.ids.sam });
+    await tick(f, "sam", first);
+    const { run, rest } = await leaving(f);
+    await run();
+    await tick(f, "alex", first, false);
+    await rest();
+    await ofPatForAnyone(f);
+    expect([await days(f), await ruleOn(f)]).toEqual([[["open", 0]], [[first, "week"]]]);
+  });
+
+  it("and to another Project only by whoever says who sees the Task: else neither moves", async () => {
+    const f = await everybody();
+    const hidden = await putProject(f, "hidden", { ownerId: f.ids.pat, shownTo: "parents" });
+    const wide = await putProject(f, "wide", { ownerId: f.ids.pat, shownTo: "everyone" });
+    const taskId = await repeating(f, "pat", { projectId: hidden, shownTo: "parents" });
+    const before = await everything(f.t);
+    const move = { projectId: wide, shownTo: "everyone" as const, repeats: DAILY };
+    expect(await refusal(change(f, "alex", taskId, move))).toBe("Only the Owner says who sees this Task");
+    expect(await everything(f.t)).toBe(before);
+    await change(f, "pat", taskId, move);
+    expect(await ruleOn(f)).toEqual([[taskId, "day"]]);
+    await tick(f, "pat", taskId);
+    expect(await newest(f.t)).toMatchObject({ projectId: wide, dueDay: TODAY + 1 });
+  });
+});
+
 describe("the done ones of a rule", () => {
   // Ticks the open one, one day after the other.
   const live = async (f: Family, times: number) => {
@@ -578,6 +743,9 @@ describe("a version from before repeats, and back again", () => {
     await change(f, "pat", taskId, { title: "Trash" });
     await tick(f, "pat", taskId);
     expect(await days(f)).toEqual([["done", undefined]]);
+    expect(await rules(f.t)).toHaveLength(1);
+    await f.as.pat.mutation(api.tasks.remove, { taskId, version: 2 });
+    expect([await all(f.t), await rules(f.t)]).toEqual([[], []]);
   });
 
   it("does not repeat by a rule that this code does not know, and keeps that", async () => {

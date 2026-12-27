@@ -7,7 +7,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaskRule } from "../../convex/lib/taskRepeats";
 import App from "../App";
-import { backend, dana, refresh, startBackend, task, theo, type Stored } from "../test/taskBackend";
+import { backend, dana, project, refresh, startBackend, task, theo, type Stored } from "../test/taskBackend";
 import { UNDO_MS } from "./taskTicks";
 
 vi.mock("convex/react", async () => (await import("../test/taskBackend")).convexReact);
@@ -292,6 +292,26 @@ describe("the form", () => {
     type("Task", "Put the bins out");
     elsewhere("trash", { repeats: { ...WEEKLY, every: "day" } });
     expect(facts().Repeats).toBe("Every day");
+  });
+
+  it("asks before another repeat goes to more people than saw its Project when the form opened, moved or not", async () => {
+    const party = project("party", "Kim's surprise", { shownTo: "owner" });
+    startBackend([task("trash", "Put the trash out", { projectId: "party", dueDay: TODAY, repeats: WEEKLY })], [party, project("shed", "Paint the shed")]);
+    show();
+    await press("Change");
+    type("Repeats", "day");
+    backend.projects = backend.projects.map((p) => (p._id === "party" ? { ...p, shownTo: "everyone" } : p));
+    refresh();
+    confirmed.mockReturnValue(false);
+    await press("Save");
+    type("Project", "shed");
+    await press("Save");
+    expect(confirmed.mock.calls).toEqual(Array(2).fill(["Kim Marlowe, Theo Marlowe, and Mia Marlowe will see this Task. Go on?"]));
+    expect([backend.calls, field("Repeats").value]).toEqual([[], "day"]);
+    confirmed.mockReturnValue(true);
+    await press("Save");
+    expect(backend.calls).toMatchObject([["tasks:change", { projectId: "shed", shownTo: "everyone", repeats: { every: "day" } }]]);
+    expect(stored("trash")).toMatchObject({ projectId: "shed", repeats: { every: "day" } });
   });
 
   it("warns that the next one is there when somebody finishes it meanwhile", async () => {

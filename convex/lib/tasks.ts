@@ -274,7 +274,9 @@ async function deleteTask(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
   // Most have none, and one change may ask the database 4,096 times at most.
   const details = task.hasNotes || task.subtasksTotal > 0 ? await detailsOf(ctx, task._id) : null;
   if (details) await ctx.db.delete("taskDetails", details._id);
-  const repeat = task.dueDay === undefined ? null : await repeatOf(ctx, task._id);
+  // Looked for on each, also on one without a day: a version from before repeats
+  // takes the day away and leaves the rule.
+  const repeat = await repeatOf(ctx, task._id);
   if (repeat) await ctx.db.delete("taskRepeats", repeat._id);
   await ctx.db.delete("tasks", task._id);
   await recount(ctx, task, undefined);
