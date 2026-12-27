@@ -3,7 +3,7 @@
 // changes through applyOrPropose, which checks Access and either applies the
 // change or records it as a Proposal; decideProposal applies it on approval.
 import { ConvexError } from "convex/values";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { ACCESS_LEVEL_NAMES, AREA_NAMES, type Area, type Change } from "./accessRules";
@@ -103,6 +103,15 @@ async function proposerOf(ctx: MutationCtx, proposal: Doc<"proposals">): Promise
   return member ? { kind: proposal.proposerKind, member } : null;
 }
 
+// What the caller asked for and no Parent decided yet.
+export async function waitingOf(ctx: QueryCtx, caller: Caller): Promise<Doc<"proposals">[]> {
+  const { proposerKind, proposerId } = proposerFields(caller);
+  return await ctx.db
+    .query("proposals")
+    .withIndex("by_proposer_status", (q) => q.eq("proposerKind", proposerKind).eq("proposerId", proposerId).eq("status", "pending"))
+    .take(MAX_WAITING_PER_PROPOSER);
+}
+
 export async function applyOrPropose(
   ctx: MutationCtx,
   caller: Caller,
@@ -120,13 +129,7 @@ export async function applyOrPropose(
     return { status: "applied" };
   }
   const proposer = proposerFields(caller);
-  const waiting = await ctx.db
-    .query("proposals")
-    .withIndex("by_proposer_status", (q) =>
-      q.eq("proposerKind", proposer.proposerKind).eq("proposerId", proposer.proposerId).eq("status", "pending"),
-    )
-    .take(MAX_WAITING_PER_PROPOSER);
-  if (waiting.length >= MAX_WAITING_PER_PROPOSER) {
+  if ((await waitingOf(ctx, caller)).length >= MAX_WAITING_PER_PROPOSER) {
     throw new ConvexError(
       `${MAX_WAITING_PER_PROPOSER} Proposals of ${proposerLabel(proposer.proposerKind, proposer.proposerName)} already wait for a Parent; wait until a Parent decides them`,
     );

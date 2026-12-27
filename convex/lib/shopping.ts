@@ -11,17 +11,18 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { levelFor, requireAccess, type Caller } from "./access";
 import { aisleName, moved, orderFrom, parseAisle, parseMove, type Aisle, type AisleInOrder, type AisleMove } from "./aisles";
-import { aisleOf } from "./aisleWords";
+import { aisleOf, thingsByName } from "./aisleWords";
 import { addedBy, askerOf, membersByName, record, viewerOf } from "./foodCaller";
 import { parseToList, type ListedMeal, type ToList } from "./mealRules";
 import { lastListed, markListed, seenMeals, takeBackListed } from "./meals";
 import { asObject, parseId, parseVersion } from "./parse";
-import { applyOrPropose, type ProposalKind } from "./proposals";
+import { applyOrPropose, waitingOf, type ProposalKind } from "./proposals";
 import {
   again,
   askAs,
   decideItem,
   GOT_SHOWN_MS,
+  isGotLately,
   MAX_ITEMS,
   MAX_OPEN_ITEMS,
   mayTick,
@@ -29,6 +30,7 @@ import {
   parseGotIds,
   parseItem,
   parseItems,
+  parseSaid,
   putOn,
   takenOff,
   takesAmount,
@@ -212,6 +214,20 @@ const add: ProposalKind<AddItem> = {
   },
 };
 
+// Of one sentence to an Agent (addItems): all of them or none, with one line for a Parent
+// to say yes to. What somebody put on the list since gets the amount if it has none, as in
+// insertItem.
+const addMany: ProposalKind<BringIn> = {
+  area: "food",
+  operation: (_args, caller) => askAs(askerOf(caller), "add"),
+  parse: (raw) => ({ items: parseSaid(raw) }),
+  summarize: ({ items }) => `Put ${allInWords(items)} on the Shopping List`,
+  apply: async (ctx, { items }, caller) => {
+    const rows = await allRows(ctx);
+    await putSorted(ctx, caller, rows, sortedAll(rows, items, () => true), Date.now());
+  },
+};
+
 const isSameText = (row: Row, { name, amount }: ItemFields) => row.name === name && row.amount === amount;
 function changeInWords(row: Row, args: ChangeItem, change: string, put: string): string {
   const under = args.aisle === undefined ? "" : ` under ${aisleName(args.aisle)}`;
@@ -295,6 +311,7 @@ const orderAisles: ProposalKind<AisleMove> = {
 
 export const FOOD_KINDS = {
   "item.add": add,
+  "items.add": addMany,
   "item.change": change,
   "item.takeOff": takeOff,
   "aisles.order": orderAisles,
@@ -388,35 +405,57 @@ export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): P
   if (listedLast !== undefined && ((await lastListed(ctx)) ?? 0) > listedLast) throw new ConvexError(HOME_CHANGED);
   const viewer = await viewerOf(ctx, caller);
   const now = Date.now();
-  const rows = await ctx.db.query("shoppingItems").take(MAX_ITEMS + 1);
+  const rows = await allRows(ctx);
   const versions = new Map(rows.flatMap(({ _id, status, version }) => (status === "open" ? [[_id as string, version] as const] : [])));
   if (!countedOn.every(({ itemId, version }) => versions.get(itemId) === version)) throw new ConvexError(LIST_CHANGED);
+  const sorted = sortItems(rows, parseItems(raw, meals.length > 0 ? 0 : 1), (row) => decideItem(viewer, "change", row) === "allow");
+  const came = await putSorted(ctx, caller, rows, sorted, now);
+  const count = (fate: Fate) => sorted.filter((one) => one.fate === fate).length;
+  const over = count("over");
+  const marked = over > 0 ? [] : await markListed(ctx, meals, now);
+  const needed = new Set([...countedOn.map(({ itemId }) => itemId), ...sorted.flatMap(({ fate, was }) => (fate === "there" && was?.status === "open" ? [was._id as string] : []))]);
+  if (marked.length > 0) for (const { _id, version } of rows) if (needed.has(_id)) await ctx.db.patch("shoppingItems", _id, { version: version + 1 });
+  return { came, there: count("there"), amended: count("amended"), over, kept: keptOf(sorted), meals: marked };
+}
+
+// The amounts that an Item on the list did not take, beside the one that it has now.
+function keptOf(sorted: readonly Sorted[]): Kept[] {
+  const given = new Map(sorted.flatMap(({ fate, was, fields }) => (fate === "amended" ? [[was!._id, fields.amount] as const] : [])));
+  return sorted.flatMap(({ fate, was, fields: { amount } }) => {
+    if (fate !== "there" || was?.status !== "open" || amount === undefined) return [];
+    const there = given.get(was._id) ?? was.amount;
+    return [{ name: was.name, amount, ...(there !== undefined && { there }) }];
+  });
+}
+
+const allRows = async (ctx: QueryCtx) => await ctx.db.query("shoppingItems").take(MAX_ITEMS + 1);
+
+// What becomes of each of many Items: it comes on the list, gives its amount to the one
+// there, is there already, or finds no room. `was` is its row, on the list or off it.
+type Fate = "comes" | "amended" | "there" | "over";
+type Sorted = { fields: ItemFields; was: Row | undefined; fate: Fate };
+function sortItems(rows: readonly Row[], items: readonly ItemFields[], mayAmend: (row: Row) => boolean): Sorted[] {
   const byWord = new Map(rows.map((row) => [row.words, row]));
   const onIt = new Set(rows.filter(({ status }) => status === "open").map(({ words }) => words));
-  const come: { was: Row | undefined; item: Item }[] = [];
-  const amounts = new Map<Row, string | undefined>();
-  const kept: Kept[] = [];
-  const needed = new Set(countedOn.map(({ itemId }) => itemId));
-  let [there, over] = [0, 0];
-  for (const fields of parseItems(raw, meals.length > 0 ? 0 : 1)) {
+  const amended = new Set<Row>();
+  return items.map((fields) => {
     const words = wordsOf(fields.name);
+    const was = byWord.get(words);
     if (onIt.has(words)) {
-      const row = byWord.get(words);
-      if (row?.status === "open" && !amounts.has(row) && takesAmount(row, fields) && decideItem(viewer, "change", row) === "allow") amounts.set(row, fields.amount);
-      else {
-        there++;
-        if (row?.status === "open") needed.add(row._id);
-        const has = row && (amounts.get(row) ?? row.amount);
-        if (row?.status === "open" && fields.amount !== undefined) kept.push({ name: row.name, amount: fields.amount, ...(has !== undefined && { there: has }) });
-      }
-    } else if (onIt.size >= MAX_OPEN_ITEMS) over++;
-    else {
-      onIt.add(words);
-      const was = byWord.get(words);
-      // Each a moment after the one before it, which is its place in its Aisle.
-      come.push({ was, item: putOn(was ? withoutId(was) : null, fields, addedBy(caller), now + come.length / 100) });
+      if (was?.status !== "open" || amended.has(was) || !takesAmount(was, fields) || !mayAmend(was)) return { fields, was, fate: "there" };
+      amended.add(was);
+      return { fields, was, fate: "amended" };
     }
-  }
+    if (onIt.size >= MAX_OPEN_ITEMS) return { fields, was, fate: "over" };
+    onIt.add(words);
+    return { fields, was, fate: "comes" };
+  });
+}
+
+// Writes that, and gives back what takeBack asks for.
+async function putSorted(ctx: MutationCtx, caller: Caller, rows: readonly Row[], sorted: readonly Sorted[], now: number): Promise<TakeOffItem[]> {
+  // Each a moment after the one before it, which is its place in its Aisle.
+  const come = sorted.filter(({ fate }) => fate === "comes").map(({ was, fields }, i) => ({ was, item: putOn(was ? withoutId(was) : null, fields, addedBy(caller), now + i / 100) }));
   const isComing = new Set(come.map(({ was }) => was?._id));
   for (const { _id } of toForget(rows.filter((row) => !isComing.has(row._id)), now, come.length)) await ctx.db.delete("shoppingItems", _id);
   const came: TakeOffItem[] = [];
@@ -425,11 +464,75 @@ export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): P
     const itemId = was?._id ?? (await ctx.db.insert("shoppingItems", asFields(item)));
     came.push({ itemId, version: item.version });
   }
-  for (const [row, amount] of amounts) await amend(ctx, row, amount);
-  const marked = over > 0 ? [] : await markListed(ctx, meals, now);
-  if (marked.length > 0) for (const { _id, version } of rows) if (needed.has(_id)) await ctx.db.patch("shoppingItems", _id, { version: version + 1 });
-  return { came, there, amended: amounts.size, over, kept, meals: marked };
+  for (const { was, fields, fate } of sorted) if (fate === "amended") await amend(ctx, was!, fields.amount);
+  return came;
 }
+
+// --- Of one sentence to an Agent. ------------------------------------------------
+
+// An Item by the name that it has on the list, or had until it was Got: "lemons" is the
+// "Lemon" there.
+function asOnTheList(rows: readonly Row[], items: readonly ItemFields[]): ItemFields[] {
+  const now = Date.now();
+  const shown = [...rows.filter(({ status }) => status === "open"), ...rows.filter((row) => isGotLately(row, now))];
+  const byWord = new Map(shown.map((row) => [row.words, row.name]));
+  const things = thingsByName<string>();
+  for (const { name } of shown) things.add(name, name);
+  return items.map((fields) => ({ ...fields, name: byWord.get(wordsOf(fields.name)) ?? things.find(fields.name) ?? fields.name }));
+}
+
+function sortedAll(rows: readonly Row[], items: readonly ItemFields[], mayAmend: (row: Row) => boolean): Sorted[] {
+  const sorted = sortItems(rows, asOnTheList(rows, items), mayAmend);
+  if (sorted.some(({ fate }) => fate === "over")) throw new ConvexError(`The Shopping List has at most ${MAX_OPEN_ITEMS} Items, and no room for all of these. Nothing was put on it`);
+  return sorted;
+}
+
+function allInWords(items: readonly ItemFields[]): string {
+  const words = items.map(inWords);
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+}
+function changesInWords(sorted: readonly Sorted[]): string {
+  const of = (fate: Fate) => allInWords(sorted.filter((one) => one.fate === fate).map(({ fields }) => fields));
+  const [came, amended] = [of("comes"), of("amended")];
+  return [...(came ? [`put ${came} on the Shopping List`] : []), ...(amended ? [`gave ${amended} its amount on the Shopping List`] : [])].join(", and ");
+}
+
+// What became of one Item of a sentence. "again": it was Got lately. "waits" for a Parent
+// since now, and "waiting" since before. `there` is the Item on the list as it was.
+export type SaidItem = { item: ItemFields; became: "on" | "again" | "amended" | "there" | "waits" | "waiting"; there?: ItemFields };
+
+// Puts many on the list in one go, or asks a Parent once for all of them. All or none.
+// What is on the list already stays as it is, but for an amount where it has none and the
+// caller may change it, as when one Item is added.
+export async function addItems(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<SaidItem[]> {
+  const said = parseSaid(raw);
+  const decision = await requireAccess(ctx, caller, "food", askAs(askerOf(caller), "add"));
+  const viewer = await viewerOf(ctx, caller);
+  const [now, rows] = [Date.now(), await allRows(ctx)];
+  const sorted = sortedAll(rows, said, (row) => decideItem(viewer, "change", row) === "allow");
+  const asked = decision === "propose" ? await askedItems(ctx, caller) : [];
+  if (decision === "propose") {
+    const items = sorted.filter(({ fate, fields }) => fate === "comes" && !isAsked(asked, fields)).map(({ fields }) => fields);
+    if (items.length > 0) await applyOrPropose(ctx, caller, "items.add", { items });
+  } else {
+    await putSorted(ctx, caller, rows, sorted, now);
+    const did = changesInWords(sorted);
+    if (caller.kind !== "member" && did !== "") await record(ctx, caller, did);
+  }
+  return sorted.map(({ fields, was, fate }, i) => {
+    const item = said[i];
+    if (fate !== "comes") return { item, became: fate === "amended" ? fate : "there", there: { name: was!.name, amount: was!.amount } };
+    if (decision === "propose") return { item, became: isAsked(asked, fields) ? "waiting" : "waits" };
+    return { item, became: was && isGotLately(was, now) ? "again" : "on" };
+  });
+}
+
+// What the caller asked a Parent for already, so that a sentence sent twice asks once.
+async function askedItems(ctx: QueryCtx, caller: Caller): Promise<ItemFields[]> {
+  const waiting = (await waitingOf(ctx, caller)).filter(({ kind }) => kind === "items.add");
+  return waiting.flatMap(({ args }) => parseSaid(JSON.parse(args)));
+}
+const isAsked = (asked: readonly ItemFields[], { name, amount }: ItemFields) => asked.some((one) => wordsOf(one.name) === wordsOf(name) && (amount === undefined || one.amount === amount));
 
 // What the caller brought in leaves the list again, but for what somebody got, changed
 // or took off since. The Meals that it was for are to be put on the list again, but for

@@ -327,6 +327,11 @@ describe("one press", () => {
     const other = await bring(f, await shown(f, f.more), [{ name: "Salt-word", amount: "1 bag" }], "sam");
     expect(other).toMatchObject({ there: 1, amended: 0, kept: [{ name: "Salt-word", amount: "1 bag" }] });
     expect(await onList(f)).toContain("Salt-word");
+    // One that was off the list had no amount there to keep, also when it comes twice.
+    const [salt] = (await f.as.pat.query(api.shopping.list, {})).open.filter(({ name }) => name === "Salt-word");
+    await f.as.alex.mutation(api.shopping.tick, { itemId: salt._id, version: salt.version, got: true });
+    const again = await bring(f, [], [{ name: "Salt-word", amount: "1 bag" }, { name: "salt-word", amount: "2 bags" }]);
+    expect(again).toMatchObject({ came: [{ itemId: salt._id }], there: 1, kept: [] });
   });
 
   it("knows an id that is none, and one of another table", async () => {
