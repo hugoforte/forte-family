@@ -40,16 +40,22 @@ function parseTold({ tasks, which }: Record<string, unknown>): Told {
 }
 
 // Refuses a change that was agreed to for other Tasks than those that are there.
-async function requireSameTasks(ctx: MutationCtx, project: Doc<"projects">, { tasks, which }: Partial<Told>): Promise<void> {
-  if (countOf(project) !== tasks) throw new ConvexError(CHANGED);
-  if (tasks === 0) return;
-  // From a page, or in a Proposal, of a version that said only how many.
-  if (which === undefined) throw new ConvexError("The app was updated since. Load the page again, then ask for it once more");
-  const there = await ctx.db
-    .query("tasks")
-    .withIndex("by_project_status_sort", (q) => q.eq("projectId", project._id))
-    .collect();
-  if (which !== markOf(there.map((task) => task._id))) throw new ConvexError(CHANGED);
+// The Parent who is `deciding` a Proposal cannot make it right by a second look:
+// it says for good which Tasks it was asked for.
+async function requireSameTasks(ctx: MutationCtx, project: Doc<"projects">, { tasks, which }: Partial<Told>, deciding?: Id<"proposals">): Promise<void> {
+  const isCount = countOf(project) === tasks;
+  if (isCount && tasks === 0) return;
+  if (isCount && which !== undefined) {
+    const there = await ctx.db
+      .query("tasks")
+      .withIndex("by_project_status_sort", (q) => q.eq("projectId", project._id))
+      .collect();
+    if (which === markOf(there.map((task) => task._id))) return;
+  }
+  if (deciding) throw new ConvexError("There are other Tasks in this Project than when this was asked; decline it instead, and it can be asked again");
+  // From a page of a version that said only how many.
+  if (isCount && which === undefined) throw new ConvexError("The app was updated since. Load the page again, then ask for it once more");
+  throw new ConvexError(CHANGED);
 }
 const tasksWords = (count: number) => (count === 1 ? "1 Task" : `${count} Tasks`);
 const withTasks = (count: number) => (count === 0 ? "" : ` with its ${tasksWords(count)}`);
@@ -127,14 +133,14 @@ const add: ProposalKind<AddProject> = {
 
 // The Project as the caller saw it when they gave its version, and who sees it
 // after the change.
-async function openToChange(ctx: MutationCtx, args: ChangeProject, caller: Caller) {
+async function openToChange(ctx: MutationCtx, args: ChangeProject, caller: Caller, deciding?: Id<"proposals">) {
   const opened = await openProject(ctx, caller, args.projectId);
   const { viewer, project, shown: was } = opened;
   if (project.version !== args.version) throw new ConvexError(CHANGED);
   const shown = { ...was, shownTo: args.shownTo ?? project.shownTo };
   if (shown.shownTo !== project.shownTo) {
     if (!mayChooseWhoSees(viewer, was)) throw new ConvexError("Only the Owner says who sees this Project");
-    await requireSameTasks(ctx, project, args);
+    await requireSameTasks(ctx, project, args, deciding);
   }
   const seenBy = whoSees(await allMembers(ctx), shown).map((m) => m._id);
   return { ...opened, shown, seenBy, leaving: shown.shownTo === project.shownTo ? [] : await leavingFrom(ctx, project, was.ownerRole, seenBy) };
@@ -199,7 +205,7 @@ const change: ProposalKind<ChangeProject> = {
     return `Change the Project ${project.name}: ${parts.join(", ") || "nothing new"}`;
   },
   apply: async (ctx, args, proposer, deciding) => {
-    const { project, shown, seenBy, leaving } = await openToChange(ctx, args, proposer);
+    const { project, shown, seenBy, leaving } = await openToChange(ctx, args, proposer, deciding);
     const caller = memberOf(proposer);
     const sections = sectionsFrom(args.sections, project.sections);
     await ctx.db.patch("projects", project._id, { name: args.name, color: args.color, sections, shownTo: shown.shownTo, version: project.version + 1 });
@@ -266,10 +272,10 @@ const finish: ProposalKind<FinishProject> = {
 };
 
 // The caller agreed to delete these Tasks, and no others.
-async function openToDelete(ctx: MutationCtx, args: DeleteProject, caller: Caller) {
+async function openToDelete(ctx: MutationCtx, args: DeleteProject, caller: Caller, deciding?: Id<"proposals">) {
   const opened = await openProject(ctx, caller, args.projectId);
   if (opened.project.version !== args.version) throw new ConvexError(CHANGED);
-  await requireSameTasks(ctx, opened.project, args);
+  await requireSameTasks(ctx, opened.project, args, deciding);
   return opened;
 }
 
@@ -286,7 +292,7 @@ const remove: ProposalKind<DeleteProject> = {
   check: async (ctx, args, caller) => void (await openToDelete(ctx, args, caller)),
   summarize: async (args, ctx, caller) => `Delete the Project ${(await openToDelete(ctx, args, caller)).project.name}${withTasks(args.tasks)}`,
   apply: async (ctx, args, proposer, deciding) => {
-    const { project, shown } = await openToDelete(ctx, args, proposer);
+    const { project, shown } = await openToDelete(ctx, args, proposer, deciding);
     // While its Tasks still say which Project they are in.
     await declineAsksOn(ctx, { projectId: project._id }, "gone", memberOf(proposer).member, deciding);
     await deleteProject(ctx, project._id);

@@ -182,6 +182,7 @@ const remove = async (f: Family, as: Person, projectId: string) => {
   return await f.as[as].mutation(api.projects.remove, { projectId, version, ...(await toldOf(f, projectId)) });
 };
 const SHOWN_CHANGED = "Who sees that Project changed since; look at it again";
+const OTHER_TASKS = "There are other Tasks in this Project than when this was asked; decline it instead, and it can be asked again";
 const ONLY_THE_OWNER = "Only the Owner says who sees this Task";
 
 describe("every function of Projects", () => {
@@ -511,8 +512,35 @@ describe("who sees a Project", () => {
     await add(f, "pat", { projectId: sams._id, shownTo: "owner" });
     expect(await alter(f, "sam", sams._id, { shownTo: "everyone" })).toMatchObject({ status: "proposed" });
     const later = await add(f, "alex", { projectId: sams._id, shownTo: "owner", title: "Hide the present" });
-    expect(await refusal(approve(f))).toBe(changed);
+    expect(await refusal(approve(f))).toBe(OTHER_TASKS);
     expect(await refusal(read(f, later, "robin"))).toBe(NO_SUCH_TASK);
+  });
+
+  it("tells a Parent to decline what was asked for other Tasks, and lets the Child ask again", async () => {
+    const f = await everybody();
+    const { _id } = await start(f, "sam", { shownTo: "owner" });
+    const daily = { projectId: _id, shownTo: "owner", dueDay: TODAY, repeats: { every: "day", from: "due", timeZone: "UTC" } } as const;
+    await add(f, "alex", daily);
+    const asks = { show: async () => await alter(f, "sam", _id, { shownTo: "everyone" }), delete: async () => await remove(f, "sam", _id) };
+    // One that waits since a version that said only how many: no page that is
+    // loaded again makes a yes to it work.
+    const fromBefore = async () =>
+      await f.t.run(async (ctx) => {
+        const { _id: asked, args } = (await ctx.db.query("proposals").order("desc").first())!;
+        await ctx.db.patch("proposals", asked, { args: JSON.stringify({ ...JSON.parse(args), which: undefined }) });
+      });
+    const tickIt = async () => await f.as.sam.mutation(api.tasks.tick, { taskId: (await newest(f.t))._id, done: true });
+    for (const ask of [asks.show, asks.delete]) {
+      for (const meanwhile of [tickIt, fromBefore]) {
+        expect(await ask()).toMatchObject({ status: "proposed" });
+        await meanwhile();
+        expect(await refusal(approve(f))).toBe(OTHER_TASKS);
+        await approve(f, false);
+      }
+      expect(await ask()).toMatchObject({ status: "proposed" });
+      expect(await refusal(approve(f))).toBe("no refusal");
+    }
+    expect(await projects(f.t)).toEqual([]);
   });
 
   it("changes only for the Tasks that whoever changes it was told of, also when there are as many others", async () => {
@@ -526,7 +554,7 @@ describe("who sees a Project", () => {
     await f.as.alex.mutation(api.tasks.remove, { taskId: first, version: 1 });
     const present = await add(f, "alex", { ...place, title: "Hide the present" });
     const changed = "This Project changed since; look at it again";
-    expect(await refusal(approve(f))).toBe(changed);
+    expect(await refusal(approve(f))).toBe(OTHER_TASKS);
     expect(await refusal(read(f, present, "robin"))).toBe(NO_SUCH_TASK);
     // The same for a page that was open meanwhile, and when one moves out and another in.
     const told = await edit(f, _id, { shownTo: "everyone" });
