@@ -1,31 +1,37 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
+import type { Decision } from "../../convex/lib/accessRules";
+import { parseLink } from "../../convex/lib/pageLink";
 import { parseRecipe } from "../../convex/lib/recipeRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
 import { OtherForm, SubmitButton } from "./openForm";
-import { mergeTyped, pathOfRecipeForm, useOpenRecipe, type Recipe, type TypedRecipe } from "./openRecipe";
+import { mergeTyped, pathOfRecipeForm, useOpenRecipe, useRecipePages, type Recipe, type TypedRecipe } from "./openRecipe";
 import { Fact } from "./TaskFacts";
 
 type Props = {
   // The Recipe as it is now, and an Error once it is deleted or this Member may no
   // longer open it. Nothing for a new one.
   live?: Recipe | Error;
-  // Whether a Parent has to say yes to a new one.
-  asksToAdd?: boolean;
+  // Whether this Member adds a new one, or a Parent has to say yes. Only with the list
+  // of the Recipes around it, which knows.
+  add?: Decision | "loading";
   // `recipeId` is that of a new Recipe that is there now.
   onDone: (message: string, recipeId?: string) => void;
 };
 
 // The form of a Recipe, new or there: a name, and two boxes that take what somebody
 // types or pastes as it is. What is typed lives above the page (openRecipe.tsx).
-export function RecipeForm({ live, asksToAdd = false, onDone }: Props) {
+export function RecipeForm({ live, add: mayAdd, onDone }: Props) {
   const { form: open, unsaved, change, makeNew, load, close } = useOpenRecipe();
+  const { page, forgetPage } = useRecipePages();
   const form = open!;
   const { opened, typed, saving, error } = form;
+  const isReading = page === "reading";
+  const locked = saving || isReading;
   const add = useMutation(api.recipes.add);
   const edit = useMutation(api.recipes.change);
   const help = useId();
@@ -33,7 +39,9 @@ export function RecipeForm({ live, asksToAdd = false, onDone }: Props) {
   const current = live && !(live instanceof Error) ? live : opened;
   const changed = current !== null && opened !== null && current.version !== opened.version;
   const gone = opened !== null && live instanceof ConvexError && !saving;
-  const asks = opened === null ? asksToAdd : opened.change === "propose";
+  const asks = opened === null ? mayAdd === "propose" : opened.change === "propose";
+  // The app reads a page only for whoever adds the Recipe without a Parent.
+  const mayRead = opened === null && (mayAdd === "allow" || mayAdd === "loading");
 
   // Opened a moment ago, or shown again to a Member who had left it.
   const [kept] = useState(unsaved);
@@ -53,7 +61,7 @@ export function RecipeForm({ live, asksToAdd = false, onDone }: Props) {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (locked) return;
     try {
       // What is too long is said here, before anything is sent.
       const fields = parseRecipe(typed);
@@ -61,6 +69,7 @@ export function RecipeForm({ live, asksToAdd = false, onDone }: Props) {
       // The version the form opened with, so a change made while it is open is refused
       // rather than overwritten.
       const { status, recipeId } = opened ? { ...(await edit({ recipeId: opened._id, version: opened.version, ...fields })), recipeId: undefined } : await add(fields);
+      forgetPage();
       close();
       onDone(status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : `“${fields.name}” was added.`, recipeId);
     } catch (err) {
@@ -71,8 +80,12 @@ export function RecipeForm({ live, asksToAdd = false, onDone }: Props) {
 
   function cancel() {
     if (unsaved && !window.confirm("Leave this without saving what you wrote?")) return;
+    forgetPage();
     close();
   }
+
+  const input = (what: "name" | "servings" | "time") => ({ autoComplete: "off", value: typed[what], onChange: (e: ChangeEvent<HTMLInputElement>) => type({ [what]: e.target.value }), readOnly: locked, className: "input" });
+  const box = (what: "ingredients" | "steps") => ({ dir: "auto", autoComplete: "off", value: typed[what], onChange: (e: ChangeEvent<HTMLTextAreaElement>) => type({ [what]: e.target.value }), readOnly: locked, className: "textarea" });
 
   const title = opened ? "Change a Recipe" : "New Recipe";
   return (
@@ -87,24 +100,32 @@ export function RecipeForm({ live, asksToAdd = false, onDone }: Props) {
           </LoadedCurrent>
         )}
         {kept && <p role="status" className="form-msg status-msg lost-msg">You wrote this and did not save it yet.</p>}
+        {mayRead && <FromPage typed={typed} isLoading={mayAdd === "loading"} locked={locked} onType={type} />}
         <label className="field">
           <span>Name</span>
-          <input required autoComplete="off" value={typed.name} onChange={(e) => type({ name: e.target.value })} readOnly={saving} className="input" />
+          <input required {...input("name")} />
         </label>
-        <label className="field">
-          <span>For how many (optional)</span>
-          <input autoComplete="off" value={typed.servings} onChange={(e) => type({ servings: e.target.value })} readOnly={saving} className="input" />
-        </label>
+        <div className="field-row">
+          <label className="field">
+            <span>For how many (optional)</span>
+            <input {...input("servings")} />
+          </label>
+          <label className="field">
+            <span>How long (optional)</span>
+            <input {...input("time")} />
+          </label>
+        </div>
+        {!mayRead && <LinkField typed={typed} locked={locked} onType={type} />}
         <label className="field">
           <span>Ingredients, one a line</span>
-          <textarea rows={8} dir="auto" autoComplete="off" value={typed.ingredients} onChange={(e) => type({ ingredients: e.target.value })} readOnly={saving} aria-describedby={help} className="textarea" />
+          <textarea rows={8} {...box("ingredients")} aria-describedby={help} />
         </label>
         <p id={help} className="meta">
           Type them or paste them, such as “2 onions, chopped”. A line that ends with a colon is a heading, here and in the steps: “For the sauce:”.
         </p>
         <label className="field">
           <span>Steps</span>
-          <textarea rows={10} dir="auto" autoComplete="off" value={typed.steps} onChange={(e) => type({ steps: e.target.value })} readOnly={saving} className="textarea" />
+          <textarea rows={10} {...box("steps")} />
         </label>
         <p className="meta">Everyone with Access to Food sees it.</p>
         {gone ? (
@@ -130,7 +151,7 @@ export function RecipeForm({ live, asksToAdd = false, onDone }: Props) {
         )}
         <NoConnection saving={saving} />
         <div className="btn-row">
-          {!gone && <SubmitButton saving={saving}>{asks ? "Send to a Parent" : opened ? "Save" : "Add"}</SubmitButton>}
+          {!gone && <SubmitButton saving={saving} disabled={isReading}>{asks ? "Send to a Parent" : opened ? "Save" : "Add"}</SubmitButton>}
           <button type="button" disabled={saving} onClick={cancel} className="btn btn-secondary btn-lg">
             Cancel
           </button>
@@ -141,11 +162,84 @@ export function RecipeForm({ live, asksToAdd = false, onDone }: Props) {
   );
 }
 
+type LinkProps = { typed: TypedRecipe; locked: boolean; onType: (what: Partial<TypedRecipe>) => void; onEnter?: () => void; help?: string };
+const LinkField = ({ typed, locked, onType, onEnter, help }: LinkProps) => (
+  <label className="field">
+    <span>Link (optional)</span>
+    <input
+      inputMode="url"
+      autoCapitalize="none"
+      spellCheck={false}
+      autoComplete="off"
+      placeholder="https://…"
+      value={typed.link}
+      onChange={(e) => onType({ link: e.target.value })}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" || !onEnter) return;
+        e.preventDefault();
+        onEnter();
+      }}
+      readOnly={locked}
+      aria-describedby={help}
+      className="input"
+    />
+  </label>
+);
+
+// The link of a new Recipe, whose page fills the rest of the form. Only a press reads it.
+function FromPage({ typed, isLoading, locked, onType }: LinkProps & { isLoading: boolean }) {
+  const { page, readPage, forgetPage } = useRecipePages();
+  const [wrong, setWrong] = useState<string | null>(null);
+  const help = useId();
+
+  function read() {
+    if (locked || isLoading) return;
+    forgetPage();
+    try {
+      // What is no link is said here, before anything is sent.
+      const link = parseLink(typed.link);
+      setWrong(link ? null : "Paste a link first");
+      if (!link) return;
+    } catch (err) {
+      setWrong(userMessage(err));
+      return;
+    }
+    const others = Object.entries(typed).some(([what, text]) => what !== "link" && text.trim() !== "");
+    if (others && !window.confirm("Replace what you wrote with the Recipe on this page?")) return;
+    void readPage(typed);
+  }
+
+  const problem = wrong ?? (typeof page === "object" && page && "lost" in page ? page.lost : null);
+  return (
+    <>
+      <LinkField
+        typed={typed}
+        locked={locked}
+        help={help}
+        onEnter={read}
+        onType={(what) => {
+          setWrong(null);
+          forgetPage();
+          onType(what);
+        }}
+      />
+      <p id={help} className="meta">Paste the link of a page with a Recipe, and the app fills in the rest for you to check.</p>
+      <button type="button" aria-disabled={locked || isLoading} onClick={read} className="btn btn-secondary btn-block">
+        {page === "reading" ? "Reading the page…" : isLoading ? "Loading…" : "Read it"}
+      </button>
+      {problem !== null && <p role="alert" className="form-msg alert-msg">{problem}</p>}
+      {typeof page === "object" && page && "site" in page && <p role="status" className="form-msg status-msg">Filled in from {page.site}. Check it before you add it.</p>}
+    </>
+  );
+}
+
 // The parts that somebody else changed meanwhile, as they are now.
 function WhatIsNew({ was, now }: { was: Recipe; now: Recipe }) {
   const parts = [
     { name: "Name", was: was.name, now: now.name },
     { name: "For how many", was: was.servings, now: now.servings },
+    { name: "How long", was: was.time, now: now.time },
+    { name: "Link", was: was.link, now: now.link },
     { name: "Ingredients", was: was.ingredients, now: now.ingredients },
     { name: "Steps", was: was.steps, now: now.steps },
   ];

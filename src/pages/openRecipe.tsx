@@ -1,8 +1,13 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAction } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import type { api } from "../../convex/_generated/api";
+import { ConvexError } from "convex/values";
+import { api } from "../../convex/_generated/api";
 import { isSameThing } from "../../convex/lib/aisleWords";
+import { siteOf } from "../../convex/lib/pageLink";
+import { NOT_READ } from "../../convex/lib/recipeRules";
 import type { Message } from "../design/changedSince";
+import { userMessage } from "../lib/errors";
 import { openForm } from "./openForm";
 
 // What the pages of the Recipes share, above them: the form of a Recipe that is open,
@@ -18,12 +23,18 @@ export type RecipeRow = FunctionReturnType<typeof api.recipes.list>["recipes"][n
 
 // "For 4 people", and "makes 12" as it stands.
 export const servingsText = (servings: string) => (/^\d/.test(servings) ? `For ${servings}` : servings);
+// And how long it takes.
+export const cookingText = ({ servings, time }: { servings?: string; time?: string }) => [servings && servingsText(servings), time].filter(Boolean).join(" · ");
 
 // --- The form. -------------------------------------------------------------------
 
-export type TypedRecipe = { name: string; servings: string; ingredients: string; steps: string };
-const typedOf = (recipe: Recipe | null): TypedRecipe => ({ name: recipe?.name ?? "", servings: recipe?.servings ?? "", ingredients: recipe?.ingredients ?? "", steps: recipe?.steps ?? "" });
-const asText = ({ name, servings, ingredients, steps }: TypedRecipe) => JSON.stringify([name, servings, ingredients, steps].map((text) => text.trim()));
+export type TypedRecipe = { name: string; servings: string; time: string; link: string; ingredients: string; steps: string };
+const eachPart = (text: (part: keyof TypedRecipe) => string): TypedRecipe => ({
+  ...{ name: text("name"), servings: text("servings"), time: text("time"), link: text("link") },
+  ...{ ingredients: text("ingredients"), steps: text("steps") },
+});
+const typedOf = (recipe: Partial<TypedRecipe> | null) => eachPart((part) => recipe?.[part] ?? "");
+const asText = (typed: TypedRecipe) => JSON.stringify(eachPart((part) => typed[part].trim()));
 
 export const {
   Provider: OpenRecipeProvider,
@@ -39,8 +50,7 @@ export const {
 // Ingredient.
 export function mergeTyped(typed: TypedRecipe, was: Recipe, now: Recipe): TypedRecipe {
   const [before, after] = [typedOf(was), typedOf(now)];
-  const merge = (part: keyof TypedRecipe) => (before[part] === after[part] ? typed[part] : after[part]);
-  return { name: merge("name"), servings: merge("servings"), ingredients: merge("ingredients"), steps: merge("steps") };
+  return eachPart((part) => (before[part] === after[part] ? typed[part] : after[part]));
 }
 
 // Where the form of another Recipe holds something, one form at a time.
@@ -54,7 +64,16 @@ export function useOtherRecipe(whose: string): string | null {
 // `news` is what came of a change, and `at` the address of the page that says it.
 // `atHome` has the names of the things of one Recipe.
 type State = { search: string; atHome: { recipeId: string; names: readonly string[] } | null; news: { at: string; message: Message } | null };
+// What became of "Read it" in the form of a new Recipe: under way, the site that the
+// form was filled from, or why it was not.
+type PageRead = "reading" | { site: string } | { lost: string } | null;
 type Pages = State & {
+  page: PageRead;
+  // Fills the form with the Recipe behind its link. It goes on when the Member looks at
+  // another page meanwhile.
+  readPage: (typed: TypedRecipe) => Promise<void>;
+  // Also when it is still under way: what comes then fills nothing.
+  forgetPage: () => void;
   look: (search: string) => void;
   tickAtHome: (recipeId: string, name: string) => void;
   forgetAtHome: () => void;
@@ -69,6 +88,40 @@ export function useRecipePages(): Pages {
 }
 
 export const isAtHome = ({ atHome }: State, recipeId: string, name: string) => atHome?.recipeId === recipeId && atHome.names.some((one) => isSameThing(one, name));
+
+function usePageRead(): Pick<Pages, "page" | "readPage" | "forgetPage"> {
+  const read = useAction(api.recipePages.read);
+  const { change } = useOpenRecipe();
+  const [page, setPage] = useState<PageRead>(null);
+  // Counts the pages, so that a late one is known.
+  const last = useRef(0);
+  const ways = useRef({ read, change });
+  useEffect(() => {
+    ways.current = { read, change };
+  });
+
+  const readPage = useCallback(async (typed: TypedRecipe) => {
+    const mine = ++last.current;
+    setPage("reading");
+    let [next, came]: [TypedRecipe, PageRead] = [typed, { lost: NOT_READ }];
+    try {
+      const { recipe, title } = await ways.current.read({ link: typed.link });
+      next = recipe ? typedOf(recipe) : { ...typed, name: typed.name.trim() === "" ? title : typed.name };
+      if (recipe) came = { site: siteOf(recipe.link) };
+    } catch (err) {
+      // Such as a day with too many, which is for the Member to know.
+      if (err instanceof ConvexError) came = { lost: userMessage(err) };
+    }
+    if (mine !== last.current) return;
+    ways.current.change({ typed: next });
+    setPage(came);
+  }, []);
+  const forgetPage = useCallback(() => {
+    last.current++;
+    setPage(null);
+  }, []);
+  return { page, readPage, forgetPage };
+}
 
 export function RecipePagesProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ search: "", atHome: null, news: null });
@@ -85,6 +138,7 @@ export function RecipePagesProvider({ children }: { children: ReactNode }) {
     }),
     [],
   );
-  const value = useMemo(() => ({ ...state, ...ways }), [state, ways]);
+  const { page, readPage, forgetPage } = usePageRead();
+  const value = useMemo(() => ({ ...state, ...ways, page, readPage, forgetPage }), [state, ways, page, readPage, forgetPage]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

@@ -8,6 +8,7 @@ import { aisleOf } from "../../convex/lib/aisleWords";
 import { findsOf, isSameRecipe, parseRecipe, type RecipeFields } from "../../convex/lib/recipeRules";
 import { again, decideItem, isGotLately, MAX_OPEN_ITEMS, mayTick, parseItem, parseItems, putOn, takenOff, takesAmount, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
+import type { PageAnswer } from "../../convex/recipePages";
 import type { ShoppingList } from "../pages/shoppingChanges";
 import { dana, kim, mia, theo } from "./taskBackend";
 
@@ -31,6 +32,8 @@ const START = {
   calls: [] as [string, unknown][],
   // Instead of the answer to a query, by its name: "loading", or an Error.
   answers: {} as Record<string, unknown>,
+  // What a page says when the app reads one, or what that fails with.
+  page: { recipe: null, title: "" } as PageAnswer | Error,
   // What the next change fails with.
   failure: null as Error | null,
   connection: { isWebSocketConnected: true, connectionRetries: 0 },
@@ -149,7 +152,7 @@ function applyToRecipe(name: string, args: Record<string, unknown>): unknown {
   if (!was) throw new ConvexError("This Recipe is not there any more");
   if (was.version !== args.version) throw new ConvexError("This Recipe changed since. Look at it again");
   if (mayWith(name === "recipes:remove" ? "takeOff" : "change", was) === "propose") return { status: "proposed" };
-  const next = name === "recipes:remove" ? [] : [{ ...was, servings: undefined, ...parseRecipe(args), version: was.version + 1 }];
+  const next = name === "recipes:remove" ? [] : [{ ...was, servings: undefined, time: undefined, link: undefined, ...parseRecipe(args), version: was.version + 1 }];
   shop.recipes = shop.recipes.flatMap((one) => (one === was ? next : [one]));
   return { status: "applied" };
 }
@@ -266,7 +269,13 @@ export const convexReact = {
     useLive();
     return { isLoading: false, isAuthenticated: shop.signedIn };
   },
-  useAction: () => async () => null,
+  useAction: (action: Query) => async (args: { link: string }) => {
+    if (getFunctionName(action) !== "recipePages:read") return null;
+    shop.calls.push(["recipePages:read", args]);
+    await shop.line;
+    if (shop.page instanceof Error) throw shop.page;
+    return shop.page;
+  },
   useConvex: () => client,
   useQuery: (query: Query, args?: Record<string, unknown>) => {
     useLive();

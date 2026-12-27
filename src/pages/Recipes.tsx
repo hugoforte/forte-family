@@ -40,7 +40,7 @@ function Content() {
     if (recipeId !== undefined) void navigate(pathOfRecipe(recipeId));
   }
 
-  if (isHere) return <RecipeForm asksToAdd={list?.add === "propose"} onDone={done} />;
+  if (isHere) return <RecipeForm add={list?.add ?? "loading"} onDone={done} />;
   return (
     <div ref={view} className="contents">
       <div className="page-head">
