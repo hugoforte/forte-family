@@ -1,6 +1,6 @@
 import { DEMO_CALENDAR_ZONE } from "../convex/seedData";
 import { expectOneLook, watchLook } from "./look";
-import { openFromMore } from "./navigate";
+import { openFromMore, openNextWeek } from "./navigate";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 
@@ -470,9 +470,7 @@ test.describe("the Calendar", () => {
   // family.spec.ts adds one. The calendar of Robin's band takes none, on a preview.
   test("an Event that a calendar does not take stays as it was typed, by the keyboard alone", async ({ page }) => {
     await page.goto("/calendar");
-    await page.getByRole("link", { name: "Next week" }).click();
-    await expect(page).toHaveURL(/\?week=/);
-    const address = page.url();
+    const address = await openNextWeek(page);
     await page.getByRole("link", { name: "Add an Event" }).focus();
     await page.keyboard.press("Enter");
     const form = page.getByRole("form", { name: "Add an Event" });
@@ -491,7 +489,9 @@ test.describe("the Calendar", () => {
     await expect(form.getByLabel("Starts")).toHaveValue(/T09:00$/);
     await form.getByLabel("Calendar").focus();
     await page.keyboard.type("Robin");
-    await expect(form.getByLabel("Calendar")).toHaveAccessibleDescription(/^Seen by /);
+    await expect(form.getByLabel("Calendar")).toHaveAccessibleDescription("Seen by Pat Example, Robin Example");
+    // On the list of calendars, Enter opens that list.
+    await form.getByRole("button", { name: "Add", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(form.getByRole("alert")).toHaveText("The calendar takes no Events from the app right now, so nothing was added.");
     await expect(form.getByLabel("What")).toHaveValue("Extra rehearsal");

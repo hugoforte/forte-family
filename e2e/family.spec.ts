@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { TEST_ACCOUNTS } from "../convex/seedData";
 import { demoPdf } from "../convex/seedFiles";
 import { signInAs } from "./auth";
+import { openNextWeek } from "./navigate";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 
@@ -213,9 +214,7 @@ test("an Event that a Parent adds is in the week at once, once, a Child sees it 
   const parent = await signedIn("parent");
   const title = `Dentist ${Date.now()}`;
   await parent.goto("/calendar");
-  await parent.getByRole("link", { name: "Next week" }).click();
-  await expect(parent).toHaveURL(/\?week=/);
-  const address = parent.url();
+  const address = await openNextWeek(parent);
   await parent.getByRole("link", { name: "Add an Event" }).click();
   const form = parent.getByRole("form", { name: "Add an Event" });
   await form.getByLabel("What").fill(title);
