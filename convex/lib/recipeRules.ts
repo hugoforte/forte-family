@@ -22,7 +22,7 @@ export type RecipeFields = { name: string; servings?: string; ingredients: strin
 const LINE_ENDS = /\r\n|[\r\v\f\u0085\u2028\u2029]/g;
 const oneLine = (raw: string) => raw.normalize("NFC").replace(/\s+/g, " ").trim();
 
-const textOf = (raw: string) => raw.normalize("NFC").replace(LINE_ENDS, "\n").replace(/^\s*\n|\s+$/g, "");
+const textOf = (raw: string) => raw.normalize("NFC").replace(LINE_ENDS, "\n").replace(/^\s*\n/, "").trimEnd();
 
 export function parseRecipe(raw: unknown): RecipeFields {
   const args = asObject(raw);
@@ -72,8 +72,8 @@ export function findsOf(ingredients: string): string {
   return finds;
 }
 
-// "onions" finds an onion too.
-const stemOf = (word: string) => (/..[^s]s$/.test(word) ? word.slice(0, -1) : word);
+// "onions" finds an onion too, and "tomatoes" a tomato.
+const stemOf = (word: string) => (/..oes$/.test(word) ? word.slice(0, -2) : /..[^s]s$/.test(word) ? word.slice(0, -1) : word);
 
 // The Recipes with all of the typed words, each at the beginning of a word: those with
 // them in the name first, then those that have one among the Ingredients alone.

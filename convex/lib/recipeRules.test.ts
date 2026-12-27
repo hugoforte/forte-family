@@ -13,6 +13,13 @@ const refused = (raw: unknown): unknown => {
 };
 
 describe("what a Recipe may say", () => {
+  // A backend stops a change that computes for a second.
+  it.each([" ", "\n", "\t\n"])("is refused at once where it is far too long, also when it is nothing but %j", (part) => {
+    const start = performance.now();
+    expect(refused({ name: "Soup", steps: `Boil.${part.repeat(60_000)}Serve.` })).toBe(`The steps are at most ${MAX_STEPS} characters`);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
   it("needs a name and nothing else", () => {
     expect(parseRecipe({ name: "  Red   lentil soup " })).toEqual({ name: "Red lentil soup", ingredients: "", steps: "" });
     expect(parseRecipe({ name: "Soup", servings: null, ingredients: null, steps: undefined })).toEqual({ name: "Soup", ingredients: "", steps: "" });
@@ -64,7 +71,7 @@ describe("the words by which a Recipe is found", () => {
 
 describe("the search", () => {
   const recipe = (name: string, ingredients = "") => ({ name, finds: findsOf(ingredients) });
-  const all = [recipe("Banana pancakes", "2 bananas\n1 egg"), recipe("Chicken with rice", "1 chicken\n1 onion\n1 cup rice"), recipe("Crème brûlée", "4 eggs\n1 cup cream"), recipe("Onion soup", "6 onions\nbread"), recipe("Eggplant bake", "1 eggplant\n1 onion"), recipe("Presto sauce")];
+  const all = [recipe("Banana pancakes", "2 bananas\n1 egg"), recipe("Chicken with rice", "1 chicken\n1 onion\n1 cup rice"), recipe("Crème brûlée", "4 eggs\n1 cup cream"), recipe("Onion soup", "6 onions\nbread"), recipe("Eggplant bake", "1 eggplant\n1 onion"), recipe("Presto sauce", "1 tomato")];
   const find = (typed: string) => findRecipes(all, typed).map(({ recipe, inName }) => (inName ? recipe.name : `(${recipe.name})`));
 
   it.each([
@@ -74,6 +81,7 @@ describe("the search", () => {
     // The name comes before an Ingredient. One or many is the same.
     ["onion", ["Onion soup", "(Chicken with rice)", "(Eggplant bake)"]],
     ["ONIONS", ["Onion soup", "(Chicken with rice)", "(Eggplant bake)"]],
+    ["tomatoes", ["(Presto sauce)"]],
     ["egg", ["Eggplant bake", "(Banana pancakes)", "(Crème brûlée)"]],
     ["creme brulee", ["Crème brûlée"]],
     ["Crème", ["Crème brûlée"]],
