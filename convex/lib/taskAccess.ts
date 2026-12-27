@@ -19,10 +19,23 @@ import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
 import { atMinutes, dayOf } from "./repeat";
 import { ruleOf } from "./taskRepeats";
-import { decideProject, decideTask, MAX_FINISHED_SHOWN, mayChooseWhoSees, maySeeTask, TASK_SHOWN_TO, whoSees, type ShownTask, type Viewer } from "./taskRules";
+import {
+  decideProject,
+  decideTask,
+  MAX_FINISHED_SHOWN,
+  MAX_IN_PROJECT,
+  MAX_OPEN_IN_PROJECT,
+  MAX_OPEN_TASKS,
+  mayChooseWhoSees,
+  maySeeTask,
+  TASK_SHOWN_TO,
+  whoSees,
+  type ShownTask,
+  type Viewer,
+} from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "projects"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskImports", "projects"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
@@ -42,6 +55,12 @@ async function viewerOf(ctx: QueryCtx, caller: Caller): Promise<Viewer & { membe
 export async function requireViewer(ctx: QueryCtx, caller: Caller): Promise<Viewer & { member: Doc<"members"> }> {
   const viewer = await viewerOf(ctx, caller);
   await requireAccess(ctx, caller, "tasks", "read");
+  return viewer;
+}
+
+export async function requireParentViewer(ctx: QueryCtx, caller: Caller): Promise<Viewer & { member: Doc<"members"> }> {
+  const viewer = await requireViewer(ctx, caller);
+  if (viewer.role !== "parent") throw new ConvexError("Only a Parent can do this");
   return viewer;
 }
 
@@ -610,6 +629,51 @@ export async function readProject(ctx: QueryCtx, asking: Caller, projectId: stri
   };
 }
 
+// --- A list that a Parent brings in (lib/taskImports.ts). -----------------------
+
+// What is open already where it goes, and how many more fit there: in a Project that
+// the caller may see, or among their own that are in none.
+export async function openWhereItGoes(ctx: QueryCtx, member: Doc<"members">, project: Doc<"projects"> | undefined): Promise<{ titles: string[]; room: number }> {
+  const there = project
+    ? await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS)
+    : await ctx.db
+        .query("tasks")
+        .withIndex("by_owner_project_status_sort", (q) => q.eq("ownerId", member._id).eq("projectId", undefined).eq("status", "open"))
+        .take(MAX_OPEN_TASKS);
+  const room = project ? Math.min(MAX_OPEN_IN_PROJECT - project.openCount, MAX_IN_PROJECT - project.openCount - project.doneCount) : MAX_OPEN_TASKS - there.length;
+  return { titles: there.map(({ title }) => title), room: Math.max(0, room) };
+}
+
+// What is left of the Tasks that came in together: those that nobody did anything
+// with, and how many others are still there. A word that was changed, another place,
+// day, person or repeat makes a new version of a Task, for good. A tick does not,
+// so the list knows which ones were `openedAgain`, and neither does a question to a
+// Parent about it, which waits. One of a Project that is gone is gone too.
+export async function untouchedOf(ctx: QueryCtx, { taskIds, openedAgain = [] }: Pick<Doc<"taskImports">, "taskIds" | "openedAgain">): Promise<{ untouched: Doc<"tasks">[]; others: number }> {
+  const isThere = new Map<Doc<"projects">["_id"] | undefined, boolean>([[undefined, true]]);
+  const isTouched = new Set<unknown>([...openedAgain, ...(await askedAbout(ctx))]);
+  const untouched: Doc<"tasks">[] = [];
+  let others = 0;
+  for (const id of taskIds) {
+    const task = await ctx.db.get("tasks", id);
+    if (!task) continue;
+    if (!isThere.has(task.projectId)) isThere.set(task.projectId, (await ctx.db.get("projects", task.projectId!)) !== null);
+    if (!isThere.get(task.projectId)) continue;
+    if (task.version === 1 && task.status === "open" && !isTouched.has(id)) untouched.push(task);
+    else others++;
+  }
+  return { untouched, others };
+}
+
+// The ids of the Tasks that a Proposal waits on.
+async function askedAbout(ctx: QueryCtx): Promise<Set<unknown>> {
+  const waiting = await ctx.db
+    .query("proposals")
+    .withIndex("by_status", (q) => q.eq("status", "pending"))
+    .collect();
+  return new Set(waiting.filter(({ area }) => area === "tasks").map(({ args }) => (JSON.parse(args) as { taskId?: unknown }).taskId));
+}
+
 // --- A Member who leaves. -----------------------------------------------------
 
 // A Task or a Project that others see stays for them when its Owner leaves, and
@@ -622,8 +686,7 @@ export const goesWithItsOwner = (owned: { shownTo?: string }): boolean => !SHOWN
 // anybody else there is no number: what is Private to a Parent is nobody's to
 // count, nor whether there is any.
 export async function tasksThatGo(ctx: QueryCtx, asking: Caller, memberId: string): Promise<Record<"privateTasks" | "privateProjects", number | null>> {
-  const viewer = await requireViewer(ctx, asking);
-  if (viewer.role !== "parent") throw new ConvexError("Only a Parent can do this");
+  await requireParentViewer(ctx, asking);
   const id = ctx.db.normalizeId("members", memberId);
   if (!id || (await roleOf(ctx, id)) !== "child") return { privateTasks: null, privateProjects: null };
   let [privateTasks, privateProjects] = [0, 0];
