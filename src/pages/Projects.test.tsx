@@ -329,6 +329,20 @@ describe("the page of a Project", () => {
     expect(rows("Done")!.map((row) => row!.split(" You")[0])).toEqual(["Buy green paint", "Pick a color"]);
   });
 
+  it("moves no row for a tick, nor for one that is not saved", async () => {
+    backend.tasks = ["Oats", "Milk", "Eggs"].map((title) => task(title, title, { projectId: "shed", sectionId: "buy" }));
+    show();
+    await tick("Oats");
+    const inOrder = () => rows("Buy")!.map((row) => row!.split(" ")[0]);
+    expect(inOrder()).toEqual(["Oats", "Milk", "Eggs"]);
+    backend.failure = new ConvexError("There is no such Task, or you may not open it");
+    await tick("Milk");
+    expect(inOrder()).toEqual(["Oats", "Milk", "Eggs"]);
+    const problem = screen.getByRole("alert");
+    expect(problem).toHaveTextContent("“Milk” is not saved as done.");
+    expect(screen.getByRole("list", { name: "Buy" }).compareDocumentPosition(problem)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("shows all the done ones when asked, and keeps what is there while they load", async () => {
     backend.tasks = Array.from({ length: 30 }, (_, i) => task(`t${i}`, `Number ${i}`, { projectId: "shed", doneAt: NOW - i * 60_000 }));
     show();
@@ -508,6 +522,31 @@ describe("the form of a Project", () => {
     );
   });
 
+  it("names the Child whose Project it is, and says nothing of Tasks where there are none", async () => {
+    backend.projects = backend.projects.map((p) => (p._id === "hut" ? { ...p, shownTo: "everyone" } : p));
+    await change("/tasks/project/hut");
+    type("Who sees it", "owner");
+    confirmed.mockReturnValue(false);
+    await press("Save");
+    expect(confirmed).toHaveBeenLastCalledWith("Mia Marlowe will no longer see “Tree hut”. Go on?");
+    backend.tasks = [task("nails", "Buy nails", { projectId: "hut" })];
+    refresh();
+    await press("Save");
+    expect(confirmed).toHaveBeenLastCalledWith(
+      "Mia Marlowe will no longer see “Tree hut” and its 1 Task. What was given to them there is for Anyone then, and what they added is Theo Marlowe's. Go on?",
+    );
+  });
+
+  it("does not say that the Project is gone for want of an answer, nor that a form just opened was left", async () => {
+    await change();
+    type("Name", "Mine");
+    expect(screen.queryByText("You wrote this and did not save it yet.")).toBeNull();
+    backend.answers["projects:project"] = new Error("Server Error");
+    refresh();
+    expect(screen.queryByText(/no longer open/)).toBeNull();
+    expect(button("Save")).toBeInTheDocument();
+  });
+
   it("does not ask when it goes back to how it was, and does not send that", async () => {
     await change();
     type("Who sees it", "owner");
@@ -651,6 +690,109 @@ describe("the end of a Project", () => {
     expect(router.state.location.pathname).toBe("/tasks/project/shed");
     expect(main()).toHaveTextContent("This Project changed since; look at it again");
     expect(headings()).toContain("Paint the shed");
+  });
+});
+
+describe("a slow answer on the page of a Project", () => {
+  // Keeps every change on its way until it is called.
+  const holdAnswers = () => {
+    let answered = () => {};
+    backend.answer = new Promise((resolve) => (answered = resolve));
+    return () => act(async () => answered());
+  };
+
+  it("finishes it once, however often it is pressed, and asks nothing to open it again", async () => {
+    show();
+    const answered = holdAnswers();
+    await press("Finish");
+    await press("Finish");
+    await answered();
+    expect(sent("projects:finish")).toHaveLength(1);
+    expect(confirmed).toHaveBeenCalledTimes(1);
+    await press("Open again");
+    expect(confirmed).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("This Project is open again.")).toBeInTheDocument();
+  });
+
+  it("says no refusal of a Project that is on its way out", async () => {
+    show();
+    holdAnswers();
+    await press("Delete");
+    expect(main()).toHaveTextContent("Deleting…");
+    elsewhere("shed", null);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("takes nobody back to the list who went elsewhere while it was deleted", async () => {
+    const router = show();
+    const answered = holdAnswers();
+    await press("Delete");
+    await act(async () => void router.navigate("/chores"));
+    await answered();
+    expect(backend.projects.map(({ _id }) => _id)).not.toContain("shed");
+    expect(router.state.location.pathname).toBe("/chores");
+  });
+
+  it("says without a connection that a new Task waits", async () => {
+    show();
+    type("Add a Task", "Buy tape");
+    holdAnswers();
+    await press("Add");
+    backend.connection = { isWebSocketConnected: false, connectionRetries: 2 };
+    refresh();
+    await later(10_000);
+    expect(main()).toHaveTextContent("No connection. What you changed is saved as soon as there is one: keep this page open.");
+  });
+});
+
+describe("a Project and another page", () => {
+  it("keeps what came of a change until the Member goes elsewhere", async () => {
+    const router = show();
+    await press("Finish");
+    await press("Open again");
+    await act(async () => void router.navigate("/tasks/projects"));
+    await act(async () => void router.navigate("/tasks/project/shed"));
+    expect(screen.queryByText("This Project is open again.")).toBeNull();
+    await press("Delete");
+    expect(screen.getByText("“Paint the shed” was deleted.")).toBeInTheDocument();
+    await act(async () => void router.navigate("/chores"));
+    await act(async () => void router.navigate("/tasks/projects"));
+    expect(screen.queryByText("“Paint the shed” was deleted.")).toBeNull();
+  });
+
+  it("does not take a Task that was just ticked in it to a list that it is not on", async () => {
+    const router = show();
+    await tick("Ask to borrow a ladder");
+    await act(async () => void router.navigate("/tasks"));
+    expect(screen.getByText("Water the plants")).toBeInTheDocument();
+    expect(screen.queryByText("Ask to borrow a ladder")).toBeNull();
+  });
+
+  it("keeps the finished ones that are there while more load", async () => {
+    backend.projects = Array.from({ length: 25 }, (_, i) => project(`old${i}`, `Old one ${i}`, { finishedAt: NOW - i }));
+    show("/tasks/projects");
+    await press("Show finished Projects");
+    backend.answers["projects:finished"] = "loading";
+    await press("Show more");
+    expect(rows("Finished")).toHaveLength(20);
+  });
+});
+
+describe("a Member who may only suggest", () => {
+  it("sends a new Project and a new Task in one to a Parent first", async () => {
+    backend.levels.theo = "suggest";
+    show("/tasks/projects", theo);
+    await press("New Project");
+    type("Name", "Lego town");
+    await press("Send to a Parent");
+    expect(screen.getByText("Sent to a Parent as a Proposal.")).toBeInTheDocument();
+    expect(rows("Projects")).toHaveLength(2);
+    cleanup();
+    show("/tasks/project/shed", theo);
+    type("Add a Task", "Clean the brushes");
+    expect(screen.getByText("A Parent looks at it first.")).toBeInTheDocument();
+    await press("Ask");
+    expect(rows("In no section")).toHaveLength(1);
   });
 });
 

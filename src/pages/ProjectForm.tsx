@@ -51,7 +51,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
   const mayChoose = opened === null || opened.mayChooseWhoSees;
   const ofChild = opened?.ownerRole === "child" && opened.ownerId !== viewer._id;
   const choices = seenChoices(ofChild ? "child" : viewer.role, ofChild ? opened.owner?.name : undefined);
-  const isShownAnew = opened !== null && mayChoose && typed.shownTo !== form.start.shownTo;
+  const isShownAnew = opened !== null && typed.shownTo !== form.start.shownTo;
   const asks = opened === null ? asksToAdd : opened.change === "propose" || (isShownAnew && opened.show === "propose");
   const losesSection = opened !== null && opened.sections.some(({ id }) => !typed.sections.some((line) => line.id === id));
 

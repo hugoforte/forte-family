@@ -691,6 +691,41 @@ describe("a Task and its Project", () => {
     expect(facts()).not.toHaveProperty("Project");
   });
 
+  it("comes out of somebody else's Project as its own Owner's", async () => {
+    inside("hut");
+    await change();
+    type("Project", "");
+    await press("Save");
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("Kim Marlowe and Theo Marlowe will no longer see this Task. Go on?");
+  });
+
+  it("that is back in its Project as it was has nothing to save", async () => {
+    inside("shed");
+    await change();
+    type("Project", "");
+    type("Who sees it", "owner");
+    expect(leaves()).toBe(true);
+    type("Project", "shed");
+    expect(leaves()).toBe(false);
+  });
+
+  it("whose section is gone is in none, and can be changed", async () => {
+    inside("shed", { sectionId: "gone" });
+    await change();
+    expect(options("Section")).toEqual(["None", "Buy", "Do"]);
+    type("Notes", "Mine");
+    await press("Save");
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("still says for whom it is when they do not see the Project that is picked", async () => {
+    startBackend([task("paint", "Buy green paint", { assigneeId: "theo" })], PROJECTS);
+    await change();
+    type("Project", "taxes");
+    expect(options("For")).toEqual(["Me", "Anyone", "Kim Marlowe", "Theo Marlowe"]);
+    expect(field("For").value).toBe("theo");
+  });
+
   it("goes only where the same people see it, for who does not say who sees it", async () => {
     startBackend([task("paint", "Buy green paint", { ownerId: "kim", assigneeId: undefined })], PROJECTS);
     await change();

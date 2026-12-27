@@ -105,7 +105,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
       // The version the form opened with, so a change made while it is open is
       // refused rather than overwritten.
       const { status } = opened
-        ? await edit({ taskId: opened._id, version: opened.version, ...(opened.project && !project && { projectId: null }),...fields, ...((project || mayChoose) && { shownTo }) })
+        ? await edit({ taskId: opened._id, version: opened.version, ...(opened.project && !project && { projectId: null }), ...fields, ...((project || mayChoose) && { shownTo }) })
         : await add({ ...fields, shownTo });
       close();
       onDone(status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : "Added as a new Task.");

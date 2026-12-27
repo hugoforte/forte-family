@@ -555,12 +555,7 @@ test("a Parent makes a Project with sections, adds to it, ticks, finishes it, op
   }
   await expect(main).toContainText("Seen by: Only you · 0 of 2 done");
   await expectPhoneLayout(page);
-  // A press just after the rows moved does not count, so it is tried again.
-  const box = page.getByRole("checkbox", { name: "Done: Four boards" });
-  await expect(async () => {
-    await box.click();
-    await expect(box).toBeChecked({ timeout: 500 });
-  }).toPass();
+  await tick(page.getByRole("checkbox", { name: "Done: Four boards" }));
   await expect(main).toContainText("1 of 2 done");
 
   accept();

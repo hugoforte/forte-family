@@ -41,7 +41,7 @@ export function ProjectPage({ viewer }: { viewer: Doc<"members"> }) {
 function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   const open = useOpenProject();
   const pathname = `/tasks/project/${id}`;
-  const { message, typed, isSending, put } = useTaskPage(pathname);
+  const { message, typed, put } = useTaskPage(pathname);
   const { put: putOnList } = useTaskPage(PROJECTS_PATH);
   const [doneLimit, setDoneLimit] = useState(DONE_SHOWN);
   // Not useQuery, which throws: what is typed stays in sight when it fails.
@@ -116,7 +116,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
         </div>
         <PageMessage message={message} takesFocus />
         <p role="alert" className="refusal">{live instanceof ConvexError ? userMessage(live) : "This Project could not load. Try again in a moment."}</p>
-        {(typed.title.trim() !== "" || isSending) && (
+        {typed.title.trim() !== "" && (
           <>
             <p className="meta">The Task that you typed is still here. You can add it outside the Project.</p>
             <NewTaskForm viewer={viewer} asks={false} pathname={pathname} into={{ list: "mine" }} />
