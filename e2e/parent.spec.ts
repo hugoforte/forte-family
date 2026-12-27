@@ -283,8 +283,10 @@ test("a Parent adds an Observation of their own, changes it and deletes it, and 
 });
 
 // Whether there is an Alert depends on how old the preview is, so none is
-// expected here: the seeded Observations end on the day it was made.
-test("a Parent sees a trend, of another kind and of a Child, and comes back to the same Health", async ({ page }) => {
+// expected here: the seeded Observations end on the day it was made. Not on the
+// twin: a trend and its Baseline are made of the last 90 days, and after some
+// weeks too few of the seeded values are among them.
+test("a Parent sees a trend, of another kind and of a Child, and comes back to the same Health", { tag: "@fresh-seed" }, async ({ page }) => {
   const kinds = page.getByRole("group", { name: "Which kind" });
   await page.goto("/health");
   await page.getByRole("list", { name: "Latest" }).getByRole("link", { name: /^Pulse/ }).click();

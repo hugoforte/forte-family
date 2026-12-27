@@ -2,40 +2,9 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { crc32, deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BACKEND, envForCli, getBackend, hidden, onlyFileOf, targetFor, withoutKeys } from "./local-backend.mjs";
-
-/** A zip as GitHub's release has it. @param {Record<string, string>} files */
-function zipOf(files, method = 8) {
-  const parts = [];
-  const list = [];
-  let at = 0;
-  for (const [name, text] of Object.entries(files)) {
-    const bytes = method === 8 ? deflateRawSync(text) : Buffer.from(text);
-    const both = Buffer.alloc(26);
-    both.writeUInt16LE(20, 0);
-    both.writeUInt16LE(method, 4);
-    both.writeUInt32LE(crc32(text), 10);
-    both.writeUInt32LE(bytes.length, 14);
-    both.writeUInt32LE(text.length, 18);
-    both.writeUInt16LE(name.length, 22);
-    const place = Buffer.alloc(14);
-    place.writeUInt32LE(at, 10);
-    const local = Buffer.concat([Buffer.from("PK\x03\x04", "latin1"), both, Buffer.from(name), bytes]);
-    list.push(Buffer.from("PK\x01\x02\x14\x00", "latin1"), both, place, Buffer.from(name));
-    parts.push(local);
-    at += local.length;
-  }
-  const count = Object.keys(files).length;
-  const end = Buffer.alloc(22);
-  end.write("PK\x05\x06", "latin1");
-  end.writeUInt16LE(count, 8);
-  end.writeUInt16LE(count, 10);
-  end.writeUInt32LE(Buffer.concat(list).length, 12);
-  end.writeUInt32LE(at, 16);
-  return Buffer.concat([...parts, ...list, end]);
-}
+import { zipOf } from "./local-test-zip.mjs";
 
 describe("onlyFileOf", () => {
   it.each([0, 8])("gives the file as it was, packed in way %i", (method) => {
