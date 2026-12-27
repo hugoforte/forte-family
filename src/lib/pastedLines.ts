@@ -25,11 +25,12 @@ const LINE_ENDS = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
 const HIDDEN = /[\0-\x08\x0E-\x1F\x7F-\x9F\u00AD\u200B\u202A-\u202E\u2060\u2066-\u2069\uFEFF]|\p{Cs}/gu;
 const WORD = /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
 
-// Each needs a space after it, but for the round and square ones that stand
-// nowhere else. U+F0B7 and U+F0A7 are the bullets of a word processor.
+// Each needs a space after it, but for the signs that stand nowhere else: the round
+// and square bullets, boxes and ticks. U+F0B7 and U+F0A7 are the bullets of a word
+// processor. BOX holds in its group one that is ticked.
 const BULLET = /^(?:[-*+–—](?= |$)|[•◦‣⁃▪▫●○■□►➤·∙\uF0B7\uF0A7])/u;
 const NUMBER = /^(\d{1,3})[.)](?= |$)/;
-const BOX = /^(?:\[ ?\]|(\[[xX]\]|[☑☒✓✔])|☐)\uFE0F?(?= |$)/u;
+const BOX = /^(?:\[ ?\](?= |$)|☐\uFE0F?|(\[[xX]\](?= |$)|[☑☒✓✔]\uFE0F?))/u;
 
 type Marks = { bullet: string; number?: { sign: string; value: number }; afterBullet: string };
 

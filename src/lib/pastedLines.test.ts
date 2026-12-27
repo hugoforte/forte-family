@@ -66,6 +66,12 @@ describe("the lines of a pasted text", () => {
     expect(read.done[1]).toEqual({ number: 2, title: "Bread", without: "- [X]", hidden: 0 });
   });
 
+  it("need no space after a box or a tick that is one sign", () => {
+    const read = readLines("☑Milk\n- ☑\uFE0FBread\n✓Eggs\n☐Soap\n• ☐Tape");
+    expect(read.done.map(({ title, without }) => [title, without])).toEqual([["Milk", "☑"], ["Bread", "- ☑\uFE0F"], ["Eggs", "✓"]]);
+    expect(read.lines.map(({ title, without }) => [title, without])).toEqual([["Soap", "☐"], ["Tape", "• ☐"]]);
+  });
+
   it("stay as they are when asked to, the ticked ones too", () => {
     const text = "- [x] Milk\n1. Bread\n[ ]  Eggs";
     expect(titles(text, true)).toEqual(["- [x] Milk", "1. Bread", "[ ] Eggs"]);
@@ -126,6 +132,10 @@ describe("which of them come in", () => {
 
   it("is one of those that are the same in the list, whatever their capitals and however their accents are written", () => {
     expect(choice("Milk\nmilk\nCafe\u0301\ncaf\u00E9\nMilk ")).toEqual([["Milk", "Cafe\u0301"], ["milk", "caf\u00E9", "Milk"], []]);
+  });
+
+  it("looks at no more than one space, also in a Task that somebody typed with two", () => {
+    expect(choice("Call  Kim\nCall Theo", { titles: ["Call  Kim", "Call\u00A0Theo"] })).toEqual([[], ["Call Kim", "Call Theo"], []]);
   });
 
   it("is every one of them when somebody wants them twice", () => {
