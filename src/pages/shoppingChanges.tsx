@@ -119,7 +119,7 @@ const arrivedText = ({ came, there, amended, over, meals }: FunctionReturnType<t
     ...(meals.length > 0 ? [`${meals.length === 1 ? "That Meal is" : `These ${meals.length} Meals are`} done.`] : []),
     came.length === 0 ? "No Item came on the list." : `${itemsText(came.length)} came on the list.`,
     ...(amended > 0 ? [`${amended} that ${amended === 1 ? "was there got its amount" : "were there got their amounts"}.`] : []),
-    ...(there > 0 ? [`${there} ${there === 1 ? "was" : "were"} there already.`] : []),
+    ...(there > 0 ? [`${there} ${there === 1 ? "was" : "were"} there already.${meals.length > 0 ? ` Look there whether ${there === 1 ? "its amount is" : "their amounts are"} enough.` : ""}`] : []),
     // Whoever shops sees only what the list has, so this is the last time that it is said.
     ...(notAdded.length > 0 ? [`Not added, because the list has an amount already: ${notAdded.join(", ")}. Change it there if that is too little.`] : []),
     ...(over > 0 ? [`For ${over} there was no room.${isPasted(from) ? " Your list is still here." : from === PLAN_LIST_PATH ? " The Meals stay here until all of it is on the list." : ""}`] : []),

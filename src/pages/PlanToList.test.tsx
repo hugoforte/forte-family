@@ -439,6 +439,16 @@ describe("one press", () => {
     expect(things()[0]).toBe("onions: 6 · Without “chopped”");
   });
 
+  it("says where somebody else put the same thing there while it was on its way", async () => {
+    show();
+    const answer = holdLine(true);
+    await send();
+    await act(async () => elsewhere((items) => [...items, item("onions", "Onions", { amount: "1" })]));
+    await answer();
+    expect(onIt()).toContain("Onions: 1");
+    expect(statuses()).toContain("These 2 Meals are done. 4 Items came on the list. 1 was there already. Look there whether its amount is enough.");
+  });
+
   it("marks the Meals when all is at home", async () => {
     show();
     for (const name of ["onions", "red lentils", "milk", "salt", "peas"]) await tick(name);
