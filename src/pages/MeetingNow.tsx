@@ -8,7 +8,7 @@ import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { minutesSoFar, placeName } from "../lib/meetings";
 import { LeftOver, Lines } from "./MeetingLines";
-import { MEETINGS_PATH } from "./openAgenda";
+import { MEETINGS_PATH, useAgenda } from "./openAgenda";
 import { KEEP_NO_WORDS, pastPath, useMeeting, useOpenLine, type MeetingNow as Now } from "./openMeeting";
 import { ScreenOn } from "./ScreenOn";
 
@@ -17,6 +17,9 @@ import { ScreenOn } from "./ScreenOn";
 // is a Parent's: so it asks for nothing that not every Member may see (ADR-0021), and the
 // tab for Proposals has no number here (MainNav).
 export function MeetingNow() {
+  const { say } = useAgenda();
+  // What somebody took off the agenda on this phone, and its way back, is theirs.
+  useEffect(() => say(null), [say]);
   return (
     <section className="page page-columns meeting-now">
       <div className="page-head">
@@ -153,7 +156,8 @@ function Leader({ now, time }: { now: Now; time: number }) {
 
 function Place({ now, place }: { now: Now; place: string | undefined }) {
   const lines = useQuery(api.familyMeeting.lines, place === undefined || place === END ? "skip" : { meeting: now.id, place });
-  const { unsent, news } = useMeeting();
+  const { unsent, news, leave } = useMeeting();
+  useEffect(() => leave, [leave]);
   if (place === undefined) {
     return (
       <div className="card">

@@ -61,6 +61,8 @@ type Ways = {
   // the answer, and null when there is none.
   run: (on: { at: string; what: string }, send: () => Promise<{ status: string }>, news?: string) => Promise<string | null>;
   say: (said: Partial<Pick<State, "problem" | "news">> | null) => void;
+  // Whoever looks at this phone next does not read there what one Member did.
+  leave: () => void;
   // The Meeting that this page shows, so that it can say which one is over.
   saw: (id: string) => void;
 };
@@ -135,6 +137,8 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
         }
       },
       say: (said) => put({ problem: null, news: null, ...said }),
+      // That the Meeting is over is for everyone.
+      leave: () => put({ problem: null, news: now.current.news?.at === "end" ? now.current.news : null }),
       saw: (last) => now.current.last !== last && put({ last }),
       close: () => put({ ...NONE, last: now.current.last }),
     };

@@ -38,12 +38,12 @@ export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWor
   const { form, unsaved, open } = useOpenLine();
   const { say, problem } = useMeeting();
   const { pathname: page } = useLocation();
-  const list = useRef<HTMLUListElement>(null);
+  const opens = useRef<HTMLButtonElement>(null);
   // Which lines this Member may change is a sign of who wrote them, and a phone lies on the
-  // table for all to see: so that shows after a press.
+  // table for all to see: so that shows after a press, and until one is picked.
   const [isChanging, setIsChanging] = useState(false);
   const isFormHere = form?.opened?.meeting === meeting && form.opened.place === place;
-  useFocusAfterForm(list, isFormHere ? form.whose : undefined);
+  useFocusAfterForm(opens, isFormHere);
   // The form stays when its row goes.
   const isFormAlone = isFormHere && !lines.some(({ key }) => key === form.whose);
   // One that the server has is not said twice.
@@ -53,12 +53,13 @@ export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWor
   function change(line: ShownLine) {
     if (unsaved && form?.whose !== line.key) return say({ problem: { at: line.key, text: "Save or cancel the other line that you are changing first." } });
     say(null);
+    setIsChanging(false);
     open(line.key, { ...line, _id: line.key, meeting, place, page });
   }
 
   return (
     <div>
-      <ul ref={list} aria-label={label} className="list lines">
+      <ul aria-label={label} className="list lines">
         {lines.map((line) =>
           isFormHere && form.whose === line.key ? (
             <li key={line.key} data-item={line.key} className="item-form">
@@ -70,7 +71,7 @@ export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWor
                 <Line {...line} />
               </span>
               {isChanging && line.version !== undefined && (
-                <button type="button" data-opens="line" aria-describedby={`line-${line.key}`} onClick={() => change(line)} className="btn btn-quiet btn-accent">
+                <button type="button" aria-describedby={`line-${line.key}`} onClick={() => change(line)} className="btn btn-quiet btn-accent">
                   Change
                 </button>
               )}
@@ -93,7 +94,7 @@ export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWor
         ))}
       </ul>
       {mayAny && lines.length > 0 && !isFormHere && (
-        <button type="button" aria-expanded={isChanging} onClick={() => setIsChanging(!isChanging)} className="btn btn-quiet btn-accent btn-inline">
+        <button ref={opens} type="button" aria-expanded={isChanging} onClick={() => setIsChanging(!isChanging)} className="btn btn-quiet btn-accent btn-inline">
           {isChanging ? "Done with changing" : "Change a line"}
         </button>
       )}
@@ -102,17 +103,16 @@ export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWor
   );
 }
 
-// The form took the place of the button that opened it, which gets the focus back.
-// Whoever went on elsewhere by then stays there.
-function useFocusAfterForm(list: { current: HTMLElement | null }, whose: string | undefined) {
-  const was = useRef(whose);
+// The form took the place of the button that led to it, which gets the focus back. Whoever
+// went on elsewhere by then stays there.
+function useFocusAfterForm(opens: { current: HTMLElement | null }, isFormHere: boolean) {
+  const was = useRef(isFormHere);
   useEffect(() => {
-    const closed = whose === undefined ? was.current : undefined;
-    was.current = whose;
-    if (closed === undefined || document.activeElement !== document.body) return;
-    const row = [...(list.current?.querySelectorAll<HTMLElement>("[data-item]") ?? [])].find((one) => one.dataset.item === closed);
-    (row?.querySelector<HTMLElement>("[data-opens]") ?? document.querySelector<HTMLElement>("h1"))?.focus({ preventScroll: row !== undefined });
-  }, [list, whose]);
+    const isClosed = was.current && !isFormHere;
+    was.current = isFormHere;
+    if (!isClosed || document.activeElement !== document.body) return;
+    (opens.current ?? document.querySelector<HTMLElement>("h1"))?.focus({ preventScroll: opens.current !== null });
+  }, [opens, isFormHere]);
 }
 
 // Changes a line in the place of its row. `now` is the line as it is now, and absent once

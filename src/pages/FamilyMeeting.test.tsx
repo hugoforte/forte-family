@@ -378,6 +378,45 @@ describe("the phone on the table", () => {
     expect(has("Change")).toBe(false);
   });
 
+  it("keeps nothing of what one Member did once the Meeting goes on, or somebody goes to another page", async () => {
+    set({ lines: [line("line-one", "Every second day")] });
+    const router = show(mia);
+    const change = async (to: string) => {
+      await press("Change a line");
+      await press("Change");
+      type(to, field("The line"));
+      await press("Save");
+      expect(text()).toContain("The line is changed.");
+    };
+    const isQuiet = () => {
+      expect(text()).not.toMatch(/The line is changed|Write something first/);
+      expect(alerts()).toEqual([]);
+    };
+    await change("Every other day");
+    set({ meetings: [meeting({ current: "c", step: 3 })] });
+    isQuiet();
+    await press("Add it");
+    expect(alerts()).toEqual(["Write something first"]);
+    set({ meetings: [meeting({ current: "b", step: 4 })] });
+    isQuiet();
+    await change("Every third day");
+    await act(async () => void (await router.navigate("/more")));
+    await act(async () => void (await router.navigate("/meetings/now")));
+    isQuiet();
+  });
+
+  it("does not show what somebody did on the agenda before", async () => {
+    const router = show(mia, "/meetings");
+    const row = document.querySelector<HTMLElement>('[data-item="a"]')!;
+    await press("Options", row);
+    await press("Take it off");
+    expect(has("Put it back")).toBe(true);
+    await act(async () => void (await router.navigate("/meetings/now")));
+    expect(text()).not.toContain("off the agenda");
+    await act(async () => void (await router.navigate("/meetings")));
+    expect(has("Put it back")).toBe(false);
+  });
+
   it("says at the field that everyone reads it, and who can change it", () => {
     show(mia);
     expect(field()).toHaveAccessibleDescription("Everyone reads it, now and later, with no name. Whoever wrote it, whoever leads and the Parents can change it.");
@@ -494,7 +533,10 @@ describe("a line", () => {
     expect(calls("changeLine")).toEqual([{ meeting: "m1", key: "line-one", version: 1, kind: "decision", text: "Every other day" }]);
     expect(written()[0]).toMatch(/^DecisionEvery other day/);
     expect(text()).toContain("The line is changed.");
-    expect(document.activeElement).toBe(button("Change"));
+    // Which ones they may change is out of sight again.
+    expect(has("Change")).toBe(false);
+    expect(document.activeElement).toBe(button("Change a line"));
+    await press("Change a line");
     await press("Change");
     await press("Delete this line");
     expect(confirm).toHaveBeenLastCalledWith("Delete this line for good?");

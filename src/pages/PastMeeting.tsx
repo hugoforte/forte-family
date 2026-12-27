@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
@@ -26,7 +26,8 @@ export function PastMeeting() {
 }
 
 function Content({ id }: { id: string }) {
-  const { running, news } = useMeeting();
+  const { running, news, leave } = useMeeting();
+  useEffect(() => leave, [leave]);
   const { form } = useOpenLine();
   // Once it is deleted this page is about to go, and asks for it no more.
   const [isDeleted, setIsDeleted] = useState(false);
