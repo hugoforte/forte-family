@@ -536,19 +536,24 @@ const isAsked = (asked: readonly ItemFields[], { name, amount }: ItemFields) => 
 
 // What the caller brought in leaves the list again, but for what somebody got, changed
 // or took off since. The Meals that it was for are to be put on the list again, but for
-// `mealsStay`, which somebody did since.
+// `mealsStay`, which somebody did since. What an Agent put there leaves it this way too,
+// for whoever may take each Item off.
 export async function takeBack(ctx: MutationCtx, asking: Caller, came: readonly TakeOffItem[], meals: readonly ListedMeal[] = []): Promise<{ gone: number; stays: number; mealsStay: number }> {
   const caller = await requireActor(ctx, asking);
   if (came.length > MAX_OPEN_ITEMS) throw new ConvexError("Expected the ids of Items");
   const mealsStay = await takeBackListed(ctx, meals);
+  const [viewer, who] = [await viewerOf(ctx, caller), await membersByName(ctx)];
+  const whose = new Set<string>();
   let gone = 0;
   for (const { itemId, version } of came) {
     const row = await rowOf(ctx, itemId);
-    if (row?.status !== "open" || row.version !== version || row.addedBy !== caller.member._id) continue;
+    if (row?.status !== "open" || row.version !== version) continue;
+    if (row.addedBy !== caller.member._id && !(row.byAgent && decideItem(viewer, "takeOff", row) === "allow")) continue;
     await leave(ctx, row);
+    whose.add(!row.byAgent ? "a list" : row.addedBy ? `${who(row.addedBy)?.name}'s Agent` : "the Family Agent");
     gone++;
   }
-  if (gone > 0) await record(ctx, caller, `took ${gone === 1 ? "1 Item" : `${gone} Items`} of a list off the Shopping List`);
+  if (gone > 0) await record(ctx, caller, `took ${gone === 1 ? "1 Item" : `${gone} Items`} of ${[...whose].join(" and ")} off the Shopping List`);
   return { gone, stays: came.length - gone, mealsStay };
 }
 

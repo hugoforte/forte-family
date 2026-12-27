@@ -717,6 +717,31 @@ describe("a pasted list", () => {
   });
 });
 
+describe("what an Agent put on the list", () => {
+  it("is taken off in one go by whoever may take each off, but for what somebody got or changed since", async () => {
+    const f = await family();
+    const [milk, tea, bread, rice] = [
+      await put(f, "Milk", { addedBy: f.ids.sam, byAgent: true }),
+      await put(f, "Tea", { addedBy: f.ids.sam, byAgent: true, timesBought: 5 }),
+      await put(f, "Bread", { addedBy: f.ids.sam, byAgent: true, version: 2 }),
+      await put(f, "Rice", { addedBy: f.ids.pat, byAgent: true }),
+    ];
+    const back = async (who: Person, ...ids: string[]) => {
+      const { gone, stays } = await f.as[who].mutation(api.shopping.takeBack, { came: ids.map((itemId) => ({ itemId, version: 1 })) });
+      return { gone, stays };
+    };
+    // Sam's own Item is not of an Agent, and Robin, a Child, takes off nothing of Sam's.
+    expect(await back("robin", milk, tea, rice)).toEqual({ gone: 0, stays: 3 });
+    expect(await back("alex", milk, tea, bread, f.items.sultanas)).toEqual({ gone: 2, stays: 2 });
+    expect(await names(f)).toEqual(["Plums-word", "Sultanas-word", "Bread", "Rice"]);
+    expect(await back("sam", rice)).toEqual({ gone: 0, stays: 1 });
+    expect(await back("alex", rice)).toEqual({ gone: 1, stays: 0 });
+    await put(f, "Oil", { byAgent: true });
+    expect(await back("pat", (await rows(f)).at(-1)!._id)).toEqual({ gone: 1, stays: 0 });
+    expect(await lines(f)).toEqual(["Pat took 1 Item of the Family Agent off the Shopping List", "Alex took 1 Item of Pat's Agent off the Shopping List", "Alex took 2 Items of Sam's Agent off the Shopping List"]);
+  });
+});
+
 // Each open phone asks for the list again at every tick, of anyone. The Members, the
 // Access of the viewer, and the Items: nothing for the Aisles or for what is offered.
 describe("what a tick costs each open phone", () => {
