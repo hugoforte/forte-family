@@ -81,12 +81,14 @@ export function useNotifyWhileShown(notify: Notify, shown = true): Notify {
 // What stands between the Member and a save, just above Save: that the record
 // was changed, with the record as it is now (children), or else the save's
 // error. While a save runs, the live record may already be the one it wrote,
-// so a change counts only once the save has answered.
+// so a change counts only once the save has answered. `loses` says what becomes of
+// what was typed, for a form that keeps a part of it.
 export function SaveProblem({
   what,
   changed,
   pending,
   error,
+  loses = "Loading the current version replaces what you typed here.",
   onLoad,
   children,
 }: {
@@ -94,6 +96,7 @@ export function SaveProblem({
   changed: boolean;
   pending: boolean;
   error: string | null;
+  loses?: string;
   onLoad?: () => void;
   children: ReactNode;
 }) {
@@ -102,7 +105,7 @@ export function SaveProblem({
   return (
     <div className="card warn">
       <p role="alert" className="meta">
-        <strong className="row-title">This {what} was changed while you were editing it.</strong> Your changes are not saved. Loading the current version replaces what you typed here.
+        <strong className="row-title">This {what} was changed while you were editing it.</strong> Your changes are not saved. {loses}
       </p>
       <div role="group" aria-labelledby={nowId} className="card compact">
         <p id={nowId} className="legend">
@@ -120,12 +123,12 @@ export function SaveProblem({
 // Tops a form started again from the current version. It takes the focus,
 // since the button that loaded it is gone. It hides, and stays, while the
 // record has changed once more, so it never takes the focus again.
-export function LoadedCurrent({ changed }: { changed: boolean }) {
+export function LoadedCurrent({ changed, children = "This is the current version. Make your changes again, then save." }: { changed: boolean; children?: ReactNode }) {
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => ref.current?.focus(), []);
   return (
     <p ref={ref} tabIndex={-1} hidden={changed} className="form-msg status-msg">
-      This is the current version. Make your changes again, then save.
+      {children}
     </p>
   );
 }

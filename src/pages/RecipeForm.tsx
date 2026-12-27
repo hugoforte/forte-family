@@ -7,7 +7,7 @@ import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
 import { OtherForm, SubmitButton } from "./openForm";
-import { pathOfRecipeForm, useOpenRecipe, type Recipe, type TypedRecipe } from "./openRecipe";
+import { mergeTyped, pathOfRecipeForm, useOpenRecipe, type Recipe, type TypedRecipe } from "./openRecipe";
 import { Fact } from "./TaskFacts";
 
 type Props = {
@@ -45,6 +45,12 @@ export function RecipeForm({ live, asksToAdd = false, onDone }: Props) {
 
   const type = (what: Partial<TypedRecipe>) => change({ typed: { ...typed, ...what } });
 
+  // In two steps, so that what is typed still counts as unsaved.
+  function loadCurrent(was: Recipe, now: Recipe) {
+    load(now);
+    change({ typed: mergeTyped(typed, was, now) });
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (saving) return;
@@ -75,7 +81,11 @@ export function RecipeForm({ live, asksToAdd = false, onDone }: Props) {
         <h1 ref={heading} tabIndex={-1}>{title}</h1>
       </div>
       <form onSubmit={submit} autoComplete="off" aria-label={title} className="card form gap-4">
-        {form.loads > 0 && <LoadedCurrent key={form.loads} changed={changed} />}
+        {form.loads > 0 && (
+          <LoadedCurrent key={form.loads} changed={changed}>
+            This is the current version, with what you typed in the other parts. Look at it, then save.
+          </LoadedCurrent>
+        )}
         {kept && <p role="status" className="form-msg status-msg lost-msg">You wrote this and did not save it yet.</p>}
         <label className="field">
           <span>Name</span>
@@ -107,7 +117,14 @@ export function RecipeForm({ live, asksToAdd = false, onDone }: Props) {
             </button>
           </div>
         ) : (
-          <SaveProblem what="Recipe" changed={changed} pending={saving} error={error} onLoad={() => current && load(current)}>
+          <SaveProblem
+            what="Recipe"
+            changed={changed}
+            pending={saving}
+            error={error}
+            loses="Loading the current version replaces what you typed in the parts below, and keeps the rest."
+            onLoad={() => opened && current && loadCurrent(opened, current)}
+          >
             {opened && current && <WhatIsNew was={opened} now={current} />}
           </SaveProblem>
         )}

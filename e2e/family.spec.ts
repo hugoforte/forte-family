@@ -443,7 +443,7 @@ test("a Recipe that a Parent changes meanwhile keeps what a Child typed, and the
   await expectPhoneLayout(child);
   await form.getByRole("button", { name: "Load the current version" }).click();
   await expect(form.getByLabel("Ingredients, one a line")).toHaveValue("2 cups cornmeal");
-  await form.getByLabel("Steps").fill("Bake it until it is golden.");
+  await expect(form.getByLabel("Steps")).toHaveValue("Bake it until it is golden.");
   await form.getByRole("button", { name: "Send to a Parent" }).click();
   await expect(child.getByRole("status").filter({ hasText: "Sent to a Parent as a Proposal." })).toBeVisible();
 

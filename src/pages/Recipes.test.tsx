@@ -315,9 +315,27 @@ describe("one Recipe", () => {
     expect(field("name").value).toBe("Red soup");
     await press("Load the current version");
     expect(field("steps").value).toBe("Boil it.");
-    type("name", "Red soup");
+    expect(field("name").value).toBe("Red soup");
     await save();
     expect(shop.recipes.find(({ _id }) => _id === "soup")).toMatchObject({ name: "Red soup", steps: "Boil it." });
+  });
+
+  it("that two people fill in at the same time loses the words of neither, but for a part that both wrote", async () => {
+    startShop([], [recipe("pie", "Pie")]);
+    show("/food/recipe/pie");
+    await press("Change");
+    type("ingredients", "6 apples");
+    type("steps", "Bake it for an hour.");
+    type("servings", "4");
+    recipeElsewhere("pie", { ingredients: "8 pears", servings: "6" });
+    expect(alerts().join()).toMatch(/Loading the current version replaces what you typed in the parts below, and keeps the rest\./);
+    await press("Load the current version");
+    expect([field("ingredients").value, field("servings").value, field("steps").value]).toEqual(["8 pears", "6", "Bake it for an hour."]);
+    expect(document.activeElement?.textContent).toMatch(/This is the current version, with what you typed in the other parts\./);
+    // It is still nowhere but here.
+    expect(leaves()).toBe(false);
+    await save();
+    expect(shop.recipes[0]).toMatchObject({ name: "Pie", ingredients: "8 pears", servings: "6", steps: "Bake it for an hour." });
   });
 
   it("that is deleted meanwhile can be a new one, with what was typed", async () => {

@@ -22,6 +22,7 @@ export const servingsText = (servings: string) => (/^\d/.test(servings) ? `For $
 // --- The form. -------------------------------------------------------------------
 
 export type TypedRecipe = { name: string; servings: string; ingredients: string; steps: string };
+const typedOf = (recipe: Recipe | null): TypedRecipe => ({ name: recipe?.name ?? "", servings: recipe?.servings ?? "", ingredients: recipe?.ingredients ?? "", steps: recipe?.steps ?? "" });
 const asText = ({ name, servings, ingredients, steps }: TypedRecipe) => JSON.stringify([name, servings, ingredients, steps].map((text) => text.trim()));
 
 export const {
@@ -29,9 +30,18 @@ export const {
   useOpen: useOpenRecipe,
   useUnsaved: useUnsavedRecipe,
 } = openForm<Recipe, TypedRecipe>({
-  typedOf: (recipe) => ({ name: recipe?.name ?? "", servings: recipe?.servings ?? "", ingredients: recipe?.ingredients ?? "", steps: recipe?.steps ?? "" }),
+  typedOf,
   isSame: (a, b) => asText(a) === asText(b),
 });
+
+// What is typed, on top of what somebody else saved meanwhile: a part that they changed
+// becomes theirs, and the rest stays. One corrects the steps while another adds an
+// Ingredient.
+export function mergeTyped(typed: TypedRecipe, was: Recipe, now: Recipe): TypedRecipe {
+  const [before, after] = [typedOf(was), typedOf(now)];
+  const merge = (part: keyof TypedRecipe) => (before[part] === after[part] ? typed[part] : after[part]);
+  return { name: merge("name"), servings: merge("servings"), ingredients: merge("ingredients"), steps: merge("steps") };
+}
 
 // Where the form of another Recipe holds something, one form at a time.
 export function useOtherRecipe(whose: string): string | null {
