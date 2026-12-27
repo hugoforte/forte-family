@@ -513,6 +513,32 @@ describe("at the time of a Task", () => {
     expect(got()).toEqual(["Mon 18:00 on 1: A Task is due"]);
   });
 
+  it("a next one that nobody touched goes with an untick, before its notice and after it", async () => {
+    for (const [minute, heard] of [
+      [6, []],
+      [8, ["Mon 9:07 on 1: A Task is due"]],
+    ] as const) {
+      service.got = [];
+      vi.setSystemTime(at(6));
+      const f = await family();
+      await settle(f, "pat", { atTime: true });
+      // Yesterday's is done at 9:05, so the next one is due today, before the next look.
+      const taskId = await pats(f, "every day", atTime(9, 7, TODAY - 1), "day");
+      await f.t.run(async (ctx) => await ctx.db.patch("taskRepeats", (await ctx.db.query("taskRepeats").first())!._id, { timeZone: NY }));
+      await clockTo(f, at(9, 5));
+      await f.as.pat.mutation(api.tasks.tick, { taskId, done: true, dueDay: TODAY - 1 });
+      const next = await newest(f.t);
+      expect(next).toMatchObject({ dueDay: TODAY, status: "open" });
+      await clockTo(f, at(9, minute));
+      // A notice is no touch: the untick deletes the next one all the same.
+      expect(await f.t.run(async (ctx) => await ctx.db.query("taskRepeats").first())).not.toHaveProperty("isTouched");
+      await f.as.pat.mutation(api.tasks.tick, { taskId, done: false });
+      expect(await f.t.run(async (ctx) => (await ctx.db.query("tasks").collect()).map((task) => task._id))).toEqual([taskId]);
+      await clockTo(f, at(12));
+      expect([minute, got()]).toEqual([minute, heard]);
+    }
+  });
+
   // What became of a daily one at 9:07 by 9:05, and what its Member hears from then on.
   type Repeating = { taskId: Id<"tasks">; tick: (taskId: Id<"tasks">, done: boolean) => Promise<unknown> };
   const REPEATS: Record<string, [(f: Family, one: Repeating) => Promise<unknown>, string[]]> = {
