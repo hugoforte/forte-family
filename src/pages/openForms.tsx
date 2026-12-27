@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
 import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
 import type { Unsaved } from "./openForm";
+import { OpenItemProvider, useUnsavedItem } from "./openItem";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
 import { OpenPasteProvider, PASTE_PATH, useUnsavedPaste } from "./openPaste";
 import { OpenProjectProvider, useUnsavedProject } from "./openProject";
@@ -9,12 +10,13 @@ import { OpenTaskProvider, useUnsavedTask } from "./openTask";
 import { OpenTemplateProvider, pathOfTemplateForm, useUnsavedTemplate } from "./openTemplate";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
 import { pathOfProjectForm } from "./ProjectForm";
+import { SHOPPING_PATH, ShoppingChangesProvider, useUnsavedShopping } from "./shoppingChanges";
 import { TaskListProvider, useUnsavedNewTask } from "./taskList";
 import { TicksProvider, useUnsavedTicks } from "./taskTicks";
 
 // Every form that waits for a Member who left its page, and every change of a
-// Dose and tick of a Task that is not saved, around the pages of a signed-in
-// Member, so it goes with them.
+// Dose, of the Shopping List and tick of a Task that is not saved, around the
+// pages of a signed-in Member, so it goes with them.
 export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolean) => void; children: ReactNode }) {
   return (
     <OpenVisitProvider>
@@ -27,8 +29,12 @@ export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolea
                   <OpenPasteProvider>
                     <TicksProvider>
                       <DoseChangesProvider>
-                        <Watch onUnsaved={onUnsaved} />
-                        {children}
+                        <OpenItemProvider>
+                          <ShoppingChangesProvider>
+                            <Watch onUnsaved={onUnsaved} />
+                            {children}
+                          </ShoppingChangesProvider>
+                        </OpenItemProvider>
                       </DoseChangesProvider>
                     </TicksProvider>
                   </OpenPasteProvider>
@@ -57,6 +63,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const project = useUnsavedProject();
   const template = useUnsavedTemplate();
   const newTask = useUnsavedNewTask();
+  const shopping = useUnsavedShopping();
   const forms: { form: Unsaved | null; what: string; pathname: string }[] = [
     { form: useUnsavedVisit(), what: "a Visit", pathname: "/health/visits" },
     { form: useUnsavedMedication(), what: "a Medication", pathname: "/health/medications" },
@@ -67,6 +74,8 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     { form: useUnsavedPaste(), what: "a list of Tasks", pathname: PASTE_PATH },
     // One on each page that can add a Task.
     ...(newTask?.pathnames ?? []).map((pathname) => ({ form: newTask, what: "a new Task", pathname })),
+    { form: useUnsavedItem(), what: "an Item", pathname: SHOPPING_PATH },
+    { form: shopping?.hasNew ? shopping : null, what: "a new Item", pathname: SHOPPING_PATH },
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
   const ticks = useUnsavedTicks();
@@ -74,14 +83,21 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   if (forms.length > 0) what.push(`What you wrote about ${[...new Set(forms.map(({ what }) => what))].join(" and ")} is not saved.`);
   if (doses.unsaved) what.push("A change to a Dose is not saved.");
   if (ticks?.unsaved) what.push("A tick of a Task is not saved.");
+  if (shopping?.hasTicks) what.push("A tick on the Shopping List is not saved.");
   return {
     unsaved: what.length > 0,
     what: what.join(" "),
-    places: [...forms.map(({ pathname }) => ({ pathname })), ...[...doses.changes.values()].map(({ place }) => place), ...(ticks?.pathnames ?? []).map((pathname) => ({ pathname }))],
+    places: [
+      ...forms.map(({ pathname }) => ({ pathname })),
+      ...[...doses.changes.values()].map(({ place }) => place),
+      ...(ticks?.pathnames ?? []).map((pathname) => ({ pathname })),
+      ...(shopping?.hasTicks ? [{ pathname: SHOPPING_PATH }] : []),
+    ],
     close: () => {
       forms.forEach(({ form }) => form?.close());
       doses.close();
       ticks?.close();
+      shopping?.close();
     },
   };
 }

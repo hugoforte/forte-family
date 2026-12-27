@@ -123,6 +123,12 @@ describe("describeActivity", () => {
     expect(describeActivity({ action: "task.imported", ...by, summary: "12 Tasks" })).toBe("Pat brought in 12 Tasks");
   });
 
+  it("says who took what off the Shopping List", () => {
+    expect(describeActivity({ action: "food.changed", actorName: "Pat", proposer: "member", summary: "took Milk off the Shopping List" })).toBe("Pat took Milk off the Shopping List");
+    expect(describeActivity({ action: "food.changed", actorName: "Pat", proposer: "agent" })).toBe("Pat's Agent changed the Shopping List");
+    expect(describeActivity({ action: "food.changed", proposer: "familyAgent", summary: "put Milk on the Shopping List" })).toBe("The Family Agent put Milk on the Shopping List");
+  });
+
   it("says who changed what in a Child's Health, and for whom when it was a Parent", () => {
     expect(describeActivity({ action: "health.changed", actorName: "Sam", subjectName: "Sam", proposer: "member", summary: "added a Weight" })).toBe("Sam added a Weight");
     expect(describeActivity({ action: "health.changed", actorName: "Pat", subjectName: "Sam", proposer: "member", summary: "deleted a Weight for Sam" })).toBe("Pat deleted a Weight for Sam");

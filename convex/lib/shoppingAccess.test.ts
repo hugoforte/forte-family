@@ -1,0 +1,39 @@
+// Which files reach the Shopping List. healthAccess.test.ts keeps every file from
+// reading a table that it does not name in place, so the name of the table is
+// enough to look for here.
+import { describe, expect, it } from "vitest";
+
+// Every backend file but the tests, what they share and Convex's generated code,
+// by its path from convex/.
+const sources = Object.fromEntries(
+  Object.entries(import.meta.glob<string>(["../**/*.ts", "!../**/*.test.ts", "!../test.*.ts", "!../_generated/**"], { query: "?raw", import: "default", eager: true })).map(
+    ([path, text]) => [path.replace("../", "").replace("./", "lib/"), text],
+  ),
+);
+const files = (pattern: RegExp) => Object.keys(sources).filter((path) => pattern.test(sources[path])).sort();
+
+describe("the way to the Shopping List", () => {
+  it("is lib/shopping.ts: no other file names the table", () => {
+    expect(Object.keys(sources)).toEqual(expect.arrayContaining(["shopping.ts", "mcp.ts", "worker.ts", "seed.ts", "lib/shoppingRules.ts"]));
+    expect(files(/shoppingItems/)).toEqual(["lib/shopping.ts", "schema.ts"]);
+  });
+
+  // What an Agent, the Worker or the Activity would import to get at an Item. A new
+  // file here is looked at.
+  it("is asked for by these files only", () => {
+    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?shopping"/)).toEqual(["lib/proposals.ts", "members.ts", "seed.ts", "shopping.ts"]);
+    expect(files(/\b(api|internal)\s*\.\s*shopping\b/)).toEqual([]);
+  });
+
+  it("writes nothing into a log, and no word of an Item into a refusal", () => {
+    const own = ["shopping.ts", "lib/shopping.ts", "lib/shoppingRules.ts"];
+    for (const path of own) {
+      expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
+      // Each is a text, or the name of one in this file, with nothing in it but a limit.
+      const texts = [...sources[path].matchAll(/^(?:export )?const ([A-Z_]+) = "[^"$]*";$/gm)].map(([, name]) => `${name})`);
+      for (const [, said] of sources[path].matchAll(/new (?:Convex)?Error\((.*\))/g)) {
+        if (!texts.some((text) => said.startsWith(text))) expect([path, said.replace(/\$\{MAX_\w+\}/g, "")]).toEqual([path, expect.stringMatching(/^("[^"]*"|`[^`$]*`)\)/)]);
+      }
+    }
+  });
+});

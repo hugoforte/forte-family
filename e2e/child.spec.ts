@@ -46,7 +46,7 @@ test("a Child's Home shows their Chores and Points, and nothing only a Parent de
   const main = page.getByRole("main");
   await expect(main.getByText(/^You have \d+ Points?\.$/)).toBeVisible();
   await expect(main.getByRole("heading", { name: "Your Chores" })).toBeVisible();
-  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(5);
+  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(6);
   await expect(main.getByRole("heading", { name: "Waiting for you" })).toHaveCount(0);
   await expect(main.getByText(/to confirm|to give/)).toHaveCount(0);
   await expectPhoneLayout(page);
@@ -226,6 +226,32 @@ test("a Child sees the Family's Project and no sign of a Parent's Private one, a
   await page.getByRole("link", { name: /^Sand the door/ }).click();
   await page.getByRole("link", { name: "Back to Project" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Paint the shed" })).toBeVisible();
+});
+
+test("a Child adds to the Shopping List, and changes and takes off only what they added", async ({ page }) => {
+  // Previews keep their data between runs, so each run adds its own Item.
+  const name = `Raisins ${Date.now()}`;
+  await page.goto("/");
+  await page.getByRole("main").getByRole("list", { name: "Areas" }).getByRole("link", { name: /^Food/ }).click();
+  // Of the made-up Items of the seed (convex/seedData.ts), the first is this Child's.
+  await expect(page.getByRole("button", { name: "Change Strawberry jam" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Got: Dish soap" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Change Dish soap" })).toHaveCount(0);
+  await expectPhoneLayout(page);
+
+  await page.getByRole("textbox", { name: "Add an Item" }).fill(name);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: `Change ${name}` }).click();
+  const form = page.getByRole("form", { name: `Change ${name}` });
+  await form.getByLabel("Amount (optional)").fill("a big box");
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Save" }).click();
+  const row = page.getByRole("list", { name: "To buy" }).getByRole("listitem").filter({ hasText: name });
+  await expect(row).toContainText("a big box");
+  await row.getByRole("button", { name: `Change ${name}` }).click();
+  await form.getByRole("button", { name: "Take it off the list" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `“${name}” is off the list.` })).toBeVisible();
+  await expect(row).toHaveCount(0);
 });
 
 test("a Child sees their Visits, and sends each change to a Parent first", async ({ page }) => {

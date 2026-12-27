@@ -34,6 +34,12 @@ const ICONS = {
       <path d="M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17" />
     </>
   ),
+  food: (
+    <>
+      <path d="M7 3v8M5 3v5a2 2 0 004 0V3M7 11v10" />
+      <path d="M17 21V3c-2 1-3 4-3 7v3h3" />
+    </>
+  ),
   proposals: (
     <>
       <path d="M4 13l2-8h12l2 8" />

@@ -494,6 +494,13 @@ describe("the Areas", () => {
     expect(link(/^Training Workouts/)).toBeInTheDocument();
   });
 
+  it.each([dana, theo])("have one for Food with the same words for everyone, that asks for no Item, for $name", (viewer) => {
+    state.answers["shopping:isShown"] = true;
+    show(viewer);
+    expect(link("Food The Shopping List")).toHaveAttribute("href", "/food");
+    expect([...state.asked].filter((name) => name.startsWith("shopping:"))).toEqual(["shopping:isShown"]);
+  });
+
   it("tell a Child their Points, not what a Parent has to confirm", () => {
     show(theo);
     expect(link("Chores and Rewards 62 Points")).toBeInTheDocument();

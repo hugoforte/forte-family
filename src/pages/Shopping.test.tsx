@@ -1,0 +1,728 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { ConvexError } from "convex/values";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import App from "../App";
+import { leftBehind } from "../test/leftBehind";
+import { edited, elsewhere, holdLine, item, listNow, refresh, shop, startShop } from "../test/shoppingBackend";
+import { dana, theo } from "../test/taskBackend";
+import { SETTLES_MS } from "./hasMoved";
+import { LATE_MS } from "./shoppingChanges";
+import { UNDO_MS } from "./taskTicks";
+
+const signOut = vi.hoisted(() => vi.fn());
+vi.mock("convex/react", async () => (await import("../test/shoppingBackend")).convexReact);
+vi.mock("@workos-inc/authkit-react", () => ({ useAuth: () => ({ user: null, signOut }) }));
+vi.mock("../lib/push", async (original) => ({ ...(await original<object>()), forgetDeviceOnSignOut: async () => {} }));
+vi.mock("../lib/signedOut", async (original) => ({ ...(await original<object>()), loadAnew: () => {} }));
+
+const NOW = Date.UTC(2027, 0, 9, 15);
+const HOUR = 3_600_000;
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const has = (name: string | RegExp) => screen.queryByRole("button", { name }) !== null;
+// The two fields to add with.
+const FIELDS = { name: "Add an Item", amount: "Amount of the new Item (optional)" };
+const field = (which: keyof typeof FIELDS) => screen.getByRole("textbox", { name: FIELDS[which] }) as HTMLInputElement;
+const type = (which: keyof typeof FIELDS, value: string) => fireEvent.change(field(which), { target: { value } });
+const press = (name: string | RegExp) => act(async () => void fireEvent.click(button(name)));
+const box = (name: string) => screen.getByRole("checkbox", { name: `Got: ${name}` });
+// A tap or a click, which the browser counts; one by a key has 0.
+const tick = (name: string) => act(async () => void fireEvent.click(box(name), { detail: 1 }));
+const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const add = async (name: string, amount = "") => {
+  type("name", name);
+  if (amount) type("amount", amount);
+  await act(async () => void fireEvent.submit(screen.getByRole("form", { name: "Add an Item" })));
+};
+// What the rows of a list say, and whether each is ticked.
+const rows = (list = "To buy") =>
+  within(screen.getByRole("main"))
+    .queryAllByRole("list", { name: list })
+    .flatMap((ul) => within(ul).getAllByRole("listitem").map((row) => `${row.querySelector("[aria-checked=true]") ? "✓ " : ""}${[...row.querySelectorAll(".item-text")].map((text) => [...text.children].map((part) => part.textContent).join(": ")).join("")}`));
+const calls = (name: string) => shop.calls.filter(([called]) => called === `shopping:${name}`).map(([, args]) => args);
+const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+const alerts = () => screen.queryAllByRole("alert").map((alert) => alert.textContent);
+const statuses = () => screen.queryAllByRole("status").map((status) => status.textContent);
+
+function show(at = "/food/shopping", viewer = dana) {
+  shop.viewer = viewer;
+  const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: [at] });
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+let logged: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout"] });
+  logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  signOut.mockReset();
+  startShop([
+    item("milk", "Milk", { amount: "2 liters", addedBy: "kim" }),
+    item("bread", "Bread"),
+    item("pears", "Pears", { addedBy: "theo" }),
+    item("rice", "Rice", { byAgent: true }),
+    item("soap", "Soap", { status: "got", gotAt: NOW - HOUR, gotBy: "kim", timesBought: 1 }),
+    item("salt", "Salt", { status: "got", gotAt: NOW - 25 * HOUR, gotBy: "kim", timesBought: 1 }),
+    item("tea", "Tea", { status: "away", timesBought: 3 }),
+  ]);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("the Shopping List", () => {
+  it("shows what is to buy, with how much and who asked for it, and what was Got behind a button", async () => {
+    show();
+    expect(rows()).toEqual(["Milk: 2 liters · Kim Marlowe", "Bread", "Pears: Theo Marlowe", "Rice: Your Agent"]);
+    expect(screen.getByText("4 to buy")).toBeInTheDocument();
+    expect(rows("Got")).toEqual([]);
+    expect(screen.getByRole("heading", { name: "Got: 1" })).toBeInTheDocument();
+    await press("Show what is Got");
+    expect(rows("Got")).toEqual(["✓ Soap: Got by Kim Marlowe, 1 h ago"]);
+  });
+
+  it("is found under More, and /food leads to it", async () => {
+    const router = show("/food");
+    expect(router.state.location.pathname).toBe("/food/shopping");
+    expect(document.querySelector(".shell")).toHaveAttribute("data-area", "food");
+    expect(screen.getByRole("link", { name: /Back to.*More/ })).toHaveAttribute("href", "/more");
+  });
+
+  it("says that nothing is to buy", () => {
+    startShop([]);
+    show();
+    expect(screen.getByText("Nothing to buy.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\d to buy|Got:/);
+  });
+
+  it("says Loading, also on its button, until it knows what this Member may do, and loses nothing typed by then", async () => {
+    shop.answers["shopping:list"] = "loading";
+    show();
+    expect(button("Loading…")).toHaveAttribute("aria-disabled", "true");
+    await add("Eggs");
+    expect(calls("add")).toEqual([]);
+    expect(field("name").value).toBe("Eggs");
+    shop.answers = {};
+    refresh();
+    await add("Eggs");
+    expect(rows().at(-1)).toBe("Eggs");
+  });
+
+  it("lets go of what is Got after a day, also on a page that stays open", async () => {
+    edited("soap", { gotAt: NOW - 24 * HOUR + 60_000 });
+    show();
+    await press("Show what is Got");
+    expect(rows("Got")).toHaveLength(1);
+    // Nothing changes in the backend, so it sends no other list.
+    shop.answers["shopping:list"] = listNow();
+    await later(61_000);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(rows("Got")).toEqual([]);
+  });
+
+  it("says why there is nothing for a Member without Access", () => {
+    shop.level = "off";
+    show("/food/shopping", theo);
+    expect(alerts()).toEqual(["No Access to Food"]);
+  });
+
+  it("offers a Child to change or take off only what they added, and to tick all", async () => {
+    show("/food/shopping", theo);
+    expect(screen.getAllByRole("button", { name: /^Change/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Change Pears"]);
+    await tick("Milk");
+    expect(shop.items.find((one) => one._id === "milk")).toMatchObject({ status: "got", gotBy: "theo" });
+  });
+
+  it("only shows it at See, and asks at Suggest", async () => {
+    shop.level = "see";
+    show("/food/shopping", theo);
+    expect(screen.queryAllByRole("checkbox")).toEqual([]);
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(rows()).toHaveLength(4);
+    await press("Show what is Got");
+    expect(has("Done shopping")).toBe(false);
+    cleanup();
+    shop.level = "suggest";
+    show("/food/shopping", theo);
+    expect(screen.queryAllByRole("checkbox")).toEqual([]);
+    expect(button("Ask")).toBeInTheDocument();
+    const answer = holdLine();
+    await add("Eggs");
+    expect(rows().at(-1)).toBe("Eggs: Asking a Parent…");
+    expect(screen.getByText("4 to buy")).toBeInTheDocument();
+    await answer();
+    expect(statuses()).toContain("“Eggs” waits for a Parent's yes, as a Proposal.");
+    expect(rows()).toHaveLength(4);
+  });
+});
+
+describe("a tick", () => {
+  it("shows at once and stays in its place with Undo for six seconds, then goes to what is Got", async () => {
+    show();
+    const answer = holdLine();
+    await tick("Bread");
+    expect(rows()).toEqual(["Milk: 2 liters · Kim Marlowe", "✓ Bread", "Pears: Theo Marlowe", "Rice: Your Agent"]);
+    expect(screen.getByText("3 to buy")).toBeInTheDocument();
+    expect(has("Undo: Bread")).toBe(true);
+    await answer();
+    await later(UNDO_MS - 1);
+    expect(rows()).toHaveLength(4);
+    await later(1);
+    expect(rows()).toEqual(["Milk: 2 liters · Kim Marlowe", "Pears: Theo Marlowe", "Rice: Your Agent"]);
+    await press("Show what is Got");
+    expect(rows("Got")).toEqual(["✓ Bread: Got, just now", "✓ Soap: Got by Kim Marlowe, 1 h ago"]);
+    expect(calls("tick")).toEqual([{ itemId: "bread", version: 1, got: true }]);
+  });
+
+  it("holds all in their places while the next one is ticked", async () => {
+    show();
+    await tick("Bread");
+    await later(UNDO_MS - 100);
+    await tick("Milk");
+    await later(UNDO_MS - 100);
+    expect(rows()).toHaveLength(4);
+    await later(100);
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("is taken back by Undo in the same place, and not by the second tap of two in a hurry", async () => {
+    show();
+    await tick("Bread");
+    await tick("Bread");
+    expect(calls("tick")).toHaveLength(1);
+    button("Undo: Bread").focus();
+    await press("Undo: Bread");
+    expect(box("Bread")).toHaveFocus();
+    expect(rows()[1]).toBe("Bread");
+    await later(UNDO_MS);
+    expect(shop.items.find((one) => one._id === "bread")).toMatchObject({ status: "open", timesBought: 0 });
+    // A tap on the row itself takes it back too.
+    await tick("Bread");
+    await later(1000);
+    await tick("Bread");
+    expect(calls("tick").at(-1)).toMatchObject({ got: false });
+  });
+
+  it("brings what is Got back to the list", async () => {
+    show();
+    await press("Show what is Got");
+    await tick("Soap");
+    await later(1000);
+    expect(rows().at(-1)).toBe("Soap");
+    expect(rows("Got")).toEqual([]);
+  });
+
+  it("says that it is not sent yet only when the line is slow or lost, and is sent once", async () => {
+    show();
+    const answer = holdLine();
+    await tick("Milk");
+    await later(LATE_MS - 1);
+    expect(document.body.textContent).not.toMatch(/not sent yet/);
+    await later(1);
+    expect(rows()[0]).toBe("✓ Milk: 2 liters · not sent yet");
+    await later(UNDO_MS);
+    // Its time is up, but it is not saved: it stays in sight.
+    expect(rows()[0]).toBe("✓ Milk: 2 liters · not sent yet");
+    await answer();
+    expect(rows()).toEqual(["Bread", "Pears: Theo Marlowe", "Rice: Your Agent"]);
+    expect(calls("tick")).toHaveLength(1);
+    const connect = holdLine(true);
+    await tick("Bread");
+    expect(rows()[0]).toBe("✓ Bread: not sent yet");
+    expect(statuses()).toContain("No connection. What you did is sent as soon as there is one: keep this page open.");
+    await connect();
+    expect(rows()[0]).toBe("✓ Bread");
+    expect(document.body.textContent).not.toMatch(/No connection/);
+  });
+
+  it("that comes late leaves what somebody wants again on the list, and says so", async () => {
+    show();
+    const connect = holdLine(true);
+    await tick("Milk");
+    edited("milk", { amount: "4 liters", version: 2 });
+    // The page shows how it is now, not what was ticked.
+    expect(rows()[0]).toBe("Milk: 4 liters · Kim Marlowe");
+    await connect();
+    expect(alerts()[0]).toMatch(/^“Milk” is still to buy: somebody changed it/);
+    expect(shop.items.find((one) => one._id === "milk")).toMatchObject({ status: "open" });
+  });
+
+  it("of what somebody took off the list says so", async () => {
+    show();
+    const connect = holdLine(true);
+    await tick("Milk");
+    elsewhere((items) => items.filter((one) => one._id !== "milk"));
+    expect(rows()[0]).toMatch(/^✓ Milk/);
+    await connect();
+    expect(alerts()[0]).toMatch(/^“Milk” is not on the list any more/);
+    expect(rows()[0]).toBe("Bread");
+  });
+
+  it("stays while the keyboard is on its row, and goes a moment after it left", async () => {
+    // jsdom does not know which focus is that of a keyboard.
+    vi.spyOn(HTMLElement.prototype, "matches").mockImplementation(function (this: HTMLElement, selector: string) {
+      return selector === ":focus-visible" ? this === document.activeElement : Element.prototype.matches.call(this, selector);
+    });
+    show();
+    box("Bread").focus();
+    await act(async () => void fireEvent.click(box("Bread"), { detail: 0 }));
+    await later(UNDO_MS * 2);
+    expect(rows()[1]).toBe("✓ Bread");
+    expect(box("Bread")).toHaveFocus();
+    field("name").focus();
+    await later(1000);
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("that was taken back before it was sent is not saved before the second change is", async () => {
+    show();
+    const answerTick = holdLine();
+    await tick("Milk");
+    await later(1000);
+    const answerUndo = holdLine();
+    await press("Undo: Milk");
+    await answerTick();
+    expect(shop.items.find((one) => one._id === "milk")).toMatchObject({ status: "got" });
+    await later(LATE_MS);
+    expect(rows()[0]).toBe("Milk: 2 liters · not sent yet");
+    expect(leaves()).toBe(false);
+    await answerUndo();
+    expect(rows()[0]).toBe("Milk: 2 liters · Kim Marlowe");
+    expect(leaves()).toBe(true);
+    expect(alerts()).toEqual([]);
+  });
+
+  it("that is refused goes, with the reason, and leaves no name in the log", async () => {
+    show();
+    shop.failure = new ConvexError("Access to Food is See: no changes");
+    await tick("Milk");
+    expect(alerts()).toEqual(["“Milk” is not saved as Got. Access to Food is See: no changes"]);
+    expect(rows()[0]).toBe("Milk: 2 liters · Kim Marlowe");
+    shop.failure = new Error("Server Error");
+    await add("Eggs");
+    expect(JSON.stringify(logged.mock.calls)).toMatch(/An Item could not be added/);
+    expect(JSON.stringify(logged.mock.calls)).not.toMatch(/Milk|Eggs/);
+  });
+
+  it("that is refused because the Access is See by now says so there too", async () => {
+    show("/food/shopping", theo);
+    const connect = holdLine(true);
+    await tick("Milk");
+    shop.level = "see";
+    shop.failure = new ConvexError("Access to Food is See: no changes");
+    refresh();
+    expect(statuses()).toContain("No connection. What you did is sent as soon as there is one: keep this page open.");
+    await connect();
+    expect(alerts()).toEqual(["“Milk” is not saved as Got. Access to Food is See: no changes"]);
+  });
+
+  it("by somebody else keeps its row in its place too, so that nothing moves under the thumb", async () => {
+    show();
+    edited("bread", { status: "got", gotAt: NOW, gotBy: "kim", timesBought: 1 });
+    expect(rows()).toEqual(["Milk: 2 liters · Kim Marlowe", "✓ Bread: Got by Kim Marlowe", "Pears: Theo Marlowe", "Rice: Your Agent"]);
+    // The tap that was meant to get it does not take that back, nor one on what was "Change".
+    expect(has("Undo: Bread")).toBe(false);
+    await tick("Bread");
+    expect(calls("tick")).toEqual([]);
+    await later(UNDO_MS);
+    expect(rows()).toEqual(["Milk: 2 liters · Kim Marlowe", "Pears: Theo Marlowe", "Rice: Your Agent"]);
+  });
+
+  it("does not count on a row that came under the finger that moment", async () => {
+    show();
+    // jsdom has no layout: each row is 60 pixels high.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { top: 60 * [...document.querySelectorAll("[data-item]")].indexOf(this) } as DOMRect;
+    });
+    refresh();
+    await later(SETTLES_MS);
+    elsewhere((items) => items.filter((one) => one._id !== "milk"));
+    await tick("Pears");
+    expect(calls("tick")).toEqual([]);
+    expect(alerts()).toEqual(["The list changed just as you tapped, so that tap did not count. Look at it, then tap again."]);
+    // By a key it does: the focus moves along.
+    await act(async () => void fireEvent.click(box("Pears"), { detail: 0 }));
+    expect(calls("tick")).toHaveLength(1);
+    await later(SETTLES_MS);
+    await tick("Bread");
+    expect(calls("tick")).toHaveLength(2);
+  });
+});
+
+describe("adding", () => {
+  it("shows the Item at once, empties the field for the next one and keeps the keyboard", async () => {
+    show();
+    const answer = holdLine();
+    field("amount").focus();
+    await add(" Oat   milk ", "3");
+    expect(rows().at(-1)).toBe("Oat milk: 3");
+    expect(screen.getByText("5 to buy")).toBeInTheDocument();
+    expect([field("name").value, field("amount").value]).toEqual(["", ""]);
+    expect(field("name")).toHaveFocus();
+    await add("Eggs");
+    expect(rows().slice(-2)).toEqual(["Oat milk: 3", "Eggs"]);
+    await answer();
+    expect(rows().slice(-2)).toEqual(["Oat milk: 3", "Eggs"]);
+    expect(statuses()).toContain("“Eggs” is on the list.");
+    expect(shop.items.filter((one) => one.words === "eggs")).toHaveLength(1);
+  });
+
+  it("brings the new row into sight, from under the bar to add with, and only for whoever added it", async () => {
+    const seen: HTMLElement[] = [];
+    // As in Chromium, it answers with a promise.
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      seen.push(this);
+      return Promise.resolve() as unknown as void;
+    };
+    show();
+    const answer = holdLine();
+    field("amount").focus();
+    await add("Eggs");
+    expect(seen.map((one) => one.textContent)).toEqual(["Eggs", ""]);
+    // The field, which can be out of sight where the bar scrolls along.
+    expect(seen[1]).toBe(field("name"));
+    elsewhere((items) => [...items, item("flour", "Flour")]);
+    await answer();
+    expect(rows()).toHaveLength(6);
+    expect(seen).toHaveLength(2);
+    expect(logged).not.toHaveBeenCalled();
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  });
+
+  it("makes no second line of what is there, and says that its amount was not added", async () => {
+    show();
+    await add("MILK", "9 liters");
+    expect(rows()).toHaveLength(4);
+    expect(statuses()).toContain("“MILK” is on the list already. The amount “9 liters” was not added to it.");
+    // Not sent yet, and typed again.
+    const connect = holdLine(true);
+    await add("Eggs");
+    await add("eggs");
+    expect(calls("add")).toHaveLength(2);
+    expect(rows().slice(-1)).toEqual(["Eggs: not sent yet"]);
+    // Somebody else was quicker, and theirs is here before the answer is.
+    elsewhere((items) => [...items, item("eggs", "Eggs", { addedBy: "kim", listedAt: NOW })]);
+    expect(rows().slice(-2)).toEqual(["Rice: Your Agent", "Eggs: Kim Marlowe"]);
+    await connect();
+    expect(rows()).toHaveLength(5);
+  });
+
+  it("puts what was just ticked on the list again", async () => {
+    show();
+    await tick("Bread");
+    await add("Bread", "one more");
+    expect(rows().at(-1)).toBe("Bread: one more");
+    expect(rows()).toHaveLength(4);
+    await later(UNDO_MS);
+    expect(rows().at(-1)).toBe("Bread: one more");
+  });
+
+  it("puts what was ticked with no connection on the list again, and does not say that it is there", async () => {
+    show();
+    const connect = holdLine(true);
+    await tick("Bread");
+    await add("Bread", "one more");
+    expect(rows().filter((row) => row.includes("Bread"))).toEqual(["✓ Bread: not sent yet", "Bread: one more · not sent yet"]);
+    expect(statuses().join()).not.toMatch(/on the list already/);
+    await connect();
+    expect(rows().filter((row) => row.includes("Bread"))).toEqual(["Bread: one more"]);
+  });
+
+  it("says that it is there when its tick was taken back, or somebody changed it since", async () => {
+    show();
+    await tick("Bread");
+    await later(1000);
+    holdLine(true);
+    await press("Undo: Bread");
+    edited("bread", { status: "open" });
+    await add("Bread");
+    expect(statuses()).toContain("“Bread” is on the list already.");
+    await tick("Milk");
+    edited("milk", { amount: "4 liters", version: 2 });
+    await add("Milk");
+    expect(statuses()).toContain("“Milk” is on the list already.");
+    expect(rows()).toHaveLength(4);
+  });
+
+  it("gives the typed amount to an Item that has none, and says so once it is saved", async () => {
+    show();
+    const answer = holdLine();
+    await add("bread", "2 loaves");
+    expect(statuses()).toContain("“bread” is on the list already.");
+    await answer();
+    expect(rows()[1]).toBe("Bread: 2 loaves");
+    expect(rows()).toHaveLength(4);
+    expect(statuses()).toContain("“bread” is on the list already. The amount “2 loaves” was added to it.");
+  });
+
+  it("says at once that a Child's amount does not go to the Item of somebody else", async () => {
+    show("/food/shopping", theo);
+    holdLine();
+    await add("bread", "2 loaves");
+    expect(statuses()).toContain("“bread” is on the list already. The amount “2 loaves” was not added to it.");
+  });
+
+  it("keeps in sight what could not be added when somebody else adds it, to let go of", async () => {
+    show();
+    shop.failure = new Error("Server Error");
+    await add("Eggs");
+    elsewhere((items) => [...items, item("eggs", "Eggs", { addedBy: "kim", listedAt: NOW })]);
+    expect(rows().slice(-2)).toEqual(["Eggs: Kim Marlowe", "Eggs: Not added"]);
+    expect(screen.getByText("5 to buy")).toBeInTheDocument();
+    await press("Discard Eggs");
+    expect(leaves()).toBe(true);
+  });
+
+  it("keeps what could not be added in the list with its reason, to try again or let go", async () => {
+    show();
+    shop.failure = new ConvexError("The Shopping List has 200 Items, which is the most. Take some off first");
+    await add("Eggs", "12");
+    expect(rows().at(-1)).toBe("Eggs: 12 · Not added");
+    expect(alerts()).toEqual(["“Eggs” was not added. The Shopping List has 200 Items, which is the most. Take some off first"]);
+    expect(leaves()).toBe(false);
+    await press("Try again: Eggs");
+    expect(rows().at(-1)).toBe("Eggs: 12");
+    expect(alerts()).toEqual([]);
+    expect(leaves()).toBe(true);
+    shop.failure = new Error("Server Error");
+    await add("Flour");
+    // Typed again, it is one line still.
+    shop.failure = new Error("Server Error");
+    await add("flour");
+    expect(rows().slice(-2)).toEqual(["Eggs: 12", "flour: Not added"]);
+    await press("Discard flour");
+    expect(rows().at(-1)).toBe("Eggs: 12");
+    expect(leaves()).toBe(true);
+  });
+
+  it("keeps what is typed when the backend would refuse it, and sends nothing", async () => {
+    show();
+    await add("   ");
+    expect(alerts()).toEqual([]);
+    await add("x".repeat(81));
+    expect(alerts()).toEqual(["An Item's name is at most 80 characters"]);
+    expect(field("name").value).toHaveLength(81);
+    expect(calls("add")).toEqual([]);
+  });
+});
+
+describe("done shopping", () => {
+  it("takes what is Got off the list, with what was ticked a moment ago, and says how many", async () => {
+    show();
+    await tick("Bread");
+    await press("Show what is Got");
+    const answer = holdLine();
+    await press("Done shopping");
+    expect(button("Saving…")).toHaveAttribute("aria-disabled", "true");
+    await press("Saving…");
+    await answer();
+    expect(calls("done")).toHaveLength(1);
+    expect(calls("done")[0]).toEqual({ itemIds: expect.arrayContaining(["bread", "soap"]) });
+    expect(statuses()).toContain("2 Items left the list.");
+    expect(document.body.textContent).not.toMatch(/Got: /);
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("takes along what is ticked but not sent yet", async () => {
+    show();
+    await press("Show what is Got");
+    const answer = holdLine();
+    await tick("Bread");
+    await press("Done shopping");
+    await answer();
+    expect(statuses()).toContain("2 Items left the list.");
+    expect(rows()).toHaveLength(3);
+    expect(shop.items.find((one) => one._id === "bread")).toMatchObject({ status: "away", timesBought: 1 });
+  });
+
+  it("that fails says so and leaves all there", async () => {
+    show();
+    await press("Show what is Got");
+    shop.failure = new Error("Server Error");
+    await press("Done shopping");
+    expect(alerts()).toEqual(["What is Got did not leave the list. Something went wrong. Try again."]);
+    expect(rows("Got")).toHaveLength(1);
+    expect(has("Done shopping")).toBe(true);
+  });
+});
+
+describe("changing an Item", () => {
+  it("opens in the place of its row, saves, and gives the focus back", async () => {
+    show();
+    await press("Change Bread");
+    const form = within(screen.getByRole("form", { name: "Change Bread" }));
+    expect(form.getByLabelText("Item")).toHaveFocus();
+    fireEvent.change(form.getByLabelText("Amount (optional)"), { target: { value: "2 loaves" } });
+    expect(leaves()).toBe(false);
+    const answer = holdLine();
+    for (let i = 0; i < 2; i++) await act(async () => void fireEvent.submit(screen.getByRole("form", { name: "Change Bread" })));
+    await answer();
+    expect(calls("change")).toEqual([{ itemId: "bread", version: 1, name: "Bread", amount: "2 loaves" }]);
+    expect(rows()[1]).toBe("Bread: 2 loaves");
+    expect(statuses()).toContain("“Bread” is saved.");
+    expect(button("Change Bread")).toHaveFocus();
+    expect(leaves()).toBe(true);
+  });
+
+  it("takes it off the list", async () => {
+    show();
+    await press("Change Bread");
+    const answer = holdLine();
+    await press("Take it off the list");
+    expect(calls("takeOff")).toEqual([{ itemId: "bread", version: 1 }]);
+    // The list can have it before the answer is here: that is no news from somebody else.
+    const { items } = shop;
+    elsewhere((all) => all.filter((one) => one._id !== "bread"));
+    expect(alerts()).toEqual([]);
+    elsewhere(() => items);
+    await answer();
+    expect(rows()).toHaveLength(3);
+    expect(statuses()).toContain("“Bread” is off the list.");
+  });
+
+  it("holds what is typed when somebody changes the Item meanwhile, and starts again from that when asked", async () => {
+    show();
+    await press("Change Bread");
+    const form = within(screen.getByRole("form", { name: "Change Bread" }));
+    fireEvent.change(form.getByLabelText("Amount (optional)"), { target: { value: "2 loaves" } });
+    edited("bread", { amount: "a big one", version: 2 });
+    expect(alerts()[0]).toMatch(/^This Item was changed while you were editing it/);
+    expect(form.getByLabelText("Amount (optional)")).toHaveValue("2 loaves");
+    expect(form.getByRole("group", { name: "The Item as it is now" })).toHaveTextContent("Bread · a big one");
+    await press("Load the current version");
+    expect(form.getByLabelText("Amount (optional)")).toHaveValue("a big one");
+  });
+
+  it("stays when somebody got the Item meanwhile, and says so", async () => {
+    show();
+    await press("Change Bread");
+    edited("bread", { status: "got", gotAt: NOW, gotBy: "kim" });
+    expect(screen.getByRole("form", { name: "Change Bread" })).toHaveTextContent("“Bread” is not to buy any more");
+    expect(has("Save")).toBe(false);
+    await later(UNDO_MS * 2);
+    expect(screen.getByRole("form", { name: "Change Bread" })).toBeInTheDocument();
+    await press("Cancel");
+    // Its row is there as Got for the moment that the focus takes to leave it.
+    await later(1000);
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("stays when somebody took the Item off meanwhile, which leaves no row behind", async () => {
+    show();
+    await press("Change Bread");
+    elsewhere((items) => items.filter((one) => one._id !== "bread"));
+    expect(screen.getByRole("form", { name: "Change Bread" })).toHaveTextContent("What you wrote is not saved.");
+    await press("Cancel");
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("is one at a time: what is typed about one stays when another is pressed", async () => {
+    show();
+    await press("Change Bread");
+    await press("Change Milk");
+    const form = within(screen.getByRole("form", { name: "Change Milk" }));
+    fireEvent.change(form.getByLabelText("Amount (optional)"), { target: { value: "1 liter" } });
+    await press("Change Bread");
+    expect(alerts()).toEqual(["Save or cancel what you wrote about “Milk” first."]);
+    expect(form.getByLabelText("Amount (optional)")).toHaveValue("1 liter");
+  });
+});
+
+describe("what is not saved", () => {
+  it("waits when the Member looks at another page, and goes on being sent", async () => {
+    const router = show();
+    type("name", "Flo");
+    const connect = holdLine(true);
+    await tick("Milk");
+    await act(() => router.navigate("/more"));
+    await act(() => router.navigate("/food/shopping"));
+    expect(field("name").value).toBe("Flo");
+    expect(rows()[0]).toBe("✓ Milk: 2 liters · not sent yet");
+    await act(() => router.navigate("/more"));
+    await connect();
+    expect(shop.items.find((one) => one._id === "milk")).toMatchObject({ status: "got" });
+  });
+
+  it("is said to be on its way only while something is", async () => {
+    show();
+    type("name", "Flo");
+    const connect = holdLine(true);
+    const IDLE = "No connection. What you see here may be out of date.";
+    const WAITS = "No connection. What you did is sent as soon as there is one: keep this page open.";
+    expect(statuses()).toContain(IDLE);
+    await press("Change Bread");
+    fireEvent.change(screen.getByLabelText("Amount (optional)"), { target: { value: "2 loaves" } });
+    expect(statuses()).toContain(IDLE);
+    await press("Save");
+    expect(statuses()).toContain(WAITS);
+    await connect();
+    shop.failure = new Error("Server Error");
+    await add("Flour");
+    holdLine(true);
+    // It was not added, and is not sent by itself.
+    expect(statuses()).toContain(IDLE);
+    await press("Try again: Flour");
+    expect(statuses()).toContain(WAITS);
+  });
+
+  it("is asked about at a sign-out, and is nothing that the page leaves behind", async () => {
+    const router = show();
+    const connect = holdLine(true);
+    await tick("Milk");
+    await add("Eggs");
+    expect(leaves()).toBe(false);
+    await press("Sign out");
+    expect(screen.getByText(/What you wrote about a new Item is not saved\. A tick on the Shopping List is not saved\./)).toBeInTheDocument();
+    await press("Go back to it");
+    expect(router.state.location.pathname).toBe("/food/shopping");
+    expect(leftBehind(document.title, router.state.location, history.state, { ...localStorage }, { ...sessionStorage }, logged.mock.calls)).not.toMatch(/Milk|Eggs/);
+    await press("Sign out");
+    await press("Sign out and lose it");
+    expect(signOut).toHaveBeenCalled();
+    // The browser does not ask once more, and a late answer says nothing to whoever
+    // is at the device by then.
+    expect(leaves()).toBe(true);
+    await connect();
+    expect(document.body.textContent).not.toMatch(/Milk|Eggs/);
+  });
+});
+
+describe("in the shop", () => {
+  it("keeps the screen on while the Member wants it, also after the page was out of sight", async () => {
+    let release = () => {};
+    const lock = { release: vi.fn(async () => {}), addEventListener: (_: string, heard: () => void) => (release = heard) };
+    const request = vi.fn(async () => lock);
+    Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+    show();
+    expect(request).not.toHaveBeenCalled();
+    await act(async () => void fireEvent.click(screen.getByLabelText("Keep the screen on")));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).not.toMatch(/does not keep it on/);
+    act(() => release());
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(request).toHaveBeenCalledTimes(2);
+    await act(async () => void fireEvent.click(screen.getByLabelText("Keep the screen on")));
+    expect(lock.release).toHaveBeenCalledTimes(1);
+    // One that comes after the Member changed their mind is let go.
+    let give = () => {};
+    request.mockReturnValueOnce(new Promise((resolve) => (give = () => resolve(lock))));
+    for (let i = 0; i < 2; i++) await act(async () => void fireEvent.click(screen.getByLabelText(/Keep the screen on/)));
+    await act(async () => give());
+    expect(lock.release).toHaveBeenCalledTimes(2);
+    // One that the device refuses.
+    request.mockRejectedValue(new Error("low battery"));
+    await act(async () => void fireEvent.click(screen.getByLabelText(/Keep the screen on/)));
+    expect(screen.getByText("This device does not keep it on now.")).toBeInTheDocument();
+    Reflect.deleteProperty(navigator, "wakeLock");
+  });
+
+  it("offers no such thing where the browser cannot, and says that the page does not open without a connection", () => {
+    show();
+    expect(screen.queryByLabelText("Keep the screen on")).toBeNull();
+    expect(screen.getByText(/without a connection it does not open yet/)).toBeInTheDocument();
+  });
+});

@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   hasCalendar: undefined as boolean | Error | undefined,
   // What tasks:isShown answers, or throws.
   hasTasks: undefined as boolean | Error | undefined,
+  // What shopping:isShown answers, or throws.
+  hasFood: undefined as boolean | Error | undefined,
 }));
 
 vi.mock("convex/react", async () => {
@@ -29,7 +31,7 @@ vi.mock("convex/react", async () => {
     state.asked.push(name);
     if (name === "family:get") return state.family;
     if (name === "health:people") return state.people;
-    const answer = { "proposals:pending": state.pending, "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks }[name];
+    const answer = { "proposals:pending": state.pending, "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks, "shopping:isShown": state.hasFood }[name];
     if (answer instanceof Error) throw answer;
     return answer;
   };
@@ -82,6 +84,7 @@ afterEach(() => {
   state.people = undefined;
   state.hasCalendar = undefined;
   state.hasTasks = undefined;
+  state.hasFood = undefined;
   state.signOut = () => {};
   localStorage.clear();
   state.forget.mockReset();
@@ -211,6 +214,26 @@ describe("the main navigation", () => {
       logged.mockRestore();
     });
 
+    it("has Food last, and marks it on the Shopping List", () => {
+      state.hasTasks = true;
+      state.hasFood = true;
+      showAt("/food/shopping");
+      expect(within(areas()!).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Health", "/health"], ["Tasks", "/tasks"], ["Food", "/food"]]);
+      expect(currentTabs()).toEqual(["Food"]);
+    });
+
+    it.each([
+      ["it is Off", false],
+      ["it is not known yet", undefined],
+      ["the backend does not know it", new Error("Could not find public function for 'shopping:isShown'")],
+    ])("says nothing of Food while %s, and keeps the others", (_, hasFood) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      state.hasFood = hasFood;
+      showAt("/");
+      expect(within(areas()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["Health"]);
+      logged.mockRestore();
+    });
+
     it.each([["Off", []], ["not known yet", undefined]])("has no list, nor its heading, while Health is %s", (_, people) => {
       state.people = people;
       showAt("/");
@@ -226,6 +249,7 @@ describe("the main navigation", () => {
     expect(state.asked).not.toContain("health:people");
     expect(state.asked).not.toContain("calendar:isShown");
     expect(state.asked).not.toContain("tasks:isShown");
+    expect(state.asked).not.toContain("shopping:isShown");
   });
 
   it("marks no tab on a page that does not exist", () => {

@@ -38,6 +38,7 @@ import { Proposals } from "./pages/Proposals";
 import { ProjectPage } from "./pages/Project";
 import { Projects } from "./pages/Projects";
 import { Reminder } from "./pages/Reminder";
+import { Shopping } from "./pages/Shopping";
 import { TaskPage } from "./pages/Task";
 import { TemplatePage } from "./pages/Template";
 import { Tasks } from "./pages/Tasks";
@@ -137,6 +138,8 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/tasks/projects" element={<Projects viewer={viewer} />} />
           <Route path="/tasks/project/:id" element={<ProjectPage viewer={viewer} />} />
           <Route path="/tasks/template/:id" element={<TemplatePage viewer={viewer} />} />
+          <Route path="/food" element={<Navigate to="/food/shopping" replace />} />
+          <Route path="/food/shopping" element={<Shopping viewer={viewer} />} />
           <Route path="/reminder" element={<Reminder />} />
           <Route path="/notifications" element={<Notifications viewer={viewer} />} />
           <Route path="/theme" element={<Theme viewer={viewer} />} />

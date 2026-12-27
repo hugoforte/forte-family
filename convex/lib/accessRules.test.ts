@@ -94,6 +94,17 @@ describe("decide for a Child", () => {
     }
   });
 
+  it("lets a Child at Act only do their own part in Food, and a Parent anything", () => {
+    const food = { area: "food", child: true } as const;
+    expect(decide("member", "act", "doOwn", food)).toBe("allow");
+    expect(decide("agent", "act", "doOwn", food)).toBe("allow");
+    for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
+      expect(decide("member", "act", change, food)).toBe("propose");
+      expect(decide("agent", "act", change, food)).toBe("propose");
+      expect(decide("member", "act", change, { area: "food", child: false })).toBe("allow");
+    }
+  });
+
   it("still refuses at See and proposes everything at Suggest", () => {
     expect(decide("member", "see", "doOwn", child)).toBe("refuse");
     expect(decide("member", "suggest", "doOwn", child)).toBe("propose");

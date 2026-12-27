@@ -108,6 +108,8 @@ export function describeActivity(
       return `${actor(e)} ${e.summary ?? "changed a Project"}`;
     case "task.imported":
       return `${actor(e)} brought in ${e.summary ?? "Tasks"}`;
+    case "food.changed":
+      return `${actor(e)} ${e.summary ?? "changed the Shopping List"}`;
   }
 }
 

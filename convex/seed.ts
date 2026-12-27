@@ -26,17 +26,19 @@ import {
 import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
 import { areThereProjects, insertProject } from "./lib/projects";
+import { insertItem, isListEmpty, readList, tickItem } from "./lib/shopping";
 import { type AddTask, areThereTasks, insertTask } from "./lib/tasks";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_MEMBERS, DEMO_PROJECTS, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
+import { DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEMBERS, DEMO_PROJECTS, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
-// Observations, Visits, Medications, reports, calendars, Tasks and Projects, whose
-// test accounts the end-to-end tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is
-// "true", which only previews and dev have. On a deployment whose Family has
-// started it only gives the made-up Members what they lack of these.
+// Observations, Visits, Medications, reports, calendars, Tasks, Projects and
+// Shopping List, whose test accounts the end-to-end tests sign in as. Refuses to
+// run unless the deployment's ALLOW_DEMO_SEED is "true", which only previews and
+// dev have. On a deployment whose Family has started it only gives the made-up
+// Members what they lack of these.
 export const preview = internalMutation({
   args: {},
   returns: v.null(),
@@ -63,6 +65,7 @@ export const preview = internalMutation({
     await seedCalendars(ctx);
     await seedTasks(ctx);
     await seedProjects(ctx);
+    await seedShopping(ctx);
     return null;
   },
 });
@@ -112,6 +115,20 @@ async function seedProjects(ctx: MutationCtx): Promise<void> {
     for (const { section, ...task } of tasks) {
       await seedTask(ctx, { ...task, subtasks: [], shownTo: fields.shownTo, projectId: project._id, ...(section !== undefined && { sectionId: project.sections[section].id }) });
     }
+  }
+}
+
+// The made-up Shopping List, when nothing was ever on it, by the Members who are
+// there and may put something on it.
+async function seedShopping(ctx: MutationCtx): Promise<void> {
+  if (!(await isListEmpty(ctx))) return;
+  for (const { addedBy, got, ...fields } of DEMO_ITEMS) {
+    const member = await memberOf(ctx, addedBy);
+    if (!member || (await levelFor(ctx, { kind: "member", member }, "food")) !== "act") continue;
+    const caller = { kind: "member", member } as const;
+    await insertItem(ctx, caller, fields);
+    const newest = got && (await readList(ctx, caller)).open.at(-1);
+    if (newest) await tickItem(ctx, caller, { itemId: newest._id, version: newest.version, got });
   }
 }
 

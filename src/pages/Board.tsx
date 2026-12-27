@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { NO_SECTION } from "../lib/tasks";
 import { useBoardDrag } from "./boardDrag";
+import { SETTLES_MS } from "./hasMoved";
 import type { Project } from "./openProject";
 import { inText, type Moves, type Place } from "./taskMoves";
-import { SETTLES_MS, type Card } from "./TaskRows";
+import type { Card } from "./TaskRows";
 import { useTicks, type TaskRow } from "./taskTicks";
 
 // A Project as columns, one for each section, side by side and wider than a phone.

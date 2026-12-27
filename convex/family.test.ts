@@ -232,6 +232,23 @@ describe("seed.preview", () => {
     expect((await seeded()).map((project) => project.length - 3)).toEqual([2, 1]);
   });
 
+  it("seeds a made-up Shopping List once, by the Members who are there and may add to it", async () => {
+    const t = newTest();
+    vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    await t.mutation(internal.seed.preview, {});
+    await t.mutation(internal.seed.preview, {});
+    const items = async () => await t.run(async (ctx) => (await ctx.db.query("shoppingItems").collect()).map(({ name, status }) => [name, status]));
+    expect(await items()).toEqual([["Oranges", "open"], ["Strawberry jam", "open"], ["Rice", "open"], ["Dish soap", "open"], ["Matches", "got"]]);
+    // As a preview from before Food is, where Sam may only see it.
+    await t.run(async (ctx) => {
+      for (const item of await ctx.db.query("shoppingItems").collect()) await ctx.db.delete("shoppingItems", item._id);
+      const sam = (await ctx.db.query("members").collect()).find((m) => m.email === "e2e-child@example.org")!;
+      await ctx.db.insert("access", { subjectKind: "member", memberId: sam._id, area: "food", level: "see" });
+    });
+    await t.mutation(internal.seed.preview, {});
+    expect((await items()).map(([name]) => name)).toEqual(["Oranges", "Rice", "Dish soap", "Matches"]);
+  });
+
   it("leaves a started Family alone", async () => {
     const t = newTest();
     vi.stubEnv("ALLOW_DEMO_SEED", "true");

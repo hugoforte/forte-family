@@ -67,6 +67,9 @@ export const activityActionValidator = v.union(
   v.literal("task.changed"),
   v.literal("project.changed"),
   v.literal("task.imported"),
+  // An Item taken off the Shopping List, and what an Agent changed there; the
+  // summary says which.
+  v.literal("food.changed"),
 );
 
 export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
@@ -967,6 +970,30 @@ export default defineSchema({
     // "applied" or "proposed".
     status: v.string(),
   }).index("by_member_key", ["memberId", "key"]),
+
+  // The Shopping List (ADR-0015): one row for each thing, which is put on the list
+  // again when it is needed again (lib/shopping.ts).
+  shoppingItems: defineTable({
+    name: v.string(),
+    // The name without capitals, by which the row is found.
+    words: v.string(),
+    // As it was typed: "2 liters", "a big one".
+    amount: v.optional(v.string()),
+    // "open", "got" or "away" (Item in shoppingRules.ts).
+    status: v.string(),
+    listedAt: v.number(),
+    // Absent once that Member was removed, and for the Family Agent.
+    addedBy: v.optional(v.id("members")),
+    // Added by the Agent of that Member, or by the Family Agent.
+    byAgent: v.optional(v.boolean()),
+    gotAt: v.optional(v.number()),
+    gotBy: v.optional(v.id("members")),
+    timesBought: v.number(),
+    // One more each time that it is put on, changed or taken off.
+    version: v.number(),
+  })
+    .index("by_words", ["words"])
+    .index("by_status_gotAt", ["status", "gotAt"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

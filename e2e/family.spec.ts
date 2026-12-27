@@ -336,6 +336,45 @@ test("a Task changed in another browser is not overwritten, and what was typed s
   await expect(form.getByLabel("Notes")).toHaveValue("On a dry day.");
 });
 
+test("two Members put the same thing on the Shopping List, which has it once, and a late tick leaves what was changed since", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const { held, hold, letThrough } = await holdChanges(child, "shopping");
+  const name = `Pretzels ${Date.now()}`;
+  const box = (page: Page) => page.getByRole("checkbox", { name: `Got: ${name}` });
+  const row = (page: Page) => page.getByRole("list", { name: "To buy" }).getByRole("listitem").filter({ hasText: name });
+  for (const page of [parent, child]) {
+    await page.goto("/food/shopping");
+    await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
+    await page.getByRole("textbox", { name: "Add an Item" }).fill(name);
+  }
+  // The Child's is on its way while the Parent's is saved.
+  await child.keyboard.press("Enter");
+  await expect(row(child)).toContainText("not sent yet");
+  expect(held).toEqual(["shopping:add"]);
+  await parent.keyboard.press("Enter");
+  await expect(box(parent)).toBeVisible();
+  letThrough();
+  await expect(child.getByRole("status").filter({ hasText: `“${name}” is on the list already.` })).toBeVisible();
+  for (const page of [parent, child]) await expect(row(page)).toHaveCount(1);
+
+  hold();
+  await tick(box(child));
+  await expect(row(child)).toContainText("not sent yet");
+  await parent.getByRole("button", { name: `Change ${name}` }).click();
+  const form = parent.getByRole("form", { name: `Change ${name}` });
+  await form.getByLabel("Amount (optional)").fill("one for each");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(row(child)).toContainText("one for each");
+  letThrough();
+  await expect(child.getByRole("alert").filter({ hasText: `“${name}” is still to buy: somebody changed it` })).toBeVisible();
+  await expect(box(child)).not.toBeChecked();
+
+  await tick(box(parent));
+  await expect(row(child)).toContainText("Got by Pat Example");
+  for (const page of [parent, child]) await expect(row(page)).toHaveCount(0, { timeout: 20_000 });
+});
+
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {
   const { held } = await holdChanges(page, "health");
   // Playwright presses "Leave" when the browser asks before a page goes.
@@ -708,7 +747,7 @@ test("a Child asks to share a Visit with the other Child, takes that back and as
 
 // Keeps each change of one Area on its way, from now on, until `letThrough`.
 // `held` has the names of those kept since the last `hold`.
-async function holdChanges(page: Page, area: "health" | "tasks"): Promise<{ held: string[]; hold: () => void; letThrough: () => void }> {
+async function holdChanges(page: Page, area: "health" | "tasks" | "shopping"): Promise<{ held: string[]; hold: () => void; letThrough: () => void }> {
   const held: string[] = [];
   let sends: (() => void)[] = [];
   let isHolding = true;
