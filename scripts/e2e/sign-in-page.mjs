@@ -21,7 +21,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { NOT_JUDGED, REACHED } from "./sign-in-outcomes.mjs";
+import { verdictOn } from "./sign-in-outcomes.mjs";
 
 const MOST_TIMES = 20;
 // WorkOS takes 10 sign-ins a minute for one address, and the other jobs sign the
@@ -31,21 +31,6 @@ const EVERY_MS = 15_000;
 const times = Number(process.env.E2E_SIGN_IN_TIMES || 1);
 if (!Number.isInteger(times) || times < 1 || times > MOST_TIMES) throw new Error(`E2E_SIGN_IN_TIMES has to be a whole number from 1 to ${MOST_TIMES}`);
 
-/** @typedef {{ type: string, description?: string }} Note */
-/** @typedef {{ status: string, annotations?: Note[] }} Result */
-
-/**
- * The words for a note of the test, and none for anything else it may hold.
- * @param {Record<string, string>} words
- * @param {Result | undefined} result
- * @param {string} type
- */
-function said(words, result, type) {
-  const note = result?.annotations?.filter((one) => one.type === type).at(-1)?.description;
-  return note !== undefined && Object.hasOwn(words, note) ? words[note] : undefined;
-}
-
-/** @returns {Promise<{ kind: "in" | "notJudged" | "failed", text: string }>} */
 async function signInOnce() {
   const folder = mkdtempSync(join(tmpdir(), "sign-in-page-"));
   try {
@@ -57,21 +42,16 @@ async function signInOnce() {
       shell: process.platform === "win32",
       env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_FILE: report, DEBUG: "" },
     });
-    await new Promise((resolve, reject) => child.on("error", reject).on("close", resolve));
-    /** @type {Result[]} */
+    /** @type {number | null} */
+    const code = await new Promise((resolve, reject) => child.on("error", reject).on("close", resolve));
     let results = [];
     try {
       const { suites } = JSON.parse(readFileSync(report, "utf8"));
       results = suites[0].specs[0].tests[0].results;
     } catch {
-      // Not why: the error may repeat what it could not read.
-      return { kind: "failed", text: "Playwright ended without a result" };
+      // No word of why: the error may repeat what it could not read. No result is a failure.
     }
-    // AuthKit's fault at the second try does not take back what the first one found.
-    const last = results.filter(({ status }) => status !== "skipped").at(-1) ?? results.at(-1);
-    if (last?.status === "passed") return { kind: "in", text: `signed in${results.length > 1 ? ", at the second try" : ""}` };
-    if (last?.status === "skipped") return { kind: "notJudged", text: said(NOT_JUDGED, last, "notJudged") ?? "skipped" };
-    return { kind: "failed", text: `the app did not take the Parent in. It came as far as: ${said(REACHED, last, "reached") ?? "nowhere"}` };
+    return verdictOn(code, results);
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   }

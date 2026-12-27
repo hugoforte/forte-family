@@ -38,16 +38,19 @@ test("a Parent signs in through AuthKit's pages, and comes back to the page they
   await page.goto("/family");
   const [asked] = await Promise.all([
     page.waitForRequest((request) => new URL(request.url()).pathname === "/user_management/authorize", { timeout: PATIENCE }),
-    page.getByRole("button", { name: "Sign in" }).click().then(() => reached("app")),
+    // A click waits for the page that it opens, unless it is told not to.
+    page.getByRole("button", { name: "Sign in" }).click({ noWaitAfter: true }).then(() => reached("app")),
   ]);
   // AuthKit answers a wrong one with an error page, which looks like its own fault.
   const { searchParams } = new URL(asked.url());
   expect(searchParams.get("client_id")).toBe(process.env.VITE_WORKOS_CLIENT_ID);
   expect(searchParams.get("redirect_uri")).toBe(`${here}/callback`);
-  await page.waitForURL((url) => url.origin !== here, { timeout: PATIENCE, waitUntil: "commit" });
 
   const email = page.locator('input[type="email"]');
-  await judgeOnlyIf("notOpen", () => email.waitFor({ timeout: PATIENCE }));
+  await judgeOnlyIf("notOpen", async () => {
+    await page.waitForURL((url) => url.origin !== here, { timeout: PATIENCE, waitUntil: "commit" });
+    await email.waitFor({ timeout: PATIENCE });
+  });
   reached("authkit");
   const field = page.locator('input[type="password"]');
   await judgeOnlyIf("noPassword", async () => {

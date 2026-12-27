@@ -20,11 +20,13 @@ const LEFT = ["playwright-report", "test-results"];
 // Where Node and Playwright keep the code that they compiled, and nothing of a page.
 const CACHES = ["node-compile-cache", "playwright-transform-cache"];
 
-/** @typedef {"in" | "closed" | "human" | "refused" | "busy" | "broken" | "brokenThenClosed" | "misled"} Ending */
+/** @typedef {"in" | "closed" | "stalled" | "human" | "refused" | "busy" | "broken" | "brokenThenClosed" | "misled"} Ending */
 /** @type {Record<Ending, { code: number, words: string }>} */
 const ENDINGS = {
   in: { code: 0, words: "signed in (" },
   closed: { code: 0, words: NOT_JUDGED.notOpen },
+  // AuthKit never answers.
+  stalled: { code: 0, words: NOT_JUDGED.notOpen },
   human: { code: 0, words: NOT_JUDGED.noPassword },
   refused: { code: 0, words: NOT_JUDGED.notLetIn },
   busy: { code: 0, words: NOT_JUDGED.notTraded },
@@ -52,6 +54,7 @@ async function madeUp(ending) {
   const authkit = await serve((req, res) => {
     const { pathname } = new URL(req.url ?? "/", "http://authkit");
     if (pathname === "/user_management/authorize") visits++;
+    if (ending === "stalled") return;
     req.resume();
     res.setHeader("Access-Control-Allow-Origin", "*");
     if (pathname === "/user_management/authenticate") return res.writeHead(ending === "busy" ? 429 : 200).end(secrets.session);
