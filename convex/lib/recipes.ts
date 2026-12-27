@@ -241,10 +241,11 @@ export async function addRecipe(ctx: MutationCtx, caller: Caller, raw: unknown):
 export async function countRead(ctx: MutationCtx, caller: Caller): Promise<void> {
   await requireAccess(ctx, caller, "food", "doOwn");
   if (caller.kind !== "member" || !mayTick(await viewerOf(ctx, caller))) throw new ConvexError(ONLY_A_MEMBER_READS);
+  // Where the Family lives, this day may begin in the evening and go on tomorrow.
   const day = new Date().toISOString().slice(0, 10);
   const row = await readsOf(ctx, caller.member._id);
   const count = row?.day === day ? row.count : 0;
-  if (count >= MAX_READS) throw new ConvexError(`You had ${MAX_READS} pages read today, which is the most. Paste the Recipe, or try again tomorrow`);
+  if (count >= MAX_READS) throw new ConvexError(`You had ${MAX_READS} pages read today, which is the most. Paste the Recipe, or try again a day later`);
   if (row) await ctx.db.patch("recipeReads", row._id, { day, count: count + 1 });
   else await ctx.db.insert("recipeReads", { memberId: caller.member._id, day, count: 1 });
 }

@@ -12,7 +12,7 @@ type Read = typeof import("./lib/readPage").readPage;
 const net = vi.hoisted(() => ({ read: undefined as unknown as Read, asked: [] as string[] }));
 vi.mock("./lib/readPage", () => ({ readPage: (async (link) => (net.asked.push(link), await net.read(link))) satisfies Read }));
 
-const ENOUGH_READ = "You had 20 pages read today, which is the most. Paste the Recipe, or try again tomorrow";
+const ENOUGH_READ = "You had 20 pages read today, which is the most. Paste the Recipe, or try again a day later";
 const LINK = "https://www.example.com/secret-pie";
 const PIE = { "@type": "Recipe", name: "Secret pie", recipeYield: "4", totalTime: "PT1H", recipeIngredient: ["2 secret leeks"], recipeInstructions: "Bake it.", image: "https://example.com/secret.jpg" };
 const FOUND = { name: "Secret pie", servings: "4", time: "1 h", ingredients: "2 secret leeks", steps: "Bake it.", link: LINK };
