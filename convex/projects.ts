@@ -45,9 +45,9 @@ export const finish = mutation({
   handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "project.finish", args),
 });
 
-// With the number of Tasks that the caller was told go with it.
+// With the Tasks that the caller was told go with it: how many, and which ones.
 export const remove = mutation({
-  args: { projectId: v.string(), version: v.number(), tasks: v.number() },
+  args: { projectId: v.string(), version: v.number(), tasks: v.number(), which: v.optional(v.string()) },
   handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "project.delete", args),
 });
 

@@ -5,7 +5,7 @@ import { expect } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { AccessLevel } from "./lib/accessRules";
-import { sortAtOf } from "./lib/taskRules";
+import { markOf, sortAtOf } from "./lib/taskRules";
 import type { AddTask, ChangeTask } from "./lib/tasks";
 import { describeActivity } from "../src/lib/activity";
 import { familyWithParentAndChild, newTest } from "./test.setup";
@@ -114,6 +114,11 @@ export const form = async (f: Family, taskId: string, over: Partial<ChangeTask> 
   return { taskId, version, title, assigneeId: assignee?._id, dueDay, dueMinutes, timeZone, notes, subtasks: subtasks.map(({ id, title }) => ({ id, title })), ...over };
 };
 export const change = async (f: Family, as: Person, taskId: string, over: Partial<ChangeTask>) => await f.as[as].mutation(api.tasks.change, await form(f, taskId, over, as));
+// What the app sends when it asked about all the Tasks of a Project.
+export const toldOf = async (f: Pick<Family, "t">, projectId: string) => {
+  const inIt = (await all(f.t)).filter((task) => task.projectId === projectId).map((task) => task._id);
+  return { tasks: inIt.length, which: markOf(inIt) };
+};
 export const waiting = async (f: Family) => (await f.as.pat.query(api.proposals.pending, {})).entries;
 export const lines = async (f: Family) => (await f.as.alex.query(api.activity.recent, {})).filter((e) => e.area === "tasks").map((e) => describeActivity(e));
 export const approve = async (f: Family, approve = true) => await f.as.pat.mutation(api.proposals.decide, { proposalId: (await waiting(f))[0]._id, approve });

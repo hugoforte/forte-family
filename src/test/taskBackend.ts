@@ -5,7 +5,7 @@ import { ConvexError } from "convex/values";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { AccessLevel, Decision } from "../../convex/lib/accessRules";
 import { nextDay, parseRepeats, ruleFor, type TaskRule } from "../../convex/lib/taskRepeats";
-import { decideProject, decideTask, MAX_FINISHED_SHOWN, mayChooseWhoSees, maySeeTask, parseProject, parseShownTo, parseTask, sortAtOf, type ShownTask, type Viewer } from "../../convex/lib/taskRules";
+import { decideProject, decideTask, markOf, MAX_FINISHED_SHOWN, mayChooseWhoSees, maySeeTask, parseProject, parseShownTo, parseTask, sortAtOf, type ShownTask, type Viewer } from "../../convex/lib/taskRules";
 
 // The Tasks and Projects of a made-up Family in memory, for the tests of the
 // pages: who sees one and what they may do with it comes from the same rules as
@@ -251,15 +251,16 @@ function applyToProject(name: string, args: Asked): Result {
     return APPLIED;
   }
   if (args.version !== p.version) throw new ConvexError("This Project changed since; look at it again");
+  const isSame = args.tasks === inside(p).length && args.which === markOf(inside(p).map(({ _id }) => _id));
   if (name === "projects:remove") {
-    if (args.tasks !== inside(p).length) throw new ConvexError("This Project changed since; look at it again");
+    if (!isSame) throw new ConvexError("This Project changed since; look at it again");
     if (isAsked(decideProject(viewer, { ask: "delete", ownerId, holdsOthers: holdsOthers(p) }))) return PROPOSED;
     put(null);
     return APPLIED;
   }
   const { sections, ...fields } = parseProject(args);
   const isShownAnew = args.shownTo !== undefined && args.shownTo !== p.shownTo;
-  if (isShownAnew && args.tasks !== inside(p).length) throw new ConvexError("This Project changed since; look at it again");
+  if (isShownAnew && !isSame) throw new ConvexError("This Project changed since; look at it again");
   if (isAsked(decideProject(viewer, isShownAnew ? { ask: "show", ownerId, holdsOthers: holdsOthers(p) } : { ask: "change", ownerId }))) return PROPOSED;
   put({ ...fields, sections: sections.map((s, i) => ({ id: s.id ?? `n${i}`, name: s.name })), ...(isShownAnew && { shownTo: parseShownTo(args.shownTo) }), version: p.version + 1 });
   return APPLIED;
@@ -359,6 +360,15 @@ export const convexReact = {
     useLive();
     return Object.fromEntries(Object.entries(queries).map(([key, { query, args }]) => [key, answerOf(getFunctionName(query), args)]));
   },
+  // Asks once, and throws what is refused.
+  useConvex: () => ({
+    query: async (query: Query, args: Asked) => {
+      await backend.answer;
+      const answer = answerOf(getFunctionName(query), args);
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  }),
   usePaginatedQuery: () => ({ results: [], status: "LoadingFirstPage", loadMore: () => {} }),
   useMutation: (mutation: Query) => async (args: Asked) => {
     const name = getFunctionName(mutation);

@@ -197,6 +197,18 @@ export function parseShownTo(raw: unknown): TaskShownTo {
 export type SectionInput = { id?: string; name: string };
 export type ProjectFields = { name: string; color: ProjectColor; sections: SectionInput[] };
 
+// Which Tasks these are, in one word: the same for the same ones in any order, and
+// another one as soon as one of them is another. A page sends it for the Tasks
+// that its question was about, and the server makes it of those that are there.
+export function markOf(taskIds: readonly string[]): string {
+  let [a, b] = [0, 0];
+  for (const char of [...taskIds].sort().join()) {
+    a = Math.imul(a ^ char.charCodeAt(0), 0x9e3779b1) + 1;
+    b = Math.imul(b ^ char.charCodeAt(0), 0x5f356495) + (a >>> 15);
+  }
+  return `${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+}
+
 function parseSections(raw: unknown): SectionInput[] {
   if (!given(raw)) return [];
   if (!Array.isArray(raw)) throw new ConvexError("Sections are a list");

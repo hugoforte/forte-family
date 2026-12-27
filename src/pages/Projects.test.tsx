@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_FINISHED_SHOWN } from "../../convex/lib/taskRules";
+import { markOf, MAX_FINISHED_SHOWN } from "../../convex/lib/taskRules";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
 import { backend, dana, kim, project, refresh, startBackend, task, theo, type StoredProject } from "../test/taskBackend";
@@ -570,6 +570,19 @@ describe("the form of a Project", () => {
     expect(screen.getByText("Saved.")).toBeInTheDocument();
   });
 
+  it("asks again when another Task took the place of one while the question was open, though there are as many", async () => {
+    await change("/tasks/project/party");
+    type("Who sees it", "everyone");
+    const [first, ...others] = backend.tasks.filter((t) => t.projectId === "party");
+    backend.tasks = [...backend.tasks.filter((t) => t !== first), task("ring", "Hide the ring", { projectId: "party" })];
+    expect(others).toHaveLength(1);
+    await press("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("This Project changed since; look at it again");
+    refresh();
+    await press("Save");
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+  });
+
   it("names who will no longer see them, and what comes of their part", async () => {
     await change();
     type("Who sees it", "parents");
@@ -739,6 +752,7 @@ describe("the end of a Project", () => {
 
   it("can be to delete it, which asks with the count and says that only the Backup brings it back", async () => {
     const router = show();
+    const ofShed = backend.tasks.filter((t) => t.projectId === "shed").map((t) => t._id);
     confirmed.mockReturnValue(false);
     await press("Delete");
     expect(confirmed).toHaveBeenCalledExactlyOnceWith(
@@ -747,12 +761,42 @@ describe("the end of a Project", () => {
     expect(backend.calls).toEqual([]);
     confirmed.mockReturnValue(true);
     await press("Delete");
-    expect(sent("projects:remove")).toEqual([{ projectId: "shed", version: 1, tasks: 5 }]);
+    expect(sent("projects:remove")).toEqual([{ projectId: "shed", version: 1, tasks: 5, which: markOf(ofShed) }]);
     expect(router.state.location.pathname).toBe("/tasks/projects");
     expect(router.state.historyAction).toBe("REPLACE");
     expect(screen.getByRole("status")).toHaveTextContent("“Paint the shed” was deleted.");
     expect(screen.getByRole("status")).toHaveFocus();
     expect(rows("Projects")).toHaveLength(3);
+  });
+
+  it("is about the done ones too that are not on the page, and asks once however often it is pressed", async () => {
+    backend.tasks = [...backend.tasks, ...Array.from({ length: 30 }, (_, i) => task(`t${i}`, `Number ${i}`, { projectId: "shed", doneAt: NOW - 90_000 - i }))];
+    const router = show();
+    let connect = () => {};
+    backend.answer = new Promise<void>((resolve) => (connect = resolve));
+    await press("Delete");
+    await press("Delete");
+    expect(confirmed).not.toHaveBeenCalled();
+    await act(async () => connect());
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Its 35 Tasks, done or not"));
+    expect(sent("projects:remove")).toHaveLength(1);
+    expect(router.state.location.pathname).toBe("/tasks/projects");
+  });
+
+  it("asks nothing on another page, when the done ones came too late, and says when they do not come", async () => {
+    backend.tasks = [...backend.tasks, ...Array.from({ length: 30 }, (_, i) => task(`t${i}`, `Number ${i}`, { projectId: "shed", doneAt: NOW - 90_000 - i }))];
+    const router = show();
+    let connect = () => {};
+    backend.answer = new Promise<void>((resolve) => (connect = resolve));
+    await press("Delete");
+    await act(async () => void router.navigate("/tasks/projects"));
+    await act(async () => connect());
+    expect(confirmed).not.toHaveBeenCalled();
+    await act(async () => void router.navigate("/tasks/project/shed"));
+    backend.answers["projects:project"] = new ConvexError("There is no such Project, or you may not open it");
+    await press("Delete");
+    expect(main()).toHaveTextContent("There is no such Project, or you may not open it");
+    expect(confirmed).not.toHaveBeenCalled();
   });
 
   it("asks in the words of one Task, or of none", async () => {

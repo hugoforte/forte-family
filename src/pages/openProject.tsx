@@ -1,6 +1,6 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
-import { PROJECT_COLORS, TASK_SHOWN_TO, type ProjectColor, type TaskShownTo } from "../../convex/lib/taskRules";
+import { markOf, PROJECT_COLORS, TASK_SHOWN_TO, type ProjectColor, type TaskShownTo } from "../../convex/lib/taskRules";
 import type { TypedLine } from "./LineFields";
 import { openForm } from "./openForm";
 
@@ -9,6 +9,11 @@ import { openForm } from "./openForm";
 
 export type Project = FunctionReturnType<typeof api.projects.project>;
 export type ProjectRow = FunctionReturnType<typeof api.projects.list>["projects"][number];
+
+// The Tasks that a question about all of them is about, for the change that
+// follows: the server refuses it when there are others by then. The Project has to
+// be here with all its done ones.
+export const toldOf = ({ openCount, doneCount, tasks, done }: Project) => ({ tasks: openCount + doneCount, which: markOf([...tasks, ...done].map(({ _id }) => _id)) });
 
 export type TypedProject = { name: string; color: ProjectColor; shownTo: TaskShownTo; sections: TypedLine[] };
 

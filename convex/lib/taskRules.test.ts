@@ -7,6 +7,7 @@ import {
   decideProject,
   decideTask,
   isOwnersAlone,
+  markOf,
   MAX_NAME,
   MAX_SECTIONS,
   MAX_SUBTASKS,
@@ -217,6 +218,20 @@ describe("what a Project holds", () => {
     ];
     for (const [over, message] of TABLE) expect(refusal(over)).toBe(message);
     expect(refusal({ name: "x".repeat(MAX_NAME), sections: Array.from({ length: MAX_SECTIONS }, () => ({ name: "x".repeat(MAX_NAME) })) })).toBe("no refusal");
+  });
+});
+
+describe("the mark of some Tasks", () => {
+  const ids = Array.from({ length: 200 }, (_, i) => `${(i * 7919).toString(36)}tasks`);
+
+  it("is the same in any order", () => {
+    expect(markOf([...ids].reverse())).toBe(markOf(ids));
+    expect(markOf(ids)).toMatch(/^[0-9a-z]+-[0-9a-z]+$/);
+  });
+
+  it("is another one when one of them is another, is missing or came in", () => {
+    const marks = [ids, ...ids.flatMap((_, at) => [ids.toSpliced(at, 1), ...["another", "b", "c"].map((other) => ids.toSpliced(at, 1, other))]), [...ids, "another"], []].map(markOf);
+    expect(new Set(marks).size).toBe(marks.length);
   });
 });
 

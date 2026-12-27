@@ -13,7 +13,7 @@ import { ACCESS_LEVELS } from "./lib/accessRules";
 import { releaseProjectsOf, sweepProject, type AddProject, type ChangeProject } from "./lib/projects";
 import { applyOrPropose } from "./lib/proposals";
 import { listFinished, listProjects, listTasks, NO_SUCH_PROJECT, NO_SUCH_TASK, readProject } from "./lib/taskAccess";
-import { MAX_IN_PROJECT, MAX_OPEN_IN_PROJECT, MAX_OPEN_PROJECTS, MAX_OPEN_TASKS, MAX_SECTIONS, MAX_SUBTASKS, MAX_TASK_NOTES, MAX_TASK_TITLE, sortAtOf } from "./lib/taskRules";
+import { markOf, MAX_IN_PROJECT, MAX_OPEN_IN_PROJECT, MAX_OPEN_PROJECTS, MAX_OPEN_TASKS, MAX_SECTIONS, MAX_SUBTASKS, MAX_TASK_NOTES, MAX_TASK_TITLE, sortAtOf } from "./lib/taskRules";
 import { releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
 import schema from "./schema";
 import { modules } from "./test.setup";
@@ -28,6 +28,7 @@ import {
   form,
   lines,
   MILK,
+  newest,
   NOBODY,
   NOW,
   PEOPLE,
@@ -37,6 +38,7 @@ import {
   refusal,
   setAccess,
   TODAY,
+  toldOf,
   waiting,
   type As,
   type Family,
@@ -125,7 +127,11 @@ const FUNCTIONS: Record<string, ProjectFunction> = {
     changes: true,
   },
   "projects:remove": {
-    call: (as, projectId) => as.mutation(api.projects.remove, { projectId, version: 1, tasks: 2 }),
+    // Whoever may not read it says so all the same.
+    call: async (as, projectId) => {
+      const seen = await as.query(api.projects.project, { projectId, doneLimit: 20 }).catch(() => null);
+      return await as.mutation(api.projects.remove, { projectId, version: 1, tasks: 2, which: seen ? markOf([...seen.tasks, ...seen.done].map(({ _id }) => _id)) : "unknown" });
+    },
     core: kind("project.delete", (projectId) => ({ projectId, version: 1, tasks: 2 })),
     opens: "one",
     changes: true,
@@ -167,13 +173,13 @@ const start = async (f: Family, as: Person, over: Partial<AddProject> = {}) => {
 };
 // What the app sends to change one: all that its form holds.
 const edit = async (f: Family, projectId: string, over: Partial<ChangeProject> = {}, as: Person = "pat"): Promise<ChangeProject> => {
-  const { name, color, sections, version, openCount, doneCount } = await open(f, projectId, as);
-  return { projectId, version, name, color: color as ChangeProject["color"], sections, ...(over.shownTo && { tasks: openCount + doneCount }), ...over };
+  const { name, color, sections, version } = await open(f, projectId, as);
+  return { projectId, version, name, color: color as ChangeProject["color"], sections, ...(over.shownTo && (await toldOf(f, projectId))), ...over };
 };
 const alter = async (f: Family, as: Person, projectId: string, over: Partial<ChangeProject>) => await f.as[as].mutation(api.projects.change, await edit(f, projectId, over, as));
 const remove = async (f: Family, as: Person, projectId: string) => {
-  const { version, openCount, doneCount } = await open(f, projectId, as);
-  return await f.as[as].mutation(api.projects.remove, { projectId, version, tasks: openCount + doneCount });
+  const { version } = await open(f, projectId, as);
+  return await f.as[as].mutation(api.projects.remove, { projectId, version, ...(await toldOf(f, projectId)) });
 };
 const SHOWN_CHANGED = "Who sees that Project changed since; look at it again";
 const ONLY_THE_OWNER = "Only the Owner says who sees this Task";
@@ -190,7 +196,7 @@ describe("every function of Projects", () => {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
       if (args.type === "any") continue;
-      expect([name, Object.keys(args.value!).filter((arg) => !["limit", "doneLimit", "projectId", "finished", "version", "tasks"].includes(arg))]).toEqual([name, []]);
+      expect([name, Object.keys(args.value!).filter((arg) => !["limit", "doneLimit", "projectId", "finished", "version", "tasks", "which"].includes(arg))]).toEqual([name, []]);
     }
   });
 
@@ -499,7 +505,7 @@ describe("who sees a Project", () => {
     expect(await refusal(read(f, present, "sam"))).toBe(NO_SUCH_TASK);
     // No other change hangs on it.
     expect(await alter(f, "pat", _id, { name: "Shed" })).toEqual({ status: "applied" });
-    expect(await f.as.pat.mutation(api.projects.change, { ...told, version: 2, tasks: 1 })).toEqual({ status: "applied" });
+    expect(await f.as.pat.mutation(api.projects.change, { ...told, version: 2, ...(await toldOf(f, _id)) })).toEqual({ status: "applied" });
     // The same for a Parent's yes, which can come days later.
     const sams = await start(f, "sam", { shownTo: "owner" });
     await add(f, "pat", { projectId: sams._id, shownTo: "owner" });
@@ -507,6 +513,42 @@ describe("who sees a Project", () => {
     const later = await add(f, "alex", { projectId: sams._id, shownTo: "owner", title: "Hide the present" });
     expect(await refusal(approve(f))).toBe(changed);
     expect(await refusal(read(f, later, "robin"))).toBe(NO_SUCH_TASK);
+  });
+
+  it("changes only for the Tasks that whoever changes it was told of, also when there are as many others", async () => {
+    const f = await everybody();
+    const { _id } = await start(f, "sam", { shownTo: "owner" });
+    const place = { projectId: _id, shownTo: "owner" as const };
+    const first = await add(f, "alex", place);
+    await add(f, "sam", place);
+    // Sam asks. Before a Parent says yes, one Task goes and another one comes.
+    expect(await alter(f, "sam", _id, { shownTo: "everyone" })).toMatchObject({ status: "proposed" });
+    await f.as.alex.mutation(api.tasks.remove, { taskId: first, version: 1 });
+    const present = await add(f, "alex", { ...place, title: "Hide the present" });
+    const changed = "This Project changed since; look at it again";
+    expect(await refusal(approve(f))).toBe(changed);
+    expect(await refusal(read(f, present, "robin"))).toBe(NO_SUCH_TASK);
+    // The same for a page that was open meanwhile, and when one moves out and another in.
+    const told = await edit(f, _id, { shownTo: "everyone" });
+    await change(f, "alex", present, { projectId: null, shownTo: "parents" });
+    await add(f, "alex", place);
+    expect(await refusal(f.as.pat.mutation(api.projects.change, told))).toBe(changed);
+    // A tick brings none in.
+    const again = await edit(f, _id, { shownTo: "everyone" });
+    await f.as.sam.mutation(api.tasks.tick, { taskId: (await newest(f.t))._id, done: true });
+    expect(await f.as.pat.mutation(api.projects.change, again)).toEqual({ status: "applied" });
+  });
+
+  it("changes for no page of a version that said only how many Tasks, but where there are none", async () => {
+    const f = await everybody();
+    const { _id } = await start(f, "pat", { shownTo: "parents" });
+    const old = async (over: Partial<ChangeProject>) => await f.as.pat.mutation(api.projects.change, { ...(await edit(f, _id, over)), which: undefined });
+    expect(await old({ shownTo: "everyone" })).toEqual({ status: "applied" });
+    await add(f, "pat", { projectId: _id });
+    const updated = "The app was updated since. Load the page again, then ask for it once more";
+    expect(await refusal(old({ shownTo: "parents" }))).toBe(updated);
+    expect(await old({ name: "Shed" })).toEqual({ status: "applied" });
+    expect(await refusal(f.as.pat.mutation(api.projects.remove, { projectId: _id, version: 3, tasks: 1 }))).toBe(updated);
   });
 
   it("is who sees each Task in it, at once, wider and narrower", async () => {
@@ -944,7 +986,13 @@ describe("a deleted Project", () => {
     // Nor when it is another one now than whoever deletes it was shown.
     await alter(f, "alex", _id, { name: "Paint the house" });
     expect(await refusal(f.as.pat.mutation(api.projects.remove, { ...told, tasks: 1 }))).toBe("This Project changed since; look at it again");
-    expect(await f.as.pat.mutation(api.projects.remove, { ...told, version: 2, tasks: 1 })).toEqual({ status: "applied" });
+    // Nor another one in the place of the one that was named.
+    const agreed = { projectId: _id, version: 2, ...(await toldOf(f, _id)) };
+    await f.as.pat.mutation(api.tasks.remove, { taskId: (await newest(f.t))._id, version: 1 });
+    await add(f, "sam", { projectId: _id, title: "Meanwhile" });
+    expect(await refusal(f.as.pat.mutation(api.projects.remove, agreed))).toBe("This Project changed since; look at it again");
+    expect((await newest(f.t)).title).toBe("Meanwhile");
+    expect(await f.as.pat.mutation(api.projects.remove, { ...agreed, ...(await toldOf(f, _id)) })).toEqual({ status: "applied" });
     const empty = await start(f, "pat", { name: "Empty" });
     await remove(f, "pat", empty._id);
     expect((await lines(f))[0]).toBe("Pat deleted the Project Empty");
