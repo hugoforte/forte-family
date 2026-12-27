@@ -510,7 +510,21 @@ describe("the form of a Project", () => {
     expect(field("Who sees it").value).toBe("everyone");
     confirmed.mockReturnValue(true);
     await press("Save");
-    expect(sent("projects:change")).toMatchObject([{ projectId: "party", shownTo: "everyone" }]);
+    expect(sent("projects:change")).toMatchObject([{ projectId: "party", shownTo: "everyone", tasks: 2 }]);
+  });
+
+  it("asks again, with the new count, when a Task came in while the question was open", async () => {
+    await change("/tasks/project/party");
+    type("Who sees it", "everyone");
+    // Not on the page yet when the Member says yes.
+    backend.tasks = [...backend.tasks, task("ring", "Hide the ring", { projectId: "party" })];
+    await press("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("This Project changed since; look at it again");
+    expect(field("Who sees it").value).toBe("everyone");
+    refresh();
+    await press("Save");
+    expect(confirmed).toHaveBeenLastCalledWith("Kim Marlowe, Theo Marlowe, and Mia Marlowe will see “Kim's surprise” and its 3 Tasks. Go on?");
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
   });
 
   it("names who will no longer see them, and what comes of their part", async () => {

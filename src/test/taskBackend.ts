@@ -240,6 +240,7 @@ function applyToProject(name: string, args: Asked): Result {
   }
   const { sections, ...fields } = parseProject(args);
   const isShownAnew = args.shownTo !== undefined && args.shownTo !== p.shownTo;
+  if (isShownAnew && args.tasks !== inside(p).length) throw new ConvexError("This Project changed since; look at it again");
   if (decideProject(viewer, isShownAnew ? { ask: "show", ownerId, holdsOthers: holdsOthers(p) } : { ask: "change", ownerId }) === "propose") return PROPOSED;
   put({ ...fields, sections: sections.map((s, i) => ({ id: s.id ?? `n${i}`, name: s.name })), ...(isShownAnew && { shownTo: parseShownTo(args.shownTo) }), version: p.version + 1 });
   return APPLIED;

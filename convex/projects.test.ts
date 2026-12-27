@@ -167,8 +167,8 @@ const start = async (f: Family, as: Person, over: Partial<AddProject> = {}) => {
 };
 // What the app sends to change one: all that its form holds.
 const edit = async (f: Family, projectId: string, over: Partial<ChangeProject> = {}, as: Person = "pat"): Promise<ChangeProject> => {
-  const { name, color, sections, version } = await open(f, projectId, as);
-  return { projectId, version, name, color: color as ChangeProject["color"], sections, ...over };
+  const { name, color, sections, version, openCount, doneCount } = await open(f, projectId, as);
+  return { projectId, version, name, color: color as ChangeProject["color"], sections, ...(over.shownTo && { tasks: openCount + doneCount }), ...over };
 };
 const alter = async (f: Family, as: Person, projectId: string, over: Partial<ChangeProject>) => await f.as[as].mutation(api.projects.change, await edit(f, projectId, over, as));
 const remove = async (f: Family, as: Person, projectId: string) => {
@@ -467,6 +467,29 @@ describe("who sees a Project", () => {
     expect(await alter(f, "alex", sams._id, { shownTo: "owner" })).toEqual({ status: "applied" });
     expect(await refusal(open(f, sams._id, "robin"))).toBe(NO_SUCH_PROJECT);
     expect((await lines(f)).filter((line) => !/ added /.test(line))).toEqual([]);
+  });
+
+  it("changes only for as many Tasks as whoever changes it was told of", async () => {
+    const f = await everybody();
+    const { _id } = await start(f, "pat", { shownTo: "parents" });
+    const told = await edit(f, _id, { shownTo: "everyone", tasks: 0 });
+    // Alex reads that the Parents see it, while Pat still looks at the question.
+    const present = await add(f, "alex", { projectId: _id, shownTo: "parents", title: "Hide the present" });
+    const changed = "This Project changed since; look at it again";
+    expect(await refusal(f.as.pat.mutation(api.projects.change, told))).toBe(changed);
+    expect(await refusal(f.as.pat.mutation(api.projects.change, { ...told, tasks: undefined }))).toBe(changed);
+    expect(await refusal(f.as.pat.mutation(api.projects.change, { ...told, tasks: 0.5 }))).toBe("tasks is a number");
+    expect(await refusal(read(f, present, "sam"))).toBe(NO_SUCH_TASK);
+    // No other change hangs on it.
+    expect(await alter(f, "pat", _id, { name: "Shed" })).toEqual({ status: "applied" });
+    expect(await f.as.pat.mutation(api.projects.change, { ...told, version: 2, tasks: 1 })).toEqual({ status: "applied" });
+    // The same for a Parent's yes, which can come days later.
+    const sams = await start(f, "sam", { shownTo: "owner" });
+    await add(f, "pat", { projectId: sams._id, shownTo: "owner" });
+    expect(await alter(f, "sam", sams._id, { shownTo: "everyone" })).toMatchObject({ status: "proposed" });
+    const later = await add(f, "alex", { projectId: sams._id, shownTo: "owner", title: "Hide the present" });
+    expect(await refusal(approve(f))).toBe(changed);
+    expect(await refusal(read(f, later, "robin"))).toBe(NO_SUCH_TASK);
   });
 
   it("is who sees each Task in it, at once, wider and narrower", async () => {

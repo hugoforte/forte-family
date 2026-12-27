@@ -21,7 +21,9 @@ import { declineAsksOn, deleteSome, memberOf, shownToWords } from "./tasks";
 // The caller's part of each change. shownTo is absent in a change by someone who
 // does not say who sees the Project.
 export type AddProject = ProjectFields & { shownTo: TaskShownTo };
-export type ChangeProject = ProjectFields & { projectId: string; version: number; shownTo?: TaskShownTo };
+// With another shownTo, tasks is how many Tasks the caller was told that others
+// see from then on, or no longer: a Task that came in since is in no version.
+export type ChangeProject = ProjectFields & { projectId: string; version: number; shownTo?: TaskShownTo; tasks?: number };
 export type FinishProject = { projectId: string; finished: boolean };
 // How many Tasks the caller was told that go with it.
 export type DeleteProject = { projectId: string; version: number; tasks: number };
@@ -29,6 +31,10 @@ export type DeleteProject = { projectId: string; version: number; tasks: number 
 const CHANGED = "This Project changed since; look at it again";
 const sectionsWords = (sections: readonly { name: string }[]) => (sections.length === 0 ? "no sections" : `sections “${sections.map((s) => s.name).join(", ")}”`);
 const countOf = (project: Doc<"projects">) => project.openCount + project.doneCount;
+function parseCount(raw: unknown): number {
+  if (!Number.isInteger(raw)) throw new ConvexError("tasks is a number");
+  return raw as number;
+}
 const withTasks = (count: number) => (count === 0 ? "" : ` with its ${count === 1 ? "1 Task" : `${count} Tasks`}`);
 
 // A line in the Activity, which both Parents read, so there is none about a
@@ -109,7 +115,10 @@ async function openToChange(ctx: MutationCtx, args: ChangeProject, caller: Calle
   const { viewer, project, shown: was } = opened;
   if (project.version !== args.version) throw new ConvexError(CHANGED);
   const shown = { ...was, shownTo: args.shownTo ?? project.shownTo };
-  if (shown.shownTo !== project.shownTo && !mayChooseWhoSees(viewer, was)) throw new ConvexError("Only the Owner says who sees this Project");
+  if (shown.shownTo !== project.shownTo) {
+    if (!mayChooseWhoSees(viewer, was)) throw new ConvexError("Only the Owner says who sees this Project");
+    if (countOf(project) !== args.tasks) throw new ConvexError(CHANGED);
+  }
   return { ...opened, was, shown };
 }
 
@@ -124,7 +133,8 @@ const change: ProposalKind<ChangeProject> = {
   parse: (raw) => {
     const o = asObject(raw);
     const shownTo = o.shownTo === undefined || o.shownTo === null ? undefined : parseShownTo(o.shownTo);
-    return { ...parseProject(o), projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), ...(shownTo && { shownTo }) };
+    const tasks = o.tasks === undefined || o.tasks === null ? undefined : parseCount(o.tasks);
+    return { ...parseProject(o), projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...(tasks !== undefined && { tasks }) };
   },
   check: async (ctx, args, caller) => void (await openToChange(ctx, args, caller)),
   // It says each thing that changes, because the Parent reads nothing else.
@@ -224,8 +234,7 @@ const remove: ProposalKind<DeleteProject> = {
   },
   parse: (raw) => {
     const o = asObject(raw);
-    if (!Number.isInteger(o.tasks)) throw new ConvexError("tasks is a number");
-    return { projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), tasks: o.tasks as number };
+    return { projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), tasks: parseCount(o.tasks) };
   },
   check: async (ctx, args, caller) => void (await openToDelete(ctx, args, caller)),
   summarize: async (args, ctx, caller) => `Delete the Project ${(await openToDelete(ctx, args, caller)).project.name}${withTasks(args.tasks)}`,

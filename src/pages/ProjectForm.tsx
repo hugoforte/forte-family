@@ -78,9 +78,9 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
       };
       change({ saving: true, error: null });
       // The version the form opened with, so a change made while it is open is
-      // refused rather than overwritten.
+      // refused rather than overwritten; and as many Tasks as the question named.
       const { status } = opened
-        ? await edit({ projectId: opened._id, version: opened.version, ...fields, ...(isShownAnew && { shownTo: typed.shownTo }) })
+        ? await edit({ projectId: opened._id, version: opened.version, ...fields, ...(isShownAnew && current && { shownTo: typed.shownTo, tasks: current.openCount + current.doneCount }) })
         : await add({ ...fields, shownTo: typed.shownTo });
       close();
       onDone(status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : `“${fields.name}” was added.`);
