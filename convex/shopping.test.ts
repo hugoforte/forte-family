@@ -166,7 +166,7 @@ describe("every function of the Shopping List", () => {
     for (const [name, f] of functions) {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
-      if (args.type !== "any") expect([name, Object.keys(args.value!).filter((arg) => !["itemId", "itemIds", "version", "got", "aisle", "before", "isLeftOut", "came"].includes(arg))]).toEqual([name, []]);
+      if (args.type !== "any") expect([name, Object.keys(args.value!).filter((arg) => !["itemId", "itemIds", "version", "got", "aisle", "before", "isLeftOut", "came", "meals"].includes(arg))]).toEqual([name, []]);
     }
   });
 
@@ -645,7 +645,7 @@ describe("a pasted list", () => {
     expect((await list(f)).open.map(({ name, amount, aisle }) => [name, amount, aisle])).toEqual([["Plums-word", undefined, "other"], ["Sultanas-word", undefined, "other"], ["Milk", "2 l", "dairy"], ["TEA", undefined, "drinks"], ["Bread", undefined, "bakery"]]);
     expect((await rows(f)).filter(({ addedBy }) => addedBy === f.ids.sam)).toHaveLength(4);
     // Sent twice, it adds nothing.
-    expect(await paste(f, "sam", { name: "Milk" }, { name: "Tea" }, { name: "Bread" })).toEqual({ came: [], there: 3, amended: 0, over: 0 });
+    expect(await paste(f, "sam", { name: "Milk" }, { name: "Tea" }, { name: "Bread" })).toEqual({ came: [], there: 3, amended: 0, over: 0, meals: [] });
     expect(await lines(f)).toEqual([]);
   });
 
@@ -653,14 +653,14 @@ describe("a pasted list", () => {
     const f = await family();
     await put(f, "Milk", { amount: "2 liters", addedBy: f.ids.sam });
     const mine = [{ name: "sultanas-WORD", amount: "2 bags" }, { name: "Sultanas-word", amount: "9" }, { name: "Milk", amount: "9" }, { name: "Plums-word", amount: "9" }];
-    expect(await paste(f, "sam", ...mine)).toEqual({ came: [], there: 3, amended: 1, over: 0 });
+    expect(await paste(f, "sam", ...mine)).toEqual({ came: [], there: 3, amended: 1, over: 0, meals: [] });
     // As it was typed first, in its place, of whoever put it there; and a new version.
     expect((await rows(f)).filter(({ status }) => status === "open").map(({ name, amount, version, listedAt }) => [name, amount, version, listedAt])).toEqual([
       ["Plums-word", undefined, 1, NOW - 3000],
       ["Sultanas-word", "2 bags", 2, expect.any(Number)],
       ["Milk", "2 liters", 1, expect.any(Number)],
     ]);
-    expect(await paste(f, "sam", ...mine)).toEqual({ came: [], there: 4, amended: 0, over: 0 });
+    expect(await paste(f, "sam", ...mine)).toEqual({ came: [], there: 4, amended: 0, over: 0, meals: [] });
     expect(await paste(f, "alex", { name: "Plums-word", amount: "a bag" })).toMatchObject({ amended: 1 });
     expect((await rows(f))[0]).toMatchObject({ amount: "a bag", addedBy: f.ids.pat });
   });
@@ -676,7 +676,7 @@ describe("a pasted list", () => {
     expect(left).toHaveLength(MAX_ITEMS);
     const has = (name: string) => left.some((row) => row.name === name);
     expect([first, `Item ${MAX_OPEN_ITEMS - 2}`, `Item ${MAX_OPEN_ITEMS - 1}`, `Item ${MAX_OPEN_ITEMS}`].map(has)).toEqual([true, false, false, true]);
-    expect(await paste(f, "pat", { name: "C" })).toEqual({ came: [], there: 0, amended: 0, over: 1 });
+    expect(await paste(f, "pat", { name: "C" })).toEqual({ came: [], there: 0, amended: 0, over: 1, meals: [] });
   });
 
   it("is taken back by whoever brought it in, but for what somebody got, changed or put on again since", async () => {

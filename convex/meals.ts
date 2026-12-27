@@ -9,7 +9,7 @@ import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import type { Food } from "./lib/mealRules";
-import { addWish, changeMeal, moveMeal, planMeal, readDinner, readPlan, readWishes, type ChangeMeal, type MoveMeal, type PlanMeal } from "./lib/meals";
+import { addWish, changeMeal, moveMeal, planMeal, readDinner, readNeeds, readPlan, readWishes, type ChangeMeal, type MoveMeal, type PlanMeal } from "./lib/meals";
 import { applyOrPropose } from "./lib/proposals";
 
 // Arguments that the app's code sees as T and Convex does not check. A handler takes
@@ -20,6 +20,12 @@ const unchecked = <T>() => v.any() as unknown as Validator<T, "required", string
 export const days = query({
   args: { first: v.number() },
   handler: async (ctx, { first }) => await readPlan(ctx, await getCaller(ctx), first),
+});
+
+// What the Meals of two weeks need, for the page that puts it on the Shopping List.
+export const needs = query({
+  args: { first: v.number() },
+  handler: async (ctx, { first }) => await readNeeds(ctx, await getCaller(ctx), first),
 });
 
 // For Home's line.

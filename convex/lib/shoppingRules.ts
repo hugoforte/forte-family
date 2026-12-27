@@ -62,9 +62,9 @@ export function parseGotIds(raw: unknown): string[] {
 }
 
 // A pasted list, one Item a line.
-export function parseItems(raw: unknown): ItemFields[] {
+export function parseItems(raw: unknown, least = 1): ItemFields[] {
   const { items } = asObject(raw);
-  if (!Array.isArray(items) || items.length === 0 || items.length > MAX_ITEMS) throw new ConvexError(`Expected 1 to ${MAX_ITEMS} Items`);
+  if (!Array.isArray(items) || items.length < least || items.length > MAX_ITEMS) throw new ConvexError(`Expected 1 to ${MAX_ITEMS} Items`);
   return items.map(parseItem);
 }
 

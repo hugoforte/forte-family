@@ -13,6 +13,8 @@ import { levelFor, requireAccess, type Caller } from "./access";
 import { aisleName, moved, orderFrom, parseAisle, parseMove, type Aisle, type AisleInOrder, type AisleMove } from "./aisles";
 import { aisleOf } from "./aisleWords";
 import { addedBy, askerOf, membersByName, record, viewerOf } from "./foodCaller";
+import { parseToList, type ListedMeal, type ToList } from "./mealRules";
+import { markListed, seenMeals, takeBackListed } from "./meals";
 import { asObject, parseId, parseVersion } from "./parse";
 import { applyOrPropose, type ProposalKind } from "./proposals";
 import {
@@ -46,7 +48,8 @@ export type AddItem = ItemFields;
 export type ChangeItem = ItemFields & { itemId: string; version: number; aisle?: Aisle };
 export type TakeOffItem = { itemId: string; version: number };
 export type TickItem = { itemId: string; version: number; got: boolean };
-export type BringIn = { items: ItemFields[] };
+// With the Meals of the Meal Plan that need these Items.
+export type BringIn = { items: ItemFields[]; meals?: ToList[] };
 
 export const NOT_ON_THE_LIST = "This Item is not on the Shopping List any more";
 export const CHANGED_SINCE = "This Item changed since. Look at it again";
@@ -351,8 +354,12 @@ export async function leaveOut(ctx: MutationCtx, asking: Caller, { itemId, isLef
 // so a list that is sent twice makes no second line. It gets the amount where addItem
 // would give it, and `amended` is how many did. `came` is what takeBack asks for, and
 // `over` how many there was no room for.
-export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<{ came: TakeOffItem[]; there: number; amended: number; over: number }> {
+//
+// With Meals, their Ingredients: the Meals are on the list from then on, all of them or
+// none, and none of them where one Item had no room. Nothing may be left to buy.
+export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<{ came: TakeOffItem[]; there: number; amended: number; over: number; meals: ListedMeal[] }> {
   const caller = await requireActor(ctx, asking);
+  const meals = await seenMeals(ctx, parseToList(asObject(raw).meals ?? []));
   const viewer = await viewerOf(ctx, caller);
   const now = Date.now();
   const rows = await ctx.db.query("shoppingItems").take(MAX_ITEMS + 1);
@@ -361,7 +368,7 @@ export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): P
   const come: { was: Row | undefined; item: Item }[] = [];
   const amounts = new Map<Row, string | undefined>();
   let [there, over] = [0, 0];
-  for (const fields of parseItems(raw)) {
+  for (const fields of parseItems(raw, meals.length > 0 ? 0 : 1)) {
     const words = wordsOf(fields.name);
     if (onIt.has(words)) {
       const row = byWord.get(words);
@@ -384,14 +391,15 @@ export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): P
     came.push({ itemId, version: item.version });
   }
   for (const [row, amount] of amounts) await amend(ctx, row, amount);
-  return { came, there, amended: amounts.size, over };
+  return { came, there, amended: amounts.size, over, meals: over > 0 ? [] : await markListed(ctx, meals, now) };
 }
 
 // What the caller brought in leaves the list again, but for what somebody got, changed
-// or took off since.
-export async function takeBack(ctx: MutationCtx, asking: Caller, came: readonly TakeOffItem[]): Promise<{ gone: number; stays: number }> {
+// or took off since. The Meals that it was for are to be put on the list again.
+export async function takeBack(ctx: MutationCtx, asking: Caller, came: readonly TakeOffItem[], meals: readonly ListedMeal[] = []): Promise<{ gone: number; stays: number }> {
   const caller = await requireActor(ctx, asking);
   if (came.length > MAX_OPEN_ITEMS) throw new ConvexError("Expected the ids of Items");
+  await takeBackListed(ctx, meals);
   let gone = 0;
   for (const { itemId, version } of came) {
     const row = await rowOf(ctx, itemId);

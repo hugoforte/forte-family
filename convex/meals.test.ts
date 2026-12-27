@@ -7,7 +7,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import { KEPT_DAYS, MAX_DAYS_AHEAD, MAX_WISHES, PLAN_DAYS, SLOTS, type Food } from "./lib/mealRules";
-import { addWish, changeMeal, MEAL_CHANGED, moveMeal, NO_SUCH_MEAL, NO_SUCH_WISH, PLANNED_SINCE, planMeal, readDinner, readPlan, readWishes, type ChangeMeal, type MoveMeal, type PlanMeal } from "./lib/meals";
+import { addWish, changeMeal, MEAL_CHANGED, moveMeal, NO_SUCH_MEAL, NO_SUCH_WISH, PLANNED_SINCE, planMeal, readDinner, readNeeds, readPlan, readWishes, type ChangeMeal, type MoveMeal, type PlanMeal } from "./lib/meals";
 import { applyOrPropose } from "./lib/proposals";
 import { NO_SUCH_RECIPE } from "./lib/recipes";
 import { describeActivity } from "../src/lib/activity";
@@ -82,6 +82,7 @@ const PLANNED = { parent: "applied", child: "proposed", parentsAgent: "proposed"
 const FILL: PlanMeal = { day: WED, slot: "dinner", food: say("Curry-word") };
 const CALLS: Record<string, Call> = {
   "days": { call: (as) => as.query(api.meals.days, { first: MON }), core: (ctx, caller) => readPlan(ctx, caller, MON), ...READ },
+  "needs": { call: (as) => as.query(api.meals.needs, { first: MON }), core: (ctx, caller) => readNeeds(ctx, caller, MON), ...READ },
   // Home asks for it whoever looks.
   "dinner": { call: (as) => as.query(api.meals.dinner, { day: MON }), core: (ctx, caller) => readDinner(ctx, caller, MON), ...READ, off: "nothing" },
   "plan": {
@@ -235,6 +236,7 @@ describe("every function of the Meal Plan", () => {
     }
     expect(await refusal(change(f, { mealId: f.meals.stew, version: 1 }))).toBe("Say what changes: the food, or who eats");
     for (const first of [-1, 1.5]) expect(await refusal(planOf(f, "pat", first))).toBe("A plan starts on a day, by its number");
+    expect(await refusal(f.as.pat.query(api.meals.needs, { first: 1.5 }))).toBe("A plan starts on a day, by its number");
     expect(await refusal(f.as.pat.query(api.meals.dinner, { day: 1.5 }))).toBe("Dinner is on a day, by its number");
     expect(await everything(f)).toBe(before);
   });
@@ -250,7 +252,7 @@ describe("the plan", () => {
     await put(f, { day: MON - 1 });
     const { meals, ...may } = await planOf(f, "sam");
     expect(may).toEqual({ plan: "propose", change: "propose", takeOff: "propose" });
-    const none = { recipeId: undefined, eaters: [], servings: undefined, wishedBy: [], byAgent: false };
+    const none = { recipeId: undefined, eaters: [], servings: undefined, wishedBy: [], byAgent: false, isListed: false };
     expect(meals.map(({ _id, ...meal }) => meal)).toEqual([
       { ...none, version: 1, day: MON, slot: "dinner", kind: "words", name: "Stew-word", plannedBy: { _id: f.ids.pat, name: "Pat" } },
       { ...none, version: 1, day: TUE, slot: "dinner", kind: "recipe", name: "Tacos-word", recipeId: f.recipeId, plannedBy: { _id: f.ids.alex, name: "Alex" } },
