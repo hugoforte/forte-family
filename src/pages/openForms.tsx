@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from "react";
+import { PLAN_PATH } from "../lib/mealPlan";
 import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
 import { AgendaProvider, MEETING_DAY_PATH, MEETINGS_PATH, OpenAgendaItemProvider, OpenDayProvider, useUnsavedAgenda, useUnsavedAgendaItem, useUnsavedDay } from "./openAgenda";
 import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
@@ -11,14 +12,15 @@ import { OpenRecipeProvider, pathOfRecipeForm, RecipePagesProvider, useUnsavedRe
 import { OpenTaskProvider, useUnsavedTask } from "./openTask";
 import { OpenTemplateProvider, pathOfTemplateForm, useUnsavedTemplate } from "./openTemplate";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
+import { PlanChangesProvider, useUnsavedPlan } from "./planChanges";
 import { pathOfProjectForm } from "./ProjectForm";
 import { SHOPPING_PASTE_PATH, SHOPPING_PATH, ShoppingChangesProvider, useUnsavedShopping } from "./shoppingChanges";
 import { TaskListProvider, useUnsavedNewTask } from "./taskList";
 import { TicksProvider, useUnsavedTicks } from "./taskTicks";
 
 // Every form that waits for a Member who left its page, and every change of a
-// Dose, of the Shopping List, of the agenda and tick of a Task that is not saved,
-// around the pages of a signed-in Member, so it goes with them.
+// Dose, of the Shopping List, of the Meal Plan, of the agenda and tick of a Task
+// that is not saved, around the pages of a signed-in Member, so it goes with them.
 export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolean) => void; children: ReactNode }) {
   return (
     <OpenVisitProvider>
@@ -35,14 +37,16 @@ export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolea
                           <OpenRecipeProvider>
                             <RecipePagesProvider>
                               <ShoppingChangesProvider>
-                                <OpenAgendaItemProvider>
-                                  <OpenDayProvider>
-                                    <AgendaProvider>
-                                      <Watch onUnsaved={onUnsaved} />
-                                      {children}
-                                    </AgendaProvider>
-                                  </OpenDayProvider>
-                                </OpenAgendaItemProvider>
+                                <PlanChangesProvider>
+                                  <OpenAgendaItemProvider>
+                                    <OpenDayProvider>
+                                      <AgendaProvider>
+                                        <Watch onUnsaved={onUnsaved} />
+                                        {children}
+                                      </AgendaProvider>
+                                    </OpenDayProvider>
+                                  </OpenAgendaItemProvider>
+                                </PlanChangesProvider>
                               </ShoppingChangesProvider>
                             </RecipePagesProvider>
                           </OpenRecipeProvider>
@@ -77,6 +81,8 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const newTask = useUnsavedNewTask();
   const recipe = useUnsavedRecipe();
   const shopping = useUnsavedShopping();
+  const plan = useUnsavedPlan();
+  const isPlanning = plan !== null && plan.running.length > 0;
   const agenda = useUnsavedAgenda();
   // The page whose Ingredients are on their way to the Shopping List, or back.
   const fromRecipe = shopping?.bringing === SHOPPING_PASTE_PATH ? null : (shopping?.bringing ?? null);
@@ -94,6 +100,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     { form: shopping?.hasNew ? shopping : null, what: "a new Item", pathname: SHOPPING_PATH },
     { form: shopping?.hasPasted || shopping?.bringing === SHOPPING_PASTE_PATH ? shopping : null, what: "a list of Items", pathname: SHOPPING_PASTE_PATH },
     { form: recipe, what: "a Recipe", pathname: pathOfRecipeForm(recipe?.form?.whose ?? "") },
+    ...(plan?.writtenAt ?? []).map((pathname) => ({ form: plan, what: "a Meal", pathname })),
     // The same words for both, which do not say that somebody has something for the Parents.
     { form: agenda?.hasNew ? agenda : null, what: "the Family Meeting", pathname: MEETINGS_PATH },
     { form: useUnsavedAgendaItem(), what: "the Family Meeting", pathname: MEETINGS_PATH },
@@ -109,6 +116,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const isMeetingChanging = agenda !== null && agenda.running !== null && !agenda.hasNew;
   if (isMeetingChanging) what.push("A change in Meetings is not saved.");
   if (fromRecipe) what.push("The Ingredients of a Recipe are still on their way to the Shopping List or back.");
+  if (isPlanning) what.push("A change of the Meal Plan or of a Wish is not saved.");
   return {
     unsaved: what.length > 0,
     what: what.join(" "),
@@ -119,12 +127,14 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
       ...(shopping?.hasTicks ? [{ pathname: SHOPPING_PATH }] : []),
       ...(isMeetingChanging ? [{ pathname: MEETINGS_PATH }] : []),
       ...(fromRecipe ? [{ pathname: fromRecipe }] : []),
+      ...(isPlanning ? [{ pathname: PLAN_PATH }] : []),
     ],
     close: () => {
       forms.forEach(({ form }) => form?.close());
       doses.close();
       ticks?.close();
       shopping?.close();
+      plan?.close();
       agenda?.close();
     },
   };

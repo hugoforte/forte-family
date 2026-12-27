@@ -25,7 +25,7 @@ const LOOKS = [
 export const KEPT = [
   ...["agendaItems", "meetingSettings"],
   ...["access", "activity", "aiWork", "calendarReads", "calendars", "chores", "doseCorrections", "doseReminders", "doses", "earlierVersions", "enrollments", "events"],
-  ...["exercises", "family", "foodSettings", "healthDocuments", "healthShares", "medications", "members", "observations", "pointEntries", "projectTemplateTasks"],
+  ...["exercises", "family", "foodSettings", "healthDocuments", "healthShares", "mealWishes", "meals", "medications", "members", "observations", "pointEntries", "projectTemplateTasks"],
   ...["projectTemplateUses", "projectTemplates", "projects", "proposals", "purchases", "recipeReads", "recipeSources", "recipeTexts", "recipes", "refusedWorkouts", "reminders", "rewards", "shoppingItems"],
   ...["taskChores", "taskDetails", "taskImportKeys", "taskImports", "taskOrders", "taskReminders", "taskRepeats", "taskSeries", "taskTaken", "tasks", "visits", "workouts"],
 ];

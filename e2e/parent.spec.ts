@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { DEMO_CALENDAR_ZONE } from "../convex/seedData";
+import { dinnerIn, MADE_UP_DINNER } from "./dinner";
 import { expectOneLook, watchLook } from "./look";
 import { openFromMore } from "./navigate";
 import { expect, test } from "./test";
@@ -110,7 +111,7 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
   // It loads the app once for each page.
   test.slow();
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/food/paste", "/food/recipes", "/meetings", "/meetings/day", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/food/paste", "/food/recipes", "/food/plan", "/food/plan/week", "/meetings", "/meetings/day", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
     // Access, the Projects, what is to buy, the Recipes and the forms to add an
@@ -1287,6 +1288,95 @@ test("a Recipe and what it needs stay whole when text is twice as large", async 
   await expect(page.getByRole("heading", { level: 1, name: "What is at home?" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Ingredients" })).toBeVisible();
   await checkEachWidth();
+});
+
+test.describe("the Meal Plan", () => {
+  // The made-up Meals are by the days of UTC.
+  test.use({ timezoneId: "UTC" });
+
+  test("Home says what there is for dinner, and leads to it", async ({ page }) => {
+    await page.goto("/");
+    // After dinner it is about tomorrow.
+    const line = page.getByRole("main").getByRole("link", { name: new RegExp(`^(Tonight|Tomorrow): ${MADE_UP_DINNER}`) });
+    await expect(line).toBeVisible();
+    await expectPhoneLayout(page);
+    const dish = await dinnerIn(line);
+    await line.click();
+    await expect(page.getByRole("heading", { level: 2, name: dish })).toBeVisible();
+  });
+
+  test("a Parent plans dinners one after the other, moves one onto another by keyboard, and takes each change back", async ({ page }) => {
+    // Days that no other test plans. One that a failed run planned is not asked about again.
+    const from = new Date(Date.now() + 21 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+    const run = Date.now();
+    const [tacos, dumplings] = [`Tacos ${run}`, `Dumplings ${run}`];
+    const day = page.getByRole("heading", { level: 2 });
+    const said = (text: string) => page.getByRole("status").filter({ hasText: text });
+    const undo = page.getByRole("button", { name: "Undo" });
+    await page.goto(`/food/plan/week?from=${from}`);
+    await expect(page.getByRole("button", { name: /^Red lentil soup/ })).toBeVisible();
+    await expectPhoneLayout(page);
+
+    // Two in own words, without leaving the field.
+    const first = (await day.textContent())!;
+    await page.getByRole("textbox", { name: "A Recipe, or your own words" }).fill(tacos);
+    await page.keyboard.press("Enter");
+    await expect(day).not.toHaveText(first);
+    const second = (await day.textContent())!;
+    await page.keyboard.type(dumplings);
+    await page.keyboard.press("Enter");
+    await expect(day).not.toHaveText(second);
+    const third = (await day.textContent())!;
+    await expect(said(`Dinner on ${second}: ${dumplings}.`)).toBeVisible();
+
+    // One by a press, which is taken back: the day is asked about again.
+    await page.getByRole("button", { name: /^Red lentil soup/ }).click();
+    await expect(day).not.toHaveText(third);
+    await expect(said(`Dinner on ${third}: Red lentil soup.`)).toBeVisible();
+    await expectPhoneLayout(page);
+    await undo.click();
+    await expect(day).toHaveText(third);
+    await expect(said("Taken back.")).toBeVisible();
+
+    await page.goto(`/food/plan?week=${from}`);
+    const link = (name: string) => page.getByRole("link", { name });
+    await expect(link(tacos)).toBeVisible();
+    await expect(link(dumplings)).toBeVisible();
+    await expectPhoneLayout(page);
+    const places = [await link(tacos).getAttribute("href"), await link(dumplings).getAttribute("href")];
+
+    await link(tacos).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 1, name: first })).toBeVisible();
+    await page.getByRole("button", { name: "Move to another day" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: `Move ${tacos} to` })).toBeFocused();
+    await expectPhoneLayout(page);
+    await page.getByRole("button", { name: `Swaps with ${dumplings}` }).focus();
+    await page.keyboard.press("Enter");
+    await expect(said(`${tacos} moved to ${second}, and ${dumplings} to ${first}.`)).toBeVisible();
+    await expect(link(tacos)).toHaveAttribute("href", places[1]!);
+    await expect(link(dumplings)).toHaveAttribute("href", places[0]!);
+    await undo.click();
+    await expect(said("Taken back.")).toBeVisible();
+    await expect(link(tacos)).toHaveAttribute("href", places[0]!);
+    await expect(link(dumplings)).toHaveAttribute("href", places[1]!);
+
+    await link(dumplings).click();
+    await page.getByRole("button", { name: "Take it off the plan" }).click();
+    await expect(link(tacos)).toBeVisible();
+    await expect(link(dumplings)).toHaveCount(0);
+    await undo.click();
+    await expect(link(dumplings)).toBeVisible();
+    for (const name of [dumplings, tacos]) {
+      await link(name).click();
+      await page.getByRole("button", { name: "Take it off the plan" }).click();
+      await expect(said(`${name} is off the plan`)).toBeVisible();
+      await expect(link(name)).toHaveCount(0);
+      // It is gone for good once the way back is there.
+      await expect(undo).toBeVisible();
+    }
+  });
 });
 
 test("a Parent leaves a Family Meeting out and has it after all, and moves the Meetings to another day and back", async ({ page }) => {

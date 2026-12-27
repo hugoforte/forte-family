@@ -23,23 +23,25 @@ import {
   readVisitsSince,
   storeDocument,
 } from "./lib/healthAccess";
+import { addWish, isPlanned, planMeal } from "./lib/meals";
 import { parseMedication, startedAt } from "./lib/medicationRules";
 import { insertAgendaItem, isAgendaEmpty, isDaySet, setDay } from "./lib/meetings";
 import { parseObservation } from "./lib/observationRules";
 import { areThereProjects, insertProject } from "./lib/projects";
 import { areThereRecipes, insertRecipe } from "./lib/recipes";
+import { dayOf } from "./lib/repeat";
 import { finishShopping, insertItem, isItemKnown, readList, tickItem } from "./lib/shopping";
 import { type AddTask, areThereTasks, insertTask } from "./lib/tasks";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_AGENDA, DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEETING, DEMO_MEMBERS, DEMO_PROJECTS, DEMO_RECIPES, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
+import { DEMO_AGENDA, DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEALS, DEMO_MEETING, DEMO_MEMBERS, DEMO_PROJECTS, DEMO_RECIPES, DEMO_SHARES, DEMO_WISHES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
-// Observations, Visits, Medications, reports, calendars, Tasks, Projects, Recipes,
-// Agenda Items and Shopping List, whose test accounts the end-to-end tests sign in as. Refuses to
-// run unless the deployment's ALLOW_DEMO_SEED is "true", which only previews and
-// dev have. On a deployment whose Family has started it only gives the made-up
+// Observations, Visits, Medications, reports, calendars, Tasks, Projects,
+// Shopping List, Recipes, Meal Plan and Agenda Items, whose test accounts the end-to-end
+// tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is "true", which
+// only previews and dev have. On a deployment whose Family has started it only gives the made-up
 // Members what they lack of these.
 export const preview = internalMutation({
   args: {},
@@ -69,6 +71,7 @@ export const preview = internalMutation({
     await seedProjects(ctx);
     await seedShopping(ctx);
     await seedRecipes(ctx);
+    await seedMeals(ctx);
     await seedMeetings(ctx);
     return null;
   },
@@ -153,6 +156,24 @@ async function seedRecipes(ctx: MutationCtx): Promise<void> {
     const member = await memberOf(ctx, addedBy);
     if (!member || (await levelFor(ctx, { kind: "member", member }, "food")) !== "act") continue;
     await insertRecipe(ctx, { kind: "member", member }, fields);
+  }
+}
+
+// The made-up Wishes, and the Meals from today on where none is planned, so that the twin,
+// whose Family gets older, has a dinner tonight too. Some have the name of a Recipe.
+async function seedMeals(ctx: MutationCtx): Promise<void> {
+  const today = dayOf(Date.now(), "UTC");
+  const callerOf = async (email: string) => {
+    const member = await memberOf(ctx, email);
+    return member && (await levelFor(ctx, { kind: "member", member }, "food")) === "act" ? ({ kind: "member", member } as const) : null;
+  };
+  for (const { plannedBy, inDays, slot = "dinner", words, servings } of DEMO_MEALS) {
+    const [caller, day] = [await callerOf(plannedBy), today + inDays];
+    if (caller && !(await isPlanned(ctx, { day, slot }))) await planMeal(ctx, caller, { day, slot, food: { kind: "words", words }, who: { servings } });
+  }
+  for (const { by, words } of DEMO_WISHES) {
+    const caller = await callerOf(by);
+    if (caller) await addWish(ctx, caller, { kind: "words", words });
   }
 }
 

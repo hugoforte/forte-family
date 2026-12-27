@@ -20,6 +20,12 @@ export function weekFrom(param: string | null, today: number): number {
   return weekStart(day !== undefined && isDay(day) && isDay(day + WEEK_DAYS) ? day : today);
 }
 
+// The week that a page was opened from, by the state of its address, for the way back.
+export function weekSearch(state: unknown): string {
+  const week = (state as { week?: unknown } | null | undefined)?.week;
+  return typeof week === "string" && fromDateInput(week) !== undefined ? `?week=${week}` : "";
+}
+
 const dayWords = (day: number, words: Intl.DateTimeFormatOptions) => new Date(day * DAY_MS).toLocaleDateString(undefined, { ...words, timeZone: "UTC" });
 const yearOf = (day: number) => new Date(day * DAY_MS).getUTCFullYear();
 

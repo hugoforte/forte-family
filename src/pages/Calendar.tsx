@@ -1,17 +1,15 @@
 import { useMemo, useRef, type ReactNode } from "react";
-import { flushSync } from "react-dom";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { dayOf } from "../../convex/lib/repeat";
 import { CalendarDot, CalendarNotes, EventLink, firstNames, ForWhom, isFailure, unbroken, useWeek, type Week } from "../design/calendarUi";
 import { Empty } from "../design/Empty";
 import { NoConnection, useIsLost } from "../design/healthUi";
 import { Icon } from "../design/Icon";
 import { useNow } from "../design/notices";
+import { DayLabel, WeekHead } from "../design/weekUi";
 import { userMessage } from "../lib/errors";
 import { agoText, deviceTimeZone, toDateInput } from "../lib/time";
-import { choresOn, clock, dayNumber, fullDayName, gapOn, notesOn, ofDay, WEEK_DAYS, weekdayName, weekFrom, weekName, weekStart, type Gap } from "../lib/week";
-
-const addressOf = (first: number) => `/calendar?week=${toDateInput(first)}`;
+import { choresOn, clock, gapOn, notesOn, ofDay, WEEK_DAYS, weekFrom, weekName, weekStart, type Gap } from "../lib/week";
 
 // The week: a list of days on a phone, seven columns where there is room. A day
 // says "Nothing" only when the app knows that there is nothing (gapOn).
@@ -41,50 +39,12 @@ export function Calendar() {
   const isThisWeek = first === weekStart(today);
   return page(
     <>
-      <WeekHead first={first} today={today} isThisWeek={isThisWeek} />
+      <WeekHead page="/calendar" first={first} today={today} />
       <NoConnection />
       {week && <Notes week={week} first={first} now={now} choresFailed={isFailure(chores)} />}
       <Days week={week} chores={chores} first={first} today={today} zone={zone} now={now} isLost={isLost} backTo={isThisWeek ? undefined : toDateInput(first)} />
       {week && <Key week={week} now={now} hasChores={chores !== undefined && !(chores instanceof Error)} />}
     </>,
-  );
-}
-
-// Which week it is, and the ways to the others. A screen reader hears the new one
-// when it changes, and the keyboard stays where it was.
-function WeekHead({ first, today, isThisWeek }: { first: number; today: number; isThisWeek: boolean }) {
-  const name = useRef<HTMLHeadingElement>(null);
-  const navigate = useNavigate();
-  return (
-    <div className="week-head">
-      <h2 ref={name} tabIndex={-1} aria-live="polite">
-        {isThisWeek && "This week, "}
-        {weekName(first, today)}
-      </h2>
-      {!isThisWeek && (
-        <Link
-          to="/calendar"
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-            // This link goes with the week it leaves, and the focus with it.
-            e.preventDefault();
-            flushSync(() => void navigate("/calendar"));
-            name.current?.focus();
-          }}
-          className="btn btn-quiet week-today"
-        >
-          Back to today
-        </Link>
-      )}
-      <nav aria-label="Weeks" className="week-moves">
-        <Link to={addressOf(first - WEEK_DAYS)} className="btn btn-secondary">
-          <span aria-hidden="true">‹</span> Last week
-        </Link>
-        <Link to={addressOf(first + WEEK_DAYS)} className="btn btn-secondary">
-          Next week <span aria-hidden="true">›</span>
-        </Link>
-      </nav>
-    </div>
   );
 }
 
@@ -118,18 +78,7 @@ function Days({ week, chores, first, today, zone, now, isLost, backTo }: DaysPro
           const gap = week ? gapOn({ week, day, now, isLost, choresFailed: !chores || isFailure(chores) }) : "unknown";
           return (
             <li key={day} aria-current={day === today ? "date" : undefined} className="day">
-              <h3 className="day-label">
-                <span aria-hidden="true" className="dow">
-                  {weekdayName(day)}
-                </span>
-                <span aria-hidden="true" className="dnum">
-                  {dayNumber(day)}
-                </span>
-                <span className="sr-only">
-                  {fullDayName(day)}
-                  {day === today && ", today"}
-                </span>
-              </h3>
+              <DayLabel day={day} today={today} />
               <div className="day-items">
                 {!isEmpty && (
                   <ul className="day-list">

@@ -91,7 +91,10 @@ export function elsewhere(change: (items: StoredItem[]) => StoredItem[]) {
 }
 export const edited = (_id: string, over: Partial<Item>) => elsewhere((items) => items.map((one) => (one._id === _id ? { ...one, ...over } : one)));
 
-const viewerNow = (): Viewer => ({ kind: "member", memberId: shop.viewer._id, role: shop.viewer.role, level: shop.viewer.role === "parent" ? "act" : shop.level });
+// The Meal Plan, which mealBackend.ts puts here for the tests that need it.
+export const mealPart: { answer?: (name: string, args: Record<string, unknown>, isOff: boolean) => unknown; apply?: (name: string, args: unknown) => unknown } = {};
+
+export const viewerNow = (): Viewer => ({ kind: "member", memberId: shop.viewer._id, role: shop.viewer.role, level: shop.viewer.role === "parent" ? "act" : shop.level });
 
 export function listNow(): ShoppingList {
   const viewer = viewerNow();
@@ -118,7 +121,7 @@ function answerOf(name: string, args: Record<string, unknown> = {}): unknown {
   }
   if (name.startsWith("recipes:")) return isOff ? new ConvexError("No Access to Food") : recipesNow(name, args);
   // What the rest of the app asks for is not under test here.
-  return undefined;
+  return name.startsWith("meals:") ? mealPart.answer?.(name, args, isOff) : undefined;
 }
 
 // --- The Recipes. ----------------------------------------------------------------
@@ -166,6 +169,7 @@ export function recipeElsewhere(_id: string, over: Partial<StoredRecipe> | null)
 type Asked = { itemId: string; version: number; got: boolean; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: { itemId: string; version: number }[] };
 function apply(name: string, args: Asked): unknown {
   if (name.startsWith("recipes:")) return applyToRecipe(name, args);
+  if (name.startsWith("meals:")) return mealPart.apply?.(name, args);
   const by = shop.viewer._id;
   const was = shop.items.find((one) => one._id === args.itemId);
   const put = (_id: string | undefined, next: Item | null) => {

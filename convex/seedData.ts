@@ -1,5 +1,6 @@
 import { PRETEND_CALENDARS } from "./connectors/pretendCalendar";
 import type { CalendarColor } from "./lib/calendarRules";
+import type { Slot } from "./lib/mealRules";
 import { EVERY_DAY, type MedicationFields } from "./lib/medicationRules";
 import type { ObservationKind } from "./lib/observationRules";
 import { dayOf } from "./lib/repeat";
@@ -228,6 +229,19 @@ export const DEMO_RECIPES: { addedBy: DemoEmail; name: string; servings?: string
     ingredients: "1.5 lb chicken thighs\n3 bell peppers, sliced\n1 onion, cut into wedges\n2 tbsp olive oil\nSalt and pepper to taste",
     steps: "Heat the oven to 425 °F.\nToss everything with the oil on a sheet pan.\nRoast for 25 minutes.",
   },
+];
+
+// The made-up Meal Plan, by the days from the day of the seed on. The days between are not
+// planned yet. Two are Recipes, by their names.
+export const DEMO_MEALS: { plannedBy: DemoEmail; inDays: number; slot?: Slot; words: string; servings?: number }[] = [
+  { plannedBy: "e2e-parent@example.org", inDays: 0, words: "Red lentil soup" },
+  { plannedBy: "alex@example.org", inDays: 1, words: "Pasta with peas" },
+  { plannedBy: "alex@example.org", inDays: 3, words: "Sheet-pan chicken", servings: 7 },
+  { plannedBy: "e2e-parent@example.org", inDays: 5, slot: "breakfast", words: "Oatmeal" },
+];
+export const DEMO_WISHES: { by: DemoEmail; words: string }[] = [
+  { by: "e2e-child@example.org", words: "Banana pancakes" },
+  { by: "robin@example.org", words: "Pizza with everything" },
 ];
 
 // The made-up agenda of the Family Meeting, and when that is.

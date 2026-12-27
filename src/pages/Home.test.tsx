@@ -497,7 +497,7 @@ describe("the Areas", () => {
   it.each([dana, theo])("have one for Food with the same words for everyone, that asks for no Item, for $name", (viewer) => {
     state.answers["shopping:isShown"] = true;
     show(viewer);
-    expect(link("Food The Shopping List and Recipes")).toHaveAttribute("href", "/food");
+    expect(link("Food The Shopping List, the Meal Plan and Recipes")).toHaveAttribute("href", "/food");
     expect([...state.asked].filter((name) => name.startsWith("shopping:"))).toEqual(["shopping:isShown"]);
   });
 

@@ -7,9 +7,10 @@ import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { themeFor } from "../../convex/lib/themes";
 import { showThemeFromNowOn } from "../lib/look";
+import { PLAN_PATH } from "../lib/mealPlan";
 import { forgetDeviceOnSignOut } from "../lib/push";
 import { leaveUnasked, loadAnew, rememberSignOut } from "../lib/signedOut";
-import { fromDateInput } from "../lib/time";
+import { weekSearch } from "../lib/week";
 import { areaOf } from "./area";
 import { BackupWarning } from "./BackupWarning";
 import { DeviceSync } from "./DeviceSync";
@@ -39,6 +40,9 @@ const BACK = [
   { from: "/tasks/template/:id", to: "/tasks/projects", label: "Projects" },
   { from: "/food/shopping", to: "/more", label: "More" },
   { from: "/food/paste", to: "/food/shopping", label: "Shopping List" },
+  { from: "/food/plan", to: "/more", label: "More" },
+  { from: "/food/plan/week", to: "/food/plan", label: "Meal Plan" },
+  { from: "/food/plan/:day/:slot", to: "/food/plan", label: "Meal Plan" },
   { from: "/food/recipes", to: "/more", label: "More" },
   { from: "/food/recipe/:id", to: "/food/recipes", label: "Recipes" },
   { from: "/meetings", to: "/more", label: "More" },
@@ -60,11 +64,8 @@ const BACK = [
 // The Member whose Health a page shows, from the state of its address.
 const whoseOf = (state: unknown): unknown => (state as { whose?: string } | null | undefined)?.whose;
 
-// The week an Event was opened from, for the way back to it (EventLink).
-function weekSearch(state: unknown): string {
-  const week = (state as { week?: unknown } | null | undefined)?.week;
-  return typeof week === "string" && fromDateInput(week) !== undefined ? `?week=${week}` : "";
-}
+// The pages that show a week: back to the one that an Event or a Meal was opened from.
+const OF_WEEKS = ["/calendar", PLAN_PATH];
 
 // A Task that was opened from the page of its Project goes back to that one. The
 // state has its id alone, and no name. The Ingredients on their way to the Shopping
@@ -159,7 +160,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         <header className="topbar">
           {back ? (
             // Back to the same Member's Health, whose id the pages of Health hand on.
-            <Link to={`${back.to}${back.to === "/calendar" ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : undefined} className="back">
+            <Link to={`${back.to}${OF_WEEKS.includes(back.to) ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : undefined} className="back">
               <span aria-hidden="true">‹</span>
               <span>
                 <span className="sr-only">Back to</span> {back.label}

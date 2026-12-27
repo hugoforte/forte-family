@@ -1,3 +1,4 @@
+import { MADE_UP_DINNER } from "./dinner";
 import { expectOneLook, watchLook } from "./look";
 import { openFromMore } from "./navigate";
 import { expect, test } from "./test";
@@ -291,6 +292,32 @@ test("a Child adds a Recipe of their own, changes and deletes it, and asks a Par
   page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByRole("status").filter({ hasText: `The Recipe “${name}” was deleted.` })).toBeVisible();
+});
+
+test.describe("the Meal Plan", () => {
+  // The made-up Meals are by the days of UTC.
+  test.use({ timezoneId: "UTC" });
+
+  test("a Child wishes for a Meal and takes that back, and asks a Parent about one that is planned", async ({ page }) => {
+    const name = `Waffles ${Date.now()}`;
+    await page.goto("/food/plan");
+    const wishes = page.getByRole("list", { name: "Wishes" });
+    await page.getByRole("textbox", { name: "A Meal that you wish for" }).fill(name);
+    await page.keyboard.press("Enter");
+    const own = wishes.getByRole("listitem").filter({ hasText: name });
+    await expect(own).toContainText("Your Wish");
+    await expect(page.getByRole("link", { name: "Plan the week" })).toHaveCount(0);
+    await expectPhoneLayout(page);
+    await own.getByRole("button", { name: `Take back the Wish for ${name}` }).click();
+    await expect(page.getByRole("status").filter({ hasText: `The Wish for “${name}” is gone.` })).toBeVisible();
+    await expect(own).toHaveCount(0);
+
+    // One that a Parent planned.
+    await page.getByRole("link", { name: new RegExp(`^${MADE_UP_DINNER}`) }).first().click();
+    await expect(page.getByText("A Parent looks at it first.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ask a Parent to take it off the plan" })).toBeVisible();
+    await expectPhoneLayout(page);
+  });
 });
 
 test("a Child writes for the Family Meeting, changes it, gives it to the Parents alone and takes it off, by keyboard", async ({ page }) => {

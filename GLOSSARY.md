@@ -265,8 +265,12 @@ One line of what a Recipe needs, with its amount. It becomes an Item when a Memb
 _Avoid_: Component, Stock Item
 
 **Meal**:
-One slot of the Meal Plan (breakfast, lunch or dinner on one day) and what is eaten in it: a Recipe, leftovers or eating out.
+One slot of the Meal Plan (breakfast, lunch or dinner on one day) and what is eaten in it: a Recipe, leftovers, eating out, or what somebody wrote.
 _Avoid_: Course, food entry
+
+**Wish**:
+A Meal that a Member asks for, without a day. It is fulfilled once it is on the Meal Plan.
+_Avoid_: Request, suggestion
 
 **Pantry**:
 Everything the Family has in stock at home, as Stock Items.

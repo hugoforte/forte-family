@@ -10,6 +10,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { requireAccess, type Caller } from "./access";
 import type { Decision } from "./accessRules";
 import { addedBy, askerOf, membersByName, record, viewerOf } from "./foodCaller";
+import { leaveRecipe } from "./meals";
 import { asObject, parseId, parseVersion } from "./parse";
 import { applyOrPropose, type ProposalKind } from "./proposals";
 import { askAsRecipe, decideRecipe, findsOf, isSameRecipe, MAX_READS, MAX_RECIPES, parseRecipe, type RecipeFields } from "./recipeRules";
@@ -105,6 +106,20 @@ export async function readAsked(ctx: QueryCtx, caller: Caller, proposalId: strin
   if (proposal?.status !== "pending" || !["recipe.add", "recipe.change"].includes(proposal.kind)) throw new ConvexError(NOT_ASKED);
   return parseRecipe(JSON.parse(proposal.args));
 }
+
+// For a Meal, which says which Recipe it is: the names that some have now. One that is no
+// more is not among them.
+export async function recipeNames(ctx: QueryCtx, recipeIds: readonly Id<"recipes">[]): Promise<Map<Id<"recipes">, string>> {
+  const rows = await Promise.all([...new Set(recipeIds)].map(async (id) => await ctx.db.get("recipes", id)));
+  return new Map(rows.flatMap((row) => (row ? [[row._id, row.name] as const] : [])));
+}
+type NamedRecipe = Pick<Row, "_id" | "name">;
+export async function requireRecipe(ctx: QueryCtx, recipeId: string): Promise<NamedRecipe> {
+  const row = await rowOf(ctx, recipeId);
+  if (!row) throw new ConvexError(NO_SUCH_RECIPE);
+  return row;
+}
+export const recipeCalled = async (ctx: QueryCtx, name: string): Promise<NamedRecipe | null> => await byWords(ctx, name);
 
 // --- Writing. ----------------------------------------------------------------
 
@@ -212,6 +227,7 @@ const remove: ProposalKind<DeleteRecipe> = {
     await ctx.db.delete("recipeTexts", (await textOf(ctx, row._id))._id);
     await writeSource(ctx, row._id, {});
     await ctx.db.delete("recipes", row._id);
+    await leaveRecipe(ctx, row._id, row.name);
     await record(ctx, caller, `deleted the Recipe ${row.name}`, proposalId);
   },
 };

@@ -1044,6 +1044,40 @@ export default defineSchema({
     count: v.number(),
   }).index("by_member", ["memberId"]),
 
+  // A Meal of the Meal Plan, one for each slot of a day (lib/meals.ts).
+  meals: defineTable({
+    // The number of a calendar day, which has no time zone.
+    day: v.number(),
+    // "breakfast", "lunch" or "dinner" (mealRules.ts).
+    slot: v.string(),
+    // "recipe", "words", "leftovers" or "eatingOut".
+    kind: v.string(),
+    recipeId: v.optional(v.id("recipes")),
+    words: v.optional(v.string()),
+    // Who eats. Absent for everyone.
+    eaters: v.optional(v.array(v.id("members"))),
+    // For how many it is cooked, when somebody said so.
+    servings: v.optional(v.number()),
+    // Whose Wish it was.
+    wishedBy: v.optional(v.array(v.id("members"))),
+    // As of an Item: absent once that Member was removed, and for the Family Agent.
+    plannedBy: v.optional(v.id("members")),
+    byAgent: v.optional(v.boolean()),
+    // One more each time that it is changed or moved.
+    version: v.number(),
+  })
+    .index("by_day_slot", ["day", "slot"])
+    .index("by_recipe", ["recipeId"]),
+  // What a Member would like to eat, on no day yet.
+  mealWishes: defineTable({
+    memberId: v.id("members"),
+    // As of a Meal.
+    kind: v.string(),
+    recipeId: v.optional(v.id("recipes")),
+    words: v.optional(v.string()),
+  })
+    .index("by_member", ["memberId"])
+    .index("by_recipe", ["recipeId"]),
   // What somebody wants to talk about in the Family Meeting (ADR-0019). Only
   // lib/meetings.ts reads and writes these two, as it knows what is nobody's business.
   agendaItems: defineTable({

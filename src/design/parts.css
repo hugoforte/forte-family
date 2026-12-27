@@ -283,6 +283,8 @@
   /* Its gaps do not grow with large text, so a long word still fits beside its icon. */
   .row { display: flex; align-items: center; gap: 16px; min-height: 4rem; padding: 0.5rem 16px; transition: background-color 0.15s; }
   .row:hover { background: var(--ff-sunken); }
+  button.row { width: 100%; text-align: left; }
+  button.row[aria-disabled="true"] { opacity: 0.5; }
   /* The list cuts off what stands out of it. */
   .row:focus-visible { outline-offset: -3px; }
   .row-main { flex: 1 1 6rem; min-width: 0; }
@@ -430,6 +432,14 @@
     .day-label { flex-direction: row; justify-content: center; gap: 0.375rem; }
     .day-items { min-height: 0; }
   }
+  /* The Meal Plan: a Meal has the color of its Area. The days that are over can be
+     folded away in a list, and keep their column on a laptop. */
+  .ev.meal { --ff-item: var(--ff-cal-green); }
+  .past-days, .day-items > .btn { align-self: flex-start; }
+  .folds-past .day-past { display: none; }
+  /* What came of a change, and its button beside it. */
+  .plan-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.75rem; min-height: 2.75rem; }
+  .plan-said > p { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
   .week-key { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1.25rem; }
   .cal-key { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
   .cal-key > li { display: inline-flex; align-items: center; gap: 0.375rem; min-width: 0; overflow-wrap: anywhere; }
@@ -865,8 +875,11 @@
     @container week (min-width: 44rem) {
       .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
       .day { display: flex; flex-direction: column; align-items: stretch; gap: 0.5rem; padding: 0.625rem 0.5rem; }
+      .past-days { display: none; }
+      .folds-past .day-past { display: flex; }
       .day-items { justify-content: flex-start; }
       .day-items > .meta-minor { text-align: center; }
+      .day-items > .btn { align-self: stretch; }
       .ev-title { -webkit-line-clamp: 6; }
       .ev-who { display: block; }
       .ev-dot { display: none; }

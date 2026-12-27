@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { dinnerIn, MADE_UP_DINNER } from "./dinner";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 import { tick } from "./tick";
@@ -18,6 +19,7 @@ const FOR_BOTH = [
   ["/food/shopping", "Shopping List"],
   ["/food/paste", "Paste a list"],
   ["/food/recipes", "Recipes"],
+  ["/food/plan", "Meal Plan"],
   ["/meetings", "Meetings"],
   ["/proposals", "Proposals"],
   ["/theme", "Theme"],
@@ -28,6 +30,7 @@ const PAGES = {
     ...FOR_BOTH,
     ["/health/medications", "Medications"],
     ["/tasks/projects", "Projects"],
+    ["/food/plan/week", "Plan the week"],
     ["/meetings/day", "Day of the Meeting"],
     ["/family", "Family"],
     ["/access", "Access"],
@@ -49,7 +52,7 @@ async function goInApp(page: Page, path: string): Promise<void> {
 const textSize = (page: Page, size: "100%" | "200%") => page.evaluate((to) => document.documentElement.style.setProperty("font-size", to, "important"), size);
 
 // The page with this heading, once its content is in.
-async function expectPage(page: Page, heading: string): Promise<void> {
+async function expectPage(page: Page, heading: string | RegExp): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
   await expect(page.getByText("Loading…")).toHaveCount(0);
   await expectPhoneLayout(page);
@@ -105,6 +108,31 @@ for (const who of ["parent", "child"] as const) {
       await link.fill("");
       await form.getByRole("button", { name: "Cancel" }).tap();
       await expect(page.getByRole("button", { name: "New Recipe" })).toBeVisible();
+    });
+
+    test.describe("on the Meal Plan", () => {
+      // The made-up Meals are by the days of UTC.
+      test.use({ timezoneId: "UTC" });
+
+      test("opens a Meal, the days it can move to and who eats, also with text twice as large, and none scrolls sideways", async ({ page }) => {
+        await page.goto("/food/plan");
+        const planned = page.getByRole("link", { name: new RegExp(`^${MADE_UP_DINNER}`) }).first();
+        const dish = await dinnerIn(planned);
+        await planned.tap();
+        const isDay = /^[A-Z][a-z]+day, [A-Z][a-z]+ \d+$/;
+        await expect(page.getByRole("heading", { level: 2, name: dish })).toBeVisible();
+        await expectPage(page, isDay);
+        for (const [button, there] of [
+          ["Move to another day", page.getByRole("list", { name: "Days" })],
+          ["Choose something else", page.getByRole("list", { name: "What there is to choose from" }).getByRole("button", { name: /^Sheet-pan chicken/ })],
+          ["Who eats", page.getByRole("checkbox", { name: "Sam Example" })],
+        ] as const) {
+          await page.getByRole("button", { name: button }).tap();
+          await expect(there).toBeVisible();
+          await expectPage(page, isDay);
+          await page.getByRole("button", { name: "Cancel" }).tap();
+        }
+      });
     });
   });
 }

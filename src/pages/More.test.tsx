@@ -140,7 +140,7 @@ describe("More", () => {
     state.hasFood = true;
     show(theo);
     expect(linksIn("Areas")).toEqual(["/tasks", "/food"]);
-    expect(screen.getByRole("link", { name: "Food The Shopping List and Recipes" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Food The Shopping List, the Meal Plan and Recipes" })).toBeInTheDocument();
   });
 
   it.each([

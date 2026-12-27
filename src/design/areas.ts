@@ -12,7 +12,7 @@ export const CALENDAR = { to: "/calendar", icon: "calendar", name: "Calendar", a
 
 export const TASKS = { to: "/tasks", icon: "tasks", name: "Tasks", about: "What to do, and by when" } as const satisfies AreaWay;
 
-export const FOOD = { to: "/food", icon: "food", name: "Food", about: "The Shopping List and Recipes" } as const satisfies AreaWay;
+export const FOOD = { to: "/food", icon: "food", name: "Food", about: "The Shopping List, the Meal Plan and Recipes" } as const satisfies AreaWay;
 
 export const MEETINGS = { to: "/meetings", icon: "meetings", name: "Meetings", about: "What to talk about, together" } as const satisfies AreaWay;
 
