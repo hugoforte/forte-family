@@ -62,6 +62,19 @@ describe("the lines of a pasted text", () => {
     expect(titles("24. December: call Kim\nMilk\n10. Klasse: evening for parents")).toEqual(["24. December: call Kim", "Milk", "10. Klasse: evening for parents"]);
   });
 
+  it("lose a number before a checkbox too, whatever the other lines are", () => {
+    for (const text of ["1. [ ] Milk", "1. ☐ Milk", "1. [ ] Milk\n1. [ ] Bread", "- 7) [ ] Milk"]) expect(one(text)![0]).toBe("Milk");
+    for (const text of ["1. [x] Milk", "3) ☑Milk", "- 1. [X] Milk", "Bread\n1. ✓ Milk\n1. Klasse: a cake"]) {
+      const read = readLines(text);
+      expect(read.done.map(({ title }) => title)).toEqual(["Milk"]);
+      expect(read.hasMarks).toBe(true);
+    }
+    const repeated = readLines("1. [x] Milk\n1. [ ] Bread\n1. [x] Eggs");
+    expect(repeated.done.map(({ title, without }) => [title, without])).toEqual([["Milk", "1. [x]"], ["Eggs", "1. [x]"]]);
+    expect(repeated.lines.map(({ title, without }) => [title, without])).toEqual([["Bread", "1. [ ]"]]);
+    expect(titles("1. [x](https://example.com)")).toEqual(["1. [x](https://example.com)"]);
+  });
+
   it("are left out when they are ticked already", () => {
     const read = readLines("[x] Milk\n- [X] Bread\n☑ Eggs\n☑\uFE0F Tape\n✓ Glue\n✔ Rice\n☒ Salt\n[ ] Soap");
     expect(read.lines.map(({ title }) => title)).toEqual(["Soap"]);
