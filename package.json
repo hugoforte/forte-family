@@ -15,7 +15,8 @@
     "check": "tsc -p convex --noEmit --pretty false && tsc -p tsconfig.app.json --noEmit --pretty false && tsc -p tsconfig.node.json --noEmit --pretty false && vite build",
     "limited": "node scripts/limits/limited.mjs",
     "test": "node scripts/limits/limited.mjs vitest run",
-    "test:e2e": "node scripts/limits/limited.mjs playwright test"
+    "test:e2e": "node scripts/limits/limited.mjs playwright test",
+    "test:e2e:local": "node scripts/limits/limited.mjs --memory=6000 node scripts/e2e/local.mjs"
   },
   "dependencies": {
     "@convex-dev/workos": "^0.0.3",

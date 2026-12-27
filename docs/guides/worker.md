@@ -5,7 +5,7 @@ How AI Work runs. The words follow [GLOSSARY.md](../../GLOSSARY.md); the rules c
 ## How it works
 
 - The deployment never calls a model. It queues AI Work, each piece acting for one Member's Agent or for the Family Agent and holding only what that Agent may see.
-- The Worker, [`scripts/worker/worker.mjs`](../../scripts/worker/worker.mjs), runs on a machine the Family controls. Every few seconds it asks the deployment for the next piece (`POST /worker/take`), runs it on an OpenAI-compatible model and writes the result back (`POST /worker/result`). It only dials out, so nothing reaches into the home network.
+- The Worker, [`scripts/worker/worker.mjs`](../../scripts/worker/worker.mjs), runs on a machine the Family controls. Once a minute, and at once after each piece, it asks the deployment for the next piece (`POST /worker/take`), runs it on an OpenAI-compatible model and writes the result back (`POST /worker/result`). It only dials out, so nothing reaches into the home network.
 - Its key can do only those two things. The deployment keeps the key's SHA-256, never the key.
 - A piece the Worker took but did not finish within 10 minutes is handed out again; after 3 tries it fails with a reason. Only the newest try's result is kept: a late one from an earlier try is refused (409).
 - The deployment keeps only a result that fits its kind of AI Work; it refuses anything else (400), and the Worker then sends the refusal back as the piece's error so Parents see why. The Worker gives a model 5 minutes to answer, and calls an empty answer an error.
@@ -39,7 +39,7 @@ How AI Work runs. The words follow [GLOSSARY.md](../../GLOSSARY.md); the rules c
    | `AI_BASE_URL` | An OpenAI-compatible endpoint, such as `http://127.0.0.1:11434/v1` for a local model with Ollama, or a cloud provider's |
    | `AI_MODEL` | The model to use |
    | `AI_API_KEY` | The endpoint's key, if it needs one |
-   | `POLL_SECONDS` | How often to ask when nothing waits, in seconds above 0; 10 by default |
+   | `POLL_SECONDS` | How often to ask when nothing waits, in seconds above 0; 60 by default. Each ask is two calls of the Convex team's monthly 1,000,000 on the free plan, so one every 10 seconds takes half of them |
 
    ```sh
    node scripts/worker/worker.mjs

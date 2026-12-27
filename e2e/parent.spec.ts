@@ -5,7 +5,7 @@ import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 import { tick } from "./tick";
 
-test("a Parent reaches every page without a tab from More, and comes back", async ({ page }) => {
+test("a Parent reaches every page without a tab from More, and comes back", { tag: "@preview" }, async ({ page }) => {
   await page.goto("/");
   for (const [name, back, title = name] of [
     ["Health", "More"],

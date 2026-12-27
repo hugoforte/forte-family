@@ -17,11 +17,13 @@ const DEPLOYMENT_TIMEOUT_MS = 30 * 1000;
 const MAX_RESULT_BYTES = 60 * 1024;
 
 /**
- * How long to wait between asks when nothing waits, from POLL_SECONDS.
+ * How long to wait between asks when nothing waits, from POLL_SECONDS. Each ask
+ * is two of the Convex team's calls, all day long: at one a minute, 9 percent of
+ * the 1,000,000 that the free plan has in a month.
  * @param {string | undefined} value
  */
 export function pollMsFrom(value) {
-  if (value === undefined) return 10_000;
+  if (value === undefined) return 60_000;
   const seconds = Number(value);
   if (value.trim() === "" || !Number.isFinite(seconds) || seconds <= 0) {
     throw new Error(`POLL_SECONDS must be a number of seconds above 0, not "${value}"`);
