@@ -333,6 +333,15 @@ describe("one press", () => {
     expect(has("Take that back")).toBe(false);
   });
 
+  it("says so of one Meal too", async () => {
+    startKitchen({ recipes: [recipe("rice", "Rice", { ingredients: "rice" })], meals: [recipeMeal("thu", THU, "rice")] });
+    show();
+    await press("Put 1 Item on the list");
+    expect(statuses()).toContain("That Meal is done. 1 Item came on the list.");
+    await press("Take that back");
+    expect(statuses()).toContain("1 Item of that Meal is off the Shopping List again.");
+  });
+
   it("adds nothing twice, however often somebody presses", async () => {
     show();
     const answer = holdLine();
@@ -399,6 +408,23 @@ describe("one press", () => {
     expect(JSON.stringify(logged.mock.calls)).not.toContain("onions");
     await send();
     expect(listed()).toEqual(["fri", "wed"]);
+  });
+
+  it("brings what went wrong into view, which comes below the button at the end of the page", async () => {
+    const seen: string[] = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      seen.push(text(this));
+    };
+    try {
+      show();
+      for (const _ of [1, 2]) {
+        shop.failure = new ConvexError("No Access to Food");
+        await send();
+      }
+      expect(seen).toEqual(Array(2).fill("The Ingredients are not on the Shopping List. No Access to Food"));
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
   });
 
   it("waits for a connection, also on another page, and says so there", async () => {

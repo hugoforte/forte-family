@@ -40,11 +40,18 @@ function Content({ from, children }: { from: string; children: ReactNode }) {
     isDone.current = arrived?.from === from;
   });
   useEffect(() => () => void (isDone.current && forgetAtHome()), []);
+  // It comes below the button, where the tab bar of a phone would cover it.
+  const refusal = useRef<HTMLParagraphElement>(null);
+  useEffect(() => void (problem && refusal.current?.scrollIntoView?.({ block: "nearest" })), [problem]);
   return (
     <>
       <ShowErrorMessage>{children}</ShowErrorMessage>
       <NoConnection saving={isBringing && "No connection. The Ingredients go on the Shopping List as soon as there is one: keep this page open."} />
-      {problem && <p role="alert" className="form-msg alert-msg">{problem}</p>}
+      {problem && (
+        <p ref={refusal} role="alert" className="form-msg alert-msg">
+          {problem}
+        </p>
+      )}
       <PageMessage message={news} takesFocus />
       <Arrived from={from} />
     </>

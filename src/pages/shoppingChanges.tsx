@@ -308,7 +308,7 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         const { arrived, bringing } = now.current;
         if (!arrived || bringing !== null) return;
         const { came, meals, from } = arrived;
-        const whose = isPasted(from) ? "your list" : meals.length > 0 ? "these Meals" : "the Recipe";
+        const whose = isPasted(from) ? "your list" : meals.length > 1 ? "these Meals" : meals.length === 1 ? "that Meal" : "the Recipe";
         put({ bringing: from, news: null, problem: null });
         send.current.takeBack({ came, ...(meals.length > 0 && { meals }) }).then(
           ({ gone, stays }) =>
