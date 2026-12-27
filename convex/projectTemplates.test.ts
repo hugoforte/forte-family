@@ -543,6 +543,25 @@ describe("what a template keeps", () => {
       expect((await all(f.t)).filter((task) => task.projectId === projectId)).toEqual([]);
     });
 
+    it("leaves nothing behind of a Project whose repeat goes before those that were opened again", async () => {
+      const f = await everybody();
+      const { projectId } = await trip(f);
+      const next = await daily(f, projectId, "Air the tent", 2);
+      // Somebody wants the next one, so it stays with its rule when they are opened.
+      await changeTask(f, "pat", next, { title: "Air the big tent" });
+      const before = (await all(f.t)).filter(({ _id }) => _id !== next);
+      for (const { _id } of before.reverse()) {
+        await f.as.pat.mutation(api.tasks.tick, { taskId: _id, done: false });
+        await changeTask(f, "pat", _id, { dueDay: TODAY + 30 });
+      }
+      const { version, openCount } = await project(f, projectId);
+      expect(openCount).toBe(3);
+      await f.as.pat.mutation(api.projects.remove, { projectId, version, ...(await toldOf(f, projectId)) });
+      await settle(f.t);
+      expect(await all(f.t)).toEqual([]);
+      expect(await table(f, "taskSeries")).toEqual([]);
+    });
+
     // As many can be open once each done one is opened again.
     const fill = async (f: Family, projectId: Id<"projects">, status: "open" | "done", from: number, count: number) =>
       await f.t.run(async (ctx) => {

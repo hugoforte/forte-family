@@ -387,9 +387,10 @@ async function deleteTask(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
 }
 
 // The Task was just deleted, moved, or does not repeat any more, and its Project keeps
-// which of the Tasks that are still there were the same one.
+// which of the Tasks that are still there were the same one. Not one that is gone,
+// whose Tasks are being deleted: nothing would take the row away again.
 async function noteDone(ctx: MutationCtx, { _id, projectId }: Doc<"tasks">, repeat: Doc<"taskRepeats">): Promise<void> {
-  if (!projectId) return;
+  if (!projectId || !(await ctx.db.get("projects", projectId))) return;
   const all = await Promise.all([...repeat.done.map(({ taskId }) => taskId), _id].map(async (id) => await ctx.db.get("tasks", id)));
   await noteSeries(ctx, projectId, all.flatMap((one) => (one?.projectId === projectId ? [one._id] : [])));
 }
