@@ -383,6 +383,23 @@ describe("bringing it in", () => {
     expect(titles().slice(-70)).toEqual(many(70));
   });
 
+  it("says so when the start of the list is not known any more, and brings in the rest as a new one", async () => {
+    show();
+    await paste(many(70).join("\n"));
+    backend.failure = new Error("offline");
+    backend.failsAfter = 1;
+    await press("Bring in 70 Tasks");
+    backend.failure = null;
+    // Many others came in from another device.
+    backend.imports = [];
+    await press("Go on with the last 20 lines");
+    expect(main().getByRole("alert")).toHaveTextContent("What came in of this list so far is not known any more. Stop here and bring in the rest anew");
+    await press("Stop here");
+    await press("Bring in 20 Tasks");
+    expect(titles().slice(-70)).toEqual(many(70));
+    expect(lists()).toEqual([expect.stringMatching(/20 Tasks · In no ProjectTake it back$/)]);
+  });
+
   it("does not bring in again what came before it stopped, also when lines may say the same", async () => {
     show();
     await paste(["Bread", ...many(69)].join("\n"));
@@ -565,6 +582,20 @@ describe("taking a list back", () => {
     expect(titles()).toHaveLength(6);
     await press(/^Take it back/);
     expect(titles()).toHaveLength(4);
+  });
+
+  it("says so when one that was to stay went while it asked", async () => {
+    await bringIn();
+    backend.tasks = backend.tasks.map((t) => (t.title === "Eggs" ? { ...t, version: 2 } : t));
+    confirmed.mockImplementationOnce(() => {
+      backend.tasks = backend.tasks.filter((t) => t.title !== "Eggs");
+      return true;
+    });
+    await press(/^Take it back/);
+    expect(status()[0]).toBe("Some of these Tasks changed since; look at them again");
+    expect(titles()).toHaveLength(5);
+    await press(/^Take it back/);
+    expect(status()[0]).toBe("2 Tasks were taken back.");
   });
 
   it("asks once for two taps", async () => {

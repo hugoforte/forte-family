@@ -337,7 +337,7 @@ function Imports({ onDone }: { onDone: (message: string | { lost: string }) => v
       const why = "somebody ticked, changed or moved them since, or asked a Parent to";
       if (goes === 0) return onDone(stays === 0 ? "None of these Tasks is there any more." : `None of these Tasks goes. ${tasksText(stays)} ${stays === 1 ? "stays" : "stay"}, because ${why}.`);
       if (!window.confirm(`Delete ${tasksText(goes)} that came in with this list?${stays > 0 ? ` ${count(stays)} ${stays === 1 ? "stays" : "stay"}, because ${why}.` : ""}`)) return;
-      const done = await takeBack({ importId, which });
+      const done = await takeBack({ importId, which, stays });
       onDone(`${tasksText(done.gone)} ${done.gone === 1 ? "was" : "were"} taken back.${done.stays > 0 ? ` ${count(done.stays)} ${done.stays === 1 ? "stays" : "stay"}.` : ""}`);
     } catch (err) {
       if (!(err instanceof ConvexError)) console.error("A list could not be taken back");

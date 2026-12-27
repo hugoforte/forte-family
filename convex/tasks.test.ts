@@ -222,8 +222,8 @@ const FUNCTIONS: Record<string, TaskFunction> = {
     opens: "none",
   },
   "taskImports:takeBack": {
-    call: (as) => as.mutation(api.taskImports.takeBack, { importId: "one", which: "" }),
-    core: (ctx, caller) => takeBack(ctx, caller, { importId: "one", which: "" }),
+    call: (as) => as.mutation(api.taskImports.takeBack, { importId: "one", which: "", stays: 0 }),
+    core: (ctx, caller) => takeBack(ctx, caller, { importId: "one", which: "", stays: 0 }),
     opens: "none",
   },
 };
@@ -263,7 +263,7 @@ describe("every function of Tasks", () => {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
       if (args.type === "any") continue;
-      const plain = ["whose", "limit", "taskId", "subtaskId", "done", "dueDay", "version", "andAllToCome", "memberId", "morningMinutes", "timeZone", "atTime", "onGiven", "showTitles", "projectId", "importId", "which"];
+      const plain = ["whose", "limit", "taskId", "subtaskId", "done", "dueDay", "version", "andAllToCome", "memberId", "morningMinutes", "timeZone", "atTime", "onGiven", "showTitles", "projectId", "importId", "which", "stays"];
       // Which Tasks a notice is about, by their ids and times.
       expect([name, Object.keys(args.value!).filter((arg) => !plain.includes(arg))]).toEqual([name, name === "taskReminders:toSend" ? ["tasks"] : []]);
     }

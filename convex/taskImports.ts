@@ -30,6 +30,6 @@ export const whatGoes = query({
 });
 
 export const takeBack = mutation({
-  args: { importId: v.string(), which: v.string() },
+  args: { importId: v.string(), which: v.string(), stays: v.number() },
   handler: async (ctx, args) => await takeListBack(ctx, await getCaller(ctx), args),
 });

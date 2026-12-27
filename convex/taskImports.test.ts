@@ -18,8 +18,8 @@ const titles = async (f: Family) => (await all(f.t)).map(({ title }) => title);
 const imports = async (f: Family, as: Person = "pat") => await f.as[as].query(api.taskImports.list, {});
 const whatGoes = async (f: Family, as: Person = "pat", nth = 0) => await f.as[as].query(api.taskImports.whatGoes, { importId: (await imports(f, as))[nth]._id });
 const takeBack = async (f: Family, as: Person = "pat", nth = 0) => {
-  const [{ _id: importId }, { which }] = [(await imports(f, as))[nth], await whatGoes(f, as, nth)];
-  return await f.as[as].mutation(api.taskImports.takeBack, { importId, which });
+  const [{ _id: importId }, { which, stays }] = [(await imports(f, as))[nth], await whatGoes(f, as, nth)];
+  return await f.as[as].mutation(api.taskImports.takeBack, { importId, which, stays });
 };
 const rows = async (f: Family) => await f.t.run(async (ctx) => await ctx.db.query("taskImports").collect());
 const idOf = async (f: Family, title: string) => (await all(f.t)).find((task) => task.title === title)!._id;
@@ -124,6 +124,35 @@ describe("each line comes in once", () => {
     await f.as.pat.mutation(api.tasks.tick, { taskId: await idOf(f, "Pears"), done: true });
     await bring(f, FRUIT);
     expect(await all(f.t)).toHaveLength(5);
+  });
+
+  it("also a part of which nothing came, because all of it was there", async () => {
+    const f = await everybody();
+    for (const title of FRUIT.slice(0, 2)) await add(f, "pat", { title, shownTo: "owner" });
+    const part = async (from: number) => await bring(f, FRUIT.slice(from, from + 2), { from, total: 4 });
+    expect(await part(0)).toEqual({ read: 2, came: 0, isFull: false });
+    // Its answer got lost, and somebody finished one of those meanwhile.
+    await f.as.pat.mutation(api.tasks.tick, { taskId: await idOf(f, "Apples"), done: true });
+    expect(await part(0)).toEqual({ read: 2, came: 0, isFull: false });
+    // There is nothing to take back until a Task comes of it.
+    expect(await imports(f)).toEqual([]);
+    expect(await part(2)).toEqual({ read: 4, came: 2, isFull: false });
+    expect(await imports(f)).toMatchObject([{ total: 4, read: 4, came: 2 }]);
+    expect(await takeBack(f)).toEqual({ gone: 2, stays: 0 });
+    expect(await titles(f)).toEqual(FRUIT.slice(0, 2));
+  });
+
+  it("and no later part comes in without what is written down of those before it", async () => {
+    const f = await everybody();
+    await bring(f, FRUIT.slice(0, 2), { total: 4 });
+    for (let i = 0; i < KEPT_IMPORTS; i++) await bring(f, [`List ${i}`], { key: `list ${i}` });
+    const before = await everything(f.t);
+    const said = "What came in of this list so far is not known any more. Stop here and bring in the rest anew";
+    expect(await refusal(bring(f, FRUIT.slice(2), { from: 2, total: 4 }))).toBe(said);
+    // Nor one that leaves out lines.
+    expect(await refusal(bring(f, ["Last"], { key: "list 7", from: 2, total: 3 }))).toBe(said);
+    expect(await everything(f.t)).toBe(before);
+    expect(await bring(f, FRUIT, { key: "anew" })).toEqual({ read: 4, came: 2, isFull: false });
   });
 
   it("from where the last part ended, when parts are cut in another way", async () => {
@@ -251,6 +280,24 @@ describe("the limits", () => {
     await takeBack(f, "pat", KEPT_IMPORTS - 1);
     expect(await titles(f)).toEqual(expect.arrayContaining(["List 0", "List 2"]));
     expect(await titles(f)).not.toContain("List 1");
+  });
+
+  it("of lists that are kept counts those of which nothing came apart: they push out no other", async () => {
+    const f = await everybody();
+    await bring(f, ["Milk"]);
+    for (let i = 0; i <= KEPT_IMPORTS; i++) await bring(f, ["Milk"], { key: `nothing ${i}` });
+    expect(await imports(f)).toMatchObject([{ key: "list" }]);
+    expect(await rows(f)).toHaveLength(KEPT_IMPORTS + 1);
+    // Its first part adds nothing. The next one does, once there are as many others as
+    // are kept: the oldest of those goes.
+    await bring(f, ["Milk"], { key: "late", total: 2 });
+    for (let i = 1; i < KEPT_IMPORTS; i++) await bring(f, [`List ${i}`], { key: `list ${i}` });
+    expect(await imports(f)).toHaveLength(KEPT_IMPORTS);
+    expect(await bring(f, ["Eggs"], { key: "late", from: 1, total: 2 })).toMatchObject({ came: 1 });
+    const kept = (await imports(f)).map(({ key }) => key);
+    expect(kept).toHaveLength(KEPT_IMPORTS);
+    expect(kept).toContain("late");
+    expect(kept).not.toContain("list");
   });
 });
 
@@ -413,13 +460,30 @@ describe("a list that is taken back", () => {
     const f = await everybody();
     await bring(f, FRUIT, { shownTo: "everyone" });
     const importId = (await imports(f))[0]._id;
-    const { which } = await whatGoes(f);
+    const { which, stays } = await whatGoes(f);
     const taskId = await idOf(f, "Figs");
     await f.as.sam.mutation(api.tasks.tick, { taskId, done: true });
     const before = await everything(f.t);
-    expect(await refusal(f.as.pat.mutation(api.taskImports.takeBack, { importId, which }))).toBe("Some of these Tasks changed since; look at them again");
+    // Each of the two that the question said is enough to refuse.
+    for (const told of [{ which, stays }, { which, stays: 1 }]) {
+      expect(await refusal(f.as.pat.mutation(api.taskImports.takeBack, { importId, ...told }))).toBe("Some of these Tasks changed since; look at them again");
+    }
     expect(await everything(f.t)).toBe(before);
-    expect(await f.as.pat.mutation(api.taskImports.takeBack, { importId, which: (await whatGoes(f)).which })).toEqual({ gone: 3, stays: 1 });
+    expect(await takeBack(f)).toEqual({ gone: 3, stays: 1 });
+  });
+
+  it("is refused when another number stays than the caller was told of", async () => {
+    const f = await everybody();
+    await bring(f, FRUIT, { shownTo: "everyone" });
+    const importId = (await imports(f))[0]._id;
+    const taskId = await idOf(f, "Figs");
+    await change(f, "alex", taskId, { title: "Dates" });
+    const { which, stays } = await whatGoes(f);
+    await f.as.alex.mutation(api.tasks.remove, { taskId, version: 2 });
+    const before = await everything(f.t);
+    expect(await refusal(f.as.pat.mutation(api.taskImports.takeBack, { importId, which, stays }))).toBe("Some of these Tasks changed since; look at them again");
+    expect(await everything(f.t)).toBe(before);
+    expect(await takeBack(f)).toEqual({ gone: 3, stays: 0 });
   });
 
   it("knows for good which ones were opened again, in each of its lists and each time", async () => {
@@ -459,11 +523,11 @@ describe("a list that is taken back", () => {
     await bring(f, FRUIT, { shownTo: "everyone" });
     const importId = (await imports(f))[0]._id;
     const taskId = await idOf(f, "Figs");
-    const { which } = await whatGoes(f);
+    const { which, stays } = await whatGoes(f);
     expect(await imports(f, "alex")).toEqual([]);
     for (const id of [importId, taskId, "no such id"]) {
       expect(await refusal(f.as.alex.query(api.taskImports.whatGoes, { importId: id }))).toBe("There is no such list, or it is not yours");
-      expect(await refusal(f.as.alex.mutation(api.taskImports.takeBack, { importId: id, which }))).toBe("There is no such list, or it is not yours");
+      expect(await refusal(f.as.alex.mutation(api.taskImports.takeBack, { importId: id, which, stays }))).toBe("There is no such list, or it is not yours");
     }
     expect(await all(f.t)).toHaveLength(4);
   });

@@ -233,7 +233,7 @@ const stays = (one: StoredImport) => backend.tasks.filter((t) => one.taskIds.inc
 
 function importAnswer(name: string, args: Asked): unknown {
   if (viewerNow().role !== "parent") return new ConvexError("Only a Parent can do this");
-  if (name === "taskImports:list") return backend.imports.filter(({ ownerId }) => ownerId === backend.viewer._id);
+  if (name === "taskImports:list") return backend.imports.filter(({ ownerId, came }) => ownerId === backend.viewer._id && came > 0);
   const one = ownImport(args.importId);
   if (name === "taskImports:whatGoes") return { goes: untouched(one).length, which: markOf(untouched(one)), stays: stays(one) };
   try {
@@ -247,7 +247,7 @@ function applyImport(name: string, args: Asked): unknown {
   if (name === "taskImports:takeBack") {
     const one = ownImport(args.importId);
     const ids = untouched(one);
-    if (args.which !== markOf(ids)) throw new ConvexError("Some of these Tasks changed since; look at them again");
+    if (args.which !== markOf(ids) || args.stays !== stays(one)) throw new ConvexError("Some of these Tasks changed since; look at them again");
     backend.tasks = backend.tasks.filter(({ _id }) => !ids.includes(_id));
     const kept = { ...one, takenBack: (one.takenBack ?? 0) + ids.length, taskIds: one.taskIds.filter((id) => !ids.includes(id)) };
     backend.imports = backend.imports.map((other) => (other === one ? kept : other));
@@ -256,6 +256,7 @@ function applyImport(name: string, args: Asked): unknown {
   const { key, from, total, titles, again, shownTo } = parseLines(args);
   const place = args.projectId ? placeOf(args) : { shownTo };
   const before = backend.imports.find((one) => one.key === key);
+  if (from > (before?.read ?? 0)) throw new ConvexError("What came in of this list so far is not known any more. Stop here and bring in the rest anew");
   const there = openThere(args.projectId);
   const words = new Set(there.titles.map(wordsOf));
   const taskIds: string[] = [];
@@ -274,7 +275,7 @@ function applyImport(name: string, args: Asked): unknown {
   }
   const was = before ?? { _id: `import${++added}`, key, ownerId: backend.viewer._id, at: Date.now(), total, projectId: args.projectId ?? undefined, taskIds: [], came: 0 };
   const one: StoredImport = { ...was, read, taskIds: [...was.taskIds, ...taskIds], came: was.came + taskIds.length };
-  if (one.came > 0) backend.imports = [one, ...backend.imports.filter((other) => other !== before)];
+  backend.imports = [one, ...backend.imports.filter((other) => other !== before)];
   return { read, came: one.came, isFull };
 }
 
