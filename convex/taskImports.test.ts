@@ -148,6 +148,9 @@ describe("each line comes in once", () => {
     await add(f, "pat", { title: "Cafe\u0301 visit", shownTo: "everyone" });
     expect(await bring(f, ["apples", "Apples", "CAF\u00C9 VISIT", "Pears"])).toEqual({ read: 4, came: 2, isFull: false });
     expect(await titles(f)).toEqual(["Cafe\u0301 visit", "apples", "Pears"]);
+    // The page gives a line one space where somebody typed two into a Task.
+    await add(f, "pat", { title: "Call  Kim", shownTo: "owner" });
+    expect(await bring(f, ["Call Kim"], { key: "spaces" })).toMatchObject({ came: 0 });
     // Only a plain yes wants them again.
     expect(await bring(f, ["Pears"], { key: "two", again: "no" as never })).toMatchObject({ came: 0 });
   });

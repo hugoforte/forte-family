@@ -199,9 +199,9 @@ export const MAX_LINES_AT_ONCE = 50;
 // How many of their last lists a Member can still look at and take back.
 export const KEPT_IMPORTS = 20;
 
-// What two Tasks share that say the same: capitals, and the ways to write an accent,
-// do not count.
-export const wordsOf = (title: string): string => title.normalize("NFC").toLowerCase();
+// What two Tasks share that say the same: capitals, the ways to write an accent, and
+// how many spaces there are between two words do not count.
+export const wordsOf = (title: string): string => title.normalize("NFC").replace(/\s+/g, " ").toLowerCase();
 
 // The lines from the place `from` on, of `total` that are to come in. `key` is made
 // up by the page for the whole list, so that each line comes in once, however
