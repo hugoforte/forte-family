@@ -532,6 +532,25 @@
   .agenda-options { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; min-width: 0; padding: 0 0.375rem 0.75rem min(1rem, 16px); }
   .agenda-options > .btn { max-width: 100%; }
   .agenda-options > :is(.meta, .form-msg) { flex: 1 1 100%; }
+  .card > .agenda-options { padding: 0; }
+  /* The Family Meeting that is under way. What it is at is read across a table. */
+  .meeting-now { container-type: inline-size; }
+  .meeting-item { font-size: 1.625rem; line-height: 2.125rem; overflow-wrap: anywhere; }
+  .lines > li { font-size: 1.0625rem; line-height: 1.5rem; overflow-wrap: anywhere; }
+  .decision-mark { display: block; font-size: 0.8125rem; line-height: 1.125rem; color: var(--ff-accent); }
+  .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .agenda-stop { display: block; width: 100%; min-height: 3rem; padding: 0.5rem 0.375rem 0.5rem 1rem; text-align: left; overflow-wrap: anywhere; }
+  .agenda-stop[aria-current] { font-weight: var(--ff-medium); color: var(--ff-accent); }
+  .agenda-stop:focus-visible { outline-offset: -3px; }
+  .lead-bar { display: flex; flex-direction: column; gap: 0.375rem; padding: 0.625rem; border-radius: var(--ff-r); background: var(--ff-card); box-shadow: 0 0 0 1px var(--ff-line); }
+  /* Under the thumb of whoever leads. With large text, or a phone on its side, it would
+     leave no room for the page, and stays in its place. */
+  @media (min-height: 30rem) and (max-width: 1023.98px) {
+    @container (min-width: 15rem) {
+      .lead-bar { position: sticky; bottom: calc(5.25rem + env(safe-area-inset-bottom)); z-index: 2; }
+      .meeting-now :is(button, textarea) { scroll-margin-bottom: 14rem; }
+    }
+  }
   /* A Project as columns. On a phone one fills the screen, with the edge of the
      next one in sight. Its scroll takes the space beside the page along, so that
      no card is cut off before the edge of the screen. */

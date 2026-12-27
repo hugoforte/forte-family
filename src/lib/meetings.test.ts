@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { END, IMPROVE } from "../../convex/lib/familyMeetingRules";
 import { dayOf } from "../../convex/lib/repeat";
-import { fromTimeInput, longDay, nextMeetingText, toTimeInput, weekdayName } from "./meetings";
+import { fromTimeInput, longDay, meetingDay, minutesSoFar, nextMeetingText, placeName, toTimeInput, weekdayName, WORDLESS } from "./meetings";
 
 const zone = (timeZone: string) =>
   vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(() => ({ timeZone }) as Intl.ResolvedDateTimeFormatOptions);
@@ -22,6 +23,21 @@ describe("the words for the Family Meeting", () => {
   });
 
   it("take an empty field for no time", () => expect(fromTimeInput("")).toBeUndefined());
+
+  it("name each place of a Meeting, and one without words", () => {
+    const items = [{ key: "a", text: "A later bedtime" }, { key: "b", text: "", isWordless: true as const }];
+    expect(["a", "b", IMPROVE, END, "gone"].map((place) => placeName(place, items))).toEqual(["A later bedtime", WORDLESS, "How we improve as a family", "The end", undefined]);
+  });
+
+  it("say how long a Meeting goes on, in whole minutes, and never less than none", () => {
+    expect([0, 59_999, 60_000, 24 * 60_000, -5].map((ms) => minutesSoFar(1000, 1000 + ms))).toEqual(["0 minutes", "0 minutes", "1 minute", "24 minutes", "0 minutes"]);
+  });
+
+  it("name the day of a past Meeting, with its year when that is another one", () => {
+    const now = new Date(2027, 0, 10, 12).getTime();
+    expect(meetingDay(new Date(2027, 0, 3, 17).getTime(), now)).toBe("Sunday, January 3");
+    expect(meetingDay(new Date(2026, 11, 27, 17).getTime(), now)).toBe("Sunday, December 27, 2026");
+  });
 });
 
 describe("when the next Family Meeting is", () => {

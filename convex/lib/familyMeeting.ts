@@ -191,7 +191,7 @@ export async function readLast(ctx: QueryCtx, caller: Caller) {
   if (!meeting) return { mayStart: mayWrite };
   const { startedAt, lastChangeAt, endedAt } = meeting;
   const leader = await leaderName(ctx, meeting);
-  return { mayStart: mayWrite, last: { startedAt, lastChangeAt, ...(endedAt !== undefined && { endedAt }), ...(leader !== undefined && { leader }) } };
+  return { mayStart: mayWrite, last: { id: meeting._id as string, startedAt, lastChangeAt, ...(endedAt !== undefined && { endedAt }), ...(leader !== undefined && { leader }) } };
 }
 
 export async function readPast(ctx: QueryCtx, caller: Caller) {

@@ -313,6 +313,15 @@ describe("the count on Proposals", () => {
     expect(proposals()).toHaveAccessibleName("Proposals");
   });
 
+  // A Parent's phone may lie on the table then, and what waits can be something that a
+  // Child wrote for the Parents.
+  it("is not there, nor asked for, on the page of the Family Meeting", () => {
+    state.pending = waiting(3);
+    showAt("/meetings/now", dana);
+    expect(proposals()).toHaveAccessibleName("Proposals");
+    expect(state.asked).not.toContain("proposals:pending");
+  });
+
   it("does not ask for a Child, who may not see them", () => {
     showAt("/", sam);
     expect(state.asked).not.toContain("proposals:pending");

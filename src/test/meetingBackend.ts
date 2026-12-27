@@ -5,6 +5,7 @@ import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
 import { isForEveryone, isTheirs, mayDo, maySee, movedBy, parseAgendaItem, parseMeetingTime, type AgendaMove, type Deed, type MeetingTime, type ShownTo, type Viewer } from "../../convex/lib/meetingRules";
 import type { Agenda, Ask, Days } from "../pages/openAgenda";
+import { answerOfHeld, changeHeld, type StoredItem, type StoredLine, type StoredMeeting } from "./heldMeeting";
 import { dana, kim, mia, theo } from "./taskBackend";
 
 // The agenda of a made-up Family in memory, for the tests of its pages: who sees what and
@@ -23,6 +24,10 @@ const START = {
   items: [] as Stored[],
   asks: [] as StoredAsk[],
   days: undefined as Days | undefined,
+  // The Meetings themselves (heldMeeting.ts).
+  meetings: [] as StoredMeeting[],
+  dealt: [] as StoredItem[],
+  lines: [] as StoredLine[],
   calls: [] as [string, unknown][],
   // The queries that a page asked, by their names.
   asked: [] as string[],
@@ -106,8 +111,15 @@ function answerOf(name: string, args: Record<string, unknown> = {}): unknown {
   if (name in agenda.answers) return agenda.answers[name] === "loading" ? undefined : agenda.answers[name];
   if (name === "members:viewer") return agenda.viewer;
   if (name === "meetings:isShown") return viewerNow().level !== "off";
-  if (!name.startsWith("meetings:")) return undefined;
+  if (!/^(meetings|familyMeeting):/.test(name)) return undefined;
   if (viewerNow().level === "off") return new ConvexError("No Access to Meetings");
+  if (name.startsWith("familyMeeting:")) {
+    try {
+      return answerOfHeld(agenda, viewerNow(), (id) => FAMILY.find(({ _id }) => _id === id)?.name, name.slice("familyMeeting:".length), args);
+    } catch (err) {
+      return err;
+    }
+  }
   if (name === "meetings:agenda") return agendaNow();
   if (name === "meetings:talked") return { items: inOrder().filter(({ status }) => status === "talked").map(shown), more: false };
   if (name === "meetings:asked") {
@@ -166,7 +178,7 @@ function send(mutation: Query, args: Sent): Promise<unknown> {
     const { failure } = agenda;
     agenda.failure = null;
     if (failure) throw failure;
-    const answer = name.startsWith("meetings:") ? apply(name, args) : null;
+    const answer = name.startsWith("meetings:") ? apply(name, args) : name.startsWith("familyMeeting:") ? changeHeld(agenda, viewerNow(), name.slice("familyMeeting:".length), args as never) : null;
     // The page has what changed before the change is answered.
     refresh();
     return answer;

@@ -12,6 +12,8 @@ import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { longDay, nextMeetingText } from "../lib/meetings";
 import { AgendaForm } from "./AgendaForm";
+import { Fold } from "./Fold";
+import { PastMeetings, StartMeeting, UnderWay, useNewestMeeting, type Held } from "./HoldMeeting";
 import { askedText, MEETING_DAY_PATH, useAgenda, useOpenAgendaItem, type Agenda, type AgendaItem, type Ask, type Days, type ListedItem } from "./openAgenda";
 
 // The agenda of the Family Meeting: when the next one is, a field to write what one wants
@@ -43,6 +45,8 @@ function Content({ isParent }: { isParent: boolean }) {
   const [isFirstShown, setIsFirstShown] = useState(false);
   const [isTalkedShown, setIsTalkedShown] = useState(false);
   const talked = useQuery(api.meetings.talked, isTalkedShown ? {} : "skip");
+  const [isPastShown, setIsPastShown] = useState(false);
+  const held = useNewestMeeting();
 
   const inList = (shownTo: ShownTo, items: AgendaItem[] = []): ListedItem[] => items.map((item) => ({ ...item, shownTo }));
   const all = [...inList("everyone", agenda?.open), ...inList("parents", agenda?.first), ...inList("everyone", talked?.items)];
@@ -69,7 +73,8 @@ function Content({ isParent }: { isParent: boolean }) {
       <NoConnection saving={(running !== null || form?.saving === true) && "Not sent yet: there is no connection. It is sent as soon as there is one: keep this page open."} />
       <div className="columns">
         <div className="col">
-          <NextMeeting days={agenda?.days} isKnown={agenda !== undefined} maySet={agenda?.maySetDay === true} />
+          <UnderWay held={held} />
+          <NextMeeting days={agenda?.days} isKnown={agenda !== undefined} maySet={agenda?.maySetDay === true} held={held} />
           {agenda?.add === "refuse" ? <OnlyRead /> : <Write may={agenda?.add} isParent={isParent} items={all} />}
         </div>
         {!agenda ? (
@@ -95,6 +100,9 @@ function Content({ isParent }: { isParent: boolean }) {
             </Fold>
             <Fold name="Talked about" isOpen={isTalkedShown} onToggle={setIsTalkedShown}>
               <Talked talked={talked} row={(item) => row(item, "everyone")} />
+            </Fold>
+            <Fold name="Past Meetings" isOpen={isPastShown} onToggle={setIsPastShown}>
+              <PastMeetings />
             </Fold>
           </div>
         )}
@@ -310,20 +318,6 @@ function Options({ item, shownTo, isParent, asks }: Pick<RowProps, "item" | "sho
 
 // --- What is behind a button. ----------------------------------------------------------------
 
-function Fold({ name, isOpen, onToggle, children }: { name: string; isOpen: boolean; onToggle: (open: boolean) => void; children: ReactNode }) {
-  return (
-    <div className="section fold">
-      <div className="section-head">
-        <h2>{name}</h2>
-        <button type="button" aria-expanded={isOpen} aria-label={`${isOpen ? "Hide" : "Show"}: ${name}`} onClick={() => onToggle(!isOpen)} className="btn btn-quiet btn-accent">
-          {isOpen ? "Hide" : "Show"}
-        </button>
-      </div>
-      {isOpen && children}
-    </div>
-  );
-}
-
 function First({ agenda, isParent, children }: { agenda: Agenda; isParent: boolean; children: ReactNode }) {
   const isEmpty = agenda.first.length + agenda.asks.length === 0;
   return (
@@ -388,7 +382,7 @@ function Talked({ talked, row }: { talked: FunctionReturnType<typeof api.meeting
 
 // --- When it is. --------------------------------------------------------------------------------
 
-function NextMeeting({ days, isKnown, maySet }: { days: Days | undefined; isKnown: boolean; maySet: boolean }) {
+function NextMeeting({ days, isKnown, maySet, held }: { days: Days | undefined; isKnown: boolean; maySet: boolean; held: Held | undefined }) {
   const now = useNow();
   const { run, running, problem } = useAgenda();
   const leaveOut = useMutation(api.meetings.leaveOut);
@@ -412,6 +406,7 @@ function NextMeeting({ days, isKnown, maySet }: { days: Days | undefined; isKnow
         <p className="meta">There is no Meeting in the next {LEFT_OUT_WEEKS} weeks: each one is left out.</p>
       )}
       {next?.elsewhere && <p className="meta">{next.elsewhere}</p>}
+      <StartMeeting held={held} />
       {leftOut.length > 0 && (
         <ul aria-label="Left out" className="list">
           {leftOut.map((day) => (
