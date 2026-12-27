@@ -177,7 +177,7 @@ describe("Reminders of Tasks, on the notifications page", () => {
 
   it("says who else can read the titles", () => {
     show();
-    expect(box(TITLES)).toHaveAccessibleDescription(/Whoever is near a device of yours can read them on its lock screen/);
+    expect(box(TITLES)).toHaveAccessibleDescription("Whoever is near a device of yours can read them on its lock screen. Without this, it shows only how many, such as “2 Tasks are due today, 1 is late”.");
   });
 
   it("says that a change waits for a connection", async () => {

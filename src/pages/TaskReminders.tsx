@@ -132,7 +132,7 @@ function Settings() {
           Show the titles of the Tasks
         </label>
         <p id={`${id}-titles`} className="meta">
-          Whoever is near a device of yours can read them on its lock screen. Without this, it shows only “2 Tasks are due today”.
+          Whoever is near a device of yours can read them on its lock screen. Without this, it shows only how many, such as “2 Tasks are due today, 1 is late”.
         </p>
       </div>
       {error && (
