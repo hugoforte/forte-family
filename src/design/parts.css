@@ -469,10 +469,9 @@
   /* The Shopping List. The bar to add with is first in the page, for a keyboard and
      a screen reader, and at the bottom of a phone's screen, under the thumb. What
      it says makes it taller and moves no row: it lies over the list. */
-  .shopping { display: flex; flex-direction: column; gap: var(--ff-gap); }
+  .shopping { container-type: inline-size; display: flex; flex-direction: column; gap: var(--ff-gap); }
   .shopping > .shopping-lists { display: flex; flex-direction: column; gap: 0.75rem; }
   .shopping-lists > .section { margin-top: 0.75rem; }
-  .shopping > .add-bar { order: 1; }
   .add-bar {
     display: flex; flex-direction: column; gap: 0.5rem; padding: 0.625rem;
     border-radius: var(--ff-r); background: var(--ff-card); box-shadow: 0 0 0 1px var(--ff-line);
@@ -481,11 +480,15 @@
   .add-line > .input { flex: 1 1 5rem; width: auto; min-width: 0; margin-top: 0; padding: 0 0.625rem; }
   .add-line > .input:first-child { flex: 2 1 7rem; }
   .add-line > .btn { flex: none; min-height: 3rem; padding: 0.125rem 0.875rem; }
-  /* With large text, or a phone on its side, it would leave no room for the list. */
-  @media (min-height: 30rem) {
-    .add-bar { position: sticky; bottom: calc(5.25rem + env(safe-area-inset-bottom)); z-index: 2; max-height: 60dvh; overflow-y: auto; }
-    /* What the keyboard moves to is not under it. */
-    .shopping-lists :is(button, input) { scroll-margin-bottom: 12rem; }
+  /* With large text, or a phone on its side, it would leave no room for the list:
+     it stays at the top then. A container knows how large the text is. */
+  @media (min-height: 30rem) and (max-width: 1023.98px) {
+    @container (min-width: 15rem) {
+      .add-bar { order: 1; position: sticky; bottom: calc(var(--ff-over-tabs, 5.25rem) + env(safe-area-inset-bottom)); z-index: 2; max-height: 60dvh; overflow-y: auto; }
+      /* What the keyboard moves to, or was just added, is not under it. */
+      .shopping-lists :is(button, input) { scroll-margin-bottom: 12rem; }
+      .shopping-lists .item-row { scroll-margin-bottom: 16rem; }
+    }
   }
   /* A row to tick anywhere on it. */
   .list > .item-row { flex-wrap: wrap; justify-content: flex-end; gap: 0; min-height: 3.5rem; padding: 0 0.375rem 0 0; }
@@ -785,8 +788,8 @@
     .shell-page { flex: 1; }
     .shell-page > main { padding-bottom: 3rem; }
     .tick-problem { bottom: 1rem; }
-    .shopping > .add-bar { order: 0; }
-    .add-bar { top: 1rem; bottom: auto; }
+    .add-bar { position: sticky; top: 1rem; z-index: 2; max-height: 60dvh; overflow-y: auto; }
+    .shopping-lists :is(button, input) { scroll-margin-top: 12rem; }
 
     /* The nav is a side rail, in view as the page scrolls. */
     .tabbar {

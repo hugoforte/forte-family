@@ -241,7 +241,9 @@ function ItemRow({ item, held, part, viewer, now, mayTick, hasMoved, onChange }:
         <div className="item-text">{text}</div>
       )}
       {held?.got ? (
-        mayTick && <UndoButton name={item.name} onUndo={() => undo(item._id)} />
+        // None for what somebody else got: it would come under a finger on its way
+        // to "Change". A tap on the row takes that back too.
+        mayTick && !held.gotBy && <UndoButton name={item.name} onUndo={() => undo(item._id)} />
       ) : part === "open" && "mayChange" in item && item.mayChange ? (
         <button type="button" data-opens="item" aria-label={`Change ${item.name}`} onClick={() => onChange(item)} className="btn btn-quiet btn-neutral">
           Change
@@ -304,8 +306,15 @@ function ComingRow({ one: { key, name, amount, asks, isLate, error } }: { one: N
   const isLost = useIsLost();
   const status = error !== null ? "Not added" : isLate || isLost ? NOT_SENT : asks ? "Asking a Parent…" : "";
   const details = [amount && <span dir="auto" className="amount">{amount}</span>, status].filter(Boolean);
+  const row = useRef<HTMLLIElement>(null);
+  // It is last in the list: under the bar to add with, or further down. Where that
+  // bar scrolls along, the field that is typed in stays in sight instead. jsdom
+  // cannot scroll.
+  useEffect(() => {
+    for (const one of [row.current, document.activeElement]) void one?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   return (
-    <li className="item-row">
+    <li ref={row} className="item-row">
       <div className="item-text coming">
         <ItemText name={name} isGot={false} details={details} />
       </div>

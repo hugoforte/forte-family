@@ -7,10 +7,11 @@ import { tick } from "./tick";
 
 test("a Parent reaches every page without a tab from More, and comes back", async ({ page }) => {
   await page.goto("/");
-  for (const [name, back] of [
+  for (const [name, back, title = name] of [
     ["Health", "More"],
     ["Calendar", "More"],
     ["Tasks", "More"],
+    ["Food", "More", "Shopping List"],
     ["Family", "More"],
     ["Access", "Family"],
     ["Activity", "More"],
@@ -18,7 +19,7 @@ test("a Parent reaches every page without a tab from More, and comes back", asyn
     ["Theme", "More"],
   ]) {
     await openFromMore(page, name);
-    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
     await expectPhoneLayout(page);
     await page.getByRole("link", { name: `Back to ${back}` }).click();
     await expect(page.getByRole("heading", { level: 1, name: back })).toBeVisible();
@@ -105,13 +106,14 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
-    // Access, the Projects and the forms to add an Observation and to paste a list.
+    // Access, the Projects, what is to buy and the forms to add an Observation and
+    // to paste a list.
     const form = page.getByRole("form", { name: /^(Add an Observation|Bring in a list)$/ });
-    const projects = page.getByRole("list", { name: "Projects" });
-    await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).or(projects).or(form).first()).toBeVisible();
+    const list = page.getByRole("list", { name: /^(Projects|To buy)$/ });
+    await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).or(list).or(form).first()).toBeVisible();
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     // A small phone, a phone, and a small laptop, which has no room for two
     // columns then.
@@ -908,6 +910,46 @@ test("a Parent makes a Child's Task a Chore, cannot open the Task until the Chor
   page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(status(`“${title}” was deleted.`)).toBeVisible();
+});
+
+test("a Parent adds two Items without leaving the field, gets one, takes that back, gets it again and is done shopping", async ({ page }) => {
+  // Previews keep their data between runs, so each run adds its own Items.
+  const [name, other] = [`Walnuts ${Date.now()}`, `Hazelnuts ${Date.now()}`];
+  await page.goto("/food/shopping");
+  // One of the made-up Items of the seed (convex/seedData.ts).
+  await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
+  const field = page.getByRole("textbox", { name: "Add an Item" });
+  await field.fill(name);
+  await page.getByRole("textbox", { name: "Amount of the new Item (optional)" }).fill("2 bags");
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  await page.keyboard.type(other);
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveValue("");
+  const rowOf = (of: string, list = "To buy") => page.getByRole("list", { name: list }).getByRole("listitem").filter({ hasText: of });
+  const [box, otherBox] = [name, other].map((of) => page.getByRole("checkbox", { name: `Got: ${of}` }));
+  await expect(rowOf(name)).toContainText("2 bags");
+  // Its box is there once it is saved.
+  await expect(otherBox).toBeVisible();
+
+  await tick(box);
+  await expectPhoneLayout(page);
+  await rowOf(name).getByRole("button", { name: `Undo: ${name}` }).click();
+  await expect(box).not.toBeChecked();
+  await tick(box);
+  // Its row stays for some seconds, with Undo, before it leaves what is to buy.
+  await expect(rowOf(name)).toHaveCount(0, { timeout: 20_000 });
+  await page.getByRole("button", { name: "Show what is Got" }).click();
+  await expect(rowOf(name, "Got")).toContainText("Got, just now");
+  await expectPhoneLayout(page);
+  await page.getByRole("button", { name: "Done shopping" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^\d+ Items? left the list\.$/ })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: `Got: ${name}` })).toHaveCount(0);
+
+  await page.getByRole("button", { name: `Change ${other}` }).click();
+  await page.getByRole("form", { name: `Change ${other}` }).getByRole("button", { name: "Take it off the list" }).click();
+  await expect(otherBox).toHaveCount(0);
+  expect(`${page.url()} ${await page.title()}`).not.toMatch(/nuts/i);
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

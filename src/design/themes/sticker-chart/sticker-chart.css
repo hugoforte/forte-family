@@ -51,6 +51,8 @@ html[data-ff-theme="sticker-chart"] {
   --ff-shadow: 2px 2px 0 var(--shadow);
   --ff-r: 1.125rem;
   --ff-r-sm: 0.75rem;
+  /* Its tab bar floats over nothing, and is lower than those of the others. */
+  --ff-over-tabs: 4.375rem;
   --ff-medium: 700;
   --ff-bold: 800;
   --ff-gap: 1.625rem;

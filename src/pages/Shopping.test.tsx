@@ -262,7 +262,8 @@ describe("a tick", () => {
     show();
     edited("bread", { status: "got", gotAt: NOW, gotBy: "kim", timesBought: 1 });
     expect(rows()).toEqual(["Milk: 2 liters · Kim Marlowe", "✓ Bread: Got by Kim Marlowe", "Pears: Theo Marlowe", "Rice: Your Agent"]);
-    // The tap that was meant to get it does not take that back.
+    // The tap that was meant to get it does not take that back, nor one on what was "Change".
+    expect(has("Undo: Bread")).toBe(false);
     await tick("Bread");
     expect(calls("tick")).toEqual([]);
     await later(UNDO_MS);
@@ -306,6 +307,28 @@ describe("adding", () => {
     expect(rows().slice(-2)).toEqual(["Oat milk: 3", "Eggs"]);
     expect(statuses()).toContain("“Eggs” is on the list.");
     expect(shop.items.filter((one) => one.words === "eggs")).toHaveLength(1);
+  });
+
+  it("brings the new row into sight, from under the bar to add with, and only for whoever added it", async () => {
+    const seen: HTMLElement[] = [];
+    // As in Chromium, it answers with a promise.
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      seen.push(this);
+      return Promise.resolve() as unknown as void;
+    };
+    show();
+    const answer = holdLine();
+    field("amount").focus();
+    await add("Eggs");
+    expect(seen.map((one) => one.textContent)).toEqual(["Eggs", ""]);
+    // The field, which can be out of sight where the bar scrolls along.
+    expect(seen[1]).toBe(field("name"));
+    elsewhere((items) => [...items, item("flour", "Flour")]);
+    await answer();
+    expect(rows()).toHaveLength(6);
+    expect(seen).toHaveLength(2);
+    expect(logged).not.toHaveBeenCalled();
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   });
 
   it("makes no second line of what is there, and says that its amount was not added", async () => {

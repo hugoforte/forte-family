@@ -32,8 +32,11 @@ const START = {
 };
 export const shop = { ...START };
 let made = 0;
+// The change sent last, which the next one waits for.
+let last: Promise<unknown> = Promise.resolve();
 export function startShop(items: StoredItem[]) {
   made = 0;
+  last = Promise.resolve();
   Object.assign(shop, { ...START, answers: {}, calls: [], items, line: Promise.resolve() });
 }
 
@@ -132,7 +135,6 @@ function apply(name: string, args: Asked): unknown {
 }
 
 type Query = Parameters<typeof getFunctionName>[0];
-let last: Promise<unknown> = Promise.resolve();
 function send(mutation: Query, args: Asked): Promise<unknown> {
   const name = getFunctionName(mutation);
   shop.calls.push([name, args]);
