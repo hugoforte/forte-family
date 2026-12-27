@@ -15,7 +15,11 @@ export type ProjectRow = FunctionReturnType<typeof api.projects.list>["projects"
 // be here with all its done ones.
 export const toldOf = ({ openCount, doneCount, tasks, done }: Project) => ({ tasks: openCount + doneCount, which: markOf([...tasks, ...done].map(({ _id }) => _id)) });
 
-export type TypedProject = { name: string; color: ProjectColor; shownTo: TaskShownTo; sections: TypedLine[] };
+// `templateId` is what a new one starts from, and "" for nothing. It has the sections
+// of that then, and not the typed ones. `key` is that of the last press of its button
+// (lib/newKey.ts), until something is typed.
+export type TypedProject = { name: string; color: ProjectColor; shownTo: TaskShownTo; sections: TypedLine[]; templateId: string; key: string };
+export const NEW_PROJECT: TypedProject = { name: "", color: PROJECT_COLORS[0], shownTo: "everyone", sections: [], templateId: "", key: "" };
 
 // Of a Task and of a Project. One that this page does not know is seen by its
 // Owner alone, and so it stays. "The Parents" is no choice for a Child's: they
@@ -27,7 +31,7 @@ export function shownChoiceOf({ shownTo, ownerRole }: { shownTo?: string; ownerR
 
 // The lines that hold something, to see whether they changed.
 export const linesOf = (lines: TypedLine[]) => lines.filter(({ id, title }) => id !== undefined || title.trim() !== "").map(({ id, title }) => [id, title]);
-const asText = ({ name, color, shownTo, sections }: TypedProject) => JSON.stringify([name, color, shownTo, linesOf(sections)]);
+const asText = ({ name, color, shownTo, sections, templateId }: TypedProject) => JSON.stringify([name, color, shownTo, linesOf(sections), templateId]);
 
 export const {
   Provider: OpenProjectProvider,
@@ -37,11 +41,12 @@ export const {
   typedOf: (project) =>
     project
       ? {
+          ...NEW_PROJECT,
           name: project.name,
           color: PROJECT_COLORS.find((color) => color === project.color) ?? PROJECT_COLORS[0],
           shownTo: shownChoiceOf(project),
           sections: project.sections.map(({ id, name }) => ({ key: id, id, title: name })),
         }
-      : { name: "", color: PROJECT_COLORS[0], shownTo: "everyone", sections: [] },
+      : NEW_PROJECT,
   isSame: (a, b) => asText(a) === asText(b),
 });

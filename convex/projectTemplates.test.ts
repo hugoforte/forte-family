@@ -478,16 +478,18 @@ describe("who sees a template", () => {
   it("tells each Member what they may do with it", async () => {
     const f = await family();
     const may = async (as: Person, key: Key) => {
-      const { mayChange, mayChooseWhoSees } = await read(f, f.made[key], as);
-      return [mayChange, mayChooseWhoSees];
+      const { start, mayChange, mayChooseWhoSees } = await read(f, f.made[key], as);
+      return [start, mayChange, mayChooseWhoSees];
     };
-    expect(await may("pat", "patsForEveryone")).toEqual([true, true]);
-    expect(await may("alex", "patsForEveryone")).toEqual([true, false]);
-    expect(await may("sam", "patsForEveryone")).toEqual([false, false]);
-    expect(await may("sam", "samsOwn")).toEqual([true, true]);
-    expect(await may("alex", "samsOwn")).toEqual([true, true]);
+    expect(await may("pat", "patsForEveryone")).toEqual(["allow", true, true]);
+    expect(await may("alex", "patsForEveryone")).toEqual(["allow", true, false]);
+    expect(await may("sam", "patsForEveryone")).toEqual(["allow", false, false]);
+    expect(await may("sam", "samsOwn")).toEqual(["allow", true, true]);
+    expect(await may("alex", "samsOwn")).toEqual(["allow", true, true]);
     await setAccess(f, "sam", "suggest");
-    expect((await read(f, f.made.samsOwn, "sam")).mayChange).toBe(false);
+    expect(await may("sam", "samsForEveryone")).toEqual(["propose", false, true]);
+    await setAccess(f, "sam", "see");
+    expect(await may("sam", "samsForEveryone")).toEqual(["refuse", false, true]);
   });
 });
 

@@ -695,6 +695,8 @@ export async function readTemplate(ctx: QueryCtx, asking: Caller, templateId: st
   return {
     ...templateOf(await allMembers(ctx), template),
     tasks: tasks.map(({ _id, sectionId, title, notes, subtasks }) => ({ _id, sectionId, title, notes, subtasks })),
+    // To start a Project from it.
+    start: decideProject(viewer, { ask: "add" }),
     mayChange: mayChangeTemplate(viewer, template.ownerId),
     mayChooseWhoSees: mayChooseWhoSees(viewer, shown),
   };

@@ -6,6 +6,7 @@ import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
 import { OpenPasteProvider, PASTE_PATH, useUnsavedPaste } from "./openPaste";
 import { OpenProjectProvider, useUnsavedProject } from "./openProject";
 import { OpenTaskProvider, useUnsavedTask } from "./openTask";
+import { OpenTemplateProvider, pathOfTemplateForm, useUnsavedTemplate } from "./openTemplate";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
 import { pathOfProjectForm } from "./ProjectForm";
 import { TaskListProvider, useUnsavedNewTask } from "./taskList";
@@ -21,16 +22,18 @@ export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolea
         <OpenDocumentProvider>
           <OpenTaskProvider>
             <OpenProjectProvider>
-              <TaskListProvider>
-                <OpenPasteProvider>
-                  <TicksProvider>
-                    <DoseChangesProvider>
-                      <Watch onUnsaved={onUnsaved} />
-                      {children}
-                    </DoseChangesProvider>
-                  </TicksProvider>
-                </OpenPasteProvider>
-              </TaskListProvider>
+              <OpenTemplateProvider>
+                <TaskListProvider>
+                  <OpenPasteProvider>
+                    <TicksProvider>
+                      <DoseChangesProvider>
+                        <Watch onUnsaved={onUnsaved} />
+                        {children}
+                      </DoseChangesProvider>
+                    </TicksProvider>
+                  </OpenPasteProvider>
+                </TaskListProvider>
+              </OpenTemplateProvider>
             </OpenProjectProvider>
           </OpenTaskProvider>
         </OpenDocumentProvider>
@@ -52,6 +55,7 @@ function Watch({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
 export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const task = useUnsavedTask();
   const project = useUnsavedProject();
+  const template = useUnsavedTemplate();
   const newTask = useUnsavedNewTask();
   const forms: { form: Unsaved | null; what: string; pathname: string }[] = [
     { form: useUnsavedVisit(), what: "a Visit", pathname: "/health/visits" },
@@ -59,6 +63,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     { form: useUnsavedDocument(), what: "a report", pathname: "/health/reports" },
     { form: task, what: "a Task", pathname: `/tasks/task/${task?.form?.whose}` },
     { form: project, what: "a Project", pathname: pathOfProjectForm(project?.form?.whose) },
+    { form: template, what: "a template", pathname: pathOfTemplateForm(template?.form?.whose ?? "") },
     { form: useUnsavedPaste(), what: "a list of Tasks", pathname: PASTE_PATH },
     // One on each page that can add a Task.
     ...(newTask?.pathnames ?? []).map((pathname) => ({ form: newTask, what: "a new Task", pathname })),

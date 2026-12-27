@@ -10,7 +10,7 @@ import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { doneText, dueInSentence, nextDue } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
-import { useFormOnPage } from "./openForm";
+import { OtherForm, useFormOnPage } from "./openForm";
 import { useOpenTask, type Task } from "./openTask";
 import { TaskFacts } from "./TaskFacts";
 import { TaskForm } from "./TaskForm";
@@ -214,14 +214,7 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
           </div>
         </div>
       )}
-      {other !== null && (
-        <div className="card warn">
-          <p className="meta">You wrote something about another Task and did not save it yet. Save or cancel that one first.</p>
-          <Link to={`/tasks/task/${other}`} className="btn btn-secondary btn-block">
-            Go back to it
-          </Link>
-        </div>
-      )}
+      {other !== null && <OtherForm what="Task" to={`/tasks/task/${other}`} />}
       {isChoosing && task.repeats && !isDone ? (
         <WhichToDelete
           asks={task.remove === "propose"}

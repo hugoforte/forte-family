@@ -9,23 +9,30 @@ import { nextDay, parseRepeats, ruleFor, type TaskRule } from "../../convex/lib/
 import {
   decideProject,
   decideTask,
+  isSeenByNoMore,
   markOf,
   MAX_FINISHED_SHOWN,
   MAX_OPEN_IN_PROJECT,
   MAX_OPEN_TASKS,
+  mayChangeTemplate,
   mayChooseWhoSees,
+  maySaveAsTemplate,
   maySeeTask,
+  parseChangeTemplate,
   parseLines,
   parseMove,
   parseProject,
+  parseSaveTemplate,
   parseShownTo,
+  parseStartProject,
   parseTask,
   sortAtOf,
   wordsOf,
   type ShownTask,
+  type TemplateLine,
   type Viewer,
 } from "../../convex/lib/taskRules";
-import { afterMove } from "../lib/tasks";
+import { afterMove, sectionsOf } from "../lib/tasks";
 
 // The Tasks and Projects of a made-up Family in memory, for the tests of the
 // pages: who sees one and what they may do with it comes from the same rules as
@@ -61,6 +68,7 @@ export type Stored = {
 };
 export type StoredProject = { _id: string; name: string; ownerId: string; shownTo?: string; color: string; sections: { id: string; name: string }[]; orders?: { sectionId: string; taskIds: string[] }[]; finishedAt?: number; version: number };
 export type StoredImport = { _id: string; key: string; ownerId: string; at: number; total: number; read: number; came: number; takenBack?: number; projectId?: string; taskIds: string[] };
+export type StoredTemplate = Pick<StoredProject, "_id" | "name" | "ownerId" | "shownTo" | "sections" | "version"> & { tasks: { _id: string; sectionId?: string; title: string; notes?: string; subtasks: string[] }[] };
 type Asked = Record<string, unknown> & { taskId: string; projectId?: string | null; subtaskId?: string; done: boolean; finished: boolean; tasks: number; version: number; whose: string; limit: number; doneLimit: number };
 
 const START = {
@@ -72,6 +80,9 @@ const START = {
   projects: [] as StoredProject[],
   // The lists that somebody brought in, the newest first.
   imports: [] as StoredImport[],
+  templates: [] as StoredTemplate[],
+  // The keys of the presses that saved a template or started from one.
+  presses: [] as string[],
   // What the viewer settled for the Reminders of Tasks.
   reminders: { morningMinutes: null, atTime: false, onGiven: true, showTitles: false, hasDevice: true } as FunctionReturnType<typeof api.taskReminders.settings>,
   // Instead of the answer to a query, by its name: "loading", or an Error.
@@ -95,6 +106,7 @@ export const startBackend = (tasks: Stored[], projects: StoredProject[] = []) =>
 
 export const task = (_id: string, title: string, over: Partial<Stored> = {}): Stored => ({ _id, title, ownerId: "dana", assigneeId: "dana", ...(!over.projectId && { shownTo: "everyone" }), subtasks: [], version: 1, ...over });
 export const project = (_id: string, name: string, over: Partial<StoredProject> = {}): StoredProject => ({ _id, name, ownerId: "dana", shownTo: "everyone", color: "teal", sections: [], version: 1, ...over });
+export const template = (_id: string, name: string, over: Partial<StoredTemplate> = {}): StoredTemplate => ({ _id, name, ownerId: "dana", shownTo: "everyone", sections: [], tasks: [], version: 1, ...over });
 
 // Asked again by every query on the page, as live ones are.
 const listeners = new Set<() => void>();
@@ -111,7 +123,7 @@ const roleOf = (id: string) => FAMILY.find((m) => m._id === id)?.role;
 const named = (id?: string) => FAMILY.filter((m) => m._id === id).map(({ _id, name }) => ({ _id, name }))[0];
 const viewerNow = (): Viewer => ({ kind: "member", memberId: backend.viewer._id, role: backend.viewer.role, level: backend.levels[backend.viewer._id] ?? "act" });
 
-const shownAs = (one: Stored | StoredProject): ShownTask => ({ ownerId: one.ownerId, ownerRole: roleOf(one.ownerId), shownTo: one.shownTo });
+const shownAs = (one: Pick<Stored, "ownerId" | "shownTo">): ShownTask => ({ ownerId: one.ownerId, ownerRole: roleOf(one.ownerId), shownTo: one.shownTo });
 const projectOf = (t: Pick<Stored, "projectId">) => backend.projects.find(({ _id }) => _id === t.projectId);
 const seenProjects = () => backend.projects.filter((p) => maySeeTask(viewerNow(), shownAs(p)));
 // One in a Project is seen by whoever sees the Project, and by nobody once that
@@ -121,7 +133,8 @@ const seen = () =>
     const shown = t.projectId ? projectOf(t) : t;
     return shown !== undefined && maySeeTask(viewerNow(), shownAs(shown));
   });
-const refused = (what: "Task" | "Project") => new ConvexError(`There is no such ${what}, or you may not open it`);
+const seenTemplates = () => backend.templates.filter((one) => maySeeTask(viewerNow(), shownAs(one)));
+const refused = (what: "Task" | "Project" | "template") => new ConvexError(`There is no such ${what}, or you may not open it`);
 
 function rowOf(t: Stored) {
   const { _id, title, dueDay, dueMinutes, timeZone, doneAt, sectionId } = t;
@@ -225,7 +238,75 @@ function oneProject({ projectId, doneLimit }: Asked) {
     finish: decideProject(viewer, { ask: "finish", ownerId }),
     remove: decideProject(viewer, { ask: "delete", ownerId, holdsOthers: holdsOthers(p) }),
     mayChooseWhoSees: mayChooseWhoSees(viewer, shownAs(p)),
+    maySaveAsTemplate: maySaveAsTemplate(viewer, { ...shownAs(p), holdsOthers: holdsOthers(p) }),
   };
+}
+
+// --- A Project Template. ----------------------------------------------------------
+
+const templateRow = ({ _id, name, sections, tasks, ownerId, shownTo, version }: StoredTemplate) => ({ _id, name, sections, taskCount: tasks.length, owner: named(ownerId), ownerId, ownerRole: roleOf(ownerId), shownTo, version });
+
+function templateAnswer(name: string, args: Asked): unknown {
+  if (name === "projectTemplates:list") return seenTemplates().map(templateRow);
+  const one = seenTemplates().find(({ _id }) => _id === args.templateId);
+  if (!one) return refused("template");
+  const viewer = viewerNow();
+  return { ...templateRow(one), tasks: one.tasks, start: decideProject(viewer, { ask: "add" }), mayChange: mayChangeTemplate(viewer, one.ownerId), mayChooseWhoSees: mayChooseWhoSees(viewer, shownAs(one)) };
+}
+
+// Once for each press.
+function pressed(key: string, run: () => Result): Result {
+  const press = `${backend.viewer._id} ${key}`;
+  if (backend.presses.includes(press)) return APPLIED;
+  const result = run();
+  backend.presses = [...backend.presses, press];
+  return result;
+}
+const requireNoMore = (shownTo: string, than: ShownTask, said: string) => {
+  if (!isSeenByNoMore(FAMILY, shownAs({ ownerId: backend.viewer._id, shownTo }), than)) throw new ConvexError(said);
+};
+
+function saveTemplate(args: Asked): Result {
+  const { projectId, name, shownTo, timeZone } = parseSaveTemplate(args);
+  const p = seenProjects().find(({ _id }) => _id === projectId);
+  if (!p) throw refused("Project");
+  if (!maySaveAsTemplate(viewerNow(), { ...shownAs(p), holdsOthers: holdsOthers(p) })) throw new ConvexError("Only whoever may show this Project to more people saves it as a template");
+  requireNoMore(shownTo, shownAs(p), "A template is shown to nobody who does not see the Project; look at it again");
+  const open = inside(p).filter((t) => !isDone(t));
+  const tasks = sectionsOf(open, p.sections, timeZone, p.orders).flatMap((part) => part.tasks.map(({ title, notes, subtasks }) => ({ _id: `kept${++added}`, sectionId: part.id || undefined, title, notes, subtasks: subtasks.map((s) => s.title) })));
+  backend.templates = [...backend.templates, template(`template${++added}`, name, { ownerId: backend.viewer._id, shownTo, sections: p.sections, tasks })];
+  return APPLIED;
+}
+
+function startFromTemplate(one: StoredTemplate, args: Asked): Result {
+  const { name, color, shownTo } = parseStartProject(args);
+  requireNoMore(shownTo, shownAs(one), "A Project starts with nobody who does not see its template; look at it again");
+  if (isAsked(decideProject(viewerNow(), { ask: "add" }))) return PROPOSED;
+  const made = project(`project${++added}`, name, { color, shownTo, ownerId: backend.viewer._id, sections: one.sections });
+  backend.projects = [...backend.projects, made];
+  const tasks = one.tasks.map(({ title, notes, sectionId, subtasks }) => task(`started${++added}`, title, { notes, sectionId, projectId: made._id, ownerId: backend.viewer._id, assigneeId: undefined, subtasks: subtasks.map((title, i) => ({ id: `s${i}`, title, done: false })) }));
+  backend.tasks = [...backend.tasks, ...tasks];
+  return APPLIED;
+}
+
+function applyToTemplate(name: string, args: Asked): unknown {
+  if (name === "projectTemplates:save") return pressed(String(args.key), () => saveTemplate(args));
+  const open = (): StoredTemplate => {
+    const one = seenTemplates().find(({ _id }) => _id === args.templateId);
+    if (!one) throw refused("template");
+    if (args.version !== one.version) throw new ConvexError("This template changed since; look at it again");
+    return one;
+  };
+  if (name === "projectTemplates:start") return pressed(String(args.key), () => startFromTemplate(open(), args));
+  const one = open();
+  if (!mayChangeTemplate(viewerNow(), one.ownerId)) throw new ConvexError("Only a Parent, or whoever saved this template, does this");
+  const put = (over: Partial<StoredTemplate> | null) => (backend.templates = backend.templates.flatMap((other) => (other !== one ? [other] : over ? [{ ...one, ...over }] : [])));
+  if (name === "projectTemplates:remove") return void put(null);
+  const typed = parseChangeTemplate(args);
+  const sections = typed.sections.map(({ id, name }) => ({ id: id ?? `n${++added}`, name }));
+  const kept = (lines: TemplateLine[], sectionId?: string) => lines.map(({ id, title }) => ({ subtasks: [], ...one.tasks.find(({ _id }) => _id === id), _id: id ?? `kept${++added}`, sectionId, title }));
+  const tasks = [...kept(typed.tasks), ...typed.sections.flatMap((section, i) => kept(section.tasks, sections[i].id))];
+  put({ name: typed.name, shownTo: typed.shownTo ?? one.shownTo, sections, tasks, version: one.version + 1 });
 }
 
 // --- A list that is brought in. -------------------------------------------------
@@ -294,8 +375,9 @@ function answerOf(name: string, args: Asked): unknown {
   if (name === "members:list") return FAMILY;
   const isOff = viewerNow().level === "off";
   if (name === "tasks:isShown") return !isOff;
-  if (isOff && /^(tasks|projects|taskReminders|taskImports):/.test(name)) return new ConvexError("No Access to Tasks");
+  if (isOff && /^(tasks|projects|projectTemplates|taskReminders|taskImports):/.test(name)) return new ConvexError("No Access to Tasks");
   if (name.startsWith("taskImports:")) return importAnswer(name, args);
+  if (name.startsWith("projectTemplates:")) return templateAnswer(name, args);
   if (name === "taskReminders:settings") return backend.reminders;
   if (name === "tasks:list") return listOf(args);
   if (name === "tasks:task") return oneOf(args);
@@ -412,6 +494,7 @@ function takeNextBack(t: Stored): void {
 
 function apply(name: string, args: Asked): unknown {
   if (name.startsWith("taskImports:")) return applyImport(name, args);
+  if (name.startsWith("projectTemplates:")) return applyToTemplate(name, args);
   if (name === "projects:moveTask" || name === "projects:sortByDay") return applyMove(name, args);
   if (name.startsWith("projects:")) return applyToProject(name, args);
   if (name === "taskReminders:change") {
