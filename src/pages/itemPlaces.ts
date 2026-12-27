@@ -3,7 +3,7 @@ import { OTHER, type Aisle, type AisleInOrder } from "../../convex/lib/aisles";
 
 // Where each row of the Shopping List stands. Rows come to their places when the page
 // opens or is looked at again, and at the moment that the viewer's own ticks, new
-// Items or form are over: some rows leave then anyway. Between two such moments
+// Items or form are over, or what somebody else got leaves: rows move then anyway. Between two such moments
 // nothing that anybody does puts one row above another: what is new stands at the end
 // (NEW), and a changed Aisle or order waits.
 
@@ -29,7 +29,9 @@ export function usePlaces<Row extends { item: { _id: string; aisle: Aisle } }>(r
     // One Aisle alone needs no name: the list is as it is without any.
     places = { order: [...order, OTHER], aisles, hasHeads: new Set(aisles.values()).size > 1, looks };
   }
-  const now = places;
+  // What left has no place any more: when it comes back, it is new.
+  const here = new Set(rows.map(({ item }) => item._id));
+  const now = { ...places, aisles: new Map([...places.aisles].filter(([id]) => here.has(id))) };
   useLayoutEffect(() => {
     kept.current = now;
     wasBusy.current = isBusy;

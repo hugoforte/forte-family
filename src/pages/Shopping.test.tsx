@@ -613,6 +613,16 @@ describe("the Aisles", () => {
     expect(lines()).toEqual([...PEARS_FIRST.slice(0, 6), "Eggs", ...PEARS_FIRST.slice(6)]);
   });
 
+  it("get what somebody took off and put on again as they get any new Item, and not between the rows", async () => {
+    byItself();
+    show();
+    const pears = shop.items.find(({ _id }) => _id === "pears")!;
+    elsewhere((items) => items.filter(({ _id }) => _id !== "pears"));
+    expect(lines()).toEqual(PEARS_FIRST.slice(2));
+    elsewhere((items) => [...items, { ...pears, version: 3, listedAt: NOW }]);
+    expect(lines()).toEqual([...PEARS_FIRST.slice(2), "# New on the list", "Pears"]);
+  });
+
   it("change by one press in the form of the Item, with what is typed there", async () => {
     byItself();
     show();

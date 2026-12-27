@@ -510,6 +510,9 @@ describe("an Aisle", () => {
     await tick(f, "alex", cakes._id);
     await f.as.alex.mutation(api.shopping.done, { itemIds: [cakes._id] });
     expect(await add(f, "sam", "oat CAKES")).toEqual({ status: "applied", aisle: "frozen" });
+    // Milk was never bought.
+    await f.as.pat.mutation(api.shopping.takeOff, { itemId: milk._id, version: 1 });
+    expect(await add(f, "sam", "Milk")).toEqual({ status: "applied", aisle: "other" });
   });
 
   it("alone is no change that makes a tick late, and with an amount it is", async () => {

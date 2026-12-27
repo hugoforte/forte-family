@@ -195,6 +195,10 @@ describe("an Item that is taken off", () => {
     expect(takenOff(open)).toBeNull();
     expect(takenOff({ ...open, timesBought: 3 })).toEqual({ ...open, timesBought: 3, status: "away", version: 2 });
   });
+
+  it("is kept with the Aisle that somebody gave it, also when it was never bought", () => {
+    expect(takenOff({ ...open, aisle: "frozen" })).toEqual({ ...open, aisle: "frozen", status: "away", version: 2 });
+  });
 });
 
 describe("what is Got", () => {

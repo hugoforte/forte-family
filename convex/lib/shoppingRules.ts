@@ -147,9 +147,9 @@ export function ticked(was: Item | null, { version, got }: Tick, by: string | un
   return { status: "applied", row: { ...rest, status: "open", timesBought: Math.max(0, was.timesBought - 1) } };
 }
 
-// Null for one that goes for good: what was never bought is a slip of the thumb,
-// and should not come back as a suggestion.
-export const takenOff = (was: Item): Item | null => (was.timesBought === 0 ? null : { ...was, status: "away", version: was.version + 1 });
+// Null for one that goes for good: what was never bought may be a slip of the thumb.
+// With an Aisle that somebody gave it, it stays, or the next one would not have it.
+export const takenOff = (was: Item): Item | null => (was.timesBought === 0 && was.aisle === undefined ? null : { ...was, status: "away", version: was.version + 1 });
 
 // Which rows go so that there is room for so many more.
 export function toForget<T extends Item>(rows: readonly T[], now: number, more = 1): T[] {
