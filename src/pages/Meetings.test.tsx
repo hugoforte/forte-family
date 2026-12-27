@@ -198,6 +198,25 @@ describe("to write something", () => {
     expect(writing().getByRole("status")).toHaveFocus();
   });
 
+  it("brings into sight what came of it, and moves the page for nothing else", async () => {
+    const seen: string[] = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      seen.push(this.textContent!);
+    };
+    try {
+      show();
+      type("Bikes");
+      expect(seen).toEqual([]);
+      await press("Add it for everyone");
+      expect(seen).toEqual(["It is on the agenda. Everyone sees it, without your name.Take it off again"]);
+      await options("Who feeds the cat");
+      await press("We talked about it");
+      expect(seen).toHaveLength(1);
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
+
   it("says it at the top once this Member may only read", async () => {
     show();
     type("Bikes");

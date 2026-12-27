@@ -64,18 +64,18 @@ export function AgendaForm({ now, asks }: { now: AgendaItem | undefined; asks: b
           <p dir="auto" className="meta">{now?.text}</p>
         </SaveProblem>
       )}
-      <div ref={buttons} role="group" aria-label="Save, and who sees it" tabIndex={-1} className="btn-row">
+      <div ref={buttons} role="group" aria-label="Save, and who sees it" tabIndex={-1} className="section">
         {!isGone && !changed && (
           <>
-            <button type="button" aria-disabled={saving} onClick={() => void save(was)} className="btn btn-primary">
+            <button type="button" aria-disabled={saving} onClick={() => void save(was)} className="btn btn-primary btn-block">
               {saving ? "Saving…" : SAVE[was]}
             </button>
-            <button type="button" aria-disabled={saving} onClick={() => void save(others)} className="btn btn-secondary">
+            <button type="button" aria-disabled={saving} onClick={() => void save(others)} className="btn btn-secondary btn-block">
               {SAVE[others]}
             </button>
           </>
         )}
-        <button type="button" onClick={close} disabled={saving} className="btn btn-secondary">
+        <button type="button" onClick={close} disabled={saving} className="btn btn-secondary btn-block">
           Cancel
         </button>
       </div>

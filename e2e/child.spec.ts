@@ -315,8 +315,12 @@ test("a Child writes for the Family Meeting, changes it, gives it to the Parents
   await page.keyboard.press("Enter");
   const row = list.filter({ hasText: text });
   await expect(row).toContainText("Yours: only you see that");
-  // Said under the buttons, in sight of whoever pressed one.
-  await expect(page.getByRole("form", { name: "Put something on the agenda" }).getByRole("status").filter({ hasText: "It is on the agenda." })).toBeInViewport();
+  // Said under the buttons, and neither that nor its undo is behind the tabs.
+  const writing = page.getByRole("form", { name: "Put something on the agenda" });
+  await expect(writing.getByRole("status").filter({ hasText: "It is on the agenda." })).toBeInViewport();
+  const undo = (await writing.getByRole("button", { name: "Take it off again" }).boundingBox())!;
+  const tabs = (await page.getByRole("navigation", { name: "Main" }).boundingBox())!;
+  expect(undo.y + undo.height).toBeLessThanOrEqual(tabs.y);
 
   await row.getByRole("button", { name: "Options" }).press("Enter");
   await row.getByRole("button", { name: "Change it" }).press("Enter");

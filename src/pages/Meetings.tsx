@@ -152,6 +152,11 @@ function News({ items }: { items: AgendaItem[] }) {
 function Write({ may, isParent, items }: { may: Decision | undefined; isParent: boolean; items: AgendaItem[] }) {
   const { typed, type, add, running, problem, news } = useAgenda();
   const who = useRef<HTMLDivElement>(null);
+  const cameOf = useRef<HTMLDivElement>(null);
+  // Below the buttons is behind the tabs on many a phone.
+  useEffect(() => {
+    if (news?.at === "add") cameOf.current?.scrollIntoView?.({ block: "nearest" });
+  }, [news]);
   const isSending = running?.at === "add" && running.what !== "undo";
   const asks = may === "propose";
   const button = (shownTo: ShownTo, text: string) => (may === undefined ? "Loading…" : isSending && running.what === shownTo ? "Saving…" : text);
@@ -196,7 +201,11 @@ function Write({ may, isParent, items }: { may: Decision | undefined; isParent: 
       </div>
       {asks && <p className="meta">Your Access is Suggest: a Parent looks at it first, and sees that it is from you, both ways.</p>}
       {/* Last, so that the buttons stay where they were pressed. */}
-      {(news?.at ?? running?.at) === "add" && <News items={items} />}
+      {(news?.at ?? running?.at) === "add" && (
+        <div ref={cameOf} className="section">
+          <News items={items} />
+        </div>
+      )}
     </form>
   );
 }
@@ -294,7 +303,7 @@ function Options({ item, shownTo, isParent, asks }: Pick<RowProps, "item" | "sho
 
 function Fold({ name, isOpen, onToggle, children }: { name: string; isOpen: boolean; onToggle: (open: boolean) => void; children: ReactNode }) {
   return (
-    <div className="section">
+    <div className="section fold">
       <div className="section-head">
         <h2>{name}</h2>
         <button type="button" aria-expanded={isOpen} aria-label={`${isOpen ? "Hide" : "Show"}: ${name}`} onClick={() => onToggle(!isOpen)} className="btn btn-quiet btn-accent">
