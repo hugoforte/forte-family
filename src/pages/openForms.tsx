@@ -68,7 +68,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   return {
     unsaved: what.length > 0,
     what: what.join(" "),
-    places: [...forms.map(({ pathname }) => ({ pathname })), ...[...doses.changes.values()].map(({ place }) => place), ...(ticks?.unsaved ? [{ pathname: "/tasks" }] : [])],
+    places: [...forms.map(({ pathname }) => ({ pathname })), ...[...doses.changes.values()].map(({ place }) => place), ...(ticks?.pathnames ?? []).map((pathname) => ({ pathname }))],
     close: () => {
       forms.forEach(({ form }) => form?.close());
       doses.close();

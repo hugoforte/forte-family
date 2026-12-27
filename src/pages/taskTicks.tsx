@@ -24,9 +24,11 @@ export type ListName = Whose | (string & {});
 // `row` is the Task as it was when it was ticked, on that list, and `stoodIn` the
 // part of it. `isOver` once its time to undo is up but it is not saved yet.
 export type Held = { row: TaskRow; list?: ListName; stoodIn: "open" | "done"; done: boolean; isRunning: boolean; at: number; isOver: boolean };
-type HeldSubtask = { done: boolean; at: number };
+type HeldSubtask = { taskId: string; done: boolean; at: number };
 
 type Ticks = Unsaved & {
+  // The pages with one that is not saved yet, each where it was ticked.
+  pathnames: string[];
   held: ReadonlyMap<string, Held>;
   subtasks: ReadonlyMap<string, HeldSubtask>;
   // One that was not saved, in words, until the next tick.
@@ -47,7 +49,9 @@ export function useTicks(): Ticks {
   if (!ticks) throw new Error("Ticks need their provider above them");
   return ticks;
 }
-export const useUnsavedTicks = (): Unsaved | null => useContext(Context);
+export const useUnsavedTicks = (): (Unsaved & { pathnames: string[] }) | null => useContext(Context);
+
+const pathOf = (taskId: string, list?: ListName) => (list === undefined ? `/tasks/task/${taskId}` : list === "mine" || list === "everyone" ? "/tasks" : `/tasks/project/${list}`);
 
 // Whether the keyboard is on the row of a Task, which must not go from under it.
 const isInUse = (taskId: string) => {
@@ -68,7 +72,7 @@ export function TicksProvider({ children }: { children: ReactNode }) {
   const sending = useRef(send);
   sending.current = send;
 
-  const value = useMemo((): Omit<Ticks, keyof State | "unsaved"> => {
+  const value = useMemo((): Omit<Ticks, keyof State | "unsaved" | "pathnames"> => {
     const put = (change: Partial<State>) => {
       now.current = { ...now.current, ...change };
       setState(now.current);
@@ -139,7 +143,7 @@ export function TicksProvider({ children }: { children: ReactNode }) {
         // A saved one is gone from here before the second tap comes.
         const lastTap = tapped.current.get(id) ?? 0;
         if (Date.now() - lastTap < DOUBLE_TAP_MS) return;
-        const change = { done: !(now.current.subtasks.get(id)?.done ?? done), at: timeAfter({ at: lastTap }) };
+        const change = { taskId, done: !(now.current.subtasks.get(id)?.done ?? done), at: timeAfter({ at: lastTap }) };
         tapped.current.set(id, change.at);
         put({ subtasks: withOne(now.current.subtasks, id, change), problem: null, said: "" });
         const settle = () => {
@@ -160,7 +164,10 @@ export function TicksProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const unsaved = state.subtasks.size > 0 || [...state.held.values()].some(({ isRunning }) => isRunning);
-  const all = useMemo((): Ticks => ({ ...value, ...state, unsaved }), [value, state, unsaved]);
+  const all = useMemo((): Ticks => {
+    const running = [...state.held.values()].filter(({ isRunning }) => isRunning);
+    const pathnames = [...running.map(({ row, list }) => pathOf(row._id, list)), ...[...state.subtasks.values()].map(({ taskId }) => pathOf(taskId))];
+    return { ...value, ...state, pathnames, unsaved: pathnames.length > 0 };
+  }, [value, state]);
   return <Context.Provider value={all}>{children}</Context.Provider>;
 }

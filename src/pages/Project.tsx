@@ -5,7 +5,7 @@ import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { MAX_IN_PROJECT } from "../../convex/lib/taskRules";
-import { PageMessage } from "../design/changedSince";
+import { PageMessage, type Message } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { NoConnection } from "../design/healthUi";
 import { ProjectDot } from "../design/tasksUi";
@@ -63,7 +63,9 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   // What came of the last change is news until the Member goes to another page.
   useEffect(() => () => put({ message: null }), []);
 
-  const failed = (err: unknown) => put({ message: { lost: userMessage(err) } });
+  // What comes after that is no news on the next visit.
+  const say = (message: Message | null) => isShown.current && put({ message });
+  const failed = (err: unknown) => say({ lost: userMessage(err) });
 
   async function deleteIt(project: Project) {
     const count = project.openCount + project.doneCount;
@@ -75,7 +77,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
     setDeleting(true);
     try {
       const { status } = await remove({ projectId: id, version: project.version, tasks: count });
-      if (status === "proposed") put({ message: PROPOSED });
+      if (status === "proposed") say(PROPOSED);
       else if (isShown.current) {
         putOnList({ message: `“${project.name}” was deleted.` });
         void navigate(PROJECTS_PATH, { replace: true });
@@ -101,14 +103,14 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
     try {
       const { status } = await send({ projectId: id, finished: !isFinished });
       // Of a finished one the page says so by itself.
-      put({ message: status === "proposed" ? PROPOSED : isFinished ? "This Project is open again." : null });
+      say(status === "proposed" ? PROPOSED : isFinished ? "This Project is open again." : null);
     } catch (err) {
       failed(err);
     }
     isAsking.current = false;
   }
 
-  if (isHere) return <ProjectForm viewer={viewer} live={live} onDone={(message) => put({ message })} />;
+  if (isHere) return <ProjectForm viewer={viewer} live={live} onDone={say} />;
   if (isDeleting) return <Waiting>Deleting…</Waiting>;
   if (live === undefined) return <Waiting>Loading…</Waiting>;
   if (live instanceof Error) {

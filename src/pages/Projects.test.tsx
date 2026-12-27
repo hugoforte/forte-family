@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_FINISHED_SHOWN } from "../../convex/lib/taskRules";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
 import { backend, dana, kim, project, refresh, startBackend, task, theo, type StoredProject } from "../test/taskBackend";
@@ -860,6 +861,80 @@ describe("a Project and another page", () => {
     backend.answers["projects:finished"] = "loading";
     await press("Show more");
     expect(rows("Finished")).toHaveLength(20);
+  });
+
+  it("asks for no more finished ones than the backend gives, and says that these are not all", async () => {
+    backend.projects = Array.from({ length: MAX_FINISHED_SHOWN + 1 }, (_, i) => project(`old${i}`, `Old one ${i}`, { finishedAt: NOW - i }));
+    show("/tasks/projects");
+    await press("Show finished Projects");
+    // Only the last answer is drawn: hundreds of rows, over and over, take long.
+    backend.answers["projects:finished"] = { projects: [], more: true };
+    for (let shown = 20; shown < MAX_FINISHED_SHOWN; shown += 20) await press("Show more");
+    delete backend.answers["projects:finished"];
+    refresh();
+    expect(rows("Finished")).toHaveLength(MAX_FINISHED_SHOWN);
+    noButton("Show more");
+    expect(screen.getByText(`These are the ${MAX_FINISHED_SHOWN} newest.`)).toBeInTheDocument();
+  });
+
+  it("says nothing later of what came of a change after the Member left the page", async () => {
+    const router = show("/tasks/project/trip");
+    const elsewhereAndBack = async (start: () => Promise<void>, answered: () => void) => {
+      const at = router.state.location.pathname;
+      let answer = () => {};
+      backend.answer = new Promise((resolve) => (answer = resolve));
+      await start();
+      await act(async () => void router.navigate("/chores"));
+      answered();
+      await act(async () => answer());
+      backend.answer = null;
+      backend.failure = null;
+      await act(async () => void router.navigate(at));
+    };
+    await elsewhereAndBack(() => press("Open again"), () => {});
+    expect(button("Finish")).toBeInTheDocument();
+    expect(screen.queryByText("This Project is open again.")).toBeNull();
+    await elsewhereAndBack(() => press("Finish"), () => (backend.failure = new ConvexError("Not now")));
+    expect(screen.queryByText("Not now")).toBeNull();
+    await press("Change");
+    type("Name", "Trip to the sea");
+    await elsewhereAndBack(() => press("Save"), () => {});
+    expect(headings()[0]).toBe("Trip to the sea");
+    expect(screen.queryByText("Saved.")).toBeNull();
+    await act(async () => void router.navigate("/tasks/projects"));
+    await press("New Project");
+    type("Name", "Rent a tent");
+    await elsewhereAndBack(() => press("Add"), () => {});
+    expect(rows("Projects")!.some((row) => row!.startsWith("Rent a tent"))).toBe(true);
+    expect(screen.queryByText("“Rent a tent” was added.")).toBeNull();
+  });
+
+  it("is where a sign-out leads back to while a tick made there is not saved", async () => {
+    // It is open in a finished one, so on no list.
+    backend.projects = backend.projects.map((p) => (p._id === "shed" ? { ...p, finishedAt: NOW } : p));
+    const router = show();
+    backend.answer = new Promise(() => {});
+    await tick("Ask to borrow a ladder");
+    await press("Sign out");
+    await press(/^Go back/);
+    expect(router.state.location.pathname).toBe("/tasks/project/shed");
+    await act(async () => void router.navigate("/more"));
+    await press("Sign out");
+    await press(/^Go back/);
+    expect(router.state.location.pathname).toBe("/tasks/project/shed");
+  });
+});
+
+describe("a Member who may only see from now on", () => {
+  it("is refused what the page still offers, and keeps what is typed", async () => {
+    show("/tasks/projects", theo);
+    await press("New Project");
+    type("Name", "Rent a tent");
+    backend.levels.theo = "see";
+    await press("Add");
+    expect(screen.getByRole("alert")).toHaveTextContent("Access to Tasks is See: no changes");
+    expect(field("Name").value).toBe("Rent a tent");
+    expect(backend.projects.map(({ name }) => name)).not.toContain("Rent a tent");
   });
 });
 

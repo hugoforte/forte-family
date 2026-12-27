@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { MAX_FINISHED_SHOWN } from "../../convex/lib/taskRules";
 import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { NoConnection } from "../design/healthUi";
@@ -33,14 +34,14 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
   const open = useOpenProject();
   const { message, put } = useTaskPage(PROJECTS_PATH);
   const list = useQuery(api.projects.list, {});
-  const { isHere, view } = useFormOnPage(open, "new");
+  const { isHere, isShown, view } = useFormOnPage(open, "new");
   const other = useOtherProject("new");
   const [showsFinished, setShowsFinished] = useState(false);
 
   // What came of the last change is news until the Member goes to another page.
   useEffect(() => () => put({ message: null }), []);
 
-  if (isHere) return <ProjectForm viewer={viewer} asksToAdd={list?.add === "propose"} onDone={(message) => put({ message })} />;
+  if (isHere) return <ProjectForm viewer={viewer} asksToAdd={list?.add === "propose"} onDone={(message) => isShown.current && put({ message })} />;
   return (
     <div ref={view} className="contents">
       <div className="page-head">
@@ -98,8 +99,9 @@ function Finished({ viewer }: { viewer: Doc<"members"> }) {
       {!list && <p role="status" className="meta">Loading…</p>}
       {list?.projects.length === 0 && <p role="status" className="meta">None yet.</p>}
       {list && <ProjectList name="Finished" projects={list.projects} viewer={viewer} />}
-      {list?.more && (
-        <button type="button" onClick={() => setLimit(limit + FINISHED_SHOWN)} className="btn btn-secondary btn-block">
+      {list?.more && limit === MAX_FINISHED_SHOWN && <p className="meta">These are the {MAX_FINISHED_SHOWN} newest.</p>}
+      {list?.more && limit < MAX_FINISHED_SHOWN && (
+        <button type="button" onClick={() => setLimit(Math.min(limit + FINISHED_SHOWN, MAX_FINISHED_SHOWN))} className="btn btn-secondary btn-block">
           Show more
         </button>
       )}

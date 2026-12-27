@@ -20,6 +20,8 @@ export const MAX_SECTIONS = 12;
 // can write each of its Tasks, and Convex allows 16,000 writes.
 export const MAX_OPEN_IN_PROJECT = 200;
 export const MAX_IN_PROJECT = 2000;
+// The finished Projects that a list gives at most: they stay for good.
+export const MAX_FINISHED_SHOWN = 500;
 // Of a Project and of a section.
 export const MAX_NAME = 80;
 export const PROJECT_COLORS = CALENDAR_COLORS;
