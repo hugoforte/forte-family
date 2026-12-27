@@ -3,7 +3,7 @@ import { act } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
-import { decideItem, isGotLately, mayTick, parseItem, putOn, takenOff, ticked, type Ask, type Item, type Viewer } from "../../convex/lib/shoppingRules";
+import { decideItem, isGotLately, mayTick, parseItem, putOn, takenOff, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import type { ShoppingList } from "../pages/shoppingChanges";
 import { dana, kim, mia, theo } from "./taskBackend";
@@ -52,10 +52,14 @@ function useLive() {
   }, []);
 }
 
-// Holds every change back from now on, until what it gives back is called.
+// The change sent last on each line.
+const lastOn = new WeakMap<Promise<void>, Promise<unknown>>();
+// Holds every change back from now on, until what it gives back is called. Then it
+// answers those of its time, and a later line holds the rest.
 export function holdLine(isLost = false): () => Promise<void> {
   let go = () => {};
-  shop.line = new Promise((resolve) => (go = resolve));
+  const line = new Promise<void>((resolve) => (go = resolve));
+  shop.line = line;
   if (isLost) shop.connection = { isWebSocketConnected: false, connectionRetries: 2 };
   refresh();
   return async () => {
@@ -63,7 +67,7 @@ export function holdLine(isLost = false): () => Promise<void> {
     refresh();
     await act(async () => {
       go();
-      await last;
+      await lastOn.get(line);
     });
   };
 }
@@ -77,13 +81,12 @@ export const edited = (_id: string, over: Partial<Item>) => elsewhere((items) =>
 
 const viewerNow = (): Viewer => ({ kind: "member", memberId: shop.viewer._id, role: shop.viewer.role, level: shop.viewer.role === "parent" ? "act" : shop.level });
 
-function listNow(): ShoppingList {
+export function listNow(): ShoppingList {
   const viewer = viewerNow();
   const who = (id?: string) => FAMILY.filter((m) => m._id === id).map(({ _id, name }) => ({ _id, name }))[0];
   const shown = ({ _id, version, name, amount, listedAt, addedBy, byAgent }: StoredItem) => ({ _id, version, name, amount, listedAt, addedBy: who(addedBy), byAgent: byAgent ?? false });
-  const may = (ask: Ask, one: StoredItem) => decideItem(viewer, ask, one) === "allow";
   return {
-    open: shop.items.filter((one) => one.status === "open").sort((a, b) => a.listedAt - b.listedAt).map((one) => ({ ...shown(one), mayChange: may("change", one), mayTakeOff: may("takeOff", one) })),
+    open: shop.items.filter((one) => one.status === "open").sort((a, b) => a.listedAt - b.listedAt).map((one) => ({ ...shown(one), mayChange: decideItem(viewer, "change", one) === "allow" })),
     got: shop.items.filter((one) => isGotLately(one, Date.now())).sort((a, b) => b.gotAt! - a.gotAt!).map((one) => ({ ...shown(one), gotAt: one.gotAt, gotBy: who(one.gotBy) })),
     add: decideItem(viewer, "add"),
     mayTick: mayTick(viewer),
@@ -148,6 +151,7 @@ function send(mutation: Query, args: Asked): Promise<unknown> {
     return answer;
   });
   last = run.catch(() => {});
+  lastOn.set(shop.line, last);
   return run;
 }
 

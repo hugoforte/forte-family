@@ -70,7 +70,7 @@ export function ItemForm({ now }: { now: OpenItem | undefined }) {
           Cancel
         </button>
       </div>
-      {!isGone && now?.mayTakeOff && (
+      {!isGone && (
         <button type="button" disabled={saving} onClick={() => void run(() => takeOff({ itemId, version }), `“${was}” is off the list.`)} className="btn btn-danger btn-inline">
           Take it off the list
         </button>

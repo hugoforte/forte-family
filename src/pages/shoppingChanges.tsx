@@ -171,12 +171,9 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
       setTimeout(() => patch(key, { isLate: true }), LATE_MS);
       try {
         const { status } = await send.current.add({ name, amount });
-        // Signed out or discarded meanwhile.
-        if (!now.current.added.some((one) => one.key === key)) return;
         drop(key);
         put({ news: status === "proposed" ? `“${name}” waits for a Parent's yes, as a Proposal.` : status === "already" ? isOnAlready(name, amount) : `“${name}” is on the list.` });
       } catch (err) {
-        if (!now.current.added.some((one) => one.key === key)) return;
         // Convex says in the log which function failed, and nothing here names an Item.
         if (!(err instanceof ConvexError)) console.error("An Item could not be added");
         patch(key, { error: userMessage(err) });
@@ -192,7 +189,7 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
           put({ said: "", news: null, problem: "The list changed just as you tapped, so that tap did not count. Look at it, then tap again." });
           return;
         }
-        void set({ item, stoodIn: was?.stoodIn ?? stoodIn, got: !(was ? was.got : stoodIn === "got"), isRunning: true, isLate: false, at: timeAfter(was), isOver: false });
+        void set({ item, stoodIn, got: !(was ? was.got : stoodIn === "got"), isRunning: true, isLate: false, at: timeAfter(was), isOver: false });
       },
       undo: (itemId) => {
         const was = now.current.held.get(itemId);

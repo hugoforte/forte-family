@@ -103,13 +103,12 @@ function useRows(list: ShoppingList) {
     // Without those ticked here: they had their time.
     wasOpen.current = list.open.filter((item) => !isHeld(item));
   });
-  const isTaken = (item: { _id: string }) => taken.some((change) => change.item._id === item._id);
   const standing = (part: "open" | "got") => [...current, ...taken].filter((change) => change.stoodIn === part).map((change): Shown => ({ item: change.item, held: change }));
 
   const open: Shown[] = [...list.open.filter((item) => !isHeld(item)).map((item) => ({ item })), ...standing("open")];
   // One whose form is open stays while that is, also when it left the list.
   if (form?.opened && !open.some(({ item }) => item._id === form.whose)) open.push({ item: form.opened });
-  const got: Shown[] = [...list.got.filter((item) => !isHeld(item) && !isTaken(item) && isGotLately({ status: "got", gotAt: item.gotAt }, now)).map((item) => ({ item })), ...standing("got")];
+  const got: Shown[] = [...list.got.filter((item) => !isHeld(item) && isGotLately({ status: "got", gotAt: item.gotAt }, now)).map((item) => ({ item })), ...standing("got")];
   return {
     open: open.sort((a, b) => a.item.listedAt - b.item.listedAt),
     got: got.sort((a, b) => gotAt(b) - gotAt(a)),

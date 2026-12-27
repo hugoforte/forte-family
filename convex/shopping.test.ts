@@ -228,12 +228,12 @@ describe("the list", () => {
     const { open, got, ...rest } = await list(f, "sam");
     expect(rest).toEqual({ add: "allow", mayTick: true });
     expect(open).toEqual([
-      { _id: f.items.plums, version: 1, name: "Plums-word", listedAt: NOW - 3000, addedBy: { _id: f.ids.pat, name: "Pat" }, byAgent: false, mayChange: false, mayTakeOff: false },
-      { _id: expect.any(String), version: 1, name: "Milk", amount: "2 liters", listedAt: NOW - 2500, byAgent: true, mayChange: false, mayTakeOff: false },
-      expect.objectContaining({ name: "Sultanas-word", addedBy: { _id: f.ids.sam, name: "Sam" }, mayChange: true, mayTakeOff: true }),
+      { _id: f.items.plums, version: 1, name: "Plums-word", listedAt: NOW - 3000, addedBy: { _id: f.ids.pat, name: "Pat" }, byAgent: false, mayChange: false },
+      { _id: expect.any(String), version: 1, name: "Milk", amount: "2 liters", listedAt: NOW - 2500, byAgent: true, mayChange: false },
+      expect.objectContaining({ name: "Sultanas-word", addedBy: { _id: f.ids.sam, name: "Sam" }, mayChange: true }),
     ]);
     expect(got.map((item) => [item.name, item.gotBy?.name, item.gotAt])).toEqual([["Bread", "Sam", NOW - 100], ["Garlic-word", "Alex", NOW - 500]]);
-    expect((await list(f, "alex")).open.every((item) => item.mayChange && item.mayTakeOff)).toBe(true);
+    expect((await list(f, "alex")).open.every((item) => item.mayChange)).toBe(true);
   });
 
   it("says what each level may do, so that the page offers no more", async () => {
@@ -277,8 +277,11 @@ describe("adding", () => {
     const got = await put(f, "Milk", { status: "got", gotAt: NOW, timesBought: 1 });
     for (let i = 0; i < MAX_OPEN_ITEMS - 1; i++) await put(f, `Item ${i}`);
     await setAccess(f, { kind: "member", memberId: f.ids.sam }, "suggest");
-    expect(await add(f, "pat", "One more")).toEqual({ status: "applied" });
     const full = `The Shopping List has ${MAX_OPEN_ITEMS} Items, which is the most. Take some off first`;
+    // Asked while there was room, and full when a Parent says yes.
+    expect(await add(f, "sam", "Asked for")).toEqual({ status: "proposed" });
+    expect(await add(f, "pat", "One more")).toEqual({ status: "applied" });
+    expect(await refusal(decide(f))).toBe(full);
     expect(await refusal(add(f, "pat", "And one"))).toBe(full);
     expect(await refusal(add(f, "sam", "And one"))).toBe(full);
     expect(await refusal(add(f, "pat", "Milk"))).toBe(full);
@@ -432,6 +435,13 @@ describe("a Proposal", () => {
     expect(await waiting(f)).toHaveLength(1);
     await decide(f, false);
     expect(await names(f)).toContain("Plums-word");
+  });
+
+  it("to give an Item the name of another one is refused at once", async () => {
+    const f = await atSuggest();
+    const asked = f.as.sam.mutation(api.shopping.change, { itemId: f.items.plums, version: 1, name: "Sultanas-word" });
+    expect(await refusal(asked)).toBe(ON_IT_ALREADY);
+    expect(await waiting(f)).toEqual([]);
   });
 });
 

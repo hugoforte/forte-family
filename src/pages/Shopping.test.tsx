@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
-import { edited, elsewhere, holdLine, item, refresh, shop, startShop } from "../test/shoppingBackend";
+import { edited, elsewhere, holdLine, item, listNow, refresh, shop, startShop } from "../test/shoppingBackend";
 import { dana, theo } from "../test/taskBackend";
 import { SETTLES_MS } from "./hasMoved";
 import { LATE_MS } from "./shoppingChanges";
@@ -112,6 +112,18 @@ describe("the Shopping List", () => {
     expect(rows().at(-1)).toBe("Eggs");
   });
 
+  it("lets go of what is Got after a day, also on a page that stays open", async () => {
+    edited("soap", { gotAt: NOW - 24 * HOUR + 60_000 });
+    show();
+    await press("Show what is Got");
+    expect(rows("Got")).toHaveLength(1);
+    // Nothing changes in the backend, so it sends no other list.
+    shop.answers["shopping:list"] = listNow();
+    await later(61_000);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(rows("Got")).toEqual([]);
+  });
+
   it("says why there is nothing for a Member without Access", () => {
     shop.level = "off";
     show("/food/shopping", theo);
@@ -138,7 +150,11 @@ describe("the Shopping List", () => {
     show("/food/shopping", theo);
     expect(screen.queryAllByRole("checkbox")).toEqual([]);
     expect(button("Ask")).toBeInTheDocument();
+    const answer = holdLine();
     await add("Eggs");
+    expect(rows().at(-1)).toBe("Eggs: Asking a Parent…");
+    expect(screen.getByText("4 to buy")).toBeInTheDocument();
+    await answer();
     expect(statuses()).toContain("“Eggs” waits for a Parent's yes, as a Proposal.");
     expect(rows()).toHaveLength(4);
   });
@@ -246,6 +262,40 @@ describe("a tick", () => {
     expect(rows()[0]).toBe("Bread");
   });
 
+  it("stays while the keyboard is on its row, and goes a moment after it left", async () => {
+    // jsdom does not know which focus is that of a keyboard.
+    vi.spyOn(HTMLElement.prototype, "matches").mockImplementation(function (this: HTMLElement, selector: string) {
+      return selector === ":focus-visible" ? this === document.activeElement : Element.prototype.matches.call(this, selector);
+    });
+    show();
+    box("Bread").focus();
+    await act(async () => void fireEvent.click(box("Bread"), { detail: 0 }));
+    await later(UNDO_MS * 2);
+    expect(rows()[1]).toBe("✓ Bread");
+    expect(box("Bread")).toHaveFocus();
+    field("name").focus();
+    await later(1000);
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("that was taken back before it was sent is not saved before the second change is", async () => {
+    show();
+    const answerTick = holdLine();
+    await tick("Milk");
+    await later(1000);
+    const answerUndo = holdLine();
+    await press("Undo: Milk");
+    await answerTick();
+    expect(shop.items.find((one) => one._id === "milk")).toMatchObject({ status: "got" });
+    await later(LATE_MS);
+    expect(rows()[0]).toBe("Milk: 2 liters · not sent yet");
+    expect(leaves()).toBe(false);
+    await answerUndo();
+    expect(rows()[0]).toBe("Milk: 2 liters · Kim Marlowe");
+    expect(leaves()).toBe(true);
+    expect(alerts()).toEqual([]);
+  });
+
   it("that is refused goes, with the reason, and leaves no name in the log", async () => {
     show();
     shop.failure = new ConvexError("Access to Food is See: no changes");
@@ -342,6 +392,9 @@ describe("adding", () => {
     await add("eggs");
     expect(calls("add")).toHaveLength(2);
     expect(rows().slice(-1)).toEqual(["Eggs: not sent yet"]);
+    // Somebody else was quicker, and theirs is here before the answer is.
+    elsewhere((items) => [...items, item("eggs", "Eggs", { addedBy: "kim", listedAt: NOW })]);
+    expect(rows().slice(-2)).toEqual(["Rice: Your Agent", "Eggs: Kim Marlowe"]);
     await connect();
     expect(rows()).toHaveLength(5);
   });
@@ -369,17 +422,22 @@ describe("adding", () => {
     expect(leaves()).toBe(true);
     shop.failure = new Error("Server Error");
     await add("Flour");
-    await press("Discard Flour");
+    // Typed again, it is one line still.
+    shop.failure = new Error("Server Error");
+    await add("flour");
+    expect(rows().slice(-2)).toEqual(["Eggs: 12", "flour: Not added"]);
+    await press("Discard flour");
     expect(rows().at(-1)).toBe("Eggs: 12");
     expect(leaves()).toBe(true);
   });
 
   it("keeps what is typed when the backend would refuse it, and sends nothing", async () => {
     show();
+    await add("   ");
+    expect(alerts()).toEqual([]);
     await add("x".repeat(81));
     expect(alerts()).toEqual(["An Item's name is at most 80 characters"]);
     expect(field("name").value).toHaveLength(81);
-    await add("   ");
     expect(calls("add")).toEqual([]);
   });
 });
@@ -401,6 +459,18 @@ describe("done shopping", () => {
     expect(rows()).toHaveLength(3);
   });
 
+  it("takes along what is ticked but not sent yet", async () => {
+    show();
+    await press("Show what is Got");
+    const answer = holdLine();
+    await tick("Bread");
+    await press("Done shopping");
+    await answer();
+    expect(statuses()).toContain("2 Items left the list.");
+    expect(rows()).toHaveLength(3);
+    expect(shop.items.find((one) => one._id === "bread")).toMatchObject({ status: "away", timesBought: 1 });
+  });
+
   it("that fails says so and leaves all there", async () => {
     show();
     await press("Show what is Got");
@@ -420,7 +490,9 @@ describe("changing an Item", () => {
     expect(form.getByLabelText("Item")).toHaveFocus();
     fireEvent.change(form.getByLabelText("Amount (optional)"), { target: { value: "2 loaves" } });
     expect(leaves()).toBe(false);
-    await act(async () => void fireEvent.click(form.getByRole("button", { name: "Save" })));
+    const answer = holdLine();
+    for (let i = 0; i < 2; i++) await act(async () => void fireEvent.submit(screen.getByRole("form", { name: "Change Bread" })));
+    await answer();
     expect(calls("change")).toEqual([{ itemId: "bread", version: 1, name: "Bread", amount: "2 loaves" }]);
     expect(rows()[1]).toBe("Bread: 2 loaves");
     expect(statuses()).toContain("“Bread” is saved.");
@@ -464,6 +536,15 @@ describe("changing an Item", () => {
     expect(rows()).toHaveLength(3);
   });
 
+  it("stays when somebody took the Item off meanwhile, which leaves no row behind", async () => {
+    show();
+    await press("Change Bread");
+    elsewhere((items) => items.filter((one) => one._id !== "bread"));
+    expect(screen.getByRole("form", { name: "Change Bread" })).toHaveTextContent("What you wrote is not saved.");
+    await press("Cancel");
+    expect(rows()).toHaveLength(3);
+  });
+
   it("is one at a time: what is typed about one stays when another is pressed", async () => {
     show();
     await press("Change Bread");
@@ -493,7 +574,7 @@ describe("what is not saved", () => {
 
   it("is asked about at a sign-out, and is nothing that the page leaves behind", async () => {
     const router = show();
-    holdLine(true);
+    const connect = holdLine(true);
     await tick("Milk");
     await add("Eggs");
     expect(leaves()).toBe(false);
@@ -505,6 +586,11 @@ describe("what is not saved", () => {
     await press("Sign out");
     await press("Sign out and lose it");
     expect(signOut).toHaveBeenCalled();
+    // The browser does not ask once more, and a late answer says nothing to whoever
+    // is at the device by then.
+    expect(leaves()).toBe(true);
+    await connect();
+    expect(document.body.textContent).not.toMatch(/Milk|Eggs/);
   });
 });
 
@@ -524,6 +610,12 @@ describe("in the shop", () => {
     expect(request).toHaveBeenCalledTimes(2);
     await act(async () => void fireEvent.click(screen.getByLabelText("Keep the screen on")));
     expect(lock.release).toHaveBeenCalledTimes(1);
+    // One that comes after the Member changed their mind is let go.
+    let give = () => {};
+    request.mockReturnValueOnce(new Promise((resolve) => (give = () => resolve(lock))));
+    for (let i = 0; i < 2; i++) await act(async () => void fireEvent.click(screen.getByLabelText(/Keep the screen on/)));
+    await act(async () => give());
+    expect(lock.release).toHaveBeenCalledTimes(2);
     // One that the device refuses.
     request.mockRejectedValue(new Error("low battery"));
     await act(async () => void fireEvent.click(screen.getByLabelText(/Keep the screen on/)));

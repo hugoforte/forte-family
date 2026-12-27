@@ -11,7 +11,6 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { decide, type Decision } from "./accessRules";
 import { recordChangeIn } from "./activity";
 import { asObject, parseId, parseVersion } from "./parse";
 import { applyOrPropose, type ProposalKind } from "./proposals";
@@ -91,12 +90,13 @@ export async function readList(ctx: QueryCtx, caller: Caller) {
     addedBy: who(row.addedBy),
     byAgent: row.byAgent ?? false,
   });
-  const isAllowed = (decision: Decision) => decision === "allow";
   return {
-    open: open.map((row) => ({ ...shown(row), mayChange: isAllowed(decideItem(viewer, "change", row)), mayTakeOff: isAllowed(decideItem(viewer, "takeOff", row)) })),
+    // Whoever may change an Item may take it off too: this is for the app, and an
+    // Agent has none.
+    open: open.map((row) => ({ ...shown(row), mayChange: decideItem(viewer, "change", row) === "allow" })),
     got: got.map((row) => ({ ...shown(row), gotAt: row.gotAt!, gotBy: who(row.gotBy) })),
     // Whether the caller adds, asks to, or neither.
-    add: decide(viewer.kind, viewer.level, askAs(viewer, "add"), { area: "food", child: viewer.role === "child" }),
+    add: decideItem(viewer, "add"),
     mayTick: mayTick(viewer),
   };
 }
