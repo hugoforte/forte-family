@@ -313,6 +313,24 @@ describe("the form of a Task", () => {
     expect(lines()).toEqual(["Towels", "Rain boots"]);
   });
 
+  it("gives the focus back to its button when it closes before the Task loaded again, unless the Member went on", async () => {
+    for (const goesOn of [false, true]) {
+      const router = show();
+      await press("Change");
+      type("Subtask 2", "Rain boots");
+      await act(async () => void router.navigate("/chores"));
+      backend.answers["tasks:task"] = "loading";
+      await act(async () => void router.navigate(-1));
+      await press("Cancel");
+      expect(screen.getByText("Loading…")).toBeInTheDocument();
+      if (goesOn) screen.getByRole("link", { name: "Back to Tasks" }).focus();
+      delete backend.answers["tasks:task"];
+      refresh();
+      expect(goesOn ? screen.getByRole("link", { name: "Back to Tasks" }) : button("Change")).toHaveFocus();
+      cleanup();
+    }
+  });
+
   it("opens with what the Task holds, and saves what was changed", async () => {
     show();
     await press("Change");
