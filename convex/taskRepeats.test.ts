@@ -228,6 +228,31 @@ describe("a tick taken back", () => {
     }
   });
 
+  it("leaves the last one of all, that somebody did, also when they opened it again", async () => {
+    for (const [isOpen, isKnown] of [[false, true], [true, true], [true, false]]) {
+      const f = await everybody();
+      const taskId = await repeating(f, "pat", { dueDay: 99_999, repeats: DAILY });
+      const last = (await tick(f, "pat", taskId)).next!._id;
+      // Or it is the last one because this code does not know the rule.
+      if (!isKnown) await f.t.run(async (ctx) => await ctx.db.patch("taskRepeats", (await ctx.db.query("taskRepeats").first())!._id, { every: "full moon" }));
+      expect(await tick(f, "sam", last)).toEqual({ status: "applied" });
+      if (isOpen) await tick(f, "sam", last, false);
+      expect((await tick(f, "pat", taskId, false)).next?._id).toBe(last);
+      expect((await all(f.t)).map(({ status }) => status)).toEqual(["open", isOpen ? "open" : "done"]);
+    }
+  });
+
+  // A version from before Tasks repeat changes the Task, and nothing of its repeat.
+  it("leaves the next one that such a version ticked, or a subtask of it", async () => {
+    for (const fields of [{ status: "done" as const, doneAt: NOW }, { subtasksDone: 1 }]) {
+      const f = await everybody();
+      const taskId = await repeating(f, "pat", { subtasks: [{ title: "Glass" }] });
+      const next = (await tick(f, "pat", taskId)).next!._id;
+      await f.t.run(async (ctx) => await ctx.db.patch("tasks", next, fields));
+      expect((await tick(f, "pat", taskId, false)).next?._id).toBe(next);
+    }
+  });
+
   it("leaves the next one that somebody touched, says so, and a second tick makes no third", async () => {
     const touched: Record<string, (f: Family, next: string) => Promise<unknown>> = {
       changed: async (f, next) => await change(f, "alex", next, { title: "Both bins" }),

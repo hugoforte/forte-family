@@ -206,10 +206,11 @@ export async function insertTask(ctx: MutationCtx, owner: Doc<"members">, args: 
 async function addNext(ctx: MutationCtx, done: Doc<"tasks">, doneAt: number, by: Doc<"members">): Promise<void> {
   const repeat = await repeatOf(ctx, done._id);
   const rule = repeat && ruleOf(repeat);
-  if (!rule || done.dueDay === undefined) return;
+  // With no next one the row stays with this one, which somebody did.
+  if (!rule || done.dueDay === undefined) return await touch(ctx, repeat);
   const { title, ownerId, projectId, sectionId, shownTo, assigneeId, dueMinutes, timeZone } = done;
   const dueDay = nextDay(rule, { dueDay: done.dueDay, dueMinutes }, doneAt, "done");
-  if (dueDay === undefined) return;
+  if (dueDay === undefined) return await touch(ctx, repeat);
   const details = await detailsOf(ctx, done._id);
   const next = await insertOpen(ctx, { title, ownerId, projectId, sectionId, shownTo, assigneeId, dueDay, dueMinutes, timeZone }, details?.notes, details?.subtasks ?? []);
   const all = [...repeat.done, { taskId: done._id, doneAt }];
@@ -559,8 +560,8 @@ const tick: ProposalKind<TickTask> = {
 async function openSubtask(ctx: MutationCtx, args: TickTask, caller: Caller) {
   const { task } = await openTask(ctx, caller, args.taskId);
   const isAnotherDay = args.done && args.dueDay !== undefined && args.dueDay !== task.dueDay;
-  // One that does not repeat is the same one on any day.
-  if (isAnotherDay && task.status === "open" && (await repeatOf(ctx, task._id))) throw new ConvexError(CHANGED);
+  // One that does not repeat, or is done, is the same one on any day.
+  if (isAnotherDay && (await repeatOf(ctx, task._id))) throw new ConvexError(CHANGED);
   if (args.subtaskId === undefined) return { task };
   const details = await detailsOf(ctx, task._id);
   const subtask = details?.subtasks.find((s) => s.id === args.subtaskId);
