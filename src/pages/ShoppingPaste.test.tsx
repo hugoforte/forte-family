@@ -61,6 +61,7 @@ describe("a pasted list", () => {
   it("shows what comes of each line before anything is sent, and which ones do not come", async () => {
     show();
     expect(button("Put them on the list")).toHaveAttribute("aria-disabled", "true");
+    await send();
     paste("- 2 l oat drink", "", "MILK, 3", "[x] Soap", "Bread, 2", "bread", "7 Up", "x".repeat(81));
     expect(comes()).toEqual(["oat drink: 2 l · Without “-”", "Bread: 2", "7 Up"]);
     expect(statuses()).toContain("3 Items");
@@ -76,6 +77,8 @@ describe("a pasted list", () => {
     await send();
     await send();
     expect(button("Saving…")).toHaveAttribute("aria-disabled", "true");
+    // What is written now would be gone with the answer.
+    expect(box()).toHaveAttribute("readonly");
     await answer();
     expect(calls("bringIn")).toEqual([{ items: [{ name: "oat drink", amount: "2 l" }, { name: "Bread", amount: "2" }, { name: "7 Up" }] }]);
     expect(onIt()).toEqual(["Milk", "oat drink: 2 l", "Bread: 2", "7 Up"]);
@@ -121,6 +124,7 @@ describe("a pasted list", () => {
     const answer = holdLine();
     await press("Take them back");
     await press("One moment…");
+    expect(leaves()).toBe(false);
     await answer();
     expect(calls("takeBack")).toHaveLength(1);
     expect(onIt()).toEqual(["Milk"]);

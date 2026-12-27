@@ -692,6 +692,9 @@ describe("what a tick costs each open phone", () => {
     // Once when the page opens.
     expect(await readsOf(f, readAisles)).toBe(1);
     expect(await readsOf(f, readAgain)).toBe(30);
+    // However many the Family bought often in all its time, or left out.
+    for (let i = 0; i < 100; i++) await put(f, `Old ${i}`, { status: "away", timesBought: 9, isLeftOut: true });
+    expect(await readsOf(f, readAgain)).toBe(100);
   });
 });
 

@@ -88,5 +88,7 @@ describe("the amount in a line", () => {
     ", 2",
     "(2 l)",
     "2",
+    "2, 3",
+    "2 x 3",
   ])("%s stays as it is", (line) => expect(split(line)).toBe(line));
 });

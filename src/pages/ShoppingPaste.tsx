@@ -72,7 +72,7 @@ function PasteForm({ list }: { list: ShoppingList | undefined }) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (waits || isBringing || choice.comes.length === 0) return;
+    if (waits || choice.comes.length === 0) return;
     bringIn(choice.comes.map(({ name, amount }) => ({ name, ...(amount !== undefined && { amount }) })), choice.over.length);
   }
 

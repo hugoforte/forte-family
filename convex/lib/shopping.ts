@@ -355,7 +355,7 @@ export async function finishShopping(ctx: MutationCtx, asking: Caller, raw: unkn
 }
 
 // Whether a thing is offered again: whoever may change it may say so.
-const mayLeaveOut = (viewer: Viewer, row: Row): boolean => mayTick(viewer) && decideItem(viewer, "change", row) === "allow";
+const mayLeaveOut = (viewer: Viewer, row: Row): boolean => decideItem(viewer, "change", row) === "allow";
 
 export async function leaveOut(ctx: MutationCtx, asking: Caller, { itemId, isLeftOut }: { itemId: string; isLeftOut: boolean }): Promise<{ status: "applied" | "gone" }> {
   const caller = await requireActor(ctx, asking);

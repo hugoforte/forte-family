@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { userMessage } from "../lib/errors";
-import { useShoppingChanges, withoutTicked, type OpenItem } from "./shoppingChanges";
+import { useShoppingChanges, type OpenItem } from "./shoppingChanges";
 
 type Often = FunctionReturnType<typeof api.shopping.again>;
 
@@ -46,14 +46,14 @@ export function BoughtOften({ asks, open, children }: { asks: boolean; open: rea
       <div className="section-head">
         {children}
         {isOffered && (
-          <button type="button" aria-expanded={isShown} onClick={() => void toggle()}className="btn btn-quiet btn-accent">
+          <button type="button" aria-expanded={isShown} onClick={() => void toggle()} className="btn btn-quiet btn-accent">
             Buy again
           </button>
         )}
       </div>
       {isShown && (
         <div className="section">
-          <p role="status" className="meta">{often === null ? "Loading…" : often.length === 0 ? "All that you buy often is on the list." : "What you buy often and is not on the list."}</p>
+          <p role="status" className="meta">{often === null ? "Loading…" : often.length === 0 ? "All that you buy often is on the list." : "Bought often, and not on the list now."}</p>
           <ul aria-label="Buy again" className="list">
             {often?.map((one) => <OftenRow key={one._id} one={one} asks={asks} open={open} />)}
           </ul>
@@ -65,12 +65,12 @@ export function BoughtOften({ asks, open, children }: { asks: boolean; open: rea
 
 // It stays in its place whatever is pressed, and each button too, with the focus.
 function OftenRow({ one: { _id: itemId, name, amount, mayLeaveOut }, asks, open }: { one: Often[number]; asks: boolean; open: readonly OpenItem[] }) {
-  const { add, added, held, say } = useShoppingChanges();
+  const { add, added, say } = useShoppingChanges();
   const leaveOut = useMutation(api.shopping.leaveOut);
   const [isAsked, setIsAsked] = useState(false);
   const [isLeftOut, setIsLeftOut] = useState(false);
   const isSame = (other: { name: string }) => wordsOf(other.name) === wordsOf(name);
-  const isOnIt = withoutTicked(open, held).some(isSame) || added.some((other) => isSame(other) && other.error === null);
+  const isOnIt = open.some(isSame) || added.some((other) => isSame(other) && other.error === null);
   const isDone = isOnIt || isAsked;
 
   function press() {

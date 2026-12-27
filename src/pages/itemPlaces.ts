@@ -17,7 +17,8 @@ export function usePlaces<Row extends { item: { _id: string; aisle: Aisle } }>(r
   const wasBusy = useRef(isBusy);
   const [looks, look] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
-    const onChange = () => document.visibilityState === "visible" && look();
+    // Also as it goes out of sight, when nobody sees it.
+    const onChange = () => look();
     document.addEventListener("visibilitychange", onChange);
     return () => document.removeEventListener("visibilitychange", onChange);
   }, []);

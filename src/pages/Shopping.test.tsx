@@ -571,6 +571,21 @@ describe("the Aisles", () => {
     expect(lines()).toEqual(["# Fruit and vegetables", "Pears", "Apples", "# Bread", "Bread", "# Dairy and eggs", "Milk", "Eggs", "# Other", "Rice"]);
   });
 
+  it("get a new Item that took long to be saved a moment after that, and what is new has one name", async () => {
+    byItself();
+    show();
+    const answer = holdLine();
+    elsewhere((items) => [...items, item("lemons", "Lemons", { addedBy: "kim", listedAt: NOW })]);
+    await add("Eggs");
+    expect(lines().slice(-4)).toEqual(["Rice", "# New on the list", "Lemons", "Eggs"]);
+    await later(UNDO_MS * 2);
+    await answer();
+    await later(UNDO_MS - 100);
+    expect(lines().slice(-3)).toEqual(["Rice", "# New on the list", "Eggs"]);
+    await later(100);
+    expect(lines()).toEqual(["# Fruit and vegetables", "Pears", "Lemons", "# Bread", "Bread", "# Dairy and eggs", "Milk", "Eggs", "# Other", "Rice"]);
+  });
+
   it("keep every row where it is while somebody ticks, whatever the others at home do", async () => {
     byItself();
     show();
@@ -690,6 +705,7 @@ describe("what is bought often", () => {
     expect(button("On the list: Eggs")).toHaveFocus();
     await press("On the list: Eggs");
     await answer();
+    await press("On the list: Eggs");
     expect(calls("add")).toEqual([{ name: "Eggs", amount: "12" }]);
     expect(rows().at(-1)).toBe("Eggs: 12");
     // What is typed waits for its own press.
@@ -784,6 +800,12 @@ describe("what is bought often", () => {
     await answer();
     await later(0);
     expect(often()).toHaveLength(2);
+    // Nor does it show the answer of the last time meanwhile.
+    await press("Buy again");
+    holdLine();
+    await press("Buy again");
+    expect(often()).toEqual([]);
+    expect(statuses()).toContain("Loading…");
   });
 });
 
