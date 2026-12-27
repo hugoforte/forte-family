@@ -14,7 +14,7 @@ import { canKeepScreenOn, useScreenOn } from "../lib/wakeLock";
 import { useHasMoved } from "./hasMoved";
 import { ItemForm } from "./ItemForm";
 import { useOpenItem } from "./openItem";
-import { useShoppingChanges, type AnyItem, type Held, type NewItem, type OpenItem, type ShoppingList } from "./shoppingChanges";
+import { useShoppingChanges, withoutTicked, type AnyItem, type Held, type NewItem, type OpenItem, type ShoppingList } from "./shoppingChanges";
 
 // The one Shopping List of the Family, for one hand in a shop: a tap anywhere on a
 // row ticks it, and the field to add is under the thumb.
@@ -37,7 +37,8 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <div className="shopping">
       <p role="status" className="sr-only">{said}</p>
-      {list?.add !== "refuse" && <AddBar add={list?.add} open={list?.open ?? []} />}
+      {/* A tick from before the Access was lowered can still be refused. */}
+      {list?.add === "refuse" ? <Said /> : <AddBar add={list?.add} open={list?.open ?? []} />}
       {list ? <Lists viewer={viewer} list={list} /> : <p role="status" className="meta">Loading…</p>}
       {list?.mayTick && <InTheShop />}
     </div>
@@ -46,8 +47,20 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
 
 // --- To add, and what came of the last change. ----------------------------------
 
+function Said() {
+  const { news, problem, isSending } = useShoppingChanges();
+  const { form } = useOpenItem();
+  return (
+    <>
+      <NoConnection saving={(isSending || form?.saving === true) && "No connection. What you did is sent as soon as there is one: keep this page open."} />
+      {problem && <p role="alert" className="form-msg alert-msg">{problem}</p>}
+      <p role="status" className={news ? "form-msg status-msg" : "sr-only"}>{news}</p>
+    </>
+  );
+}
+
 function AddBar({ add: may, open }: { add: Decision | undefined; open: OpenItem[] }) {
-  const { typed, type, add, news, problem, unsaved } = useShoppingChanges();
+  const { typed, type, add } = useShoppingChanges();
   const name = useRef<HTMLInputElement>(null);
   const asks = may === "propose";
 
@@ -61,9 +74,7 @@ function AddBar({ add: may, open }: { add: Decision | undefined; open: OpenItem[
 
   return (
     <form onSubmit={submit} autoComplete="off" aria-label="Add an Item" className="add-bar">
-      <NoConnection saving={unsaved && "No connection. What you did is sent as soon as there is one: keep this page open."} />
-      {problem && <p role="alert" className="form-msg alert-msg">{problem}</p>}
-      <p role="status" className={news ? "form-msg status-msg" : "sr-only"}>{news}</p>
+      <Said />
       <div className="add-line">
         {/* No longest length here, which would cut off without a word what is pasted. */}
         <input ref={name} aria-label="Add an Item" placeholder="Add an Item" enterKeyHint="send" value={typed.name} onChange={(e) => type({ name: e.target.value })} className="input" />
@@ -126,9 +137,10 @@ function Lists({ viewer, list }: { viewer: Doc<"members">; list: ShoppingList })
   const { frame, hasMoved } = useHasMoved("item", isGotShown ? "all" : "to buy");
   useFocusAfterForm(frame, form?.whose);
   // The saved row is there a moment before the answer is.
-  const isThere = new Set(list.open.map(({ name }) => wordsOf(name)));
-  const coming = added.filter((one) => !isThere.has(wordsOf(one.name)));
-  const toBuy = open.filter((shown) => !shown.held?.got).length + coming.filter((one) => !one.asks).length;
+  const isThere = new Set(withoutTicked(list.open, held).map(({ name }) => wordsOf(name)));
+  // One that could not be added stays until the Member lets go of it.
+  const coming = added.filter((one) => one.error !== null || !isThere.has(wordsOf(one.name)));
+  const toBuy = open.filter((shown) => !shown.held?.got).length + coming.filter((one) => !one.asks && one.error === null).length;
 
   function change(item: OpenItem) {
     if (isTyped && form?.whose !== item._id) say({ problem: `Save or cancel what you wrote about “${form!.opened!.name}” first.` });

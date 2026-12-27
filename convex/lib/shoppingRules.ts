@@ -94,6 +94,10 @@ export const putOn = (was: Item | null, { name, amount }: ItemFields, by: Pick<I
   version: (was?.version ?? 0) + 1,
 });
 
+// Whether an Item on the list gets the amount that somebody typed for it: only one
+// that has none, where nothing is lost.
+export const takesAmount = (item: Pick<Item, "amount">, { amount }: Pick<Item, "amount">): boolean => item.amount === undefined && amount !== undefined;
+
 // `version` is that of the Item on the screen of whoever ticks. In doubt the Item
 // stays on the list: a late tick is not for one that was put on again since, or
 // that somebody wants another amount of.

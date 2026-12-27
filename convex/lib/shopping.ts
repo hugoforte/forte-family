@@ -25,6 +25,7 @@ import {
   parseItem,
   putOn,
   takenOff,
+  takesAmount,
   ticked,
   toForget,
   type Item,
@@ -160,10 +161,16 @@ async function record(ctx: MutationCtx, caller: Caller, summary: string, proposa
 
 const askerOf = (caller: Caller) => ({ kind: caller.kind, ...(caller.kind !== "familyAgent" && { memberId: caller.member._id }) });
 
-// Puts an Item on the list, unless it is there.
+const adderOf = ({ addedBy, byAgent }: Row): Pick<Item, "addedBy" | "byAgent"> => ({ ...(addedBy !== undefined && { addedBy }), ...(byAgent !== undefined && { byAgent }) });
+
+// Puts an Item on the list. One that is there gets the amount if it has none: a
+// Parent said yes to that.
 export async function insertItem(ctx: MutationCtx, caller: Caller, fields: AddItem): Promise<void> {
   const was = await byWords(ctx, wordsOf(fields.name));
-  if (was?.status === "open") return;
+  if (was?.status === "open") {
+    if (takesAmount(was, fields)) await keep(ctx, was, putOn(withoutId(was), { name: was.name, amount: fields.amount }, adderOf(was), was.listedAt));
+    return;
+  }
   await requireRoom(ctx);
   await keep(ctx, was, putOn(was && withoutId(was), fields, addedBy(caller), Date.now()));
 }
@@ -196,7 +203,7 @@ const change: ProposalKind<ChangeItem> = {
   summarize: async (args, ctx) => `Change ${inWords(await openedItem(ctx, args))} on the Shopping List to ${inWords(args)}`,
   apply: async (ctx, args, caller, proposalId) => {
     const { row, other } = await otherOf(ctx, args);
-    const by = { ...(row.addedBy !== undefined && { addedBy: row.addedBy }), ...(row.byAgent !== undefined && { byAgent: row.byAgent }) };
+    const by = adderOf(row);
     if (other || (row.timesBought > 0 && row.words !== wordsOf(args.name))) {
       await leave(ctx, row);
       await keep(ctx, other, putOn(other && withoutId(other), args, by, row.listedAt));
@@ -241,11 +248,17 @@ export const FOOD_KINDS = {
 } satisfies Record<string, ProposalKind<any>>;
 
 // "already": it was on the list, and stays there as it was, so there is nothing
-// to ask a Parent for either.
-export async function addItem(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied" | "proposed" | "already" }> {
-  const { name } = parseItem(raw);
+// to ask a Parent for either. "amended": it was, without an amount, and has the
+// typed one now, because the caller may change it.
+export async function addItem(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied" | "proposed" | "already" | "amended" }> {
+  const { name, amount } = parseItem(raw);
   await requireAccess(ctx, caller, "food", "doOwn");
-  if ((await byWords(ctx, wordsOf(name)))?.status === "open") return { status: "already" };
+  const there = await byWords(ctx, wordsOf(name));
+  if (there?.status === "open") {
+    if (!takesAmount(there, { amount }) || decideItem(await viewerOf(ctx, caller), "change", there) !== "allow") return { status: "already" };
+    await applyOrPropose(ctx, caller, "item.change", { itemId: there._id, version: there.version, name: there.name, amount });
+    return { status: "amended" };
+  }
   const { status } = await applyOrPropose(ctx, caller, "item.add", raw);
   return { status };
 }

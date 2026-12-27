@@ -3,7 +3,7 @@ import { act } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
-import { decideItem, isGotLately, mayTick, parseItem, putOn, takenOff, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
+import { decideItem, isGotLately, mayTick, parseItem, putOn, takenOff, takesAmount, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import type { ShoppingList } from "../pages/shoppingChanges";
 import { dana, kim, mia, theo } from "./taskBackend";
@@ -125,7 +125,11 @@ function apply(name: string, args: Asked): unknown {
   if (name === "shopping:add") {
     const fields = parseItem(args);
     const there = shop.items.find((one) => one.words === wordsOf(fields.name));
-    if (there?.status === "open") return { status: "already" };
+    if (there?.status === "open") {
+      if (!takesAmount(there, fields) || decideItem(viewerNow(), "change", there) !== "allow") return { status: "already" };
+      put(there._id, putOn(withoutId(there), { ...fields, name: there.name }, { addedBy: there.addedBy }, there.listedAt));
+      return { status: "amended" };
+    }
     if (decideItem(viewerNow(), "add") === "propose") return { status: "proposed" };
     put(there?._id, putOn(there ? withoutId(there) : null, fields, { addedBy: by }, Date.now()));
     return { status: "applied" };

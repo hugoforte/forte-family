@@ -254,6 +254,23 @@ describe("adding", () => {
     expect(await rows(f)).toMatchObject([{ name: "Oat milk", amount: "2 liters", addedBy: f.ids.pat, version: 1, listedAt: JUST_NOW }]);
   });
 
+  it("gives the typed amount to an Item that has none, from whoever may change it, and else says that it did not", async () => {
+    const f = await family();
+    expect(await add(f, "alex", "PLUMS-word", "2 bags")).toEqual({ status: "amended" });
+    expect((await rows(f))[0]).toMatchObject({ _id: f.items.plums, name: "Plums-word", amount: "2 bags", addedBy: f.ids.pat, listedAt: NOW - 3000, version: 2 });
+    // It is another thing to look for now: a tick from before is not for it.
+    expect(await tick(f, "pat", f.items.plums)).toEqual({ status: "changed" });
+    expect(await add(f, "pat", "Plums-word", "3 bags")).toEqual({ status: "already" });
+    expect(await add(f, "sam", "Sultanas-word", "a box")).toEqual({ status: "amended" });
+    await put(f, "Milk", { addedBy: f.ids.pat });
+    const before = await everything(f);
+    expect(await add(f, "sam", "Milk", "2 liters")).toEqual({ status: "already" });
+    await setAccess(f, { kind: "member", memberId: f.ids.sam }, "suggest");
+    expect(await add(f, "sam", "Milk", "2 liters")).toEqual({ status: "already" });
+    expect(await waiting(f)).toEqual([]);
+    expect(await rows(f)).toEqual(JSON.parse(before)[0]);
+  });
+
   it("keeps one line when two people add it in the same second", async () => {
     const f = await everybody();
     const answers = await Promise.all([add(f, "pat", "Milk"), add(f, "sam", "milk"), add(f, "alex", "MILK")]);
@@ -420,6 +437,14 @@ describe("a Proposal", () => {
     await add(f, "pat", "milk", "3 liters");
     await decide(f);
     expect((await rows(f)).filter((row) => row.words === "milk")).toMatchObject([{ name: "milk", amount: "3 liters" }]);
+  });
+
+  it("to add with an amount gives that to an Item that somebody put on the list since without one", async () => {
+    const f = await atSuggest();
+    await add(f, "sam", "Milk", "2 liters");
+    await put(f, "milk", { addedBy: f.ids.pat, listedAt: NOW - 4000 });
+    await decide(f);
+    expect((await rows(f)).filter((row) => row.words === "milk")).toMatchObject([{ name: "milk", amount: "2 liters", addedBy: f.ids.pat, listedAt: NOW - 4000, version: 2 }]);
   });
 
   it("to change or take off names both, and waits when the Item changed since", async () => {

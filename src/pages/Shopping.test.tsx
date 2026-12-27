@@ -308,6 +308,18 @@ describe("a tick", () => {
     expect(JSON.stringify(logged.mock.calls)).not.toMatch(/Milk|Eggs/);
   });
 
+  it("that is refused because the Access is See by now says so there too", async () => {
+    show("/food/shopping", theo);
+    const connect = holdLine(true);
+    await tick("Milk");
+    shop.level = "see";
+    shop.failure = new ConvexError("Access to Food is See: no changes");
+    refresh();
+    expect(statuses()).toContain("No connection. What you did is sent as soon as there is one: keep this page open.");
+    await connect();
+    expect(alerts()).toEqual(["“Milk” is not saved as Got. Access to Food is See: no changes"]);
+  });
+
   it("by somebody else keeps its row in its place too, so that nothing moves under the thumb", async () => {
     show();
     edited("bread", { status: "got", gotAt: NOW, gotBy: "kim", timesBought: 1 });
@@ -409,6 +421,62 @@ describe("adding", () => {
     expect(rows().at(-1)).toBe("Bread: one more");
   });
 
+  it("puts what was ticked with no connection on the list again, and does not say that it is there", async () => {
+    show();
+    const connect = holdLine(true);
+    await tick("Bread");
+    await add("Bread", "one more");
+    expect(rows().filter((row) => row.includes("Bread"))).toEqual(["✓ Bread: not sent yet", "Bread: one more · not sent yet"]);
+    expect(statuses().join()).not.toMatch(/on the list already/);
+    await connect();
+    expect(rows().filter((row) => row.includes("Bread"))).toEqual(["Bread: one more"]);
+  });
+
+  it("says that it is there when its tick was taken back, or somebody changed it since", async () => {
+    show();
+    await tick("Bread");
+    await later(1000);
+    holdLine(true);
+    await press("Undo: Bread");
+    edited("bread", { status: "open" });
+    await add("Bread");
+    expect(statuses()).toContain("“Bread” is on the list already.");
+    await tick("Milk");
+    edited("milk", { amount: "4 liters", version: 2 });
+    await add("Milk");
+    expect(statuses()).toContain("“Milk” is on the list already.");
+    expect(rows()).toHaveLength(4);
+  });
+
+  it("gives the typed amount to an Item that has none, and says so once it is saved", async () => {
+    show();
+    const answer = holdLine();
+    await add("bread", "2 loaves");
+    expect(statuses()).toContain("“bread” is on the list already.");
+    await answer();
+    expect(rows()[1]).toBe("Bread: 2 loaves");
+    expect(rows()).toHaveLength(4);
+    expect(statuses()).toContain("“bread” is on the list already. The amount “2 loaves” was added to it.");
+  });
+
+  it("says at once that a Child's amount does not go to the Item of somebody else", async () => {
+    show("/food/shopping", theo);
+    holdLine();
+    await add("bread", "2 loaves");
+    expect(statuses()).toContain("“bread” is on the list already. The amount “2 loaves” was not added to it.");
+  });
+
+  it("keeps in sight what could not be added when somebody else adds it, to let go of", async () => {
+    show();
+    shop.failure = new Error("Server Error");
+    await add("Eggs");
+    elsewhere((items) => [...items, item("eggs", "Eggs", { addedBy: "kim", listedAt: NOW })]);
+    expect(rows().slice(-2)).toEqual(["Eggs: Kim Marlowe", "Eggs: Not added"]);
+    expect(screen.getByText("5 to buy")).toBeInTheDocument();
+    await press("Discard Eggs");
+    expect(leaves()).toBe(true);
+  });
+
   it("keeps what could not be added in the list with its reason, to try again or let go", async () => {
     show();
     shop.failure = new ConvexError("The Shopping List has 200 Items, which is the most. Take some off first");
@@ -503,8 +571,15 @@ describe("changing an Item", () => {
   it("takes it off the list", async () => {
     show();
     await press("Change Bread");
+    const answer = holdLine();
     await press("Take it off the list");
     expect(calls("takeOff")).toEqual([{ itemId: "bread", version: 1 }]);
+    // The list can have it before the answer is here: that is no news from somebody else.
+    const { items } = shop;
+    elsewhere((all) => all.filter((one) => one._id !== "bread"));
+    expect(alerts()).toEqual([]);
+    elsewhere(() => items);
+    await answer();
     expect(rows()).toHaveLength(3);
     expect(statuses()).toContain("“Bread” is off the list.");
   });
@@ -570,6 +645,28 @@ describe("what is not saved", () => {
     await act(() => router.navigate("/more"));
     await connect();
     expect(shop.items.find((one) => one._id === "milk")).toMatchObject({ status: "got" });
+  });
+
+  it("is said to be on its way only while something is", async () => {
+    show();
+    type("name", "Flo");
+    const connect = holdLine(true);
+    const IDLE = "No connection. What you see here may be out of date.";
+    const WAITS = "No connection. What you did is sent as soon as there is one: keep this page open.";
+    expect(statuses()).toContain(IDLE);
+    await press("Change Bread");
+    fireEvent.change(screen.getByLabelText("Amount (optional)"), { target: { value: "2 loaves" } });
+    expect(statuses()).toContain(IDLE);
+    await press("Save");
+    expect(statuses()).toContain(WAITS);
+    await connect();
+    shop.failure = new Error("Server Error");
+    await add("Flour");
+    holdLine(true);
+    // It was not added, and is not sent by itself.
+    expect(statuses()).toContain(IDLE);
+    await press("Try again: Flour");
+    expect(statuses()).toContain(WAITS);
   });
 
   it("is asked about at a sign-out, and is nothing that the page leaves behind", async () => {

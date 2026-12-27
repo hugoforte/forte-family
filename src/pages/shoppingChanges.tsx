@@ -3,7 +3,7 @@ import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
-import { parseItem } from "../../convex/lib/shoppingRules";
+import { parseItem, takesAmount } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { userMessage } from "../lib/errors";
 import type { Unsaved } from "./openForm";
@@ -64,13 +64,14 @@ type Ways = {
   sawGot: (item: AnyItem, gotBy: string | undefined) => void;
   type: (typed: Partial<Typed>) => void;
   // Whether what is typed was taken.
-  add: (on: { asks: boolean; open: readonly Pick<OpenItem, "name">[] }) => boolean;
+  add: (on: { asks: boolean; open: readonly OpenItem[] }) => boolean;
   retry: (key: string) => void;
   discard: (key: string) => void;
   finish: (itemIds: string[]) => void;
   say: (said: { news: string } | { problem: string } | null) => void;
 };
-type Changes = State & Ways & Unsaved & { hasNew: boolean; hasTicks: boolean };
+// `isSending` while a change waits to be saved, which what is only typed does not.
+type Changes = State & Ways & Unsaved & { hasNew: boolean; hasTicks: boolean; isSending: boolean };
 
 const Context = createContext<Changes | null>(null);
 
@@ -87,7 +88,15 @@ const isInUse = (itemId: string) => {
   return at instanceof HTMLElement && at.closest<HTMLElement>("[data-item]")?.dataset.item === itemId && at.matches(":focus-visible");
 };
 
-const isOnAlready = (name: string, amount: string | undefined) => `“${name}” is on the list already.${amount === undefined ? "" : ` The amount “${amount}” was not added to it.`}`;
+const isOnAlready = (name: string, amount: string | undefined, isAdded = false) => `“${name}” is on the list already.${amount === undefined ? "" : ` The amount “${amount}” was ${isAdded ? "" : "not "}added to it.`}`;
+
+// What is to buy as this page has it: without what was ticked here, which the list
+// has until that is saved.
+export const withoutTicked = (open: readonly OpenItem[], held: State["held"]) =>
+  open.filter(({ _id, version }) => {
+    const change = held.get(_id);
+    return !(change?.got && change.item.version === version);
+  });
 
 export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(NONE);
@@ -172,7 +181,7 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
       try {
         const { status } = await send.current.add({ name, amount });
         drop(key);
-        put({ news: status === "proposed" ? `“${name}” waits for a Parent's yes, as a Proposal.` : status === "already" ? isOnAlready(name, amount) : `“${name}” is on the list.` });
+        put({ news: status === "proposed" ? `“${name}” waits for a Parent's yes, as a Proposal.` : status !== "applied" ? isOnAlready(name, amount, status === "amended") : `“${name}” is on the list.` });
       } catch (err) {
         // Convex says in the log which function failed, and nothing here names an Item.
         if (!(err instanceof ConvexError)) console.error("An Item could not be added");
@@ -212,9 +221,12 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         const { name, amount } = fields;
         const isSame = (one: { name: string }) => wordsOf(one.name) === wordsOf(name);
         const isOnItsWay = added.some((one) => isSame(one) && one.error === null);
+        const there = withoutTicked(open, now.current.held).find(isSame);
+        // Whether it gets the amount is said once it did.
+        const isTaken = !isOnItsWay && there?.mayChange && takesAmount(there, fields);
         // It is sent all the same when the list on this page has it: somebody may
         // have got it by now, and this page does not know yet.
-        put({ typed: NOTHING, problem: null, news: isOnItsWay || open.some(isSame) ? isOnAlready(name, amount) : null });
+        put({ typed: NOTHING, problem: null, news: isOnItsWay || there ? isOnAlready(name, isTaken ? undefined : amount) : null });
         if (isOnItsWay) return true;
         const one: NewItem = { key: `new-${++keys}`, name, amount, asks, isLate: false, error: null };
         put({ added: [...added.filter((other) => !isSame(other)), one] });
@@ -250,7 +262,8 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
   const value = useMemo((): Changes => {
     const hasTicks = state.isFinishing || [...state.held.values()].some(({ isRunning }) => isRunning);
     const hasNew = state.added.length > 0 || state.typed.name.trim() !== "";
-    return { ...state, ...ways, hasTicks, hasNew, unsaved: hasTicks || hasNew };
+    const isSending = hasTicks || state.added.some(({ error }) => error === null);
+    return { ...state, ...ways, hasTicks, hasNew, isSending, unsaved: hasTicks || hasNew };
   }, [state, ways]);
   const { unsaved } = value;
   useEffect(() => {
