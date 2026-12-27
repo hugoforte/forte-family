@@ -204,7 +204,7 @@ describe("to write something", () => {
     agenda.failure = new Error("Bikes");
     await press("Add it for everyone");
     expect(alerts()).toEqual(["Something went wrong. Try again."]);
-    expect(JSON.stringify(logged.mock.calls)).not.toMatch(/Bikes/);
+    expect(logged.mock.calls.flat().map(String)).toEqual(["A change in Meetings could not be made"]);
   });
 
   it("is sent once, however often it is pressed, and stays until it is saved", async () => {
@@ -221,6 +221,17 @@ describe("to write something", () => {
     await answer();
     expect(field().value).toBe("");
     expect(calls("add")).toHaveLength(1);
+  });
+
+  it("is sent once when it is pressed twice before the page can show it", async () => {
+    show();
+    type("Bikes");
+    const [first, second] = [button("Add it for everyone"), button("Add it for the Parents first")];
+    await act(async () => {
+      first.click();
+      second.click();
+    });
+    expect(calls("add")).toEqual([{ text: "Bikes", shownTo: "everyone" }]);
   });
 
   it("waits for a look at another page", async () => {
