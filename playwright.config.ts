@@ -36,6 +36,9 @@ export default defineConfig<Fixtures>({
     // tokens) and headers (the Vercel bypass secret), and a public repo's
     // artifacts are downloadable by anyone.
     trace: process.env.CI ? "off" : "on-first-retry",
+    // Less than a whole test has. A click that something lies over says what it is
+    // at this limit, and nothing at that of the test.
+    actionTimeout: 10_000,
   },
   projects: [
     { name: "guest", testMatch: /\/(signed-out|not-a-member)\.spec\.ts$/, use: phone },

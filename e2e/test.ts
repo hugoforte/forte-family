@@ -12,6 +12,9 @@ const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 // a page-wide header would break sign-in.
 async function letThrough(context: BrowserContext, baseURL: string | undefined): Promise<void> {
   if (!bypassSecret || !baseURL) return;
+  // Vercel puts its toolbar on a preview, at the right edge half way down, over
+  // whatever the page has there. It is no part of the app.
+  await context.route("https://vercel.live/**", (route) => route.abort());
   const origin = new URL(baseURL).origin;
   await context.route(
     (url) => url.origin === origin,

@@ -864,6 +864,8 @@ test("a Parent makes a Child's Task a Chore, cannot open the Task until the Chor
   await page.getByRole("button", { name: "Everyone's" }).click();
   const add = page.getByRole("form", { name: "Add a Task" });
   await add.getByRole("textbox", { name: "Add a Task" }).fill(title);
+  // The form starts at whoever saw the last one that this browser added.
+  await add.getByLabel("Who sees it").selectOption({ label: "Everyone" });
   await add.getByLabel("For").selectOption({ label: "Sam Example" });
   await add.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("list", { name: "No date" }).getByRole("link", { name: new RegExp(`^${title}`) }).click();
