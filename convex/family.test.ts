@@ -240,6 +240,7 @@ describe("seed.preview", () => {
     await t.mutation(internal.seed.preview, {});
     const items = async () => await t.run(async (ctx) => (await ctx.db.query("shoppingItems").collect()).map(({ name, status }) => [name, status]));
     expect(await items()).toEqual([["Coffee", "away"], ["Oranges", "open"], ["Strawberry jam", "open"], ["Rice", "open"], ["Dish soap", "open"], ["Matches", "got"]]);
+    expect(await t.run(async (ctx) => (await ctx.db.query("shoppingItems").collect()).map(({ timesBought }) => timesBought))).toEqual([3, 0, 0, 0, 0, 1]);
     const pat = await t.run(async (ctx) => (await ctx.db.query("members").collect()).find((m) => m.email === "e2e-parent@example.org")!);
     expect(await t.run(async (ctx) => await readAgain(ctx, { kind: "member", member: pat }))).toEqual({ often: [expect.objectContaining({ name: "Coffee", amount: "a bag" })], leftOut: [] });
     // As the twin is, whose Family started before Coffee was in the seed, and where

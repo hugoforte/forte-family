@@ -77,6 +77,8 @@ it("tells once of AuthKit's pages, not of a fork's runs, and again only after ne
   const warned = (/** @type {string} */ of) => ["12", "11", "10"].map((hour) => ({ began: `2026-12-27T${hour}:00:00Z`, warned: true, of }));
   pulls = warned("someone/r");
   expect(await tell({ RESULT: "success" })).toEqual([]);
+  pulls = warned("o/r").slice(1);
+  expect(await tell({ RESULT: "success" })).toEqual([]);
   pulls = warned("o/r");
   expect(await tell({ RESULT: "success" })).toEqual([`${AUTHKIT}: open, 0`]);
   expect(await tell({ RESULT: "success" })).toEqual([`${AUTHKIT}: open, 0`]);
