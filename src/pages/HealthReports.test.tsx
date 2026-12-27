@@ -327,6 +327,8 @@ describe("an open report", () => {
     expect(screen.getByText("Opening the file…")).toBeVisible();
     click("Back to the reports");
     await openIt("Scan at the gym");
+    // Its place is on the page a moment before it is drawn.
+    await waitFor(() => expect(state.drawn).toEqual(["file of d2 1"]));
     await act(async () => arrive(kept("the first file")));
     expect(screen.queryByText(/the first file/)).toBeNull();
     expect(state.drawn).toEqual(["file of d2 1"]);

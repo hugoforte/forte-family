@@ -15,7 +15,7 @@ import { familyWithParentAndChild, newTest } from "./test.setup";
 
 type Push = { at: number; endpoint: string; message: Record<string, unknown>; options: Record<string, unknown> };
 // A status is what it answers a device with; "none" is no answer at all, which
-// ends only for a sender that said how long it waits.
+// ends only for a sender that has a limit of its own.
 const service = vi.hoisted(() => ({ got: [] as Push[], status: new Map<string, number | "none">() }));
 
 vi.mock("web-push", () => {
@@ -29,8 +29,8 @@ vi.mock("web-push", () => {
       WebPushError,
       sendNotification: async ({ endpoint }: { endpoint: string }, payload: string, options: Record<string, unknown>) => {
         const status = service.status.get(endpoint);
-        if (status === "none" && options.timeout === undefined) await new Promise(() => {});
-        if (status === "none") throw new Error("Socket timeout");
+        // The clock goes on while the sender waits, for as long as it does.
+        if (status === "none") return await new Promise(() => vi.advanceTimersByTime(10_000));
         if (status) throw new WebPushError(status);
         service.got.push({ at: Date.now(), endpoint, message: JSON.parse(payload) as Push["message"], options });
       },
