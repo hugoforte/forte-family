@@ -163,6 +163,11 @@ export const remove = mutation({
         .take(MAX_WAITING_PER_PROPOSER);
       for (const proposal of waiting) await markDecided(ctx, proposal, false, parent);
     }
+    const areas = await ctx.db
+      .query("agentAreas")
+      .withIndex("by_member_area", (q) => q.eq("memberId", memberId))
+      .take(AREAS.length);
+    for (const row of areas) await ctx.db.delete("agentAreas", row._id);
     await dropAiWorkOf(ctx, member);
     await releaseChoresOf(ctx, member._id);
     await dropEnrollmentOf(ctx, member._id);

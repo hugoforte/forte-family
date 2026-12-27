@@ -1189,4 +1189,8 @@ export default defineSchema({
     area: areaValidator,
     level: accessLevelValidator,
   }).index("by_subject", ["subjectKind", "memberId", "area"]),
+  // A Parent set this Member's Agent's Access to this Area since Agents have tools there
+  // (SET_BEFORE_TOOLS in lib/access.ts). Apart from the level, so that older code finds
+  // each row above as it knows it.
+  agentAreas: defineTable({ memberId: v.id("members"), area: areaValidator }).index("by_member_area", ["memberId", "area"]),
 });

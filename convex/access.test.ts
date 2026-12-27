@@ -109,6 +109,66 @@ describe("access.set", () => {
   });
 });
 
+// A Parent could choose a level for an Agent in Food before an Agent could do anything
+// there. On the day that it gets tools, that level lets nobody in.
+describe("an Agent's Access to Food from before it had tools there", () => {
+  async function setBefore(level: "see" | "suggest" | "act" = "act") {
+    const t = newTest();
+    const f = await familyWithParentAndChild(t);
+    await t.run(async (ctx) => {
+      for (const memberId of [f.parentId, f.childId]) await ctx.db.insert("access", { subjectKind: "agent", memberId, area: "food", level });
+      await ctx.db.insert("access", { subjectKind: "agent", memberId: f.parentId, area: "tasks", level });
+    });
+    const levelOf = async (memberId: typeof f.parentId, area: "food" | "tasks" = "food") => await t.run(async (ctx) => await levelFor(ctx, { kind: "agent", member: (await ctx.db.get("members", memberId))! }, area));
+    const rowOf = async (label: string) => (await f.asParent.query(api.access.forFamily, {})).find((r) => r.label === label)!;
+    return { t, ...f, levelOf, rowOf };
+  }
+
+  it("counts as Off, whatever it is, and nothing changes in the other Areas", async () => {
+    for (const level of ["see", "suggest", "act"] as const) {
+      const { parentId, childId, levelOf, rowOf } = await setBefore(level);
+      expect([level, await levelOf(parentId), await levelOf(childId), await levelOf(parentId, "tasks")]).toEqual([level, "off", "off", level]);
+      expect(await rowOf("Pat's Agent")).toMatchObject({ levels: { food: level }, actsAs: { food: "off", tasks: level }, asksAgain: ["food"] });
+      expect((await rowOf("Pat")).asksAgain).toBeUndefined();
+    }
+  });
+
+  it("counts once a Parent sets it, to the same level too, for that Agent alone", async () => {
+    const { t, asParent, parentId, childId, levelOf, rowOf } = await setBefore();
+    for (let i = 0; i < 2; i++) await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: parentId }, area: "food", level: "act" });
+    expect([await levelOf(parentId), await levelOf(childId)]).toEqual(["act", "off"]);
+    expect((await rowOf("Pat's Agent")).asksAgain).toEqual([]);
+    expect((await rowOf("Sam's Agent")).asksAgain).toEqual(["food"]);
+    // Said once in the Activity, as any other change.
+    expect(await t.run(async (ctx) => await ctx.db.query("activity").collect())).toEqual([expect.objectContaining({ action: "access.changed", area: "food", level: "act", subjectName: "Pat" })]);
+    expect(await t.run(async (ctx) => await ctx.db.query("agentAreas").collect())).toHaveLength(1);
+  });
+
+  it("is a question no more once a Parent turns it Off, and a new level counts at once", async () => {
+    const { asParent, childId, levelOf, rowOf } = await setBefore();
+    const set = async (level: "off" | "see") => await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level });
+    await set("off");
+    expect((await rowOf("Sam's Agent")).asksAgain).toEqual([]);
+    expect(await levelOf(childId)).toBe("off");
+    await set("see");
+    expect(await levelOf(childId)).toBe("see");
+  });
+
+  it("is no change to write down where it is Off, and a Parent sets it Off", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level: "off" });
+    expect(await t.run(async (ctx) => [await ctx.db.query("activity").collect(), await ctx.db.query("agentAreas").collect()])).toEqual([[], []]);
+  });
+
+  it("goes with a Member who is removed", async () => {
+    const { t, asParent, childId } = await setBefore();
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level: "see" });
+    await asParent.mutation(api.members.remove, { memberId: childId });
+    expect(await t.run(async (ctx) => await ctx.db.query("agentAreas").collect())).toEqual([]);
+  });
+});
+
 describe("members.remove", () => {
   it("deletes the removed Member's Access and their Agent's", async () => {
     const t = newTest();
