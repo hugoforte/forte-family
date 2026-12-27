@@ -830,6 +830,10 @@ export async function deleteSome(ctx: MutationCtx, tasks: { take: (n: number) =>
   return some.length === TASKS_AT_ONCE;
 }
 
+// How many of the keys that are kept as long as a Member stays go in one run, of each
+// kind: such a row is short, and one run may read 32,000 and write 16,000.
+export const KEYS_AT_ONCE = 1000;
+
 // Who leaves, also once they are gone from the Family.
 export type Leaver = Pick<Doc<"members">, "_id" | "role">;
 // How many Tasks one run changes for that before the rest waits for another: as

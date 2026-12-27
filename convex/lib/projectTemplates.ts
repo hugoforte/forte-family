@@ -31,7 +31,7 @@ import {
   type ShownTask,
   type StartProject,
 } from "./taskRules";
-import { declineAsksOn, insertTemplateTasks, memberOf, shownToWords, TASKS_AT_ONCE } from "./tasks";
+import { declineAsksOn, insertTemplateTasks, KEYS_AT_ONCE, memberOf, shownToWords, TASKS_AT_ONCE } from "./tasks";
 
 const CHANGED = "This template changed since; look at it again";
 const NOT_THEIRS = "Only a Parent, or whoever saved this template, does this";
@@ -211,9 +211,14 @@ export async function releaseTemplatesOf(ctx: MutationCtx, member: Doc<"members"
     if (goesWithItsOwner(template)) await dropTemplate(ctx, template._id);
     else await ctx.db.patch("projectTemplates", template._id, { ownerId: parent._id, version: template.version + 1 });
   }
-  const uses = await ctx.db
+}
+
+// Some of the keys of a Member who is gone, and whether there may be more.
+export async function forgetSomeTemplateKeys(ctx: MutationCtx, memberId: Id<"members">): Promise<boolean> {
+  const some = await ctx.db
     .query("projectTemplateUses")
-    .withIndex("by_member_key", (q) => q.eq("memberId", member._id))
-    .collect();
-  for (const { _id } of uses) await ctx.db.delete("projectTemplateUses", _id);
+    .withIndex("by_member_key", (q) => q.eq("memberId", memberId))
+    .take(KEYS_AT_ONCE);
+  for (const { _id } of some) await ctx.db.delete("projectTemplateUses", _id);
+  return some.length === KEYS_AT_ONCE;
 }

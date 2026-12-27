@@ -14,7 +14,7 @@ import { changeSummary, recordChangeIn } from "./activity";
 import { asObject, parseId } from "./parse";
 import { openProject, openWhereItGoes, requireParentViewer, untouchedOf } from "./taskAccess";
 import { KEPT_IMPORTS, markOf, parseLines } from "./taskRules";
-import { deleteUntouched, insertLines } from "./tasks";
+import { deleteUntouched, insertLines, KEYS_AT_ONCE } from "./tasks";
 
 const rowsOf = (ctx: QueryCtx, ownerId: Id<"members">) =>
   ctx.db
@@ -23,7 +23,6 @@ const rowsOf = (ctx: QueryCtx, ownerId: Id<"members">) =>
     .order("desc");
 
 // Of those that are not kept any more, the keys alone.
-const pastOf = (ctx: QueryCtx, ownerId: Id<"members">) => ctx.db.query("taskImportKeys").withIndex("by_owner_key", (q) => q.eq("ownerId", ownerId));
 const isPast = async (ctx: QueryCtx, ownerId: Id<"members">, key: string): Promise<boolean> =>
   (await ctx.db
     .query("taskImportKeys")
@@ -125,5 +124,14 @@ export async function noteWanted(ctx: MutationCtx, { _id, ownerId }: Doc<"tasks"
 // Of a Member who leaves. Their Tasks go another way (releaseTasksOf in tasks.ts).
 export async function forgetImportsOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
   for (const { _id } of await rowsOf(ctx, memberId).collect()) await ctx.db.delete("taskImports", _id);
-  for (const { _id } of await pastOf(ctx, memberId).collect()) await ctx.db.delete("taskImportKeys", _id);
+}
+
+// Some of the keys of a Member who is gone, and whether there may be more.
+export async function forgetSomeImportKeys(ctx: MutationCtx, memberId: Id<"members">): Promise<boolean> {
+  const some = await ctx.db
+    .query("taskImportKeys")
+    .withIndex("by_owner_key", (q) => q.eq("ownerId", memberId))
+    .take(KEYS_AT_ONCE);
+  for (const { _id } of some) await ctx.db.delete("taskImportKeys", _id);
+  return some.length === KEYS_AT_ONCE;
 }

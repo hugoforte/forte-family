@@ -340,8 +340,7 @@ export async function sortSectionByDay(ctx: MutationCtx, asking: Caller, raw: un
 }
 
 // What Members who are gone too added to a Project that goes, and what was not given away
-// yet, is this Parent's. So it stays when they see that Project, as they do a Child's
-// (leavingFrom), and goes with one that they never saw.
+// yet, is this Parent's, who sees that Project. So it stays (leavingFrom).
 async function takeOver(ctx: MutationCtx, projectId: Id<"projects">, gone: readonly Id<"members">[], parent: Doc<"members">): Promise<void> {
   for (const ownerId of gone) {
     const tasks = await ctx.db
@@ -365,7 +364,8 @@ export async function releaseProjectsOf(ctx: MutationCtx, member: Leaver, parent
     if (room <= 0) break;
     room -= PROJECT_AS_TASKS;
     if (goesWithItsOwner(project)) {
-      await takeOver(ctx, project._id, others, parent);
+      // One that this Parent never saw goes with all that is in it.
+      if (whoSees([parent], { ...project, ownerRole: member.role }).length > 0) await takeOver(ctx, project._id, others, parent);
       // What the Parents added to a Child's stays theirs.
       const leaving = await leavingFrom(ctx, project, member.role, [member._id]);
       const left = await takeOut(ctx, { kind: "member", member: parent }, project, leaving);

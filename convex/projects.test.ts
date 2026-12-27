@@ -14,7 +14,7 @@ import { releaseProjectsOf, sortSectionByDay, sweepProject, type AddProject, typ
 import { applyOrPropose } from "./lib/proposals";
 import { listFinished, listProjects, listTasks, NO_SUCH_PROJECT, NO_SUCH_TASK, readProject } from "./lib/taskAccess";
 import { markOf, MAX_IN_PROJECT, MAX_OPEN_IN_PROJECT, MAX_OPEN_PROJECTS, MAX_OPEN_TASKS, MAX_SECTIONS, MAX_SUBTASKS, MAX_TASK_NOTES, MAX_TASK_TITLE, sortAtOf } from "./lib/taskRules";
-import { moveTaskIn, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
+import { KEYS_AT_ONCE, moveTaskIn, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
 import schema from "./schema";
 import { modules } from "./test.setup";
 import {
@@ -1267,6 +1267,44 @@ describe("within what Convex lets one run read and write", () => {
     expect((await projects(f.t)).map(({ _id }) => _id)).toEqual([pats]);
     expect((await lines(f)).filter((line) => line.startsWith("Pat took 700 Tasks that Alex added out of a Project"))).toHaveLength(4);
   }, 30_000);
+
+  // Less than what is in the Projects, and more than one run may delete.
+  it("a Parent leaves with however much somebody who is gone too added to their Private Projects", async () => {
+    const f = await familyIn(convexTest({ schema, modules, transactionLimits: { documentsWritten: 280 } }));
+    const { alex, robin } = f.ids;
+    for (let i = 0; i < 3; i++) {
+      const projectId = await putProject(f, `p${i}`, { ownerId: alex, shownTo: "owner", doneCount: 100 });
+      for (let n = 0; n < 100; n++) await put(f, `t${i}-${n}`, { ownerId: robin, projectId, status: "done", doneAt: NOW });
+    }
+    await f.t.run(async (ctx) => await ctx.db.delete("members", robin));
+    await f.as.pat.mutation(api.members.remove, { memberId: alex });
+    await settle(f.t);
+    expect([await all(f.t), await projects(f.t)]).toEqual([[], []]);
+  });
+
+  // As if they had brought in thousands of lists, and saved as many templates.
+  it("a Member leaves however many keys are kept of theirs, and nobody else's go", async () => {
+    const f = await familyIn(convexTest({ schema, modules, transactionLimits: { documentsWritten: 2 * KEYS_AT_ONCE + 10 } }));
+    const { pat, alex } = f.ids;
+    const putKeys = async (memberId: Id<"members">, from: number, to: number) =>
+      await f.t.run(async (ctx) => {
+        for (let i = from; i < to; i++) {
+          await ctx.db.insert("taskImportKeys", { ownerId: memberId, key: `${i}` });
+          await ctx.db.insert("projectTemplateUses", { memberId, key: `${i}`, status: "applied" });
+        }
+      });
+    for (let i = 0; i < 2; i++) await putKeys(alex, i * KEYS_AT_ONCE, (i + 1) * KEYS_AT_ONCE);
+    await putKeys(alex, 2 * KEYS_AT_ONCE, 2 * KEYS_AT_ONCE + 1);
+    await putKeys(pat, 0, 1);
+    const whose = async () =>
+      await f.t.run(async (ctx) => [(await ctx.db.query("taskImportKeys").collect()).map((row) => row.ownerId), (await ctx.db.query("projectTemplateUses").collect()).map((row) => row.memberId)]);
+    // Not of a Member who is there.
+    await f.t.mutation(internal.members.forgetKeys, { memberId: alex });
+    expect((await whose()).map((ids) => ids.length)).toEqual([2 * KEYS_AT_ONCE + 2, 2 * KEYS_AT_ONCE + 2]);
+    await f.as.pat.mutation(api.members.remove, { memberId: alex });
+    await settle(f.t);
+    expect(await whose()).toEqual([[pat], [pat]]);
+  });
 
   it("what a Member leaves goes to a Parent who is there when the one who removed them is gone too", async () => {
     const f = await everybody();
