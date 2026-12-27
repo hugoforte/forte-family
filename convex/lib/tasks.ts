@@ -262,11 +262,15 @@ async function ruleAfter(ctx: MutationCtx, args: ChangeTask, task: Doc<"tasks">)
   // A version from before repeats leaves the row when it takes the day away.
   const was = row && task.dueDay !== undefined ? ruleOf(row) : undefined;
   if (args.repeats && task.status === "done") throw new ConvexError("This Task is done. Open it again to let it repeat");
+  // Somebody finished it meanwhile, and the rule went on to the next one.
+  if (args.repeats === null && task.status === "done") throw new ConvexError("This Task is done. To end the repeat, change the next one");
   const asked = args.repeats === undefined ? was : args.repeats;
-  return { row, was, rule: asked ? ruleFor(asked, args, was && { rule: was, dueDay: task.dueDay }) : undefined };
+  // A rule that is left where there was no day would be back with the next day.
+  const ends = was !== undefined || task.dueDay === undefined;
+  return { row, was, ends, rule: asked ? ruleFor(asked, args, was && { rule: was, dueDay: task.dueDay }) : undefined };
 }
 
-async function putRule(ctx: MutationCtx, taskId: Id<"tasks">, { row, was, rule }: Awaited<ReturnType<typeof ruleAfter>>): Promise<void> {
+async function putRule(ctx: MutationCtx, taskId: Id<"tasks">, { row, ends, rule }: Awaited<ReturnType<typeof ruleAfter>>): Promise<void> {
   if (rule && row) await ctx.db.patch("taskRepeats", row._id, rule);
   else if (rule) {
     // One that was opened again, and whose next one stayed, begins anew: its
@@ -274,7 +278,7 @@ async function putRule(ctx: MutationCtx, taskId: Id<"tasks">, { row, was, rule }
     const other = await repeatAfter(ctx, taskId);
     if (other) await ctx.db.patch("taskRepeats", other._id, { doneIds: other.doneIds.slice(0, -1), lastDoneId: undefined });
     await ctx.db.insert("taskRepeats", { taskId, ...rule, doneIds: [] });
-  } else if (row && was) await ctx.db.delete("taskRepeats", row._id);
+  } else if (row && ends) await ctx.db.delete("taskRepeats", row._id);
 }
 
 // Whether there is any at all, for the made-up Family (seed.ts), and nobody else.
@@ -589,6 +593,9 @@ async function openToDelete(ctx: MutationCtx, args: DeleteTask, caller: Caller) 
   const repeat = await repeatOf(ctx, task._id);
   const endsRepeat = task.status === "open" && repeat !== null && ruleOf(repeat) !== undefined;
   if (endsRepeat && !args.andAllToCome) throw new ConvexError("This Task repeats. Load the page again, then say whether all to come go too");
+  // Somebody finished it meanwhile: this would delete the done one, and all to
+  // come would stay.
+  if (args.andAllToCome && !endsRepeat) throw new ConvexError(CHANGED);
   return { ...opened, what: `the Task ${task.title}${endsRepeat ? " and all to come" : ""}` };
 }
 

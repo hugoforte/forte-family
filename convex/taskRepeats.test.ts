@@ -732,6 +732,16 @@ describe("saying how one repeats", () => {
     expect(await refusal(change(f, "pat", taskId, { repeats: WEEKLY }))).toBe("This Task is done. Open it again to let it repeat");
   });
 
+  it("does not say that it ended when somebody finished this one meanwhile: the next one has the rule", async () => {
+    const f = await everybody();
+    const taskId = await repeating(f, "pat");
+    const ends = await form(f, taskId, { repeats: null });
+    await tick(f, "sam", taskId);
+    const before = await everything(f.t);
+    expect(await refusal(f.as.pat.mutation(api.tasks.change, ends))).toBe("This Task is done. To end the repeat, change the next one");
+    expect(await everything(f.t)).toBe(before);
+  });
+
   it("cannot take the day away and leave the rule", async () => {
     const f = await everybody();
     const taskId = await repeating(f, "pat");
@@ -810,6 +820,18 @@ describe("deleting one that repeats", () => {
     expect([await all(f.t), await rules(f.t)]).toEqual([[], []]);
   });
 
+  it("is refused, and deletes nothing, when somebody finished it meanwhile: all to come would stay", async () => {
+    const f = await everybody();
+    const taskId = await repeating(f, "pat", { assigneeId: f.ids.sam });
+    const allToCome = async (as: Person) => await f.as[as].mutation(api.tasks.remove, { taskId, version: 1, andAllToCome: true });
+    // A Child asked for it, and then did it once more.
+    await allToCome("sam");
+    await tick(f, "sam", taskId);
+    const before = await everything(f.t);
+    for (const asked of [approve(f), allToCome("pat")]) expect(await refusal(asked)).toBe("This Task changed since; look at it again");
+    expect(await everything(f.t)).toBe(before);
+  });
+
   it("leaves the next one, and its rule, when a done one is deleted", async () => {
     const f = await everybody();
     const taskId = await repeating(f, "pat");
@@ -849,12 +871,19 @@ describe("a version from before repeats, and back again", () => {
     const taskId = await repeating(f, "pat");
     await older(f, taskId, { dueDay: undefined });
     expect(await says(f, taskId)).toEqual([undefined, undefined]);
-    await change(f, "pat", taskId, { title: "Trash" });
     await tick(f, "pat", taskId);
     expect(await days(f)).toEqual([["done", undefined]]);
     expect(await rules(f.t)).toHaveLength(1);
-    await f.as.pat.mutation(api.tasks.remove, { taskId, version: 2 });
+    await f.as.pat.mutation(api.tasks.remove, { taskId, version: 1 });
     expect([await all(f.t), await rules(f.t)]).toEqual([[], []]);
+  });
+
+  it("does not let one repeat again that lost its day and gets another, since its form says never", async () => {
+    const f = await everybody();
+    const taskId = await repeating(f, "pat");
+    await older(f, taskId, { dueDay: undefined });
+    await change(f, "pat", taskId, { dueDay: TODAY + 1 });
+    expect([await says(f, taskId), await rules(f.t)]).toEqual([[undefined, undefined], []]);
   });
 
   it("does not repeat by a rule that this code does not know, and keeps that", async () => {

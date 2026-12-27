@@ -321,6 +321,7 @@ function apply(name: string, args: Asked): Result {
   }
   if (name === "tasks:remove") {
     if (t.repeats && !isDone(t) && !args.andAllToCome) throw new ConvexError("This Task repeats. Load the page again, then say whether all to come go too");
+    if (args.andAllToCome && (!t.repeats || isDone(t))) throw new ConvexError("This Task changed since; look at it again");
     if (isAsked(decideTask(viewer, { ask: "delete", ...t }))) return PROPOSED;
     put(null);
     return APPLIED;
