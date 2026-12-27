@@ -86,13 +86,13 @@ describe("Proposals", () => {
   it("shows a Parent the whole of a Recipe that waits, once they ask for it", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     state.pending = [entry("a", "pending", { area: "food", kind: "recipe.add" }), entry("b", "pending", { area: "food", kind: "recipe.change" }), entry("c", "pending", { area: "food", kind: "recipe.delete" })];
-    state.proposed = { a: { name: "Soup", servings: "4", ingredients: "2 onions", steps: "1. Fry them." }, b: new ConvexError("This Proposal is not about a Recipe, or was decided already") };
+    state.proposed = { a: { name: "Soup", servings: "4", time: "1 h", link: "https://www.example.com/soup", ingredients: "2 onions", steps: "1. Fry them." }, b: new ConvexError("This Proposal is not about a Recipe, or was decided already") };
     render(<Proposals viewer={parent} />);
     expect(state.asked).not.toContain("recipes:asked");
     const [show, showOther, ...none] = screen.getAllByRole("button", { name: "Show the Recipe" });
     expect(none).toEqual([]);
     fireEvent.click(show);
-    expect(screen.getByRole("group", { name: "The Recipe as it would be" }).textContent).toBe("SoupFor 4Ingredients2 onionsSteps1. Fry them.");
+    expect(screen.getByRole("group", { name: "The Recipe as it would be" }).textContent).toBe("SoupFor 4 · 1 hFrom example.comIngredients2 onionsSteps1. Fry them.");
     fireEvent.click(showOther);
     expect(screen.getByRole("alert").textContent).toMatch(/was decided already/);
     // The other Proposals are still there to decide.

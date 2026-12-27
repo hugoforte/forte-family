@@ -1,7 +1,7 @@
 // What the text of a Recipe says, line by line: its Ingredients and steps for whoever
 // cooks, and each Ingredient as an Item for the Shopping List. The text itself is kept
 // as somebody typed it (ADR-0016), so all of this is worked out when it is read.
-import { aisleOf, isKnownThing, isSameThing } from "../../convex/lib/aisleWords";
+import { aisleOf, isKnownThing, thingsByName } from "../../convex/lib/aisleWords";
 import { MAX_ITEM_AMOUNT, MAX_ITEM_NAME, type ItemFields } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { NUMBER, PACKS, SHORT, splitAmount } from "./itemLines";
@@ -145,12 +145,16 @@ export function toBuy(line: string): ToBuy {
 // two lines have the same. One that is on the Shopping List goes by its name there.
 export function thingsToBuy(ingredients: string, onList: readonly string[]): (ToBuy & { number: number })[] {
   const things: (ToBuy & { number: number })[] = [];
+  const [there, before] = [thingsByName<string>(), thingsByName<ToBuy>()];
+  for (const name of onList) there.add(name, name);
   for (const { number, text } of partsOf(ingredients).flatMap(({ lines }) => lines)) {
     const one = toBuy(text);
-    const name = onList.find((there) => isSameThing(there, one.name)) ?? one.name;
-    const was = things.find((other) => isSameThing(other.name, name));
+    const name = there.find(one.name) ?? one.name;
+    const was = before.find(name);
     if (!was) {
-      things.push({ ...one, name, number });
+      const thing = { ...one, name, number };
+      things.push(thing);
+      before.add(name, thing);
       continue;
     }
     if (one.amount !== undefined) was.amount = was.amount === undefined ? one.amount : `${was.amount} + ${one.amount}`;

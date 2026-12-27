@@ -169,6 +169,21 @@ describe("what a Recipe needs", () => {
     expect(all("1 onion\n2 tomatoes\n3 cherries", ["Onions", "Tomato", "CHERRY", "Tomato soup"])).toEqual(["Onions: 1", "Tomato: 2", "CHERRY: 3"]);
   });
 
+  it("goes by the first of two names on the Shopping List that are the same thing", () => {
+    expect(all("2 onions", ["onion", "Onions"])).toEqual(["onion: 2"]);
+    expect(all("2 onions", ["Onions", "onion"])).toEqual(["Onions: 2"]);
+  });
+
+  // As the page of a stranger can have it. Each thing compared with each other takes seconds,
+  // and that again with each change of the Shopping List.
+  it("is quickly read when it is as many things as a Recipe has room for", () => {
+    const things = Array.from({ length: MAX_INGREDIENTS / 2 }, (_, i) => String.fromCodePoint(0x4e00 + i));
+    const onList = Array.from({ length: 200 }, (_, i) => `thing ${i}`);
+    const began = performance.now();
+    expect(all(things.join("\n"), onList)).toEqual(things);
+    expect(performance.now() - began).toBeLessThan(1_000);
+  });
+
   it("is something that the Shopping List takes, for each made-up Recipe", () => {
     for (const { ingredients } of DEMO_RECIPES) for (const { name, amount } of thingsToBuy(ingredients, [])) expect(parseItem({ name, amount })).toEqual({ name, ...(amount && { amount }) });
     expect(all(DEMO_RECIPES[0].ingredients)).toEqual(["red lentils: 2 cups", "onion: 1", "carrots: 2", "tomatoes: 1 can (14 oz)", "cumin: 1 tsp", "lime: 1", "Yogurt"]);

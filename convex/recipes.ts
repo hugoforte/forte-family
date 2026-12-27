@@ -6,10 +6,10 @@
 // whole value that it refuses: a change takes its arguments unchecked, an id is any
 // string, and no function declares `returns`.
 import { v, type Validator } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { applyOrPropose } from "./lib/proposals";
-import { addRecipe, readAsked, readRecipe, readRecipes, type AddRecipe, type ChangeRecipe } from "./lib/recipes";
+import { addRecipe, countRead as countOne, readAsked, readRecipe, readRecipes, type AddRecipe, type ChangeRecipe } from "./lib/recipes";
 
 // Arguments that the app's code sees as T and Convex does not check. A handler takes
 // them as unknown, so the compiler lets it do nothing but parse them.
@@ -38,6 +38,12 @@ export const change = mutation({
 export const remove = mutation({
   args: { recipeId: v.string(), version: v.number() },
   handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "recipe.delete", args),
+});
+
+// Before a page is read (recipePages.ts), for whoever asked for that.
+export const countRead = internalMutation({
+  args: {},
+  handler: async (ctx) => await countOne(ctx, await getCaller(ctx)),
 });
 
 // What a waiting Proposal would write. Parents only.

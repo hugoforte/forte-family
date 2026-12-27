@@ -3,8 +3,9 @@
 // That a request which is stopped really ends, seen from the side that sends: a
 // server on this machine goes on with its answer until nobody takes it any more.
 // The other tests see only that the Connector gave up, and an answer that is left
-// without a stop goes on to fill the memory. The server ends by itself after a few
-// MB at most. Nothing here leaves this machine.
+// without a stop goes on to fill the memory. The server sends a few MB at most and
+// then waits, and it never ends an answer by itself: a slow machine would take that
+// for a stop that came too late. Nothing here leaves this machine.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
@@ -18,7 +19,8 @@ const realTimeout = globalThis.setTimeout;
 const moments = (ms: number) => new Promise<void>((resolve) => void realTimeout(resolve, ms));
 
 type Answer = { status?: number; headers?: Record<string, string>; part: (n: number) => Uint8Array; parts: number };
-type Sent = { parts: number; end: Promise<"stopped" | "all of it"> };
+// `end` comes once the other side has gone, and never when it does not go.
+type Sent = { parts: number; end: Promise<"stopped"> };
 
 let server: Server;
 let sent: Sent[];
@@ -27,18 +29,16 @@ let first: Answer;
 let breaksAt: number | undefined;
 
 // Writes one part after the other, whether or not they are read.
-async function send(response: ServerResponse, { status = 200, headers, part, parts }: Answer, count: Sent): Promise<"stopped" | "all of it"> {
+async function send(response: ServerResponse, { status = 200, headers, part, parts }: Answer, count: Sent): Promise<"stopped"> {
   let isStopped = false;
-  response.on("close", () => (isStopped = true));
+  const stopped = new Promise<"stopped">((resolve) => response.on("close", () => ((isStopped = true), resolve("stopped"))));
   response.on("error", () => {});
   response.writeHead(status, { "Content-Type": "application/json", ...headers });
-  for (; count.parts < parts; count.parts++) {
-    if (isStopped) return "stopped";
+  for (; count.parts < parts && !isStopped; count.parts++) {
     response.write(part(count.parts));
     await moments(5);
   }
-  response.end();
-  return "all of it";
+  return await stopped;
 }
 
 beforeEach(async () => {

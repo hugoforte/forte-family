@@ -35,3 +35,20 @@ export function isSameThing(name: string, other: string): boolean {
   const [a, b] = [wordsOf(name), wordsOf(other)];
   return KNOWN.get(a) === KNOWN.get(b) && (manyOf(a).includes(b) || manyOf(b).includes(a));
 }
+
+// Things by their names, which give the first that is the same thing without a look at
+// each of them: the page of a stranger can name thousands.
+export function thingsByName<T>() {
+  const byWords = new Map<string, { at: number; name: string; thing: T }[]>();
+  let count = 0;
+  return {
+    add(name: string, thing: T): void {
+      const one = { at: count++, name, thing };
+      for (const words of manyOf(wordsOf(name))) byWords.set(words, [...(byWords.get(words) ?? []), one]);
+    },
+    find(name: string): T | undefined {
+      const near = manyOf(wordsOf(name)).flatMap((words) => byWords.get(words) ?? []);
+      return near.filter((one) => isSameThing(one.name, name)).sort((a, b) => a.at - b.at)[0]?.thing;
+    },
+  };
+}

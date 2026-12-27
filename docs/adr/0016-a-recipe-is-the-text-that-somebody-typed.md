@@ -10,7 +10,7 @@ A Recipe comes from a message, a card or a head, and no two are written alike. A
 
 - **A name is enough.** The rest can come later, from another person too.
 - **A line that the app reads wrong is a small fault.** The Recipe itself still says what was typed, and a better reader is better for every Recipe that is there, with no row to change. A line is one Ingredient. One that ends with a colon is a heading.
-- **What comes later needs no change of these rows.** An import from a web link puts its lines in the same two texts and adds where they are from. A Meal refers to a Recipe by its id, and reads for how many it is from what is typed there. Amounts of the same thing are added up from the lines.
+- **What comes later needs no change of these rows.** A Recipe from a web link puts its lines in the same two texts, and where it is from is beside them ([ADR-0017](0017-a-page-of-the-open-web-has-one-way-in.md)). A Meal refers to a Recipe by its id, and reads for how many it is from what is typed there. Amounts of the same thing are added up from the lines.
 - **No two Recipes have the same name**, without a look at capitals or spaces, because the list shows no more than names. The very same Recipe sent again by the same Member is the one that is there, so an answer that got lost makes no second one.
 - **A Recipe that somebody else changed is not written over.** A change says which version it is for. What was typed stays in the form, and the form shows the parts that are new. Whoever goes on with the current version loses only what they typed in those parts.
 - **The text of a Recipe is in a table of its own**, apart from its name and the words to find it by. The list reads one small document for each Recipe, at most 500, and the phone does the search: a key that is pressed asks the backend nothing. A search goes through names and Ingredients, and not through the steps.
@@ -19,6 +19,6 @@ A Recipe comes from a message, a card or a head, and no two are written alike. A
 - **An amount goes along as it is typed, and nothing is added up.** Two lines of the same thing become one Item with both amounts side by side ("2 + 1"). One line with two amounts ("1 lb 4 oz beef", "1 onion or 2 shallots") goes along whole, as the name of the Item. An Item that is on the list already keeps its own amount, and the page says that the one of the Recipe is not added.
 - **A Member who leaves** takes no Recipe along. Their name goes from it.
 - **No name or text of a Recipe goes into a log, an error, an address or the title of a page.** A public function takes its arguments unchecked and the code parses them, and none declares `returns`, as in Tasks ([ADR-0014](0014-a-task-is-checked-by-record.md)).
-- **The app says nothing of its own about a dish:** not whether it is healthy, and not what it is free from. It shows what a person typed.
+- **The app says nothing of its own about a dish:** not whether it is healthy, and not what it is free from. It shows what a person typed, or checked and saved.
 
 What this cannot do: what is typed in the form is kept while the app is open, on every page of it, but not after the browser closes it. A phone that is short of memory can do that to an app in the background.
