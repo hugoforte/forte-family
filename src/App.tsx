@@ -160,7 +160,7 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/food/recipe/:id/list" element={<RecipeToList />} />
           <Route path="/meetings" element={<Meetings viewer={viewer} />} />
           <Route path="/meetings/day" element={<MeetingDay viewer={viewer} />} />
-          <Route path="/meetings/now" element={<MeetingNow />} />
+          <Route path="/meetings/now" element={<MeetingNow viewer={viewer} />} />
           <Route path="/meetings/past/:id" element={<PastMeeting />} />
           <Route path="/reminder" element={<Reminder />} />
           <Route path="/notifications" element={<Notifications viewer={viewer} />} />

@@ -32,7 +32,7 @@ export function answerOfHeld(held: Held, viewer: Viewer, nameOf: Names, what: st
   const last = newest(held);
   const line = (meeting: StoredMeeting, { key, kind, text, ...rest }: StoredLine) => ({
     ...{ key, kind, text },
-    ...(mayChangeLine({ memberId: viewer.memberId, isParent: viewer.role === "parent", mayWrite, isLeading: isOn(meeting) && meeting.leaderId === viewer.memberId }, rest, isOn(meeting)) && { version: rest.version }),
+    ...(mayChangeLine({ memberId: viewer.memberId, isParent: viewer.role === "parent", mayWrite }, rest, isOn(meeting)) && { version: rest.version }),
   });
   if (what === "last") {
     const leader = nameOf(last?.leaderId);
@@ -117,12 +117,13 @@ export function changeHeld(held: Held, viewer: Viewer, what: string, args: Sent)
   if (what === "changeLine" || what === "deleteLine") {
     const line = held.lines.find(({ key }) => key === args.key);
     if (!line) throw new ConvexError("This line is not there any more");
-    if (!mayChangeLine({ memberId: viewer.memberId, isParent, mayWrite: true, isLeading }, line, isOn(meeting))) throw new ConvexError("Only whoever wrote this line, whoever leads or a Parent changes it");
+    if (!mayChangeLine({ memberId: viewer.memberId, isParent, mayWrite: true }, line, isOn(meeting))) throw new ConvexError("Only whoever wrote this line or a Parent changes it");
     if (line.version !== args.version) throw new ConvexError("This line changed since. Look at it again");
     held.lines = held.lines.flatMap((one) => (one !== line ? [one] : what === "deleteLine" ? [] : [{ ...one, ...parseLine(args), version: one.version + 1 }]));
     return DONE;
   }
   if (what === "keepNoWords") {
+    if (!isParent) throw new ConvexError("Only a Parent deletes the words of this");
     dealWith(args.item);
     held.lines = held.lines.filter(({ place, kind }) => place !== args.item || kind === "decision");
     held.dealt = held.dealt.map((one) => (one.key === args.item ? { meeting: one.meeting, key: one.key, text: "", isWordless: true } : one));

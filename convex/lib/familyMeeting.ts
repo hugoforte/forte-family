@@ -37,9 +37,10 @@ export const NOT_LEADING = "Somebody else leads the Meeting now";
 export const ONLY_AT_ACT = "Your Access to Meetings is Suggest. Somebody else writes during the Meeting";
 export const ONLY_A_PARENT_AFTER = "Once the Meeting is over, only a Parent does that";
 export const LEADER_OR_PARENT = "Only whoever leads does that, or a Parent";
+export const ONLY_A_PARENT_FORGETS = "Only a Parent deletes the words of this";
 export const NO_SUCH_LINE = "This line is not there any more";
 export const LINE_CHANGED = "This line changed since. Look at it again";
-export const NOT_YOUR_LINE = "Only whoever wrote this line, whoever leads or a Parent changes it";
+export const NOT_YOUR_LINE = "Only whoever wrote this line or a Parent changes it";
 export const NO_WORDS_KEPT = "The Family keeps no words of this, so nothing is written under it but a Decision";
 export const SOMETHING_IS_WRITTEN = "Something is written under this, so it stays in this Meeting. Put it on the agenda anew for the next one";
 export const NO_ROOM_ON_AGENDA = "There is no room for this on the agenda now. Take something else off first";
@@ -48,7 +49,7 @@ export const MAX_PAST = 100;
 
 // --- Who asks, and for which. ---------------------------------------------------------
 
-type Seat = Omit<LineViewer, "isLeading"> & { memberId: Id<"members"> };
+type Seat = LineViewer & { memberId: Id<"members"> };
 
 async function seatOf(ctx: QueryCtx, caller: Caller, operation: "read" | "doOwn" = "read"): Promise<Seat> {
   const { memberId, role, level } = await viewerWith(ctx, caller, operation);
@@ -126,7 +127,7 @@ const shownLine = (seat: Seat, meeting: Meeting, { key, kind, text, ...line }: L
   key,
   kind,
   text,
-  ...(mayChangeLine({ ...seat, isLeading: isLeading(meeting, seat) }, line, isOn(meeting)) && { version: line.version }),
+  ...(mayChangeLine(seat, line, isOn(meeting)) && { version: line.version }),
 });
 const byAge = (a: { _creationTime: number }, b: { _creationTime: number }) => a._creationTime - b._creationTime;
 
@@ -332,7 +333,7 @@ async function openedLine(ctx: QueryCtx, caller: Caller, raw: unknown): Promise<
   const meeting = await meetingOf(ctx, raw);
   const line = await lineOf(ctx, meeting._id, key);
   if (!line) throw new ConvexError(NO_SUCH_LINE);
-  if (!mayChangeLine({ ...seat, isLeading: isLeading(meeting, seat) }, line, isOn(meeting))) throw new ConvexError(isOn(meeting) ? NOT_YOUR_LINE : ONLY_A_PARENT_AFTER);
+  if (!mayChangeLine(seat, line, isOn(meeting))) throw new ConvexError(isOn(meeting) ? NOT_YOUR_LINE : ONLY_A_PARENT_AFTER);
   if (line.version !== version) throw new ConvexError(LINE_CHANGED);
   return { meeting, line };
 }
@@ -355,17 +356,14 @@ export async function deleteLine(ctx: MutationCtx, caller: Caller, raw: unknown)
 
 // --- What becomes of an Agenda Item. -------------------------------------------------------
 
-async function itemToSettle(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ seat: Seat; meeting: Meeting; key: string }> {
-  const seat = await writerOf(ctx, caller);
-  const meeting = await meetingOf(ctx, raw);
-  if (!seat.isParent && !isLeading(meeting, seat)) throw new ConvexError(isOn(meeting) ? LEADER_OR_PARENT : ONLY_A_PARENT_AFTER);
-  return { seat, meeting, key: parseId(asObject(raw).item, "item") };
-}
-
 // Its words and its Minutes are deleted, here and in a Proposal about it, and so is whose
-// it was. What was decided stays: that is what the Family wants to remember of it.
+// it was. What was decided stays: that is what the Family wants to remember of it. For a
+// Parent alone: it cannot be undone, and anybody takes the lead with one press.
 export async function keepNoWords(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<Done> {
-  const { meeting, key } = await itemToSettle(ctx, caller, raw);
+  const { isParent } = await writerOf(ctx, caller);
+  const meeting = await meetingOf(ctx, raw);
+  if (!isParent) throw new ConvexError(ONLY_A_PARENT_FORGETS);
+  const key = parseId(asObject(raw).item, "item");
   const item = isOn(meeting) ? await dealWith(ctx, meeting, key) : await dealtItem(ctx, meeting, key);
   await deleteLines(ctx, (await linesUnder(ctx, meeting._id, key)).filter(({ kind }) => kind !== "decision"));
   await ctx.db.patch("meetingItems", item._id, { text: "", isWordless: true, addedBy: undefined });
@@ -376,7 +374,10 @@ export async function keepNoWords(ctx: MutationCtx, caller: Caller, raw: unknown
 
 // It was not talked about after all, and waits for the next Meeting.
 export async function bringBack(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<Done> {
-  const { seat, meeting, key } = await itemToSettle(ctx, caller, raw);
+  const seat = await writerOf(ctx, caller);
+  const meeting = await meetingOf(ctx, raw);
+  if (!seat.isParent && !isLeading(meeting, seat)) throw new ConvexError(isOn(meeting) ? LEADER_OR_PARENT : ONLY_A_PARENT_AFTER);
+  const key = parseId(asObject(raw).item, "item");
   const item = await dealtItem(ctx, meeting, key);
   if (item.isWordless) throw new ConvexError(NO_WORDS_KEPT);
   if ((await linesUnder(ctx, meeting._id, key)).length > 0) throw new ConvexError(SOMETHING_IS_WRITTEN);

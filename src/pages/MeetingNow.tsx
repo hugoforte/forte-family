@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
 import { END, IMPROVE, following, isUnderWay } from "../../convex/lib/familyMeetingRules";
 import { PageMessage } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
@@ -16,7 +17,7 @@ import { ScreenOn } from "./ScreenOn";
 // other phone follows by itself. This page can lie on the table for all to see, also when it
 // is a Parent's: so it asks for nothing that not every Member may see (ADR-0021), and the
 // tab for Proposals has no number here (MainNav).
-export function MeetingNow() {
+export function MeetingNow({ viewer }: { viewer: Doc<"members"> }) {
   const { say } = useAgenda();
   // What somebody took off the agenda on this phone, and its way back, is theirs.
   useEffect(() => say(null), [say]);
@@ -26,13 +27,13 @@ export function MeetingNow() {
         <h1 tabIndex={-1}>Family Meeting</h1>
       </div>
       <ShowErrorMessage>
-        <Content />
+        <Content isParent={viewer.role === "parent"} />
       </ShowErrorMessage>
     </section>
   );
 }
 
-function Content() {
+function Content({ isParent }: { isParent: boolean }) {
   const answer = useQuery(api.familyMeeting.now, {});
   const { saw, unsent } = useMeeting();
   const time = useNow(String(answer?.lastChangeAt ?? ""));
@@ -46,7 +47,7 @@ function Content() {
     <>
       <NoConnection saving={unsent.length > 0 && "There is no connection. What you wrote is sent as soon as there is one: keep this page open."} />
       <LeftOver now={id} />
-      {now === undefined ? <p role="status" className="meta">Loading…</p> : now === null ? <Over /> : <UnderWay now={now} time={time} />}
+      {now === undefined ? <p role="status" className="meta">Loading…</p> : now === null ? <Over /> : <UnderWay now={now} isParent={isParent} time={time} />}
     </>
   );
 }
@@ -75,7 +76,7 @@ function Over() {
 
 // --- While one is. ------------------------------------------------------------------------
 
-function UnderWay({ now, time }: { now: Now; time: number }) {
+function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: number }) {
   const { draft, hasDraft, letGo } = useMeeting();
   const { form, unsaved: isFormUnsaved, close } = useOpenLine();
   const [lookAt, setLookAt] = useState<string | null>(null);
@@ -117,7 +118,7 @@ function UnderWay({ now, time }: { now: Now; time: number }) {
           )}
           {/* Said to whoever hears the page, as the others see it change. */}
           {!isElsewhere && <p role="status" className="sr-only">The Meeting is at: {name(now.at) ?? "something that is off the agenda"}</p>}
-          <Place key={place ?? "gone"} now={now} place={place} />
+          <Place key={place ?? "gone"} now={now} isParent={isParent} place={place} />
           {now.youLead && <LeadBar now={now} />}
         </div>
         <div className="col">
@@ -154,7 +155,7 @@ function Leader({ now, time }: { now: Now; time: number }) {
 
 // --- What the Meeting is at. -----------------------------------------------------------------
 
-function Place({ now, place }: { now: Now; place: string | undefined }) {
+function Place({ now, isParent, place }: { now: Now; isParent: boolean; place: string | undefined }) {
   const lines = useQuery(api.familyMeeting.lines, place === undefined || place === END ? "skip" : { meeting: now.id, place });
   const { unsent, news, leave } = useMeeting();
   useEffect(() => leave, [leave]);
@@ -178,7 +179,7 @@ function Place({ now, place }: { now: Now; place: string | undefined }) {
       {(lines !== undefined || waits.length > 0) && <Lines label="What we wrote down" meeting={now.id} place={place} lines={lines ?? []} mayAny={now.mayWrite} unsent={waits} isWordless={isWordless} />}
       {news?.at === "line" && <PageMessage message={news.text} takesFocus />}
       {now.mayWrite ? <AddLine meeting={now.id} place={place} isWordless={isWordless} /> : <p className="meta">You can follow here, and not write: a Parent sets that under Access.</p>}
-      {item && now.mayWrite && <Options now={now} place={place} isTalked={item.isTalked} isWordless={isWordless} hasLines={lines === undefined || lines.length > 0} />}
+      {item && now.mayWrite && <Options now={now} isParent={isParent} place={place} isTalked={item.isTalked} isWordless={isWordless} hasLines={lines === undefined || lines.length > 0} />}
     </div>
   );
 }
@@ -216,14 +217,14 @@ function AddLine({ meeting, place, isWordless }: { meeting: string; place: strin
           Add it as a Decision
         </button>
       </div>
-      <p id="line-help" className="meta">Everyone reads it, now and later, with no name. Whoever wrote it, whoever leads and the Parents can change it.</p>
+      <p id="line-help" className="meta">Everyone reads it, now and later, with no name. Whoever wrote it and the Parents can change it.</p>
     </form>
   );
 }
 
-// For whoever leads. A Parent who does not lead has these once the Meeting is over, or
-// takes the lead.
-function Options({ now, place, isTalked, isWordless, hasLines }: { now: Now; place: string; isTalked: boolean; isWordless: boolean; hasLines: boolean }) {
+// For whoever leads. The words of others go by a Parent alone, who has these also once the
+// Meeting is over.
+function Options({ now, isParent, place, isTalked, isWordless, hasLines }: { now: Now; isParent: boolean; place: string; isTalked: boolean; isWordless: boolean; hasLines: boolean }) {
   const { run, running, problem } = useMeeting();
   const [isOpen, setIsOpen] = useState(false);
   const keepNoWords = useMutation(api.familyMeeting.keepNoWords);
@@ -238,10 +239,16 @@ function Options({ now, place, isTalked, isWordless, hasLines }: { now: Now; pla
       </button>
       {isOpen && (
         <div role="group" aria-label="Options" className="section">
-          <button type="button" aria-disabled={running !== null} aria-describedby="no-words" onClick={() => window.confirm(KEEP_NO_WORDS) && press("words", () => keepNoWords(args))} className="btn btn-danger btn-inline">
-            {running?.what === "words" ? "Saving…" : "Keep no words of this"}
-          </button>
-          <p id="no-words" className="meta">What it says and its lines are deleted. Decisions stay.</p>
+          {isParent ? (
+            <>
+              <button type="button" aria-disabled={running !== null} aria-describedby="no-words" onClick={() => window.confirm(KEEP_NO_WORDS) && press("words", () => keepNoWords(args))} className="btn btn-danger btn-inline">
+                {running?.what === "words" ? "Saving…" : "Keep no words of this"}
+              </button>
+              <p id="no-words" className="meta">What it says and its lines are deleted. Decisions stay.</p>
+            </>
+          ) : (
+            <p className="meta">Should no words of this stay? Ask a Parent: a Parent who leads can delete them, and any Parent once the Meeting is over.</p>
+          )}
           {isTalked && !hasLines && (
             <button type="button" aria-disabled={running !== null} onClick={() => press("back", () => bringBack(args))} className="btn btn-secondary btn-inline">
               {running?.what === "back" ? "Saving…" : "We did not talk about it"}

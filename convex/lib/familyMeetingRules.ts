@@ -71,8 +71,8 @@ export function parseLineKey(raw: unknown): string {
   return key;
 }
 
-// Who changes or deletes a line: while the Meeting is under way whoever wrote it, whoever
-// leads and the Parents, and after it the Parents alone.
-export type LineViewer = { memberId: string; isParent: boolean; mayWrite: boolean; isLeading: boolean };
-export const mayChangeLine = ({ memberId, isParent, mayWrite, isLeading }: LineViewer, line: { addedBy?: string }, isOn: boolean): boolean =>
-  mayWrite && (isParent || (isOn && (isLeading || line.addedBy === memberId)));
+// Who changes or deletes a line: while the Meeting is under way whoever wrote it and the
+// Parents, and after it the Parents alone. To lead gives nothing here: anybody takes the
+// lead with one press, also a Child who does not like what a sibling wrote.
+export type LineViewer = { memberId: string; isParent: boolean; mayWrite: boolean };
+export const mayChangeLine = ({ memberId, isParent, mayWrite }: LineViewer, line: { addedBy?: string }, isOn: boolean): boolean => mayWrite && (isParent || (isOn && line.addedBy === memberId));

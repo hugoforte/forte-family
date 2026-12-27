@@ -64,15 +64,13 @@ describe("a line", () => {
     for (const wrong of [undefined, 7, "", "short", "With Words In It", "a".repeat(41)]) expect(() => parseLineKey(wrong)).toThrow("key must be an id");
   });
 
-  it("is changed by whoever wrote it, whoever leads and the Parents, and after the Meeting by the Parents", () => {
-    const viewer = (over: Partial<LineViewer>): LineViewer => ({ memberId: "sam", isParent: false, mayWrite: true, isLeading: false, ...over });
+  it("is changed by whoever wrote it and the Parents, and after the Meeting by the Parents", () => {
+    const viewer = (over: Partial<LineViewer>): LineViewer => ({ memberId: "sam", isParent: false, mayWrite: true, ...over });
     const table: [string, LineViewer, boolean, boolean][] = [
       ["whoever wrote it", viewer({}), true, false],
       ["a sibling", viewer({ memberId: "robin" }), false, false],
-      ["a sibling who leads", viewer({ memberId: "robin", isLeading: true }), true, false],
       ["a Parent", viewer({ memberId: "pat", isParent: true }), true, true],
       ["whoever wrote it, at See now", viewer({ mayWrite: false }), false, false],
-      ["whoever leads, at See now", viewer({ memberId: "robin", isLeading: true, mayWrite: false }), false, false],
     ];
     for (const [who, them, during, after] of table) expect([who, mayChangeLine(them, { addedBy: "sam" }, true), mayChangeLine(them, { addedBy: "sam" }, false)]).toEqual([who, during, after]);
     // One of a Member who left is nobody's.

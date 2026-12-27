@@ -221,9 +221,9 @@ describe("whoever leads", () => {
     expect(within(screen.getByRole("group", { name: "Lead the Meeting" })).getByRole("alert").textContent).toBe("Somebody else leads the Meeting now");
   });
 
-  it("deletes the words of one after a yes, and says what stays", async () => {
-    set({ lines: [line("line-one", "Hard words"), line("line-two", "We talk to Grandma", { kind: "decision" })] });
-    show();
+  it("who is a Parent deletes the words of one after a yes, and reads what stays", async () => {
+    set({ meetings: [meeting({ leaderId: "dana" })], lines: [line("line-one", "Hard words"), line("line-two", "We talk to Grandma", { kind: "decision" })] });
+    show(dana);
     await press("Options");
     confirm.mockReturnValue(false);
     await press("Keep no words of this");
@@ -235,6 +235,17 @@ describe("whoever leads", () => {
     expect(written()).toEqual(["DecisionWe talk to Grandma"]);
     expect(has("Add it")).toBe(false);
     expect(field("What did we decide?")).toBeInTheDocument();
+  });
+
+  it("who is a Child deletes no words of others, and reads whom to ask", async () => {
+    set({ lines: [line("line-one", "Hard words")] });
+    show();
+    await press("Change a line");
+    expect(has("Change")).toBe(false);
+    expect(text()).toContain("You wrote none of these. A Parent can change them.");
+    await press("Options");
+    expect(has("Keep no words of this")).toBe(false);
+    expect(text()).toContain("Should no words of this stay? Ask a Parent: a Parent who leads can delete them, and any Parent once the Meeting is over.");
   });
 
   it("puts back what was not talked about, as long as nothing is written under it", async () => {
@@ -321,7 +332,7 @@ describe("everybody else", () => {
   });
 
   it("keeps a place on the page for the keyboard when a press takes its own button away", async () => {
-    show(mia);
+    show(dana);
     const heading = screen.getByRole("heading", { level: 1 });
     for (const names of [["I lead now"], ["We talked about it", /Who feeds the cat/, "Options", "We did not talk about it"], ["Keep no words of this"], ["The end", "End the Meeting"]]) {
       for (const name of names) {
@@ -446,7 +457,7 @@ describe("the phone on the table", () => {
 
   it("says at the field that everyone reads it, and who can change it", () => {
     show(mia);
-    expect(field()).toHaveAccessibleDescription("Everyone reads it, now and later, with no name. Whoever wrote it, whoever leads and the Parents can change it.");
+    expect(field()).toHaveAccessibleDescription("Everyone reads it, now and later, with no name. Whoever wrote it and the Parents can change it.");
   });
 });
 

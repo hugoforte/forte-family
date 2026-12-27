@@ -29,6 +29,7 @@ import {
   NOT_LEADING,
   NOT_YOUR_LINE,
   ONLY_A_PARENT_AFTER,
+  ONLY_A_PARENT_FORGETS,
   ONLY_AT_ACT,
   readLast,
   readLines,
@@ -121,6 +122,7 @@ const READ = { parent: "read", leader: "read", sibling: "read", suggest: "read",
 const CHANGE = { parent: "applied", leader: "applied", sibling: "applied", suggest: no(ONLY_AT_ACT), see: no("Access to Meetings is See: no changes") };
 const ONLY_THE_LEADER = { ...CHANGE, parent: no(NOT_LEADING), sibling: no(NOT_LEADING) };
 const AFTER = { ...CHANGE, leader: no(ONLY_A_PARENT_AFTER), sibling: no(ONLY_A_PARENT_AFTER) };
+const FORGETS = { ...CHANGE, leader: no(ONLY_A_PARENT_FORGETS), sibling: no(ONLY_A_PARENT_FORGETS) };
 const NOWHERE = { ...CHANGE, parent: no(NO_SUCH_AGENDA_ITEM), leader: no(NO_SUCH_AGENDA_ITEM), sibling: no(NO_SUCH_AGENDA_ITEM) };
 
 type Fn = "addLine" | "changeLine" | "deleteLine" | "keepNoWords" | "bringBack" | "remove" | "goOn" | "end" | "lead";
@@ -153,14 +155,17 @@ const CALLS: Record<string, Call> = {
   "addLine, under a Parent's that is hidden": { ...changing("addLine", line("g-pat-hidden")), ...NOWHERE },
   "addLine, to a past one": { ...changing("addLine", line("q-pat-past"), "past"), ...CHANGE, leader: no(IT_IS_OVER), sibling: no(IT_IS_OVER) },
   "changeLine, Sam's": { ...changing("changeLine", { key: "line-of-sam", ...words }), ...CHANGE, sibling: no(NOT_YOUR_LINE) },
-  "changeLine, Robin's": { ...changing("changeLine", { key: "line-of-robin", ...words }), ...CHANGE },
+  "changeLine, Robin's": { ...changing("changeLine", { key: "line-of-robin", ...words }), ...CHANGE, leader: no(NOT_YOUR_LINE) },
   "changeLine, a past one": { ...changing("changeLine", { key: "line-past", ...words }, "past"), ...AFTER },
   "deleteLine, Sam's": { ...changing("deleteLine", { key: "line-of-sam", version: 1 }), ...CHANGE, sibling: no(NOT_YOUR_LINE) },
+  "deleteLine, Robin's": { ...changing("deleteLine", { key: "line-of-robin", version: 1 }), ...CHANGE, leader: no(NOT_YOUR_LINE) },
   "deleteLine, a past one": { ...changing("deleteLine", { key: "line-past", version: 1 }, "past"), ...AFTER },
-  "keepNoWords": { ...changing("keepNoWords", { item: "m-robin-now" }), ...CHANGE, sibling: no(LEADER_OR_PARENT) },
-  "keepNoWords, of one that is hidden": { ...changing("keepNoWords", { item: "c-sam-hidden" }), ...NOWHERE, sibling: no(LEADER_OR_PARENT) },
-  "keepNoWords, of a past one": { ...changing("keepNoWords", { item: "p-sam-past" }, "past"), ...AFTER },
+  "keepNoWords": { ...changing("keepNoWords", { item: "m-robin-now" }), ...FORGETS },
+  "keepNoWords, of one that waits": { ...changing("keepNoWords", { item: "f-pat-all" }), ...FORGETS },
+  "keepNoWords, of one that is hidden": { ...changing("keepNoWords", { item: "c-sam-hidden" }), ...FORGETS, parent: no(NO_SUCH_AGENDA_ITEM) },
+  "keepNoWords, of a past one": { ...changing("keepNoWords", { item: "p-sam-past" }, "past"), ...FORGETS },
   "bringBack": { ...changing("bringBack", { item: "p-sam-past" }, "past"), ...AFTER },
+  "bringBack, of the one under way": { ...changing("bringBack", { item: "m-robin-now" }), ...CHANGE, parent: no(SOMETHING_IS_WRITTEN), leader: no(SOMETHING_IS_WRITTEN), sibling: no(LEADER_OR_PARENT) },
   "remove": { ...changing("remove", { keepsItems: true }, "past"), ...AFTER },
   "remove, the one under way": { ...changing("remove", { keepsItems: true }), ...AFTER, parent: no(END_IT_FIRST) },
 };
@@ -274,7 +279,10 @@ describe("every function of the Family Meeting itself", () => {
     for (const item of ["c-sam-hidden", "d-sam-hidden", "g-pat-hidden", "p-sam-past", "never-was", f.ids.sam]) {
       for (const who of ["sam", "pat"] as const) {
         expect(await refusal(write(f, who, f.on, item, "x"))).toBe(NO_SUCH_AGENDA_ITEM);
-        for (const fn of ["keepNoWords", "bringBack"] as const) expect(await refusal(f.as[who].mutation(api.familyMeeting[fn], { meeting: f.on, item }))).toBe(NO_SUCH_AGENDA_ITEM);
+        for (const fn of ["keepNoWords", "bringBack"] as const) {
+          const isForParents = fn === "keepNoWords" && who === "sam";
+          expect(await refusal(f.as[who].mutation(api.familyMeeting[fn], { meeting: f.on, item }))).toBe(isForParents ? ONLY_A_PARENT_FORGETS : NO_SUCH_AGENDA_ITEM);
+        }
         // To read under it says nothing either.
         expect(await linesAt(f, who, f.on, item)).toEqual([]);
       }
@@ -337,7 +345,7 @@ describe("the Meeting on the table", () => {
     };
     for (const who of PEOPLE) expect([who, await now(f, who)]).toEqual([who, { ...shown, youLead: who === "sam" }]);
     const lines = [{ key: "line-of-sam", kind: "minute", text: "sam-line-word" }, { key: "line-of-robin", kind: "decision", text: "robin-line-word" }];
-    const mayChange = { pat: [true, true], alex: [true, true], sam: [true, true], robin: [false, true] };
+    const mayChange = { pat: [true, true], alex: [true, true], sam: [true, false], robin: [false, true] };
     for (const who of PEOPLE) {
       const theirs = lines.map((one, i) => ({ ...one, ...(mayChange[who][i] && { version: 1 }) }));
       expect([who, await linesAt(f, who, f.on, "m-robin-now")]).toEqual([who, theirs]);
@@ -634,6 +642,19 @@ describe("a line", () => {
     expect(await refusal(change("pat", 3, "x"))).toBe(NO_SUCH_LINE);
   });
 
+  // "Go on" is there for half an hour, and a Child who presses it leads.
+  it("is not changed or deleted by a Child who goes on with a Meeting that was over", async () => {
+    const f = await family();
+    const { key } = await write(f, "pat", f.on, IMPROVE, "bed-at-eight-word", "decision");
+    await end(f, "sam");
+    expect(await start(f, "robin")).toEqual({ status: "applied" });
+    expect(await theMeeting(f)).toMatchObject({ id: f.on, leader: "Robin" });
+    const of = { meeting: f.on, key, version: 1 };
+    expect(await refusal(f.as.robin.mutation(api.familyMeeting.changeLine, { ...of, kind: "decision", text: "bed-at-ten-word" }))).toBe(NOT_YOUR_LINE);
+    expect(await refusal(f.as.robin.mutation(api.familyMeeting.deleteLine, of))).toBe(NOT_YOUR_LINE);
+    expect((await linesAt(f, "sam", f.on, IMPROVE)).map(({ text }) => text)).toEqual(["bed-at-eight-word"]);
+  });
+
   it("still comes in for an hour after the end, and later from a Parent alone", async () => {
     const f = await family();
     await end(f, "sam");
@@ -701,7 +722,7 @@ describe("what the Family keeps no words of", () => {
   it("takes no new line but a Decision, and does not come back", async () => {
     const f = await family();
     const [meeting, item] = [f.on, "m-robin-now"];
-    await f.as.sam.mutation(api.familyMeeting.keepNoWords, { meeting, item });
+    await f.as.pat.mutation(api.familyMeeting.keepNoWords, { meeting, item });
     expect(await refusal(write(f, "robin", meeting, item, "again-word"))).toBe(NO_WORDS_KEPT);
     expect(await refusal(f.as.robin.mutation(api.familyMeeting.changeLine, { meeting, key: "line-of-robin", version: 1, kind: "minute", text: "again-word" }))).toBe(NO_WORDS_KEPT);
     expect((await write(f, "robin", meeting, item, "we-do-word", "decision")).status).toBe("applied");

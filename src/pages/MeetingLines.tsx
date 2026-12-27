@@ -98,7 +98,7 @@ export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWor
           {isChanging ? "Done with changing" : "Change a line"}
         </button>
       )}
-      {isChanging && lines.every(({ version }) => version === undefined) && <p className="meta">You wrote none of these. Whoever leads can change them, and a Parent.</p>}
+      {isChanging && lines.every(({ version }) => version === undefined) && <p className="meta">You wrote none of these. A Parent can change them.</p>}
     </div>
   );
 }

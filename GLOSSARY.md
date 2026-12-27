@@ -303,7 +303,7 @@ A time the Family, or the Parents, sit down together, with an agenda, a Transcri
 _Avoid_: Check-in, sync
 
 **Family Meeting**:
-The weekly Meeting of every Member. A Parent sets its day of the week and its time, by the clock of the Family, and can leave a week out. Any Member with Access to Meetings writes on its agenda. In Meetings, Access is checked together with who wrote an Agenda Item and who sees it, a Child changes only their own, and no Agent opens any. While it is under way one Member **leads**: whoever started it, until somebody else takes over. That Member says what comes next and ends it. Every Member sees the same of it, and nobody that something is for the Parents first. A past Meeting stays for every Member with Access, and only a Parent changes or deletes it.
+The weekly Meeting of every Member. A Parent sets its day of the week and its time, by the clock of the Family, and can leave a week out. Any Member with Access to Meetings writes on its agenda. In Meetings, Access is checked together with who wrote an Agenda Item and who sees it, a Child changes only their own, and no Agent opens any. While it is under way one Member **leads**: whoever started it, until somebody else takes over. That Member says what comes next and ends it, and has no say over what others wrote. Every Member sees the same of it, and nobody that something is for the Parents first. A past Meeting stays for every Member with Access, and only a Parent changes or deletes it.
 _Avoid_: Family council, chair, host
 
 **Parents' Meeting**:
