@@ -3,7 +3,8 @@ import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
-import { parseItem, takesAmount } from "../../convex/lib/shoppingRules";
+import { aisleName, OTHER } from "../../convex/lib/aisles";
+import { parseItem, takesAmount, type ItemFields } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { userMessage } from "../lib/errors";
 import type { Unsaved } from "./openForm";
@@ -21,6 +22,7 @@ import { UNDO_MS } from "./taskTicks";
 // whoever closes this one or signs out is asked first.
 
 export const SHOPPING_PATH = "/food/shopping";
+export const SHOPPING_PASTE_PATH = "/food/paste";
 
 export type ShoppingList = FunctionReturnType<typeof api.shopping.list>;
 export type OpenItem = ShoppingList["open"][number];
@@ -37,15 +39,24 @@ export const LATE_MS = 1_500;
 // is up but it is not saved yet.
 export type Held = { item: AnyItem; stoodIn: "open" | "got"; got: boolean; gotBy?: string; isRunning: boolean; isLate: boolean; at: number; isOver: boolean };
 // `asks` when a Parent has to say yes. `error` once it could not be added.
-export type NewItem = { key: string; name: string; amount?: string; asks: boolean; isLate: boolean; error: string | null };
+export type NewItem = { key: string; name: string; amount?: string; asks: boolean; isTyped: boolean; isLate: boolean; error: string | null };
 type Typed = { name: string; amount: string };
+// The Items that a pasted list put there, by which it can be taken back.
+type Came = FunctionReturnType<typeof api.shopping.bringIn>["came"];
 
 type State = {
   held: ReadonlyMap<string, Held>;
   added: readonly NewItem[];
   typed: Typed;
+  // Until a moment after the last word typed or Item added: the next one often follows.
+  isAdding: boolean;
   // Whether "Done shopping" is on its way.
   isFinishing: boolean;
+  // A pasted list that is not on the Shopping List yet, whether it is on its way there
+  // or back, and what came of the last one.
+  pasted: string;
+  isBringing: boolean;
+  arrived: Came | null;
   // What came of the last thing done, and what did not come of it.
   news: string | null;
   problem: string | null;
@@ -53,7 +64,7 @@ type State = {
   said: string;
 };
 const NOTHING: Typed = { name: "", amount: "" };
-const NONE: State = { held: new Map(), added: [], typed: NOTHING, isFinishing: false, news: null, problem: null, said: "" };
+const NONE: State = { held: new Map(), added: [], typed: NOTHING, isAdding: false, isFinishing: false, pasted: "", isBringing: false, arrived: null, news: null, problem: null, said: "" };
 
 type Ways = {
   // With hasMoved, the row came under the finger that moment, and the tap does not
@@ -63,15 +74,20 @@ type Ways = {
   // What somebody else just got stays in its place for a while too.
   sawGot: (item: AnyItem, gotBy: string | undefined) => void;
   type: (typed: Partial<Typed>) => void;
-  // Whether what is typed was taken.
-  add: (on: { asks: boolean; open: readonly OpenItem[] }) => boolean;
+  // What is typed, or `given`, which leaves what is typed as it is. Whether it was
+  // taken.
+  add: (on: { asks: boolean; open: readonly OpenItem[] }, given?: ItemFields) => boolean;
   retry: (key: string) => void;
   discard: (key: string) => void;
   finish: (itemIds: string[]) => void;
+  paste: (text: string) => void;
+  // `over` is for how many lines the page saw no room.
+  bringIn: (items: ItemFields[], over: number) => void;
+  takeBack: () => void;
   say: (said: { news: string } | { problem: string } | null) => void;
 };
 // `isSending` while a change waits to be saved, which what is only typed does not.
-type Changes = State & Ways & Unsaved & { hasNew: boolean; hasTicks: boolean; isSending: boolean };
+type Changes = State & Ways & Unsaved & { hasNew: boolean; hasTicks: boolean; hasPasted: boolean; isSending: boolean };
 
 const Context = createContext<Changes | null>(null);
 
@@ -80,7 +96,7 @@ export function useShoppingChanges(): Changes {
   if (!changes) throw new Error("Changes of the Shopping List need their provider above them");
   return changes;
 }
-export const useUnsavedShopping = (): Pick<Changes, "unsaved" | "close" | "hasNew" | "hasTicks"> | null => useContext(Context);
+export const useUnsavedShopping = (): Pick<Changes, "unsaved" | "close" | "hasNew" | "hasTicks" | "hasPasted"> | null => useContext(Context);
 
 // Whether the keyboard is on the row of an Item, which must not go from under it.
 const isInUse = (itemId: string) => {
@@ -89,6 +105,15 @@ const isInUse = (itemId: string) => {
 };
 
 const isOnAlready = (name: string, amount: string | undefined, isAdded = false) => `“${name}” is on the list already.${amount === undefined ? "" : ` The amount “${amount}” was ${isAdded ? "" : "not "}added to it.`}`;
+
+export const itemsText = (count: number) => (count === 1 ? "1 Item" : `${count} Items`);
+const arrivedText = ({ came, there, amended, over }: FunctionReturnType<typeof api.shopping.bringIn>) =>
+  [
+    came.length === 0 ? "No Item came on the list." : `${itemsText(came.length)} came on the list.`,
+    ...(amended > 0 ? [`${amended} that ${amended === 1 ? "was there got its amount" : "were there got their amounts"}.`] : []),
+    ...(there > 0 ? [`${there} ${there === 1 ? "was" : "were"} there already.`] : []),
+    ...(over > 0 ? [`For ${over} there was no room. Your list is still here.`] : []),
+  ].join(" ");
 
 // What is to buy as this page has it: without what was ticked here, which the list
 // has until that is saved.
@@ -102,7 +127,7 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(NONE);
   // The state as it is this moment, also for a tap before the next render.
   const now = useRef(NONE);
-  const mutations = { tick: useMutation(api.shopping.tick), add: useMutation(api.shopping.add), done: useMutation(api.shopping.done) };
+  const mutations = { tick: useMutation(api.shopping.tick), add: useMutation(api.shopping.add), done: useMutation(api.shopping.done), bringIn: useMutation(api.shopping.bringIn), takeBack: useMutation(api.shopping.takeBack) };
   const send = useRef(mutations);
   send.current = mutations;
 
@@ -175,13 +200,20 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
     let keys = 0;
     const patch = (key: string, change: Partial<NewItem>) => put({ added: now.current.added.map((one) => (one.key === key ? { ...one, ...change } : one)) });
     const drop = (key: string) => put({ added: now.current.added.filter((one) => one.key !== key) });
+    let lull: ReturnType<typeof setTimeout> | undefined;
+    const goOnAdding = () => {
+      clearTimeout(lull);
+      lull = setTimeout(() => put({ isAdding: false }), UNDO_MS);
+      return { isAdding: true };
+    };
 
     async function run({ key, name, amount }: NewItem) {
       setTimeout(() => patch(key, { isLate: true }), LATE_MS);
       try {
-        const { status } = await send.current.add({ name, amount });
+        const { status, aisle } = await send.current.add({ name, amount });
         drop(key);
-        put({ news: status === "proposed" ? `“${name}” waits for a Parent's yes, as a Proposal.` : status !== "applied" ? isOnAlready(name, amount, status === "amended") : `“${name}” is on the list.` });
+        const isOnIt = `“${name}” is on the list${aisle && aisle !== OTHER ? `, under ${aisleName(aisle)}` : ""}.`;
+        put({ ...goOnAdding(), news: status === "proposed" ? `“${name}” waits for a Parent's yes, as a Proposal.` : status !== "applied" ? isOnAlready(name, amount, status === "amended") : isOnIt });
       } catch (err) {
         // Convex says in the log which function failed, and nothing here names an Item.
         if (!(err instanceof ConvexError)) console.error("An Item could not be added");
@@ -207,13 +239,13 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
       sawGot: (item, gotBy) => {
         if (!now.current.held.has(item._id)) holdFor({ item, stoodIn: "open", got: true, gotBy, isRunning: false, isLate: false, at: Date.now(), isOver: false });
       },
-      type: (typed) => put({ typed: { ...now.current.typed, ...typed } }),
-      add: ({ asks, open }) => {
+      type: (typed) => put({ ...goOnAdding(), typed: { ...now.current.typed, ...typed } }),
+      add: ({ asks, open }, given) => {
         const { typed, added } = now.current;
-        if (typed.name.trim() === "") return false;
+        if (!given && typed.name.trim() === "") return false;
         let fields;
         try {
-          fields = parseItem(typed);
+          fields = parseItem(given ?? typed);
         } catch (err) {
           put({ news: null, problem: userMessage(err) });
           return false;
@@ -226,9 +258,9 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         const isTaken = !isOnItsWay && there?.mayChange && takesAmount(there, fields);
         // It is sent all the same when the list on this page has it: somebody may
         // have got it by now, and this page does not know yet.
-        put({ typed: NOTHING, problem: null, news: isOnItsWay || there ? isOnAlready(name, isTaken ? undefined : amount) : null });
+        put({ ...(!given && { typed: NOTHING }), problem: null, news: isOnItsWay || there ? isOnAlready(name, isTaken ? undefined : amount) : null });
         if (isOnItsWay) return true;
-        const one: NewItem = { key: `new-${++keys}`, name, amount, asks, isLate: false, error: null };
+        const one: NewItem = { key: `new-${++keys}`, name, amount, asks, isTyped: !given, isLate: false, error: null };
         put({ added: [...added.filter((other) => !isSame(other)), one] });
         void run(one);
         return true;
@@ -250,8 +282,28 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         const held = new Map([...now.current.held].flatMap(([id, one]) => (!one.got ? [[id, one] as const] : one.isRunning ? [[id, { ...one, isOver: true }] as const] : [])));
         put({ isFinishing: true, held, news: null, problem: null, said: "" });
         send.current.done({ itemIds }).then(
-          ({ left }) => put({ isFinishing: false, news: `${left} ${left === 1 ? "Item" : "Items"} left the list.` }),
+          ({ left }) => put({ isFinishing: false, news: `${itemsText(left)} left the list.` }),
           (err: unknown) => put({ isFinishing: false, problem: `What is Got did not leave the list. ${userMessage(err)}` }),
+        );
+      },
+      paste: (pasted) => put({ pasted }),
+      bringIn: (items, over) => {
+        if (now.current.isBringing) return;
+        put({ isBringing: true, arrived: null, news: null, problem: null });
+        // Sent twice it would put nothing there twice: the server knows an Item by its
+        // words, and takes all of the list at once.
+        send.current.bringIn({ items }).then(
+          (answer) => put({ isBringing: false, arrived: answer.came, news: arrivedText({ ...answer, over: over + answer.over }), ...(over + answer.over === 0 && { pasted: "" }) }),
+          (err: unknown) => put({ isBringing: false, problem: `Your list is not on the Shopping List. ${userMessage(err)}` }),
+        );
+      },
+      takeBack: () => {
+        const { arrived: came, isBringing } = now.current;
+        if (!came || isBringing) return;
+        put({ isBringing: true, news: null, problem: null });
+        send.current.takeBack({ came }).then(
+          ({ gone, stays }) => put({ isBringing: false, arrived: null, news: `${itemsText(gone)} of your list ${gone === 1 ? "is" : "are"} off the Shopping List again.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since.` : ""}` }),
+          (err: unknown) => put({ isBringing: false, problem: `Your list is not taken back. ${userMessage(err)}` }),
         );
       },
       say: (said) => put({ news: null, problem: null, ...said }),
@@ -262,8 +314,9 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
   const value = useMemo((): Changes => {
     const hasTicks = state.isFinishing || [...state.held.values()].some(({ isRunning }) => isRunning);
     const hasNew = state.added.length > 0 || state.typed.name.trim() !== "";
-    const isSending = hasTicks || state.added.some(({ error }) => error === null);
-    return { ...state, ...ways, hasTicks, hasNew, isSending, unsaved: hasTicks || hasNew };
+    const hasPasted = state.isBringing || state.pasted.trim() !== "";
+    const isSending = hasTicks || state.isBringing || state.added.some(({ error }) => error === null);
+    return { ...state, ...ways, hasTicks, hasNew, hasPasted, isSending, unsaved: hasTicks || hasNew || hasPasted };
   }, [state, ways]);
   const { unsaved } = value;
   useEffect(() => {

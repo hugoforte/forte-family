@@ -106,12 +106,14 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/proposals", "/family", "/access", "/theme"]) {
+  // It loads the app once for each page.
+  test.slow();
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/food/paste", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
     // Access, the Projects, what is to buy and the forms to add an Observation and
     // to paste a list.
-    const form = page.getByRole("form", { name: /^(Add an Observation|Bring in a list)$/ });
+    const form = page.getByRole("form", { name: /^(Add an Observation|Bring in a list|Paste a list)$/ });
     const list = page.getByRole("list", { name: /^(Projects|To buy)$/ });
     await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).or(list).or(form).first()).toBeVisible();
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
@@ -950,6 +952,126 @@ test("a Parent adds two Items without leaving the field, gets one, takes that ba
   await page.getByRole("form", { name: `Change ${other}` }).getByRole("button", { name: "Take it off the list" }).click();
   await expect(otherBox).toHaveCount(0);
   expect(`${page.url()} ${await page.title()}`).not.toMatch(/nuts/i);
+});
+
+test("a Parent moves an Item to another Aisle, where it is the next time too, and puts the Aisles in order", async ({ page }) => {
+  // Previews keep their data between runs, so each run adds its own Item.
+  const name = `Pickled plums ${Date.now()}`;
+  const rows = page.getByRole("list", { name: "To buy" }).getByRole("listitem");
+  const change = page.getByRole("button", { name: `Change ${name}` });
+  // The name of the Aisle that the Item stands under.
+  const aisle = async () => {
+    const texts = await rows.allTextContents();
+    const at = texts.findIndex((text) => text.includes(name));
+    const heads = await rows.evaluateAll((all) => all.map((row) => row.querySelector("h2")?.textContent ?? null));
+    return heads.slice(0, at).filter((head) => head !== null).at(-1);
+  };
+  const add = async () => {
+    await page.getByRole("textbox", { name: "Add an Item" }).fill(name);
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(change).toBeVisible();
+  };
+  await page.goto("/food/shopping");
+  // Of the made-up Items of the seed (convex/seedData.ts), one that the list of words knows.
+  await expect(rows.getByRole("heading", { name: "Fruit and vegetables" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
+  await add();
+  // It goes there some seconds after the last one was added.
+  await expect.poll(aisle, { timeout: 20_000 }).toBe("Other");
+  await change.click();
+  await expectPhoneLayout(page);
+  await page.getByRole("group", { name: "Save it in another Aisle" }).getByRole("button", { name: "Frozen" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `“${name}” is under Frozen.` })).toBeVisible();
+  await expect.poll(aisle, { timeout: 20_000 }).toBe("Frozen");
+
+  // Got once, it is in its Aisle when it is needed again. Without "Done shopping",
+  // which would take what another test just got off the list too.
+  await tick(page.getByRole("checkbox", { name: `Got: ${name}` }));
+  await expect(change).toHaveCount(0);
+  await add();
+  await expect(page.getByRole("status").filter({ hasText: `“${name}” is on the list, under Frozen.` })).toBeVisible();
+  await expect.poll(aisle, { timeout: 20_000 }).toBe("Frozen");
+
+  // It goes to its place and back, so that the next run finds the same order.
+  await page.getByRole("button", { name: "Show the order of the Aisles" }).click();
+  await page.getByRole("radio", { name: "Snacks and sweets" }).check();
+  const names = page.getByRole("group", { name: "Aisle to move" }).getByRole("listitem");
+  const before = await names.allTextContents();
+  await page.getByRole("button", { name: "Move Snacks and sweets up" }).click();
+  await expect(names).not.toHaveText(before);
+  await expectPhoneLayout(page);
+  await page.getByRole("button", { name: "Move Snacks and sweets down" }).click();
+  await expect(names).toHaveText(before);
+  await page.getByRole("button", { name: "Hide the order of the Aisles" }).click();
+
+  await change.click();
+  await page.getByRole("form", { name: `Change ${name}` }).getByRole("button", { name: "Take it off the list" }).click();
+  await expect(change).toHaveCount(0);
+});
+
+test("a Parent buys again what is bought often, by one press", async ({ page }) => {
+  const box = page.getByRole("checkbox", { name: "Got: Coffee" });
+  await page.goto("/food/shopping");
+  await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
+  const takeOff = async () => {
+    await page.getByRole("button", { name: "Change Coffee" }).click();
+    await page.getByRole("form", { name: "Change Coffee" }).getByRole("button", { name: "Take it off the list" }).click();
+    await expect(box).toHaveCount(0);
+  };
+  // One of the made-up Items of the seed (convex/seedData.ts), off the list unless a
+  // run before this one ended half way.
+  if (await box.isVisible()) {
+    await takeOff();
+    await page.reload();
+  }
+  await page.getByRole("button", { name: "Buy again" }).click();
+  // Left out, it is found again under what is offered.
+  await page.getByRole("button", { name: "Leave out Coffee" }).click();
+  await expect(page.getByRole("button", { name: "Offer Coffee again" })).toBeVisible();
+  const showLeftOut = page.getByRole("button", { name: "Show what is left out" });
+  // Closed and opened again, until the answer is from after it was saved.
+  await expect(async () => {
+    for (const isShown of [false, true]) {
+      await page.getByRole("button", { name: "Buy again" }).click();
+      await expect(page.getByRole("button", { name: "Buy again" })).toHaveAttribute("aria-expanded", String(isShown));
+    }
+    await expect(showLeftOut).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await showLeftOut.click();
+  await page.getByRole("button", { name: "Offer Coffee again" }).click();
+  await expect(page.getByRole("button", { name: "Leave out Coffee" })).toBeVisible();
+  await page.getByRole("button", { name: "Add Coffee" }).click();
+  await expect(page.getByRole("button", { name: "On the list: Coffee" })).toBeVisible();
+  await expect(box).toBeVisible();
+  await expectPhoneLayout(page);
+  // It leaves the list for the next run.
+  await takeOff();
+  await expect(page.getByRole("button", { name: "Add Coffee" })).toBeVisible();
+});
+
+test("a Parent pastes a list for the shop, sees what comes of it and takes it back", async ({ page }) => {
+  // Previews keep their data between runs, so each run brings in its own words.
+  const run = Date.now();
+  await page.goto("/food/shopping");
+  await page.getByRole("link", { name: "Paste a list" }).click();
+  const form = page.getByRole("form", { name: "Paste a list" });
+  await form.getByRole("textbox", { name: "Your list, one Item a line" }).fill(`- 2 l juice ${run}\r\n- Seeds ${run}, 3\r\n- oranges, 4\r\n- [x] Paint ${run}`);
+  await expect(form.getByRole("list", { name: "What comes on the list" }).getByRole("listitem")).toHaveText([`juice ${run}2 l · Without “-”`, `Seeds ${run}3 · Without “-”`]);
+  await expect(form.getByRole("list", { name: "Left out" }).getByRole("listitem")).toHaveCount(2);
+  await expectPhoneLayout(page);
+  // The button has this name once the page knows what is there already.
+  await form.getByRole("button", { name: "Put 2 Items on the list" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "2 Items came on the list." })).toBeVisible();
+  await expectPhoneLayout(page);
+
+  await page.getByRole("link", { name: "Go to the Shopping List" }).click();
+  await expect(page.getByRole("checkbox", { name: `Got: juice ${run}` })).toBeVisible();
+  await page.getByRole("link", { name: "Paste a list" }).click();
+  await page.getByRole("button", { name: "Take them back" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "2 Items of your list are off the Shopping List again." })).toBeVisible();
+  await page.getByRole("link", { name: "Back to Shopping List" }).click();
+  await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: new RegExp(`${run}`) })).toHaveCount(0);
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

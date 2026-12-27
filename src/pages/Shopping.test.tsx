@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FIRST_ORDER } from "../../convex/lib/aisles";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
 import { edited, elsewhere, holdLine, item, listNow, refresh, shop, startShop } from "../test/shoppingBackend";
@@ -39,7 +40,7 @@ const add = async (name: string, amount = "") => {
 const rows = (list = "To buy") =>
   within(screen.getByRole("main"))
     .queryAllByRole("list", { name: list })
-    .flatMap((ul) => within(ul).getAllByRole("listitem").map((row) => `${row.querySelector("[aria-checked=true]") ? "✓ " : ""}${[...row.querySelectorAll(".item-text")].map((text) => [...text.children].map((part) => part.textContent).join(": ")).join("")}`));
+    .flatMap((ul) => within(ul).getAllByRole("listitem").filter((row) => !row.matches(".aisle-head")).map((row) => `${row.querySelector("[aria-checked=true]") ? "✓ " : ""}${[...row.querySelectorAll(".item-text")].map((text) => [...text.children].map((part) => part.textContent).join(": ")).join("")}`));
 const calls = (name: string) => shop.calls.filter(([called]) => called === `shopping:${name}`).map(([, args]) => args);
 const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 const alerts = () => screen.queryAllByRole("alert").map((alert) => alert.textContent);
@@ -58,12 +59,13 @@ beforeEach(() => {
   logged = vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   signOut.mockReset();
+  // All in one Aisle, so that the list is as it is without any.
   startShop([
-    item("milk", "Milk", { amount: "2 liters", addedBy: "kim" }),
-    item("bread", "Bread"),
-    item("pears", "Pears", { addedBy: "theo" }),
-    item("rice", "Rice", { byAgent: true }),
-    item("soap", "Soap", { status: "got", gotAt: NOW - HOUR, gotBy: "kim", timesBought: 1 }),
+    item("milk", "Milk", { amount: "2 liters", addedBy: "kim", aisle: "other" }),
+    item("bread", "Bread", { aisle: "other" }),
+    item("pears", "Pears", { addedBy: "theo", aisle: "other" }),
+    item("rice", "Rice", { byAgent: true, aisle: "other" }),
+    item("soap", "Soap", { status: "got", gotAt: NOW - HOUR, gotBy: "kim", timesBought: 1, aisle: "other" }),
     item("salt", "Salt", { status: "got", gotAt: NOW - 25 * HOUR, gotBy: "kim", timesBought: 1 }),
     item("tea", "Tea", { status: "away", timesBought: 3 }),
   ]);
@@ -367,7 +369,9 @@ describe("adding", () => {
     expect(rows().slice(-2)).toEqual(["Oat milk: 3", "Eggs"]);
     await answer();
     expect(rows().slice(-2)).toEqual(["Oat milk: 3", "Eggs"]);
-    expect(statuses()).toContain("“Eggs” is on the list.");
+    expect(statuses()).toContain("“Eggs” is on the list, under Dairy and eggs.");
+    await add("Oat cakes");
+    expect(statuses()).toContain("“Oat cakes” is on the list.");
     expect(shop.items.filter((one) => one.words === "eggs")).toHaveLength(1);
   });
 
@@ -507,6 +511,338 @@ describe("adding", () => {
     expect(alerts()).toEqual(["An Item's name is at most 80 characters"]);
     expect(field("name").value).toHaveLength(81);
     expect(calls("add")).toEqual([]);
+  });
+});
+
+describe("the Aisles", () => {
+  // The rows with the names of the Aisles between them.
+  const lines = () =>
+    within(screen.getByRole("list", { name: "To buy" }))
+      .getAllByRole("listitem")
+      .map((row) => (row.matches(".aisle-head") ? `# ${within(row).getByRole("heading").textContent}` : (row.querySelector(".row-title")?.textContent ?? "a form")));
+  const PEARS_FIRST = ["# Fruit and vegetables", "Pears", "# Bread", "Bread", "# Dairy and eggs", "Milk", "# Other", "Rice"];
+  const byItself = () => {
+    for (const _id of ["milk", "bread", "pears"]) shop.items = shop.items.map((one) => (one._id === _id ? { ...one, aisle: undefined } : one));
+  };
+  const chip = (name: string) => within(screen.getByRole("group", { name: "Save it in another Aisle" })).getByRole("button", { name });
+  const giveTo = (name: string) => act(async () => void fireEvent.click(chip(name)));
+
+  it("stand in the order of the Family, each with its name, and what is in none at the end", () => {
+    byItself();
+    show();
+    expect(lines()).toEqual(PEARS_FIRST);
+    cleanup();
+    shop.order = ["dairy", "bakery"];
+    show();
+    expect(lines().filter((line) => line.startsWith("#"))).toEqual(["# Dairy and eggs", "# Bread", "# Fruit and vegetables", "# Other"]);
+  });
+
+  it("have no name when all is in one", () => {
+    show();
+    expect(lines()).toEqual(["Milk", "Bread", "Pears", "Rice"]);
+  });
+
+  it("are waited for, so that no row stands elsewhere first", () => {
+    byItself();
+    shop.answers["shopping:aisles"] = "loading";
+    show();
+    expect(screen.queryByRole("list", { name: "To buy" })).toBeNull();
+    expect(statuses()).toContain("Loading…");
+    shop.answers = {};
+    refresh();
+    expect(lines()).toEqual(PEARS_FIRST);
+  });
+
+  it("get a new Item a moment after the last one was added, and it stands at the end until then", async () => {
+    byItself();
+    show();
+    const answer = holdLine();
+    await add("Eggs");
+    expect(lines().slice(-3)).toEqual(["Rice", "# New on the list", "Eggs"]);
+    await answer();
+    await later(UNDO_MS - 100);
+    // The next one is typed.
+    type("name", "App");
+    await later(UNDO_MS - 100);
+    expect(lines().slice(-3)).toEqual(["Rice", "# New on the list", "Eggs"]);
+    await add("Apples");
+    expect(lines().slice(-3)).toEqual(["# New on the list", "Eggs", "Apples"]);
+    await later(UNDO_MS);
+    expect(lines()).toEqual(["# Fruit and vegetables", "Pears", "Apples", "# Bread", "Bread", "# Dairy and eggs", "Milk", "Eggs", "# Other", "Rice"]);
+  });
+
+  it("get a new Item that took long to be saved a moment after that, and what is new has one name", async () => {
+    byItself();
+    show();
+    const answer = holdLine();
+    elsewhere((items) => [...items, item("lemons", "Lemons", { addedBy: "kim", listedAt: NOW })]);
+    await add("Eggs");
+    expect(lines().slice(-4)).toEqual(["Rice", "# New on the list", "Lemons", "Eggs"]);
+    await later(UNDO_MS * 2);
+    await answer();
+    await later(UNDO_MS - 100);
+    expect(lines().slice(-3)).toEqual(["Rice", "# New on the list", "Eggs"]);
+    await later(100);
+    expect(lines()).toEqual(["# Fruit and vegetables", "Pears", "Lemons", "# Bread", "Bread", "# Dairy and eggs", "Milk", "Eggs", "# Other", "Rice"]);
+  });
+
+  it("keep every row where it is while somebody ticks, whatever the others at home do", async () => {
+    byItself();
+    show();
+    await tick("Bread");
+    elsewhere((items) => [...items.map((one) => (one._id === "milk" ? { ...one, aisle: "produce" } : one)), item("eggs", "Eggs", { addedBy: "kim", listedAt: NOW })]);
+    shop.order = ["frozen", "dairy"];
+    refresh();
+    expect(lines()).toEqual([...PEARS_FIRST, "# New on the list", "Eggs"]);
+    await later(UNDO_MS - 100);
+    await tick("Eggs");
+    await later(UNDO_MS - 100);
+    expect(lines()).toEqual([...PEARS_FIRST, "# New on the list", "Eggs"]);
+    // Bread and Eggs leave, and all comes to its place at that one moment.
+    await later(100);
+    expect(lines()).toEqual(["# Fruit and vegetables", "Milk", "Pears", "# Other", "Rice"]);
+  });
+
+  it("let nothing move by what others do on a phone that is only looked at, until it is looked at again", async () => {
+    byItself();
+    show();
+    elsewhere((items) => [...items, item("eggs", "Eggs", { addedBy: "kim", listedAt: NOW })]);
+    await later(UNDO_MS * 3);
+    expect(lines()).toEqual([...PEARS_FIRST, "# New on the list", "Eggs"]);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(lines()).toEqual([...PEARS_FIRST.slice(0, 6), "Eggs", ...PEARS_FIRST.slice(6)]);
+  });
+
+  it("get what somebody took off and put on again as they get any new Item, and not between the rows", async () => {
+    byItself();
+    show();
+    const pears = shop.items.find(({ _id }) => _id === "pears")!;
+    elsewhere((items) => items.filter(({ _id }) => _id !== "pears"));
+    expect(lines()).toEqual(PEARS_FIRST.slice(2));
+    elsewhere((items) => [...items, { ...pears, version: 3, listedAt: NOW }]);
+    expect(lines()).toEqual([...PEARS_FIRST.slice(2), "# New on the list", "Pears"]);
+  });
+
+  it("change by one press in the form of the Item, with what is typed there", async () => {
+    byItself();
+    show();
+    await press("Change Rice");
+    expect(chip("Other")).toHaveAttribute("aria-pressed", "true");
+    const answer = holdLine();
+    await giveTo("Cans and dry food");
+    await giveTo("Frozen");
+    expect(calls("change")).toEqual([{ itemId: "rice", version: 1, name: "Rice", amount: undefined, aisle: "dry" }]);
+    await answer();
+    expect(lines().slice(-2)).toEqual(["# Cans and dry food", "Rice"]);
+    expect(statuses()).toContain("“Rice” is under Cans and dry food.");
+    expect(button("Change Rice")).toHaveFocus();
+    await press("Change Rice");
+    fireEvent.change(screen.getByLabelText("Amount (optional)"), { target: { value: "2 bags" } });
+    await giveTo("Frozen");
+    expect(calls("change").at(-1)).toMatchObject({ amount: "2 bags", aisle: "frozen" });
+    await press("Change Rice");
+    fireEvent.change(screen.getByLabelText("Item"), { target: { value: " " } });
+    await giveTo("Other");
+    expect(calls("change")).toHaveLength(2);
+    expect(alerts()).toHaveLength(1);
+  });
+
+  it("are put in order by a Parent, who sees it at once, and the list follows when they are done", async () => {
+    byItself();
+    show();
+    await press("Show the order of the Aisles");
+    const names = () => screen.getAllByRole("radio").map((radio) => radio.closest("label")!.textContent);
+    expect(names()).toHaveLength(10);
+    expect(button("Move Fruit and vegetables up")).toHaveAttribute("aria-disabled", "true");
+    await press("Move Fruit and vegetables up");
+    expect(calls("orderAisles")).toEqual([]);
+    const answer = holdLine();
+    await press("Move Fruit and vegetables down");
+    await press("Move Fruit and vegetables down");
+    expect(names().slice(0, 3)).toEqual(["Bread", "Meat and fish", "Fruit and vegetables"]);
+    expect(statuses()).toContain("Fruit and vegetables is number 3 of 10.");
+    // Somebody else moves another one meanwhile.
+    shop.order = ["frozen", ...FIRST_ORDER.filter((aisle) => aisle !== "frozen")];
+    refresh();
+    await answer();
+    expect(names().slice(0, 4)).toEqual(["Frozen", "Bread", "Meat and fish", "Fruit and vegetables"]);
+    expect(calls("orderAisles")).toEqual([{ aisle: "produce", before: "meat" }, { aisle: "produce", before: "dairy" }]);
+    expect(lines()).toEqual(PEARS_FIRST);
+    await press("Hide the order of the Aisles");
+    expect(lines().slice(0, 4)).toEqual(["# Bread", "Bread", "# Fruit and vegetables", "Pears"]);
+  });
+
+  it("say so when a move is refused, and go to the end as well", async () => {
+    show();
+    await press("Show the order of the Aisles");
+    await act(async () => void fireEvent.click(screen.getByRole("radio", { name: "Bath and body" })));
+    await press("Move Bath and body down");
+    expect(calls("orderAisles")).toEqual([{ aisle: "care" }]);
+    expect(button("Move Bath and body down")).toHaveAttribute("aria-disabled", "true");
+    shop.failure = new Error("Server Error");
+    await press("Move Bath and body up");
+    expect(alerts()).toEqual(["Bath and body did not move. Something went wrong. Try again."]);
+    expect(shop.order?.at(-1)).toBe("care");
+    expect(screen.getAllByRole("radio").at(-1)).toBeChecked();
+  });
+
+  it("are put in order by no Child", () => {
+    show("/food/shopping", theo);
+    expect(has("Show the order of the Aisles")).toBe(false);
+  });
+});
+
+describe("what is bought often", () => {
+  const often = () => within(screen.getByRole("list", { name: "Buy again" })).queryAllByRole("listitem").map((row) => [...row.querySelectorAll(".item-text > *, button")].map((part) => part.textContent).join(" | "));
+  beforeEach(() => {
+    shop.items = [...shop.items, item("eggs", "Eggs", { status: "away", timesBought: 9, amount: "12", addedBy: "theo", aisle: "other", listedAt: NOW - 24 * HOUR })];
+    edited("tea", { listedAt: NOW - 24 * HOUR });
+  });
+
+  it("is one press each, with the last amount, and moves none of its rows and no page", async () => {
+    const seen = vi.fn();
+    HTMLElement.prototype.scrollIntoView = seen;
+    show();
+    await later(0);
+    await press("Buy again");
+    expect(often()).toEqual(["Eggs | 12 | Leave out | Add", "Tea | Leave out | Add"]);
+    type("name", "Flo");
+    const answer = holdLine();
+    button("Add Eggs").focus();
+    await press("Add Eggs");
+    expect(rows().at(-1)).toBe("Eggs: 12");
+    expect(often()).toEqual(["Eggs | 12 | Leave out | On the list", "Tea | Leave out | Add"]);
+    expect(button("On the list: Eggs")).toHaveFocus();
+    await press("On the list: Eggs");
+    await answer();
+    await press("On the list: Eggs");
+    expect(calls("add")).toEqual([{ name: "Eggs", amount: "12" }]);
+    expect(rows().at(-1)).toBe("Eggs: 12");
+    // What is typed waits for its own press.
+    expect(field("name").value).toBe("Flo");
+    expect(seen).not.toHaveBeenCalled();
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    // Opened again, it says how it is by then.
+    await press("Buy again");
+    await press("Buy again");
+    expect(often()).toEqual(["Tea | Leave out | Add"]);
+  });
+
+  it("is offered only when there is any, and says when all of it is on the list", async () => {
+    shop.items = shop.items.filter(({ _id }) => _id !== "eggs");
+    show();
+    await later(0);
+    await press("Buy again");
+    await press("Add Tea");
+    await press("Buy again");
+    await press("Buy again");
+    expect(statuses()).toContain("All that you buy often is on the list.");
+    cleanup();
+    show();
+    await later(0);
+    expect(has("Buy again")).toBe(false);
+  });
+
+  it("can be added again when it could not be, or was taken off since", async () => {
+    show();
+    await later(0);
+    await press("Buy again");
+    shop.failure = new Error("Server Error");
+    await press("Add Eggs");
+    expect(rows().at(-1)).toBe("Eggs: 12 · Not added");
+    await press("Add Eggs");
+    expect(rows().filter((row) => row.startsWith("Eggs"))).toEqual(["Eggs: 12"]);
+    edited("eggs", { status: "away" });
+    expect(has("Add Eggs")).toBe(true);
+  });
+
+  it("that somebody left out is found again under it, also when nothing else is offered", async () => {
+    edited("eggs", { isLeftOut: true });
+    edited("tea", { isLeftOut: true, listedAt: NOW - 400 * 24 * HOUR });
+    show();
+    await later(0);
+    await press("Buy again");
+    expect(often()).toEqual([]);
+    expect(screen.getByRole("heading", { name: "Left out: 2" })).toBeInTheDocument();
+    expect(has("Offer Eggs again")).toBe(false);
+    await press("Show what is left out");
+    await press("Offer Eggs again");
+    expect(calls("leaveOut")).toEqual([{ itemId: "eggs", isLeftOut: false }]);
+    // It stays under the finger until this is opened anew.
+    expect(button("Leave out Eggs")).toBeInTheDocument();
+    await press("Buy again");
+    await press("Buy again");
+    expect(often()).toEqual(["Eggs | 12 | Leave out | Add"]);
+    expect(screen.getByRole("heading", { name: "Left out: 1" })).toBeInTheDocument();
+    cleanup();
+    // It is Theo's to change, and the tea is not.
+    edited("eggs", { isLeftOut: true });
+    show("/food/shopping", theo);
+    await later(0);
+    await press("Buy again");
+    expect(screen.getByRole("heading", { name: "Left out: 1" })).toBeInTheDocument();
+  });
+
+  it("is left out for good by one press, with the way back in its place", async () => {
+    show();
+    await later(0);
+    await press("Buy again");
+    const answer = holdLine();
+    button("Leave out Eggs").focus();
+    await press("Leave out Eggs");
+    expect(often()[0]).toBe("Eggs | Not offered any more | Offer again | Add");
+    expect(button("Offer Eggs again")).toHaveFocus();
+    await answer();
+    expect(calls("leaveOut")).toEqual([{ itemId: "eggs", isLeftOut: true }]);
+    await press("Offer Eggs again");
+    expect(often()[0]).toBe("Eggs | 12 | Leave out | Add");
+    expect(calls("leaveOut").at(-1)).toEqual({ itemId: "eggs", isLeftOut: false });
+    shop.failure = new Error("Server Error");
+    await press("Leave out Eggs");
+    expect(often()[0]).toBe("Eggs | 12 | Leave out | Add");
+    expect(alerts()).toEqual(["“Eggs” is still offered. Something went wrong. Try again."]);
+  });
+
+  it("lets a Child leave out what they put on the list last, and is asked for at Suggest", async () => {
+    show("/food/shopping", theo);
+    await later(0);
+    await press("Buy again");
+    expect(often()).toEqual(["Eggs | 12 | Leave out | Add", "Tea | Add"]);
+    cleanup();
+    shop.level = "suggest";
+    show("/food/shopping", theo);
+    await later(0);
+    await press("Buy again");
+    await press("Ask for Tea");
+    expect(often()[1]).toBe("Tea | Asked");
+    expect(statuses()).toContain("“Tea” waits for a Parent's yes, as a Proposal.");
+    cleanup();
+    shop.level = "see";
+    show("/food/shopping", theo);
+    await later(0);
+    expect(has("Buy again")).toBe(false);
+  });
+
+  it("says why it did not load, and is asked for anew the next time", async () => {
+    show();
+    await later(0);
+    shop.answers["shopping:again"] = new Error("Server Error");
+    await press("Buy again");
+    expect(alerts()).toEqual(["What you buy often could not load. Something went wrong. Try again."]);
+    expect(button("Buy again")).toHaveAttribute("aria-expanded", "false");
+    shop.answers = {};
+    const answer = holdLine();
+    await press("Buy again");
+    expect(statuses()).toContain("Loading…");
+    await answer();
+    await later(0);
+    expect(often()).toHaveLength(2);
+    // Nor does it show the answer of the last time meanwhile.
+    await press("Buy again");
+    holdLine();
+    await press("Buy again");
+    expect(often()).toEqual([]);
+    expect(statuses()).toContain("Loading…");
   });
 });
 

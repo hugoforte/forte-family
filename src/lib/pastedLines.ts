@@ -1,5 +1,6 @@
-// A pasted list, one Task a line, read on this device before anything is sent:
-// what each line becomes, what is taken away from it, and which ones are left out.
+// A pasted list, one Task or one Item a line, read on this device before anything is
+// sent: what each line becomes, what is taken away from it, and which ones are left
+// out.
 import { MAX_TASK_TITLE, wordsOf } from "../../convex/lib/taskRules";
 
 // One line of the text, by its number there. `without` is the bullet, number and
@@ -41,7 +42,7 @@ function marksOf(text: string): Marks {
   return { bullet, afterBullet, ...(found && { number: { sign: found[0], value: Number(found[1]) } }) };
 }
 
-export function readLines(text: string, keepMarks = false): ReadList {
+export function readLines(text: string, keepMarks = false, longest = MAX_TASK_TITLE): ReadList {
   const read: ReadList = { lines: [], empty: 0, done: [], tooLong: [], hasMarks: false };
   if (text === "") return read;
   const raw = text.split(LINE_ENDS);
@@ -77,23 +78,23 @@ export function readLines(text: string, keepMarks = false): ReadList {
     if (without !== "") read.hasMarks = true;
     const line = keepMarks ? { number, title: seen, without: "", hidden } : { number, title, without, hidden };
     if (!keepMarks && box?.[1]) read.done.push(line);
-    else if (line.title.length > MAX_TASK_TITLE) read.tooLong.push(line);
+    else if (line.title.length > longest) read.tooLong.push(line);
     else read.lines.push(line);
   }
   return read;
 }
 
-// What is there already, where the list goes: the words of its open Tasks, and how
-// many more it takes.
+// What is there already, where the list goes: the words of its open Tasks or Items,
+// and how many more it takes.
 export type There = { titles: readonly string[]; room: number };
 
 // Which lines come in: the first ones, as many as there is room for. `same` are those
-// whose words are there already, in an open Task or further up in the list. They
-// are left out, or come in too when somebody wants them `again`. The server does the
-// same with each batch (insertLines in convex/lib/tasks.ts).
-export function choose(lines: readonly Line[], { titles, room }: There, again: boolean): { comes: Line[]; same: Line[]; over: Line[] } {
+// whose words are there already, in an open Task or Item or further up in the list.
+// They are left out, or come in too when somebody wants them `again`. The server does
+// the same (insertLines in convex/lib/tasks.ts, and bringIn in convex/lib/shopping.ts).
+export function choose<L extends Pick<Line, "title">>(lines: readonly L[], { titles, room }: There, again: boolean): { comes: L[]; same: L[]; over: L[] } {
   const words = new Set(titles.map(wordsOf));
-  const same: Line[] = [];
+  const same: L[] = [];
   const wanted = lines.filter((line) => {
     const isSame = words.has(wordsOf(line.title));
     if (isSame) same.push(line);

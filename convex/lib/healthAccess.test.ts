@@ -24,6 +24,7 @@ const OTHER_TABLES = [
   "events",
   "exercises",
   "family",
+  "foodSettings",
   "members",
   "pointEntries",
   "projectTemplates",

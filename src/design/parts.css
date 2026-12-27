@@ -504,6 +504,10 @@
     padding: 0.375rem 0.375rem 0.375rem 0.75rem; text-align: left; touch-action: manipulation;
   }
   .item-tick > .tick-mark { flex: none; }
+  /* The name of an Aisle, between its rows and those of the one before. */
+  .list > .aisle-head { min-height: 2rem; padding: 0.375rem min(1rem, 16px) 0.25rem; background: var(--ff-sunken); }
+  .aisle-head > h2 { min-width: 0; font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); overflow-wrap: anywhere; }
+  .aisle-order { display: flex; flex-direction: column; gap: 0.5rem; }
   .amount { color: var(--ff-ink); }
   .list > .item-form { display: block; padding: 0.75rem; background: var(--ff-sunken); }
   /* A Project as columns. On a phone one fills the screen, with the edge of the
