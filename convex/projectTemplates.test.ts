@@ -900,7 +900,7 @@ describe("a Project that starts from a template", () => {
     // A new name leaves the questions, which a yes cannot carry out then.
     await change(f, "pat", templateId, { name: "Camping" });
     expect(await waiting(f)).toHaveLength(3);
-    expect(await refusal(approve(f))).toBe("This template changed since; look at it again");
+    expect(await refusal(approve(f))).toBe("This template changed since this was asked; decline it instead, and it can be asked again");
     await change(f, "pat", templateId, { shownTo: "parents" });
     expect((await waiting(f)).map(({ summary }) => summary)).toEqual([expect.stringContaining("Party")]);
     await f.as.pat.mutation(api.projectTemplates.remove, { templateId: other, version: 1 });

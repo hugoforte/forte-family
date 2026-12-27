@@ -98,10 +98,14 @@ export async function saveAsTemplate(ctx: MutationCtx, asking: Caller, raw: unkn
 
 // --- A Project that starts from one. --------------------------------------------
 
-async function openToStart(ctx: MutationCtx, args: StartProject, caller: Caller) {
+// The Parent who is `deciding` a Proposal cannot make it right by a second look: it
+// says for good which version it was asked for.
+async function openToStart(ctx: MutationCtx, args: StartProject, caller: Caller, deciding?: Id<"proposals">) {
   const { member } = memberOf(caller);
   const { template, shown } = await openTemplate(ctx, caller, args.templateId);
-  if (template.version !== args.version) throw new ConvexError(CHANGED);
+  const isAnother = template.version !== args.version;
+  if (isAnother && deciding) throw new ConvexError("This template changed since this was asked; decline it instead, and it can be asked again");
+  if (isAnother) throw new ConvexError(CHANGED);
   const will: ShownTask = { ownerId: member._id, ownerRole: member.role, shownTo: args.shownTo };
   if (!isSeenByNoMore(await allMembers(ctx), will, shown)) throw new ConvexError("A Project starts with nobody who does not see its template; look at it again");
   await requireRoom(ctx, member._id);
@@ -118,8 +122,8 @@ const start: ProposalKind<StartProject> = {
     const { sections, taskCount } = template;
     return `Add the Project ${args.name} from the template ${template.name} (${[tasksWords(taskCount), sectionsWords(sections), shownToWords(args.shownTo)].join(", ")})`;
   },
-  apply: async (ctx, args, proposer) => {
-    const { member, template, will } = await openToStart(ctx, args, proposer);
+  apply: async (ctx, args, proposer, deciding) => {
+    const { member, template, will } = await openToStart(ctx, args, proposer, deciding);
     const { name, color, shownTo } = args;
     const project = await insertProject(ctx, member, { name, color, shownTo, sections: template.sections.map(({ name }) => ({ name })) });
     // The Project has sections of its own, in the same order.
