@@ -105,6 +105,15 @@ describe("decide for a Child", () => {
     }
   });
 
+  it("lets a Child at Act only do their own part in Meetings, and a Parent anything", () => {
+    const meetings = { area: "meetings", child: true } as const;
+    expect(decide("member", "act", "doOwn", meetings)).toBe("allow");
+    for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
+      expect(decide("member", "act", change, meetings)).toBe("propose");
+      expect(decide("member", "act", change, { area: "meetings", child: false })).toBe("allow");
+    }
+  });
+
   it("still refuses at See and proposes everything at Suggest", () => {
     expect(decide("member", "see", "doOwn", child)).toBe("refuse");
     expect(decide("member", "suggest", "doOwn", child)).toBe("propose");

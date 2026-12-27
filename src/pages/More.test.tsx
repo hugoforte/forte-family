@@ -6,9 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 
 // What health:people answers: nobody for a Member whose Access to it is Off. And
-// calendar:isShown, tasks:isShown and shopping:isShown.
+// calendar:isShown, tasks:isShown, shopping:isShown and meetings:isShown.
 const state = vi.hoisted(() => ({
   hasFood: undefined as boolean | Error | undefined,
+  hasMeetings: undefined as boolean | Error | undefined,
   people: undefined as unknown[] | Error | undefined,
   hasCalendar: undefined as boolean | Error | undefined,
   hasTasks: undefined as boolean | Error | undefined,
@@ -18,7 +19,7 @@ vi.mock("convex/react", async () => {
   return {
     useQueries: queriesFrom((query) => {
       const name = getFunctionName(query);
-      const answer = { "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks, "shopping:isShown": state.hasFood, "health:people": state.people }[name];
+      const answer = { "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks, "shopping:isShown": state.hasFood, "meetings:isShown": state.hasMeetings, "health:people": state.people }[name];
       if (answer instanceof Error) throw answer;
       return answer;
     }),
@@ -48,6 +49,7 @@ afterEach(() => {
   state.hasCalendar = undefined;
   state.hasTasks = undefined;
   state.hasFood = undefined;
+  state.hasMeetings = undefined;
 });
 
 describe("More", () => {
@@ -152,6 +154,28 @@ describe("More", () => {
     show(theo);
     expect(screen.queryByText(/Food/)).toBeNull();
     expect(linksIn("Areas")).toEqual(["/tasks"]);
+    logged.mockRestore();
+  });
+
+  it("lists Meetings after Food, with the same words for everyone", () => {
+    state.hasFood = true;
+    state.hasMeetings = true;
+    show(theo);
+    expect(linksIn("Areas")).toEqual(["/food", "/meetings"]);
+    expect(screen.getByRole("link", { name: "Meetings What to talk about, together" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["while it is Off for the Member", false],
+    ["while that is not known yet", undefined],
+    ["where the backend does not know it", new Error("Could not find public function for 'meetings:isShown'")],
+  ])("says nothing of Meetings %s, and keeps Food", (_, hasMeetings) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.hasFood = true;
+    state.hasMeetings = hasMeetings;
+    show(theo);
+    expect(screen.queryByText(/Meetings/)).toBeNull();
+    expect(linksIn("Areas")).toEqual(["/food"]);
     logged.mockRestore();
   });
 

@@ -1,0 +1,46 @@
+import { nextMeeting, type MeetingDays } from "../../convex/lib/meetingRules";
+import { dayOf } from "../../convex/lib/repeat";
+import { deviceTimeZone, formatWhen, minutesText, sameClock, zoneName } from "./time";
+
+// When the Family Meeting is, in words.
+
+const DAY_MS = 24 * 60 * 60_000;
+const inWords = (day: number, how: Intl.DateTimeFormatOptions): string => new Date(day * DAY_MS).toLocaleDateString(undefined, { ...how, timeZone: "UTC" });
+
+// "Sunday, January 10", of a day by its number (convex/lib/repeat.ts).
+export const longDay = (day: number): string => inWords(day, { weekday: "long", month: "long", day: "numeric" });
+// "Sunday", for 0. The first day of 2023 was one.
+const SUNDAY = Date.UTC(2023, 0, 1) / DAY_MS;
+export const weekdayName = (weekday: number): string => inWords(SUNDAY + weekday, { weekday: "long" });
+
+// "17:00", as a field for a time has it, and back.
+export const toTimeInput = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+export function fromTimeInput(value: string): number | undefined {
+  const [, hours, minutes] = /^(\d\d):(\d\d)/.exec(value) ?? [];
+  return hours === undefined ? undefined : Number(hours) * 60 + Number(minutes);
+}
+
+const farText = (days: number) => (days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`);
+
+export type NextMeeting = {
+  // The one that comes, by its day, and none when every week ahead is left out.
+  next?: { day: number; when: string; far: string; elsewhere?: string };
+  leftOut: number[];
+};
+
+// It is said by the clock of the Family, on which it was set. Whoever is where the clocks
+// say another time reads both.
+export function nextMeetingText(days: MeetingDays, now: number): NextMeeting {
+  const { next, leftOut } = nextMeeting(days, now);
+  if (!next) return { leftOut };
+  const isElsewhere = !sameClock(days.timeZone, deviceTimeZone(), now);
+  return {
+    next: {
+      day: next.day,
+      when: `${longDay(next.day)}, ${minutesText(days.minutes)}`,
+      far: farText(next.day - dayOf(now, days.timeZone)),
+      ...(isElsewhere && { elsewhere: `By the clock of ${zoneName(days.timeZone)}. Where you are now that is ${formatWhen(next.at)}.` }),
+    },
+    leftOut,
+  };
+}

@@ -72,6 +72,35 @@ test("without a line a Child ticks and adds, and once it is back each change is 
   for (const name of [changed, added]) await takeOff(parent, name);
 });
 
+test("without a line what a Child writes for the Family Meeting stays in its field, and once it is back it is there once", async ({ signedIn }) => {
+  const [parent, child] = [await signedIn("parent"), await signedIn("child")];
+  const text = `A picnic ${Date.now()}`;
+  for (const page of [parent, child]) await page.goto("/meetings");
+  const field = child.getByRole("textbox", { name: "What do you want to talk about?" });
+  const onAgenda = (page: Page) => page.getByRole("list", { name: "On the agenda" }).getByRole("listitem").filter({ hasText: text });
+  await expect(child.getByRole("button", { name: "Add it for everyone" })).toBeVisible();
+
+  await child.context().setOffline(true);
+  await field.fill(text);
+  await child.getByRole("button", { name: "Add it for everyone" }).click();
+  await expect(child.getByRole("button", { name: "Saving…" })).toBeVisible();
+  await expect(field).toHaveValue(text);
+  await expectPhoneLayout(child);
+  await expect(onAgenda(parent)).toHaveCount(0);
+
+  await child.context().setOffline(false);
+  await expect(onAgenda(parent)).toHaveCount(1);
+  await expect(field).toHaveValue("");
+  await child.getByRole("button", { name: "Take it off again" }).click();
+  await expect(onAgenda(parent)).toHaveCount(0);
+  // The words are in the field again, for the other button.
+  await expect(field).toHaveValue(text);
+  await field.fill("");
+  await child.goto("/meetings");
+  await expect(child.getByRole("heading", { level: 2, name: "On the agenda" })).toBeVisible();
+  await expect(onAgenda(child)).toHaveCount(0);
+});
+
 test("a connection that broke is made again, and what was done without it is sent once", async ({ signedIn }) => {
   const [parent, child] = [await signedIn("parent"), await signedIn("child")];
   const run = Date.now();

@@ -25,6 +25,7 @@ import {
 } from "./lib/healthAccess";
 import { addWish, isPlanned, planMeal } from "./lib/meals";
 import { parseMedication, startedAt } from "./lib/medicationRules";
+import { insertAgendaItem, isAgendaEmpty, isDaySet, setDay } from "./lib/meetings";
 import { parseObservation } from "./lib/observationRules";
 import { areThereProjects, insertProject } from "./lib/projects";
 import { areThereRecipes, insertRecipe } from "./lib/recipes";
@@ -33,14 +34,14 @@ import { finishShopping, insertItem, isItemKnown, readList, tickItem } from "./l
 import { type AddTask, areThereTasks, insertTask } from "./lib/tasks";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEALS, DEMO_MEMBERS, DEMO_PROJECTS, DEMO_RECIPES, DEMO_SHARES, DEMO_WISHES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
+import { DEMO_AGENDA, DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEALS, DEMO_MEETING, DEMO_MEMBERS, DEMO_PROJECTS, DEMO_RECIPES, DEMO_SHARES, DEMO_WISHES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
 // Observations, Visits, Medications, reports, calendars, Tasks, Projects,
-// Shopping List, Recipes and Meal Plan, whose test accounts the end-to-end tests sign
-// in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is "true", which only
-// previews and dev have. On a deployment whose Family has started it only gives the made-up
+// Shopping List, Recipes, Meal Plan and Agenda Items, whose test accounts the end-to-end
+// tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is "true", which
+// only previews and dev have. On a deployment whose Family has started it only gives the made-up
 // Members what they lack of these.
 export const preview = internalMutation({
   args: {},
@@ -71,6 +72,7 @@ export const preview = internalMutation({
     await seedShopping(ctx);
     await seedRecipes(ctx);
     await seedMeals(ctx);
+    await seedMeetings(ctx);
     return null;
   },
 });
@@ -173,6 +175,20 @@ async function seedMeals(ctx: MutationCtx): Promise<void> {
     const caller = await callerOf(by);
     if (caller) await addWish(ctx, caller, { kind: "words", words });
   }
+}
+
+// The made-up agenda, when nothing is on it, and the day of the Meeting, when there is
+// none, by the Members who are there and may put something on it.
+async function seedMeetings(ctx: MutationCtx): Promise<void> {
+  if (await isAgendaEmpty(ctx)) {
+    for (const { addedBy, ...fields } of DEMO_AGENDA) {
+      const member = await memberOf(ctx, addedBy);
+      if (!member || (await levelFor(ctx, { kind: "member", member }, "meetings")) !== "act") continue;
+      await insertAgendaItem(ctx, { kind: "member", member }, fields);
+    }
+  }
+  const parent = await memberOf(ctx, DEMO_MEMBERS[0].email);
+  if (parent?.role === "parent" && !(await isDaySet(ctx))) await setDay(ctx, { kind: "member", member: parent }, { ...DEMO_MEETING, version: 0 });
 }
 
 async function userOfTasks(ctx: MutationCtx, email: string) {

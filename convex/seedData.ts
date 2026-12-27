@@ -244,6 +244,14 @@ export const DEMO_WISHES: { by: DemoEmail; words: string }[] = [
   { by: "robin@example.org", words: "Pizza with everything" },
 ];
 
+// The made-up agenda of the Family Meeting, and when that is.
+export const DEMO_AGENDA: { addedBy: DemoEmail; text: string; shownTo: "everyone" | "parents" }[] = [
+  { addedBy: "robin@example.org", text: "Whose turn is it to pick the movie?", shownTo: "everyone" },
+  { addedBy: "alex@example.org", text: "Where do we go on the first warm Saturday?", shownTo: "everyone" },
+  { addedBy: "e2e-child@example.org", text: "I want to go to bed half an hour later on Fridays", shownTo: "parents" },
+];
+export const DEMO_MEETING = { weekday: 0, minutes: 17 * 60, timeZone: DEMO_CALENDAR_ZONE };
+
 const DEMO_POINTS = 10;
 const DEMO_DAYS = 45;
 const DAY = 24 * 60 * 60 * 1000;

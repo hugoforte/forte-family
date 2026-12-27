@@ -70,6 +70,8 @@ export const activityActionValidator = v.union(
   // An Item taken off the Shopping List, and what an Agent changed there; the
   // summary says which.
   v.literal("food.changed"),
+  // What a Parent took out of the Family Meeting or let back, without a word of it.
+  v.literal("meeting.changed"),
 );
 
 export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
@@ -206,8 +208,8 @@ export default defineSchema({
     // A key of proposalKinds() (lib/proposals.ts): the code that applies the change.
     kind: v.string(),
     // The change's arguments as JSON, checked by the kind when it is made and
-    // again when it is applied. A Health Proposal's are emptied once it is
-    // decided or can no longer be applied (EMPTIED_ARGS).
+    // again when it is applied. Those of Health and Meetings are emptied once it
+    // is decided, and of Health once it can no longer be applied (EMPTIED_ARGS).
     args: v.string(),
     // What the change does, in words, written when it was proposed.
     summary: v.string(),
@@ -1076,6 +1078,38 @@ export default defineSchema({
   })
     .index("by_member", ["memberId"])
     .index("by_recipe", ["recipeId"]),
+  // What somebody wants to talk about in the Family Meeting (ADR-0019). Only
+  // lib/meetings.ts reads and writes these two, as it knows what is nobody's business.
+  agendaItems: defineTable({
+    // What the app calls it by, made by chance: the ID of a row holds the day it was made.
+    key: v.string(),
+    text: v.string(),
+    // Strings and not a list of literals, because Convex logs a value that it refuses.
+    // Whatever is not "everyone" is for the Parents and whoever brought it.
+    shownTo: v.string(),
+    // "open", "talked" or "apart" (lib/meetingRules.ts).
+    status: v.string(),
+    // Absent once that Member was removed.
+    addedBy: v.optional(v.id("members")),
+    // Of one that was talked about.
+    talkedAt: v.optional(v.number()),
+    // One more each time that it is changed.
+    version: v.number(),
+  })
+    .index("by_key", ["key"])
+    .index("by_shownTo_status", ["shownTo", "status", "talkedAt"])
+    .index("by_addedBy_status", ["addedBy", "status"]),
+  // At most one row: when the Family Meeting is, once a Parent set it.
+  meetingSettings: defineTable({
+    // 0 is Sunday.
+    weekday: v.number(),
+    // Past midnight, on the clocks of the time zone.
+    minutes: v.number(),
+    timeZone: v.string(),
+    // The days, by their number (lib/repeat.ts), on which there is no Meeting.
+    leftOut: v.array(v.number()),
+    version: v.number(),
+  }),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

@@ -281,6 +281,28 @@ describe("seed.preview", () => {
     expect(await recipes()).toEqual(["Red lentil soup", "Sheet-pan chicken"]);
   });
 
+  it("seeds a made-up agenda and the day of the Meeting once, by the Members who are there and may add to it", async () => {
+    const t = newTest();
+    vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    await t.mutation(internal.seed.preview, {});
+    await t.mutation(internal.seed.preview, {});
+    const agenda = async () => await t.run(async (ctx) => (await ctx.db.query("agendaItems").collect()).map(({ text, shownTo }) => [text, shownTo]));
+    const days = async () => await t.run(async (ctx) => (await ctx.db.query("meetingSettings").collect()).map(({ weekday, minutes }) => [weekday, minutes]));
+    const [movie, trip, bed] = [["Whose turn is it to pick the movie?", "everyone"], ["Where do we go on the first warm Saturday?", "everyone"], ["I want to go to bed half an hour later on Fridays", "parents"]];
+    expect(await agenda()).toEqual([movie, trip, bed]);
+    expect(await days()).toEqual([[0, 1020]]);
+    // As a preview from before Meetings is, where Sam may only see it.
+    await t.run(async (ctx) => {
+      for (const { _id } of await ctx.db.query("agendaItems").collect()) await ctx.db.delete("agendaItems", _id);
+      for (const { _id } of await ctx.db.query("meetingSettings").collect()) await ctx.db.delete("meetingSettings", _id);
+      const sam = (await ctx.db.query("members").collect()).find((m) => m.email === "e2e-child@example.org")!;
+      await ctx.db.insert("access", { subjectKind: "member", memberId: sam._id, area: "meetings", level: "see" });
+    });
+    await t.mutation(internal.seed.preview, {});
+    expect(await agenda()).toEqual([movie, trip]);
+    expect(await days()).toEqual([[0, 1020]]);
+  });
+
   it("leaves a started Family alone", async () => {
     const t = newTest();
     vi.stubEnv("ALLOW_DEMO_SEED", "true");

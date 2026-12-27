@@ -20,6 +20,7 @@ const FOR_BOTH = [
   ["/food/paste", "Paste a list"],
   ["/food/recipes", "Recipes"],
   ["/food/plan", "Meal Plan"],
+  ["/meetings", "Meetings"],
   ["/proposals", "Proposals"],
   ["/theme", "Theme"],
 ] as const;
@@ -30,6 +31,7 @@ const PAGES = {
     ["/health/medications", "Medications"],
     ["/tasks/projects", "Projects"],
     ["/food/plan/week", "Plan the week"],
+    ["/meetings/day", "Day of the Meeting"],
     ["/family", "Family"],
     ["/access", "Access"],
     ["/activity", "Activity"],
@@ -155,5 +157,24 @@ test.describe("with text twice as large", () => {
     await page.getByRole("form", { name: `Change ${name}` }).getByRole("button", { name: "Take it off the list" }).tap();
     await expect(page.getByText(`“${name}” is off the list.`)).toBeVisible();
     await expect(box).toHaveCount(0);
+  });
+
+  test("a Parent writes something for the Family Meeting, opens its options and takes it off", async ({ page }) => {
+    const text = `Who waters the plants in the summer ${Date.now()}`;
+    await page.goto("/meetings");
+    await textSize(page, "200%");
+    await page.getByRole("textbox", { name: "What do you want to talk about?" }).fill(text);
+    await page.getByRole("button", { name: "Add it for everyone" }).tap();
+    const row = page.getByRole("list", { name: "On the agenda" }).getByRole("listitem").filter({ hasText: text });
+    await expect(row).toBeVisible();
+    await expectPhoneLayout(page);
+    await row.getByRole("button", { name: "Options" }).tap();
+    await expectPhoneLayout(page);
+    await row.getByRole("button", { name: "Change it" }).tap();
+    await expectPhoneLayout(page);
+    await page.getByRole("form", { name: "Change what you wrote" }).getByRole("button", { name: "Cancel" }).tap();
+    await row.getByRole("button", { name: "Take it off" }).tap();
+    await expect(page.getByText("It is off the agenda.")).toBeVisible();
+    await expect(row).toHaveCount(0);
   });
 });

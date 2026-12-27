@@ -36,7 +36,7 @@ vi.mock("convex/react", () => ({
     state.asked.push(name);
     if (name === "proposals:pending") return { entries: state.pending, more: state.more };
     if (name === "proposals:mine") return state.mine;
-    if (name === "recipes:asked") {
+    if (name === "recipes:asked" || name === "meetings:asked") {
       const recipe = state.proposed[(args as { proposalId: string }).proposalId];
       if (recipe instanceof Error) throw recipe;
       return recipe;
@@ -99,6 +99,33 @@ describe("Proposals", () => {
     expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(3);
     fireEvent.click(screen.getAllByRole("button", { name: "Hide the Recipe" })[0]);
     expect(screen.queryByRole("group", { name: "The Recipe as it would be" })).toBeNull();
+    state.proposed = {};
+    logged.mockRestore();
+  });
+
+  it("shows a Parent what somebody wrote for the Family Meeting only once they ask, as a sibling may look on", () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.asked = [];
+    state.pending = ["a", "b", "c", "d"].map((id) => entry(id, "pending", { area: "meetings", kind: "agenda.change" }));
+    state.proposed = {
+      a: { kind: "add", text: "Who feeds the cat", shownTo: "parents" },
+      b: { kind: "change", text: "A later bedtime", shownTo: "everyone", was: "Bedtime" },
+      d: new ConvexError("This Proposal is not about the agenda, or was decided already"),
+    };
+    render(<Proposals viewer={parent} />);
+    expect(state.asked).not.toContain("meetings:asked");
+    expect(document.body.textContent).not.toMatch(/cat|bedtime|Parents first/i);
+    for (const button of screen.getAllByRole("button", { name: "Read it" })) fireEvent.click(button);
+    expect(screen.getAllByRole("group", { name: "What was written" }).map((group) => group.textContent)).toEqual([
+      "Who feeds the catTo add, for the Parents first",
+      "A later bedtimeTo change it to this, for everyoneNow it says:Bedtime",
+    ]);
+    expect(screen.getByRole("status").textContent).toBe("Loading…");
+    expect(screen.getByRole("alert").textContent).toMatch(/was decided already/);
+    // Each can still be decided.
+    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(4);
+    fireEvent.click(screen.getAllByRole("button", { name: "Hide it" })[0]);
+    expect(document.body.textContent).not.toMatch(/the cat/);
     state.proposed = {};
     logged.mockRestore();
   });

@@ -40,6 +40,12 @@ const ICONS = {
       <path d="M17 21V3c-2 1-3 4-3 7v3h3" />
     </>
   ),
+  meetings: (
+    <>
+      <path d="M4 5h11v8H8l-4 3z" />
+      <path d="M15 9h5v10l-3-2.5h-6V13" />
+    </>
+  ),
   proposals: (
     <>
       <path d="M4 13l2-8h12l2 8" />
