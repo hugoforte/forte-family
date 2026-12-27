@@ -215,6 +215,17 @@ describe("the way inside", () => {
     expect(await allClosed()).toBe(true);
   });
 
+  it("is not a redirect that says nowhere, which asks the same page no second time", async () => {
+    pages["/none"] = (response) => response.writeHead(302).end();
+    pages["/empty"] = to("");
+    for (const path of ["/none", "/empty"]) {
+      got = [];
+      expect(await whyNot(`https://kitchen.example${path}`)).toBe("link");
+      expect(got).toHaveLength(1);
+    }
+    expect(await allClosed()).toBe(true);
+  });
+
   it("is an international name only as it is looked up", async () => {
     hosts["xn--kche-0ra.example"] = [HERE];
     pages["/"] = html("Küche");

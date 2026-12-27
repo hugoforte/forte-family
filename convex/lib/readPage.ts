@@ -184,7 +184,8 @@ export async function readPage(link: string, net: Internet = INTERNET): Promise<
         const { statusCode = 0, headers } = response;
         if ([301, 302, 303, 307, 308].includes(statusCode)) {
           if (redirects === MAX_REDIRECTS) throw new PageRefusal("redirects");
-          page = pageOf(headers.location ?? "", page);
+          // One that says nowhere would be this page once more.
+          page = headers.location ? pageOf(headers.location, page) : null;
           continue;
         }
         const type = headers["content-type"] ?? "";
