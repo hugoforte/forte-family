@@ -5,7 +5,7 @@
 import { AUTHKIT_NOT_TESTED } from "./sign-in-outcomes.mjs";
 
 /** @typedef {(method: "GET" | "POST" | "PATCH", path: string, body?: object) => Promise<any>} GitHub  a request under the repository */
-/** @typedef {{ title: string, specs?: { title: string, ok: boolean, tests: { projectName: string }[] }[], suites?: Suite[] }} Suite */
+/** @typedef {{ title: string, specs?: { title: string, ok: boolean, tests: { projectName: string, status?: string }[] }[], suites?: Suite[] }} Suite */
 
 const MOST_NAMES = 30;
 
@@ -24,6 +24,21 @@ export function failedTests(report) {
     ];
   };
   return report.suites.flatMap((suite) => inSuite(suite, []));
+}
+
+/**
+ * The projects of which no test passed, in words like the names of tests: Playwright
+ * ends with 0 also when each test was skipped or left out by a tag.
+ * @param {{ suites: Suite[] }} report @param {string[]} projects @returns {string[]}
+ */
+export function untested(report, projects) {
+  /** @param {Suite} suite @returns {string[]} */
+  const passedIn = ({ specs = [], suites = [] }) => [
+    ...specs.flatMap(({ tests }) => tests.filter(({ status }) => status === "expected" || status === "flaky").map(({ projectName }) => projectName)),
+    ...suites.flatMap(passedIn),
+  ];
+  const passed = new Set(report.suites.flatMap(passedIn));
+  return projects.filter((name) => !passed.has(name)).map((name) => `[${name}] › no test of it passed`);
 }
 
 /** Text that stays code in Markdown: no name in it is a mention or a link. @param {string} text */
@@ -52,14 +67,20 @@ export function redText({ result, failed, stoppedWhile, commit, repoUrl, runUrl 
 }
 
 /**
- * The open issue that a workflow made with this title. Anyone may open an issue in
- * a public repository, so one with the same title by a person is not it.
- * @param {GitHub} github @param {string} title @returns {Promise<number | undefined>}
+ * The issues that a workflow made with this title. Anyone may open an issue in a
+ * public repository, so one with the same title by a person is not among them.
+ * @param {GitHub} github @param {string} title @param {"open" | "closed"} state @returns {Promise<any[]>}
  */
-export async function openIssue(github, title) {
-  const issues = await github("GET", `/issues?state=open&creator=${encodeURIComponent("github-actions[bot]")}&per_page=100`);
-  return issues.find((/** @type {any} */ issue) => issue.title === title && issue.user.login === "github-actions[bot]" && !issue.pull_request)?.number;
+async function issuesOf(github, title, state) {
+  const issues = await github("GET", `/issues?state=${state}&creator=${encodeURIComponent("github-actions[bot]")}&sort=updated&direction=desc&per_page=100`);
+  return issues.filter((/** @type {any} */ issue) => issue.title === title && issue.user.login === "github-actions[bot]" && !issue.pull_request);
 }
+
+/** @param {GitHub} github @param {string} title @returns {Promise<number | undefined>} */
+const openIssue = async (github, title) => (await issuesOf(github, title, "open"))[0]?.number;
+
+/** When such an issue was last closed, by this or by a person; "" when none was. @param {GitHub} github @param {string} title @returns {Promise<string>} */
+export const closedAt = async (github, title) => (await issuesOf(github, title, "closed")).map((issue) => issue.closed_at).sort().at(-1) ?? "";
 
 /**
  * Opens the issue with this title, or adds to the one that is open.
@@ -95,13 +116,17 @@ export const IN_A_ROW = 3;
 /**
  * How many of the newest runs, one after the other, could not test AuthKit's pages
  * (at most IN_A_ROW), and whether the newest one signed in. A run that did not get
- * to that step says nothing.
+ * to that step says nothing. Nor does one of another repository's pull request, which
+ * brings a workflow file of its own and could print the warning itself.
  * @param {GitHub} github
+ * @param {string} repository this one, as owner/name
+ * @param {string} [since] only runs that began later count: when the issue was last closed, so that one a person closed stays closed until there is news
  */
-export async function authKitRuns(github) {
+export async function authKitRuns(github, repository, since = "") {
   const { workflow_runs: runs } = await github("GET", `/actions/workflows/${SIGN_IN.workflow}/runs?event=pull_request&status=completed&per_page=30`);
   let warned = 0;
   for (const run of runs) {
+    if (run.head_repository?.full_name !== repository || run.created_at <= since) continue;
     const { jobs } = await github("GET", `/actions/runs/${run.id}/jobs?per_page=100`);
     const job = jobs.find((/** @type {any} */ one) => one.name === SIGN_IN.job);
     const ended = job?.steps.find((/** @type {any} */ step) => step.name === SIGN_IN.step)?.conclusion;

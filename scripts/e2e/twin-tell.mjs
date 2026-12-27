@@ -8,7 +8,7 @@
 // Needs GITHUB_TOKEN (issues: write, actions: read, checks: read) and, from the
 // tests' job, RESULT, TESTED ("true" once there was something to test with), FAILED
 // (names, as JSON) and STOPPED_WHILE.
-import { authKitRuns, IN_A_ROW, redText, takeBack, tell } from "./twin-lib.mjs";
+import { authKitRuns, closedAt, IN_A_ROW, redText, takeBack, tell } from "./twin-lib.mjs";
 
 const RED = "The signed-in tests fail on main (the twin)";
 const AUTHKIT = "AuthKit's own pages are not being tested";
@@ -35,7 +35,7 @@ if (RESULT !== "success") {
   await takeBack(github, RED, `The signed-in tests passed for [${commit.slice(0, 7)}](${repoUrl}/commit/${commit}): [the run](${runUrl}).`);
 }
 
-const { warned, isIn } = await authKitRuns(github);
+const { warned, isIn } = await authKitRuns(github, GITHUB_REPOSITORY, await closedAt(github, AUTHKIT));
 console.log(isIn ? "The newest pull request signed in through AuthKit's pages." : `Newest pull requests in a row that could not test AuthKit's pages: ${warned}.`);
 if (warned === IN_A_ROW) {
   const body = `The last ${IN_A_ROW} pull request runs in a row could not sign in through AuthKit's own pages, for a reason that is not the app's, so nothing tests that way in. Each run's page has the warning with the reason. Sign in on a preview by hand. If that works, AuthKit's page has other words now, or asks for a human: see "How the tests sign in" in docs/guides/ci-and-deploy.md. After a pull request that signs in again, the next merge closes this issue.`;

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { PROJECTS } from "./local-projects.mjs";
 import { AUTHKIT_NOT_TESTED } from "./sign-in-outcomes.mjs";
-import { authKitRuns, failedTests, IN_A_ROW, redText, SIGN_IN, takeBack, tell } from "./twin-lib.mjs";
+import { authKitRuns, closedAt, failedTests, IN_A_ROW, redText, SIGN_IN, takeBack, tell, untested } from "./twin-lib.mjs";
 
 /** @param {string} path */
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -17,6 +18,25 @@ it("names the tests that failed, those in a group too, and says nothing of what 
     ],
   };
   expect(failedTests(report)).toEqual(["[parent] › parent.spec.ts › adds a Visit", "[parent] › parent.spec.ts › the Calendar › goes through the weeks", "[phone-small] › phones.spec.ts › opens every page"]);
+});
+
+describe("untested", () => {
+  /** @param {string[]} statuses of the tests, by project */
+  const reportOf = (...statuses) => ({
+    suites: [{ title: "a.spec.ts", suites: [{ title: "a group", specs: statuses.map((one) => ({ title: "a test", ok: true, tests: [{ projectName: one.split(" ")[0], status: one.split(" ")[1] }] })) }] }],
+  });
+
+  it("names the projects of which no test passed, so that a run without tests is not green", () => {
+    expect(untested(reportOf("parent expected", "parent skipped", "child flaky"), ["parent", "child"])).toEqual([]);
+    expect(untested(reportOf("parent expected", "child skipped"), ["parent", "child", "family"])).toEqual(["[child] › no test of it passed", "[family] › no test of it passed"]);
+    expect(untested({ suites: [] }, ["parent"])).toEqual(["[parent] › no test of it passed"]);
+  });
+
+  it("knows the projects that a run without a --project has, and Playwright knows them", () => {
+    const config = read("playwright.config.ts");
+    for (const name of PROJECTS) expect(config).toContain(`{ name: "${name}", `);
+    expect(read("scripts/e2e/local.mjs")).toContain("PROJECTS.map((name) => `--project=${name}`)");
+  });
 });
 
 describe("redText", () => {
@@ -83,14 +103,35 @@ describe("the issue", () => {
   });
 });
 
+describe("closedAt", () => {
+  it("is when the workflow's newest issue with that title was closed, by whomever", async () => {
+    const closed = [
+      { title: "Other", user: bot, closed_at: "2026-12-30T00:00:00Z" },
+      { title: "Red", user: { login: "someone" }, closed_at: "2026-12-29T00:00:00Z" },
+      { title: "Red", user: bot, closed_at: "2026-12-20T00:00:00Z" },
+      { title: "Red", user: bot, closed_at: "2026-12-28T00:00:00Z" },
+    ];
+    /** @type {string[]} */
+    const asked = [];
+    /** @type {import("./twin-lib.mjs").GitHub} */
+    const github = async (_, path) => (asked.push(path), closed);
+    expect(await closedAt(github, "Red")).toBe("2026-12-28T00:00:00Z");
+    expect(await closedAt(github, "None")).toBe("");
+    expect(asked[0]).toMatch(/^\/issues\?state=closed&creator=github-actions%5Bbot%5D&sort=updated&direction=desc&/);
+  });
+});
+
 describe("authKitRuns", () => {
-  /** GitHub with one run for each word, the newest first. @param {("in" | "warned" | "failed" | "not run" | "no job")[]} runs */
-  const withRuns = (runs) => {
+  const OURS = "o/r";
+  /** The time of a run: the newest, 0, began last. @param {number} id */
+  const began = (id) => `2026-12-27T12:${59 - id}:00Z`;
+  /** GitHub with one run for each word, the newest first. @param {("in" | "warned" | "failed" | "not run" | "no job")[]} runs @param {(string | null)[]} [from] whose branch each is of, ours unless said */
+  const withRuns = (runs, from = []) => {
     const asked = { count: 0 };
     /** @type {import("./twin-lib.mjs").GitHub} */
     const github = async (_, path) => {
       asked.count++;
-      if (path.startsWith("/actions/workflows/preview-playwright.yml/runs?event=pull_request&status=completed")) return { workflow_runs: runs.map((__, id) => ({ id })) };
+      if (path.startsWith("/actions/workflows/preview-playwright.yml/runs?event=pull_request&status=completed")) return { workflow_runs: runs.map((__, id) => ({ id, created_at: began(id), head_repository: from[id] === null ? null : { full_name: from[id] ?? OURS } })) };
       const [, kind, id] = /** @type {RegExpMatchArray} */ (path.match(/^\/(actions\/runs|check-runs)\/(\d+)\//));
       const how = runs[Number(id)];
       if (kind === "check-runs") return [{ title: "", message: "Node.js 20 is deprecated" }, ...(how === "warned" ? [{ title: AUTHKIT_NOT_TESTED }] : [])];
@@ -111,13 +152,28 @@ describe("authKitRuns", () => {
       [[], { warned: 0, isIn: false }],
     ]),
   )("of %j the newest in a row count", async (runs, expected) => {
-    expect(await authKitRuns(withRuns(runs).github)).toEqual(expected);
+    expect(await authKitRuns(withRuns(runs).github, OURS)).toEqual(expected);
   });
 
   it("asks for no more than it needs", async () => {
     const { github, asked } = withRuns(["warned", "warned", "warned", "warned", "warned"]);
-    await authKitRuns(github);
+    await authKitRuns(github, OURS);
     expect(asked.count).toBe(1 + 2 * IN_A_ROW);
+  });
+
+  // A pull request from a fork brings its own workflow file, which can print any
+  // warning and call any step by this name.
+  it("does not hear a pull request of another repository, nor one whose repository is gone", async () => {
+    expect(await authKitRuns(withRuns(["warned", "warned", "warned"], ["someone/r", "someone/r", null]).github, OURS)).toEqual({ warned: 0, isIn: false });
+    expect(await authKitRuns(withRuns(["in", "warned", "failed", "warned", "warned"], ["someone/r", OURS, "someone/r"]).github, OURS)).toEqual({ warned: IN_A_ROW, isIn: false });
+  });
+
+  // Else each merge would open the issue again that a person has just closed.
+  it("counts only what came after the issue was last closed", async () => {
+    const { github } = withRuns(["warned", "warned", "warned", "warned"]);
+    expect(await authKitRuns(github, OURS, began(0))).toEqual({ warned: 0, isIn: false });
+    expect(await authKitRuns(github, OURS, began(2))).toEqual({ warned: 2, isIn: false });
+    expect(await authKitRuns(github, OURS, began(3))).toEqual({ warned: IN_A_ROW, isIn: false });
   });
 
   it("looks for a job, a step and a warning that are there", () => {
@@ -131,9 +187,28 @@ describe("authKitRuns", () => {
 describe("the workflow", () => {
   const workflow = read(".github/workflows/twin.yml");
 
-  it("runs for a push to main and for nothing else", () => {
-    expect(workflow.match(/\non:\n([\s\S]*?)\n\S/)?.[1].match(/^ {2}\S.*$/gm)).toEqual(["  push:"]);
+  it("runs for a push to main, or for who may write here and asks for it on main, and for nothing else", () => {
+    expect(workflow.match(/\non:\n([\s\S]*?)\n\S/)?.[1].match(/^ {2}[^\s#].*$/gm)).toEqual(["  push:", "  workflow_dispatch:"]);
     expect(workflow).toContain("\n    branches: [main]\n");
+    const jobs = workflow.slice(workflow.indexOf("\njobs:\n")).split(/\n(?= {2}\w+:\n)/).slice(1);
+    expect(jobs.map((job) => job.match(/^ {4}if: (.*)$/m)?.[1])).toEqual(["github.ref == 'refs/heads/main'", "always() && github.ref == 'refs/heads/main'"]);
+  });
+
+  it("gives no job both the tests' secrets and the right to write", () => {
+    const jobs = workflow.slice(workflow.indexOf("\njobs:\n")).split(/\n(?= {2}\w+:\n)/).slice(1);
+    expect(workflow).toContain("\npermissions: {}\n");
+    expect(jobs.map((job) => [/secrets\./.test(job), /: write$/m.test(job)])).toEqual([[true, false], [false, true]]);
+  });
+
+  it("starts from the kept data after a push, and anew when a person asks for the run", () => {
+    expect(workflow).toContain("- name: Get the data of the last green run\n        if: env.HAS_E2E == 'true' && github.event_name == 'push'\n");
+  });
+
+  it("looks at what was tested before it keeps the data", () => {
+    const [look, keep] = ["run: node scripts/e2e/twin-failed.mjs\n", "uses: actions/cache/save@v4\n"].map((step) => workflow.indexOf(step));
+    expect(look).toBeGreaterThan(0);
+    expect(keep).toBeGreaterThan(look);
+    expect(workflow).toContain("if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}\n");
   });
 
   it("keeps the export alone, by a name of the run, and only of a green one", () => {

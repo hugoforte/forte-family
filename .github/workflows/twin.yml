@@ -8,8 +8,8 @@ name: Twin
 # no release: a red run opens an issue, and the next green one closes it.
 # See "After a merge: the twin" in docs/guides/ci-and-deploy.md.
 #
-# Never on a pull request: this repository is public, and only what is merged
-# may write the data that the next run starts from.
+# Never on a pull request, and never on another branch: this repository is public,
+# and only what is merged may write the data that the next run starts from.
 #
 # paths-ignore: the paths in scripts/ci/prototype-paths.mjs, as in
 # preview-playwright.yml.
@@ -19,6 +19,9 @@ on:
     paths-ignore:
       - "prototype/**"
       - ".github/workflows/prototype-pages.yml"
+  # The way out when the kept data has gone bad: "Run workflow", on main, starts the
+  # Family anew. Only who may write to this repository can.
+  workflow_dispatch:
 
 # One run at a time, since each starts from the data of the one before. Without
 # the queue a third merge would cancel the run of the second, which still waits.
@@ -31,6 +34,7 @@ permissions: {}
 
 jobs:
   tests:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -73,7 +77,7 @@ jobs:
         run: npx playwright install --with-deps chromium
       # The newest export there is. Without one the Family starts anew.
       - name: Get the data of the last green run
-        if: env.HAS_E2E == 'true'
+        if: env.HAS_E2E == 'true' && github.event_name == 'push'
         uses: actions/cache/restore@v4
         with:
           path: .twin/family.zip
@@ -89,16 +93,19 @@ jobs:
         env:
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+      # It fails, too, when the run was green and some project had no test that passed.
+      - name: Name the tests that failed
+        id: names
+        if: ${{ !cancelled() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
+        run: node scripts/e2e/twin-failed.mjs
+        env:
+          RAN: ${{ steps.run.outcome }}
       - name: Keep the data for the next run
         if: ${{ success() && steps.run.outcome == 'success' }}
         uses: actions/cache/save@v4
         with:
           path: .twin/family.zip
           key: twin-family-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Name the tests that failed
-        id: names
-        if: ${{ failure() && steps.run.outcome == 'failure' }}
-        run: node scripts/e2e/twin-failed.mjs
       - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -113,7 +120,7 @@ jobs:
   # write issues.
   tell:
     needs: tests
-    if: always()
+    if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
