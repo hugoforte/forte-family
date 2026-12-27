@@ -41,7 +41,7 @@ type Ticks = Unsaved & {
   // not count.
   tick: (row: TaskRow, list?: ListName, hasMoved?: boolean) => void;
   undo: (taskId: string) => void;
-  tickSubtask: (taskId: string, subtask: { id: string; title: string; done: boolean }) => void;
+  tickSubtask: (task: Pick<TaskRow, "_id" | "dueDay">, subtask: { id: string; title: string; done: boolean }) => void;
 };
 
 const Context = createContext<Ticks | null>(null);
@@ -109,10 +109,10 @@ export function TicksProvider({ children }: { children: ReactNode }) {
       // place would get the second tap.
       setTimeout(() => lapse(taskId, change), change.done ? UNDO_MS : DOUBLE_TAP_MS);
       try {
-        // Of one that repeats, the day that was on the screen: with no connection
-        // this can arrive after somebody skipped it, and is not for the next one.
-        const { repeats, dueDay } = change.row;
-        const { status, next } = await sending.current({ taskId, done: change.done, ...(change.done && repeats && { dueDay }) });
+        // With the day that was on the screen: with no connection this can arrive
+        // after somebody skipped one that repeats, and is not for the next one.
+        // Always, because somebody can let it repeat meanwhile too.
+        const { status, next } = await sending.current({ taskId, done: change.done, ...(change.done && { dueDay: change.row.dueDay }) });
         const held = now.current.held.get(taskId);
         if (!held || isPast(taskId, change)) return;
         // Of one that repeats. When its tick is taken back and the next one is still
@@ -151,7 +151,7 @@ export function TicksProvider({ children }: { children: ReactNode }) {
         const was = now.current.held.get(taskId);
         if (was?.done) void set({ ...was, done: false, isRunning: true, at: timeAfter(was), isOver: false });
       },
-      tickSubtask: (taskId, { id, title, done }) => {
+      tickSubtask: ({ _id: taskId, dueDay }, { id, title, done }) => {
         // A saved one is gone from here before the second tap comes.
         const lastTap = tapped.current.get(id) ?? 0;
         if (Date.now() - lastTap < DOUBLE_TAP_MS) return;
@@ -161,7 +161,7 @@ export function TicksProvider({ children }: { children: ReactNode }) {
         const settle = () => {
           if (now.current.subtasks.get(id)?.at === change.at) put({ subtasks: withOne(now.current.subtasks, id, null) });
         };
-        sending.current({ taskId, subtaskId: id, done: change.done }).then(
+        sending.current({ taskId, subtaskId: id, done: change.done, ...(change.done && { dueDay }) }).then(
           ({ status }) => {
             if (status === "proposed") put({ problem: `“${title}” waits for a Parent's yes, as a Proposal.` });
             settle();

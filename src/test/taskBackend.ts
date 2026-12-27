@@ -302,11 +302,11 @@ function apply(name: string, args: Asked): Result {
   const put = (over: Partial<Stored> | null) => (backend.tasks = backend.tasks.flatMap((one) => (one._id !== t._id ? [one] : over ? [{ ...one, ...over }] : [])));
   if (name === "tasks:tick") {
     if (isAsked(decideTask(viewer, { ask: "tick", ...t }))) return PROPOSED;
+    if (args.done && !isDone(t) && t.repeats && args.dueDay !== undefined && args.dueDay !== t.dueDay) throw new ConvexError("This Task changed since; look at it again");
     if (args.subtaskId) {
       put({ subtasks: t.subtasks.map((s) => (s.id === args.subtaskId ? { ...s, done: args.done } : s)) });
       return APPLIED;
     }
-    if (args.done && !isDone(t) && args.dueDay !== undefined && args.dueDay !== t.dueDay) throw new ConvexError("This Task changed since; look at it again");
     // Whoever did it first stays the one who did.
     if (args.done !== isDone(t)) {
       put(args.done ? { doneAt: Date.now(), doneById: me } : { doneAt: undefined, doneById: undefined });

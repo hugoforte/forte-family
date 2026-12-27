@@ -283,7 +283,9 @@ describe("a Task that repeats", () => {
     // Late by some: from today on.
     expect(coming(rule("day", "2027-01-01"), due("2027-01-01"))).toContain("is due tomorrow, then Fri, Jan 8.");
     expect(coming(rule("day", "2027-01-05"), due("2027-01-05", "16:00"))).toContain("is due today, 4:00 PM, then tomorrow, 4:00 PM.");
-    expect(coming(rule("month", "2027-01-08", { from: "done" }), due("2027-01-08"))).toBe("If it is done today, the next one is due Sat, Feb 6. If it is done later, the next one is due that much later.");
+    expect(coming(rule("month", "2027-01-08", { from: "done" }), due("2027-01-08"))).toBe("If it is done today, the next one is due Sat, Feb 6. If it is done later, the next one is counted from that day.");
+    // Not "that much later": done on Friday, Saturday or Sunday, it is due on Monday.
+    expect(coming(rule("weekday", "2027-01-08", { from: "done" }), due("2027-01-08"))).toMatch(/If it is done later, the next one is counted from that day\.$/);
     expect(coming({ ...rule("day", "2027-01-08"), firstDay: 100_000 }, { dueDay: 100_000 })).toBe("It is the last one: there is no later day.");
     expect(coming({ ...rule("day", "2027-01-08"), firstDay: 99_999 }, { dueDay: 99_999 })).not.toContain("then");
   });

@@ -120,7 +120,7 @@ export function comingText(rule: TaskRule, due: Due, now: number, zone: string):
   }
   const [first, second] = days.slice(1).map((dueDay) => (dueDay === undefined ? "" : dueInSentence({ ...due, dueDay }, now, zone)));
   if (!first) return "It is the last one: there is no later day.";
-  if (rule.from === "done") return `If it is done today, the next one is due ${first}. If it is done later, the next one is due that much later.`;
+  if (rule.from === "done") return `If it is done today, the next one is due ${first}. If it is done later, the next one is counted from that day.`;
   return `Once it is done, the next one is due ${first}${second && `, then ${second}`}. If it is done late, the days that passed are left out.`;
 }
 

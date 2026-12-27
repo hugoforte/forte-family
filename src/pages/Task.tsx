@@ -53,13 +53,14 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
     if (window.confirm(task.remove === "propose" ? "Ask a Parent to delete this Task?" : `Delete the Task ${task.title}?`)) void deleteIt(task);
   }
 
-  // Of one that repeats, it and all to come.
-  async function deleteIt(task: Task) {
+  // With andAllToCome, one that repeats and the rest of its series: only when
+  // the Member was asked about those. One that they just ticked goes alone.
+  async function deleteIt(task: Task, andAllToCome = false) {
     setMessage(null);
     // The Task goes before the answer is here: the page says so, and no refusal.
     setDeleting(true);
     try {
-      const { status } = await remove({ taskId: id, version: task.version, ...(task.repeats && { andAllToCome: true }) });
+      const { status } = await remove({ taskId: id, version: task.version, ...(andAllToCome && { andAllToCome }) });
       if (status === "proposed") setMessage(PROPOSED);
       else if (isShown.current) {
         putThere({ message: `“${task.title}” was deleted.` });
@@ -86,7 +87,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
     }
     isAsking.current = false;
   }
-  const ask = (task: Task) => once(() => send({ taskId: id, done: !task.isDone }), "Saved.");
+  const ask = (task: Task) => once(() => send({ taskId: id, done: !task.isDone, ...(!task.isDone && { dueDay: task.dueDay }) }), "Saved.");
   const skipIt = (task: Task) => once(() => skip({ taskId: id, version: task.version }), "This one is left out. The page shows the next one now.");
 
   if (isHere) return <TaskForm viewer={viewer} live={live} onDone={setMessage} />;
@@ -116,7 +117,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
         onAsk={() => void ask(live)}
         onDelete={() => askToDelete(live)}
         onSkip={() => void skipIt(live)}
-        onDeleteAll={() => void deleteIt(live)}
+        onDeleteAll={() => void deleteIt(live, true)}
       />
     </div>
   );
@@ -192,7 +193,7 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
               const isTicked = subtasks.get(subtask.id)?.done ?? subtask.done;
               return (
                 <li key={subtask.id} className="task-row">
-                  {task.tick === "allow" ? <TickBox title={subtask.title} isDone={isTicked} onTick={() => tickSubtask(task._id, subtask)} /> : <span className="tick-gap" />}
+                  {task.tick === "allow" ? <TickBox title={subtask.title} isDone={isTicked} onTick={() => tickSubtask(task, subtask)} /> : <span className="tick-gap" />}
                   <span dir="auto" className={`task-text ${isTicked ? "done-text" : ""}`}>
                     {subtask.title}
                     {task.tick !== "allow" && isTicked && <span className="sr-only">, done</span>}

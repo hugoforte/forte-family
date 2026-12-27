@@ -213,6 +213,59 @@ describe("a Task that repeats, on its page", () => {
     await press("Delete");
     expect(confirmed).toHaveBeenLastCalledWith("Delete the Task Put the trash out?");
     expect(screen.queryByRole("region")).toBeNull();
+    // Whether or not the tick is saved then, a yes to that is not one to all to come.
+    await press("Delete");
+    expect(backend.calls.slice(1)).toEqual([["tasks:remove", { taskId: "trash", version: 1 }]]);
+  });
+
+  it("ticks a subtask of the one on the screen, and not of the next one, when somebody skipped it before that arrived", async () => {
+    let connect = () => {};
+    backend.answer = new Promise<void>((resolve) => (connect = resolve));
+    show();
+    await tick("Glass");
+    elsewhere("trash", { dueDay: TODAY + 7, subtasks: stored("trash")!.subtasks.map((s) => ({ ...s, done: false })) });
+    await act(async () => connect());
+    expect(screen.getByRole("alert")).toHaveTextContent("“Glass” is not saved as done. This Task changed since; look at it again");
+    expect(box("Glass")).not.toBeChecked();
+    await later(1000);
+    await tick("Glass");
+    expect(box("Glass")).toBeChecked();
+    await later(1000);
+    await tick("Glass");
+    expect(backend.calls).toEqual([
+      ["tasks:tick", { taskId: "trash", subtaskId: "s2", done: true, dueDay: TODAY }],
+      ["tasks:tick", { taskId: "trash", subtaskId: "s2", done: true, dueDay: TODAY + 7 }],
+      ["tasks:tick", { taskId: "trash", subtaskId: "s2", done: false }],
+    ]);
+  });
+
+  it("is not done by a tick from before it repeated, once somebody let it repeat and skipped it", async () => {
+    let connect = () => {};
+    backend.answer = new Promise<void>((resolve) => (connect = resolve));
+    show("/tasks/task/plants");
+    await tick("Water the plants");
+    elsewhere("plants", { dueDay: TODAY + 9, repeats: WEEKLY }, 2);
+    await act(async () => connect());
+    expect(screen.getByRole("alert")).toHaveTextContent("“Water the plants” is not saved as done. This Task changed since; look at it again");
+    expect(stored("plants")?.doneAt).toBeUndefined();
+  });
+
+  it("is still done by a late tick when it does not repeat, on whichever day it is due by now", async () => {
+    let connect = () => {};
+    backend.answer = new Promise<void>((resolve) => (connect = resolve));
+    show("/tasks/task/plants");
+    await tick("Water the plants");
+    elsewhere("plants", { dueDay: TODAY + 9 });
+    await act(async () => connect());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(stored("plants")?.doneAt).toBe(NOW);
+  });
+
+  it("says to a Parent on which day a Child saw it that asks to have it marked done", async () => {
+    backend.tasks = backend.tasks.map((t) => (t._id === "trash" ? { ...t, assigneeId: "kim" } : t));
+    show("/tasks/task/trash", theo);
+    await press("Ask a Parent to mark it done");
+    expect(backend.calls).toEqual([["tasks:tick", { taskId: "trash", done: true, dueDay: TODAY }]]);
   });
 
   it("asks no more which ones to delete once somebody finished it", async () => {

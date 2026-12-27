@@ -383,7 +383,7 @@ describe("a tick", () => {
     expect(box("Call the plumber")).toBeChecked();
     expect(screen.getByText("Call the plumber: done.")).toHaveAttribute("role", "status");
     await act(async () => answer());
-    expect(backend.calls).toEqual([["tasks:tick", { taskId: "plumber", done: true }]]);
+    expect(backend.calls).toEqual([["tasks:tick", { taskId: "plumber", done: true, dueDay: TODAY }]]);
     expect(lists().Today).toEqual(["Call the plumber Today, 4:00 PM · The ParentsUndo", "Buy bread "]);
     await later(UNDO_MS - 1);
     expect(lists().Today).toHaveLength(2);
