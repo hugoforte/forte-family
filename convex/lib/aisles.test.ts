@@ -30,6 +30,16 @@ describe("the Aisle of a thing", () => {
     ["Ice cream", "Frozen"],
     ["Dish soap", "Cleaning and paper"],
     ["Soap", "Bath and body"],
+    ["Mints", "Snacks and sweets"],
+    ["Peppers", "Fruit and vegetables"],
+    ["Almond milk", "Dairy and eggs"],
+    ["Half & half", "Dairy and eggs"],
+    ["Baby wipes", "Bath and body"],
+    // Of these there is one in two Aisles or more.
+    ["Pepper", "Other"],
+    ["Wipes", "Other"],
+    ["Peas", "Other"],
+    ["Corn", "Other"],
     // No part of a name counts: one that is wrong looks as sure as one that is right.
     ["Almond butter", "Other"],
     ["Milk frother", "Other"],
