@@ -417,6 +417,7 @@ export async function releaseItemsOf(ctx: MutationCtx, memberId: Id<"members">):
   }
 }
 
-export async function isListEmpty(ctx: QueryCtx): Promise<boolean> {
-  return (await ctx.db.query("shoppingItems").first()) === null;
+// Whether the thing has its row: on the list, just got, or bought at some time.
+export async function isItemKnown(ctx: QueryCtx, name: string): Promise<boolean> {
+  return (await byWords(ctx, wordsOf(name))) !== null;
 }
