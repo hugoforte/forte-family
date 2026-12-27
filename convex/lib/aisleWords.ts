@@ -29,8 +29,9 @@ const KNOWN = new Map(Object.entries(WORDS).flatMap(([aisle, words]) => words.sp
 // Where somebody put it, or else where the words say.
 export const aisleOf = ({ words, aisle }: { words: string; aisle?: string }): Aisle => (isAisle(aisle) ? aisle : (KNOWN.get(words) ?? OTHER));
 export const isKnownThing = (name: string): boolean => KNOWN.has(wordsOf(name));
-// "Onion" and "onions" are one thing to buy.
+// "Onion" and "onions" are one thing to buy. "Pepper" and "peppers" are two: the list
+// knows only one of them.
 export function isSameThing(name: string, other: string): boolean {
   const [a, b] = [wordsOf(name), wordsOf(other)];
-  return manyOf(a).includes(b) || manyOf(b).includes(a);
+  return KNOWN.get(a) === KNOWN.get(b) && (manyOf(a).includes(b) || manyOf(b).includes(a));
 }

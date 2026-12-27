@@ -67,6 +67,9 @@ describe("the Aisle of a thing", () => {
     expect(isSameThing("Onion", "onions")).toBe(true);
     expect(isSameThing("Berries", "berry")).toBe(true);
     expect(isSameThing("Red onion", "onion")).toBe(false);
+    expect(isSameThing("gochujang", "Gochujangs")).toBe(true);
+    // Of these only the many are vegetables.
+    expect(isSameThing("pepper", "peppers")).toBe(false);
     // Nothing in Food says that something is safe, or free from something.
     expect(listed.filter((word) => /free\b|safe|allerg|medicine/.test(word))).toEqual([]);
   });

@@ -10,7 +10,7 @@ import { Icon } from "../design/Icon";
 import { ShowErrorMessage } from "../design/notices";
 import { withAmounts } from "../lib/itemLines";
 import { choose } from "../lib/pastedLines";
-import { thingsToBuy, type ToBuy } from "../lib/recipeLines";
+import { thingsToBuy, withoutComma, type ToBuy } from "../lib/recipeLines";
 import { Arrived } from "./Arrived";
 import { SubmitButton } from "./openForm";
 import { isAtHome, pathToList, useRecipePages, type Recipe } from "./openRecipe";
@@ -124,7 +124,7 @@ function Choice({ recipe: { _id, name, ingredients }, list }: { recipe: Recipe; 
 
 // As a row of the Shopping List: a tick anywhere on it says that nobody has to buy it.
 function Row({ line: { number, name, amount, work }, note, isHome, mayTick, onTick }: { line: Line; note: string; isHome: boolean; mayTick: boolean; onTick: () => void }) {
-  const without = work.replace(/^[\s,]+/, "");
+  const without = withoutComma(work);
   const details: ReactNode[] = [amount && <span dir="auto" className="amount">{amount}</span>, note, without && <>Without “<bdi>{without}</bdi>”</>].filter(Boolean);
   const isStruck = mayTick && isHome;
   const text = (

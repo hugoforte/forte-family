@@ -86,12 +86,43 @@ describe("an Ingredient as an Item", () => {
     ["two onions", "onions", "two", ""],
     ["2 chicken breasts (about 400 g)", "chicken breasts", "2 (about 400 g)", ""],
     ["Chicken (about 1 kg)", "Chicken", "about 1 kg", ""],
+    ["1 lb 80/20 ground beef", "80/20 ground beef", "1 lb", ""],
+    ["1 cup 2% milk", "2% milk", "1 cup", ""],
+    // Short for a measure, as a card has it.
+    ["1 t salt", "salt", "1 t", ""],
+    ["2 T. butter", "butter", "2 T.", ""],
+    ["1 c. flour", "flour", "1 c.", ""],
+    ["200 grams flour", "flour", "200 grams", ""],
+    ["1 envelope yeast", "yeast", "1 envelope", ""],
+    // Another thing in the shop, whatever a cook could do at home.
+    ["1 tsp crushed red pepper", "crushed red pepper", "1 tsp", ""],
+    ["1 cup crushed tomatoes", "crushed tomatoes", "1 cup", ""],
+    ["500 g minced beef", "minced beef", "500 g", ""],
+    ["4 oz sliced turkey", "sliced turkey", "4 oz", ""],
+    ["2 cloves crushed garlic", "crushed garlic", "2 cloves", ""],
     // As in a pasted list.
     ["Flour 500 g", "Flour", "500 g", ""],
     ["Butter: 200 g, softened", "Butter", "200 g", ", softened"],
   ])("%s", (line, name, amount, work) => expect(read(line)).toEqual([name, amount, work]));
 
   it.each(["Juice of 1 lemon", "7 Up", "Salt", "Chopped walnuts or pecans, whatever is there", "5-spice powder", "whole cloves", "A little love", ", chopped", "(optional)", "2 cups", "for frying", "2, chopped", "Rice for serving six people", "Chicken thighs (boneless)"])("%s stays as it stands", (line) => expect(toBuy(line).name).toBe(line));
+
+  // Half of the amount beside the rest of the line would be a wrong amount.
+  it.each([
+    "2 eggs + 1 yolk",
+    "1 lb 4 oz ground beef",
+    "2 cups plus 1 tablespoon flour",
+    "1 tbsp + 1 tsp oil",
+    "3 tbsp butter, plus 1 tbsp",
+    "1 onion or 2 shallots",
+    "1 onion and 2 carrots",
+    "1 cup milk, 2 eggs",
+    "5 onions, 3 chopped and 2 sliced",
+    "1 egg (or 2 small)",
+    "250 g/9 oz flour",
+    "1/2 cup/120 ml milk",
+    "1 can 14 oz tomatoes",
+  ])("%s has two amounts, and stays as it stands", (line) => expect(read(line)).toEqual([line, undefined, ""]));
 
   it("fits into an Item, however long the line is", () => {
     const { name, amount } = toBuy(`${"about ".repeat(5)}${"very long names of things ".repeat(20)}`);
@@ -121,6 +152,17 @@ describe("what a Recipe needs", () => {
 
   it("names each thing once, with every amount beside the other", () => {
     expect(all("2 onions, chopped\nFor the sauce:\n1 onion\n1 cup milk\nSalt\n1 tsp salt\nMilk")).toEqual(["onions: 2 + 1", "milk: 1 cup", "Salt: 1 tsp"]);
+  });
+
+  it("is pepper as well as peppers", () => {
+    expect(all("2 peppers, sliced\nPepper", ["Peppers"])).toEqual(["Peppers: 2", "Pepper"]);
+    expect(all("1 tsp pepper", ["Peppers"])).toEqual(["pepper: 1 tsp"]);
+  });
+
+  it("says what is taken away from each line of one thing", () => {
+    const work = (ingredients: string) => thingsToBuy(ingredients, []).map((one) => one.work);
+    expect(work("2 onions, chopped\n1 onion, cut into rings\n3 onions, chopped")).toEqual([", chopped; cut into rings"]);
+    expect(work("2 onions\n1 onion, chopped")).toEqual(["chopped"]);
   });
 
   it("goes by the name on the Shopping List, whether that is one or many", () => {

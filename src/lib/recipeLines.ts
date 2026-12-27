@@ -1,8 +1,9 @@
 // What the text of a Recipe says, line by line: its Ingredients and steps for whoever
 // cooks, and each Ingredient as an Item for the Shopping List. The text itself is kept
 // as somebody typed it (ADR-0016), so all of this is worked out when it is read.
-import { isKnownThing, isSameThing } from "../../convex/lib/aisleWords";
+import { aisleOf, isKnownThing, isSameThing } from "../../convex/lib/aisleWords";
 import { MAX_ITEM_AMOUNT, MAX_ITEM_NAME, type ItemFields } from "../../convex/lib/shoppingRules";
+import { wordsOf } from "../../convex/lib/taskRules";
 import { NUMBER, PACKS, SHORT, splitAmount } from "./itemLines";
 import { readLines } from "./pastedLines";
 
@@ -33,13 +34,14 @@ export function partsOf(text: string, keepMarks = false): Part[] {
 // In a Recipe a number in front is an amount, and so are the measures of a kitchen,
 // which a list of shopping seldom has.
 const KITCHEN: Record<string, string> = {
-  clove: "cloves", cup: "cups", dash: "dashes", drop: "drops", ear: "ears", handful: "handfuls", knob: "knobs", pinch: "pinches", splash: "splashes", sprig: "sprigs", stalk: "stalks", tablespoon: "tablespoons", teaspoon: "teaspoons", ...PACKS,
+  clove: "cloves", cup: "cups", dash: "dashes", drop: "drops", ear: "ears", envelope: "envelopes", gram: "grams", handful: "handfuls", kilo: "kilos", kilogram: "kilograms", knob: "knobs", pinch: "pinches", splash: "splashes", sprig: "sprigs", stalk: "stalks", tablespoon: "tablespoons", teaspoon: "teaspoons", ...PACKS,
 };
 const anyOf = (words: readonly string[]) => `(?:${[...words].sort((a, b) => b.length - a.length).join("|")})`;
 const PACK = anyOf([...Object.values(KITCHEN), ...Object.keys(KITCHEN)]);
 const SIZE = "(?:extra[- ]large|large|medium[- ]sized|medium|small|big|ripe|heaped|heaping|level|scant|good|generous|few)";
 const MANY = `(?:${NUMBER}(?: (?:to|or) ${NUMBER})?)`;
-const SHORTS = String.raw`(?:${SHORT}|fl\.? oz|tbsps?|tsps?)\.?`;
+// "1 t salt", "2 T. butter" and "1 c flour" are how a card writes spoons and cups.
+const SHORTS = String.raw`(?:${SHORT}|fl\.? oz|tbsps?|tsps?|tbs|gr|mls|pkgs?|pts|qts|[ct])\.?`;
 const UNIT = String.raw`(?:(?:[1-9]\d? ?[x×] ?)?${MANY} ?${SHORTS}|(?:[1-9]\d? )?${NUMBER}-(?:${SHORTS}|ounce|pound|inch))`;
 // "1 cup (240 ml)", "1 (14 oz) can" and "1 14-oz can" are one amount each.
 const NOTE = String.raw`(?: \([^()]*\))?`;
@@ -55,6 +57,9 @@ const MEASURED = [
 const COUNTED = new RegExp(`^(?<amount>${MANY}(?: ${SIZE})?${NOTE}) (?:an? )?${NAME}$`, "i");
 const IN_WORDS = new RegExp(`^(?<amount>${ONE}|two|three|four|five|six)(?<size> ${SIZE})? ${NAME}$`, "i");
 const ONLY_PACK = new RegExp(`^(?:${PACK}|${SHORTS})$`, "i");
+// What is left of "1 lb 4 oz beef" and "2 eggs + 1 yolk" holds one more amount. "2% milk"
+// and "80/20 ground beef" do not.
+const ONE_MORE = new RegExp(String.raw`(?:^|[\s,;+&(]|\p{L}/)${NUMBER}(?: ?${SHORTS})?(?![^\s,;)])`, "iu");
 // "3 garlic cloves" is garlic.
 const PART_LAST = /^(?<name>.+) (?<part>cloves?|stalks?|sprigs?|ears?)$/i;
 
@@ -105,21 +110,25 @@ function amountAndName(line: string): ItemFields {
   return splitAmount(line);
 }
 
+// Crushed tomatoes, minced beef and sliced turkey are bought as such.
+const isBoughtSo = (work: string, thing: string) => /^crushed$/i.test(work) || aisleOf({ words: wordsOf(thing) }) === "meat";
+
 // As much as an Item holds, cut between two words.
 const cut = (text: string, most: number) => (text.length <= most ? text : `${text.slice(0, most - 1).replace(/\s+\S*$/, "")}…`);
 
 // `work` is what was taken away from the line, for whoever looks whether that is right.
 export type ToBuy = ItemFields & { work: string };
+export const withoutComma = (work: string) => work.replace(/^[\s,]+/, "");
 
 // "2 onions, chopped" is two onions. What this does not understand is the name as it
-// stands.
+// stands, and so is a line with two amounts: half of them would be a wrong one.
 export function toBuy(line: string): ToBuy {
   const { rest, work } = withoutWork(line);
   let { name, amount } = amountAndName(rest);
   let done = work;
   const [, doneFirst, thing] = DONE_FIRST.exec(name) ?? [];
   // Chopped tomatoes in a can are what is bought.
-  if (thing && isKnownThing(thing) && !isKnownThing(name) && !/\b(?:cans?|tins?|jars?|packs?|packages?|bags?)\b/i.test(amount ?? "")) {
+  if (thing && isKnownThing(thing) && !isKnownThing(name) && !isBoughtSo(doneFirst, thing) && !/\b(?:cans?|tins?|jars?|packs?|packages?|bags?)\b/i.test(amount ?? "")) {
     name = thing;
     done = [doneFirst, work].filter((one) => one !== "").join(work.startsWith(",") ? "" : " ");
   }
@@ -128,6 +137,7 @@ export function toBuy(line: string): ToBuy {
     name = before;
     amount = amount === undefined ? about : `${amount} (${about})`;
   }
+  if (amount !== undefined && ONE_MORE.test(name)) return { name: cut(rest, MAX_ITEM_NAME), work };
   return { name: cut(name, MAX_ITEM_NAME), ...(amount !== undefined && { amount: cut(amount, MAX_ITEM_AMOUNT) }), work: done };
 }
 
@@ -139,8 +149,13 @@ export function thingsToBuy(ingredients: string, onList: readonly string[]): (To
     const one = toBuy(text);
     const name = onList.find((there) => isSameThing(there, one.name)) ?? one.name;
     const was = things.find((other) => isSameThing(other.name, name));
-    if (!was) things.push({ ...one, name, number });
-    else if (one.amount !== undefined) was.amount = was.amount === undefined ? one.amount : `${was.amount} + ${one.amount}`;
+    if (!was) {
+      things.push({ ...one, name, number });
+      continue;
+    }
+    if (one.amount !== undefined) was.amount = was.amount === undefined ? one.amount : `${was.amount} + ${one.amount}`;
+    const work = withoutComma(one.work);
+    if (work !== "" && !was.work.includes(work)) was.work = was.work === "" ? work : `${was.work}; ${work}`;
   }
   return things.map(({ amount, ...one }) => ({ ...one, ...(amount !== undefined && { amount: cut(amount, MAX_ITEM_AMOUNT) }) }));
 }
