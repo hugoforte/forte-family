@@ -100,7 +100,8 @@ function* scriptsOf(html: string): Generator<string> {
     ends.lastIndex = begins.lastIndex;
     const end = ends.exec(html);
     if (!end) return;
-    if (/\btype\s*=\s*["']?\s*application\/ld(?:\+|&#x2b;|&#43;)json/i.test(begin[1].slice(0, 1_000))) yield html.slice(begins.lastIndex, end.index);
+    // No two parts that take spaces are side by side, or it tries each way to share them.
+    if (/\btype\s*=\s*(?:["']\s*)?application\/ld(?:\+|&#x2b;|&#43;)json/i.test(begin[1])) yield html.slice(begins.lastIndex, end.index);
     begins.lastIndex = ends.lastIndex;
   }
 }

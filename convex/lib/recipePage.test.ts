@@ -153,11 +153,20 @@ describe("a page that harms", () => {
     expect(find([...things, PIE])).toBeNull();
   });
 
+  // Read again and again, one of them is over in no time, and all of a page take seconds.
+  it("has nothing but spaces where each script says what it is", () => {
+    const html = many(`<script type=${" ".repeat(990)}></script>`);
+    const began = performance.now();
+    expect(findRecipe(html).recipe).toBeNull();
+    expect(performance.now() - began).toBeLessThan(1_000);
+  });
+
   // Each of these takes minutes when one part of the page is read again and again.
   it.each<[string, () => string]>([
     ["scripts that begin", () => many("<script ")],
     ["scripts that never end", () => many("<script>")],
-    ["scripts of JSON", () => many('<script type="application/ld+json">{"@type":"Recipe"}</script>')],
+    ["spaces in one script", () => `<script type=${many(" ")}></script>`],
+    ["scripts of JSON",() => many('<script type="application/ld+json">{"@type":"Recipe"}</script>')],
     ["quotes in JSON that never end", () => script(`{"a":"${many('\\"')}`)],
     ["titles", () => many("<title ") + many("<title>")],
     ["metas", () => `<meta property="og:title" ${many("content= ")}>${many("<meta ")}`],
