@@ -520,29 +520,111 @@ describe("who sees a Project", () => {
     expect((await all(f.t)).map((task) => task.shownTo)).toEqual([undefined, undefined]);
   });
 
-  it("when fewer do, leaves nobody with a Task that they cannot see", async () => {
+  it("when fewer do, leaves nobody with a Task that they cannot see, and takes from nobody what they added", async () => {
     const f = await everybody();
     const { pat, alex, sam, robin } = f.ids;
-    const { _id } = await start(f, "pat");
-    const made: [Person, string | undefined][] = [["pat", sam], ["sam", sam], ["sam", undefined], ["robin", robin], ["alex", alex], ["pat", alex], ["pat", undefined]];
-    for (const [person, assigneeId] of made) await add(f, person, { projectId: _id, assigneeId: assigneeId as Id<"members"> });
+    const { _id, sections: [buy] } = await start(f, "pat");
+    const made: [Person, string | undefined][] = [["pat", sam], ["sam", sam], ["sam", undefined], ["robin", robin], ["alex", alex], ["pat", alex], ["pat", undefined], ["alex", undefined]];
+    for (const [i, [person, assigneeId]] of made.entries()) await add(f, person, { title: `Number ${i}`, projectId: _id, sectionId: buy.id, assigneeId: assigneeId as Id<"members"> });
     const [ofSam] = (await all(f.t)).filter((task) => task.assigneeId === sam);
     await f.as.sam.mutation(api.tasks.tick, { taskId: ofSam._id, done: true });
+    const now = async () => (await all(f.t)).map((task) => [task.ownerId, task.assigneeId, task.projectId === _id && task.sectionId === buy.id ? "in it" : [task.projectId, task.sectionId, task.shownTo], task.version]);
+    const out = (shownTo: string) => [undefined, undefined, shownTo];
     await alter(f, "pat", _id, { shownTo: "parents" });
-    expect((await all(f.t)).map(({ ownerId, assigneeId, version }) => [ownerId, assigneeId, version])).toEqual([
-      [pat, undefined, 2],
-      [pat, undefined, 2],
-      [pat, undefined, 2],
-      [pat, undefined, 2],
-      [alex, alex, 1],
-      [pat, alex, 1],
-      [pat, undefined, 1],
-    ]);
+    const samsAndRobins = [
+      [sam, sam, out("owner"), 2],
+      [sam, undefined, out("owner"), 2],
+      [robin, robin, out("owner"), 2],
+    ];
+    expect(await now()).toEqual([[pat, undefined, "in it", 2], ...samsAndRobins, [alex, alex, "in it", 1], [pat, alex, "in it", 1], [pat, undefined, "in it", 1], [alex, undefined, "in it", 1]]);
+    expect(await counts(f, _id)).toEqual([4, 1]);
     await alter(f, "pat", _id, { shownTo: "owner" });
-    expect((await all(f.t)).every((task) => task.ownerId === pat && task.assigneeId === undefined)).toBe(true);
-    expect(await counts(f, _id)).toEqual([6, 1]);
-    // Nobody else has any of it left on a list.
-    for (const person of ["alex", "sam", "robin"] as const) expect([person, await titles(f, person, "mine"), await titles(f, person)]).toEqual([person, [], []]);
+    expect(await now()).toEqual([[pat, undefined, "in it", 2], ...samsAndRobins, [alex, alex, out("parents"), 2], [pat, undefined, "in it", 2], [pat, undefined, "in it", 1], [alex, undefined, out("parents"), 2]]);
+    expect(await counts(f, _id)).toEqual([2, 1]);
+    // Each has what they added on their own list, and no word of the Project.
+    for (const [person, mine] of [["alex", ["Number 4", "Number 7"]], ["sam", ["Number 1", "Number 2"]], ["robin", ["Number 3"]]] as const) {
+      expect([person, await titles(f, person, "mine")]).toEqual([person, mine]);
+      const { tasks } = await f.as[person].query(api.tasks.list, { whose: "mine", limit: 50 });
+      expect(tasks.every((task) => task.project === undefined)).toBe(true);
+    }
+  });
+
+  it("when fewer do, shows what leaves it to nobody who did not see it, with its notes, its steps and its tick", async () => {
+    const f = await everybody();
+    for (const [owner, was, will, author, seers] of [
+      ["pat", "everyone", "owner", "alex", ["pat", "alex"]],
+      ["pat", "everyone", "owner", "sam", ["pat", "alex", "sam"]],
+      ["pat", "everyone", "parents", "sam", ["pat", "alex", "sam"]],
+      ["pat", "parents", "owner", "alex", ["pat", "alex"]],
+      ["sam", "everyone", "owner", "robin", ["pat", "alex", "robin"]],
+    ] as const) {
+      const { _id } = await start(f, owner, { shownTo: was });
+      const taskId = await add(f, author, { title: "One", projectId: _id, shownTo: was, assigneeId: f.ids[author], dueDay: TODAY, notes: "By hand", subtasks: [{ title: "First" }] });
+      const [step] = (await read(f, taskId, author)).subtasks;
+      await f.as[author].mutation(api.tasks.tick, { taskId, subtaskId: step.id, done: true });
+      await f.as[author].mutation(api.tasks.tick, { taskId, done: true });
+      // A Parent may say so of a Child's, too.
+      await alter(f, "pat", _id, { shownTo: will });
+      for (const person of PEOPLE) {
+        const task = await read(f, taskId, person).catch(() => null);
+        expect([owner, was, will, author, person, task !== null]).toEqual([owner, was, will, author, person, (seers as readonly string[]).includes(person)]);
+      }
+      expect(await read(f, taskId, author)).toMatchObject({ title: "One", assignee: { _id: f.ids[author] }, dueDay: TODAY, notes: "By hand", subtasks: [{ title: "First", done: true }], isDone: true, change: "allow", mayChooseWhoSees: true });
+    }
+  });
+
+  it("when fewer do, leaves a Task that goes out to whom it is for only when they see it there", async () => {
+    const f = await everybody();
+    const { _id } = await start(f, "pat");
+    const [toAlex, toSam] = [await put(f, "one", { ownerId: f.ids.robin, projectId: _id, assigneeId: f.ids.alex }), await put(f, "two", { ownerId: f.ids.robin, projectId: _id, assigneeId: f.ids.sam })];
+    await alter(f, "pat", _id, { shownTo: "owner" });
+    expect([(await read(f, toAlex, "robin")).assignee?.name, (await read(f, toSam, "robin")).assignee]).toEqual(["Alex", undefined]);
+  });
+
+  it("when fewer do, takes nothing out for those who did not see it before", async () => {
+    const f = await everybody();
+    // A word of a later version, which shows the Project to its Owner alone.
+    const _id = await putProject(f, "unknown", { ownerId: f.ids.pat, shownTo: "neighbors" });
+    const sams = await put(f, "sams", { ownerId: f.ids.sam, projectId: _id });
+    await alter(f, "pat", _id, { shownTo: "owner" });
+    for (const person of ["alex", "sam", "robin"] as const) expect(await refusal(read(f, sams, person))).toBe(NO_SUCH_TASK);
+    expect((await read(f, sams)).project?._id).toBe(_id);
+  });
+
+  it("when fewer do, is refused when somebody added one that would leave, and the two at once end alike", async () => {
+    const f = await everybody();
+    const { _id } = await start(f, "pat");
+    await add(f, "sam", { projectId: _id });
+    const told = await edit(f, _id, { shownTo: "owner" });
+    const second = await add(f, "sam", { title: "Meanwhile", projectId: _id });
+    expect(await refusal(f.as.pat.mutation(api.projects.change, told))).toBe("This Project changed since; look at it again");
+    expect((await read(f, second)).project?._id).toBe(_id);
+    const again = await edit(f, _id, { shownTo: "owner" });
+    const both = await Promise.all([refusal(f.as.pat.mutation(api.projects.change, again)), refusal(f.as.sam.mutation(api.tasks.add, { ...MILK, projectId: _id }))]);
+    // Whichever came first, the other one was refused.
+    expect(both.filter((said) => said === "no refusal")).toHaveLength(1);
+  });
+
+  it("when fewer do, says so to a Parent whose Tasks left it, and names neither it nor them", async () => {
+    const f = await everybody();
+    const { _id } = await start(f, "pat");
+    for (const person of ["alex", "alex", "sam", "pat"] as const) await add(f, person, { projectId: _id });
+    const before = await lines(f);
+    await alter(f, "pat", _id, { shownTo: "owner" });
+    const said = await lines(f);
+    // Sam reads no Activity, so a line would tell only the others.
+    expect(said.slice(0, said.length - before.length)).toEqual(["Pat took 2 Tasks that Alex added out of a Project. Alex still has them"]);
+  });
+
+  it("when fewer do, tells the Parent who is asked which Tasks leave it", async () => {
+    const f = await everybody();
+    const { _id } = await start(f, "sam");
+    for (const person of ["sam", "robin", "pat"] as const) await add(f, person, { projectId: _id });
+    expect(await alter(f, "sam", _id, { shownTo: "owner" })).toMatchObject({ status: "proposed" });
+    expect((await waiting(f)).map((p) => p.summary)).toEqual(["Change the Project Paint the shed: shown to the Parents only with its 2 Tasks, without 1 Task that Robin added and keeps"]);
+    await approve(f);
+    expect(await titles(f, "robin", "mine")).toEqual(["Buy milk"]);
+    expect(await counts(f, _id, "sam")).toEqual([2, 0]);
   });
 
   it("when fewer do, declines what they asked for about it and each Task in it, and of nobody else", async () => {
@@ -562,6 +644,19 @@ describe("who sees a Project", () => {
     expect((await waiting(f)).map((p) => p.summary)).toEqual(["Change the Task Mine: title Mine too", "Change the Project Lego: name Duplo"]);
   });
 
+  it("when fewer do, declines what anyone asked for about a Task that leaves it, which is in another place now", async () => {
+    const f = await everybody();
+    const { _id } = await start(f, "sam");
+    const robins = await add(f, "robin", { projectId: _id });
+    const pats = await add(f, "pat", { projectId: _id });
+    // Sam still sees the Project, and no longer this Task; Robin the other way.
+    await change(f, "sam", robins, { title: "Sam's idea" });
+    await change(f, "robin", robins, { title: "Robin's idea", assigneeId: f.ids.pat });
+    await change(f, "sam", pats, { title: "Sam's other idea" });
+    await alter(f, "pat", _id, { shownTo: "owner" });
+    expect((await waiting(f)).map((p) => p.summary)).toEqual(["Change the Task Buy milk: title Sam's other idea"]);
+  });
+
   it("is a Child's to change alone only as long as no Task in it is someone else's", async () => {
     const f = await everybody();
     const { _id } = await start(f, "sam", { shownTo: "owner" });
@@ -576,10 +671,11 @@ describe("who sees a Project", () => {
     expect(await alter(f, "sam", _id, { shownTo: "everyone", name: "Lego castle" })).toEqual({ status: "applied" });
     expect(await alter(f, "sam", _id, { shownTo: "owner" })).toMatchObject({ status: "proposed" });
     expect(await remove(f, "sam", _id)).toMatchObject({ status: "proposed" });
-    expect((await waiting(f)).map((p) => p.summary)).toEqual(["Change the Project Lego castle: shown to the Parents only with its 2 Tasks", "Delete the Project Lego castle with its 2 Tasks"]);
+    expect((await waiting(f)).map((p) => p.summary)).toEqual(["Change the Project Lego castle: shown to the Parents only with its 1 Task, without 1 Task that Robin added and keeps", "Delete the Project Lego castle with its 2 Tasks"]);
     await approve(f);
     expect(await refusal(open(f, _id, "robin"))).toBe(NO_SUCH_PROJECT);
-    expect(await read(f, robins, "sam")).toMatchObject({ owner: { name: "Sam" }, doneBy: "Robin" });
+    expect(await read(f, robins, "robin")).toMatchObject({ owner: { name: "Robin" }, doneBy: "Robin" });
+    expect(await refusal(read(f, robins, "sam"))).toBe(NO_SUCH_TASK);
     // A Parent does it for them.
     await add(f, "alex", { projectId: _id, shownTo: "owner" });
     expect(await alter(f, "alex", _id, { shownTo: "parents" })).toEqual({ status: "applied" });
@@ -950,7 +1046,7 @@ describe("within what Convex lets one run read and write", () => {
   const MB = 1024 * 1024;
   // A Project of Pat's with so many Tasks, each as long as it can be, of letters
   // that take three bytes each.
-  const full = async (count: number, hasDetails: boolean) => {
+  const full = async (count: number, hasDetails: boolean, by: Person = "sam") => {
     const f = await familyIn(convexTest({ schema, modules, transactionLimits: true }));
     const sections = Array.from({ length: MAX_SECTIONS }, (_, i) => ({ id: `s${i}`, name: `S${i}` }));
     const openCount = Math.min(count, MAX_OPEN_IN_PROJECT);
@@ -962,7 +1058,7 @@ describe("within what Convex lets one run read and write", () => {
         for (let i = from; i < Math.min(count, from + 200); i++) {
           const doneAt = i < openCount ? undefined : NOW - i;
           const taskId = await ctx.db.insert("tasks", {
-            ...{ title, ownerId: f.ids.sam, assigneeId: f.ids.robin, projectId: _id, sectionId: `s${i % MAX_SECTIONS}`, status: doneAt ? "done" : "open", doneAt },
+            ...{ title, ownerId: f.ids[by], assigneeId: f.ids.robin, projectId: _id, sectionId: `s${i % MAX_SECTIONS}`, status: doneAt ? "done" : "open", doneAt },
             ...{ hasNotes: hasDetails, subtasksTotal: hasDetails ? MAX_SUBTASKS : 0, subtasksDone: 0, sortAt: sortAtOf({ doneAt }), version: 1 },
           });
           if (hasDetails) await ctx.db.insert("taskDetails", { taskId, ...details });
@@ -997,7 +1093,16 @@ describe("within what Convex lets one run read and write", () => {
     expect(used).toBeLessThan(1 * MB);
     expect(await alter(f, "pat", _id, { shownTo: "parents", sections: [] })).toEqual({ status: "applied" });
     const tasks = await f.t.run(async (ctx) => await ctx.db.query("tasks").collect());
-    expect(tasks.every((task: Doc<"tasks">) => task.ownerId === f.ids.pat && task.assigneeId === undefined && task.sectionId === undefined)).toBe(true);
+    // All of them are Sam's, and were for Robin.
+    expect(tasks.every((task: Doc<"tasks">) => task.ownerId === f.ids.sam && task.projectId === undefined && task.assigneeId === undefined && task.sectionId === undefined)).toBe(true);
+    expect(await counts(f, _id)).toEqual([0, 0]);
+  });
+
+  it("a Project as full as it can be keeps its Owner's Tasks when it is shown to fewer, and is deleted with them", async () => {
+    const { f, _id } = await full(MAX_IN_PROJECT, false, "pat");
+    expect(await alter(f, "pat", _id, { shownTo: "parents", sections: [] })).toEqual({ status: "applied" });
+    const tasks = await f.t.run(async (ctx) => await ctx.db.query("tasks").collect());
+    expect(tasks.every((task: Doc<"tasks">) => task.projectId === _id && task.assigneeId === undefined && task.sectionId === undefined)).toBe(true);
     await remove(f, "pat", _id);
     await settle(f.t);
     expect(await all(f.t)).toHaveLength(0);
@@ -1022,6 +1127,22 @@ describe("within what Convex lets one run read and write", () => {
     await settle(f.t);
     expect((await projects(f.t)).map(({ name, ownerId, status }) => [name, ownerId, status])).toEqual([["Name-of-everyone", f.ids.pat, "finished"]]);
     expect((await all(f.t)).map(({ title, ownerId }) => [title, ownerId])).toEqual([["Title-of-everyone", f.ids.pat]]);
+  });
+
+  it("a Child who leaves takes along no Task that a Parent added to their Private Project", async () => {
+    const f = await everybody();
+    const { _id } = await start(f, "sam", { shownTo: "owner" });
+    const place = { projectId: _id, shownTo: "owner" as const };
+    const alexs = await add(f, "alex", { ...place, title: "Alex's", notes: "By hand", assigneeId: f.ids.sam });
+    for (const person of ["sam", "pat"] as const) await add(f, person, { ...place, title: `Of ${person}` });
+    const before = await lines(f);
+    expect(await f.as.pat.query(api.tasks.thatGo, { memberId: f.ids.sam })).toEqual({ privateTasks: 1, privateProjects: 1 });
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
+    await settle(f.t);
+    expect((await all(f.t)).map((task) => [task.title, task.projectId, task.assigneeId, task.shownTo])).toEqual([["Alex's", undefined, undefined, "parents"], ["Of pat", undefined, undefined, "parents"]]);
+    expect(await read(f, alexs, "alex")).toMatchObject({ owner: { name: "Alex" }, notes: "By hand" });
+    const said = await lines(f);
+    expect(said.slice(0, said.length - before.length)).toEqual(["Pat took 1 Task that Alex added out of a Project. Alex still has it"]);
   });
 
   // An open page asks again after every tick.

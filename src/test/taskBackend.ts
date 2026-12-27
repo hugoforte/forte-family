@@ -48,7 +48,7 @@ const START = {
   // Instead of the answer to a query, by its name: "loading", or an Error.
   answers: {} as Record<string, unknown>,
   calls: [] as [string, unknown][],
-  // How long the list was asked for, in turn.
+  // How long the list, or the done ones of a Project, was asked for, in turn.
   limits: [] as number[],
   failure: null as Error | null,
   // A change waits for this, when a test sets it.
@@ -162,6 +162,7 @@ const holdsOthers = (p: StoredProject) => inside(p).some((t) => t.ownerId !== p.
 function oneProject({ projectId, doneLimit }: Asked) {
   const p = seenProjects().find(({ _id }) => _id === projectId);
   if (!p) return refused("Project");
+  if (backend.limits.at(-1) !== doneLimit) backend.limits.push(doneLimit);
   const viewer = viewerNow();
   const { ownerId } = p;
   const tasks = inOrder(inside(p));

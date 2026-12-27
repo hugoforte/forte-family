@@ -43,7 +43,10 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   const pathname = `/tasks/project/${id}`;
   const { message, typed, put } = useTaskPage(pathname);
   const { put: putOnList } = useTaskPage(PROJECTS_PATH);
-  const [doneLimit, setDoneLimit] = useState(DONE_SHOWN);
+  const [doneShown, setDoneShown] = useState(DONE_SHOWN);
+  // The question before others see it says whose Tasks leave it, done ones too.
+  const isShownAnew = open.form?.whose === id && open.form.typed.shownTo !== open.form.start.shownTo;
+  const doneLimit = isShownAnew ? MAX_IN_PROJECT : doneShown;
   // Not useQuery, which throws: what is typed stays in sight when it fails.
   const queries = useMemo((): RequestForQueries => ({ project: { query: api.projects.project, args: { projectId: id, doneLimit } } }), [id, doneLimit]);
   const answer = useQueries(queries).project as Project | Error | undefined;
@@ -137,7 +140,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
         }}
         onFinish={() => void finish(live)}
         onDelete={() => void deleteIt(live)}
-        onShowDone={() => setDoneLimit(MAX_IN_PROJECT)}
+        onShowDone={() => setDoneShown(MAX_IN_PROJECT)}
       />
     </div>
   );

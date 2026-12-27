@@ -9,7 +9,7 @@ import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { ProjectDot } from "../design/tasksUi";
 import { userMessage } from "../lib/errors";
-import { askBeforeShowing, COLOR_NAMES, seenChoices, seenText, tasksText } from "../lib/tasks";
+import { askBeforeShowing, COLOR_NAMES, leavingText, seenChoices, seenText, tasksText } from "../lib/tasks";
 import { LineFields } from "./LineFields";
 import { useOpenProject, type Project, type TypedProject } from "./openProject";
 import { Fact } from "./TaskFacts";
@@ -63,8 +63,11 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
     if (!members) throw new ConvexError("The Family did not load yet. Try again in a moment");
     const count = current.openCount + current.doneCount;
     const what = `“${current.name}”${count === 0 ? "" : ` and its ${tasksText(count)}`}`;
-    const whose = current.ownerId === viewer._id ? "yours" : `${current.owner?.name}'s`;
-    const question = askBeforeShowing(members, what, current, { ...current, shownTo: typed.shownTo }, count === 0 ? "" : ` What was given to them there is for Anyone then, and what they added is ${whose}.`);
+    // Project.tsx asks for all of them once somebody else is to see it.
+    const tasks = [...current.tasks, ...current.done];
+    if (tasks.length < count) throw new ConvexError("The Tasks did not load yet. Try again in a moment");
+    const will = { ...current, shownTo: typed.shownTo };
+    const question = askBeforeShowing(members, what, current, will, leavingText(members, tasks, current, will));
     return question === null || window.confirm(question);
   }
 

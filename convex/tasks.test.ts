@@ -909,17 +909,18 @@ describe("a Member who leaves", () => {
     const { as, ids, made, projects } = f;
     const doneOne = await put(f, "samsDone", { ownerId: ids.sam, shownTo: "owner", status: "done", doneAt: NOW });
     const robins = await put(f, "robinsForSam", { ownerId: ids.robin, shownTo: "everyone", assigneeId: ids.sam, status: "done", doneAt: NOW, doneById: ids.sam });
-    // Those in a Private Project are among them, Pat's and the done ones too, and
-    // those in a Project that others see are not.
+    // Those in a Private Project are among them, the done ones too. Pat's there,
+    // and those in a Project that others see, are not.
     const doneInOwn = await put(f, "samsDoneInOwn", { ownerId: ids.sam, projectId: projects.samsOwn, status: "done", doneAt: NOW });
     const shared = await putProject(f, "samsForEveryone", { ownerId: ids.sam, shownTo: "everyone" });
     const doneInShared = await put(f, "samsDoneInShared", { ownerId: ids.sam, projectId: shared, status: "done", doneAt: NOW });
-    expect(await as.alex.query(api.tasks.thatGo, { memberId: ids.sam })).toEqual({ privateTasks: 8, privateProjects: 2 });
+    expect(await as.alex.query(api.tasks.thatGo, { memberId: ids.sam })).toEqual({ privateTasks: 7, privateProjects: 2 });
     await as.alex.mutation(api.members.remove, { memberId: ids.sam });
     await f.t.finishAllScheduledFunctions(vi.runAllTimers);
     const rows = await all(f.t);
     const left = (id: Id<"tasks">) => rows.find((task) => task._id === id);
-    for (const id of [made.samsOwn, made.samsGivenToPat, made.samsUnknown, made.patsInSamsOwn, made.samsInSamsOwnForPat, made.samsInSamsUnknown, doneOne, doneInOwn]) expect(left(id)).toBeUndefined();
+    for (const id of [made.samsOwn, made.samsGivenToPat, made.samsUnknown, made.samsInSamsOwnForPat, made.samsInSamsUnknown, doneOne, doneInOwn]) expect(left(id)).toBeUndefined();
+    expect(left(made.patsInSamsOwn)).toMatchObject({ ownerId: ids.pat, shownTo: "parents", version: 2 });
     expect(left(doneInShared)).toMatchObject({ ownerId: ids.alex, projectId: shared });
     for (const id of [made.samsForEveryone, made.samsForParents]) expect(left(id)).toMatchObject({ ownerId: ids.alex, version: 2 });
     expect(left(made.samsInPatsForEveryone)).toMatchObject({ ownerId: ids.alex, projectId: projects.patsForEveryone, sectionId: "buy" });
@@ -932,7 +933,7 @@ describe("a Member who leaves", () => {
     // Nothing is left of what went, and what stayed still opens.
     expect(await f.t.run(async (ctx) => (await ctx.db.query("taskDetails").collect()).length)).toBe(rows.length);
     expect((await read(f, robins, "robin")).doneBy).toBeUndefined();
-    expect((await as.pat.query(api.tasks.list, { whose: "everyone", limit: 50 })).tasks).toHaveLength(10);
+    expect((await as.pat.query(api.tasks.list, { whose: "everyone", limit: 50 })).tasks).toHaveLength(11);
   });
 
   it("who is a Parent has no number told of them, nor whether there is any", async () => {
@@ -1016,7 +1017,7 @@ describe("a Member who leaves", () => {
     await f.t.finishAllScheduledFunctions(vi.runAllTimers);
     const rows = await all(f.t);
     expect(rows.filter((task) => many.includes(task._id) || task.ownerId === ids.sam)).toEqual([]);
-    const gone = ["samsOwn", "samsGivenToPat", "samsUnknown", "patsInSamsOwn", "samsInSamsOwnForPat", "samsInSamsUnknown"];
+    const gone = ["samsOwn", "samsGivenToPat", "samsUnknown", "samsInSamsOwnForPat", "samsInSamsUnknown"];
     expect(rows.map((task) => task._id).sort()).toEqual(KEYS.filter((key) => !gone.includes(key)).map((key) => made[key]).sort());
     expect(await f.t.run(async (ctx) => (await ctx.db.query("taskDetails").collect()).length)).toBe(rows.length);
   });

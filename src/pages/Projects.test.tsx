@@ -574,8 +574,37 @@ describe("the form of a Project", () => {
     type("Who sees it", "parents");
     await press("Save");
     expect(confirmed).toHaveBeenCalledExactlyOnceWith(
-      "Theo Marlowe and Mia Marlowe will no longer see “Paint the shed” and its 5 Tasks. What was given to them there is for Anyone then, and what they added is yours. Go on?",
+      "Theo Marlowe and Mia Marlowe will no longer see “Paint the shed” and its 5 Tasks. What was given to them there is for Anyone then. Go on?",
     );
+  });
+
+  it("says how many Tasks leave it and whose they are, done ones that are not on the page too", async () => {
+    backend.tasks = [
+      ...backend.tasks,
+      ...Array.from({ length: 30 }, (_, i) => task(`t${i}`, `Number ${i}`, { projectId: "shed", ownerId: "theo", doneAt: NOW - 90_000 - i })),
+      task("mias", "Pick flowers", { projectId: "shed", ownerId: "mia" }),
+    ];
+    await change();
+    // The page reads all of them only once it has to say how many.
+    expect(backend.limits).toEqual([20]);
+    type("Who sees it", "parents");
+    await press("Save");
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith(
+      "Theo Marlowe and Mia Marlowe will no longer see “Paint the shed” and its 36 Tasks. But 30 Tasks that Theo Marlowe added and 1 Task that Mia Marlowe added leave it and stay theirs, seen by them and the Parents. What else was given to them there is for Anyone then. Go on?",
+    );
+    expect(sent("projects:change")).toMatchObject([{ shownTo: "parents", tasks: 36 }]);
+    expect(backend.limits.slice(0, 2)).toEqual([20, 2000]);
+  });
+
+  it("asks nothing yet while the Tasks that it counts are not here", async () => {
+    backend.tasks = [...backend.tasks, ...Array.from({ length: 30 }, (_, i) => task(`t${i}`, `Number ${i}`, { projectId: "shed", ownerId: "theo", doneAt: NOW - 90_000 - i }))];
+    await change();
+    backend.answers["projects:project"] = "loading";
+    type("Who sees it", "parents");
+    await press("Save");
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("The Tasks did not load yet. Try again in a moment");
+    expect(sent("projects:change")).toEqual([]);
   });
 
   it("names the Child whose Project it is, and says nothing of Tasks where there are none", async () => {
@@ -589,7 +618,7 @@ describe("the form of a Project", () => {
     refresh();
     await press("Save");
     expect(confirmed).toHaveBeenLastCalledWith(
-      "Mia Marlowe will no longer see “Tree hut” and its 1 Task. What was given to them there is for Anyone then, and what they added is Theo Marlowe's. Go on?",
+      "Mia Marlowe will no longer see “Tree hut” and its 1 Task. What was given to them there is for Anyone then. Go on?",
     );
   });
 

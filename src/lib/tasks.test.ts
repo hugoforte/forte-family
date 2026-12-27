@@ -2,7 +2,7 @@
 // and at midnight. The device's time zone is handed in. All Tasks are made up.
 import { describe, expect, it } from "vitest";
 import { atMinutes } from "../../convex/lib/repeat";
-import { askBeforeShowing, countText, doneText, dueText, groupsOf, isLate, sectionsOf, seenChoices, seenText, typedDue, dueOf, type Due } from "./tasks";
+import { askBeforeShowing, countText, doneText, dueText, groupsOf, isLate, leavingText, sectionsOf, seenChoices, seenText, typedDue, dueOf, type Due } from "./tasks";
 
 const NY = "America/New_York";
 const PARIS = "Europe/Paris";
@@ -210,6 +210,15 @@ describe("the question before others see something", () => {
     expect(ask(ofPat("owner"), ofSam("owner"))).toBe("Alex and Sam will see this Task. Go on?");
     expect(ask(ofSam("owner"), ofPat("owner"))).toBe("Alex and Sam will no longer see this Task. It is gone for them. Go on?");
     expect(askBeforeShowing([...FAMILY], "it", ofSam("owner"), { ownerId: "robin", ownerRole: "child", shownTo: "owner" })).toBe("Robin will see it. Sam will no longer see it. Go on?");
+  });
+
+  it("says of a Project which Tasks go out with those who added them", () => {
+    const added = (...by: string[]) => by.map((_id) => ({ owner: { _id, name: _id } }));
+    const text = (...by: string[]) => leavingText(FAMILY, added(...by), ofPat("everyone"), ofPat("parents"));
+    expect(text()).toBe("");
+    expect(text("pat", "alex")).toBe(" What was given to them there is for Anyone then.");
+    expect(text("pat", "sam")).toBe(" But 1 Task that Sam added leaves it and stays theirs, seen by them and the Parents. What else was given to them there is for Anyone then.");
+    expect(text("sam", "robin", "sam")).toBe(" But 2 Tasks that Sam added and 1 Task that Robin added leave it and stay theirs, seen by them and the Parents. What else was given to them there is for Anyone then.");
   });
 
   it("is none where the same people see it", () => {

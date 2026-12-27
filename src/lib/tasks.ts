@@ -158,7 +158,8 @@ export function seenText({ owner: addedBy, shownTo, project }: { owner?: Named; 
 }
 
 // "Theo and Mia"
-const names = (who: readonly Named[]) => new Intl.ListFormat("en-US").format(who.map(({ name }) => name));
+const inWords = (parts: string[]) => new Intl.ListFormat("en-US").format(parts);
+const names = (who: readonly Named[]) => inWords(who.map(({ name }) => name));
 
 // What is asked before something is shown in another way, by name: who will see it
 // and who will not any more. Nothing when that is nobody. `what` is the Task, or
@@ -173,6 +174,21 @@ export function askBeforeShowing(members: readonly (Named & { role: Role })[], w
     ...(fewer.length > 0 ? [`${names(fewer)} will no longer see ${what}.${after}`] : []),
     "Go on?",
   ].join(" ");
+}
+
+// What comes of the Tasks in a Project for those who will no longer see it: what
+// they added goes out with them (convex/lib/projects.ts), and the rest stays.
+export function leavingText(members: readonly (Named & { role: Role })[], tasks: readonly { owner?: Named }[], was: ShownTask, will: ShownTask): string {
+  if (tasks.length === 0) return "";
+  const sees = whoSees(members, will);
+  const theirs = whoSees(members, was)
+    .filter((m) => !sees.includes(m))
+    .map(({ _id, name }) => ({ name, count: tasks.filter(({ owner }) => owner?._id === _id).length }))
+    .filter(({ count }) => count > 0);
+  if (theirs.length === 0) return " What was given to them there is for Anyone then.";
+  const isOne = theirs.length === 1 && theirs[0].count === 1;
+  const what = inWords(theirs.map(({ name, count }) => `${tasksText(count)} that ${name} added`));
+  return ` But ${what} ${isOne ? "leaves it and stays" : "leave it and stay"} theirs, seen by them and the Parents. What else was given to them there is for Anyone then.`;
 }
 
 // --- Words of a Project. ---------------------------------------------------------

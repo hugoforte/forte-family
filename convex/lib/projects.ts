@@ -3,8 +3,8 @@
 // taskAccess.ts first, as whoever asks for it.
 //
 // Who sees a Project sees each Task in it, so a change of one is a change of the
-// other. Nothing here is said to those who cannot see the Project: no line in
-// the Activity, and no refusal of its own.
+// other. Nothing here is said of a Project to those who cannot see it: no line in
+// the Activity that names it, and no refusal of its own.
 import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
@@ -14,7 +14,7 @@ import type { Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { asObject, parseId, parseVersion } from "./parse";
 import type { ProposalKind } from "./proposals";
-import { goesWithItsOwner, holdsOthers, openProject, requireViewer } from "./taskAccess";
+import { goesWithItsOwner, holdsOthers, leavingFrom, openProject, requireViewer } from "./taskAccess";
 import { askAsProject, isOwnersAlone, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
 import { declineAsksOn, deleteSome, memberOf, shownToWords } from "./tasks";
 
@@ -35,7 +35,8 @@ function parseCount(raw: unknown): number {
   if (!Number.isInteger(raw)) throw new ConvexError("tasks is a number");
   return raw as number;
 }
-const withTasks = (count: number) => (count === 0 ? "" : ` with its ${count === 1 ? "1 Task" : `${count} Tasks`}`);
+const tasksWords = (count: number) => (count === 1 ? "1 Task" : `${count} Tasks`);
+const withTasks = (count: number) => (count === 0 ? "" : ` with its ${tasksWords(count)}`);
 
 // A line in the Activity, which both Parents read, so there is none about a
 // Project that its Owner alone sees.
@@ -119,7 +120,37 @@ async function openToChange(ctx: MutationCtx, args: ChangeProject, caller: Calle
     if (!mayChooseWhoSees(viewer, was)) throw new ConvexError("Only the Owner says who sees this Project");
     if (countOf(project) !== args.tasks) throw new ConvexError(CHANGED);
   }
-  return { ...opened, was, shown };
+  const seenBy = whoSees(await allMembers(ctx), shown).map((m) => m._id);
+  return { ...opened, shown, seenBy, leaving: shown.shownTo === project.shownTo ? [] : await leavingFrom(ctx, project, seenBy) };
+}
+
+type Leaving = Awaited<ReturnType<typeof leavingFrom>>;
+
+// Whoever added a Task keeps it when they no longer see the Project: it goes out
+// and is a Task of its own, with all but its section. Its author and the Parents
+// see it from then on. None of them is new, because a Project that somebody can
+// lose was seen by the Parents, and no other Child sees it, from whom the Project
+// was just taken. Whom it was given to keeps it only if they see it so.
+//
+// A Parent reads in the Activity that theirs left, which their own list says too.
+// The line does not name the Project, or say that it is still there. A Child
+// reads no Activity, so of a Child's there is no line.
+async function takeOut(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, project: Doc<"projects">, leaving: Leaving): Promise<ReadonlySet<string>> {
+  const members = await allMembers(ctx);
+  const left = leaving.flatMap(({ tasks }) => tasks);
+  for (const { author, tasks } of leaving) {
+    const shownTo = author.role === "child" ? "owner" : "parents";
+    const seenBy = whoSees(members, { ownerId: author._id, ownerRole: author.role, shownTo }).map((m) => m._id);
+    for (const { _id, assigneeId, version } of tasks) {
+      await ctx.db.patch("tasks", _id, { projectId: undefined, sectionId: undefined, shownTo, ...(assigneeId && !seenBy.includes(assigneeId) && { assigneeId: undefined }), version: version + 1 });
+    }
+    if (author.role === "parent" && author._id !== caller.member._id) {
+      await recordChangeIn(ctx, "tasks", "project.changed", caller, author._id, `took ${tasksWords(tasks.length)} that ${author.name} added out of a Project. ${author.name} still has ${tasks.length === 1 ? "it" : "them"}`);
+    }
+  }
+  const open = left.filter((task) => task.status === "open").length;
+  if (left.length > 0) await ctx.db.patch("projects", project._id, { openCount: project.openCount - open, doneCount: project.doneCount - (left.length - open) });
+  return new Set(left.map((task) => task._id));
 }
 
 const change: ProposalKind<ChangeProject> = {
@@ -139,47 +170,46 @@ const change: ProposalKind<ChangeProject> = {
   check: async (ctx, args, caller) => void (await openToChange(ctx, args, caller)),
   // It says each thing that changes, because the Parent reads nothing else.
   summarize: async (args, ctx, caller) => {
-    const { project, shown } = await openToChange(ctx, args, caller);
+    const { project, shown, leaving } = await openToChange(ctx, args, caller);
     const { sections } = project;
+    const stay = countOf(project) - leaving.flatMap(({ tasks }) => tasks).length;
     const parts = [
       ...(args.name === project.name ? [] : [`name ${args.name}`]),
       ...(args.color === project.color ? [] : [`color ${args.color}`]),
       ...(args.sections.length === sections.length && args.sections.every((s, i) => s.id === sections[i].id && s.name === sections[i].name) ? [] : [sectionsWords(args.sections)]),
-      ...(shown.shownTo === project.shownTo ? [] : [`${shownToWords(shown.shownTo)}${withTasks(countOf(project))}`]),
+      ...(shown.shownTo === project.shownTo ? [] : [`${shownToWords(shown.shownTo)}${withTasks(stay)}`]),
+      ...leaving.map(({ author, tasks }) => `without ${tasksWords(tasks.length)} that ${author.name} added and keeps`),
     ];
     return `Change the Project ${project.name}: ${parts.join(", ") || "nothing new"}`;
   },
   apply: async (ctx, args, proposer, deciding) => {
-    const { project, shown } = await openToChange(ctx, args, proposer);
+    const { project, shown, seenBy, leaving } = await openToChange(ctx, args, proposer);
+    const caller = memberOf(proposer);
     const sections = sectionsFrom(args.sections, project.sections);
     await ctx.db.patch("projects", project._id, { name: args.name, color: args.color, sections, shownTo: shown.shownTo, version: project.version + 1 });
     const isShownAnew = shown.shownTo !== project.shownTo;
-    if (isShownAnew || project.sections.some((s) => !sections.some(({ id }) => id === s.id))) await settleTasksIn(ctx, project, sections, shown);
-    if (isShownAnew) await declineAsksOn(ctx, { projectId: project._id }, shown, memberOf(proposer).member, deciding);
+    const left = await takeOut(ctx, caller, project, leaving);
+    if (isShownAnew || project.sections.some((s) => !sections.some(({ id }) => id === s.id))) await settleTasksIn(ctx, project, sections, seenBy);
+    if (isShownAnew) await declineAsksOn(ctx, { projectId: project._id, left }, shown, caller.member, deciding);
   },
 };
 
-// What a change of the Project does to the Tasks in it. One of a section that is
-// gone is in none. What was given to someone who does not see the Project any
-// more is Anyone's, and what they added becomes its Owner's. The version of a
-// Task counts only the second: a form that is open on one of a section that went
-// is told so when it is saved.
-async function settleTasksIn(ctx: MutationCtx, project: Doc<"projects">, sections: Doc<"projects">["sections"], shown: ShownTask): Promise<void> {
-  const seenBy = new Set(whoSees(await allMembers(ctx), shown).map((m) => m._id));
+// What a change of the Project does to the Tasks that stay in it. One of a
+// section that is gone is in none, and what was given to someone who does not see
+// the Project any more is Anyone's. The version of a Task counts only the second:
+// a form that is open on one of a section that went is told so when it is saved.
+async function settleTasksIn(ctx: MutationCtx, project: Doc<"projects">, sections: Doc<"projects">["sections"], seenBy: readonly Id<"members">[]): Promise<void> {
   const tasks = await ctx.db
     .query("tasks")
     .withIndex("by_project_status_sort", (q) => q.eq("projectId", project._id))
     .collect();
   for (const task of tasks) {
-    const isTaken = task.assigneeId !== undefined && !seenBy.has(task.assigneeId);
-    const isLeft = !seenBy.has(task.ownerId);
+    const isTaken = task.assigneeId !== undefined && !seenBy.includes(task.assigneeId);
     const isOutOfSection = task.sectionId !== undefined && !sections.some((s) => s.id === task.sectionId);
-    if (!isTaken && !isLeft && !isOutOfSection) continue;
+    if (!isTaken && !isOutOfSection) continue;
     await ctx.db.patch("tasks", task._id, {
-      ...(isTaken && { assigneeId: undefined }),
-      ...(isLeft && { ownerId: project.ownerId }),
+      ...(isTaken && { assigneeId: undefined, version: task.version + 1 }),
       ...(isOutOfSection && { sectionId: undefined }),
-      version: task.version + (isTaken || isLeft ? 1 : 0),
     });
   }
 }
@@ -254,7 +284,7 @@ export const PROJECT_KINDS = {
   "project.delete": remove,
 } satisfies Record<string, ProposalKind<any>>;
 
-// A Member leaves: their Private Projects go with them, with every Task in them,
+// A Member leaves: their Private Projects go with them, with their Tasks in them,
 // and what they shared becomes the Projects of the Parent who removes them.
 export async function releaseProjectsOf(ctx: MutationCtx, member: Doc<"members">, parent: Doc<"members">): Promise<void> {
   const owned = await ctx.db
@@ -262,7 +292,10 @@ export async function releaseProjectsOf(ctx: MutationCtx, member: Doc<"members">
     .withIndex("by_owner_status_finished", (q) => q.eq("ownerId", member._id))
     .collect();
   for (const project of owned) {
-    if (goesWithItsOwner(project)) await deleteProject(ctx, project._id);
-    else await ctx.db.patch("projects", project._id, { ownerId: parent._id, version: project.version + 1 });
+    if (goesWithItsOwner(project)) {
+      // What the Parents added to a Child's stays theirs.
+      await takeOut(ctx, { kind: "member", member: parent }, project, await leavingFrom(ctx, project, [member._id]));
+      await deleteProject(ctx, project._id);
+    } else await ctx.db.patch("projects", project._id, { ownerId: parent._id, version: project.version + 1 });
   }
 }

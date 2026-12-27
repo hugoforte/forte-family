@@ -434,6 +434,23 @@ export async function holdsOthers(ctx: QueryCtx, viewer: Viewer, project: Doc<"p
   return false;
 }
 
+// The Tasks that go out of a Project once only these Members see it: what each of
+// the others added who sees it now. Nobody loses what they wrote (projects.ts).
+export async function leavingFrom(ctx: QueryCtx, project: Doc<"projects">, stay: readonly Doc<"members">["_id"][]): Promise<{ author: Doc<"members">; tasks: Doc<"tasks">[] }[]> {
+  const shown = { ...project, ownerRole: await roleOf(ctx, project.ownerId) };
+  const authors = whoSees(await allMembers(ctx), shown).filter((m) => !stay.includes(m._id));
+  const each = await Promise.all(
+    authors.map(async (author) => ({
+      author,
+      tasks: await ctx.db
+        .query("tasks")
+        .withIndex("by_owner_project_status_sort", (q) => q.eq("ownerId", author._id).eq("projectId", project._id))
+        .collect(),
+    })),
+  );
+  return each.filter(({ tasks }) => tasks.length > 0);
+}
+
 // One Project with all its open Tasks, soonest due first, its newest done ones up
 // to the limit, and what the caller may do with it.
 export async function readProject(ctx: QueryCtx, asking: Caller, projectId: string, doneLimit: number) {
@@ -479,7 +496,9 @@ export async function tasksThatGo(ctx: QueryCtx, asking: Caller, memberId: strin
   for await (const project of ctx.db.query("projects").withIndex("by_owner_status_finished", (q) => q.eq("ownerId", id))) {
     if (!goesWithItsOwner(project)) continue;
     privateProjects++;
-    privateTasks += project.openCount + project.doneCount;
+    // What the others added there stays theirs.
+    const kept = (await leavingFrom(ctx, project, [id])).reduce((sum, { tasks }) => sum + tasks.length, 0);
+    privateTasks += project.openCount + project.doneCount - kept;
   }
   return { privateTasks, privateProjects };
 }

@@ -216,8 +216,9 @@ async function recordGiven(ctx: MutationCtx, caller: Caller & { member: Doc<"mem
 // who no longer see it, or for all once it is gone: a yes could not be carried
 // out any more, and would tell the Parent who gives it that the Task is there.
 // `by` is whose change it was. The rows are read as they are now, so a Task that
-// is deleted or moved is named itself.
-export async function declineAsksOn(ctx: MutationCtx, about: { taskId: Id<"tasks"> } | { projectId: Id<"projects"> }, now: ShownTask | "gone", by: Doc<"members">, deciding?: Id<"proposals">): Promise<void> {
+// is deleted or moved is named itself. On one that just `left` the Project,
+// nobody's stays: it was asked of a Task in there.
+export async function declineAsksOn(ctx: MutationCtx, about: { taskId: Id<"tasks"> } | { projectId: Id<"projects">; left?: ReadonlySet<string> }, now: ShownTask | "gone", by: Doc<"members">, deciding?: Id<"proposals">): Promise<void> {
   const isAbout = async (args: Record<string, unknown>): Promise<boolean> => {
     const taskId = typeof args.taskId === "string" ? ctx.db.normalizeId("tasks", args.taskId) : null;
     if ("taskId" in about) return taskId === about.taskId;
@@ -230,9 +231,11 @@ export async function declineAsksOn(ctx: MutationCtx, about: { taskId: Id<"tasks
     .collect();
   for (const proposal of waiting) {
     if (proposal.area !== "tasks" || proposal._id === deciding) continue;
-    if (!(await isAbout(asObject(JSON.parse(proposal.args))))) continue;
+    const args = asObject(JSON.parse(proposal.args));
+    const hasLeft = "left" in about && about.left?.has(String(args.taskId));
+    if (!hasLeft && !(await isAbout(args))) continue;
     const role = proposal.proposerId && (await roleOf(ctx, proposal.proposerId));
-    const seesIt = now !== "gone" && maySeeTask({ kind: proposal.proposerKind, memberId: proposal.proposerId, role, level: "see" }, now);
+    const seesIt = !hasLeft && now !== "gone" && maySeeTask({ kind: proposal.proposerKind, memberId: proposal.proposerId, role, level: "see" }, now);
     if (!seesIt) await markDecided(ctx, proposal, false, by);
   }
 }
