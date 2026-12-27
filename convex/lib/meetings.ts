@@ -1,0 +1,413 @@
+// The agenda of the Family Meeting (glossary, ADR-0019): the only code that reads or
+// writes its tables. What an Agenda Item may say, who sees it and who does what with it
+// is in meetingRules.ts.
+//
+// To everybody but whoever brought it, an Item that everyone sees has no name, no time, no
+// order that means anything and no ID of its row: a row's ID holds the day on which it was
+// made. One for the Parents first is nothing to anybody but the Parents and whoever
+// brought it: a Child's question never even reads its row, so nothing on their page moves
+// when one comes.
+//
+// Nothing here goes to a log, and no refusal says what somebody wrote: Convex logs a
+// refusal.
+import { ConvexError } from "convex/values";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import { allMembers, MAX_MEMBERS } from "../members";
+import { levelFor, requireAccess, type Caller } from "./access";
+import { PROPOSAL_ANSWERED, type Change, type Decision } from "./accessRules";
+import { recordChangeIn } from "./activity";
+import {
+  daysAhead,
+  isForEveryone,
+  isTheirs,
+  MAX_OPEN_OF_ONE,
+  MAX_TALKED,
+  mayDo,
+  maySee,
+  movedBy,
+  parseAgendaItem,
+  parseKeyAndVersion,
+  parseMeetingTime,
+  parseMove,
+  type AgendaFields,
+  type AgendaMove,
+  type Deed,
+  type MeetingTime,
+  type Viewer,
+} from "./meetingRules";
+import { parentIds, sendTo } from "./notify";
+import { asObject } from "./parse";
+import { applyOrPropose, MAX_WAITING_PER_PROPOSER, type ProposalKind } from "./proposals";
+
+type Row = Doc<"agendaItems">;
+type Member = Doc<"members">;
+
+// The caller's part of each change. `version` is that of the Item they saw.
+export type AddAgendaItem = AgendaFields;
+export type TakeOffAgendaItem = { key: string; version: number };
+export type ChangeAgendaItem = AgendaFields & TakeOffAgendaItem;
+export type SetDay = MeetingTime & { version: number };
+
+export const NO_AGENT = "An Agent has no part in Meetings";
+export const NO_SUCH_AGENDA_ITEM = "This is not on the agenda any more";
+export const AGENDA_ITEM_CHANGED = "This changed since. Look at it again";
+export const NOT_YOURS = "Only whoever brought this changes it or takes it off";
+export const NOT_THEIRS = "Only whoever brought this does that, or a Parent";
+export const NOT_NOW = "This cannot be done with it any more. Look at it again";
+export const ASK_A_PARENT = "Your Access to Meetings is Suggest. Ask a Parent to do this";
+export const ONLY_A_PARENT_SETS = "Only a Parent sets the day of the Family Meeting";
+export const DAY_CHANGED = "The day of the Family Meeting changed since. Look at it again";
+export const ONLY_A_PARENT_DECIDES = "Only a Parent decides a Proposal";
+const NOT_ASKED = "This Proposal is not about the agenda, or was decided already";
+
+// --- Who asks. -----------------------------------------------------------------------
+
+// No Agent, whatever its Access: what an Agent reads leaves the Family.
+function memberOf(caller: Caller): Member {
+  if (caller.kind !== "member") throw new ConvexError(NO_AGENT);
+  return caller.member;
+}
+
+async function viewerWith(ctx: QueryCtx, caller: Caller, operation: "read" | "doOwn"): Promise<Viewer & { member: Member; memberId: Id<"members"> }> {
+  const member = memberOf(caller);
+  await requireAccess(ctx, caller, "meetings", operation);
+  return { member, memberId: member._id, role: member.role, level: await levelFor(ctx, caller, "meetings") };
+}
+
+export async function hasMeetings(ctx: QueryCtx, caller: Caller): Promise<boolean> {
+  return (await levelFor(ctx, { kind: "member", member: memberOf(caller) }, "meetings")) !== "off";
+}
+
+// --- Reading. ------------------------------------------------------------------------
+
+export type ShownItem = {
+  key: string;
+  text: string;
+  isYours: boolean;
+  may: Deed[];
+  // For whoever does something with it, and not for the others: it says how often it was
+  // changed.
+  version?: number;
+  // A Parent wants to talk about it first.
+  isApart?: true;
+  // Who brought it: only of what was written for the Parents, and only to them.
+  from?: string;
+};
+
+function shown(viewer: Viewer, row: Row, nameOf?: ReadonlyMap<Id<"members">, string>): ShownItem {
+  const may = mayDo(viewer, row);
+  const isYours = isTheirs(viewer, row);
+  const from = nameOf && !isYours && row.status === "open" && !isForEveryone(row) && row.addedBy ? nameOf.get(row.addedBy) : undefined;
+  return {
+    key: row.key,
+    text: row.text,
+    isYours,
+    may,
+    ...(may.length > 0 && { version: row.version }),
+    ...(row.status === "apart" && { isApart: true as const }),
+    ...(from !== undefined && { from }),
+  };
+}
+
+// The key of an Item is made by chance, so this order says nothing of who came first.
+const byKey = (a: Row, b: Row) => (a.key < b.key ? -1 : 1);
+
+const ofEveryone = async (ctx: QueryCtx): Promise<Row[]> =>
+  await ctx.db
+    .query("agendaItems")
+    .withIndex("by_shownTo_status", (q) => q.eq("shownTo", "everyone").eq("status", "open"))
+    .take(MAX_MEMBERS * MAX_OPEN_OF_ONE);
+
+const ofMember = async (ctx: QueryCtx, memberId: Id<"members">, status: string): Promise<Row[]> =>
+  await ctx.db
+    .query("agendaItems")
+    .withIndex("by_addedBy_status", (q) => q.eq("addedBy", memberId).eq("status", status))
+    .take(MAX_OPEN_OF_ONE * 4);
+
+// What is for the Parents first: all of it for a Parent, and for a Child what they brought.
+async function ofParents(ctx: QueryCtx, viewer: Viewer & { memberId: Id<"members"> }): Promise<Row[]> {
+  const rows =
+    viewer.role === "parent"
+      ? await ctx.db
+          .query("agendaItems")
+          .withIndex("by_shownTo_status", (q) => q.eq("shownTo", "parents"))
+          .take(MAX_MEMBERS * MAX_OPEN_OF_ONE)
+      : [...(await ofMember(ctx, viewer.memberId, "open")), ...(await ofMember(ctx, viewer.memberId, "apart"))];
+  return rows.filter((row) => !isForEveryone(row));
+}
+
+const daysRow = async (ctx: QueryCtx): Promise<Doc<"meetingSettings"> | null> => await ctx.db.query("meetingSettings").first();
+
+export async function readAgenda(ctx: QueryCtx, caller: Caller) {
+  const viewer = await viewerWith(ctx, caller, "read");
+  const isParent = viewer.role === "parent";
+  const names = isParent ? new Map((await allMembers(ctx)).map(({ _id, name }) => [_id, name])) : undefined;
+  const days = await daysRow(ctx);
+  const add: Decision = viewer.level === "see" ? "refuse" : viewer.level === "suggest" ? "propose" : "allow";
+  return {
+    ...(days && { days: { weekday: days.weekday, minutes: days.minutes, timeZone: days.timeZone, leftOut: days.leftOut, version: days.version } }),
+    maySetDay: isParent,
+    add,
+    open: (await ofEveryone(ctx)).sort(byKey).map((row) => shown(viewer, row)),
+    first: (await ofParents(ctx, viewer)).sort(byKey).map((row) => shown(viewer, row, names)),
+    asks: isParent ? [] : await asksOf(ctx, viewer),
+  };
+}
+
+// What was talked about, the newest first: whoever was there knows when that was.
+export async function readTalked(ctx: QueryCtx, caller: Caller) {
+  const viewer = await viewerWith(ctx, caller, "read");
+  const rows = await ctx.db
+    .query("agendaItems")
+    .withIndex("by_shownTo_status", (q) => q.eq("shownTo", "everyone").eq("status", "talked"))
+    .order("desc")
+    .take(MAX_TALKED + 1);
+  return { items: rows.slice(0, MAX_TALKED).map((row) => shown(viewer, row)), more: rows.length > MAX_TALKED };
+}
+
+// --- What waits for a Parent. ----------------------------------------------------------
+
+// What was asked, with the words that the summary of the Proposal leaves out. `was` is
+// what it says now, when that would become something else.
+export type Asked = { kind: "add" | "change" | "takeOff"; text: string; shownTo: string; was?: string };
+
+async function askedIn(ctx: QueryCtx, { kind, args }: Doc<"proposals">): Promise<Asked | null> {
+  const sent: unknown = JSON.parse(args);
+  if (kind === "agenda.add") return { kind: "add", ...parseAgendaItem(sent) };
+  const row = await rowOf(ctx, parseKeyAndVersion(sent).key);
+  if (kind === "agenda.change") return { kind: "change", ...parseAgendaItem(sent), ...(row && { was: row.text }) };
+  if (kind === "agenda.takeOff") return row && { kind: "takeOff", text: row.text, shownTo: row.shownTo };
+  return null;
+}
+
+async function asksOf(ctx: QueryCtx, { memberId }: { memberId: Id<"members"> }): Promise<(Asked & { proposalId: Id<"proposals"> })[]> {
+  const waiting = await ctx.db
+    .query("proposals")
+    .withIndex("by_proposer_status", (q) => q.eq("proposerKind", "member").eq("proposerId", memberId).eq("status", "pending"))
+    .take(MAX_WAITING_PER_PROPOSER);
+  const asks = await Promise.all(
+    waiting
+      .filter(({ area }) => area === "meetings")
+      .map(async (proposal) => {
+        const asked = await askedIn(ctx, proposal);
+        return asked ? [{ proposalId: proposal._id, ...asked }] : [];
+      }),
+  );
+  return asks.flat();
+}
+
+// For the Parent who decides it.
+export async function readAsked(ctx: QueryCtx, caller: Caller, proposalId: string): Promise<Asked> {
+  const { role } = await viewerWith(ctx, caller, "read");
+  if (role !== "parent") throw new ConvexError(ONLY_A_PARENT_DECIDES);
+  const id = ctx.db.normalizeId("proposals", proposalId);
+  const proposal = id && (await ctx.db.get("proposals", id));
+  const asked = proposal?.area === "meetings" && proposal.status === "pending" ? await askedIn(ctx, proposal) : null;
+  if (!asked) throw new ConvexError(NOT_ASKED);
+  return asked;
+}
+
+// A Child takes back what they asked for, as if they never had: their words go with it.
+export async function takeBackAsk(ctx: MutationCtx, caller: Caller, proposalId: string): Promise<{ status: "takenBack" }> {
+  const { memberId } = await viewerWith(ctx, caller, "read");
+  const id = ctx.db.normalizeId("proposals", proposalId);
+  const proposal = id && (await ctx.db.get("proposals", id));
+  if (proposal?.area !== "meetings" || proposal.proposerKind !== "member" || proposal.proposerId !== memberId) throw new ConvexError(NOT_ASKED);
+  if (proposal.status !== "pending") throw new ConvexError(PROPOSAL_ANSWERED);
+  await ctx.db.delete("proposals", proposal._id);
+  // The Activity says that they asked, so it says this too.
+  await recordChangeIn(ctx, "meetings", "meeting.changed", caller, undefined, "took back what they asked for in Meetings");
+  return { status: "takenBack" };
+}
+
+// --- Writing. ------------------------------------------------------------------------
+
+const rowOf = async (ctx: QueryCtx, key: string): Promise<Row | null> =>
+  await ctx.db
+    .query("agendaItems")
+    .withIndex("by_key", (q) => q.eq("key", key))
+    .unique();
+
+// The Item as the caller saw it, for something that they may do with it. One that they do
+// not see is refused as one that never was.
+async function openedItem(ctx: QueryCtx, caller: Caller, { key, version }: TakeOffAgendaItem, deed: Deed): Promise<Row> {
+  const viewer = await viewerWith(ctx, caller, "doOwn");
+  const row = await rowOf(ctx, key);
+  if (!row || !maySee(viewer, row)) throw new ConvexError(NO_SUCH_AGENDA_ITEM);
+  if (!isTheirs(viewer, row)) {
+    if (deed === "change" || deed === "takeOff") throw new ConvexError(NOT_YOURS);
+    if (viewer.role !== "parent") throw new ConvexError(NOT_THEIRS);
+  }
+  if (row.version !== version) throw new ConvexError(AGENDA_ITEM_CHANGED);
+  if (mayDo(viewer, row).includes(deed)) return row;
+  throw new ConvexError(viewer.level === "suggest" ? ASK_A_PARENT : NOT_NOW);
+}
+
+async function requireRoom(ctx: QueryCtx, _args: unknown, caller: Caller): Promise<void> {
+  if ((await ofMember(ctx, memberOf(caller)._id, "open")).length >= MAX_OPEN_OF_ONE) {
+    throw new ConvexError(`${MAX_OPEN_OF_ONE} things of yours wait to be talked about, which is the most. Take one off first`);
+  }
+}
+
+// Tells the Parents that somebody wrote something for them. It names nobody and says no
+// word of it, because a phone shows it while it is locked.
+async function tellParents(ctx: MutationCtx, from: Id<"members">): Promise<void> {
+  const others = (await parentIds(ctx)).filter((id) => id !== from);
+  await sendTo(ctx, others, { title: "Meetings", body: "Something is waiting in Meetings.", url: "/meetings", tag: "meetings" });
+}
+
+export async function insertAgendaItem(ctx: MutationCtx, caller: Caller, fields: AgendaFields): Promise<void> {
+  await requireRoom(ctx, fields, caller);
+  const key = Math.random().toString(36).slice(2, 12);
+  await ctx.db.insert("agendaItems", { key, ...fields, status: "open", addedBy: memberOf(caller)._id, version: 1 });
+}
+
+// Every Parent sees the summary of a Proposal, and the Activity keeps it for good: so it
+// has no word of what was written, and does not say for whom it is.
+const add: ProposalKind<AgendaFields> = {
+  area: "meetings",
+  operation: (_args, caller) => {
+    memberOf(caller);
+    return "doOwn";
+  },
+  parse: parseAgendaItem,
+  check: requireRoom,
+  summarize: () => "Put something on the agenda of the Family Meeting",
+  apply: async (ctx, args, caller, proposalId) => {
+    await insertAgendaItem(ctx, caller, args);
+    // A Parent who said yes to it has read it.
+    if (!isForEveryone(args) && proposalId === undefined) await tellParents(ctx, memberOf(caller)._id);
+  },
+};
+
+const ownPart =
+  (deed: Deed) =>
+  async (args: TakeOffAgendaItem, caller: Caller, ctx: MutationCtx): Promise<Change> => {
+    await openedItem(ctx, caller, args, deed);
+    return "doOwn";
+  };
+
+const change: ProposalKind<ChangeAgendaItem> = {
+  area: "meetings",
+  operation: ownPart("change"),
+  parse: (raw) => ({ ...parseKeyAndVersion(raw), ...parseAgendaItem(raw) }),
+  summarize: () => "Change something that they put on the agenda of the Family Meeting",
+  apply: async (ctx, { text, shownTo, ...args }, caller, proposalId) => {
+    const row = await openedItem(ctx, caller, args, "change");
+    if (row.text === text && row.shownTo === shownTo) return;
+    await ctx.db.patch("agendaItems", row._id, { text, shownTo, version: row.version + 1 });
+    const isNewToParents = isForEveryone(row) && shownTo === "parents";
+    if (isNewToParents && proposalId === undefined) await tellParents(ctx, memberOf(caller)._id);
+  },
+};
+
+const takeOff: ProposalKind<TakeOffAgendaItem> = {
+  area: "meetings",
+  operation: ownPart("takeOff"),
+  parse: parseKeyAndVersion,
+  summarize: () => "Take something that they brought off the agenda of the Family Meeting",
+  apply: async (ctx, args, caller) => {
+    await ctx.db.delete("agendaItems", (await openedItem(ctx, caller, args, "takeOff"))._id);
+  },
+};
+
+export const AGENDA_KINDS = {
+  "agenda.add": add,
+  "agenda.change": change,
+  "agenda.takeOff": takeOff,
+} satisfies Record<string, ProposalKind<any>>;
+
+const statusOf = async (run: ReturnType<typeof applyOrPropose>): Promise<{ status: "applied" | "proposed" }> => ({ status: (await run).status });
+
+export const addAgendaItem = async (ctx: MutationCtx, caller: Caller, raw: unknown) => await statusOf(applyOrPropose(ctx, caller, "agenda.add", raw));
+export const changeAgendaItem = async (ctx: MutationCtx, caller: Caller, raw: unknown) => await statusOf(applyOrPropose(ctx, caller, "agenda.change", raw));
+export const takeOffAgendaItem = async (ctx: MutationCtx, caller: Caller, raw: unknown) => await statusOf(applyOrPropose(ctx, caller, "agenda.takeOff", raw));
+
+// What the Activity says of a Parent's part. It never has a word of an Item, and has
+// nothing at all of one that was written for the Parents.
+const LINES: Partial<Record<AgendaMove, string>> = {
+  takeOut: "took something out of the Family Meeting, to talk about it first",
+  letBack: "let something back into the Family Meeting",
+  settle: "deleted something that was taken out of the Family Meeting",
+};
+
+export async function moveAgendaItem(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied" }> {
+  memberOf(caller);
+  const { deed, ...args } = parseMove(raw);
+  const row = await openedItem(ctx, caller, args, deed);
+  const next = movedBy(row, deed);
+  if (next) await ctx.db.patch("agendaItems", row._id, { shownTo: next.shownTo, status: next.status, talkedAt: next.status === "talked" ? Date.now() : undefined, version: row.version + 1 });
+  else await ctx.db.delete("agendaItems", row._id);
+  const line = deed === "settle" && row.status !== "apart" ? undefined : LINES[deed];
+  if (line) await recordChangeIn(ctx, "meetings", "meeting.changed", caller, undefined, line);
+  return { status: "applied" };
+}
+
+// --- The day. --------------------------------------------------------------------------
+
+async function requireParentHere(ctx: QueryCtx, caller: Caller): Promise<void> {
+  if ((await viewerWith(ctx, caller, "read")).role !== "parent") throw new ConvexError(ONLY_A_PARENT_SETS);
+}
+
+// `version` is that of the day the Parent saw, and 0 when there was none.
+function parseSeen(raw: unknown): number {
+  const { version } = asObject(raw);
+  if (!Number.isInteger(version) || (version as number) < 0) throw new ConvexError("version must be a whole number");
+  return version as number;
+}
+
+export async function setDay(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied" }> {
+  await requireParentHere(ctx, caller);
+  const [time, version] = [parseMeetingTime(raw), parseSeen(raw)];
+  const was = await daysRow(ctx);
+  if ((was?.version ?? 0) !== version) throw new ConvexError(DAY_CHANGED);
+  if (!was) await ctx.db.insert("meetingSettings", { ...time, leftOut: [], version: 1 });
+  // A week that is left out is left out by its day, so another day begins anew.
+  else await ctx.db.patch("meetingSettings", was._id, { ...time, leftOut: was.weekday === time.weekday ? was.leftOut : [], version: version + 1 });
+  return { status: "applied" };
+}
+
+export async function clearDay(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied" }> {
+  await requireParentHere(ctx, caller);
+  const was = await daysRow(ctx);
+  if ((was?.version ?? 0) !== parseSeen(raw)) throw new ConvexError(DAY_CHANGED);
+  if (was) await ctx.db.delete("meetingSettings", was._id);
+  return { status: "applied" };
+}
+
+export type LeaveOut = { day: number; isLeftOut: boolean };
+
+// One Meeting is left out, or happens after all. It says which day, so two Parents who
+// press it at once leave out that one, and not the next one too.
+export async function leaveOut(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied" }> {
+  await requireParentHere(ctx, caller);
+  const { day, isLeftOut } = asObject(raw);
+  const was = await daysRow(ctx);
+  const ahead = was ? daysAhead(was, Date.now()) : [];
+  if (!was || !ahead.includes(day as number)) throw new ConvexError(DAY_CHANGED);
+  // Those that are over are forgotten.
+  const others = was.leftOut.filter((one) => one !== day && ahead.includes(one));
+  // The version stays: it is that of the day and the time, which a form holds.
+  await ctx.db.patch("meetingSettings", was._id, { leftOut: isLeftOut === true ? [...others, day as number].sort((a, b) => a - b) : others });
+  return { status: "applied" };
+}
+
+// --- The rest. ---------------------------------------------------------------------------
+
+// A Member leaves the Family. What they wrote for the Parents goes. What everyone sees
+// stays and is nobody's: were it to go with them, everyone would know that it was theirs.
+export async function releaseAgendaOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const rows = await ctx.db
+    .query("agendaItems")
+    .withIndex("by_addedBy_status", (q) => q.eq("addedBy", memberId))
+    // An ID that is left after so many shows no name, because nobody has it any more.
+    .take(1000);
+  for (const row of rows) {
+    if (row.status === "open" && !isForEveryone(row)) await ctx.db.delete("agendaItems", row._id);
+    else await ctx.db.patch("agendaItems", row._id, { addedBy: undefined });
+  }
+}
+
+export const isAgendaEmpty = async (ctx: QueryCtx): Promise<boolean> => (await ctx.db.query("agendaItems").first()) === null;
+export const isDaySet = async (ctx: QueryCtx): Promise<boolean> => (await daysRow(ctx)) !== null;
