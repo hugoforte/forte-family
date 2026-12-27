@@ -212,19 +212,23 @@ async function addNext(ctx: MutationCtx, done: Doc<"tasks">, by: Doc<"members">)
   const details = await detailsOf(ctx, done._id);
   const next = await insertOpen(ctx, { title, ownerId, projectId, sectionId, shownTo, assigneeId, dueDay, dueMinutes, timeZone }, details?.notes, details?.subtasks ?? []);
   const doneIds = [...repeat.doneIds, done._id];
-  await ctx.db.patch("taskRepeats", repeat._id, { taskId: next._id, doneIds: await dropOldest(ctx, doneIds, projectId, by), lastDoneId: done._id });
+  await ctx.db.patch("taskRepeats", repeat._id, { taskId: next._id, doneIds: await dropOldest(ctx, doneIds, done, by), lastDoneId: done._id });
 }
 
 // Deletes the oldest done ones that are too many: over KEPT_DONE, or over what
 // their Project holds, which refuses no tick. One that somebody opened again is
-// a Task like any other, and stays.
-async function dropOldest(ctx: MutationCtx, doneIds: Id<"tasks">[], projectId: Id<"projects"> | undefined, by: Doc<"members">): Promise<Id<"tasks">[]> {
-  const project = projectId && (await ctx.db.get("projects", projectId));
+// a Task like any other, and stays, also once it is done again: later than the
+// one after it. So does one that is in another place than the one `done` now, or
+// shown in another way: whoever ticks may not see it, and the count of another
+// Project does not go down by a tick that is not in it.
+async function dropOldest(ctx: MutationCtx, doneIds: Id<"tasks">[], done: Doc<"tasks">, by: Doc<"members">): Promise<Id<"tasks">[]> {
+  const project = done.projectId && (await ctx.db.get("projects", done.projectId));
   const isFull = project && project.openCount + project.doneCount > MAX_IN_PROJECT;
   const tooMany = Math.max(doneIds.length - KEPT_DONE, isFull && doneIds.length > 1 ? 1 : 0);
-  for (const id of doneIds.slice(0, tooMany)) {
-    const old = await ctx.db.get("tasks", id);
-    if (old?.status !== "done") continue;
+  for (const [i, id] of doneIds.slice(0, tooMany).entries()) {
+    const [old, after] = [await ctx.db.get("tasks", id), await ctx.db.get("tasks", doneIds[i + 1])];
+    if (old?.status !== "done" || old.projectId !== done.projectId || old.shownTo !== done.shownTo) continue;
+    if (after?.doneAt !== undefined && old.doneAt! > after.doneAt) continue;
     await deleteTask(ctx, old);
     await declineAsksOn(ctx, { taskId: id }, "gone", by);
   }

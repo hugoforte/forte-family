@@ -531,6 +531,79 @@ describe("the done ones of a rule", () => {
     expect((await open(f)).map((task) => task.dueDay! - TODAY)).toEqual([0, KEPT_DONE + 4]);
   });
 
+  it("leave alone one that was opened again and is done by a rule of its own", async () => {
+    const f = await everybody();
+    const first = await repeating(f, "pat", { repeats: DAILY });
+    await live(f, 3);
+    await tick(f, "pat", first, false);
+    await change(f, "pat", first, { repeats: { ...WEEKLY, every: "year" } });
+    await tick(f, "pat", first);
+    for (let i = 0; i < KEPT_DONE; i++) await tick(f, "pat", (await rules(f.t))[0].taskId);
+    // Those of the first and the second day after it are gone.
+    expect((await days(f)).map(([, day]) => day).slice(0, 4)).toEqual([0, 3, 365, 4]);
+    expect((await read(f, first)).next).toMatchObject({ dueDay: TODAY + 365 });
+  });
+
+  it("leave alone one that is Private by now, or in another Project: whoever ticks may not see it", async () => {
+    for (const place of ["owner alone", "into a Project", "from one Project to another"]) {
+      const f = await everybody();
+      const [projectId, home] = [await putProject(f, "secret", { ownerId: f.ids.pat, shownTo: "owner" }), await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "everyone" })];
+      const first = await repeating(f, "pat", { repeats: DAILY, ...(place === "from one Project to another" && { projectId: home }) });
+      await live(f, 1);
+      await change(f, "pat", first, { shownTo: "owner", ...(place !== "owner alone" && { projectId }) });
+      await live(f, KEPT_DONE - 1);
+      await tick(f, "sam", (await open(f))[0]._id);
+      expect([place, (await read(f, first)).isDone, (await rules(f.t))[0].doneIds.length]).toEqual([place, true, KEPT_DONE]);
+    }
+  });
+
+  it("stay in a finished Project when the repeat goes on elsewhere", async () => {
+    const f = await everybody();
+    const projectId = await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "everyone" });
+    await repeating(f, "pat", { projectId, repeats: DAILY });
+    await live(f, 5);
+    await change(f, "pat", (await open(f))[0]._id, { projectId: null, shownTo: "everyone" });
+    await f.as.pat.mutation(api.projects.finish, { projectId, finished: true });
+    await live(f, KEPT_DONE + 5);
+    expect(await f.t.run(async (ctx) => await ctx.db.get("projects", projectId))).toMatchObject({ openCount: 0, doneCount: 5 });
+    expect(await all(f.t)).toHaveLength(5 + KEPT_DONE + 1);
+  });
+
+  // The count is what somebody agrees to who shows a Project to others.
+  describe("and the count of their Project", () => {
+    const show = async (f: Family, projectId: Id<"projects">, tasks: number) =>
+      await f.as.pat.mutation(api.projects.change, { projectId, version: 1, name: "Home", color: "teal", sections: [], shownTo: "everyone", tasks });
+
+    it("is the same after a tick from the 30th on: one of the same series and author took the place of another", async () => {
+      const f = await everybody();
+      const projectId = await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "parents" });
+      await repeating(f, "alex", { projectId, shownTo: "parents", repeats: DAILY, notes: "Both bins" });
+      const other = await add(f, "alex", { title: "Other", projectId, shownTo: "parents" });
+      await tick(f, "alex", other);
+      const what = async () => (await all(f.t)).map(({ title, ownerId, assigneeId, hasNotes }) => [title, ownerId, assigneeId, hasNotes].join()).sort();
+      for (let i = 0; i < KEPT_DONE; i++) await tick(f, "alex", (await open(f))[0]._id);
+      const agreed = await what();
+      await tick(f, "alex", (await open(f))[0]._id);
+      expect(await what()).toEqual(agreed);
+      // Any other Task that came in meanwhile is one more.
+      await add(f, "alex", { title: "A present", projectId, shownTo: "parents" });
+      expect(await refusal(show(f, projectId, agreed.length))).toBe("This Project changed since; look at it again");
+    });
+
+    it("does not go down by a tick elsewhere, which would let in a Task that nobody was told of", async () => {
+      const f = await everybody();
+      const projectId = await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "owner" });
+      const first = await repeating(f, "pat", { repeats: DAILY });
+      await live(f, 1);
+      await change(f, "pat", first, { projectId, shownTo: "owner" });
+      await live(f, KEPT_DONE - 1);
+      // Pat reads that one Task will be seen. Meanwhile Sam ticks, and a second is added.
+      await tick(f, "sam", (await open(f))[0]._id);
+      await add(f, "pat", { title: "A present", projectId, shownTo: "owner" });
+      expect(await refusal(show(f, projectId, 1))).toBe("This Project changed since; look at it again");
+    });
+  });
+
   it("decline what waits on one that goes", async () => {
     const f = await everybody();
     const first = await repeating(f, "pat", { repeats: DAILY });
