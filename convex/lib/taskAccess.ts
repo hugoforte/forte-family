@@ -303,7 +303,9 @@ function rowOf(viewer: Viewer, members: Doc<"members">[], task: Doc<"tasks">, pr
     dueDay: task.dueDay,
     dueMinutes: task.dueMinutes,
     timeZone: task.timeZone,
-    project: project && { _id: project._id, name: project.name, color: project.color },
+    // With its Owner, because the Project is shown by them and not by whoever
+    // added the Task.
+    project: project && { _id: project._id, name: project.name, color: project.color, owner: named(members, project.ownerId) },
     sectionId: task.sectionId,
     shownTo: project ? project.shownTo : task.shownTo,
     hasNotes: task.hasNotes,

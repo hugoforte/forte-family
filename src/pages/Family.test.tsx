@@ -59,12 +59,14 @@ afterEach(() => {
 
 describe("removing a Member", () => {
   const alex = { ...pat, _id: "alex", name: "Alex" };
-  const MAYBE = "If they have Private Tasks, those are deleted too.";
+  const MAYBE = "If they have Private Tasks or Projects, those are deleted too.";
 
   it.each([
-    ["how many Private Tasks of a Child go", robin, { privateTasks: 3 }, "Remove Robin from the Family? Their 3 Private Tasks are deleted too. The Tasks that they shared stay."],
-    ["it of one", robin, { privateTasks: 1 }, "Remove Robin from the Family? Their Private Task is deleted too. The Tasks that they shared stay."],
-    ["nothing of Tasks where none goes", robin, { privateTasks: 0 }, "Remove Robin from the Family?"],
+    ["how many Private Tasks of a Child go", robin, { privateTasks: 3, privateProjects: 0 }, "Remove Robin from the Family? Deleted too: 3 Private Tasks. What they shared stays."],
+    ["how many Private Projects go with theirs", robin, { privateTasks: 1, privateProjects: 2 }, "Remove Robin from the Family? Deleted too: 1 Private Task and 2 Private Projects. What they shared stays."],
+    ["it of a Project without a Task", robin, { privateTasks: 0, privateProjects: 1 }, "Remove Robin from the Family? Deleted too: 1 Private Project. What they shared stays."],
+    ["nothing of Tasks where none goes", robin, { privateTasks: 0, privateProjects: 0 }, "Remove Robin from the Family?"],
+    ["that some may go where there is no number", robin, { privateTasks: null, privateProjects: null }, `Remove Robin from the Family? ${MAYBE}`],
     ["that some may go while it is not known", robin, undefined, `Remove Robin from the Family? ${MAYBE}`],
     ["that some may go where this Parent has no Access", robin, new ConvexError("No Access to Tasks"), `Remove Robin from the Family? ${MAYBE}`],
     ["the same of every Parent, whether there are any or not", alex, undefined, `Remove Alex from the Family? ${MAYBE}`],

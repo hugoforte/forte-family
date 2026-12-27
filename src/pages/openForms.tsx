@@ -3,8 +3,10 @@ import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
 import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
 import type { Unsaved } from "./openForm";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
+import { OpenProjectProvider, useUnsavedProject } from "./openProject";
 import { OpenTaskProvider, useUnsavedTask } from "./openTask";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
+import { pathOfProjectForm } from "./ProjectForm";
 import { TaskListProvider, useUnsavedNewTask } from "./taskList";
 import { TicksProvider, useUnsavedTicks } from "./taskTicks";
 
@@ -17,14 +19,16 @@ export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolea
       <OpenMedicationProvider>
         <OpenDocumentProvider>
           <OpenTaskProvider>
-            <TaskListProvider>
-              <TicksProvider>
-                <DoseChangesProvider>
-                  <Watch onUnsaved={onUnsaved} />
-                  {children}
-                </DoseChangesProvider>
-              </TicksProvider>
-            </TaskListProvider>
+            <OpenProjectProvider>
+              <TaskListProvider>
+                <TicksProvider>
+                  <DoseChangesProvider>
+                    <Watch onUnsaved={onUnsaved} />
+                    {children}
+                  </DoseChangesProvider>
+                </TicksProvider>
+              </TaskListProvider>
+            </OpenProjectProvider>
           </OpenTaskProvider>
         </OpenDocumentProvider>
       </OpenMedicationProvider>
@@ -44,17 +48,21 @@ function Watch({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
 // what is not saved, where it waits, and how to let all of it go.
 export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const task = useUnsavedTask();
+  const project = useUnsavedProject();
+  const newTask = useUnsavedNewTask();
   const forms: { form: Unsaved | null; what: string; pathname: string }[] = [
     { form: useUnsavedVisit(), what: "a Visit", pathname: "/health/visits" },
     { form: useUnsavedMedication(), what: "a Medication", pathname: "/health/medications" },
     { form: useUnsavedDocument(), what: "a report", pathname: "/health/reports" },
     { form: task, what: "a Task", pathname: `/tasks/task/${task?.form?.whose}` },
-    { form: useUnsavedNewTask(), what: "a new Task", pathname: "/tasks" },
+    { form: project, what: "a Project", pathname: pathOfProjectForm(project?.form?.whose) },
+    // One on each page that can add a Task.
+    ...(newTask?.pathnames ?? []).map((pathname) => ({ form: newTask, what: "a new Task", pathname })),
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
   const ticks = useUnsavedTicks();
   const what: string[] = [];
-  if (forms.length > 0) what.push(`What you wrote about ${forms.map(({ what }) => what).join(" and ")} is not saved.`);
+  if (forms.length > 0) what.push(`What you wrote about ${[...new Set(forms.map(({ what }) => what))].join(" and ")} is not saved.`);
   if (doses.unsaved) what.push("A change to a Dose is not saved.");
   if (ticks?.unsaved) what.push("A tick of a Task is not saved.");
   return {

@@ -18,10 +18,12 @@ export const UNDO_MS = 6_000;
 // The second tap of two in a hurry is not meant to take the first one back.
 const DOUBLE_TAP_MS = 700;
 
-// `row` is the Task as it was when it was ticked, on the list `whose`, and
-// `stoodIn` the part of it. `isOver` once its time to undo is up but it is not
-// saved yet.
-export type Held = { row: TaskRow; whose?: Whose; stoodIn: "open" | "done"; done: boolean; isRunning: boolean; at: number; isOver: boolean };
+// Which list: one of the two on the page of Tasks, or a Project, by its id.
+export type ListName = Whose | (string & {});
+
+// `row` is the Task as it was when it was ticked, on that list, and `stoodIn` the
+// part of it. `isOver` once its time to undo is up but it is not saved yet.
+export type Held = { row: TaskRow; list?: ListName; stoodIn: "open" | "done"; done: boolean; isRunning: boolean; at: number; isOver: boolean };
 type HeldSubtask = { done: boolean; at: number };
 
 type Ticks = Unsaved & {
@@ -33,7 +35,7 @@ type Ticks = Unsaved & {
   said: string;
   // With hasMoved, the row came under the finger that moment, and the tap does
   // not count.
-  tick: (row: TaskRow, whose?: Whose, hasMoved?: boolean) => void;
+  tick: (row: TaskRow, list?: ListName, hasMoved?: boolean) => void;
   undo: (taskId: string) => void;
   tickSubtask: (taskId: string, subtask: { id: string; title: string; done: boolean }) => void;
 };
@@ -119,7 +121,7 @@ export function TicksProvider({ children }: { children: ReactNode }) {
     const timeAfter = (was: { at: number } | undefined) => Math.max(Date.now(), (was?.at ?? 0) + 1);
 
     return {
-      tick: (row, whose, hasMoved = false) => {
+      tick: (row, list, hasMoved = false) => {
         const was = now.current.held.get(row._id);
         if (was && Date.now() - was.at < DOUBLE_TAP_MS) return;
         if (hasMoved) {
@@ -127,7 +129,7 @@ export function TicksProvider({ children }: { children: ReactNode }) {
           return;
         }
         const done = !(was ? was.done : row.isDone);
-        void set({ row, whose: was ? was.whose : whose, stoodIn: was?.stoodIn ?? (row.isDone ? "done" : "open"), done, isRunning: true, at: timeAfter(was), isOver: false });
+        void set({ row, list: was ? was.list : list, stoodIn: was?.stoodIn ?? (row.isDone ? "done" : "open"), done, isRunning: true, at: timeAfter(was), isOver: false });
       },
       undo: (taskId) => {
         const was = now.current.held.get(taskId);

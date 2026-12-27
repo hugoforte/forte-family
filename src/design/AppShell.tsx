@@ -34,6 +34,8 @@ const BACK = [
   { from: "/calendar/event/:id", to: "/calendar", label: "Calendar" },
   { from: "/tasks", to: "/more", label: "More" },
   { from: "/tasks/task/:id", to: "/tasks", label: "Tasks" },
+  { from: "/tasks/projects", to: "/more", label: "More" },
+  { from: "/tasks/project/:id", to: "/tasks/projects", label: "Projects" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },
@@ -57,6 +59,14 @@ function weekSearch(state: unknown): string {
   return typeof week === "string" && fromDateInput(week) !== undefined ? `?week=${week}` : "";
 }
 
+// A Task that was opened from the page of its Project goes back to that one. The
+// state has its id alone, and no name.
+function backFrom(pathname: string, state: unknown): Pick<(typeof BACK)[number], "to" | "label"> | undefined {
+  const project = (state as { project?: unknown } | null | undefined)?.project;
+  if (matchPath("/tasks/task/:id", pathname) && typeof project === "string" && /^\w+$/.test(project)) return { to: `/tasks/project/${project}`, label: "Project" };
+  return BACK.find((page) => matchPath(page.from, pathname));
+}
+
 // Phone first: one column, with the navigation as a tab bar at the bottom.
 // From 1024px the navigation is a rail beside the page (MainNav). It comes
 // first in the page, so a keyboard and a screen reader meet it before the
@@ -66,7 +76,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   const { signOut } = useAuth();
   const forgetDevice = useMutation(api.push.unsubscribe);
   const { pathname, state } = useLocation();
-  const back = BACK.find((page) => matchPath(page.from, pathname));
+  const back = backFrom(pathname, state);
   const main = useRef<HTMLElement>(null);
 
   // A page opens at its top, not as far down as the one before it was. A step

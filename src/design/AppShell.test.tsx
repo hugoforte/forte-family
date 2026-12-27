@@ -295,6 +295,9 @@ describe("the way back", () => {
     ["/health/medications", "Health", "/health"],
     ["/calendar", "More", "/more"],
     ["/calendar/event/e1", "Calendar", "/calendar"],
+    ["/tasks/task/t1", "Tasks", "/tasks"],
+    ["/tasks/projects", "More", "/more"],
+    ["/tasks/project/p1", "Projects", "/tasks/projects"],
     ["/Family/", "More", "/more"],
   ])("from %s goes to %s", (path, label, to) => {
     showAt(path);
@@ -316,6 +319,22 @@ describe("the way back", () => {
       </MemoryRouter>,
     );
     expect(screen.getByRole("link", { name: "Back to Calendar" })).toHaveAttribute("href", to);
+  });
+
+  it.each([
+    [{ project: "p1" }, "Project", "/tasks/project/p1"],
+    [{ project: "../family" }, "Tasks", "/tasks"],
+    [{ project: 11 }, "Tasks", "/tasks"],
+    [null, "Tasks", "/tasks"],
+  ])("from a Task is to the Project it was opened from: %j", (carried, label, to) => {
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/tasks/task/t1", state: carried }]}>
+        <AppShell viewer={dana}>
+          <p>Page</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: `Back to ${label}` })).toHaveAttribute("href", to);
   });
 
   it("from a page of Health is to the same Member's, and hands on nothing elsewhere", () => {
