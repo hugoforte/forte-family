@@ -19,9 +19,12 @@ export async function isChoreNow(ctx: QueryCtx, task: Pick<Doc<"tasks">, "_id" |
   return row !== null && (await isToBeEarned(ctx, row.choreId));
 }
 
-// `key` is that of the press that made it.
+// `key` is that of the press that made it. There can be a row from before: a version
+// that does not know this table opens a Task again and leaves it.
 export async function noteMade(ctx: MutationCtx, taskId: Id<"tasks">, choreId: Id<"chores">, key: string): Promise<void> {
-  await ctx.db.insert("taskChores", { taskId, choreId, key });
+  const row = await madeOf(ctx, taskId);
+  if (row) await ctx.db.patch("taskChores", row._id, { choreId, key });
+  else await ctx.db.insert("taskChores", { taskId, choreId, key });
 }
 
 // The Task is opened again, or deleted.

@@ -315,6 +315,14 @@ describe("the way back", () => {
     expect(await made(f)).toEqual([]);
   });
 
+  it("works for a Task that a version from before this opened again, which left its row", async () => {
+    const { f, taskId, choreId } = await start();
+    await f.t.run(async (ctx) => await ctx.db.patch("tasks", taskId, { status: "open", doneAt: undefined, doneById: undefined }));
+    await make(f, taskId, { key: "second" });
+    expect(await made(f)).toEqual([expect.objectContaining({ taskId, key: "second", choreId: expect.not.stringContaining(choreId) })]);
+    expect((await read(f, taskId)).isChore).toBe(true);
+  });
+
   it("stays the same when the Child is removed: the Chore is any Child's then, as all of theirs", async () => {
     const { f, taskId } = await start();
     await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
