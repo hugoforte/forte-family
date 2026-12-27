@@ -194,6 +194,29 @@ describe("a Project that is saved as a template", () => {
     expect(new Set([first, ...others].map(({ key }) => key)).size).toBe(4);
   });
 
+  it("waits until the Project and the Family are here again, and says when the Project could not load", async () => {
+    const router = await open();
+    type("Name of the template", "Trip packing");
+    await go(router, "/tasks/projects");
+    backend.answers["projects:project"] = "loading";
+    await go(router, "/tasks/project/trip");
+    expect(button("Loading…")).toHaveAttribute("aria-disabled", "true");
+    await press("Loading…");
+    backend.answers["projects:project"] = new Error("Server Error");
+    refresh();
+    await press("Save");
+    expect(alert()).toBe("The Project could not load. Try again in a moment");
+    delete backend.answers["projects:project"];
+    backend.answers["members:list"] = "loading";
+    refresh();
+    await press("Loading…");
+    expect(backend.calls).toEqual([]);
+    delete backend.answers["members:list"];
+    refresh();
+    await press("Save");
+    expect(sent("projectTemplates:save")).toMatchObject([{ name: "Trip packing" }]);
+  });
+
   it("goes on where the Project cannot load for a moment", async () => {
     await open();
     backend.answers["projects:project"] = new Error("Server Error");
@@ -208,6 +231,7 @@ describe("a Project that is saved as a template", () => {
     let answered = () => {};
     backend.answer = new Promise((resolve) => (answered = resolve));
     await press("Save");
+    expect(button("Saving…")).toHaveAttribute("aria-disabled", "true");
     await press("Saving…");
     await act(async () => answered());
     expect(sent("projectTemplates:save")).toHaveLength(1);
@@ -330,14 +354,29 @@ describe("a new Project that starts from a template", () => {
     expect(sent("projectTemplates:start")).toEqual([]);
     backend.answers["projectTemplates:list"] = "loading";
     refresh();
-    await press("Add");
-    expect(alert()).toBe("The templates did not load yet. Try again in a moment");
+    expect(picked("Start from")).toBe("Loading…");
+    expect(button("Loading…")).toHaveAttribute("aria-disabled", "true");
+    await press("Loading…");
+    expect(sent("projectTemplates:start")).toEqual([]);
     expect(field("Name").value).toBe("Camping in May");
     // The way out stays when there is no other template either.
     delete backend.answers["projectTemplates:list"];
     backend.templates = [];
     refresh();
     expect(options("Start from")).toEqual(["Nothing", "A template that is not here"]);
+  });
+
+  it("waits for the Family, by which it knows who may see the Project", async () => {
+    await open();
+    type("Name", "Presents");
+    type("Start from", "present");
+    backend.answers["members:list"] = "loading";
+    refresh();
+    await press("Loading…");
+    expect(backend.calls).toEqual([]);
+    type("Start from", "");
+    await press("Add");
+    expect(sent("projects:add")).toHaveLength(1);
   });
 
   it("holds something once a template is picked", async () => {
@@ -608,6 +647,20 @@ describe("a change of a template", () => {
     type("Who sees it", "parents");
     await press("Save");
     expect(confirmed).toHaveBeenLastCalledWith("Theo Marlowe and Mia Marlowe will no longer see the template “Birthday of Kim” and its 1 Task. Go on?");
+  });
+
+  it("waits for the Family to ask by name, and not for other words", async () => {
+    await open("present");
+    type("Who sees it", "everyone");
+    backend.answers["members:list"] = "loading";
+    refresh();
+    await press("Loading…");
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(backend.calls).toEqual([]);
+    type("Who sees it", "owner");
+    type("Name", "Birthday");
+    await press("Save");
+    expect(sent("projectTemplates:change")).toHaveLength(1);
   });
 
   it("leaves who sees it to its Owner", async () => {

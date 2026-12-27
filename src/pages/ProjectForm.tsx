@@ -11,7 +11,7 @@ import { userMessage } from "../lib/errors";
 import { newKey } from "../lib/newKey";
 import { askBeforeShowing, COLOR_NAMES, inWords, leavingText, seenChoices, seenText, tasksText } from "../lib/tasks";
 import { LineFields } from "./LineFields";
-import { OtherForm } from "./openForm";
+import { OtherForm, SubmitButton } from "./openForm";
 import { toldOf, useOpenProject, type Project, type TypedProject } from "./openProject";
 import { choicesFor, pickedOf, useTemplates, type TemplateRow } from "./openTemplate";
 import { Fact } from "./TaskFacts";
@@ -66,15 +66,21 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
   const sections = typed.sections.filter(({ title }) => title.trim() !== "");
   const losesSection = opened !== null && opened.sections.some(({ id }) => !sections.some((line) => line.id === id));
 
+  // The button waits for what a new one is made of, and for all that the question
+  // below names and counts: Project.tsx asks for every Task once somebody else is to
+  // see it.
+  const count = current ? current.openCount + current.doneCount : 0;
+  const tasks = current ? [...current.tasks, ...current.done] : [];
+  const waitsForStart = isFrom && (!templates || !members);
+  const waitsForQuestion = isShownAnew && (!members || (tasks.length < count && !(live instanceof Error)));
+  const waits = waitsForStart || waitsForQuestion;
+
   // What is asked first: the Project takes its Tasks along when others see it.
   function agree(): boolean {
     if (!isShownAnew || !current) return true;
-    if (!members) throw new ConvexError("The Family did not load yet. Try again in a moment");
-    const count = current.openCount + current.doneCount;
+    if (!members) return false;
     const what = `“${current.name}”${count === 0 ? "" : ` and its ${tasksText(count)}`}`;
-    // Project.tsx asks for all of them once somebody else is to see it.
-    const tasks = [...current.tasks, ...current.done];
-    if (tasks.length < count) throw new ConvexError("The Tasks did not load yet. Try again in a moment");
+    if (tasks.length < count) throw new ConvexError("The Tasks could not load. Try again in a moment");
     const will = { ...current, shownTo: typed.shownTo };
     const question = askBeforeShowing(members, what, current, will, leavingText(members, tasks, current, will));
     return question === null || window.confirm(question);
@@ -82,10 +88,10 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (saving || waits) return;
     try {
       if (!agree()) return;
-      if (isFrom && !template) throw new ConvexError(templates ? "You can no longer open that template. Start from another one, or from nothing" : "The templates did not load yet. Try again in a moment");
+      if (isFrom && !template) throw new ConvexError("You can no longer open that template. Start from another one, or from nothing");
       const fields = {
         name: typed.name.trim(),
         color: typed.color,
@@ -123,7 +129,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
       <form onSubmit={submit} autoComplete="off" aria-label={title} className="card form gap-4">
         {form.loads > 0 && <LoadedCurrent key={form.loads} changed={changed} />}
         {kept && <p role="status" className="form-msg status-msg lost-msg">You wrote this and did not save it yet.</p>}
-        {opened === null && (isFrom || (templates && templates.length > 0)) && <StartFrom templates={templates ?? []} value={typed.templateId} onChange={(templateId) => type({ templateId })} disabled={saving} />}
+        {opened === null && (isFrom || (templates && templates.length > 0)) && <StartFrom templates={templates} value={typed.templateId} onChange={(templateId) => type({ templateId })} disabled={saving} />}
         <label className="field">
           <span>Name</span>
           <input required autoComplete="off" value={typed.name} onChange={(e) => type({ name: e.target.value })} readOnly={saving} className="input" />
@@ -184,11 +190,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
         )}
         <NoConnection saving={saving} />
         <div className="btn-row">
-          {!gone && (
-            <button type="submit" aria-disabled={saving} className="btn btn-primary btn-lg">
-              {saving ? "Saving…" : asks ? "Send to a Parent" : opened ? "Save" : "Add"}
-            </button>
-          )}
+          {!gone && <SubmitButton saving={saving} waits={waits}>{asks ? "Send to a Parent" : opened ? "Save" : "Add"}</SubmitButton>}
           <button type="button" disabled={saving} onClick={cancel} className="btn btn-secondary btn-lg">
             Cancel
           </button>
@@ -200,7 +202,8 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
 }
 
 // What a new Project starts from, and what it gets of that.
-function StartFrom({ templates, value, onChange, disabled }: { templates: TemplateRow[]; value: string; onChange: (templateId: string) => void; disabled: boolean }) {
+function StartFrom({ templates: loaded, value, onChange, disabled }: { templates: TemplateRow[] | undefined; value: string; onChange: (templateId: string) => void; disabled: boolean }) {
+  const templates = loaded ?? [];
   const template = templates.find(({ _id }) => _id === value);
   const sections = template?.sections.map(({ name }) => name) ?? [];
   const parts = template && [...(template.taskCount > 0 ? [tasksText(template.taskCount)] : []), ...(sections.length > 0 ? [`the ${sections.length === 1 ? "section" : "sections"} ${inWords(sections)}`] : [])];
@@ -210,7 +213,7 @@ function StartFrom({ templates, value, onChange, disabled }: { templates: Templa
         <span>Start from</span>
         <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="select">
           <option value="">Nothing</option>
-          {value !== "" && !template && <option value={value}>A template that is not here</option>}
+          {value !== "" && !template && <option value={value}>{loaded ? "A template that is not here" : "Loading…"}</option>}
           {templates.map(({ _id, name }) => (
             <option key={_id} value={_id}>
               {name}

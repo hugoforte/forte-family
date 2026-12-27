@@ -220,12 +220,51 @@ describe("the preview", () => {
     expect(field().value).toBe("Bread\n\n");
   });
 
-  it("waits for what is there already", async () => {
-    backend.answers["taskImports:place"] = "loading";
+  it.each(["taskImports:place", "members:list"])("waits for what is there already, and for the Family: %s", async (name) => {
+    backend.answers[name] = "loading";
+    show();
+    expect(button("Bring in")).toHaveAttribute("aria-disabled", "true");
+    await paste("Milk\nBread");
+    expect(status()).toEqual(["Looking at what is there already…"]);
+    expect(button("Loading…")).toHaveAttribute("aria-disabled", "true");
+    await press("Loading…");
+    expect(main().queryByRole("alert")).toBeNull();
+    expect(sent()).toEqual([]);
+    delete backend.answers[name];
+    refresh();
+    expect(status()).toEqual(["1 Task in no Project"]);
+    await press("Bring in 1 Task");
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("waits for the Projects when one was picked before the page came back", async () => {
+    const router = show();
+    await paste("Milk");
+    await pick("Project", "The shed");
+    await act(async () => void router.navigate("/tasks"));
+    backend.answers["projects:list"] = "loading";
+    await act(async () => void router.navigate("/tasks/import"));
+    await press("Loading…");
+    expect(main().queryByRole("alert")).toBeNull();
+    delete backend.answers["projects:list"];
+    refresh();
+    await press("Bring in 1 Task");
+    expect(sent()).toMatchObject([{ projectId: "shed" }]);
+  });
+
+  it("says so when what is there could not load", async () => {
     show();
     await paste("Milk");
+    backend.answers["taskImports:place"] = new Error("Server Error");
+    refresh();
     await press("Bring in 1 Task");
-    expect(main().getByRole("alert")).toHaveTextContent("What is there already did not load yet. Try again in a moment");
+    expect(main().getByRole("alert")).toHaveTextContent("What is there already could not load. Try again in a moment");
+    delete backend.answers["taskImports:place"];
+    await pick("Project", "The shed");
+    backend.answers["projects:list"] = new Error("Server Error");
+    refresh();
+    await press("Bring in 1 Task");
+    expect(main().getByRole("alert")).toHaveTextContent("The Projects could not load. Try again in a moment");
     expect(sent()).toEqual([]);
   });
 

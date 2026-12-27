@@ -84,6 +84,15 @@ export function useFormOnPage<Opened, Typed>({ form, unsaved, close }: OpenForm<
   return { isHere, isShown, view };
 }
 
+// The button that sends a form. While something that the form asks about or counts
+// is still on its way it says so in its name, and the form sends nothing.
+type SubmitProps = { saving?: boolean; waits?: boolean; disabled?: boolean; children: ReactNode };
+export const SubmitButton = ({ saving = false, waits = false, disabled = false, children }: SubmitProps) => (
+  <button type="submit" aria-disabled={saving || waits || disabled} className="btn btn-primary btn-lg">
+    {saving ? "Saving…" : waits ? "Loading…" : children}
+  </button>
+);
+
 // In the place of the button that opens a form, while that of another one holds
 // something: one at a time.
 export function OtherForm({ what, to }: { what: "Task" | "Project" | "template"; to: string }) {

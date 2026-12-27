@@ -14,6 +14,7 @@ import { userMessage } from "../lib/errors";
 import { choose, readLines, type Line, type There } from "../lib/pastedLines";
 import { askBeforeShowing, seenChoices, seenText, tasksText } from "../lib/tasks";
 import { formatWhenInYears } from "../lib/time";
+import { SubmitButton } from "./openForm";
 import { PASTE_PATH, useOpenPaste, type Arrived } from "./openPaste";
 import type { ProjectRow } from "./openProject";
 import { SectionSelect } from "./SectionSelect";
@@ -137,15 +138,17 @@ function PasteForm({ viewer }: { viewer: Doc<"members"> }) {
   const known = there && !(there instanceof Error) ? there : undefined;
   const choice = useMemo(() => choose(read.lines, known ?? { titles: [], room: Infinity }, again), [read, known, again]);
   const tasks = tasksText(choice.comes.length);
+  // How many come in is known once it is known what is there.
+  const waits = text.trim() !== "" && (there === undefined || members === undefined || (isProjectGone && list === undefined));
   const will = project ?? { ownerId: viewer._id, ownerRole: viewer.role, shownTo };
   const seenBy = project ? seenText({ shownTo: project.shownTo, project }, viewer) : seenText({ owner: viewer, shownTo }, viewer);
 
   function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (choice.comes.length === 0) return;
-    if (isProjectGone) return setError(list && !(list instanceof Error) ? "You can no longer put them in that Project. Pick another one" : "The Projects did not load yet. Try again in a moment");
-    if (!known || !members) return setError("What is there already did not load yet. Try again in a moment");
+    if (waits || !members || choice.comes.length === 0) return;
+    if (isProjectGone) return setError(list instanceof Error ? "The Projects could not load. Try again in a moment" : "You can no longer put them in that Project. Pick another one");
+    if (!known) return setError("What is there already could not load. Try again in a moment");
     // Until now nobody but the caller sees them.
     const question = askBeforeShowing(members, choice.comes.length === 1 ? "this Task" : `these ${tasks}`, { ownerId: viewer._id, ownerRole: viewer.role, shownTo: "owner" }, will);
     if (question !== null && !window.confirm(question)) return;
@@ -198,8 +201,14 @@ function PasteForm({ viewer }: { viewer: Doc<"members"> }) {
         <div className="section">
           <h2>What comes in</h2>
           <p role="status" className="row-title">
-            {choice.comes.length === 0 ? "No Task" : tasks}
-            {project ? <> in the Project <span dir="auto">{project.name}</span></> : projectId === "" && " in no Project"}
+            {waits ? (
+              "Looking at what is there already…"
+            ) : (
+              <>
+                {choice.comes.length === 0 ? "No Task" : tasks}
+                {project ? <> in the Project <span dir="auto">{project.name}</span></> : projectId === "" && " in no Project"}
+              </>
+            )}
           </p>
           <p className="meta">Seen by: {seenBy}{project && ", as its whole Project"}. They are for Anyone and have no day yet. Nobody gets a notice.</p>
           <LeftOut read={read} same={choice.same} over={choice.over} inProject={project !== undefined} />
@@ -215,9 +224,7 @@ function PasteForm({ viewer }: { viewer: Doc<"members"> }) {
       {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       <NoConnection />
       {/* It says how many, so that a wrong list is noticed here too. */}
-      <button type="submit" aria-disabled={choice.comes.length === 0} className="btn btn-primary btn-lg">
-        Bring in{choice.comes.length > 0 && ` ${tasks}`}
-      </button>
+      <SubmitButton waits={waits} disabled={choice.comes.length === 0}>Bring in{choice.comes.length > 0 && ` ${tasks}`}</SubmitButton>
     </form>
   );
 }

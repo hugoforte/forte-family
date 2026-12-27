@@ -11,6 +11,7 @@ import { newKey } from "../lib/newKey";
 import { askBeforeShowing, inWords, seenChoices, seenText, tasksText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
 import { LineFields, type TypedLine } from "./LineFields";
+import { SubmitButton } from "./openForm";
 import type { Project } from "./openProject";
 import { choicesFor, LOOSE, partsOf, pickedOf, useOpenTemplate, type Template, type TypedTemplate } from "./openTemplate";
 import { Fact } from "./TaskFacts";
@@ -21,11 +22,11 @@ import { Fact } from "./TaskFacts";
 const ofSections = (count: number) => (count === 1 ? "1 section" : `${count} sections`);
 export const holdsText = ({ taskCount, sections }: Pick<Template, "taskCount" | "sections">) => [tasksText(taskCount), ...(sections.length > 0 ? [ofSections(sections.length)] : [])].join(" · ");
 
-type FrameProps = { title: string; name: string; button: string; isGone?: boolean; onSubmit: () => Promise<string | null>; onDone: (message: string) => void; children: ReactNode };
+type FrameProps = { title: string; name: string; button: string; isGone?: boolean; waits: boolean; onSubmit: () => Promise<string | null>; onDone: (message: string) => void; children: ReactNode };
 
 // What both have: the name, the buttons, and what comes of them. `onSubmit` saves and
 // gives the news, or nothing when the Member said no to its question.
-function Frame({ title, name, button, isGone = false, onSubmit, onDone, children }: FrameProps) {
+function Frame({ title, name, button, isGone = false, waits, onSubmit, onDone, children }: FrameProps) {
   const { form, unsaved, change, close } = useOpenTemplate();
   const { typed, saving } = form!;
   // Opened a moment ago, or shown again to a Member who had left it.
@@ -38,7 +39,7 @@ function Frame({ title, name, button, isGone = false, onSubmit, onDone, children
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (saving || waits) return;
     try {
       const news = await onSubmit();
       if (news === null) return;
@@ -68,11 +69,7 @@ function Frame({ title, name, button, isGone = false, onSubmit, onDone, children
         {children}
         <NoConnection saving={saving} />
         <div className="btn-row">
-          {!isGone && (
-            <button type="submit" aria-disabled={saving} className="btn btn-primary btn-lg">
-              {saving ? "Saving…" : button}
-            </button>
-          )}
+          {!isGone && <SubmitButton saving={saving} waits={waits}>{button}</SubmitButton>}
           <button type="button" disabled={saving} onClick={cancel} className="btn btn-secondary btn-lg">
             Cancel
           </button>
@@ -113,7 +110,7 @@ export function SaveTemplateForm({ viewer, project, onDone }: { viewer: Doc<"mem
   const shownTo = pickedOf(choices, typed.shownTo);
 
   async function submit(): Promise<string> {
-    if (!members || !now) throw new ConvexError("The Project did not load yet. Try again in a moment");
+    if (!now) throw new ConvexError("The Project could not load. Try again in a moment");
     // The same press, sent again after an answer got lost, saves no second one.
     const key = typed.key || newKey();
     change({ typed: { ...typed, key }, saving: true, error: null });
@@ -123,7 +120,7 @@ export function SaveTemplateForm({ viewer, project, onDone }: { viewer: Doc<"mem
   }
 
   return (
-    <Frame title="Save as a template" name="Name of the template" button="Save" isGone={isGone} onSubmit={submit} onDone={onDone}>
+    <Frame title="Save as a template" name="Name of the template" button="Save" isGone={isGone} waits={members === undefined || (!now && project === undefined)} onSubmit={submit} onDone={onDone}>
       {now && !isGone && (
         <>
           {choices.length > 0 && <WhoSees choices={choices} value={shownTo} onChange={(shownTo) => change({ typed: { ...typed, shownTo, key: "" } })} disabled={saving} />}
@@ -180,7 +177,7 @@ export function ChangeTemplateForm({ viewer, live, onDone }: { viewer: Doc<"memb
 
   function agree(): boolean {
     if (!isShownAnew) return true;
-    if (!members) throw new ConvexError("The Family did not load yet. Try again in a moment");
+    if (!members) return false;
     const what = `the template “${current.name}”${current.taskCount === 0 ? "" : ` and its ${tasksText(current.taskCount)}`}`;
     const question = askBeforeShowing(members, what, current, { ...current, shownTo: typed.shownTo });
     return question === null || window.confirm(question);
@@ -204,7 +201,7 @@ export function ChangeTemplateForm({ viewer, live, onDone }: { viewer: Doc<"memb
   }
 
   return (
-    <Frame title="Change a template" name="Name" button="Save" isGone={isGone} onSubmit={submit} onDone={onDone}>
+    <Frame title="Change a template" name="Name" button="Save" isGone={isGone} waits={isShownAnew && members === undefined} onSubmit={submit} onDone={onDone}>
       {loads > 0 && <LoadedCurrent key={loads} changed={changed} />}
       {opened.mayChooseWhoSees && <WhoSees choices={seenChoices(ofChild ? "child" : viewer.role, ofChild ? opened.owner?.name : undefined)} value={typed.shownTo} onChange={(shownTo) => type({ shownTo })} disabled={saving} />}
       <LineFields legend="Sections (optional)" one="section" value={typed.sections} onChange={setSections} disabled={saving} canMove />

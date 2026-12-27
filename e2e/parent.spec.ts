@@ -735,13 +735,9 @@ test("a Parent pastes a list, sees what comes of it, brings it in, and takes bac
   await expect(form.getByRole("list", { name: "Left out" }).getByRole("listitem")).toHaveCount(3);
   await expect(form).toContainText("Seen by: Only you.");
   await expectPhoneLayout(page);
-  // The page brings nothing in before it knows what is there already, and says so. A
-  // test can be quicker than that answer, so it presses again until the list is in.
-  const bringIn = form.getByRole("button", { name: "Bring in 3 Tasks" });
-  await expect(async () => {
-    if (await bringIn.isVisible()) await bringIn.click({ timeout: 500 });
-    await expect(said("3 Tasks came in.")).toBeVisible({ timeout: 500 });
-  }).toPass({ timeout: 15_000 });
+  // The button has this name once the page knows what is there already.
+  await form.getByRole("button", { name: "Bring in 3 Tasks" }).click();
+  await expect(said("3 Tasks came in.")).toBeVisible();
 
   // The same again adds nothing.
   await form.getByRole("textbox", { name: "Your list, one Task a line" }).fill(`${tape}\n${rope}\n${hooks}`);
