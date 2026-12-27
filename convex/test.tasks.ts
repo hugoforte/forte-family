@@ -57,7 +57,7 @@ export async function put({ t }: Pick<Family, "t">, key: string, fields: Partial
     const row: Row = { title, status: "open", hasNotes: true, subtasksTotal: 1, subtasksDone: 0, version: 1, ...fields, sortAt: sortAtOf(fields) };
     const taskId = await ctx.db.insert("tasks", row);
     await ctx.db.insert("taskDetails", { taskId, notes, subtasks: [{ id: "one", title: subtask, done: false }] });
-    if (every) await ctx.db.insert("taskRepeats", { taskId, every, from: "due", firstDay: row.dueDay!, timeZone: "UTC", doneIds: [] });
+    if (every) await ctx.db.insert("taskRepeats", { taskId, every, from: "due", firstDay: row.dueDay!, timeZone: "UTC", done: [] });
     const project = row.projectId && (await ctx.db.get("projects", row.projectId));
     const count = row.status === "open" ? "openCount" : "doneCount";
     if (project) await ctx.db.patch("projects", project._id, { [count]: project[count] + 1 });

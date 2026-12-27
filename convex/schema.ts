@@ -788,10 +788,14 @@ export default defineSchema({
     firstDay: v.number(),
     // Which day is today, for the next one; that of the Task's time, if it has one.
     timeZone: v.string(),
-    // The done ones before it, the last one last, up to KEPT_DONE there, and that
-    // last one, whose tick can be taken back. Any of them may be gone.
-    doneIds: v.array(v.id("tasks")),
+    // The done ones before it, the last one last, up to KEPT_DONE there, each with
+    // the doneAt of the tick that counts here: one that was opened again has
+    // another by now, or none. Any of them may be gone.
+    done: v.array(v.object({ taskId: v.id("tasks"), doneAt: v.number() })),
+    // The one whose tick made the Task, and whether somebody did something with
+    // that since: then it stays when the tick is taken back.
     lastDoneId: v.optional(v.id("tasks")),
+    isTouched: v.optional(v.boolean()),
   })
     .index("by_task", ["taskId"])
     .index("by_last_done", ["lastDoneId"]),
