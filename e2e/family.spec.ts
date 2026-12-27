@@ -414,6 +414,56 @@ test("what a Parent adds and puts in another Aisle moves no row for a Child who 
   }
 });
 
+test("a Recipe that a Parent changes meanwhile keeps what a Child typed, and the Child's change waits for a Parent, who can read all of it", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const name = `Cornbread ${Date.now()}`;
+  const heading = (page: Page) => page.getByRole("heading", { level: 1, name });
+  await parent.goto("/food/recipes");
+  await parent.getByRole("button", { name: "New Recipe" }).click();
+  await parent.getByRole("form", { name: "New Recipe" }).getByLabel("Name").fill(name);
+  await parent.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(heading(parent)).toBeVisible();
+
+  await child.goto(new URL(parent.url()).pathname);
+  await expect(heading(child)).toBeVisible();
+  await child.getByRole("button", { name: "Change" }).click();
+  const form = child.getByRole("form", { name: "Change a Recipe" });
+  await form.getByLabel("Steps").fill("Bake it until it is golden.");
+
+  await parent.getByRole("button", { name: "Change" }).click();
+  const parents = parent.getByRole("form", { name: "Change a Recipe" });
+  await parents.getByLabel("Ingredients, one a line").fill("2 cups cornmeal");
+  await parents.getByRole("button", { name: "Save" }).click();
+  await expect(parent.getByRole("listitem").filter({ hasText: "2 cups cornmeal" })).toBeVisible();
+
+  // The Child sees the part that is new, and still has their own words.
+  await expect(form.getByRole("group", { name: "The Recipe as it is now" })).toContainText("2 cups cornmeal");
+  await expect(form.getByLabel("Steps")).toHaveValue("Bake it until it is golden.");
+  await expectPhoneLayout(child);
+  await form.getByRole("button", { name: "Load the current version" }).click();
+  await expect(form.getByLabel("Ingredients, one a line")).toHaveValue("2 cups cornmeal");
+  await form.getByLabel("Steps").fill("Bake it until it is golden.");
+  await form.getByRole("button", { name: "Send to a Parent" }).click();
+  await expect(child.getByRole("status").filter({ hasText: "Sent to a Parent as a Proposal." })).toBeVisible();
+
+  await parent.goto("/proposals");
+  const proposal = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: `Change the Recipe ${name}` });
+  await proposal.getByRole("button", { name: "Show the Recipe" }).click();
+  const asked = proposal.getByRole("group", { name: "The Recipe as it would be" });
+  await expect(asked).toContainText("Bake it until it is golden.");
+  await expect(asked).toContainText("2 cups cornmeal");
+  await expectPhoneLayout(parent);
+  await proposal.getByRole("button", { name: "Approve" }).click();
+  await expect(proposal).toHaveCount(0);
+  await expect(child.getByRole("listitem").filter({ hasText: "Bake it until it is golden." })).toBeVisible();
+
+  await parent.goto(new URL(child.url()).pathname);
+  parent.once("dialog", (dialog) => void dialog.accept());
+  await parent.getByRole("button", { name: "Delete" }).click();
+  await expect(parent.getByRole("status").filter({ hasText: `The Recipe “${name}” was deleted.` })).toBeVisible();
+});
+
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {
   const { held } = await holdChanges(page, "health");
   // Playwright presses "Leave" when the browser asks before a page goes.
