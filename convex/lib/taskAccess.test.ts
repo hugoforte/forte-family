@@ -15,9 +15,11 @@ const sources = Object.fromEntries(
 const reaches = (text: string) => TASK_TABLES.some((table) => new RegExp(`\\bdb\\s*\\.\\s*\\w+\\(\\s*"${table}"`).test(text));
 
 describe("the way to a table of Tasks", () => {
-  it("is lib/taskAccess.ts to read, and lib/tasks.ts and lib/projects.ts to write: no other file reaches one", () => {
+  it("is lib/taskAccess.ts to read, and lib/tasks.ts, lib/projects.ts and lib/projectTemplates.ts to write: no other file reaches one", () => {
     expect(Object.keys(sources)).toEqual(expect.arrayContaining(["tasks.ts", "projects.ts", "mcp.ts", "worker.ts", "seed.ts", "lib/taskRules.ts"]));
-    expect(Object.keys(sources).filter((path) => reaches(sources[path])).sort()).toEqual(["lib/projects.ts", "lib/taskAccess.ts", "lib/taskImports.ts", "lib/taskOrders.ts", "lib/taskReminders.ts", "lib/tasks.ts"]);
+    expect(Object.keys(sources).filter((path) => reaches(sources[path])).sort()).toEqual(["lib/projectTemplates.ts", "lib/projects.ts", "lib/taskAccess.ts", "lib/taskImports.ts", "lib/taskOrders.ts", "lib/taskReminders.ts", "lib/tasks.ts"]);
+    // A template is a copy, and its file reaches nothing but templates.
+    expect([...sources["lib/projectTemplates.ts"].matchAll(/\bdb\s*\.\s*\w+\(\s*"(\w+)"/g)].map(([, table]) => table).filter((table) => !table.startsWith("projectTemplate"))).toEqual([]);
   });
 
   it("is not a file that keeps something beside them: what each Member settled and brought in, and the order in a section. Each has that table alone, and alone has it", () => {
@@ -36,12 +38,13 @@ describe("the way to a table of Tasks", () => {
   // new file here is looked at.
   it("is asked for by these files only", () => {
     const importers = (name: string) => Object.keys(sources).filter((path) => new RegExp(`from "(\\./|\\.\\./)*(lib/)?${name}"`).test(sources[path]));
-    expect(importers("taskAccess").sort()).toEqual(["lib/projects.ts", "lib/taskImports.ts", "lib/taskReminders.ts", "lib/tasks.ts", "projects.ts", "tasks.ts"]);
+    expect(importers("taskAccess").sort()).toEqual(["lib/projectTemplates.ts", "lib/projects.ts", "lib/taskImports.ts", "lib/taskReminders.ts", "lib/tasks.ts", "projectTemplates.ts", "projects.ts", "tasks.ts"]);
+    expect(importers("projectTemplates").sort()).toEqual(["lib/proposals.ts", "members.ts", "projectTemplates.ts"]);
     expect(importers("taskReminders").sort()).toEqual(["lib/projects.ts", "lib/tasks.ts", "members.ts", "push.ts", "taskReminders.ts"]);
     expect(importers("taskImports").sort()).toEqual(["lib/tasks.ts", "members.ts", "taskImports.ts"]);
     expect(importers("taskOrders").sort()).toEqual(["lib/projects.ts", "lib/taskAccess.ts", "lib/tasks.ts"]);
-    expect(importers("tasks").sort()).toEqual(["lib/projects.ts", "lib/proposals.ts", "lib/taskImports.ts", "members.ts", "projects.ts", "seed.ts", "tasks.ts"]);
-    expect(importers("projects").sort()).toEqual(["lib/proposals.ts", "members.ts", "projects.ts", "seed.ts"]);
+    expect(importers("tasks").sort()).toEqual(["lib/projectTemplates.ts", "lib/projects.ts", "lib/proposals.ts", "lib/taskImports.ts", "members.ts", "projects.ts", "seed.ts", "tasks.ts"]);
+    expect(importers("projects").sort()).toEqual(["lib/projectTemplates.ts", "lib/proposals.ts", "members.ts", "projects.ts", "seed.ts"]);
     // What is left of a Project is deleted by a function that they call by name.
     expect(Object.keys(sources).filter((path) => /\b(api|internal)\s*\.\s*(tasks|projects)\b/.test(sources[path]))).toEqual(["lib/projects.ts", "lib/tasks.ts"]);
     // What a notice says is asked for by the one that sends it, and by no other.
@@ -50,7 +53,7 @@ describe("the way to a table of Tasks", () => {
 
   it("writes nothing into a log, and no title, name or note into a refusal", () => {
     const own = Object.keys(sources).filter((path) => /^(lib\/)?(task|project)\w*\.ts$/.test(path));
-    expect(own).toHaveLength(13);
+    expect(own).toHaveLength(15);
     for (const path of own) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text of its own, or the name of one in this file, with nothing

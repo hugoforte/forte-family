@@ -1,10 +1,11 @@
 // The only way for anyone to a Task or a Project (ADR-0014). In Tasks, Access to
 // the Area is half the question: every function here also asks whether this
-// Member may see this Task. lib/tasks.ts and lib/projects.ts write them, and open
-// each through here first. taskAccess.test.ts fails when any other file names one
-// of the tables, but for the three that hold no word of a Task: the settings of a
-// Member's Reminders, the lists that came in, and the order in a section, each in a
-// file of its own (lib/taskReminders.ts, lib/taskImports.ts, lib/taskOrders.ts).
+// Member may see this Task. lib/tasks.ts, lib/projects.ts and
+// lib/projectTemplates.ts write them, and open each through here first.
+// taskAccess.test.ts fails when any other file names one of the tables, but for the
+// three that hold no word of a Task: the settings of a Member's Reminders, the lists
+// that came in, and the order in a section, each in a file of its own
+// (lib/taskReminders.ts, lib/taskImports.ts, lib/taskOrders.ts).
 //
 // A Task in a Project is seen by whoever sees the Project, and says nothing of
 // its own about it.
@@ -24,11 +25,14 @@ import { ruleOf } from "./taskRepeats";
 import {
   decideProject,
   decideTask,
+  inPlace,
   MAX_FINISHED_SHOWN,
   MAX_IN_PROJECT,
   MAX_OPEN_IN_PROJECT,
   MAX_OPEN_TASKS,
+  mayChangeTemplate,
   mayChooseWhoSees,
+  maySaveAsTemplate,
   maySeeTask,
   TASK_SHOWN_TO,
   whoSees,
@@ -37,10 +41,11 @@ import {
 } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskImports", "taskOrders", "projects"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskImports", "taskOrders", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
+export const NO_SUCH_TEMPLATE = "There is no such template, or you may not open it";
 
 // What one read of a list gives at most, and the done ones that it ends with.
 export const MAX_SHOWN_TASKS = 2000;
@@ -643,6 +648,79 @@ export async function readProject(ctx: QueryCtx, asking: Caller, projectId: stri
     finish: decideProject(viewer, { ask: "finish", ownerId }),
     remove: decideProject(viewer, { ask: "delete", ownerId, holdsOthers: others }),
     mayChooseWhoSees: mayChooseWhoSees(viewer, shown),
+    maySaveAsTemplate: maySaveAsTemplate(viewer, { ...shown, holdsOthers: others }),
+  };
+}
+
+// --- Project Templates (lib/projectTemplates.ts). -------------------------------
+
+// A template that the caller may see, by the same rule as a Project. Every function
+// that takes a template's id begins here.
+export async function openTemplate(ctx: QueryCtx, asking: Caller, templateId: string) {
+  const viewer = await requireViewer(ctx, asking);
+  const id = ctx.db.normalizeId("projectTemplates", templateId);
+  const template = id ? await ctx.db.get("projectTemplates", id) : null;
+  const shown = template && { ownerId: template.ownerId, ownerRole: await roleOf(ctx, template.ownerId), shownTo: template.shownTo };
+  if (!template || !shown || !maySeeTask(viewer, shown)) throw new ConvexError(NO_SUCH_TEMPLATE);
+  return { viewer, template, shown };
+}
+
+// Its Tasks, in their order. Only for whoever may see the template.
+export const tasksOfTemplate = (ctx: QueryCtx, templateId: Doc<"projectTemplates">["_id"]) =>
+  ctx.db.query("projectTemplateTasks").withIndex("by_template_place", (q) => q.eq("templateId", templateId));
+
+function templateOf(members: Doc<"members">[], template: Doc<"projectTemplates">) {
+  const { _id, name, sections, taskCount, ownerId, shownTo, version } = template;
+  return { _id, name, sections, taskCount, owner: named(members, ownerId), ownerId, ownerRole: members.find((m) => m._id === ownerId)?.role, shownTo, version };
+}
+
+// Those that the caller may see, by name.
+export async function listTemplates(ctx: QueryCtx, asking: Caller) {
+  const viewer = await requireViewer(ctx, asking);
+  const members = await allMembers(ctx);
+  const owners = [viewer.member, ...(viewer.role === "parent" ? members.filter((m) => m.role === "child") : [])];
+  const table = () => ctx.db.query("projectTemplates");
+  const found = await Promise.all([
+    ...shownToThem(viewer).map(async (to) => await table().withIndex("by_shown", (q) => q.eq("shownTo", to)).collect()),
+    ...owners.map(async ({ _id }) => await table().withIndex("by_owner", (q) => q.eq("ownerId", _id)).collect()),
+  ]);
+  const roles = new Map(members.map((m) => [m._id, m.role]));
+  const seen = new Map(found.flat().filter((one) => maySeeTask(viewer, { ...one, ownerRole: roles.get(one.ownerId) })).map((one) => [one._id, one]));
+  return [...seen.values()].map((one) => templateOf(members, one)).sort((a, b) => a.name.localeCompare(b.name, "en-US"));
+}
+
+export async function readTemplate(ctx: QueryCtx, asking: Caller, templateId: string) {
+  const { viewer, template, shown } = await openTemplate(ctx, asking, templateId);
+  const tasks = await tasksOfTemplate(ctx, template._id).collect();
+  return {
+    ...templateOf(await allMembers(ctx), template),
+    tasks: tasks.map(({ _id, sectionId, title, notes, subtasks }) => ({ _id, sectionId, title, notes, subtasks })),
+    mayChange: mayChangeTemplate(viewer, template.ownerId),
+    mayChooseWhoSees: mayChooseWhoSees(viewer, shown),
+  };
+}
+
+// What a template keeps of a Project that the caller may see: its open Tasks as they
+// stand on the page of whoever saves it, those in no section first, with their notes
+// and what their subtasks are called.
+export async function openInOrder(ctx: QueryCtx, project: Doc<"projects">, timeZone: string) {
+  const open = (await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS)).sort((a, b) => a._creationTime - b._creationTime);
+  const orders = await ordersOf(ctx, project._id, open.map(({ _id }) => _id));
+  const sectionOf = (task: Doc<"tasks">) => project.sections.find(({ id }) => id === task.sectionId)?.id;
+  const inOrder = [undefined, ...project.sections.map(({ id }) => id)].flatMap((sectionId) => {
+    const there = open.filter((task) => sectionOf(task) === sectionId);
+    return inPlace(there, timeZone, orders.find((order) => order.sectionId === (sectionId ?? ""))?.taskIds).map((task) => ({ task, sectionId }));
+  });
+  return {
+    count: open.length,
+    // Read only once there is known to be room for them.
+    read: async () =>
+      await Promise.all(
+        inOrder.map(async ({ task, sectionId }) => {
+          const details = task.hasNotes || task.subtasksTotal > 0 ? await detailsOf(ctx, task._id) : null;
+          return { sectionId, title: task.title, notes: details?.notes, subtasks: (details?.subtasks ?? []).map(({ title }) => title) };
+        }),
+      ),
   };
 }
 
@@ -698,14 +776,14 @@ async function askedAbout(ctx: QueryCtx): Promise<Set<unknown>> {
 export const SHOWN_TO_OTHERS = ["parents", "everyone"] as const;
 export const goesWithItsOwner = (owned: { shownTo?: string }): boolean => !SHOWN_TO_OTHERS.some((to) => to === owned.shownTo);
 
-// How many Private Projects go when a Child is removed, and how many Private
-// Tasks, those in the Projects too, for the Parent who is about to do it. Of
+// How many Private Projects and templates go when a Child is removed, and how many
+// Private Tasks, those in the Projects too, for the Parent who is about to do it. Of
 // anybody else there is no number: what is Private to a Parent is nobody's to
 // count, nor whether there is any.
-export async function tasksThatGo(ctx: QueryCtx, asking: Caller, memberId: string): Promise<Record<"privateTasks" | "privateProjects", number | null>> {
+export async function tasksThatGo(ctx: QueryCtx, asking: Caller, memberId: string): Promise<Record<"privateTasks" | "privateProjects" | "privateTemplates", number | null>> {
   await requireParentViewer(ctx, asking);
   const id = ctx.db.normalizeId("members", memberId);
-  if (!id || (await roleOf(ctx, id)) !== "child") return { privateTasks: null, privateProjects: null };
+  if (!id || (await roleOf(ctx, id)) !== "child") return { privateTasks: null, privateProjects: null, privateTemplates: null };
   let [privateTasks, privateProjects] = [0, 0];
   const loose = ctx.db.query("tasks").withIndex("by_owner_project_shown_status_sort", (q) => q.eq("ownerId", id).eq("projectId", undefined));
   for await (const task of loose) if (goesWithItsOwner(task)) privateTasks++;
@@ -716,5 +794,6 @@ export async function tasksThatGo(ctx: QueryCtx, asking: Caller, memberId: strin
     const kept = (await leavingFrom(ctx, project, "child", [id])).reduce((sum, { tasks }) => sum + tasks.length, 0);
     privateTasks += project.openCount + project.doneCount - kept;
   }
-  return { privateTasks, privateProjects };
+  const templates = await ctx.db.query("projectTemplates").withIndex("by_owner", (q) => q.eq("ownerId", id)).collect();
+  return { privateTasks, privateProjects, privateTemplates: templates.filter(goesWithItsOwner).length };
 }

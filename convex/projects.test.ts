@@ -159,7 +159,7 @@ const FUNCTIONS: Record<string, ProjectFunction> = {
   },
 };
 
-const files = import.meta.glob<Record<string, unknown>>(["./**/project*.ts", "!./**/*.test.ts"], { eager: true });
+const files = import.meta.glob<Record<string, unknown>>(["./**/project*.ts", "!./**/projectTemplates.ts", "!./**/*.test.ts"], { eager: true });
 type Registered = { isPublic?: boolean; isInternal?: boolean; exportArgs: () => string; exportReturns: () => string };
 const functions = Object.entries(files).flatMap(([path, exports]) =>
   Object.entries(exports)
@@ -1334,7 +1334,7 @@ describe("within what Convex lets one run read and write", () => {
     const alexs = await add(f, "alex", { ...place, title: "Alex's", notes: "By hand", assigneeId: f.ids.sam });
     for (const person of ["sam", "pat"] as const) await add(f, person, { ...place, title: `Of ${person}` });
     const before = await lines(f);
-    expect(await f.as.pat.query(api.tasks.thatGo, { memberId: f.ids.sam })).toEqual({ privateTasks: 1, privateProjects: 1 });
+    expect(await f.as.pat.query(api.tasks.thatGo, { memberId: f.ids.sam })).toEqual({ privateTasks: 1, privateProjects: 1, privateTemplates: 0 });
     await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
     await settle(f.t);
     expect((await all(f.t)).map((task) => [task.title, task.projectId, task.assigneeId, task.shownTo])).toEqual([["Alex's", undefined, undefined, "parents"], ["Of pat", undefined, undefined, "parents"]]);

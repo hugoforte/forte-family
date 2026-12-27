@@ -34,7 +34,7 @@ export type FinishProject = { projectId: string; finished: boolean };
 export type DeleteProject = { projectId: string; version: number } & Told;
 
 const CHANGED = "This Project changed since; look at it again";
-const sectionsWords = (sections: readonly { name: string }[]) => (sections.length === 0 ? "no sections" : `sections “${sections.map((s) => s.name).join(", ")}”`);
+export const sectionsWords = (sections: readonly { name: string }[]) => (sections.length === 0 ? "no sections" : `sections “${sections.map((s) => s.name).join(", ")}”`);
 const countOf = (project: Doc<"projects">) => project.openCount + project.doneCount;
 function parseTold({ tasks, which }: Record<string, unknown>): Told {
   if (!Number.isInteger(tasks)) throw new ConvexError("tasks is a number");
@@ -59,17 +59,17 @@ async function requireSameTasks(ctx: MutationCtx, project: Doc<"projects">, { ta
   if (isCount && which === undefined) throw new ConvexError("The app was updated since. Load the page again, then ask for it once more");
   throw new ConvexError(CHANGED);
 }
-const tasksWords = (count: number) => (count === 1 ? "1 Task" : `${count} Tasks`);
+export const tasksWords = (count: number) => (count === 1 ? "1 Task" : `${count} Tasks`);
 const withTasks = (count: number) => (count === 0 ? "" : ` with its ${tasksWords(count)}`);
 
 // A line in the Activity, which both Parents read, so there is none about a
 // Project that its Owner alone sees.
-async function record(ctx: MutationCtx, caller: Caller, shown: ShownTask, summary: string): Promise<void> {
+export async function record(ctx: MutationCtx, caller: Caller, shown: ShownTask, summary: string): Promise<void> {
   if (!isOwnersAlone(shown)) await recordChangeIn(ctx, "tasks", "project.changed", caller, undefined, summary);
 }
 
 // Room for one more open Project of this Owner.
-async function requireRoom(ctx: MutationCtx, ownerId: Id<"members">): Promise<void> {
+export async function requireRoom(ctx: MutationCtx, ownerId: Id<"members">): Promise<void> {
   const open = await ctx.db
     .query("projects")
     .withIndex("by_owner_status_finished", (q) => q.eq("ownerId", ownerId).eq("status", "open"))
@@ -78,7 +78,7 @@ async function requireRoom(ctx: MutationCtx, ownerId: Id<"members">): Promise<vo
 }
 
 // A section that was there keeps its id, by which its Tasks know it.
-function sectionsFrom(typed: readonly SectionInput[], before: Doc<"projects">["sections"]): Doc<"projects">["sections"] {
+export function sectionsFrom(typed: readonly SectionInput[], before: Doc<"projects">["sections"]): Doc<"projects">["sections"] {
   const left = new Set(before.map((s) => s.id));
   return typed.map(({ id, name }) => ({ id: id !== undefined && left.delete(id) ? id : Math.random().toString(36).slice(2, 12), name }));
 }
