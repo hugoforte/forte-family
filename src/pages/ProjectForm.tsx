@@ -53,7 +53,9 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
   const choices = seenChoices(ofChild ? "child" : viewer.role, ofChild ? opened.owner?.name : undefined);
   const isShownAnew = opened !== null && typed.shownTo !== form.start.shownTo;
   const asks = opened === null ? asksToAdd : opened.change === "propose" || (isShownAnew && opened.show === "propose");
-  const losesSection = opened !== null && opened.sections.some(({ id }) => !typed.sections.some((line) => line.id === id));
+  // One without a name is not kept.
+  const sections = typed.sections.filter(({ title }) => title.trim() !== "");
+  const losesSection = opened !== null && opened.sections.some(({ id }) => !sections.some((line) => line.id === id));
 
   // What is asked first: the Project takes its Tasks along when others see it.
   function agree(): boolean {
@@ -74,7 +76,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
       const fields = {
         name: typed.name.trim(),
         color: typed.color,
-        sections: typed.sections.filter(({ title }) => title.trim() !== "").map(({ id, title }) => ({ ...(id && opened && { id }), name: title.trim() })),
+        sections: sections.map(({ id, title }) => ({ ...(id && opened && { id }), name: title.trim() })),
       };
       change({ saving: true, error: null });
       // The version the form opened with, so a change made while it is open is

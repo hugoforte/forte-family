@@ -150,6 +150,16 @@ function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, on
   const { frame, rowsOf, line } = useTaskRows(project._id, viewer);
   const other = useOtherProject(project._id);
   const { isFinished } = project;
+  const hasMoreDone = project.done.length < project.doneCount;
+  // The button that asked for the rest goes once they are here, and the focus
+  // with it: it goes to their heading then, without a scroll.
+  const isAsked = useRef(false);
+  const doneHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (hasMoreDone || !isAsked.current) return;
+    isAsked.current = false;
+    if (document.activeElement === document.body) doneHeading.current?.focus({ preventScroll: true });
+  }, [hasMoreDone]);
   const parts = sectionsOf(rowsOf(project.tasks, "open"), project.sections, deviceTimeZone());
   const facts = [project.owner && `Owner: ${you(project.owner, viewer)}`, `Seen by: ${seenText({ shownTo: project.shownTo, project }, viewer)}`, countText(project)].filter(Boolean);
   return (
@@ -179,9 +189,16 @@ function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, on
           ))}
         </div>
         <div className="col">
-          <DoneTasks name="Done" tasks={rowsOf(project.done, "done")} line={line} />
-          {project.done.length < project.doneCount && (
-            <button type="button" onClick={onShowDone} className="btn btn-secondary btn-block">
+          <DoneTasks name="Done" tasks={rowsOf(project.done, "done")} line={line} heading={doneHeading} />
+          {hasMoreDone && (
+            <button
+              type="button"
+              onClick={() => {
+                isAsked.current = true;
+                onShowDone();
+              }}
+              className="btn btn-secondary btn-block"
+            >
               Show all {project.doneCount} done ones
             </button>
           )}

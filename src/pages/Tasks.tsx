@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -117,11 +117,11 @@ function OpenTasks({ tasks: rows, more, line }: PartProps & { more: boolean }) {
   );
 }
 
-export function DoneTasks({ name, tasks, line }: PartProps & { name: string }) {
+export function DoneTasks({ name, tasks, line, heading }: PartProps & { name: string; heading?: Ref<HTMLHeadingElement> }) {
   if (tasks.length === 0) return null;
   return (
     <div className="section">
-      <h2>{name}</h2>
+      <h2 ref={heading} tabIndex={heading ? -1 : undefined}>{name}</h2>
       <ul aria-label={name} className="list">
         {tasks.map(line)}
       </ul>

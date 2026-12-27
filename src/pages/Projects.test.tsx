@@ -356,6 +356,24 @@ describe("the page of a Project", () => {
     noButton(/Show all/);
   });
 
+  it("puts the focus on the done ones once the button that asked for them is gone, and takes it from nothing else", async () => {
+    backend.tasks = Array.from({ length: 30 }, (_, i) => task(`t${i}`, `Number ${i}`, { projectId: "shed", doneAt: NOW - i * 60_000 }));
+    show();
+    expect(document.body).toHaveFocus();
+    button(/^Show all/).focus();
+    await press(/^Show all/);
+    expect(screen.getByRole("heading", { name: "Done" })).toHaveFocus();
+    cleanup();
+    show();
+    backend.answers["projects:project"] = "loading";
+    button(/^Show all/).focus();
+    await press(/^Show all/);
+    field("Add a Task").focus();
+    delete backend.answers["projects:project"];
+    refresh();
+    expect(field("Add a Task")).toHaveFocus();
+  });
+
   it("leads to a Task, which leads back to it", async () => {
     const router = show();
     await follow(/^Buy green paint/);
@@ -514,6 +532,14 @@ describe("the form of a Project", () => {
     expect(screen.getByText("The Tasks of a section that you remove stay in the Project.")).toBeInTheDocument();
     await press("Save");
     expect(sent("projects:change")).toMatchObject([{ sections: [{ id: "after" }, { id: "do" }] }]);
+  });
+
+  it("says that a section goes when its name is wiped, too", async () => {
+    await change();
+    type("Section 2", " ");
+    expect(screen.getByText("The Tasks of a section that you remove stay in the Project.")).toBeInTheDocument();
+    await press("Save");
+    expect(sent("projects:change")).toMatchObject([{ sections: [{ id: "buy" }, { id: "after" }] }]);
   });
 
   it("names who will see the Project and its Tasks before they do, and saves nothing on a no", async () => {
