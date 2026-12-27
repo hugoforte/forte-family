@@ -146,6 +146,8 @@ function rowOf(viewer: Viewer, members: Doc<"members">[], task: Doc<"tasks">) {
   const named = (id: Doc<"members">["_id"] | undefined) => members.filter((m) => m._id === id).map(({ _id, name }) => ({ _id, name }))[0];
   return {
     _id: task._id,
+    // The order among those that are due alike.
+    createdAt: task._creationTime,
     title: task.title,
     owner: named(task.ownerId),
     assignee: named(task.assigneeId),

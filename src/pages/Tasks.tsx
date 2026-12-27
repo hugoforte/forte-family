@@ -15,7 +15,7 @@ import { userMessage } from "../lib/errors";
 import { groupsOf, seenChoices } from "../lib/tasks";
 import { deviceTimeZone, fromDateInput } from "../lib/time";
 import { FIRST_SHOWN, lastShownTo, rememberShownTo, useTaskList } from "./taskList";
-import { TaskLine } from "./TaskRows";
+import { TaskLine, TickProblem } from "./TaskRows";
 import { useTicks, type TaskRow } from "./taskTicks";
 
 type List = FunctionReturnType<typeof api.tasks.list>;
@@ -42,7 +42,7 @@ export function Tasks({ viewer }: { viewer: Doc<"members"> }) {
 
 function Content({ viewer }: { viewer: Doc<"members"> }) {
   const { whose, limit, message, isSending, put } = useTaskList();
-  const { problem, said, unsaved, tick } = useTicks();
+  const { said, unsaved, tick } = useTicks();
   const now = useNow();
   const zone = deviceTimeZone();
   const { list: rows, hasMoved } = useHasMoved(whose);
@@ -74,7 +74,6 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
         ))}
       </div>
       <PageMessage message={message} />
-      {problem && <p role="alert" className="form-msg alert-msg">{problem}</p>}
       <p role="status" className="sr-only">{said}</p>
       <NoConnection saving={(unsaved || isSending) && "No connection. What you changed is saved as soon as there is one: keep this page open."} />
       <div ref={rows} className="columns">
@@ -89,6 +88,7 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
         </div>
         <div className="col">{list && <DoneTasks list={list} now={now} zone={zone} line={line} />}</div>
       </div>
+      <TickProblem />
     </>
   );
 }
@@ -130,7 +130,8 @@ type PartProps = { list: List; now: number; zone: string; line: (row: TaskRow) =
 
 function OpenTasks({ list, now, zone, line }: PartProps) {
   const { whose, limit, put } = useTaskList();
-  const groups = groupsOf(useRows(list.tasks, "open"), now, zone);
+  // Those that are due alike by when they were added, as the backend has them.
+  const groups = groupsOf(useRows(list.tasks, "open").sort((a, b) => a.createdAt - b.createdAt), now, zone);
   if (groups.length === 0) return <Empty icon="tasks">{LISTS.find((one) => one.whose === whose)!.empty}</Empty>;
   return (
     <>

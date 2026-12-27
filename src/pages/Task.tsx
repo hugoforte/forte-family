@@ -13,7 +13,7 @@ import { useOpenTask, type Task } from "./openTask";
 import { TaskFacts } from "./TaskFacts";
 import { TaskForm } from "./TaskForm";
 import { useTaskList } from "./taskList";
-import { TickBox, UndoButton } from "./TaskRows";
+import { TickBox, TickProblem, UndoButton } from "./TaskRows";
 import { useTicks } from "./taskTicks";
 
 const PROPOSED = "Sent to a Parent as a Proposal.";
@@ -148,7 +148,7 @@ const Waiting = ({ children }: { children: ReactNode }) => (
 type ViewProps = { task: Task; viewer: Doc<"members">; message: Message | null; onEdit: () => void; onAsk: () => void; onDelete: () => void };
 function TaskView({ task, viewer, message, onEdit, onAsk, onDelete }: ViewProps) {
   const { form, unsaved } = useOpenTask();
-  const { held, problem, said, unsaved: isTicking, tick, undo, tickSubtask, subtasks } = useTicks();
+  const { held, said, unsaved: isTicking, tick, undo, tickSubtask, subtasks } = useTicks();
   const now = useNow();
   const change = held.get(task._id);
   const isDone = change?.done ?? task.isDone;
@@ -159,7 +159,6 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete }: ViewProps)
         <h1 dir="auto">{task.title}</h1>
       </div>
       <PageMessage message={message} takesFocus />
-      {problem && <p role="alert" className="form-msg alert-msg">{problem}</p>}
       <p role="status" className="sr-only">{said}</p>
       <NoConnection saving={isTicking && "No connection. What you changed is saved as soon as there is one: keep this page open."} />
       <div className="card">
@@ -227,6 +226,7 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete }: ViewProps)
           </button>
         )}
       </div>
+      <TickProblem />
     </>
   );
 }

@@ -31,6 +31,18 @@ export function UndoButton({ title, onUndo }: { title: string; onUndo: () => voi
   );
 }
 
+// What did not come of a tick. Last on its page, where it stays in sight at the
+// bottom of the screen and moves no row from under the next tap.
+export function TickProblem() {
+  const { problem } = useTicks();
+  if (!problem) return null;
+  return (
+    <div className="tick-problem">
+      <p role="alert" className="form-msg alert-msg">{problem}</p>
+    </div>
+  );
+}
+
 // Whose it is to do, when it is not the viewer's own.
 function whoText({ assignee, owner }: TaskRow, viewerId: string, isMine: boolean): string {
   if (!assignee) return "Anyone";

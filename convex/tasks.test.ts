@@ -457,6 +457,7 @@ describe("the two lists", () => {
     const row = async (person: Person, key: Key, whose: Whose = "everyone") => (await f.as[person].query(api.tasks.list, { whose, limit: 50 })).tasks.find((task) => task._id === f.made[key]);
     expect(await row("sam", "patsGivenToSam")).toEqual({
       _id: f.made.patsGivenToSam,
+      createdAt: expect.any(Number),
       title: "Title-of-patsGivenToSam",
       owner: { _id: f.ids.pat, name: "Pat" },
       assignee: { _id: f.ids.sam, name: "Sam" },
@@ -979,8 +980,9 @@ describe("a Member who leaves", () => {
 });
 
 describe("after a restore", () => {
-  // An import keeps each id, which convex-test cannot: the rows come back as new
-  // ones with the same fields, and the details follow their Task.
+  // An import keeps each id and when it was added, which convex-test cannot: the
+  // rows come back as new ones with the same fields, and the details follow their
+  // Task.
   async function restore(t: T) {
     await t.run(async (ctx) => {
       const [tasks, details] = [await ctx.db.query("tasks").collect(), await ctx.db.query("taskDetails").collect()];
@@ -1000,7 +1002,7 @@ describe("after a restore", () => {
     await put(f, "done", { ownerId: f.ids.pat, shownTo: "owner", status: "done", doneAt: NOW, doneById: f.ids.pat });
     const shown = async () => {
       const lists = await Promise.all(PEOPLE.flatMap((person) => (["mine", "everyone"] as const).map(async (whose) => await f.as[person].query(api.tasks.list, { whose, limit: 50 }))));
-      return JSON.parse(JSON.stringify(lists, (key, value: unknown) => (key === "_id" ? undefined : value))) as unknown;
+      return JSON.parse(JSON.stringify(lists, (key, value: unknown) => (key === "_id" || key === "createdAt" ? undefined : value))) as unknown;
     };
     const before = await shown();
     await restore(f.t);

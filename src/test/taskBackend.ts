@@ -77,6 +77,7 @@ function rowOf(t: Stored) {
   const { _id, title, dueDay, dueMinutes, timeZone, shownTo, doneAt } = t;
   return {
     _id,
+    createdAt: backend.tasks.indexOf(t),
     title,
     owner: named(t.ownerId),
     assignee: named(t.assigneeId),

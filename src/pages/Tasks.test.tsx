@@ -404,12 +404,21 @@ describe("a tick", () => {
     expect(lists()["Done lately"]).toHaveLength(3);
   });
 
+  it("leaves its row where it stood among others that are due alike", async () => {
+    startBackend(["Oats", "Milk", "Eggs"].flatMap((title) => [task(`${title}-today`, `${title} today`, { dueDay: TODAY }), task(title, title)]));
+    show();
+    await tick("Oats today");
+    await tick("Milk");
+    expect(lists()).toEqual({ Today: ["Oats today Undo", "Milk today ", "Eggs today "], "No date": ["Oats ", "Milk Undo", "Eggs "] });
+  });
+
   describe("on a list that changed under the finger", () => {
     const MISSED = "The list changed just as you tapped, so that tap did not count. Look at it, then tap again.";
-    // Where each row is on the page, one under the other, which jsdom does not know.
+    // Where each row is on the page, one under the other, and a notice above them
+    // pushes them down, which jsdom does not know.
     const layOut = () =>
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-        return { top: 60 * [...document.querySelectorAll("[data-task]")].indexOf(this) } as DOMRect;
+        return { top: 60 * [...document.querySelectorAll("[data-task], [role=alert]")].indexOf(this) } as DOMRect;
       });
     const kimTicks = (id: string) => {
       backend.tasks = backend.tasks.map((t) => (t._id === id ? { ...t, doneAt: Date.now(), doneById: "kim" } : t));
@@ -427,6 +436,29 @@ describe("a tick", () => {
       await tick("Buy bread");
       expect(backend.calls).toHaveLength(1);
       expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("counts again that moment later, for the notice moves no row", async () => {
+      layOut();
+      show();
+      kimTicks("plumber");
+      await later(500);
+      await tick("Buy bread");
+      expect(screen.getByRole("alert")).toHaveTextContent(MISSED);
+      await later(200);
+      await tick("Buy bread");
+      expect(backend.calls).toHaveLength(1);
+    });
+
+    it("counts right after a tick that was not saved", async () => {
+      layOut();
+      show();
+      backend.failure = new ConvexError("There is no such Task, or you may not open it");
+      await tick("Call the plumber");
+      expect(screen.getByRole("alert")).toHaveTextContent("“Call the plumber” is not saved as done.");
+      backend.failure = null;
+      await tick("Buy bread");
+      expect(backend.calls).toHaveLength(2);
     });
 
     it("does not open again what somebody else finished that moment", async () => {

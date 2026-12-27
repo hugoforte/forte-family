@@ -456,6 +456,13 @@
     .task-link:hover > .row-title { text-decoration-line: underline; text-underline-offset: 2px; }
     .task-link:hover > .done-text { text-decoration-line: underline line-through; }
   }
+  /* In sight wherever the list is scrolled to, above the tab bar. */
+  .tick-problem {
+    position: sticky; bottom: calc(5.25rem + env(safe-area-inset-bottom)); z-index: 2;
+    /* A long title or large text leaves room for the list. */
+    max-height: 40dvh; overflow-y: auto;
+    border-radius: var(--ff-r-sm); background: var(--ff-card); box-shadow: 0 0 0 1px var(--ff-line);
+  }
   .subtask-fields { display: flex; flex-direction: column; gap: 0.5rem; }
   .subtask-fields:empty { display: none; }
   /* With large text the button goes under its line. */
@@ -708,6 +715,7 @@
     .shell { display: flex; gap: 1rem; max-width: var(--ff-shell-laptop); }
     .shell-page { flex: 1; }
     .shell-page > main { padding-bottom: 3rem; }
+    .tick-problem { bottom: 1rem; }
 
     /* The nav is a side rail, in view as the page scrolls. */
     .tabbar {
