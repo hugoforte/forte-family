@@ -242,9 +242,15 @@ async function takeNextBack(ctx: MutationCtx, opened: Doc<"tasks">): Promise<voi
   const isElsewhere = next.projectId !== opened.projectId || next.shownTo !== opened.shownTo;
   if (isTouched || isElsewhere || (await asksOn(ctx, { taskId: next._id })).length > 0) return;
   const doneIds = repeat.doneIds.slice(0, -1);
-  await ctx.db.patch("taskRepeats", repeat._id, { taskId: opened._id, doneIds, lastDoneId: doneIds.at(-1) });
+  const before = doneIds.at(-1);
+  await ctx.db.patch("taskRepeats", repeat._id, { taskId: opened._id, doneIds, lastDoneId: before && (await isStillDone(ctx, before)) ? before : undefined });
   await deleteTask(ctx, next);
 }
+
+// Not when somebody opened it again since, also when it is done by now for a
+// rule of its own: its tick is not the one that made what is open here.
+const isStillDone = async (ctx: MutationCtx, taskId: Id<"tasks">): Promise<boolean> =>
+  (await ctx.db.get("tasks", taskId))?.status === "done" && !(await repeatAfter(ctx, taskId));
 
 // How the Task repeats once it is changed so: `row` is what there is of it now.
 async function ruleAfter(ctx: MutationCtx, args: ChangeTask, task: Doc<"tasks">) {

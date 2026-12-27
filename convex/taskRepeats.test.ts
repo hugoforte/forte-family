@@ -205,6 +205,42 @@ describe("a tick taken back", () => {
     expect((await open(f)).map((task) => [task.title, task.dueDay! - TODAY])).toEqual([["Buy milk", 0], ["Other", 7]]);
   });
 
+  // Two done, then the first one opened again: the ways on from there.
+  const reopened = async (f: Family) => {
+    const first = await repeating(f, "pat");
+    const second = (await tick(f, "pat", first)).next!._id;
+    await tick(f, "pat", second);
+    await tick(f, "pat", first, false);
+    return { first, second };
+  };
+
+  it("deletes none that is open again since: neither of the two is the next one of the other any more", async () => {
+    const f = await everybody();
+    const { first, second } = await reopened(f);
+    await tick(f, "pat", second, false);
+    expect(await days(f)).toEqual([["open", 0], ["open", 7]]);
+    await tick(f, "pat", first);
+    await tick(f, "pat", first, false);
+    expect(await days(f)).toEqual([["open", 0], ["open", 7]]);
+    expect((await rules(f.t)).map(({ taskId }) => taskId)).toEqual([second]);
+  });
+
+  it("goes back in one series alone when the one before has a rule of its own by now", async () => {
+    for (const isTicked of [false, true]) {
+      const f = await everybody();
+      const { first, second } = await reopened(f);
+      await change(f, "pat", first, { repeats: DAILY });
+      if (isTicked) await tick(f, "pat", first);
+      await tick(f, "pat", second, false);
+      if (!isTicked) await tick(f, "pat", first);
+      // Its page opens, and its own tick can be taken back.
+      expect((await read(f, first)).next).toMatchObject({ dueDay: TODAY + 1 });
+      await tick(f, "pat", first, false);
+      expect((await open(f)).map(({ _id }) => _id)).toEqual([first, second]);
+      expect([await says(f, first), await says(f, second)]).toEqual([["day", undefined], ["week", undefined]]);
+    }
+  });
+
   it("says of no next one that the caller may not see", async () => {
     const f = await everybody();
     const taskId = await repeating(f, "pat");
