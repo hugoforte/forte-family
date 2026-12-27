@@ -5,6 +5,7 @@ import type { ObservationKind } from "./lib/observationRules";
 import { dayOf } from "./lib/repeat";
 import type { DocumentKind } from "./lib/documentRules";
 import type { ValueLine } from "./lib/reportValueRules";
+import type { TaskEvery } from "./lib/taskRepeats";
 import type { ProjectColor, TaskShownTo } from "./lib/taskRules";
 import type { VisitKind } from "./lib/visitRules";
 import { demoPdf } from "./seedFiles";
@@ -153,12 +154,13 @@ export const DEMO_CALENDARS: { externalId: string; name: string; color: Calendar
 export const DEMO_CALENDAR_ZONE = DEMO_TIME_ZONE;
 
 // Made-up Tasks, by how many days from today they are due: one shown in each way,
-// and one that is late.
-const DEMO_TASKS: { owner: DemoEmail; for?: DemoEmail; title: string; days?: number; minutes?: number; shownTo: TaskShownTo; notes?: string; subtasks?: string[] }[] = [
+// one that is late, and one that repeats.
+const DEMO_TASKS: { owner: DemoEmail; for?: DemoEmail; title: string; days?: number; minutes?: number; every?: TaskEvery; shownTo: TaskShownTo; notes?: string; subtasks?: string[] }[] = [
   { owner: "e2e-parent@example.org", for: "e2e-parent@example.org", title: "Renew the car insurance", days: -2, shownTo: "parents", notes: "Ask for the price without roadside help." },
   { owner: "e2e-parent@example.org", title: "Birthday present for Alex", days: 20, shownTo: "owner", notes: "The blue lamp from the shop on the corner." },
   { owner: "e2e-parent@example.org", title: "Water the plants", days: 0, shownTo: "everyone" },
   { owner: "e2e-parent@example.org", for: "e2e-child@example.org", title: "Pack for the lake weekend", days: 3, shownTo: "everyone", subtasks: ["Swimsuit", "Rain jacket", "A book"] },
+  { owner: "alex@example.org", title: "Put the trash out", days: 1, every: "week", shownTo: "everyone", subtasks: ["Paper", "Glass"] },
   { owner: "alex@example.org", for: "alex@example.org", title: "Call the plumber", days: 0, minutes: 16 * 60, shownTo: "parents" },
   { owner: "e2e-child@example.org", for: "e2e-child@example.org", title: "Return the library books", days: 1, shownTo: "everyone" },
   { owner: "e2e-child@example.org", for: "e2e-child@example.org", title: "Practice the class speech", shownTo: "owner" },
@@ -166,8 +168,9 @@ const DEMO_TASKS: { owner: DemoEmail; for?: DemoEmail; title: string; days?: num
 ];
 
 export const demoTasks = (now: number) =>
-  DEMO_TASKS.map(({ days, minutes, subtasks = [], ...task }) => ({
+  DEMO_TASKS.map(({ days, minutes, every, subtasks = [], ...task }) => ({
     ...task,
+    ...(every && { repeats: { every, from: "due" as const, timeZone: DEMO_TIME_ZONE } }),
     ...(days !== undefined && { dueDay: dayOf(now, DEMO_TIME_ZONE) + days }),
     ...(minutes !== undefined && { dueMinutes: minutes, timeZone: DEMO_TIME_ZONE }),
     subtasks: subtasks.map((title) => ({ title })),

@@ -15,25 +15,47 @@ import { recordChangeIn } from "./activity";
 import { asObject, parseId, parseVersion } from "./parse";
 import type { ProposalKind } from "./proposals";
 import { goesWithItsOwner, holdsOthers, leavingFrom, openProject, requireViewer } from "./taskAccess";
-import { askAsProject, isOwnersAlone, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
+import { askAsProject, isOwnersAlone, markOf, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
 import { declineAsksOn, deleteSome, memberOf, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, shownToWords, type Leaver } from "./tasks";
 
 // The caller's part of each change. shownTo is absent in a change by someone who
 // does not say who sees the Project.
 export type AddProject = ProjectFields & { shownTo: TaskShownTo };
-// With another shownTo, tasks is how many Tasks the caller was told that others
-// see from then on, or no longer: a Task that came in since is in no version.
-export type ChangeProject = ProjectFields & { projectId: string; version: number; shownTo?: TaskShownTo; tasks?: number };
+// The Tasks that a question to the caller was about: how many, and which ones
+// (markOf). One that came in since is in no version of the Project, and when
+// another one went meanwhile, the number is still the same.
+type Told = { tasks: number; which?: string };
+// With another shownTo, those that others see from then on, or no longer.
+export type ChangeProject = ProjectFields & { projectId: string; version: number; shownTo?: TaskShownTo } & Partial<Told>;
 export type FinishProject = { projectId: string; finished: boolean };
-// How many Tasks the caller was told that go with it.
-export type DeleteProject = { projectId: string; version: number; tasks: number };
+// Those that go with it.
+export type DeleteProject = { projectId: string; version: number } & Told;
 
 const CHANGED = "This Project changed since; look at it again";
 const sectionsWords = (sections: readonly { name: string }[]) => (sections.length === 0 ? "no sections" : `sections “${sections.map((s) => s.name).join(", ")}”`);
 const countOf = (project: Doc<"projects">) => project.openCount + project.doneCount;
-function parseCount(raw: unknown): number {
-  if (!Number.isInteger(raw)) throw new ConvexError("tasks is a number");
-  return raw as number;
+function parseTold({ tasks, which }: Record<string, unknown>): Told {
+  if (!Number.isInteger(tasks)) throw new ConvexError("tasks is a number");
+  return { tasks: tasks as number, ...(typeof which === "string" && { which }) };
+}
+
+// Refuses a change that was agreed to for other Tasks than those that are there.
+// The Parent who is `deciding` a Proposal cannot make it right by a second look:
+// it says for good which Tasks it was asked for.
+async function requireSameTasks(ctx: MutationCtx, project: Doc<"projects">, { tasks, which }: Partial<Told>, deciding?: Id<"proposals">): Promise<void> {
+  const isCount = countOf(project) === tasks;
+  if (isCount && tasks === 0) return;
+  if (isCount && which !== undefined) {
+    const there = await ctx.db
+      .query("tasks")
+      .withIndex("by_project_status_sort", (q) => q.eq("projectId", project._id))
+      .collect();
+    if (which === markOf(there.map((task) => task._id))) return;
+  }
+  if (deciding) throw new ConvexError("There are other Tasks in this Project than when this was asked; decline it instead, and it can be asked again");
+  // From a page of a version that said only how many.
+  if (isCount && which === undefined) throw new ConvexError("The app was updated since. Load the page again, then ask for it once more");
+  throw new ConvexError(CHANGED);
 }
 const tasksWords = (count: number) => (count === 1 ? "1 Task" : `${count} Tasks`);
 const withTasks = (count: number) => (count === 0 ? "" : ` with its ${tasksWords(count)}`);
@@ -111,14 +133,14 @@ const add: ProposalKind<AddProject> = {
 
 // The Project as the caller saw it when they gave its version, and who sees it
 // after the change.
-async function openToChange(ctx: MutationCtx, args: ChangeProject, caller: Caller) {
+async function openToChange(ctx: MutationCtx, args: ChangeProject, caller: Caller, deciding?: Id<"proposals">) {
   const opened = await openProject(ctx, caller, args.projectId);
   const { viewer, project, shown: was } = opened;
   if (project.version !== args.version) throw new ConvexError(CHANGED);
   const shown = { ...was, shownTo: args.shownTo ?? project.shownTo };
   if (shown.shownTo !== project.shownTo) {
     if (!mayChooseWhoSees(viewer, was)) throw new ConvexError("Only the Owner says who sees this Project");
-    if (countOf(project) !== args.tasks) throw new ConvexError(CHANGED);
+    await requireSameTasks(ctx, project, args, deciding);
   }
   const seenBy = whoSees(await allMembers(ctx), shown).map((m) => m._id);
   return { ...opened, shown, seenBy, leaving: shown.shownTo === project.shownTo ? [] : await leavingFrom(ctx, project, was.ownerRole, seenBy) };
@@ -164,8 +186,8 @@ const change: ProposalKind<ChangeProject> = {
   parse: (raw) => {
     const o = asObject(raw);
     const shownTo = o.shownTo === undefined || o.shownTo === null ? undefined : parseShownTo(o.shownTo);
-    const tasks = o.tasks === undefined || o.tasks === null ? undefined : parseCount(o.tasks);
-    return { ...parseProject(o), projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...(tasks !== undefined && { tasks }) };
+    const told = o.tasks === undefined || o.tasks === null ? {} : parseTold(o);
+    return { ...parseProject(o), projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...told };
   },
   check: async (ctx, args, caller) => void (await openToChange(ctx, args, caller)),
   // It says each thing that changes, because the Parent reads nothing else.
@@ -183,7 +205,7 @@ const change: ProposalKind<ChangeProject> = {
     return `Change the Project ${project.name}: ${parts.join(", ") || "nothing new"}`;
   },
   apply: async (ctx, args, proposer, deciding) => {
-    const { project, shown, seenBy, leaving } = await openToChange(ctx, args, proposer);
+    const { project, shown, seenBy, leaving } = await openToChange(ctx, args, proposer, deciding);
     const caller = memberOf(proposer);
     const sections = sectionsFrom(args.sections, project.sections);
     await ctx.db.patch("projects", project._id, { name: args.name, color: args.color, sections, shownTo: shown.shownTo, version: project.version + 1 });
@@ -249,10 +271,11 @@ const finish: ProposalKind<FinishProject> = {
   },
 };
 
-// The caller agreed to delete so many Tasks, and no others.
-async function openToDelete(ctx: MutationCtx, args: DeleteProject, caller: Caller) {
+// The caller agreed to delete these Tasks, and no others.
+async function openToDelete(ctx: MutationCtx, args: DeleteProject, caller: Caller, deciding?: Id<"proposals">) {
   const opened = await openProject(ctx, caller, args.projectId);
-  if (opened.project.version !== args.version || countOf(opened.project) !== args.tasks) throw new ConvexError(CHANGED);
+  if (opened.project.version !== args.version) throw new ConvexError(CHANGED);
+  await requireSameTasks(ctx, opened.project, args, deciding);
   return opened;
 }
 
@@ -264,12 +287,12 @@ const remove: ProposalKind<DeleteProject> = {
   },
   parse: (raw) => {
     const o = asObject(raw);
-    return { projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), tasks: parseCount(o.tasks) };
+    return { projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), ...parseTold(o) };
   },
   check: async (ctx, args, caller) => void (await openToDelete(ctx, args, caller)),
   summarize: async (args, ctx, caller) => `Delete the Project ${(await openToDelete(ctx, args, caller)).project.name}${withTasks(args.tasks)}`,
   apply: async (ctx, args, proposer, deciding) => {
-    const { project, shown } = await openToDelete(ctx, args, proposer);
+    const { project, shown } = await openToDelete(ctx, args, proposer, deciding);
     // While its Tasks still say which Project they are in.
     await declineAsksOn(ctx, { projectId: project._id }, "gone", memberOf(proposer).member, deciding);
     await deleteProject(ctx, project._id);

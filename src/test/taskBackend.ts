@@ -4,7 +4,8 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { AccessLevel, Decision } from "../../convex/lib/accessRules";
-import { decideProject, decideTask, MAX_FINISHED_SHOWN, mayChooseWhoSees, maySeeTask, parseProject, parseShownTo, parseTask, sortAtOf, type ShownTask, type Viewer } from "../../convex/lib/taskRules";
+import { nextDay, parseRepeats, ruleFor, type TaskRule } from "../../convex/lib/taskRepeats";
+import { decideProject, decideTask, markOf, MAX_FINISHED_SHOWN, mayChooseWhoSees, maySeeTask, parseProject, parseShownTo, parseTask, sortAtOf, type ShownTask, type Viewer } from "../../convex/lib/taskRules";
 
 // The Tasks and Projects of a made-up Family in memory, for the tests of the
 // pages: who sees one and what they may do with it comes from the same rules as
@@ -31,6 +32,9 @@ export type Stored = {
   sectionId?: string;
   notes?: string;
   subtasks: Subtask[];
+  // How an open one repeats, and the one that came of the tick of a done one.
+  repeats?: TaskRule;
+  nextId?: string;
   doneAt?: number;
   doneById?: string;
   version: number;
@@ -106,6 +110,7 @@ function rowOf(t: Stored) {
     hasNotes: t.notes !== undefined,
     subtasksTotal: t.subtasks.length,
     subtasksDone: t.subtasks.filter(({ done }) => done).length,
+    repeats: doneAt === undefined ? t.repeats : undefined,
     isDone: doneAt !== undefined,
     doneAt,
     doneBy: named(t.doneById)?.name,
@@ -132,6 +137,12 @@ function listOf({ whose, limit }: Asked) {
   };
 }
 
+function nextOf(taskId: string) {
+  const nextId = backend.tasks.find(({ _id }) => _id === taskId)?.nextId;
+  const next = seen().find(({ _id }) => _id === nextId);
+  return next && { _id: next._id, dueDay: next.dueDay, dueMinutes: next.dueMinutes, timeZone: next.timeZone };
+}
+
 function oneOf({ taskId }: Asked) {
   const t = seen().find(({ _id }) => _id === taskId);
   if (!t) return refused("Task");
@@ -141,6 +152,7 @@ function oneOf({ taskId }: Asked) {
   return {
     ...rowOf(t),
     project: project && projectRow(project),
+    next: nextOf(t._id),
     version: t.version,
     ownerRole,
     notes: t.notes,
@@ -201,7 +213,7 @@ function answerOf(name: string, args: Asked): unknown {
   return undefined;
 }
 
-type Result = { status: "applied" | "proposed" };
+type Result = { status: "applied" | "proposed"; next?: ReturnType<typeof nextOf> };
 const APPLIED: Result = { status: "applied" };
 const PROPOSED: Result = { status: "proposed" };
 // Whether a Parent is asked first. What is refused goes no further, as there.
@@ -239,18 +251,37 @@ function applyToProject(name: string, args: Asked): Result {
     return APPLIED;
   }
   if (args.version !== p.version) throw new ConvexError("This Project changed since; look at it again");
+  const isSame = args.tasks === inside(p).length && args.which === markOf(inside(p).map(({ _id }) => _id));
   if (name === "projects:remove") {
-    if (args.tasks !== inside(p).length) throw new ConvexError("This Project changed since; look at it again");
+    if (!isSame) throw new ConvexError("This Project changed since; look at it again");
     if (isAsked(decideProject(viewer, { ask: "delete", ownerId, holdsOthers: holdsOthers(p) }))) return PROPOSED;
     put(null);
     return APPLIED;
   }
   const { sections, ...fields } = parseProject(args);
   const isShownAnew = args.shownTo !== undefined && args.shownTo !== p.shownTo;
-  if (isShownAnew && args.tasks !== inside(p).length) throw new ConvexError("This Project changed since; look at it again");
+  if (isShownAnew && !isSame) throw new ConvexError("This Project changed since; look at it again");
   if (isAsked(decideProject(viewer, isShownAnew ? { ask: "show", ownerId, holdsOthers: holdsOthers(p) } : { ask: "change", ownerId }))) return PROPOSED;
   put({ ...fields, sections: sections.map((s, i) => ({ id: s.id ?? `n${i}`, name: s.name })), ...(isShownAnew && { shownTo: parseShownTo(args.shownTo) }), version: p.version + 1 });
   return APPLIED;
+}
+
+const unticked = (t: Stored) => t.subtasks.map((s) => ({ ...s, done: false }));
+const edit = (id: string, over: Partial<Stored>) => (backend.tasks = backend.tasks.map((t) => (t._id === id ? { ...t, ...over } : t)));
+
+// The rule goes along to the next one, and back from one that nobody touched.
+function addNext(t: Stored): void {
+  const dueDay = t.repeats && nextDay(t.repeats, { dueDay: t.dueDay!, dueMinutes: t.dueMinutes }, Date.now(), "done");
+  if (dueDay === undefined) return;
+  const _id = `next${++added}`;
+  edit(t._id, { repeats: undefined, nextId: _id });
+  backend.tasks = [...backend.tasks, { ...t, _id, dueDay, subtasks: unticked(t), version: 1 }];
+}
+function takeNextBack(t: Stored): void {
+  const next = backend.tasks.find(({ _id }) => _id === t.nextId);
+  if (!next || next.version > 1 || isDone(next) || next.subtasks.some((s) => s.done)) return;
+  edit(t._id, { repeats: next.repeats, nextId: undefined });
+  backend.tasks = backend.tasks.filter((one) => one !== next);
 }
 
 function apply(name: string, args: Asked): Result {
@@ -262,7 +293,8 @@ function apply(name: string, args: Asked): Result {
     const place = args.projectId ? placeOf(args) : { shownTo: parseShownTo(args.shownTo) };
     if (isAsked(decideTask(viewer, { ask: "add", assigneeId: fields.assigneeId }))) return PROPOSED;
     const subtasks = fields.subtasks.map(({ title }, i) => ({ id: `s${i}`, title, done: false }));
-    backend.tasks = [...backend.tasks, { ...fields, _id: `added${++added}`, ownerId: me, ...place, subtasks, version: 1 }];
+    const repeats = args.repeats ? ruleFor(parseRepeats(args.repeats), fields) : undefined;
+    backend.tasks = [...backend.tasks, { ...fields, _id: `added${++added}`, ownerId: me, ...place, subtasks, repeats, version: 1 }];
     return APPLIED;
   }
   const t = seen().find(({ _id }) => _id === args.taskId);
@@ -270,13 +302,28 @@ function apply(name: string, args: Asked): Result {
   const put = (over: Partial<Stored> | null) => (backend.tasks = backend.tasks.flatMap((one) => (one._id !== t._id ? [one] : over ? [{ ...one, ...over }] : [])));
   if (name === "tasks:tick") {
     if (isAsked(decideTask(viewer, { ask: "tick", ...t }))) return PROPOSED;
-    if (args.subtaskId) put({ subtasks: t.subtasks.map((s) => (s.id === args.subtaskId ? { ...s, done: args.done } : s)) });
+    if (args.done && !isDone(t) && t.repeats && args.dueDay !== undefined && args.dueDay !== t.dueDay) throw new ConvexError("This Task changed since; look at it again");
+    if (args.subtaskId) {
+      put({ subtasks: t.subtasks.map((s) => (s.id === args.subtaskId ? { ...s, done: args.done } : s)) });
+      return APPLIED;
+    }
     // Whoever did it first stays the one who did.
-    else if (args.done !== isDone(t)) put(args.done ? { doneAt: Date.now(), doneById: me } : { doneAt: undefined, doneById: undefined });
-    return APPLIED;
+    if (args.done !== isDone(t)) {
+      put(args.done ? { doneAt: Date.now(), doneById: me } : { doneAt: undefined, doneById: undefined });
+      if (args.done) addNext(t);
+      else takeNextBack(t);
+    }
+    return { status: "applied", next: nextOf(t._id) };
   }
   if (args.version !== t.version) throw new ConvexError("This Task changed since; look at it again");
+  if (name === "tasks:skip") {
+    if (isAsked(decideTask(viewer, { ask: "change", ...t, newAssigneeId: t.assigneeId }))) return PROPOSED;
+    put({ dueDay: nextDay(t.repeats!, { dueDay: t.dueDay!, dueMinutes: t.dueMinutes }, Date.now(), "skipped"), subtasks: unticked(t), version: t.version + 1 });
+    return APPLIED;
+  }
   if (name === "tasks:remove") {
+    if (t.repeats && !isDone(t) && !args.andAllToCome) throw new ConvexError("This Task repeats. Load the page again, then say whether all to come go too");
+    if (args.andAllToCome && (!t.repeats || isDone(t))) throw new ConvexError("This Task changed since; look at it again");
     if (isAsked(decideTask(viewer, { ask: "delete", ...t }))) return PROPOSED;
     put(null);
     return APPLIED;
@@ -286,7 +333,9 @@ function apply(name: string, args: Asked): Result {
   const place = args.projectId ? placeOf(args) : { ...(args.projectId === null && { projectId: undefined, sectionId: undefined }), ...(args.shownTo !== undefined && { shownTo: parseShownTo(args.shownTo) }) };
   if (isAsked(decideTask(viewer, { ask: "change", ...t, newAssigneeId: fields.assigneeId }))) return PROPOSED;
   const kept = subtasks.map(({ id, title }, i) => ({ id: id ?? `n${i}`, title, done: t.subtasks.find((s) => s.id === id)?.done ?? false }));
-  put({ assigneeId: undefined, dueDay: undefined, dueMinutes: undefined, timeZone: undefined, notes: undefined, ...fields, subtasks: kept, ...place, version: t.version + 1 });
+  const asked = args.repeats === undefined ? t.repeats : args.repeats && parseRepeats(args.repeats);
+  const repeats = asked ? ruleFor(asked, fields, t.repeats && { rule: t.repeats, dueDay: t.dueDay }) : undefined;
+  put({ assigneeId: undefined, dueDay: undefined, dueMinutes: undefined, timeZone: undefined, notes: undefined, ...fields, subtasks: kept, ...place, repeats, version: t.version + 1 });
   return APPLIED;
 }
 
@@ -311,6 +360,15 @@ export const convexReact = {
     useLive();
     return Object.fromEntries(Object.entries(queries).map(([key, { query, args }]) => [key, answerOf(getFunctionName(query), args)]));
   },
+  // Asks once, and throws what is refused.
+  useConvex: () => ({
+    query: async (query: Query, args: Asked) => {
+      await backend.answer;
+      const answer = answerOf(getFunctionName(query), args);
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  }),
   usePaginatedQuery: () => ({ results: [], status: "LoadingFirstPage", loadMore: () => {} }),
   useMutation: (mutation: Query) => async (args: Asked) => {
     const name = getFunctionName(mutation);

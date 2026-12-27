@@ -11,7 +11,7 @@ import { ProjectDot } from "../design/tasksUi";
 import { userMessage } from "../lib/errors";
 import { askBeforeShowing, COLOR_NAMES, leavingText, seenChoices, seenText, tasksText } from "../lib/tasks";
 import { LineFields } from "./LineFields";
-import { useOpenProject, type Project, type TypedProject } from "./openProject";
+import { toldOf, useOpenProject, type Project, type TypedProject } from "./openProject";
 import { Fact } from "./TaskFacts";
 
 type Props = {
@@ -83,9 +83,9 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
       };
       change({ saving: true, error: null });
       // The version the form opened with, so a change made while it is open is
-      // refused rather than overwritten; and as many Tasks as the question named.
+      // refused rather than overwritten; and the Tasks that the question was about.
       const { status } = opened
-        ? await edit({ projectId: opened._id, version: opened.version, ...fields, ...(isShownAnew && current && { shownTo: typed.shownTo, tasks: current.openCount + current.doneCount }) })
+        ? await edit({ projectId: opened._id, version: opened.version, ...fields, ...(isShownAnew && current && { shownTo: typed.shownTo, ...toldOf(current) }) })
         : await add({ ...fields, shownTo: typed.shownTo });
       close();
       onDone(status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : `“${fields.name}” was added.`);

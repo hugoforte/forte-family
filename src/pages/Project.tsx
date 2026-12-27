@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useConvex, useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -14,7 +14,7 @@ import { countText, sectionsOf, seenText, tasksText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
 import { NewTaskForm } from "./NewTaskForm";
 import { useFormOnPage } from "./openForm";
-import { useOpenProject, type Project } from "./openProject";
+import { toldOf, useOpenProject, type Project } from "./openProject";
 import { OtherProject, ProjectForm, useOtherProject } from "./ProjectForm";
 import { PROJECTS_PATH } from "./Projects";
 import { Waiting } from "./Task";
@@ -54,6 +54,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   const last = useRef<Project | Error>(undefined);
   if (answer) last.current = answer;
   const live = last.current;
+  const convex = useConvex();
   const remove = useMutation(api.projects.remove);
   const send = useMutation(api.projects.finish);
   const navigate = useNavigate();
@@ -67,7 +68,22 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   const say = (message: Message | null) => isShown.current && put({ message });
   const failed = (err: unknown) => say({ lost: userMessage(err) });
 
-  async function deleteIt(project: Project) {
+  // The second tap of two would ask twice.
+  const isAsking = useRef(false);
+  async function deleteIt(shown: Project) {
+    if (isAsking.current) return;
+    isAsking.current = true;
+    try {
+      // The page shows the newest done ones, and the question is about all.
+      const project = shown.done.length < shown.doneCount ? await convex.query(api.projects.project, { projectId: id, doneLimit: MAX_IN_PROJECT }) : shown;
+      if (isShown.current) await askToDelete(project);
+    } catch (err) {
+      failed(err);
+    }
+    isAsking.current = false;
+  }
+
+  async function askToDelete(project: Project) {
     const count = project.openCount + project.doneCount;
     const what = count === 0 ? "It has no Tasks." : `Its ${tasksText(count)}, done or not, ${count === 1 ? "is" : "are"} deleted with it. To keep ${count === 1 ? "it" : "them"}, finish the Project instead.`;
     const question = project.remove === "propose" ? "Ask a Parent to delete" : "Delete";
@@ -76,7 +92,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
     // The Project goes before the answer is here: the page says so, and no refusal.
     setDeleting(true);
     try {
-      const { status } = await remove({ projectId: id, version: project.version, tasks: count });
+      const { status } = await remove({ projectId: id, version: project.version, ...toldOf(project) });
       if (status === "proposed") say(PROPOSED);
       else if (isShown.current) {
         putOnList({ message: `“${project.name}” was deleted.` });
@@ -89,8 +105,6 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
     setDeleting(false);
   }
 
-  // The second tap of two would ask twice.
-  const isAsking = useRef(false);
   async function finish(project: Project) {
     if (isAsking.current) return;
     const { openCount, isFinished } = project;

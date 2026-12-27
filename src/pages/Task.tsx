@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -8,7 +8,8 @@ import { PageMessage, type Message } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { doneText } from "../lib/tasks";
+import { doneText, dueInSentence, nextDue } from "../lib/tasks";
+import { deviceTimeZone } from "../lib/time";
 import { useFormOnPage } from "./openForm";
 import { useOpenTask, type Task } from "./openTask";
 import { TaskFacts } from "./TaskFacts";
@@ -37,6 +38,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   const live = useQueries(queries).task as Task | Error | undefined;
   const remove = useMutation(api.tasks.remove);
   const send = useMutation(api.tasks.tick);
+  const skip = useMutation(api.tasks.skip);
   // Where the Member goes once it is deleted: to its Project, or the list.
   const from = live && !(live instanceof Error) && live.project ? `/tasks/project/${live.project._id}` : "/tasks";
   const { put: putThere } = useTaskPage(from);
@@ -47,13 +49,18 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
 
   const failed = (err: unknown) => setMessage({ lost: userMessage(err) });
 
-  async function deleteIt(task: Task) {
-    if (!window.confirm(task.remove === "propose" ? "Ask a Parent to delete this Task?" : `Delete the Task ${task.title}?`)) return;
+  function askToDelete(task: Task) {
+    if (window.confirm(task.remove === "propose" ? "Ask a Parent to delete this Task?" : `Delete the Task ${task.title}?`)) void deleteIt(task);
+  }
+
+  // With andAllToCome, one that repeats and the rest of its series: only when
+  // the Member was asked about those. One that they just ticked goes alone.
+  async function deleteIt(task: Task, andAllToCome = false) {
     setMessage(null);
     // The Task goes before the answer is here: the page says so, and no refusal.
     setDeleting(true);
     try {
-      const { status } = await remove({ taskId: id, version: task.version });
+      const { status } = await remove({ taskId: id, version: task.version, ...(andAllToCome && { andAllToCome }) });
       if (status === "proposed") setMessage(PROPOSED);
       else if (isShown.current) {
         putThere({ message: `“${task.title}” was deleted.` });
@@ -68,18 +75,20 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
 
   // The second tap of two would ask twice.
   const isAsking = useRef(false);
-  async function ask(task: Task) {
+  async function once(change: () => Promise<{ status: string }>, applied: string) {
     if (isAsking.current) return;
     isAsking.current = true;
     setMessage(null);
     try {
-      const { status } = await send({ taskId: id, done: !task.isDone });
-      setMessage(status === "proposed" ? PROPOSED : "Saved.");
+      const { status } = await change();
+      setMessage(status === "proposed" ? PROPOSED : applied);
     } catch (err) {
       failed(err);
     }
     isAsking.current = false;
   }
+  const ask = (task: Task) => once(() => send({ taskId: id, done: !task.isDone, ...(!task.isDone && { dueDay: task.dueDay }) }), "Saved.");
+  const skipIt = (task: Task) => once(() => skip({ taskId: id, version: task.version }), "This one is left out. The page shows the next one now.");
 
   if (isHere) return <TaskForm viewer={viewer} live={live} onDone={setMessage} />;
   if (isDeleting) return <Waiting>Deleting…</Waiting>;
@@ -106,7 +115,9 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
           open.open(id, live);
         }}
         onAsk={() => void ask(live)}
-        onDelete={() => void deleteIt(live)}
+        onDelete={() => askToDelete(live)}
+        onSkip={() => void skipIt(live)}
+        onDeleteAll={() => void deleteIt(live, true)}
       />
     </div>
   );
@@ -119,14 +130,32 @@ export const Waiting = ({ children }: { children: ReactNode }) => (
   </>
 );
 
-type ViewProps = { task: Task; viewer: Doc<"members">; message: Message | null; onEdit: () => void; onAsk: () => void; onDelete: () => void };
-function TaskView({ task, viewer, message, onEdit, onAsk, onDelete }: ViewProps) {
+type ViewProps = { task: Task; viewer: Doc<"members">; message: Message | null; onEdit: () => void; onAsk: () => void; onDelete: () => void; onSkip: () => void; onDeleteAll: () => void };
+function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDeleteAll }: ViewProps) {
   const { form, unsaved } = useOpenTask();
   const { held, said, unsaved: isTicking, tick, undo, tickSubtask, subtasks } = useTicks();
   const now = useNow();
   const change = held.get(task._id);
   const isDone = change?.done ?? task.isDone;
   const other = form !== null && unsaved ? form.whose : null;
+  // Of one that repeats: when it is due once it is skipped, for who may ask that,
+  // and whether the page asks which ones to delete.
+  const skipped = task.repeats && !isDone && task.change !== "refuse" ? nextDue(task.repeats, task, now, "skipped") : undefined;
+  const skipsTo = skipped && dueInSentence(skipped, now, deviceTimeZone());
+  const [isChoosing, setChoosing] = useState(false);
+  const deletes = useRef<HTMLButtonElement>(null);
+  const isKept = useRef(false);
+  useEffect(() => {
+    // Back to the button that asked, which was gone while the question was there.
+    if (!isChoosing && isKept.current) deletes.current?.focus();
+    isKept.current = false;
+  }, [isChoosing]);
+
+  function askToSkip() {
+    const question = task.change === "propose" ? "Ask a Parent to skip this Task this time?" : `Skip ${task.title} this time?`;
+    if (window.confirm(`${question} It is due ${skipsTo} then.${task.subtasksDone > 0 ? " Its subtasks are open again." : ""}`)) onSkip();
+  }
+
   return (
     <>
       <div className="page-head">
@@ -164,7 +193,7 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete }: ViewProps)
               const isTicked = subtasks.get(subtask.id)?.done ?? subtask.done;
               return (
                 <li key={subtask.id} className="task-row">
-                  {task.tick === "allow" ? <TickBox title={subtask.title} isDone={isTicked} onTick={() => tickSubtask(task._id, subtask)} /> : <span className="tick-gap" />}
+                  {task.tick === "allow" ? <TickBox title={subtask.title} isDone={isTicked} onTick={() => tickSubtask(task, subtask)} /> : <span className="tick-gap" />}
                   <span dir="auto" className={`task-text ${isTicked ? "done-text" : ""}`}>
                     {subtask.title}
                     {task.tick !== "allow" && isTicked && <span className="sr-only">, done</span>}
@@ -193,19 +222,70 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete }: ViewProps)
           </Link>
         </div>
       )}
-      <div className="btn-row">
-        {task.change !== "refuse" && other === null && (
-          <button type="button" data-opens={task._id} onClick={onEdit} className="btn btn-secondary btn-lg">
-            Change
-          </button>
-        )}
-        {task.remove !== "refuse" && (
-          <button type="button" onClick={onDelete} className="btn btn-danger btn-lg">
-            {task.remove === "propose" ? "Ask a Parent to delete it" : "Delete"}
-          </button>
-        )}
-      </div>
+      {isChoosing && task.repeats && !isDone ? (
+        <WhichToDelete
+          asks={task.remove === "propose"}
+          skipsTo={skipsTo}
+          onSkip={() => {
+            setChoosing(false);
+            onSkip();
+          }}
+          onDeleteAll={onDeleteAll}
+          onKeep={() => {
+            isKept.current = true;
+            setChoosing(false);
+          }}
+        />
+      ) : (
+        <div className="btn-row">
+          {task.change !== "refuse" && other === null && (
+            <button type="button" data-opens={task._id} onClick={onEdit} className="btn btn-secondary btn-lg">
+              Change
+            </button>
+          )}
+          {skipsTo && (
+            <button type="button" onClick={askToSkip} className="btn btn-secondary btn-lg">
+              {task.change === "propose" ? "Ask a Parent to skip it" : "Skip this time"}
+            </button>
+          )}
+          {task.remove !== "refuse" && (
+            <button type="button" ref={deletes} onClick={task.repeats && !isDone ? () => setChoosing(true) : onDelete} className="btn btn-danger btn-lg">
+              {task.remove === "propose" ? "Ask a Parent to delete it" : "Delete"}
+            </button>
+          )}
+        </div>
+      )}
       <TickProblem />
     </>
+  );
+}
+
+// To delete only this one is to skip it: the Task itself is the next one then.
+function WhichToDelete({ asks, skipsTo, onSkip, onDeleteAll, onKeep }: { asks: boolean; skipsTo: string | undefined; onSkip: () => void; onDeleteAll: () => void; onKeep: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <section aria-labelledby="which" className="card warn">
+      <h2 id="which" ref={heading} tabIndex={-1} className="row-title">
+        This Task repeats. Which ones do you want to delete?
+      </h2>
+      <p className="meta">
+        {skipsTo ? `Without this one, the next one is due ${skipsTo}.` : "There is no later one."} The done ones stay.
+        {asks && " A Parent looks at it first."}
+      </p>
+      <div className="btn-row">
+        {skipsTo && (
+          <button type="button" onClick={onSkip} className="btn btn-secondary btn-lg">
+            Only this one
+          </button>
+        )}
+        <button type="button" onClick={onDeleteAll} className="btn btn-danger btn-lg">
+          This one and all to come
+        </button>
+        <button type="button" onClick={onKeep} className="btn btn-secondary btn-lg">
+          Keep it
+        </button>
+      </div>
+    </section>
   );
 }

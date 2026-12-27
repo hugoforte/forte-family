@@ -4,7 +4,7 @@ import type { Doc } from "../../convex/_generated/dataModel";
 import { CalendarDot } from "../design/calendarUi";
 import { Icon } from "../design/Icon";
 import { useNow } from "../design/notices";
-import { doneText, dueText, isLate, seenText } from "../lib/tasks";
+import { doneText, dueText, everyText, isLate, seenText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
 import { useTicks, type ListName, type TaskRow } from "./taskTicks";
 
@@ -71,6 +71,7 @@ function TaskLine({ row, viewer, list, onTick }: { row: TaskRow; viewer: Doc<"me
   const details = [
     whoText(row, viewer._id, list),
     row.isDone ? doneText(row, now) : when,
+    row.repeats ? everyText(row.repeats) : "",
     row.subtasksTotal > 0 ? `${row.subtasksDone} of ${row.subtasksTotal} subtasks` : "",
     row.hasNotes ? "Notes" : "",
     row.shownTo === "everyone" || inProject ? "" : seenText(row, viewer),

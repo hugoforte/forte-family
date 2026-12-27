@@ -129,7 +129,7 @@ describe("the page of a Task", () => {
   it("finishes it and takes that back", async () => {
     show();
     await tick("Pack for the lake");
-    expect(backend.calls).toEqual([["tasks:tick", { taskId: "lake", done: true }]]);
+    expect(backend.calls).toEqual([["tasks:tick", { taskId: "lake", done: true, dueDay: TODAY + 1 }]]);
     expect(screen.getByText(/^Done by Dana Marlowe/)).toBeInTheDocument();
     await later(1000);
     await press("Undo: Pack for the lake");
@@ -153,7 +153,7 @@ describe("the page of a Task", () => {
     expect(leaves()).toBe(false);
     await act(async () => answer());
     await tick("Boots");
-    expect(backend.calls).toEqual([["tasks:tick", { taskId: "lake", subtaskId: "s2", done: true }]]);
+    expect(backend.calls).toEqual([["tasks:tick", { taskId: "lake", subtaskId: "s2", done: true, dueDay: TODAY + 1 }]]);
     expect(stored("lake")!.subtasks[1].done).toBe(true);
     await later(1000);
     backend.failure = new ConvexError("That subtask is gone");

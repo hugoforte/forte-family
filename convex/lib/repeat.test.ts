@@ -1,7 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { addDaysInZone, minutesOfDay, nextDue } from "./repeat";
+import { addDaysInZone, minutesOfDay, nextDue, stepFrom, weekdayOf, type Every } from "./repeat";
 
 const NY = "America/New_York";
+
+describe("stepFrom", () => {
+  const day = (date: string) => Date.parse(`${date}T00:00:00Z`) / (24 * 60 * 60_000);
+  const dateOf = (number: number | undefined) => (number === undefined ? undefined : new Date(number * 24 * 60 * 60_000).toISOString().slice(0, 10));
+  const steps = (first: string, every: Every, missing: "leave out" | "last of the month", of = [0, 1, 2, 3]) => of.map((n) => dateOf(missing === "leave out" ? stepFrom(day(first), every, n, missing) : stepFrom(day(first), every, n, missing)));
+
+  it("is on each day, or on the same day of each week, month or year, whatever becomes of a missing one", () => {
+    for (const missing of ["leave out", "last of the month"] as const) {
+      expect(steps("2027-02-27", "day", missing)).toEqual(["2027-02-27", "2027-02-28", "2027-03-01", "2027-03-02"]);
+      expect(steps("2027-12-28", "week", missing)).toEqual(["2027-12-28", "2028-01-04", "2028-01-11", "2028-01-18"]);
+      expect(steps("2027-11-15", "month", missing)).toEqual(["2027-11-15", "2027-12-15", "2028-01-15", "2028-02-15"]);
+      expect(steps("2027-06-01", "year", missing)).toEqual(["2027-06-01", "2028-06-01", "2029-06-01", "2030-06-01"]);
+    }
+  });
+
+  // RFC 5545, 3.3.10: an "invalid date (e.g., February 30)" is "ignored".
+  it("leaves out the months and the years without its day, when it is asked to", () => {
+    expect(steps("2027-01-29", "month", "leave out")).toEqual(["2027-01-29", undefined, "2027-03-29", "2027-04-29"]);
+    expect(steps("2028-01-29", "month", "leave out")).toEqual(["2028-01-29", "2028-02-29", "2028-03-29", "2028-04-29"]);
+    expect(steps("2027-01-31", "month", "leave out", [1, 2, 3, 4, 5, 6])).toEqual([undefined, "2027-03-31", undefined, "2027-05-31", undefined, "2027-07-31"]);
+    expect(steps("2028-02-29", "year", "leave out", [0, 1, 2, 3, 4])).toEqual(["2028-02-29", undefined, undefined, undefined, "2032-02-29"]);
+  });
+
+  it("takes the last day of a month without its day, when it is asked to, and goes back to its own", () => {
+    expect(steps("2027-01-31", "month", "last of the month", [1, 2, 3, 11, 12, 13])).toEqual(["2027-02-28", "2027-03-31", "2027-04-30", "2027-12-31", "2028-01-31", "2028-02-29"]);
+    expect(steps("2027-01-29", "month", "last of the month", [1, 13])).toEqual(["2027-02-28", "2028-02-29"]);
+    expect(steps("2028-02-29", "year", "last of the month", [1, 2, 3, 4])).toEqual(["2029-02-28", "2030-02-28", "2031-02-28", "2032-02-29"]);
+  });
+});
+
+it("weekdayOf is 0 on a Sunday and 6 on a Saturday", () => {
+  const sunday = Date.UTC(2027, 0, 3) / (24 * 60 * 60_000);
+  expect([0, 1, 5, 6, 7].map((days) => weekdayOf(sunday + days))).toEqual([0, 1, 5, 6, 0]);
+});
 
 describe("addDaysInZone", () => {
   it("keeps the wall-clock time across a daylight saving change", () => {

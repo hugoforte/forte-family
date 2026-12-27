@@ -109,7 +109,8 @@ async function family() {
     patsInOneThatIsGone: { ownerId: pat, projectId: projects.gone },
   };
   const made = {} as Record<Key, Id<"tasks">>;
-  for (const key of KEYS) made[key] = await put(f, key, rows[key]);
+  // Each repeats, so that no answer tells of the next one either.
+  for (const key of KEYS) made[key] = await put(f, key, { dueDay: TODAY, ...rows[key] }, "week");
   return { ...f, made, projects };
 }
 
@@ -128,7 +129,7 @@ const list = (whose: Whose): TaskFunction => ({
   core: (ctx, caller) => listTasks(ctx, caller, { whose, limit: 50 }),
   opens: "all",
 });
-const CHANGED = { version: 1, title: "New-title", notes: "New-notes", subtasks: [] };
+const CHANGED = { version: 1, title: "New-title", notes: "New-notes", subtasks: [], dueDay: TODAY };
 
 const FUNCTIONS: Record<string, TaskFunction> = {
   "tasks:isShown": {
@@ -172,9 +173,15 @@ const FUNCTIONS: Record<string, TaskFunction> = {
     opens: "one",
     changes: true,
   },
+  "tasks:skip": {
+    call: (as, taskId) => as.mutation(api.tasks.skip, { taskId, version: 1 }),
+    core: (ctx, caller, taskId) => applyOrPropose(ctx, caller, "task.skip", { taskId, version: 1 }),
+    opens: "one",
+    changes: true,
+  },
   "tasks:remove": {
-    call: (as, taskId) => as.mutation(api.tasks.remove, { taskId, version: 1 }),
-    core: (ctx, caller, taskId) => applyOrPropose(ctx, caller, "task.delete", { taskId, version: 1 }),
+    call: (as, taskId) => as.mutation(api.tasks.remove, { taskId, version: 1, andAllToCome: true }),
+    core: (ctx, caller, taskId) => applyOrPropose(ctx, caller, "task.delete", { taskId, version: 1, andAllToCome: true }),
     opens: "one",
     changes: true,
   },
@@ -211,7 +218,7 @@ describe("every function of Tasks", () => {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
       if (args.type === "any") continue;
-      expect([name, Object.keys(args.value!).filter((arg) => !["whose", "limit", "taskId", "subtaskId", "done", "version", "memberId"].includes(arg))]).toEqual([name, []]);
+      expect([name, Object.keys(args.value!).filter((arg) => !["whose", "limit", "taskId", "subtaskId", "done", "dueDay", "version", "andAllToCome", "memberId"].includes(arg))]).toEqual([name, []]);
     }
   });
 
@@ -518,6 +525,8 @@ describe("the two lists", () => {
       owner: { _id: f.ids.pat, name: "Pat" },
       assignee: { _id: f.ids.sam, name: "Sam" },
       shownTo: "everyone",
+      dueDay: TODAY,
+      repeats: { every: "week", from: "due", firstDay: TODAY, timeZone: "UTC" },
       hasNotes: true,
       subtasksTotal: 1,
       subtasksDone: 0,
@@ -962,7 +971,7 @@ describe("a Member who leaves", () => {
 
   // Convex stops a change at 4,096 reads, and a Member who cannot be removed
   // would stay. A done Task stays for good, and most have a title alone.
-  it("is removed with no more reads for each Private Task that has a title alone", async () => {
+  it("is removed with one read more, for a rule, for each Private Task that has a title alone", async () => {
     const readsToRemove = async (count: number) => {
       const f = await everybody();
       return await f.t.run(async (ctx) => {
@@ -976,7 +985,7 @@ describe("a Member who leaves", () => {
         return (await ctx.meta.getTransactionMetrics()).databaseQueries.used - before;
       });
     };
-    expect(await readsToRemove(30)).toBe(await readsToRemove(0));
+    expect(await readsToRemove(30)).toBe((await readsToRemove(0)) + 30);
   });
 
   it("is removed at once however many Private Tasks have notes: nobody sees one from then on, and the rows go some at a time", async () => {
@@ -1040,8 +1049,8 @@ describe("a Member who leaves", () => {
 
 describe("after a restore", () => {
   // An import keeps each id and when it was added, which convex-test cannot: the
-  // rows come back as new ones with the same fields, and the details follow their
-  // Task.
+  // rows come back as new ones with the same fields, and the details and the rule
+  // follow their Task.
   async function restore(t: T) {
     await t.run(async (ctx) => {
       const [tasks, details] = [await ctx.db.query("tasks").collect(), await ctx.db.query("taskDetails").collect()];
@@ -1057,6 +1066,7 @@ describe("after a restore", () => {
           await ctx.db.delete("taskDetails", detailsId);
           await ctx.db.insert("taskDetails", { ...rest, taskId: back });
         }
+        for (const repeat of await ctx.db.query("taskRepeats").collect()) if (repeat.taskId === _id) await ctx.db.patch("taskRepeats", repeat._id, { taskId: back });
       }
     });
   }

@@ -36,7 +36,7 @@ describe("the way to a table of Tasks", () => {
   });
 
   it("writes nothing into a log, and no title, name or note into a refusal", () => {
-    for (const path of ["tasks.ts", "projects.ts", "lib/tasks.ts", "lib/projects.ts", "lib/taskAccess.ts", "lib/taskRules.ts"]) {
+    for (const path of ["tasks.ts", "projects.ts", "lib/tasks.ts", "lib/projects.ts", "lib/taskAccess.ts", "lib/taskRepeats.ts", "lib/taskRules.ts"]) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text of its own, or the name of one in this file, with nothing
       // in it but a limit or a Member's name.

@@ -2,7 +2,8 @@
 // and at midnight. The device's time zone is handed in. All Tasks are made up.
 import { describe, expect, it } from "vitest";
 import { atMinutes } from "../../convex/lib/repeat";
-import { askBeforeShowing, countText, doneText, dueText, groupsOf, isLate, leavingText, sectionsOf, seenChoices, seenText, typedDue, dueOf, type Due } from "./tasks";
+import type { TaskEvery, TaskRule } from "../../convex/lib/taskRepeats";
+import { askBeforeShowing, comingText, countText, doneText, dueText, everyText, groupsOf, isLate, leavingText, nextDue, repeatsText, sectionsOf, seenChoices, seenText, typedDue, dueOf, type Due } from "./tasks";
 
 const NY = "America/New_York";
 const PARIS = "Europe/Paris";
@@ -262,6 +263,38 @@ describe("a Project", () => {
     [3, 0, "0 of 3 done"],
   ])("with %i open and %i done says so: %s", (openCount, doneCount, words) => {
     expect(countText({ openCount, doneCount })).toBe(words);
+  });
+});
+
+describe("a Task that repeats", () => {
+  const rule = (every: TaskEvery, first: string, over: Partial<TaskRule> = {}): TaskRule => ({ every, from: "due", timeZone: NY, firstDay: day(first), ...over });
+
+  it("says how often in few words, and what it counts from when that is not the due day", () => {
+    expect([everyText({ every: "week" }), everyText({ every: "weekday" })]).toEqual(["Every week", "Every weekday"]);
+    expect(repeatsText({ every: "quarter", from: "done" })).toBe("Every 3 months, counted from the day it is done");
+    expect(repeatsText({ every: "year", from: "due" })).toBe("Every year");
+  });
+
+  it("says before it is saved when the next two come", () => {
+    const coming = (...[of, on]: [TaskRule, Due]) => plain(comingText(of, on, NOW, NY));
+    expect(coming(rule("week", "2027-01-08"), due("2027-01-08"))).toBe("Once it is done, the next one is due Fri, Jan 15, then Fri, Jan 22. If it is done late, the days that passed are left out.");
+    // The 31st is back after the shorter month.
+    expect(coming(rule("month", "2027-01-31"), due("2027-01-31"))).toContain("is due Sun, Feb 28, then Wed, Mar 31.");
+    // Late by some: from today on.
+    expect(coming(rule("day", "2027-01-01"), due("2027-01-01"))).toContain("is due tomorrow, then Fri, Jan 8.");
+    expect(coming(rule("day", "2027-01-05"), due("2027-01-05", "16:00"))).toContain("is due today, 4:00 PM, then tomorrow, 4:00 PM.");
+    expect(coming(rule("month", "2027-01-08", { from: "done" }), due("2027-01-08"))).toBe("If it is done today, the next one is due Sat, Feb 6. If it is done later, the next one is counted from that day.");
+    // Not "that much later": done on Friday, Saturday or Sunday, it is due on Monday.
+    expect(coming(rule("weekday", "2027-01-08", { from: "done" }), due("2027-01-08"))).toMatch(/If it is done later, the next one is counted from that day\.$/);
+    expect(coming({ ...rule("day", "2027-01-08"), firstDay: 100_000 }, { dueDay: 100_000 })).toBe("It is the last one: there is no later day.");
+    expect(coming({ ...rule("day", "2027-01-08"), firstDay: 99_999 }, { dueDay: 99_999 })).not.toContain("then");
+  });
+
+  it("says the day of one that is skipped, on this device's clock", () => {
+    const weekly = rule("week", "2027-01-08");
+    expect(dueText(nextDue(weekly, due("2027-01-08"), NOW, "skipped")!, NOW, NY)).toBe("Fri, Jan 15");
+    expect(plain(dueText(nextDue(weekly, due("2027-01-08", "20:00"), NOW, "skipped")!, NOW, PARIS))).toBe("Sat, Jan 16, 2:00 AM");
+    expect(nextDue(weekly, {}, NOW, "done")).toBeUndefined();
   });
 });
 

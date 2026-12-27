@@ -13,6 +13,7 @@ import { deviceTimeZone } from "../lib/time";
 import { LineFields } from "./LineFields";
 import { useOpenTask, type Task, type TypedTask } from "./openTask";
 import type { ProjectRow } from "./openProject";
+import { RepeatFields, repeatsOf } from "./RepeatFields";
 import { SectionSelect } from "./SectionSelect";
 import { TaskFacts } from "./TaskFacts";
 
@@ -104,12 +105,15 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
         ...(project && { projectId: project._id, ...(typed.sectionId && { sectionId: typed.sectionId }) }),
       };
       const shownTo = project ? (project.shownTo as TaskShownTo) : typed.shownTo;
+      const repeats = repeatsOf(typed, zone, opened);
+      if (repeats && fields.dueDay === undefined) throw new ConvexError("A Task that repeats needs a due day");
+      const isAsBefore = (repeats?.every ?? null) === (opened?.repeats?.every ?? null) && repeats?.from === opened?.repeats?.from;
       change({ saving: true, error: null });
       // The version the form opened with, so a change made while it is open is
       // refused rather than overwritten.
       const { status } = opened
-        ? await edit({ taskId: opened._id, version: opened.version, ...(opened.project && !project && { projectId: null }), ...fields, ...((project || mayChoose) && { shownTo }) })
-        : await add({ ...fields, shownTo });
+        ? await edit({ taskId: opened._id, version: opened.version, ...(opened.project && !project && { projectId: null }), ...fields, ...((project || mayChoose) && { shownTo }), ...(!isAsBefore && { repeats }) })
+        : await add({ ...fields, shownTo, ...(repeats && { repeats }) });
       close();
       onDone(status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : "Added as a new Task.");
     } catch (err) {
@@ -196,6 +200,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
             <input type="time" value={typed.time} onChange={(e) => type({ time: e.target.value })} readOnly={saving} className="input" />
           </label>
         </div>
+        {!opened?.isDone && <RepeatFields typed={typed} opened={opened} onChange={type} disabled={saving} />}
         <LineFields legend="Subtasks" one="subtask" value={typed.subtasks} onChange={(subtasks) => type({ subtasks })} disabled={saving} />
         <div className="flex flex-col gap-2">
           <label className="field">
@@ -219,9 +224,18 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
             </button>
           </div>
         ) : (
-          <SaveProblem what="Task" changed={changed} pending={saving} error={error} onLoad={() => current && load(current)}>
-            {current && <TaskFacts task={current} viewer={viewer} withTitle />}
-          </SaveProblem>
+          <>
+            {opened?.repeats && current?.isDone && (
+              <div className="card warn">
+                <p role="alert" className="meta">
+                  <strong className="row-title">Somebody finished this one meanwhile.</strong> The next one is there already, and does not get what you write here. Cancel, then change the next one.
+                </p>
+              </div>
+            )}
+            <SaveProblem what="Task" changed={changed} pending={saving} error={error} onLoad={() => current && load(current)}>
+              {current && <TaskFacts task={current} viewer={viewer} withTitle />}
+            </SaveProblem>
+          </>
         )}
         <NoConnection saving={saving} />
         <div className="btn-row">
