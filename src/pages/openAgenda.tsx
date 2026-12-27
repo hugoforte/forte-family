@@ -132,7 +132,8 @@ export function AgendaProvider({ children }: { children: ReactNode }) {
         void run({ at: "add", what: shownTo }, () => send.current.add(fields), { news, undo: { how: "takeOff", text: fields.text } }).then((isSaved) => isSaved && put({ typed: "" }));
       },
       takeBack: (undo, item) => {
-        const on = { at: "undo", what: "undo" };
+        // What was added is taken off again where it was written.
+        const on = { at: undo.how === "takeOff" ? "add" : "undo", what: "undo" };
         if (undo.how === "add") void run(on, () => send.current.add({ text: undo.text, shownTo: undo.shownTo }), { news: "It is back." });
         else if (undo.how === "move") void run(on, () => send.current.move({ key: undo.key, version: undo.version, deed: undo.deed }), { news: "It is back where it was." });
         else if (item?.version) void run(on, () => send.current.takeOff({ key: item.key, version: item.version! }), { news: "It is off again. Somebody may have read it already." });

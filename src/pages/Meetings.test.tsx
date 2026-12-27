@@ -179,13 +179,31 @@ describe("to write something", () => {
     expect(calls("add")).toEqual([]);
   });
 
-  it("can be taken back at once", async () => {
+  // The top of the page can be out of sight on a phone, and what went to the Parents
+  // shows nowhere else.
+  const writing = () => within(screen.getByRole("form", { name: "Put something on the agenda" }));
+
+  it.each(["Add it for everyone", "Add it for the Parents first"])("says under the buttons what came of “%s”, and can be taken back there at once", async (name) => {
+    show();
+    type("Bikes");
+    await press(name);
+    expect(writing().getByRole("status")).toHaveTextContent(/^It is (on the agenda|with the Parents)\./);
+    expect(writing().getAllByRole("button").map((one) => one.textContent)).toEqual(["Add it for everyone", "Add it for the Parents first", "Take it off again"]);
+    fireEvent.click(writing().getByRole("button", { name: "Take it off again" }));
+    // No button but its own says that something is sent.
+    expect(writing().getAllByRole("button").map((one) => one.textContent)).toEqual(["Add it for everyone", "Add it for the Parents first", "Saving…"]);
+    await act(async () => {});
+    expect(rows()).not.toContain("Bikes: Yours: only you see that");
+    expect(statuses()).toEqual(["It is off again. Somebody may have read it already."]);
+    expect(writing().getByRole("status")).toHaveFocus();
+  });
+
+  it("says it at the top once this Member may only read", async () => {
     show();
     type("Bikes");
     await press("Add it for everyone");
-    await press("Take it off again");
-    expect(rows()).not.toContain("Bikes: Yours: only you see that");
-    expect(statuses()).toEqual(["It is off again. Somebody may have read it already."]);
+    act(() => set({ level: "see" }));
+    expect(statuses()).toEqual(["It is on the agenda. Everyone sees it, without your name."]);
   });
 
   it("loses nothing when it is refused, and says it where it was written", async () => {

@@ -67,7 +67,7 @@ function Content({ isParent }: { isParent: boolean }) {
       <div className="columns">
         <div className="col">
           <NextMeeting days={agenda?.days} isKnown={agenda !== undefined} maySet={agenda?.maySetDay === true} />
-          {agenda?.add === "refuse" ? <OnlyRead /> : <Write may={agenda?.add} isParent={isParent} />}
+          {agenda?.add === "refuse" ? <OnlyRead /> : <Write may={agenda?.add} isParent={isParent} items={all} />}
         </div>
         {!agenda ? (
           <p role="status" className="meta">Loading…</p>
@@ -115,19 +115,30 @@ function useFocusAfterForm(frame: { current: HTMLElement | null }, whose: string
 
 // --- What came of the last change. ------------------------------------------------------
 
-// Said at the top, unless it is said beside what was pressed. What can be taken back is
-// said here, over the button for it.
+// Said at the top, unless it is said beside what was pressed. What of a row can be taken
+// back is said here, over the button for it.
 function Said({ items, isSaidThere }: { items: AgendaItem[]; isSaidThere: (at: string) => boolean }) {
-  const { news, problem, undo, running, takeBack } = useAgenda();
-  const isInRow = news !== null && undo === null && items.some(({ key }) => key === news.at) && isSaidThere(news.at);
+  const { news, problem, undo, running } = useAgenda();
+  const at = news?.at ?? running?.at;
+  const isInRow = at !== undefined && undo === null && items.some(({ key }) => key === at) && isSaidThere(at);
+  return (
+    <>
+      {problem && !isSaidThere(problem.at) && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
+      {!isInRow && !(at === "add" && isSaidThere(at)) && <News items={items} />}
+    </>
+  );
+}
+
+// What is done now, and the button to take it back.
+function News({ items }: { items: AgendaItem[] }) {
+  const { news, undo, running, takeBack } = useAgenda();
   // What was just added is known by its words.
   const added = undo?.how === "takeOff" ? items.find((item) => item.isYours && item.text === undo.text && item.may.includes("takeOff")) : undefined;
   const canUndo = undo !== null && (undo.how !== "takeOff" || added !== undefined);
   return (
     <>
-      {problem && !isSaidThere(problem.at) && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
-      <PageMessage message={isInRow ? null : (news?.text ?? null)} takesFocus />
-      {(canUndo || running?.at === "undo") && (
+      <PageMessage message={news?.text ?? null} takesFocus />
+      {(canUndo || running?.what === "undo") && (
         <button type="button" aria-disabled={running !== null} onClick={() => undo && takeBack(undo, added)} className="btn btn-secondary btn-inline">
           {running ? "Saving…" : undo?.how === "takeOff" ? "Take it off again" : "Put it back"}
         </button>
@@ -138,10 +149,10 @@ function Said({ items, isSaidThere }: { items: AgendaItem[]; isSaidThere: (at: s
 
 // --- To write something. ------------------------------------------------------------------
 
-function Write({ may, isParent }: { may: Decision | undefined; isParent: boolean }) {
-  const { typed, type, add, running, problem } = useAgenda();
+function Write({ may, isParent, items }: { may: Decision | undefined; isParent: boolean; items: AgendaItem[] }) {
+  const { typed, type, add, running, problem, news } = useAgenda();
   const who = useRef<HTMLDivElement>(null);
-  const isSending = running?.at === "add";
+  const isSending = running?.at === "add" && running.what !== "undo";
   const asks = may === "propose";
   const button = (shownTo: ShownTo, text: string) => (may === undefined ? "Loading…" : isSending && running.what === shownTo ? "Saving…" : text);
   const press = (shownTo: ShownTo) => () => {
@@ -184,6 +195,8 @@ function Write({ may, isParent }: { may: Decision | undefined; isParent: boolean
         <p id="for-parents" className="meta">Only the Parents see it, and that it is from you.</p>
       </div>
       {asks && <p className="meta">Your Access is Suggest: a Parent looks at it first, and sees that it is from you, both ways.</p>}
+      {/* Last, so that the buttons stay where they were pressed. */}
+      {(news?.at ?? running?.at) === "add" && <News items={items} />}
     </form>
   );
 }

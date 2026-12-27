@@ -1298,7 +1298,7 @@ test("a Parent leaves a Family Meeting out and has it after all, and moves the M
     await card.getByRole("link", { name: "Change the day" }).click();
     const form = page.getByRole("form", { name: "Day of the Meeting" });
     await form.getByLabel("Every").selectOption({ label: weekday });
-    await form.getByLabel("At").fill(time);
+    await form.getByLabel("At", { exact: true }).fill(time);
     await expect(form.getByText(new RegExp(`^The next one would be ${weekday}`))).toBeVisible();
     await expectPhoneLayout(page);
     await form.getByRole("button", { name: "Save" }).click();

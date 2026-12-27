@@ -46,7 +46,7 @@ test("a Child's Home shows their Chores and Points, and nothing only a Parent de
   const main = page.getByRole("main");
   await expect(main.getByText(/^You have \d+ Points?\.$/)).toBeVisible();
   await expect(main.getByRole("heading", { name: "Your Chores" })).toBeVisible();
-  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(6);
+  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(7);
   await expect(main.getByRole("heading", { name: "Waiting for you" })).toHaveCount(0);
   await expect(main.getByText(/to confirm|to give/)).toHaveCount(0);
   await expectPhoneLayout(page);
@@ -315,7 +315,8 @@ test("a Child writes for the Family Meeting, changes it, gives it to the Parents
   await page.keyboard.press("Enter");
   const row = list.filter({ hasText: text });
   await expect(row).toContainText("Yours: only you see that");
-  await expect(page.getByRole("status").filter({ hasText: "It is on the agenda." })).toBeFocused();
+  // Said under the buttons, in sight of whoever pressed one.
+  await expect(page.getByRole("form", { name: "Put something on the agenda" }).getByRole("status").filter({ hasText: "It is on the agenda." })).toBeInViewport();
 
   await row.getByRole("button", { name: "Options" }).press("Enter");
   await row.getByRole("button", { name: "Change it" }).press("Enter");
