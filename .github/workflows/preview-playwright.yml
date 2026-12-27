@@ -203,7 +203,8 @@ jobs:
     # gets no secrets. (head.repo.fork is true for every PR in a fork's copy.)
     if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 15 as in the other jobs, and the 8 that WebKit's two steps may take.
+    timeout-minutes: 23
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -258,7 +259,7 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit
       - name: Say that WebKit failed
         if: ${{ !cancelled() && (steps.webkit-install.outcome == 'failure' || steps.webkit.outcome == 'failure') }}
-        run: echo "::warning title=WebKit failed::WebKit did not install, or the pages failed in it. It is on trial and fails no pull request. A report is in this run's artifacts."
+        run: echo "::warning title=WebKit failed::WebKit did not install, or the pages failed in it. It is on trial and fails no pull request. If the pages failed, the report is in this run's artifacts."
       - name: Upload the report
         if: ${{ failure() || steps.webkit.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
