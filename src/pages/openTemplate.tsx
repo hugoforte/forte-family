@@ -5,9 +5,10 @@ import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { isSeenByNoMore, type ShownTask, type TaskShownTo } from "../../convex/lib/taskRules";
 import { NO_SECTION, seenChoices } from "../lib/tasks";
+import { deviceTimeZone } from "../lib/time";
 import type { TypedLine } from "./LineFields";
 import { openForm } from "./openForm";
-import { linesOf, shownChoiceOf } from "./openProject";
+import { linesOf, shownChoiceOf, type Project } from "./openProject";
 
 // The form of a Project Template that is open: a change of one on its own page, and
 // a Project that is to be saved as one on the page of that Project. `whose` is the
@@ -18,9 +19,12 @@ export type TemplateRow = FunctionReturnType<typeof api.projectTemplates.list>[n
 
 // The Tasks by the key of the line of their section, and by "" those in none. `key`
 // is that of the last press of its button (lib/newKey.ts), until something is typed.
-export type TypedTemplate = { name: string; shownTo: TaskShownTo; sections: TypedLine[]; tasks: Record<string, TypedLine[]>; key: string };
+// `withDone` is about a Project: its done Tasks go in too.
+export type TypedTemplate = { name: string; shownTo: TaskShownTo; withDone: boolean; sections: TypedLine[]; tasks: Record<string, TypedLine[]>; key: string };
 export const LOOSE = "";
-export const NEW_TEMPLATE: TypedTemplate = { name: "", shownTo: "everyone", sections: [], tasks: {}, key: "" };
+export const NEW_TEMPLATE: TypedTemplate = { name: "", shownTo: "everyone", withDone: false, sections: [], tasks: {}, key: "" };
+// Of a Project that is over, what is done is what somebody wants to have again.
+export const templateOf = ({ name, isFinished, openCount }: Pick<Project, "name" | "isFinished" | "openCount">): TypedTemplate => ({ ...NEW_TEMPLATE, name, withDone: isFinished || openCount === 0 });
 
 export const pathOfTemplate = (templateId: string) => `/tasks/template/${templateId}`;
 const FROM = "from:";
@@ -50,7 +54,16 @@ export function useTemplates(wanted = true): TemplateRow[] | undefined {
   return answer instanceof Error ? [] : answer;
 }
 
-const asText = ({ name, shownTo, sections, tasks }: TypedTemplate) => JSON.stringify([name, shownTo, linesOf(sections), [LOOSE, ...sections.map(({ key }) => key)].map((key) => linesOf(tasks[key] ?? []))]);
+// Which Tasks of a Project go into a template of it. Nothing while the answer for that
+// box is on its way.
+export type Kept = FunctionReturnType<typeof api.projectTemplates.kept>;
+export function useKept(projectId: string | undefined, withDone: boolean): Kept | Error | undefined {
+  const timeZone = deviceTimeZone();
+  const queries = useMemo((): RequestForQueries => (projectId === undefined ? {} : { kept: { query: api.projectTemplates.kept, args: { projectId, withDone, timeZone } } }), [projectId, withDone, timeZone]);
+  return useQueries(queries).kept as Kept | Error | undefined;
+}
+
+const asText = ({ name, shownTo, withDone, sections, tasks }: TypedTemplate) => JSON.stringify([name, shownTo, withDone, linesOf(sections), [LOOSE, ...sections.map(({ key }) => key)].map((key) => linesOf(tasks[key] ?? []))]);
 
 export const {
   Provider: OpenTemplateProvider,
@@ -62,6 +75,7 @@ export const {
       ? {
           name: template.name,
           shownTo: shownChoiceOf(template),
+          withDone: false,
           sections: template.sections.map(({ id, name }) => ({ key: id, id, title: name })),
           tasks: Object.fromEntries(partsOf(template).map(({ id, tasks }) => [id, tasks.map(({ _id, title }) => ({ key: _id, id: _id, title }))])),
           key: "",

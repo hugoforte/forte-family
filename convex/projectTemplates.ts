@@ -6,7 +6,7 @@ import { v, type Validator } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { changeTemplate, deleteTemplate, saveAsTemplate, startProject, sweepTemplate } from "./lib/projectTemplates";
-import { listTemplates, readTemplate } from "./lib/taskAccess";
+import { listTemplates, readKept, readTemplate } from "./lib/taskAccess";
 import type { ChangeTemplate, SaveTemplate, StartProject } from "./lib/taskRules";
 
 const unchecked = <T>() => v.any() as unknown as Validator<T, "required", string>;
@@ -22,7 +22,13 @@ export const template = query({
   handler: async (ctx, { templateId }) => await readTemplate(ctx, await getCaller(ctx), templateId),
 });
 
-// Keeps what is open in a Project as a template of the caller's.
+// Which Tasks of a Project would go into a template, with the done ones or without.
+export const kept = query({
+  args: { projectId: v.string(), withDone: v.boolean(), timeZone: v.string() },
+  handler: async (ctx, args) => await readKept(ctx, await getCaller(ctx), args),
+});
+
+// Keeps those as a template of the caller's.
 export const save = mutation({
   args: unchecked<SaveTemplate>(),
   handler: async (ctx, args: unknown) => await saveAsTemplate(ctx, await getCaller(ctx), args),

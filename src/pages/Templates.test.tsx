@@ -110,16 +110,121 @@ describe("a Project that is saved as a template", () => {
     await press("Save as a template");
     return router;
   };
+  const said = () => screen.getByText(/ in\.$|^Looking at what|^Nothing goes in/, { selector: "[role=status]" }).textContent;
+  const rowsOf = (list: string) => within(screen.getByRole("list", { name: list })).getAllByRole("listitem").map((row) => row.textContent);
+  const box = () => screen.getByRole("checkbox", { name: /^Also the/ }) as HTMLInputElement;
+  const tap = () => act(async () => void fireEvent.click(box()));
+  const kept = () => backend.templates.at(-1)!.tasks.map(({ title }) => title);
+  const taskElsewhere = (id: string, over: object) => {
+    backend.tasks = backend.tasks.map((t) => (t._id === id ? { ...t, ...over } : t));
+    refresh();
+  };
+
+  it("has the done ones too once somebody wants them, as another press", async () => {
+    await open();
+    expect(screen.getByRole("checkbox", { name: "Also the 1 done one" })).not.toBeChecked();
+    backend.failure = new ConvexError("One Member has at most 30 templates. Delete some first");
+    await press("Save");
+    expect(asks()).toBe(false);
+    await tap();
+    expect(asks()).toBe(true);
+    expect(said()).toBe("3 Tasks and 2 sections go in.");
+    expect(rowsOf("What goes in")).toEqual(["Book the ferry", "Warm socksClothes", "Pack the tentGear"]);
+    backend.failure = null;
+    await press("Save");
+    const [first, second] = sent("projectTemplates:save");
+    expect([first.withDone, second.withDone, first.key === second.key]).toEqual([false, true, false]);
+    expect(kept()).toEqual(["Book the ferry", "Warm socks", "Pack the tent"]);
+  });
+
+  it.each([
+    ["finished", { finishedAt: NOW }, {}],
+    ["all done", {}, { doneAt: NOW, doneById: "dana" }],
+  ])("has them at first when the Project is %s, and without them the sections alone", async (_, over, tasks) => {
+    backend.projects = backend.projects.map((p) => (p._id === "trip" ? { ...p, ...over } : p));
+    backend.tasks = backend.tasks.map((t) => (t.projectId === "trip" ? { ...t, ...tasks } : t));
+    await open();
+    expect(box()).toBeChecked();
+    // Nobody typed anything.
+    expect(asks()).toBe(false);
+    expect(said()).toBe("3 Tasks and 2 sections go in.");
+    await tap();
+    expect(said()).toBe("doneAt" in tasks ? "2 sections go in." : "2 Tasks and 2 sections go in.");
+    await tap();
+    await press("Save");
+    expect(kept()).toEqual(["Book the ferry", "Warm socks", "Pack the tent"]);
+  });
+
+  it("keeps the box as it was left when the Project changes meanwhile", async () => {
+    await open();
+    projectElsewhere("trip", { finishedAt: NOW });
+    expect(box()).not.toBeChecked();
+    taskElsewhere("socks", { doneAt: NOW });
+    expect(screen.getByRole("checkbox", { name: "Also the 2 done ones" })).not.toBeChecked();
+    expect(said()).toBe("1 Task and 2 sections go in.");
+  });
+
+  it("says what does not go in, of a Task that repeats and over 200", async () => {
+    const washed = (i: number) => task(`wash${i}`, "Wash up", { projectId: "trip", doneAt: NOW - 10_000 + i, nextId: `wash${i + 1}` });
+    backend.tasks = [...backend.tasks, washed(0), washed(1), task("wash2", "Wash up", { projectId: "trip", dueDay: TODAY })];
+    await open();
+    expect(screen.queryByRole("list", { name: "Not in it" })).toBeNull();
+    await tap();
+    expect(said()).toBe("4 Tasks and 2 sections go in.");
+    expect(rowsOf("Not in it")).toEqual(["2 done ones are left out, because a Task that repeats goes in once."]);
+    backend.tasks = [...backend.tasks.filter(({ _id }) => _id !== "wash0"), ...Array.from({ length: 197 }, (_, i) => task(`more${i}`, `Sock ${i + 1}`, { projectId: "trip" }))];
+    refresh();
+    expect(said()).toBe("200 Tasks and 2 sections go in.");
+    expect(rowsOf("Not in it")).toEqual([
+      "1 done one is left out, because a Task that repeats goes in once.",
+      "1 Task has no room, because a template holds at most 200. The open ones go in first, then the ones that were done last.",
+    ]);
+    // The first 20, and the rest for whoever asks.
+    expect(rowsOf("What goes in")).toHaveLength(20);
+    await press("Show all 200");
+    expect(rowsOf("What goes in")).toHaveLength(200);
+    taskElsewhere("socks", { projectId: undefined });
+    backend.tasks = [...backend.tasks, task("late", "Late", { projectId: "trip" }), task("later", "Later", { projectId: "trip" })];
+    refresh();
+    expect(rowsOf("Not in it")[1]).toMatch(/^2 Tasks have no room,/);
+  });
+
+  it("says before it saves what goes in, and saves nothing while that is not known, nor where it is nothing", async () => {
+    backend.tasks = [...backend.tasks, task("idea", "Think", { projectId: "empty", doneAt: NOW })];
+    await open("/tasks/project/empty");
+    expect(said()).toBe("1 Task goes in.");
+    await tap();
+    expect(said()).toBe("Nothing goes in, so there is nothing to save.");
+    expect(button("Save")).toHaveAttribute("aria-disabled", "true");
+    await press("Save");
+    backend.answers["projectTemplates:kept"] = "loading";
+    await tap();
+    expect(said()).toBe("Looking at what goes in…");
+    expect(button("Loading…")).toHaveAttribute("aria-disabled", "true");
+    await press("Loading…");
+    backend.answers["projectTemplates:kept"] = new Error("Server Error");
+    refresh();
+    expect(alert()).toBe("What goes in could not load, so nothing can be saved yet. Try again in a moment.");
+    await press("Save");
+    expect(sent("projectTemplates:save")).toEqual([]);
+    delete backend.answers["projectTemplates:kept"];
+    refresh();
+    await press("Save");
+    expect(kept()).toEqual(["Think"]);
+  });
 
   it("has the name of the Project at first, says what is kept and what is left out, and can be started from then", async () => {
     await open();
     expect(screen.getByRole("heading", { name: "Save as a template" })).toHaveFocus();
     expect(field("Name of the template").value).toBe("Trip to the lake");
-    expect(main()).toHaveTextContent("The template keeps 2 sections and 2 open Tasks, with their notes, their subtasks and their order. Left out: who does a Task, its day, how it repeats, what is ticked, and the 1 done Task.");
+    expect(said()).toBe("2 Tasks and 2 sections go in.");
+    expect(rowsOf("What goes in")).toEqual(["Warm socksClothes", "Pack the tentGear"]);
+    noButton(/^Show/);
+    expect(main()).toHaveTextContent("Each Task keeps its notes, its subtasks and its place, and nothing in it is ticked. Left out: who does a Task, its day and how it repeats.");
     expect(main()).toHaveTextContent("It is a copy. What changes in the Project later changes nothing in it, and it stays when the Project is deleted.");
     type("Name of the template", "  Trip packing ");
     await press("Save");
-    expect(sent("projectTemplates:save")).toEqual([{ projectId: "trip", key: expect.stringMatching(/^\w+-\w+$/), name: "Trip packing", shownTo: "everyone", timeZone: "America/New_York" }]);
+    expect(sent("projectTemplates:save")).toEqual([{ projectId: "trip", key: expect.stringMatching(/^\w+-\w+$/), name: "Trip packing", shownTo: "everyone", withDone: false, timeZone: "America/New_York" }]);
     // The button is at the foot of the page, and the news at its head.
     expect(screen.getByText("Saved as the template “Trip packing”. A new Project can start from it.")).toHaveFocus();
     expect(screen.getByRole("heading", { name: "Trip to the lake" })).toBeInTheDocument();
@@ -151,10 +256,12 @@ describe("a Project that is saved as a template", () => {
     expect(sent("projectTemplates:save")).toMatchObject([{ shownTo: "owner" }]);
   });
 
-  it("says that no Task is kept where none is open", async () => {
+  it("says that no Task goes in where there is none", async () => {
     await open("/tasks/project/hut");
-    expect(main()).toHaveTextContent("The template keeps 1 section. Left out: who does a Task, its day, how it repeats, what is ticked.");
-    expect(main()).toHaveTextContent("No Task is open, so a Project that starts from it has sections and no Tasks.");
+    expect(said()).toBe("1 section goes in.");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("list", { name: "What goes in" })).toBeNull();
+    expect(main()).not.toHaveTextContent("Each Task");
   });
 
   it("is not offered where there is nothing to keep, nor to whoever may not make one, nor by an older backend", () => {
@@ -232,6 +339,7 @@ describe("a Project that is saved as a template", () => {
     backend.answer = new Promise((resolve) => (answered = resolve));
     await press("Save");
     expect(button("Saving…")).toHaveAttribute("aria-disabled", "true");
+    expect(box()).toBeDisabled();
     await press("Saving…");
     await act(async () => answered());
     expect(sent("projectTemplates:save")).toHaveLength(1);

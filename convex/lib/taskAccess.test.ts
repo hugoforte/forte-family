@@ -17,14 +17,14 @@ const reaches = (text: string) => TASK_TABLES.some((table) => new RegExp(`\\bdb\
 describe("the way to a table of Tasks", () => {
   it("is lib/taskAccess.ts to read, and lib/tasks.ts, lib/projects.ts and lib/projectTemplates.ts to write: no other file reaches one", () => {
     expect(Object.keys(sources)).toEqual(expect.arrayContaining(["tasks.ts", "projects.ts", "mcp.ts", "worker.ts", "seed.ts", "lib/taskRules.ts"]));
-    expect(Object.keys(sources).filter((path) => reaches(sources[path])).sort()).toEqual(["lib/projectTemplates.ts", "lib/projects.ts", "lib/taskAccess.ts", "lib/taskImports.ts", "lib/taskOrders.ts", "lib/taskReminders.ts", "lib/tasks.ts"]);
+    expect(Object.keys(sources).filter((path) => reaches(sources[path])).sort()).toEqual(["lib/projectTemplates.ts", "lib/projects.ts", "lib/taskAccess.ts", "lib/taskImports.ts", "lib/taskOrders.ts", "lib/taskReminders.ts", "lib/taskSeries.ts", "lib/tasks.ts"]);
     // A template is a copy, and its file reaches nothing but templates.
     expect([...sources["lib/projectTemplates.ts"].matchAll(/\bdb\s*\.\s*\w+\(\s*"(\w+)"/g)].map(([, table]) => table).filter((table) => !table.startsWith("projectTemplate"))).toEqual([]);
   });
 
-  it("is not a file that keeps something beside them: what each Member settled and brought in, and the order in a section. Each has that table alone, and alone has it", () => {
+  it("is not a file that keeps something beside them: what each Member settled and brought in, the order in a section, and what was one that repeated. Each has that table alone, and alone has it", () => {
     const tables = (path: string) => new Set([...sources[path].matchAll(/\bdb\s*\.\s*\w+\(\s*"(\w+)"/g)].map(([, table]) => table));
-    for (const table of ["taskReminders", "taskImports", "taskOrders"]) {
+    for (const table of ["taskReminders", "taskImports", "taskOrders", "taskSeries"]) {
       expect([...tables(`lib/${table}.ts`)]).toEqual([table]);
       expect(Object.keys(sources).filter((path) => tables(path).has(table))).toEqual([`lib/${table}.ts`]);
     }
@@ -43,6 +43,7 @@ describe("the way to a table of Tasks", () => {
     expect(importers("taskReminders").sort()).toEqual(["lib/projects.ts", "lib/tasks.ts", "members.ts", "push.ts", "taskReminders.ts"]);
     expect(importers("taskImports").sort()).toEqual(["lib/tasks.ts", "members.ts", "taskImports.ts"]);
     expect(importers("taskOrders").sort()).toEqual(["lib/projects.ts", "lib/taskAccess.ts", "lib/tasks.ts"]);
+    expect(importers("taskSeries").sort()).toEqual(["lib/projects.ts", "lib/taskAccess.ts", "lib/tasks.ts"]);
     expect(importers("tasks").sort()).toEqual(["lib/projectTemplates.ts", "lib/projects.ts", "lib/proposals.ts", "lib/taskImports.ts", "members.ts", "projects.ts", "seed.ts", "tasks.ts"]);
     expect(importers("projects").sort()).toEqual(["lib/projectTemplates.ts", "lib/proposals.ts", "members.ts", "projects.ts", "seed.ts"]);
     // What is left of a Project is deleted by a function that they call by name.
@@ -53,7 +54,7 @@ describe("the way to a table of Tasks", () => {
 
   it("writes nothing into a log, and no title, name or note into a refusal", () => {
     const own = Object.keys(sources).filter((path) => /^(lib\/)?(task|project)\w*\.ts$/.test(path));
-    expect(own).toHaveLength(15);
+    expect(own).toHaveLength(16);
     for (const path of own) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text of its own, or the name of one in this file, with nothing

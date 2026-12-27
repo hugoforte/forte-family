@@ -12,6 +12,7 @@ import {
   isSeenByNoMore,
   markOf,
   MAX_FINISHED_SHOWN,
+  MAX_IN_TEMPLATE,
   MAX_OPEN_IN_PROJECT,
   MAX_OPEN_TASKS,
   mayChangeTemplate,
@@ -32,6 +33,7 @@ import {
   type TemplateLine,
   type Viewer,
 } from "../../convex/lib/taskRules";
+import { onceEach } from "../../convex/lib/taskSeries";
 import { afterMove, sectionsOf } from "../lib/tasks";
 
 // The Tasks and Projects of a made-up Family in memory, for the tests of the
@@ -248,6 +250,12 @@ const templateRow = ({ _id, name, sections, tasks, ownerId, shownTo, version }: 
 
 function templateAnswer(name: string, args: Asked): unknown {
   if (name === "projectTemplates:list") return seenTemplates().map(templateRow);
+  if (name === "projectTemplates:kept") {
+    const p = seenProjects().find(({ _id }) => _id === args.projectId);
+    if (!p) return refused("Project");
+    const { tasks, ...others } = goingIn(p, args.withDone === true, String(args.timeZone));
+    return { ...others, tasks: tasks.map(({ _id, title, sectionId }) => ({ _id, title, sectionId })) };
+  }
   const one = seenTemplates().find(({ _id }) => _id === args.templateId);
   if (!one) return refused("template");
   const viewer = viewerNow();
@@ -266,14 +274,23 @@ const requireNoMore = (shownTo: string, than: ShownTask, said: string) => {
   if (!isSeenByNoMore(FAMILY, shownAs({ ownerId: backend.viewer._id, shownTo }), than)) throw new ConvexError(said);
 };
 
+// Which Tasks go in, by the backend's rule for one that repeats.
+function goingIn(p: StoredProject, withDone: boolean, timeZone: string) {
+  const [open, done] = [inside(p).filter((t) => !isDone(t)), withDone ? inOrder(inside(p).filter(isDone)).reverse() : []];
+  const series = done.flatMap(({ _id, nextId }) => (nextId ? [[_id, nextId]] : []));
+  const once = onceEach(open as unknown as Doc<"tasks">[], done as unknown as Doc<"tasks">[], series as Doc<"tasks">["_id"][][]) as unknown as Stored[];
+  const fit = [...open, ...once].slice(0, MAX_IN_TEMPLATE);
+  const tasks = sectionsOf(fit, p.sections, timeZone, p.orders).flatMap((part) => part.tasks.map((t) => ({ ...t, sectionId: part.id || undefined })));
+  return { tasks, repeats: done.length - once.length, tooMany: open.length + once.length - fit.length };
+}
+
 function saveTemplate(args: Asked): Result {
-  const { projectId, name, shownTo, timeZone } = parseSaveTemplate(args);
+  const { projectId, name, shownTo, withDone, timeZone } = parseSaveTemplate(args);
   const p = seenProjects().find(({ _id }) => _id === projectId);
   if (!p) throw refused("Project");
   if (!maySaveAsTemplate(viewerNow(), { ...shownAs(p), holdsOthers: holdsOthers(p) })) throw new ConvexError("Only whoever may show this Project to more people saves it as a template");
   requireNoMore(shownTo, shownAs(p), "A template is shown to nobody who does not see the Project; look at it again");
-  const open = inside(p).filter((t) => !isDone(t));
-  const tasks = sectionsOf(open, p.sections, timeZone, p.orders).flatMap((part) => part.tasks.map(({ title, notes, subtasks }) => ({ _id: `kept${++added}`, sectionId: part.id || undefined, title, notes, subtasks: subtasks.map((s) => s.title) })));
+  const tasks = goingIn(p, withDone, timeZone).tasks.map(({ title, sectionId, notes, subtasks }) => ({ _id: `kept${++added}`, sectionId, title, notes, subtasks: subtasks.map((s) => s.title) }));
   backend.templates = [...backend.templates, template(`template${++added}`, name, { ownerId: backend.viewer._id, shownTo, sections: p.sections, tasks })];
   return APPLIED;
 }

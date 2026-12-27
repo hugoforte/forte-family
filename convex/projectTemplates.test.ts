@@ -11,8 +11,9 @@ import type { MutationCtx } from "./_generated/server";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
 import { changeTemplate, deleteTemplate, KEPT_USES, saveAsTemplate, startProject, sweepTemplate } from "./lib/projectTemplates";
-import { listTemplates, NO_SUCH_PROJECT, NO_SUCH_TEMPLATE, readTemplate } from "./lib/taskAccess";
+import { listTemplates, NO_SUCH_PROJECT, NO_SUCH_TEMPLATE, readKept, readTemplate } from "./lib/taskAccess";
 import {
+  MAX_IN_PROJECT,
   MAX_IN_TEMPLATE,
   MAX_NAME,
   MAX_OPEN_IN_PROJECT,
@@ -31,7 +32,31 @@ import {
 import { TASKS_AT_ONCE } from "./lib/tasks";
 import schema from "./schema";
 import { modules } from "./test.setup";
-import { add, all, approve, everybody, everything, familyIn, lines, NOBODY, NOW, PEOPLE, put, putProject, refusal, setAccess, TODAY, waiting, type As, type Family, type Person, type T } from "./test.tasks";
+import {
+  add,
+  all,
+  approve,
+  change as changeTask,
+  everybody,
+  everything,
+  familyIn,
+  lines,
+  newest,
+  NOBODY,
+  NOW,
+  PEOPLE,
+  put,
+  putProject,
+  refusal,
+  setAccess,
+  TODAY,
+  toldOf,
+  waiting,
+  type As,
+  type Family,
+  type Person,
+  type T,
+} from "./test.tasks";
 
 const SEEN_BY = {
   patsForEveryone: ["pat", "alex", "sam", "robin"],
@@ -101,8 +126,13 @@ const FUNCTIONS: Record<string, TemplateFunction> = {
     core: (ctx, caller, templateId) => readTemplate(ctx, caller, templateId),
     opens: "one",
   },
+  "projectTemplates:kept": {
+    call: (as, projectId) => as.query(api.projectTemplates.kept, { projectId, withDone: true, timeZone: "UTC" }),
+    core: (ctx, caller, projectId) => readKept(ctx, caller, { projectId, withDone: true, timeZone: "UTC" }),
+    opens: "none",
+  },
   "projectTemplates:save": {
-    call: (as, projectId) => as.mutation(api.projectTemplates.save, { projectId, key: newKey(), name: "New-name", shownTo: "owner", timeZone: "UTC" }),
+    call: (as, projectId) => as.mutation(api.projectTemplates.save, { projectId, key: newKey(), name: "New-name", shownTo: "owner", withDone: false, timeZone: "UTC" }),
     core: (ctx, caller, projectId) => saveAsTemplate(ctx, caller, { projectId, key: newKey(), name: "New-name", shownTo: "owner", timeZone: "UTC" }),
     opens: "none",
     changes: true,
@@ -147,13 +177,13 @@ afterEach(() => {
 });
 
 const settle = async (t: T) => await t.finishAllScheduledFunctions(vi.runAllTimers);
-const table = async <N extends "projects" | "projectTemplates" | "projectTemplateTasks" | "projectTemplateUses" | "taskDetails">(f: Pick<Family, "t">, name: N) =>
+const table = async <N extends "projects" | "projectTemplates" | "projectTemplateTasks" | "projectTemplateUses" | "taskDetails" | "taskSeries">(f: Pick<Family, "t">, name: N) =>
   (await f.t.run(async (ctx) => await ctx.db.query(name).collect())) as Doc<N>[];
 const templates = async (f: Family, as: Person = "pat") => await f.as[as].query(api.projectTemplates.list, {});
 const read = async (f: Family, templateId: string, as: Person = "pat") => await f.as[as].query(api.projectTemplates.template, { templateId });
 const project = async (f: Family, projectId: string, as: Person = "pat") => await f.as[as].query(api.projects.project, { projectId, doneLimit: 20 });
 const save = async (f: Family, as: Person, projectId: string, over: Partial<SaveTemplate> = {}) => {
-  const args: SaveTemplate = { projectId, key: newKey(), name: "Trip packing", shownTo: "everyone", timeZone: "UTC", ...over };
+  const args: SaveTemplate = { projectId, key: newKey(), name: "Trip packing", shownTo: "everyone", withDone: false, timeZone: "UTC", ...over };
   expect(await f.as[as].mutation(api.projectTemplates.save, args)).toEqual({ status: "applied" });
   return (await table(f, "projectTemplates")).at(-1)!._id;
 };
@@ -171,6 +201,9 @@ const form = async (f: Family, templateId: string, over: Partial<ChangeTemplate>
 const change = async (f: Family, as: Person, templateId: string, over: Partial<ChangeTemplate>) => await f.as[as].mutation(api.projectTemplates.change, await form(f, templateId, over, as));
 const inOrder = async (f: Family, templateId: string, as: Person = "pat") => (await read(f, templateId, as)).tasks.map(({ title, sectionId }) => `${sectionId ?? "-"} ${title}`);
 const word = (task: { title: string }) => task.title.replace("Title-of-", "");
+const titles = async (f: Family, templateId: string) => (await read(f, templateId)).tasks.map(word);
+// What would go in, as the form asks for it.
+const kept = async (f: Family, projectId: string, over: { withDone?: boolean } = {}, as: Person = "pat") => await f.as[as].query(api.projectTemplates.kept, { projectId, withDone: true, timeZone: "UTC", ...over });
 
 describe("every function of Project Templates", () => {
   it("is in the table above, and all but the one that cleans up are public", () => {
@@ -183,7 +216,7 @@ describe("every function of Project Templates", () => {
     for (const { name, f } of functions) {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
-      if (args.type !== "any") expect([name, Object.keys(args.value!).filter((arg) => !["templateId", "version"].includes(arg))]).toEqual([name, []]);
+      if (args.type !== "any") expect([name, Object.keys(args.value!).filter((arg) => !["templateId", "version", "projectId", "withDone", "timeZone"].includes(arg))]).toEqual([name, []]);
     }
   });
 
@@ -370,22 +403,174 @@ describe("what a template keeps", () => {
     expect(await read(f, templateId, "robin")).toEqual(before);
   });
 
-  it("is refused with nothing to keep, or with more than one can hold, and a section alone is enough", async () => {
+  it("is refused with nothing to keep, and a section alone is enough", async () => {
     const f = await everybody();
     const empty = await putProject(f, "empty", { ownerId: f.ids.pat, shownTo: "everyone", sections: [] });
     await put(f, "done", { ownerId: f.ids.pat, projectId: empty, status: "done", doneAt: NOW });
-    expect(await refusal(save(f, "pat", empty))).toBe("This Project has no section and no open Task that a template could keep");
+    expect(await refusal(save(f, "pat", empty))).toBe("This Project has no section, and no Task goes in, so a template would keep nothing");
+    expect(await titles(f, await save(f, "pat", empty, { withDone: true }))).toEqual(["done"]);
     const { projectId } = await trip(f);
     expect(await inOrder(f, await save(f, "pat", projectId))).toEqual([]);
-    // As many can be open once each done one is opened again.
-    const full = await putProject(f, "full", { ownerId: f.ids.pat, shownTo: "everyone" });
-    const [task] = await all(f.t);
-    await f.t.run(async (ctx) => {
-      const { _id, _creationTime, ...row } = task;
-      for (let i = 0; i <= MAX_IN_TEMPLATE; i++) await ctx.db.insert("tasks", { ...row, projectId: full, status: "open", doneAt: undefined, hasNotes: false, subtasksTotal: 0 });
+  });
+
+  describe("of a trip that is over", () => {
+    // Ticked a minute after the one before it, as nobody ticks two at once.
+    const tick = async (f: Family, taskId: string) => {
+      vi.setSystemTime(Date.now() + 60_000);
+      await f.as.pat.mutation(api.tasks.tick, { taskId, done: true });
+    };
+    // One that is due each day and was ticked so often; gives the open one.
+    const daily = async (f: Family, projectId: string, title: string, times: number) => {
+      let taskId = await add(f, "pat", { title, projectId, dueDay: TODAY, repeats: { every: "day", from: "due", timeZone: "UTC" } });
+      for (let i = 0; i < times; i++) {
+        await tick(f, taskId);
+        taskId = (await newest(f.t))._id;
+      }
+      return taskId;
+    };
+    const remove = async (f: Family, taskId: string) => await f.as.pat.mutation(api.tasks.remove, { taskId, version: (await f.as.pat.query(api.tasks.task, { taskId })).version, andAllToCome: true });
+    // What goes in, as the form says it, and as it is then: the two are the same.
+    const both = async (f: Family, projectId: string) => {
+      const { tasks, repeats, tooMany } = await kept(f, projectId);
+      const templateId = await save(f, "pat", projectId, { withDone: true });
+      expect((await read(f, templateId)).tasks.map(({ title, sectionId }) => [title, sectionId])).toEqual(tasks.map(({ title, sectionId }) => [title, sectionId]));
+      expect((await table(f, "projectTemplates")).at(-1)).toMatchObject({ taskCount: tasks.length });
+      return [tasks.map(word), repeats, tooMany];
+    };
+
+    it("has the done ones too when they are wanted, as open ones with nothing ticked, and else not", async () => {
+      const f = await everybody();
+      const { projectId, putIn } = await trip(f);
+      const tent = await putIn("tent", { sectionId: "gear", dueDay: TODAY });
+      await putIn("rope", { sectionId: "gear" });
+      await f.as.pat.mutation(api.tasks.tick, { taskId: tent, subtaskId: "one", done: true });
+      await tick(f, tent);
+      expect((await kept(f, projectId, { withDone: false })).tasks.map(word)).toEqual(["rope"]);
+      expect(await titles(f, await save(f, "pat", projectId))).toEqual(["rope"]);
+      expect(await titles(f, await save(f, "pat", projectId, { withDone: "yes" as never }))).toEqual(["rope"]);
+      const templateId = await save(f, "pat", projectId, { withDone: true });
+      expect((await table(f, "projectTemplateTasks")).filter((row) => row.templateId === templateId).map(({ _id, _creationTime, ...rest }) => rest)).toEqual([
+        { templateId, place: 0, sectionId: "gear", title: "Title-of-tent", notes: "Notes-of-tent", subtasks: ["Subtask-of-tent"] },
+        { templateId, place: 1, sectionId: "gear", title: "Title-of-rope", notes: "Notes-of-rope", subtasks: ["Subtask-of-rope"] },
+      ]);
+      const next = await start(f, "pat", templateId);
+      expect(await project(f, next)).toMatchObject({ openCount: 2, doneCount: 0, tasks: [{ subtasksDone: 0 }, { subtasksDone: 0 }] });
     });
-    expect(await refusal(save(f, "pat", full))).toBe(`A template has at most ${MAX_IN_TEMPLATE} Tasks, and more are open in this Project`);
-    expect(await table(f, "projectTemplates")).toHaveLength(1);
+
+    it("has them in the place that somebody gave them, and else where their due day puts them", async () => {
+      const f = await everybody();
+      const { projectId, putIn } = await trip(f);
+      const ids: Record<string, string> = {};
+      for (const key of ["tent", "stove", "rope"]) ids[key] = await putIn(key, { sectionId: "gear" });
+      await putIn("water", { sectionId: "food", dueDay: TODAY + 1, status: "done", doneAt: NOW });
+      await putIn("snacks", { sectionId: "food", dueDay: TODAY + 3 });
+      await putIn("bread", { sectionId: "food", dueDay: TODAY + 2, status: "done", doneAt: NOW });
+      await f.as.sam.mutation(api.projects.moveTask, { projectId, taskId: ids.rope, beside: { taskId: ids.tent, side: "before" }, timeZone: "UTC" });
+      for (const key of ["stove", "tent", "rope"]) await tick(f, ids[key]);
+      expect(await both(f, projectId)).toEqual([["rope", "tent", "stove", "water", "bread", "snacks"], 0, 0]);
+    });
+
+    it("has a Task that repeats once: the open one of it, and none of its done ones", async () => {
+      const f = await everybody();
+      const { projectId } = await trip(f);
+      await daily(f, projectId, "Water the plants", 3);
+      expect(await both(f, projectId)).toEqual([["Water the plants"], 3, 0]);
+    });
+
+    it("has it once when all of it is done, however its repeat ended", async () => {
+      const f = await everybody();
+      const { projectId, putIn } = await trip(f);
+      // The last one was deleted.
+      await remove(f, await daily(f, projectId, "Walk the dog", 3));
+      expect(await both(f, projectId)).toEqual([["Walk the dog"], 2, 0]);
+      // The repeat was taken out of the last one, and that is done since.
+      const last = await daily(f, projectId, "Feed the cat", 1);
+      await changeTask(f, "pat", last, { title: "Feed the cat well", repeats: null });
+      await tick(f, last);
+      // By the day on which each was due.
+      expect(await both(f, projectId)).toEqual([["Feed the cat well", "Walk the dog"], 3, 0]);
+      // It went on to another Project, and repeats there.
+      const other = await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "everyone" });
+      await changeTask(f, "pat", await daily(f, projectId, "Water the plants", 2), { projectId: other, shownTo: "everyone" });
+      expect(await both(f, projectId)).toEqual([["Feed the cat well", "Water the plants", "Walk the dog"], 4, 0]);
+      expect(await both(f, other)).toEqual([["Water the plants"], 0, 0]);
+      // Two with the same words that are no series are two Tasks.
+      for (let i = 0; i < 2; i++) await putIn("socks", { status: "done", doneAt: NOW });
+      expect((await both(f, projectId))[0]).toEqual(["Feed the cat well", "Water the plants", "Walk the dog", "socks", "socks"]);
+    });
+
+    it("knows it as one also when it ended, went on and ended once more, or came back", async () => {
+      const f = await everybody();
+      const { projectId } = await trip(f);
+      const other = await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "everyone" });
+      let taskId: string = await daily(f, projectId, "Walk the dog", 2);
+      await changeTask(f, "pat", taskId, { repeats: null });
+      await changeTask(f, "pat", taskId, { repeats: { every: "day", from: "due", timeZone: "UTC" } });
+      await tick(f, taskId);
+      await tick(f, (await newest(f.t))._id);
+      taskId = (await newest(f.t))._id;
+      expect(await both(f, projectId)).toEqual([["Walk the dog"], 4, 0]);
+      await changeTask(f, "pat", taskId, { projectId: other, shownTo: "everyone" });
+      expect(await both(f, projectId)).toEqual([["Walk the dog"], 3, 0]);
+      await changeTask(f, "pat", taskId, { projectId, shownTo: "everyone" });
+      expect(await both(f, projectId)).toEqual([["Walk the dog"], 4, 0]);
+      await remove(f, taskId);
+      expect(await both(f, projectId)).toEqual([["Walk the dog"], 3, 0]);
+      // Written down as one, and not once for each end.
+      expect(await table(f, "taskSeries")).toEqual([expect.objectContaining({ projectId, taskIds: expect.any(Array) })]);
+    });
+
+    it("writes nothing down where there is nothing to know by it, and forgets it with the Project", async () => {
+      const f = await everybody();
+      const { projectId } = await trip(f);
+      await remove(f, await daily(f, projectId, "Walk the dog", 1));
+      const loose = await add(f, "pat", { title: "Feed the cat", dueDay: TODAY, repeats: { every: "day", from: "due", timeZone: "UTC" } });
+      await tick(f, loose);
+      await tick(f, (await newest(f.t))._id);
+      await remove(f, (await newest(f.t))._id);
+      // A change of something else ends nothing.
+      await changeTask(f, "pat", await daily(f, projectId, "Water the plants", 2), { title: "Water all plants" });
+      expect(await table(f, "taskSeries")).toEqual([]);
+      const ended = await daily(f, projectId, "Air the tent", 2);
+      await remove(f, ended);
+      expect(await table(f, "taskSeries")).toHaveLength(1);
+      const { version } = await project(f, projectId);
+      await f.as.pat.mutation(api.projects.remove, { projectId, version, ...(await toldOf(f, projectId)) });
+      expect(await table(f, "taskSeries")).toEqual([]);
+      // Nor is anything written down while its Tasks go, one by one.
+      await settle(f.t);
+      expect(await table(f, "taskSeries")).toEqual([]);
+      expect((await all(f.t)).filter((task) => task.projectId === projectId)).toEqual([]);
+    });
+
+    // As many can be open once each done one is opened again.
+    const fill = async (f: Family, projectId: Id<"projects">, status: "open" | "done", from: number, count: number) =>
+      await f.t.run(async (ctx) => {
+        for (let i = from; i < from + count; i++) {
+          const at = status === "done" ? { doneAt: NOW + i, sortAt: NOW + i } : { sortAt: 0 };
+          await ctx.db.insert("tasks", { title: `${status} ${i}`, ownerId: f.ids.pat, projectId, status, ...at, hasNotes: false, subtasksTotal: 0, subtasksDone: 0, version: 1 });
+        }
+      });
+
+    it("has the first 200, the open ones before the newest done ones, and says how many have no room", async () => {
+      const f = await everybody();
+      const full = await putProject(f, "full", { ownerId: f.ids.pat, shownTo: "everyone" });
+      await fill(f, full, "done", 0, 5);
+      await fill(f, full, "open", 0, MAX_IN_TEMPLATE - 3);
+      const [tasks, repeats, tooMany] = await both(f, full);
+      expect([(tasks as string[]).length, repeats, tooMany]).toEqual([MAX_IN_TEMPLATE, 0, 2]);
+      // In the order in which they were added.
+      expect((tasks as string[]).slice(0, 4)).toEqual(["done 2", "done 3", "done 4", "open 0"]);
+      await fill(f, full, "open", MAX_IN_TEMPLATE - 3, 4);
+      expect((await both(f, full)).slice(1)).toEqual([0, 6]);
+      const { tasks: open, tooMany: more } = await kept(f, full, { withDone: false });
+      expect([open.length, open.at(-1)!.title, more]).toEqual([MAX_IN_TEMPLATE, `open ${MAX_IN_TEMPLATE - 1}`, 1]);
+      // The first ones on the page, and not those that are due first or were added first.
+      const long = await putProject(f, "long", { ownerId: f.ids.pat, shownTo: "everyone" });
+      await put(f, "last", { ownerId: f.ids.pat, projectId: long, sectionId: "do", dueDay: -1 });
+      await fill(f, long, "open", 0, MAX_IN_TEMPLATE);
+      expect((await kept(f, long)).tasks.map(word)).not.toContain("last");
+    });
   });
 
   it("is refused when it is not what the page sends, with no word of it", async () => {
@@ -459,6 +644,32 @@ describe("who sees a template", () => {
     expect((await project(f, own, "sam")).maySaveAsTemplate).toBe(false);
     expect(await refusal(save(f, "sam", own, { shownTo: "owner" }))).toBe("Only whoever may show this Project to more people saves it as a template");
     await save(f, "pat", own, { shownTo: "parents" });
+  });
+
+  it("nor once somebody else wrote in one that is done, whether it would go in or not", async () => {
+    const f = await everybody();
+    for (const [key, over] of [["wrote", { ownerId: f.ids.alex }], ["given", { ownerId: f.ids.sam, assigneeId: f.ids.alex }]] as const) {
+      const own = await putProject(f, key, { ownerId: f.ids.sam, shownTo: "owner" });
+      await put(f, "sams", { ownerId: f.ids.sam, projectId: own });
+      await put(f, key, { ...over, projectId: own, status: "done", doneAt: NOW });
+      for (const withDone of [true, false]) {
+        expect([key, withDone, await refusal(save(f, "sam", own, { shownTo: "owner", withDone }))]).toEqual([key, withDone, "Only whoever may show this Project to more people saves it as a template"]);
+      }
+    }
+  });
+
+  it("what goes in is said to whoever sees the Project, and to nobody else", async () => {
+    const f = await everybody();
+    for (const key of KEYS) {
+      const projectId = await putProject(f, key, { ownerId: f.ids[SHOWN[key][0]], shownTo: SHOWN[key][1] });
+      await put(f, key, { ownerId: f.ids[SHOWN[key][0]], projectId, status: "done", doneAt: NOW });
+      for (const person of PEOPLE) {
+        const said = await kept(f, projectId, {}, person).catch((err: ConvexError<string>) => err.data);
+        expect([key, person, said]).toEqual([key, person, maySee(person, key) ? { tasks: [{ _id: expect.any(String), title: `Title-of-${key}` }], repeats: 0, tooMany: 0 } : NO_SUCH_PROJECT]);
+      }
+    }
+    const projectId = await putProject(f, "zone", { ownerId: f.ids.pat, shownTo: "everyone" });
+    expect(await refusal(f.as.pat.query(api.projectTemplates.kept, { projectId, withDone: true, timeZone: "Middle/Earth" }))).toBe("That is not a time zone");
   });
 
   it("is the Owner's to say, and a Parent's for a Child's, also when that is more people than before", async () => {
@@ -682,7 +893,7 @@ describe("a press that is sent again", () => {
   it("saves a template once, also when the Project is gone by then", async () => {
     const f = await everybody();
     const projectId = await putProject(f, "trip", { ownerId: f.ids.pat, shownTo: "everyone" });
-    const args: SaveTemplate = { projectId, key: "one press", name: "Trip packing", shownTo: "everyone", timeZone: "UTC" };
+    const args: SaveTemplate = { projectId, key: "one press", name: "Trip packing", shownTo: "everyone", withDone: false, timeZone: "UTC" };
     const send = async () => await f.as.pat.mutation(api.projectTemplates.save, args);
     await Promise.all([send(), send()]);
     await f.t.run(async (ctx) => await ctx.db.delete("projects", projectId));
@@ -829,6 +1040,41 @@ describe("within what Convex lets one run read and write", () => {
     });
     return { f, projectId };
   };
+
+  // Half of them done ones of series that go on, and the rest of series that ended.
+  it("the fullest Project, all of it done but for what repeats, is looked at and saved", async () => {
+    const { f, projectId } = await biggest();
+    await f.t.run(async (ctx) => {
+      const [first] = await ctx.db.query("tasks").take(1);
+      const { _id, _creationTime, ...row } = first;
+      for (const task of await ctx.db.query("tasks").collect()) await ctx.db.patch("tasks", task._id, { dueDay: TODAY });
+      const series: { taskId: Id<"tasks">; doneAt: number }[][] = [];
+      for (let i = 0; i < MAX_IN_PROJECT - MAX_OPEN_IN_PROJECT; i++) {
+        const taskId = await ctx.db.insert("tasks", { ...row, dueDay: TODAY, status: "done", doneAt: NOW + i });
+        (series[i % 100] ??= []).push({ taskId, doneAt: NOW + i });
+      }
+      const open = await ctx.db.query("tasks").take(50);
+      for (const [i, done] of series.entries()) {
+        if (i < 50) await ctx.db.insert("taskRepeats", { taskId: open[i]._id, every: "day", from: "due", firstDay: TODAY, timeZone: "UTC", done });
+        else await ctx.db.insert("taskSeries", { projectId, taskIds: done.map(({ taskId }) => taskId) });
+      }
+      for (const { _id } of (await ctx.db.query("tasks").take(MAX_OPEN_IN_PROJECT)).slice(50)) await ctx.db.patch("tasks", _id, { status: "done", doneAt: NOW });
+    });
+    const { tasks, repeats, tooMany } = await kept(f, projectId);
+    // The 50 open ones, one of each of the 50 series that ended, and 100 of the 150 that never repeated.
+    expect([tasks.length, repeats, tooMany]).toEqual([MAX_IN_TEMPLATE, MAX_IN_PROJECT - MAX_OPEN_IN_PROJECT - 50, 50]);
+    expect((await read(f, await save(f, "pat", projectId, { withDone: true }))).tasks).toHaveLength(MAX_IN_TEMPLATE);
+  });
+
+  it("2,000 open ones with a day are looked at and saved too", async () => {
+    const { f, projectId } = await biggest();
+    await f.t.run(async (ctx) => {
+      const [{ _id, _creationTime, ...row }] = await ctx.db.query("tasks").take(1);
+      for (let i = 0; i < MAX_IN_PROJECT - MAX_OPEN_IN_PROJECT; i++) await ctx.db.insert("tasks", { ...row, dueDay: TODAY });
+    });
+    expect(await kept(f, projectId)).toMatchObject({ repeats: 0, tooMany: MAX_IN_PROJECT - MAX_IN_TEMPLATE });
+    await save(f, "pat", projectId, { withDone: true });
+  });
 
   it("the longest template is saved, read, started from, turned around and deleted", async () => {
     const { f, projectId } = await biggest();

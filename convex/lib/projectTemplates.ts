@@ -1,7 +1,7 @@
 // Project Templates (glossary): the only code that writes them. A template is a copy
-// of what was open in a Project, for the next one like it. It keeps what the Tasks
-// say and in which order they stand, and not whose they are, when they are due, how
-// they repeat or what of them is ticked.
+// of the Tasks of a Project, for the next one like it: the open ones, and the done
+// ones if they are wanted. It keeps what they say and in which order they stand, and
+// not whose they are, when they are due, how they repeat or what of them is ticked.
 //
 // A copy goes on its own way: no change of a template, of a Project that it came
 // from, or of one that came of it, changes another. So who sees each is looked at
@@ -16,11 +16,10 @@ import { requireAccess, type Caller } from "./access";
 import { asObject, parseId, parseVersion } from "./parse";
 import { insertProject, record, requireRoom, sectionsFrom, sectionsWords, tasksWords } from "./projects";
 import { applyOrPropose, type ProposalKind } from "./proposals";
-import { goesWithItsOwner, holdsOthers, openInOrder, openProject, openTemplate, requireViewer, tasksOfTemplate } from "./taskAccess";
+import { goesWithItsOwner, goingIn, holdsOthers, openProject, openTemplate, requireViewer, tasksOfTemplate, wordsIn } from "./taskAccess";
 import {
   askAsProject,
   isSeenByNoMore,
-  MAX_IN_TEMPLATE,
   MAX_TEMPLATES,
   mayChangeTemplate,
   mayChooseWhoSees,
@@ -87,13 +86,11 @@ export async function saveAsTemplate(ctx: MutationCtx, asking: Caller, raw: unkn
     const will: ShownTask = { ownerId: member._id, ownerRole: member.role, shownTo: args.shownTo };
     if (!isSeenByNoMore(await allMembers(ctx), will, shown)) throw new ConvexError("A template is shown to nobody who does not see the Project; look at it again");
     await requireRoomForOne(ctx, member._id);
-    const open = await openInOrder(ctx, project, args.timeZone);
-    // More can be open than may be added: a tick that is taken back is never refused.
-    if (open.count > MAX_IN_TEMPLATE) throw new ConvexError(`A template has at most ${MAX_IN_TEMPLATE} Tasks, and more are open in this Project`);
-    if (open.count === 0 && project.sections.length === 0) throw new ConvexError("This Project has no section and no open Task that a template could keep");
+    const { tasks } = await goingIn(ctx, project, args);
+    if (tasks.length === 0 && project.sections.length === 0) throw new ConvexError("This Project has no section, and no Task goes in, so a template would keep nothing");
     const { name, shownTo } = args;
-    const templateId = await ctx.db.insert("projectTemplates", { name, ownerId: member._id, shownTo, sections: project.sections, taskCount: open.count, version: 1 });
-    for (const [place, task] of (await open.read()).entries()) await ctx.db.insert("projectTemplateTasks", { templateId, place, ...task });
+    const templateId = await ctx.db.insert("projectTemplates", { name, ownerId: member._id, shownTo, sections: project.sections, taskCount: tasks.length, version: 1 });
+    for (const [place, task] of (await wordsIn(ctx, tasks)).entries()) await ctx.db.insert("projectTemplateTasks", { templateId, place, ...task });
     await record(ctx, asking, will, `saved the template ${name}`);
     return { status: "applied" };
   });

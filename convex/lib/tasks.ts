@@ -24,6 +24,7 @@ import { noteWanted } from "./taskImports";
 import { followInPlace, giveOrder, leavePlace } from "./taskOrders";
 import { noteDue, noteGiven } from "./taskReminders";
 import { EVERY_NAMES, KEPT_DONE, nextDay, parseRepeats, ruleFor, ruleOf, type TaskRepeats } from "./taskRepeats";
+import { noteSeries } from "./taskSeries";
 import {
   askAs,
   decideTask,
@@ -381,7 +382,16 @@ async function deleteTask(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
   const repeat = await repeatOf(ctx, task._id);
   if (repeat) await ctx.db.delete("taskRepeats", repeat._id);
   await ctx.db.delete("tasks", task._id);
+  if (repeat) await noteDone(ctx, task, repeat);
   await recount(ctx, task, undefined);
+}
+
+// The Task was just deleted, moved, or does not repeat any more, and its Project keeps
+// which of the Tasks that are still there were the same one.
+async function noteDone(ctx: MutationCtx, { _id, projectId }: Doc<"tasks">, repeat: Doc<"taskRepeats">): Promise<void> {
+  if (!projectId) return;
+  const all = await Promise.all([...repeat.done.map(({ taskId }) => taskId), _id].map(async (id) => await ctx.db.get("tasks", id)));
+  await noteSeries(ctx, projectId, all.flatMap((one) => (one?.projectId === projectId ? [one._id] : [])));
 }
 
 // A line in the Activity, which both Parents read, so there is none about a Task
@@ -580,6 +590,7 @@ const change: ProposalKind<ChangeTask> = {
       version: task.version + 1,
     });
     await putRule(ctx, task._id, repeats);
+    if (repeats.row && (!repeats.rule || project?._id !== task.projectId)) await noteDone(ctx, task, repeats.row);
     if (project?._id !== task.projectId || sectionId !== task.sectionId) await leavePlace(ctx, task);
     const now = (await ctx.db.get("tasks", task._id))!;
     if (project?._id !== task.projectId) await recount(ctx, task, now);

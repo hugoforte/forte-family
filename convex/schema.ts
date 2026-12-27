@@ -837,6 +837,15 @@ export default defineSchema({
     taskIds: v.array(v.id("tasks")),
   }).index("by_project_section", ["projectId", "sectionId"]),
 
+  // The Tasks of a Project that were one which repeated, once its rule is gone or in
+  // another Project (lib/taskSeries.ts). In a table of its own for the same reason: a
+  // version from before it keeps no template of what is done.
+  taskSeries: defineTable({
+    projectId: v.id("projects"),
+    // Any of them may be elsewhere by now, or gone.
+    taskIds: v.array(v.id("tasks")),
+  }).index("by_project", ["projectId"]),
+
   // The notes and subtasks of a Task that has any.
   taskDetails: defineTable({
     taskId: v.id("tasks"),

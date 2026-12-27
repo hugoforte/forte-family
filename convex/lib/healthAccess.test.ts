@@ -41,6 +41,7 @@ const OTHER_TABLES = [
   "taskOrders",
   "taskReminders",
   "taskRepeats",
+  "taskSeries",
   "tasks",
   "workouts",
 ];

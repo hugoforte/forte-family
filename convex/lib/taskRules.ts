@@ -215,6 +215,12 @@ export function putBeside<T extends Due & { _id: string }>(tasks: readonly T[], 
   return isSame ? null : next;
 }
 
+// That of the page, by which its Tasks stand.
+export function parseTimeZone(raw: unknown): string {
+  if (typeof raw !== "string" || !isTimeZone(raw)) throw new ConvexError("That is not a time zone");
+  return raw;
+}
+
 // A move in a Project. Without a sectionId the Task stays in its section, and null
 // is for none; without `beside` it has no place of its own there.
 export type MoveTask = { projectId: string; taskId: string; sectionId?: string | null; beside?: Beside; timeZone: string };
@@ -224,13 +230,13 @@ export function parseMove(raw: unknown): MoveTask {
   const beside = given(o.beside) ? asObject(o.beside) : undefined;
   const side = SIDES.find((one) => one === beside?.side);
   if (beside && !side) throw new ConvexError("A Task goes before or after another one");
-  if (typeof o.timeZone !== "string" || !isTimeZone(o.timeZone)) throw new ConvexError("That is not a time zone");
+  const timeZone = parseTimeZone(o.timeZone);
   return {
     projectId: parseId(o.projectId, "projectId"),
     taskId: parseId(o.taskId, "taskId"),
     ...(o.sectionId !== undefined && { sectionId: o.sectionId === null ? null : parseId(o.sectionId, "sectionId") }),
     ...(beside && side && { beside: { taskId: parseId(beside.taskId, "beside"), side } }),
-    timeZone: o.timeZone,
+    timeZone,
   };
 }
 
@@ -366,8 +372,8 @@ export function parseProject(o: Record<string, unknown>): ProjectFields {
 // --- A Project Template. --------------------------------------------------------
 
 // `key` is made up by the page for one press of its button, so that what is sent
-// twice is done once.
-export type SaveTemplate = { projectId: string; key: string; name: string; shownTo: TaskShownTo; timeZone: string };
+// twice is done once. `withDone`: the done Tasks go in too.
+export type SaveTemplate = { projectId: string; key: string; name: string; shownTo: TaskShownTo; withDone: boolean; timeZone: string };
 export type StartProject = Omit<ProjectFields, "sections"> & { templateId: string; version: number; key: string; shownTo: TaskShownTo };
 // All that its form holds: the Tasks in no section, and each section with its own.
 // One that was there already has its id, and keeps its notes and subtasks.
@@ -378,8 +384,8 @@ const templateName = (raw: unknown): string => parseTitle(raw, "A template", MAX
 
 export function parseSaveTemplate(raw: unknown): SaveTemplate {
   const o = asObject(raw);
-  if (typeof o.timeZone !== "string" || !isTimeZone(o.timeZone)) throw new ConvexError("That is not a time zone");
-  return { projectId: parseId(o.projectId, "projectId"), key: parseId(o.key, "key"), name: templateName(o.name), shownTo: parseShownTo(o.shownTo), timeZone: o.timeZone };
+  const timeZone = parseTimeZone(o.timeZone);
+  return { projectId: parseId(o.projectId, "projectId"), key: parseId(o.key, "key"), name: templateName(o.name), shownTo: parseShownTo(o.shownTo), withDone: o.withDone === true, timeZone };
 }
 
 export function parseStartProject(raw: unknown): StartProject {

@@ -18,6 +18,7 @@ import { goesWithItsOwner, holdsOthers, leavingFrom, openProject, requireViewer 
 import { forgetOrders, leavePlaces } from "./taskOrders";
 import { noteDue } from "./taskReminders";
 import { askAsProject, decideProject, isOwnersAlone, markOf, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
+import { forgetSeries } from "./taskSeries";
 import { declineAsksOn, deleteSome, memberOf, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, shownToWords, type Leaver } from "./tasks";
 
 // The caller's part of each change. shownTo is absent in a change by someone who
@@ -107,6 +108,7 @@ export const areThereProjects = async (ctx: MutationCtx): Promise<boolean> => (a
 async function deleteProject(ctx: MutationCtx, projectId: Id<"projects">): Promise<void> {
   await ctx.db.delete("projects", projectId);
   await forgetOrders(ctx, projectId);
+  await forgetSeries(ctx, projectId);
   await ctx.scheduler.runAfter(0, internal.projects.sweep, { projectId });
 }
 

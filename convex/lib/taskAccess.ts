@@ -3,9 +3,10 @@
 // Member may see this Task. lib/tasks.ts, lib/projects.ts and
 // lib/projectTemplates.ts write them, and open each through here first.
 // taskAccess.test.ts fails when any other file names one of the tables, but for the
-// three that hold no word of a Task: the settings of a Member's Reminders, the lists
-// that came in, and the order in a section, each in a file of its own
-// (lib/taskReminders.ts, lib/taskImports.ts, lib/taskOrders.ts).
+// four that hold no word of a Task: the settings of a Member's Reminders, the lists
+// that came in, the order in a section, and which done ones were one that repeated,
+// each in a file of its own (lib/taskReminders.ts, lib/taskImports.ts,
+// lib/taskOrders.ts, lib/taskSeries.ts).
 //
 // A Task in a Project is seen by whoever sees the Project, and says nothing of
 // its own about it.
@@ -22,18 +23,21 @@ import { levelFor, requireAccess, type Caller } from "./access";
 import { atMinutes, dayOf } from "./repeat";
 import { ordersOf } from "./taskOrders";
 import { ruleOf } from "./taskRepeats";
+import { onceEach, seriesOf } from "./taskSeries";
 import {
   decideProject,
   decideTask,
   inPlace,
   MAX_FINISHED_SHOWN,
   MAX_IN_PROJECT,
+  MAX_IN_TEMPLATE,
   MAX_OPEN_IN_PROJECT,
   MAX_OPEN_TASKS,
   mayChangeTemplate,
   mayChooseWhoSees,
   maySaveAsTemplate,
   maySeeTask,
+  parseTimeZone,
   TASK_SHOWN_TO,
   whoSees,
   type ShownTask,
@@ -41,7 +45,7 @@ import {
 } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskImports", "taskOrders", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskImports", "taskOrders", "taskSeries", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
@@ -702,29 +706,48 @@ export async function readTemplate(ctx: QueryCtx, asking: Caller, templateId: st
   };
 }
 
-// What a template keeps of a Project that the caller may see: its open Tasks as they
-// stand on the page of whoever saves it, those in no section first, with their notes
-// and what their subtasks are called.
-export async function openInOrder(ctx: QueryCtx, project: Doc<"projects">, timeZone: string) {
-  const open = (await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS)).sort((a, b) => a._creationTime - b._creationTime);
-  const orders = await ordersOf(ctx, project._id, open.map(({ _id }) => _id));
+// Which Tasks of a Project that the caller may see go into a template: the open ones,
+// and the done ones if they are wanted too, one that repeats once, as many as a
+// template can hold. The open ones have the first places, and then the newest done
+// ones. They stand as on the page of whoever saves it, those in no section first.
+export async function goingIn(ctx: QueryCtx, project: Doc<"projects">, { withDone, timeZone }: { withDone: boolean; timeZone: string }) {
+  const [open, done] = [await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS), withDone ? await inProject(ctx, project._id, "done").take(MAX_SHOWN_TASKS) : []];
+  const once = done.length === 0 ? [] : onceEach(open, done, [...(await seriesOf(ctx, project._id)), ...(await goingOnIn(ctx, open))]);
+  const orders = await ordersOf(ctx, project._id, [...open, ...once].map(({ _id }) => _id));
   const sectionOf = (task: Doc<"tasks">) => project.sections.find(({ id }) => id === task.sectionId)?.id;
-  const inOrder = [undefined, ...project.sections.map(({ id }) => id)].flatMap((sectionId) => {
-    const there = open.filter((task) => sectionOf(task) === sectionId);
-    return inPlace(there, timeZone, orders.find((order) => order.sectionId === (sectionId ?? ""))?.taskIds).map((task) => ({ task, sectionId }));
-  });
-  return {
-    count: open.length,
-    // Read only once there is known to be room for them.
-    read: async () =>
-      await Promise.all(
-        inOrder.map(async ({ task, sectionId }) => {
-          const details = task.hasNotes || task.subtasksTotal > 0 ? await detailsOf(ctx, task._id) : null;
-          return { sectionId, title: task.title, notes: details?.notes, subtasks: (details?.subtasks ?? []).map(({ title }) => title) };
-        }),
-      ),
+  const inOrder = (tasks: Doc<"tasks">[]) => {
+    const added = [...tasks].sort((a, b) => a._creationTime - b._creationTime);
+    return [undefined, ...project.sections.map(({ id }) => id)].flatMap((sectionId) => {
+      const there = added.filter((task) => sectionOf(task) === sectionId);
+      return inPlace(there, timeZone, orders.find((order) => order.sectionId === (sectionId ?? ""))?.taskIds).map((task) => ({ task, sectionId }));
+    });
   };
+  const fit = [...inOrder(open).map(({ task }) => task), ...once].slice(0, MAX_IN_TEMPLATE);
+  return { tasks: inOrder(fit), repeats: done.length - once.length, tooMany: open.length + once.length - fit.length };
 }
+
+// Each open one that repeats, with the done ones before it.
+async function goingOnIn(ctx: QueryCtx, open: readonly Doc<"tasks">[]): Promise<Doc<"tasks">["_id"][][]> {
+  const rows = await Promise.all(open.filter(({ dueDay }) => dueDay !== undefined).map(async ({ _id }) => await repeatOf(ctx, _id)));
+  return rows.flatMap((row) => (row ? [[row.taskId, ...row.done.map(({ taskId }) => taskId)]] : []));
+}
+
+// What the form says of it before it is saved, and how many do not go in: done ones of
+// a Task that repeats, and those that have no room.
+export async function readKept(ctx: QueryCtx, asking: Caller, { projectId, withDone, timeZone }: { projectId: string; withDone: boolean; timeZone: string }) {
+  const { project } = await openProject(ctx, asking, projectId);
+  const { tasks, ...others } = await goingIn(ctx, project, { withDone, timeZone: parseTimeZone(timeZone) });
+  return { tasks: tasks.map(({ task: { _id, title }, sectionId }) => ({ _id, title, sectionId })), ...others };
+}
+
+// What a template keeps of them: their notes, and what their subtasks are called.
+export const wordsIn = async (ctx: QueryCtx, tasks: Awaited<ReturnType<typeof goingIn>>["tasks"]) =>
+  await Promise.all(
+    tasks.map(async ({ task, sectionId }) => {
+      const details = task.hasNotes || task.subtasksTotal > 0 ? await detailsOf(ctx, task._id) : null;
+      return { sectionId, title: task.title, notes: details?.notes, subtasks: (details?.subtasks ?? []).map(({ title }) => title) };
+    }),
+  );
 
 // --- A list that a Parent brings in (lib/taskImports.ts). -----------------------
 

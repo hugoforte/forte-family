@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import type { TaskShownTo } from "../../convex/lib/taskRules";
+import { MAX_IN_TEMPLATE, type TaskShownTo } from "../../convex/lib/taskRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
@@ -13,7 +13,8 @@ import { deviceTimeZone } from "../lib/time";
 import { LineFields, type TypedLine } from "./LineFields";
 import { SubmitButton } from "./openForm";
 import type { Project } from "./openProject";
-import { choicesFor, LOOSE, partsOf, pickedOf, useOpenTemplate, type Template, type TypedTemplate } from "./openTemplate";
+import { choicesFor, LOOSE, partsOf, pickedOf, useKept, useOpenTemplate, type Kept, type Template, type TypedTemplate } from "./openTemplate";
+import { ShortList } from "./ShortList";
 import { Fact } from "./TaskFacts";
 
 // The two forms of a Project Template: a Project that is saved as one, and a change
@@ -22,11 +23,11 @@ import { Fact } from "./TaskFacts";
 const ofSections = (count: number) => (count === 1 ? "1 section" : `${count} sections`);
 export const holdsText = ({ taskCount, sections }: Pick<Template, "taskCount" | "sections">) => [tasksText(taskCount), ...(sections.length > 0 ? [ofSections(sections.length)] : [])].join(" · ");
 
-type FrameProps = { title: string; name: string; button: string; isGone?: boolean; waits: boolean; onSubmit: () => Promise<string | null>; onDone: (message: string) => void; children: ReactNode };
+type FrameProps = { title: string; name: string; button: string; isGone?: boolean; waits: boolean; disabled?: boolean; onSubmit: () => Promise<string | null>; onDone: (message: string) => void; children: ReactNode };
 
 // What both have: the name, the buttons, and what comes of them. `onSubmit` saves and
 // gives the news, or nothing when the Member said no to its question.
-function Frame({ title, name, button, isGone = false, waits, onSubmit, onDone, children }: FrameProps) {
+function Frame({ title, name, button, isGone = false, waits, disabled = false, onSubmit, onDone, children }: FrameProps) {
   const { form, unsaved, change, close } = useOpenTemplate();
   const { typed, saving } = form!;
   // Opened a moment ago, or shown again to a Member who had left it.
@@ -39,7 +40,7 @@ function Frame({ title, name, button, isGone = false, waits, onSubmit, onDone, c
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving || waits) return;
+    if (saving || waits || disabled) return;
     try {
       const news = await onSubmit();
       if (news === null) return;
@@ -69,7 +70,7 @@ function Frame({ title, name, button, isGone = false, waits, onSubmit, onDone, c
         {children}
         <NoConnection saving={saving} />
         <div className="btn-row">
-          {!isGone && <SubmitButton saving={saving} waits={waits}>{button}</SubmitButton>}
+          {!isGone && <SubmitButton saving={saving} waits={waits} disabled={disabled}>{button}</SubmitButton>}
           <button type="button" disabled={saving} onClick={cancel} className="btn btn-secondary btn-lg">
             Cancel
           </button>
@@ -108,6 +109,9 @@ export function SaveTemplateForm({ viewer, project, onDone }: { viewer: Doc<"mem
   const now = last.current;
   const choices = now ? choicesFor(viewer, members ?? [], now) : [];
   const shownTo = pickedOf(choices, typed.shownTo);
+  const { withDone } = typed;
+  const kept = useKept(now?._id, withDone);
+  const isNothing = kept !== undefined && !(kept instanceof Error) && kept.tasks.length === 0 && now?.sections.length === 0;
 
   async function submit(): Promise<string> {
     if (!now) throw new ConvexError("The Project could not load. Try again in a moment");
@@ -115,16 +119,31 @@ export function SaveTemplateForm({ viewer, project, onDone }: { viewer: Doc<"mem
     const key = typed.key || newKey();
     change({ typed: { ...typed, key }, saving: true, error: null });
     const name = typed.name.trim();
-    await save({ projectId: now._id, key, name, shownTo, timeZone: deviceTimeZone() });
+    await save({ projectId: now._id, key, name, shownTo, withDone, timeZone: deviceTimeZone() });
     return `Saved as the template “${name}”. A new Project can start from it.`;
   }
 
   return (
-    <Frame title="Save as a template" name="Name of the template" button="Save" isGone={isGone} waits={members === undefined || (!now && project === undefined)} onSubmit={submit} onDone={onDone}>
+    <Frame
+      title="Save as a template"
+      name="Name of the template"
+      button="Save"
+      isGone={isGone}
+      waits={members === undefined || (now ? kept === undefined : project === undefined)}
+      disabled={isNothing || kept instanceof Error}
+      onSubmit={submit}
+      onDone={onDone}
+    >
       {now && !isGone && (
         <>
           {choices.length > 0 && <WhoSees choices={choices} value={shownTo} onChange={(shownTo) => change({ typed: { ...typed, shownTo, key: "" } })} disabled={saving} />}
-          <WhatIsKept project={now} />
+          {now.doneCount > 0 && (
+            <label className="check">
+              <input type="checkbox" checked={withDone} onChange={(e) => change({ typed: { ...typed, withDone: e.target.checked, key: "" } })} disabled={saving} />
+              Also the {now.doneCount.toLocaleString("en-US")} done {now.doneCount === 1 ? "one" : "ones"}
+            </label>
+          )}
+          <WhatIsKept kept={kept} project={now} />
         </>
       )}
       {isGone && <p role="alert" className="form-msg alert-msg">You can no longer open this Project, so no template can be made of it.</p>}
@@ -133,16 +152,31 @@ export function SaveTemplateForm({ viewer, project, onDone }: { viewer: Doc<"mem
   );
 }
 
-function WhatIsKept({ project: { sections, openCount, doneCount } }: { project: Project }) {
-  const parts = [...(sections.length > 0 ? [ofSections(sections.length)] : []), ...(openCount > 0 ? [openCount === 1 ? "1 open Task" : `${openCount} open Tasks`] : [])];
-  const done = doneCount === 0 ? "" : doneCount === 1 ? ", and the 1 done Task" : `, and the ${doneCount} done Tasks`;
+// How many Tasks go in, which ones, and how many do not.
+function WhatIsKept({ kept, project: { sections } }: { kept: Kept | Error | undefined; project: Project }) {
+  if (kept instanceof Error) return <p role="alert" className="form-msg alert-msg">What goes in could not load, so nothing can be saved yet. Try again in a moment.</p>;
+  const { tasks = [], repeats = 0, tooMany = 0 } = kept ?? {};
+  const parts = [...(tasks.length > 0 ? [tasksText(tasks.length)] : []), ...(sections.length > 0 ? [ofSections(sections.length)] : [])];
+  const isOne = tasks.length + sections.length === 1;
   return (
     <>
-      <p className="meta">
-        The template keeps {inWords(parts)}
-        {openCount > 0 && ", with their notes, their subtasks and their order"}. Left out: who does a Task, its day, how it repeats, what is ticked{done}.
+      <p role="status" className="row-title">
+        {!kept ? "Looking at what goes in…" : parts.length === 0 ? "Nothing goes in, so there is nothing to save." : `${inWords(parts)} ${isOne ? "goes" : "go"} in.`}
       </p>
-      {openCount === 0 && <p className="meta">No Task is open, so a Project that starts from it has sections and no Tasks. To keep Tasks, open them again first.</p>}
+      {repeats + tooMany > 0 && (
+        <ul aria-label="Not in it" className="bullets">
+          {repeats > 0 && <li>{repeats === 1 ? "1 done one is" : `${repeats.toLocaleString("en-US")} done ones are`} left out, because a Task that repeats goes in once.</li>}
+          {tooMany > 0 && (
+            <li>
+              {tasksText(tooMany)} {tooMany === 1 ? "has" : "have"} no room, because a template holds at most {MAX_IN_TEMPLATE}. The open ones go in first, then the ones that were done last.
+            </li>
+          )}
+        </ul>
+      )}
+      <ShortList label="What goes in" rows={tasks.map(({ _id, title, sectionId }) => ({ key: _id, title, meta: sections.find(({ id }) => id === sectionId)?.name }))} />
+      <p className="meta">
+        {tasks.length > 0 && "Each Task keeps its notes, its subtasks and its place, and nothing in it is ticked. "}Left out: who does a Task, its day and how it repeats.
+      </p>
       <p className="meta">It is a copy. What changes in the Project later changes nothing in it, and it stays when the Project is deleted.</p>
     </>
   );

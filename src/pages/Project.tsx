@@ -16,7 +16,7 @@ import { Board, SortByDay } from "./Board";
 import { NewTaskForm } from "./NewTaskForm";
 import { OtherForm, useFormOnPage } from "./openForm";
 import { toldOf, useOpenProject, type Project } from "./openProject";
-import { NEW_TEMPLATE, pathOfTemplateForm, useOpenTemplate, useOtherTemplate, whoseFrom } from "./openTemplate";
+import { pathOfTemplateForm, templateOf, useOpenTemplate, useOtherTemplate, whoseFrom } from "./openTemplate";
 import { OtherProject, ProjectForm, useOtherProject } from "./ProjectForm";
 import { PROJECTS_PATH } from "./Projects";
 import { Waiting } from "./Task";
@@ -176,7 +176,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
               project={live}
               onOpen={() => {
                 put({ message: null });
-                template.open(whoseFrom(id), null, { start: { ...NEW_TEMPLATE, name: live.name }, opener: whoseFrom(id) });
+                template.open(whoseFrom(id), null, { start: templateOf(live), opener: whoseFrom(id) });
               }}
             />
           </div>
@@ -191,7 +191,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
 function SaveAsTemplate({ project, onOpen }: { project: Project; onOpen: () => void }) {
   const whose = whoseFrom(project._id);
   const other = useOtherTemplate(whose);
-  if (!project.maySaveAsTemplate || (project.openCount === 0 && project.sections.length === 0)) return null;
+  if (!project.maySaveAsTemplate || project.openCount + project.doneCount + project.sections.length === 0) return null;
   if (other !== null) return <OtherForm what="template" to={pathOfTemplateForm(other)} />;
   return (
     <button type="button" data-opens={whose} onClick={onOpen} className="btn btn-secondary btn-inline">

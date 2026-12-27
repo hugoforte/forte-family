@@ -807,14 +807,20 @@ test("a Parent saves a Project as a template, starts another one from it, change
   await tick(page.getByRole("checkbox", { name: "Done: Fill the tank" }));
   await expect(main).toContainText("1 of 3 done");
 
-  // A Private Project gives a Private template, without what is done.
+  // A Private Project gives a Private template, with what is done or without it.
   await page.getByRole("button", { name: "Save as a template" }).click();
   const save = page.getByRole("form", { name: "Save as a template" });
   await expect(save.getByLabel("Name of the template")).toHaveValue(name);
   await expect(save.getByLabel("Who sees it").getByRole("option")).toHaveText(["Only me"]);
-  await expect(save).toContainText("The template keeps 1 section and 2 open Tasks");
-  await expect(save).toContainText("and the 1 done Task");
+  const withDone = save.getByRole("checkbox", { name: "Also the 1 done one" });
+  const goesIn = save.getByRole("list", { name: "What goes in" }).getByRole("listitem");
+  await expect(save.getByRole("status")).toHaveText("2 Tasks and 1 section go in.");
+  await withDone.check();
+  await expect(save.getByRole("status")).toHaveText("3 Tasks and 1 section go in.");
+  await expect(goesIn).toHaveText([/^Swimsuits/, /^Towels/, /^Fill the tank/]);
   await expectPhoneLayout(page);
+  await withDone.uncheck();
+  await expect(goesIn).toHaveText([/^Swimsuits/, /^Towels/]);
   await save.getByLabel("Name of the template").fill(packing);
   await save.getByRole("button", { name: "Save" }).click();
   await expect(status(`Saved as the template “${packing}”.`)).toBeVisible();

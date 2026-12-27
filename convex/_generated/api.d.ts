@@ -86,6 +86,7 @@ import type * as lib_taskOrders from "../lib/taskOrders.js";
 import type * as lib_taskReminders from "../lib/taskReminders.js";
 import type * as lib_taskRepeats from "../lib/taskRepeats.js";
 import type * as lib_taskRules from "../lib/taskRules.js";
+import type * as lib_taskSeries from "../lib/taskSeries.js";
 import type * as lib_tasks from "../lib/tasks.js";
 import type * as lib_themes from "../lib/themes.js";
 import type * as lib_trainingRules from "../lib/trainingRules.js";
@@ -199,6 +200,7 @@ declare const fullApi: ApiFromModules<{
   "lib/taskReminders": typeof lib_taskReminders;
   "lib/taskRepeats": typeof lib_taskRepeats;
   "lib/taskRules": typeof lib_taskRules;
+  "lib/taskSeries": typeof lib_taskSeries;
   "lib/tasks": typeof lib_tasks;
   "lib/themes": typeof lib_themes;
   "lib/trainingRules": typeof lib_trainingRules;

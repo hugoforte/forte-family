@@ -91,6 +91,7 @@ export const everything = async (t: T) =>
       await ctx.db.query("taskReminders").collect(),
       await ctx.db.query("taskImports").collect(),
       await ctx.db.query("taskOrders").collect(),
+      await ctx.db.query("taskSeries").collect(),
       await ctx.db.query("projects").collect(),
       await ctx.db.query("projectTemplates").collect(),
       await ctx.db.query("projectTemplateTasks").collect(),
