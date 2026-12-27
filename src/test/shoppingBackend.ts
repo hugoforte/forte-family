@@ -5,6 +5,7 @@ import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
 import { moved, orderFrom, parseMove } from "../../convex/lib/aisles";
 import { aisleOf } from "../../convex/lib/aisleWords";
+import type { ListedMeal, ToList } from "../../convex/lib/mealRules";
 import { findsOf, isSameRecipe, parseRecipe, type RecipeFields } from "../../convex/lib/recipeRules";
 import { again, decideItem, isGotLately, MAX_OPEN_ITEMS, mayTick, parseItem, parseItems, putOn, takenOff, takesAmount, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
@@ -92,7 +93,12 @@ export function elsewhere(change: (items: StoredItem[]) => StoredItem[]) {
 export const edited = (_id: string, over: Partial<Item>) => elsewhere((items) => items.map((one) => (one._id === _id ? { ...one, ...over } : one)));
 
 // The Meal Plan, which mealBackend.ts puts here for the tests that need it.
-export const mealPart: { answer?: (name: string, args: Record<string, unknown>, isOff: boolean) => unknown; apply?: (name: string, args: unknown) => unknown } = {};
+export const mealPart: {
+  answer?: (name: string, args: Record<string, unknown>, isOff: boolean) => unknown;
+  apply?: (name: string, args: unknown) => unknown;
+  list?: (meals: readonly ToList[], at: number) => () => ListedMeal[];
+  unlist?: (meals: readonly ListedMeal[]) => void;
+} = {};
 
 export const viewerNow = (): Viewer => ({ kind: "member", memberId: shop.viewer._id, role: shop.viewer.role, level: shop.viewer.role === "parent" ? "act" : shop.level });
 
@@ -166,7 +172,7 @@ export function recipeElsewhere(_id: string, over: Partial<StoredRecipe> | null)
   refresh();
 }
 
-type Asked = { itemId: string; version: number; got: boolean; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: { itemId: string; version: number }[] };
+type Asked = { itemId: string; version: number; got: boolean; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: { itemId: string; version: number }[]; meals?: unknown[] };
 function apply(name: string, args: Asked): unknown {
   if (name.startsWith("recipes:")) return applyToRecipe(name, args);
   if (name.startsWith("meals:")) return mealPart.apply?.(name, args);
@@ -203,7 +209,8 @@ function apply(name: string, args: Asked): unknown {
   if (name === "shopping:bringIn") {
     const came: { itemId: string; version: number }[] = [];
     let [there, amended, over] = [0, 0, 0];
-    for (const fields of parseItems(args)) {
+    const mark = args.meals && mealPart.list!(args.meals as ToList[], Date.now());
+    for (const fields of parseItems(args, args.meals ? 0 : 1)) {
       const same = shop.items.find((one) => one.words === wordsOf(fields.name));
       if (same?.status === "open" && takesAmount(same, fields) && decideItem(viewerNow(), "change", same) === "allow") {
         put(same._id, putOn(withoutId(same), { ...fields, name: same.name }, { addedBy: same.addedBy }, same.listedAt));
@@ -216,11 +223,12 @@ function apply(name: string, args: Asked): unknown {
         came.push({ itemId: shop.items.at(-1)!._id, version: item.version });
       }
     }
-    return { came, there, amended, over };
+    return { came, there, amended, over, meals: over > 0 ? [] : (mark?.() ?? []) };
   }
   if (name === "shopping:takeBack") {
     const gone = args.came.flatMap(({ itemId, version }) => shop.items.filter((one) => one._id === itemId && one.version === version && one.status === "open" && one.addedBy === by));
     for (const one of gone) put(one._id, takenOff(withoutId(one)));
+    if (args.meals) mealPart.unlist!(args.meals as ListedMeal[]);
     return { gone: gone.length, stays: args.came.length - gone.length };
   }
   if (name === "shopping:leaveOut") {

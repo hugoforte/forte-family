@@ -9,21 +9,28 @@ import { toDateInput } from "./time";
 
 export const PLAN_PATH = "/food/plan";
 export const RUN_PATH = "/food/plan/week";
+export const PLAN_LIST_PATH = "/food/plan/list";
 export const pathOfMeal = ({ day, slot }: MealPlace): string => `${PLAN_PATH}/${toDateInput(day)}/${slot}`;
 
 export type Plan = FunctionReturnType<typeof api.meals.days>;
 export type PlannedMeal = Plan["meals"][number];
+export type MealNeeds = FunctionReturnType<typeof api.meals.needs>["meals"][number];
 export type Wishes = FunctionReturnType<typeof api.meals.wishes>["wishes"];
 // One that this page put there, and the server does not have yet, has no id.
-export type ShownMeal = Pick<PlannedMeal, "version" | "day" | "slot" | "kind" | "name" | "recipeId" | "eaters" | "servings"> & Partial<Pick<PlannedMeal, "_id" | "wishedBy" | "plannedBy" | "byAgent">> & { isLate?: boolean };
+export type ShownMeal = Pick<PlannedMeal, "version" | "day" | "slot" | "kind" | "name" | "recipeId" | "eaters" | "servings"> & Partial<Pick<PlannedMeal, "_id" | "wishedBy" | "plannedBy" | "byAgent" | "isListed">> & { isLate?: boolean };
 
 export const SLOT_NAMES: Record<Slot, string> = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
 
-// Dinner is over at nine in the evening: from then on the next one is tomorrow's.
-const DINNER_IS_OVER = 21 * 60;
+// When nobody cooks it any more. Dinner is over at nine in the evening: from then on the
+// next one is tomorrow's.
+const IS_OVER: Record<Slot, number> = { breakfast: 11 * 60, lunch: 15 * 60, dinner: 21 * 60 };
 export function nextDinner(now: number, zone: string): { day: number; isTomorrow: boolean } {
-  const isTomorrow = minutesOfDay(now, zone) >= DINNER_IS_OVER;
+  const isTomorrow = minutesOfDay(now, zone) >= IS_OVER.dinner;
   return { day: dayOf(now, zone) + (isTomorrow ? 1 : 0), isTomorrow };
+}
+export function isStillAhead({ day, slot }: { day: number; slot: string }, now: number, zone: string): boolean {
+  const today = dayOf(now, zone);
+  return day > today || (day === today && minutesOfDay(now, zone) < IS_OVER[slot as Slot]);
 }
 
 // What a Meal is made of, to put it on the plan again.

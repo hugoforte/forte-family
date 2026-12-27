@@ -1,0 +1,171 @@
+import { useEffect, useMemo, useRef, type FormEvent, type ReactNode } from "react";
+import type { ToList } from "../../convex/lib/mealRules";
+import { MAX_OPEN_ITEMS, type ItemFields } from "../../convex/lib/shoppingRules";
+import { wordsOf } from "../../convex/lib/taskRules";
+import { PageMessage } from "../design/changedSince";
+import { NoConnection } from "../design/healthUi";
+import { Icon } from "../design/Icon";
+import { ShowErrorMessage } from "../design/notices";
+import { withAmounts } from "../lib/itemLines";
+import { choose } from "../lib/pastedLines";
+import { thingsOf, withoutComma, type Source, type Thing } from "../lib/recipeLines";
+import { Arrived } from "./Arrived";
+import { SubmitButton } from "./openForm";
+import { isAtHome, useRecipePages } from "./openRecipe";
+import { itemsText, useShoppingChanges, withoutTicked, type ShoppingList } from "./shoppingChanges";
+
+// Ingredients on their way to the Shopping List, of one Recipe (RecipeToList.tsx) or of
+// the Meals of a week (PlanToList.tsx): a Member goes along the cupboards, ticks what is
+// at home, and puts the rest on the list at once.
+export function AtHomePage({ from, children }: { from: string; children: ReactNode }) {
+  return (
+    <section className="page">
+      <div className="page-head">
+        <h1 tabIndex={-1}>What is at home?</h1>
+      </div>
+      <Content key={from} from={from}>
+        {children}
+      </Content>
+    </section>
+  );
+}
+
+// `from` is the address of the page.
+function Content({ from, children }: { from: string; children: ReactNode }) {
+  const { news, problem, isBringing, arrived } = useShoppingChanges();
+  const { forgetAtHome } = useRecipePages();
+  // The next time that somebody cooks this, other things are at home.
+  const isDone = useRef(false);
+  useEffect(() => {
+    isDone.current = arrived?.from === from;
+  });
+  useEffect(() => () => void (isDone.current && forgetAtHome()), []);
+  return (
+    <>
+      <ShowErrorMessage>{children}</ShowErrorMessage>
+      <NoConnection saving={isBringing && "No connection. The Ingredients go on the Shopping List as soon as there is one: keep this page open."} />
+      {problem && <p role="alert" className="form-msg alert-msg">{problem}</p>}
+      <PageMessage message={news} takesFocus />
+      <Arrived from={from} />
+    </>
+  );
+}
+
+export const ONLY_AT_ACT = <p className="meta">Only a Member with Act in Food puts the Ingredients on the list.</p>;
+
+type Line = Thing & { title: string };
+type Props = {
+  // Under which this page remembers what is at home, and its address.
+  whose: string;
+  from: string;
+  sources: readonly Source[];
+  list: ShoppingList;
+  // The Meals that these are for, which are on the list from then on.
+  meals?: readonly ToList[];
+  // Which of them want a thing, once somebody asks.
+  wantsOf?: (thing: Thing) => string;
+  children: ReactNode;
+};
+
+export function AtHome({ whose, from, sources, list, meals = [], wantsOf, children }: Props) {
+  const { bringIn, isBringing, held } = useShoppingChanges();
+  const pages = useRecipePages();
+  const open = useMemo(() => withoutTicked(list.open, held), [list, held]);
+  const things = useMemo(
+    () =>
+      thingsOf(
+        sources,
+        open.map(({ name }) => name),
+      ).map((one): Line => ({ ...one, title: one.name })),
+    [sources, open],
+  );
+  const { comes, gets, same } = useMemo(() => withAmounts(choose(things, { titles: open.map(({ name }) => name), room: Infinity }, false), open), [things, open]);
+  const isHome = (line: Line) => isAtHome(pages, whose, line.name);
+  const wanted = comes.filter((line) => !isHome(line));
+  const room = Math.max(0, MAX_OPEN_ITEMS - open.length);
+  const [coming, over] = [wanted.slice(0, room), wanted.slice(room)];
+  const getting = gets.filter((line) => !isHome(line));
+  const isNothing = coming.length + getting.length === 0;
+  // With nothing left to add, the Meals are done all the same.
+  const isDone = isNothing && over.length === 0 && meals.length > 0;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (isNothing && !isDone) return;
+    // Where something has no room, the Meals stay here, for the next time.
+    bringIn([...coming, ...getting].map(({ name, amount }): ItemFields => ({ name, ...(amount !== undefined && { amount }) })), over.length, from, over.length === 0 ? meals : []);
+  }
+
+  const has = (lines: Line[], { number }: Line) => lines.some((line) => line.number === number);
+  const amountThere = (line: Line) => open.find((item) => wordsOf(item.name) === wordsOf(line.name))?.amount;
+  function noteOf(line: Line): string {
+    if (has(same, line)) {
+      const there = amountThere(line);
+      if (there === line.amount) return "On the list already";
+      // It stays there with the amount it has, which can be less than is needed here.
+      return `On the list already${there === undefined ? "" : `: ${there}`}${line.amount === undefined ? "" : ". This amount is not added"}`;
+    }
+    if (isHome(line)) return "At home";
+    if (has(gets, line)) return "On the list already, gets this amount";
+    return has(over, line) ? "No room on the list" : "";
+  }
+
+  return (
+    <form onSubmit={submit} aria-label="Put the Ingredients on the Shopping List" className="contents">
+      {children}
+      <ul aria-label="Ingredients" className="list">
+        {things.map((line) => (
+          <li key={line.number} className="item-row">
+            <Row line={line} note={noteOf(line)} wants={wantsOf?.(line)} isHome={isHome(line)} mayTick={!has(same, line)} onTick={() => !isBringing && pages.tickAtHome(whose, line.name)} />
+          </li>
+        ))}
+      </ul>
+      {over.length > 0 && <p className="meta">The Shopping List has at most {MAX_OPEN_ITEMS} Items: {over.length} of these do not fit.</p>}
+      <SubmitButton saving={isBringing} disabled={isNothing && !isDone}>
+        {coming.length > 0
+          ? `Put ${itemsText(coming.length)} on the list`
+          : getting.length > 0
+            ? `Put the ${getting.length === 1 ? "amount" : "amounts"} on the list`
+            : isDone
+              ? `Nothing to add: ${meals.length === 1 ? "this Meal is" : "these Meals are"} done`
+              : "Nothing to put on the list"}
+      </SubmitButton>
+    </form>
+  );
+}
+
+// As a row of the Shopping List: a tick anywhere on it says that nobody has to buy it.
+function Row({ line: { number, name, amount, work }, note, wants, isHome, mayTick, onTick }: { line: Line; note: string; wants?: string; isHome: boolean; mayTick: boolean; onTick: () => void }) {
+  const without = withoutComma(work);
+  const details: ReactNode[] = [amount && <span dir="auto" className="amount">{amount}</span>, note, without && <>Without “<bdi>{without}</bdi>”</>].filter(Boolean);
+  const isStruck = mayTick && isHome;
+  const text = (
+    <>
+      <span dir="auto" className={`row-title ${isStruck ? "done-text" : ""}`}>
+        {name}
+      </span>
+      {(details.length > 0 || wants) && (
+        <span id={`about-${number}`} className="meta subline">
+          {details.map((one, i) => (
+            <span key={i}>
+              {i > 0 && " · "}
+              {one}
+            </span>
+          ))}
+          {wants && (
+            <span dir="auto" className="subline">
+              {wants}
+            </span>
+          )}
+        </span>
+      )}
+    </>
+  );
+  if (!mayTick) return <div className="item-text coming">{text}</div>;
+  return (
+    <button type="button" role="checkbox" aria-checked={isHome} aria-label={`At home: ${name}`} aria-describedby={details.length > 0 || wants ? `about-${number}` : undefined} onClick={onTick} className="tick item-tick">
+      <span className="tick-mark">{isHome && <Icon name="check" />}</span>
+      <span className="item-text">{text}</span>
+    </button>
+  );
+}

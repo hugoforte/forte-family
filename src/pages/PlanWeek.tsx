@@ -5,7 +5,7 @@ import { api } from "../../convex/_generated/api";
 import { MAX_DAYS_AHEAD, mayPlanOn, PLAN_DAYS } from "../../convex/lib/mealRules";
 import { dayOf } from "../../convex/lib/repeat";
 import { ShowErrorMessage } from "../design/notices";
-import { dinnerAfter, mealIn, nextDinner, openDinners, PLAN_PATH, RUN_PATH, withOnItsWay } from "../lib/mealPlan";
+import { dinnerAfter, mealIn, nextDinner, openDinners, PLAN_LIST_PATH, PLAN_PATH, RUN_PATH, withOnItsWay } from "../lib/mealPlan";
 import { deviceTimeZone, fromDateInput } from "../lib/time";
 import { fullDayName, WEEK_DAYS, weekSearch } from "../lib/week";
 import { ChooseFood } from "./ChooseFood";
@@ -127,6 +127,11 @@ function Content() {
           <Link to={`${PLAN_PATH}${weekSearch(state)}`} className="btn btn-primary btn-lg">
             See the Meal Plan
           </Link>
+          {plan.mayList && meals.some(({ recipeId }) => recipeId !== undefined) && (
+            <Link to={PLAN_LIST_PATH} className="btn btn-secondary btn-lg">
+              Add what we need to the list
+            </Link>
+          )}
           {last < end && (
             <button type="button" onClick={() => setLast(end)} className="btn btn-secondary btn-lg">
               Go on with the days after that

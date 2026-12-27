@@ -63,8 +63,9 @@ export function useOtherRecipe(whose: string): string | null {
 // --- What the pages remember. ----------------------------------------------------
 
 // `news` is what came of a change, and `at` the address of the page that says it.
-// `atHome` has the names of the things of one Recipe.
-type State = { search: string; atHome: { recipeId: string; names: readonly string[] } | null; news: { at: string; message: Message } | null };
+// `atHome` has the names of the things of one Recipe, or of the Meals on their way to the
+// Shopping List (`whose`), and which of those Meals somebody took in or left out.
+type State = { search: string; atHome: { whose: string; names: readonly string[]; picked: Readonly<Record<string, boolean>> } | null; news: { at: string; message: Message } | null };
 // What became of "Read it" in the form of a new Recipe: under way, the site that the
 // form was filled from, or why it was not.
 type PageRead = "reading" | { site: string } | { lost: string } | null;
@@ -76,7 +77,8 @@ type Pages = State & {
   // Also when it is still under way: what comes then fills nothing.
   forgetPage: () => void;
   look: (search: string) => void;
-  tickAtHome: (recipeId: string, name: string) => void;
+  tickAtHome: (whose: string, name: string) => void;
+  pickMeal: (whose: string, key: string, isIn: boolean) => void;
   forgetAtHome: () => void;
   say: (at: string, message: Message | null) => void;
 };
@@ -88,7 +90,9 @@ export function useRecipePages(): Pages {
   return pages;
 }
 
-export const isAtHome = ({ atHome }: State, recipeId: string, name: string) => atHome?.recipeId === recipeId && atHome.names.some((one) => isSameThing(one, name));
+const homeOf = ({ atHome }: State, whose: string) => (atHome?.whose === whose ? atHome : { whose, names: [], picked: {} });
+export const isAtHome = (state: State, whose: string, name: string) => homeOf(state, whose).names.some((one) => isSameThing(one, name));
+export const pickedOf = (state: State, whose: string): Readonly<Record<string, boolean>> => homeOf(state, whose).picked;
 
 // How long the form waits for a page: the time that the backend gives one
 // (convex/lib/readPage.ts), and as much again for the way there. Without a connection
@@ -134,10 +138,15 @@ export function RecipePagesProvider({ children }: { children: ReactNode }) {
   const ways = useMemo(
     () => ({
       look: (search: string) => setState((now) => ({ ...now, search })),
-      tickAtHome: (recipeId: string, name: string) =>
+      tickAtHome: (whose: string, name: string) =>
         setState((now) => {
-          const names = now.atHome?.recipeId === recipeId ? now.atHome.names : [];
-          return { ...now, atHome: { recipeId, names: isAtHome(now, recipeId, name) ? names.filter((one) => !isSameThing(one, name)) : [...names, name] } };
+          const home = homeOf(now, whose);
+          return { ...now, atHome: { ...home, names: isAtHome(now, whose, name) ? home.names.filter((one) => !isSameThing(one, name)) : [...home.names, name] } };
+        }),
+      pickMeal: (whose: string, key: string, isIn: boolean) =>
+        setState((now) => {
+          const home = homeOf(now, whose);
+          return { ...now, atHome: { ...home, picked: { ...home.picked, [key]: isIn } } };
         }),
       forgetAtHome: () => setState((now) => ({ ...now, atHome: null })),
       say: (at: string, message: Message | null) => setState((now) => (message === null && now.news?.at !== at ? now : { ...now, news: message === null ? null : { at, message } })),

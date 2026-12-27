@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
-import { decideMeal, isOver, isSameEating, isSameFood, parseEating, parseFood, parsePlace, PLAN_DAYS, requirePlanDay, type Eating, type Food, type MealPlace } from "../../convex/lib/mealRules";
-import { decideItem } from "../../convex/lib/shoppingRules";
+import { decideMeal, isOver, isSameEating, isSameFood, parseEating, parseFood, parsePlace, PLAN_DAYS, requirePlanDay, scaleOf, servesOf, SLOTS, type Eating, type Food, type ListedMeal, type MealPlace, type ToList } from "../../convex/lib/mealRules";
+import { decideItem, mayTick } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { mealPart, recipeElsewhere, refresh, shop, startShop, viewerNow, type StoredItem, type StoredRecipe } from "./shoppingBackend";
 import { dana, kim, mia, theo } from "./taskBackend";
@@ -11,7 +11,9 @@ import { dana, kim, mia, theo } from "./taskBackend";
 type Dish = { kind: string; recipeId?: string; words?: string };
 export type StoredMeal = MealPlace & Dish & Eating & { _id: string; version: number; plannedBy?: string; byAgent?: boolean; wishedBy?: string[] };
 export type StoredWish = Dish & { _id: string; memberId: string };
-export const kitchen = { meals: [] as StoredMeal[], wishes: [] as StoredWish[] };
+// What was put on the Shopping List for a Meal, by the id of the Meal.
+export type StoredMark = { recipeId: string; print: string; at: number };
+export const kitchen = { meals: [] as StoredMeal[], wishes: [] as StoredWish[], marks: {} as Record<string, StoredMark> };
 export const FAMILY = [dana, kim, theo, mia];
 
 const DAY_MS = 86_400_000;
@@ -23,9 +25,46 @@ let made = 0;
 export function startKitchen({ meals = [], wishes = [], recipes = [], items = [] }: { meals?: StoredMeal[]; wishes?: StoredWish[]; recipes?: StoredRecipe[]; items?: StoredItem[] } = {}) {
   startShop(items, recipes);
   made = 0;
-  Object.assign(kitchen, { meals, wishes });
+  Object.assign(kitchen, { meals, wishes, marks: {} });
   shop.answers["members:list"] = FAMILY.map(({ _id, name, role }) => ({ _id, name, role }));
-  Object.assign(mealPart, { answer, apply });
+  Object.assign(mealPart, { answer, apply, list, unlist });
+}
+
+// --- On the Shopping List. -------------------------------------------------------
+
+const markOf = ({ _id, recipeId }: StoredMeal) => (recipeId !== undefined && kitchen.marks[_id]?.recipeId === recipeId ? kitchen.marks[_id] : undefined);
+function needsOf({ recipeId, eaters, servings }: StoredMeal) {
+  const recipe = shop.recipes.find(({ _id }) => _id === recipeId);
+  if (!recipe) return undefined;
+  const scale = scaleOf(servesOf(recipe.servings), { eaters, servings }, FAMILY.length);
+  return { ...scale, servings: recipe.servings, ingredients: recipe.ingredients, recipeId: recipe._id, print: `${scale.times ?? 1} of ${recipe.ingredients}` };
+}
+const needsNow = (first: number) =>
+  kitchen.meals
+    .filter((one) => one.day >= first && one.day < first + PLAN_DAYS && !(one.kind in FIXED))
+    .sort((a, b) => a.day - b.day || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot))
+    .map((one) => {
+      const [needs, mark] = [needsOf(one), markOf(one)];
+      return { _id: one._id, day: one.day, slot: one.slot, name: nameOf(one), needs, listed: mark && { at: mark.at, isSame: mark.print === needs?.print } };
+    });
+
+// The Meals as the page saw them, or none of them; what this gives back marks them.
+function list(meals: readonly ToList[], at: number): () => ListedMeal[] {
+  const seen = meals.map(({ mealId, print, listedAt }) => {
+    const one = kitchen.meals.find(({ _id }) => _id === mealId);
+    if (!one || needsOf(one)?.print !== print || markOf(one)?.at !== listedAt) throw new ConvexError(LOOK_AGAIN);
+    return one;
+  });
+  return () =>
+    seen.map(({ _id, recipeId }, i) => {
+      kitchen.marks = { ...kitchen.marks, [_id]: { recipeId: recipeId!, print: meals[i].print, at } };
+      return { mealId: _id, at };
+    });
+}
+const LOOK_AGAIN = "A Meal changed just now, or somebody else put it on the list. Look at it again, then press once more";
+function unlist(meals: readonly ListedMeal[]): void {
+  const isOf = ([id, { at }]: [string, StoredMark]) => meals.some((one) => one.mealId === id && one.at === at);
+  kitchen.marks = Object.fromEntries(Object.entries(kitchen.marks).filter((mark) => !isOf(mark)));
 }
 
 // What another Member does meanwhile, on their own phone.
@@ -54,10 +93,11 @@ function answer(name: string, args: Record<string, unknown>, isOff: boolean): un
     return { wishes, add: decideItem(viewer, "add") };
   }
   const first = args.first as number;
+  if (name === "meals:needs") return { meals: needsNow(first), mayList: mayTick(viewer) };
   const meals = kitchen.meals
     .filter((one) => one.day >= first && one.day < first + PLAN_DAYS)
-    .map(({ eaters, wishedBy, plannedBy, byAgent = false, ...one }) => ({ ...one, words: undefined, name: nameOf(one), eaters: people(eaters), wishedBy: people(wishedBy), plannedBy: people(plannedBy ? [plannedBy] : [])[0], byAgent }));
-  return { meals, plan: decideMeal(viewer, "plan"), change: decideMeal(viewer, "change"), takeOff: decideMeal(viewer, "takeOff") };
+    .map(({ eaters, wishedBy, plannedBy, byAgent = false, ...one }) => ({ ...one, words: undefined, name: nameOf(one), eaters: people(eaters), wishedBy: people(wishedBy), plannedBy: people(plannedBy ? [plannedBy] : [])[0], byAgent, isListed: markOf(one) !== undefined }));
+  return { meals, plan: decideMeal(viewer, "plan"), change: decideMeal(viewer, "change"), takeOff: decideMeal(viewer, "takeOff"), mayList: mayTick(viewer) };
 }
 
 const dishOf = (food: Food): Dish => {
@@ -97,7 +137,7 @@ function opened({ mealId, version }: { mealId: string; version: number }): Store
 const PLANNED_SINCE = "Somebody planned something else there meanwhile. Look at it, then choose again";
 
 function apply(name: string, raw: unknown): unknown {
-  const args = raw as { mealId: string; version: number; food?: unknown; who?: unknown; other?: { mealId: string; version: number }; wishId: string };
+  const args = raw as { mealId: string; version: number; food?: unknown; who?: unknown; other?: { mealId: string; version: number }; wishId: string; was?: string };
   const viewer = viewerNow();
   if (name === "meals:plan") {
     const [place, dish, who] = [parsePlace(raw), dishOf(parseFood(args.food)), parseEating(args.who)];
@@ -108,6 +148,7 @@ function apply(name: string, raw: unknown): unknown {
     if (there) return { status: "applied" };
     const _id = `meal${++made}`;
     kitchen.meals = [...kitchen.meals, { ...place, ...dish, ...who, _id, version: 1, plannedBy: viewer.memberId, wishedBy: fulfill(dish) }];
+    if (args.was && kitchen.marks[args.was]) kitchen.marks = { ...kitchen.marks, [_id]: kitchen.marks[args.was] };
     return { status: "applied", meal: { mealId: _id, version: 1 } };
   }
   if (name === "meals:change") {

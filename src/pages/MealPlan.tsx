@@ -10,7 +10,7 @@ import { firstNames } from "../design/calendarUi";
 import { FoodNav } from "../design/foodUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { DayLabel, WeekHead } from "../design/weekUi";
-import { mealsOn, nextDinner, openDinners, pathOfMeal, PLAN_PATH, RUN_PATH, SLOT_NAMES, withOnItsWay, type ShownMeal } from "../lib/mealPlan";
+import { isStillAhead, mealsOn, nextDinner, openDinners, pathOfMeal, PLAN_LIST_PATH, PLAN_PATH, RUN_PATH, SLOT_NAMES, withOnItsWay, type ShownMeal } from "../lib/mealPlan";
 import { deviceTimeZone, toDateInput } from "../lib/time";
 import { fullDayName, WEEK_DAYS, weekFrom, weekName, weekStart } from "../lib/week";
 import { usePlanChanges } from "./planChanges";
@@ -57,6 +57,11 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
       {meals && plan.plan === "allow" && openDinners(meals, start, last, []).some((day) => mayPlanOn(day, today)) && (
         <Link to={`${RUN_PATH}?from=${toDateInput(start)}`} state={{ week: weeks.backTo }} className="btn btn-primary btn-lg">
           Plan the week
+        </Link>
+      )}
+      {meals && isThisWeek && plan.mayList && meals.some((meal) => meal.recipeId !== undefined && isStillAhead(meal, now, zone)) && (
+        <Link to={PLAN_LIST_PATH} className="btn btn-secondary btn-lg">
+          Add what we need to the list
         </Link>
       )}
       <WeekHead page={PLAN_PATH} first={first} today={today} />

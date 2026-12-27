@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { PLAN_PATH } from "../lib/mealPlan";
+import { PLAN_LIST_PATH, PLAN_PATH } from "../lib/mealPlan";
 import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
 import { AgendaProvider, MEETING_DAY_PATH, MEETINGS_PATH, OpenAgendaItemProvider, OpenDayProvider, useUnsavedAgenda, useUnsavedAgendaItem, useUnsavedDay } from "./openAgenda";
 import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
@@ -115,7 +115,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   if (shopping?.hasTicks) what.push("A tick on the Shopping List is not saved.");
   const isMeetingChanging = agenda !== null && agenda.running !== null && !agenda.hasNew;
   if (isMeetingChanging) what.push("A change in Meetings is not saved.");
-  if (fromRecipe) what.push("The Ingredients of a Recipe are still on their way to the Shopping List or back.");
+  if (fromRecipe) what.push(`The Ingredients of ${fromRecipe === PLAN_LIST_PATH ? "your Meals" : "a Recipe"} are still on their way to the Shopping List or back.`);
   if (isPlanning) what.push("A change of the Meal Plan or of a Wish is not saved.");
   return {
     unsaved: what.length > 0,

@@ -186,5 +186,6 @@ function timesOf({ name, wants }: Thing): string | undefined {
   return times !== 1 && HOLDS_NUMBER.test(name) ? `× ${timesInWords(times)}` : undefined;
 }
 
+export const needsSomething = (ingredients: string): boolean => partsOf(ingredients).some(({ lines }) => lines.length > 0);
 // What one Recipe needs, as it is written.
 export const thingsToBuy = (ingredients: string, onList: readonly string[]): Thing[] => thingsOf([{ ingredients, times: 1 }], onList);
