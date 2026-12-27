@@ -4,6 +4,7 @@ import { demoPdf } from "../convex/seedFiles";
 import { signInAs } from "./auth";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
+import { tick } from "./tick";
 
 // The test Parent and the test Child at once, each in a browser of their own,
 // for what one does and the other sees. Previews keep their data between
@@ -251,10 +252,9 @@ test("two Members tick the same Task, which is done once for both", async ({ sig
   await child.getByRole("button", { name: "Everyone's" }).click();
   const box = (page: Page) => page.getByRole("checkbox", { name: `Done: ${title}` });
   // The Child's tick is on its way while the Parent's is saved.
-  await box(child).click();
-  await expect(box(child)).toBeChecked();
+  await tick(box(child));
   await expect.poll(() => held).toEqual(["tasks:tick"]);
-  await box(parent).click();
+  await tick(box(parent));
   for (const page of [parent, child]) {
     if (page === child) letThrough();
     await expect(page.getByRole("list", { name: "Done lately" }).getByRole("link", { name: new RegExp(`^${title} .*Done by Pat Example`) })).toBeVisible({ timeout: 20_000 });

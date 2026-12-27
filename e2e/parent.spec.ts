@@ -3,6 +3,7 @@ import { expectOneLook, watchLook } from "./look";
 import { openFromMore } from "./navigate";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
+import { tick } from "./tick";
 
 test("a Parent reaches every page without a tab from More, and comes back", async ({ page }) => {
   await page.goto("/");
@@ -472,18 +473,11 @@ test("a Parent adds a Task, ticks it, takes that back, ticks it again, and delet
   const row = page.getByRole("list", { name: "Next 7 days" }).getByRole("listitem").filter({ hasText: title });
   await expect(row).toContainText("Only you");
   const box = row.getByRole("checkbox", { name: `Done: ${title}` });
-  // A press just after another one, or after the rows moved, does not count, so
-  // each is tried again.
-  const tick = () =>
-    expect(async () => {
-      await box.click();
-      await expect(box).toBeChecked({ timeout: 500 });
-    }).toPass();
-  await tick();
+  await tick(box);
   await expectPhoneLayout(page);
   await row.getByRole("button", { name: `Undo: ${title}` }).click();
   await expect(box).not.toBeChecked();
-  await tick();
+  await tick(box);
   // Its row stays for some seconds, with Undo, before it goes there.
   const done = page.getByRole("list", { name: "Done lately" }).getByRole("link", { name: new RegExp(`^${title}`) });
   await expect(done).toBeVisible({ timeout: 20_000 });
