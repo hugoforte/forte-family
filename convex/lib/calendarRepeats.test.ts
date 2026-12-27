@@ -85,6 +85,9 @@ describe("an Event that repeats", () => {
     expect(refusal(whole("2027-01-04", "2027-01-11"), { every: "week", times: 3 })).toBe(overlaps("week"));
     expect(refusal(whole("2027-02-01", "2027-02-28"), { every: "month", times: 2 })).toBe("no refusal");
     expect(refusal(whole("2027-02-01", "2027-03-01"), { every: "month", times: 2 })).toBe(overlaps("month"));
+    // January has room for it, and February does not.
+    expect(refusal(whole("2027-01-01", "2027-01-30"), { every: "month", times: 2 })).toBe("no refusal");
+    expect(refusal(whole("2027-01-01", "2027-01-30"), { every: "month", times: 3 })).toBe(overlaps("month"));
     // Over midnight, up to the time that the next one starts.
     expect(refusal(timed("2027-01-04", "19:00", "19:00", "2027-01-05"), { every: "day", times: 3 })).toBe("no refusal");
     expect(refusal(timed("2027-01-04", "19:00", "19:01", "2027-01-05"), { every: "day", times: 3 })).toBe(overlaps("day"));
@@ -165,6 +168,34 @@ describe("whether a series is as it was asked for", () => {
     expect(isWhole(all.slice(1, 2).map((date) => row(date)), some)).toBe(false);
     // Of days on which it has none, the copy cannot tell.
     expect(isWhole([], { from: day("2028-01-01"), to: day("2028-12-31") })).toBe(false);
+  });
+
+  describe("and goes on over midnight", () => {
+    const nights = parseAsked({ title: "Night shift", when: timed("2027-11-01", "22:00", "07:00", "2027-11-02"), memberIds: [], repeats: { every: "day", times: 8 } }) as typeof asked;
+    const night = (date: string, until = "07:00"): SeriesRow => ({
+      allDay: false,
+      firstDay: day(date),
+      lastDay: day(date) + 1,
+      startAt: atMinutes(day(date), clock("22:00"), NY),
+      endAt: atMinutes(day(date) + 1, clock(until), NY),
+      title: "Night shift",
+      memberIds: [],
+    });
+
+    it("counts one that is on the first or the last day of the copy in part", () => {
+      const within = { from: day("2027-11-03"), to: day("2027-11-04") };
+      const some = ["2027-11-02", "2027-11-03", "2027-11-04"];
+      expect(isWholeSeries(nights, some.map((date) => night(date)), within, NY)).toBe(true);
+      for (const missing of some) expect([missing, isWholeSeries(nights, some.filter((date) => date !== missing).map((date) => night(date)), within, NY)]).toEqual([missing, false]);
+    });
+
+    // In the night to November 7 the clocks go back: nine hours end at 6:00, and ten at 7:00.
+    it("takes its length or its end on the wall where the clocks change, and nothing else", () => {
+      const dates = Array.from({ length: 8 }, (_, i) => dateOf(day("2027-11-01") + i));
+      const ending = (until: string, on = "2027-11-06") => isWholeSeries(nights, dates.map((date) => night(date, date === on ? until : "07:00")), days, NY);
+      expect([ending("07:00"), ending("06:00"), ending("08:00")]).toEqual([true, true, false]);
+      expect(ending("06:00", "2027-11-05")).toBe(false);
+    });
   });
 
   it("is so by its days for one that lasts all day", () => {

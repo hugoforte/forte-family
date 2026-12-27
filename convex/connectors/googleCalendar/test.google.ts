@@ -367,7 +367,7 @@ export class MadeUpGoogle {
       return [this.one(stored.id), ...exceptions.map((id) => ({ ...this.one(id), iCalUID: this.one(stored.id).iCalUID }))];
     });
     const deleted = showDeleted ? [...this.deleted.keys()].map((id) => this.one(id)) : [];
-    return this.shortPage([...items, ...deleted].filter((item) => item.iCalUID === query.get("iCalUID") && (showDeleted || item.status !== "cancelled")), query);
+    return this.shortPage([...items, ...deleted].filter((item) => item.iCalUID === query.get("iCalUID")), query);
   }
 
   private shortPage(items: Fields[], query: URLSearchParams): Fields {

@@ -65,8 +65,8 @@ export const mayAddEvent = (viewer: Viewer, calendar: Writable): boolean =>
 export const mayChangeEvent = (viewer: Viewer, calendar: Writable, event: { changeable: boolean }): boolean => mayAddEvent(viewer, calendar) && event.changeable;
 
 // How often an Event that a Child adds for themselves alone may repeat without a Parent's
-// yes: a month of days, or a school year's half of weeks. A longer one takes up room in
-// the copy, which is everyone's.
+// yes: four weeks of days, or seven months of weeks. A longer one takes up room in the
+// copy, which is everyone's.
 export const MAX_TIMES_ALONE = 30;
 
 // What someone asks to do with an Event: whom it is for, was for, and who added
