@@ -527,7 +527,20 @@ describe("a line", () => {
     expect(written()).toEqual(["From somebody else", "One", "Two"]);
   });
 
-  it("that the server refuses is not lost: it is tried again, or let go of", async () => {
+  it("that is still on its way is not left out in silence when the Family reads what it decided", async () => {
+    show(mia);
+    const back = holdLine(true);
+    type("Theo starts");
+    await press("Add it as a Decision");
+    set({ meetings: [meeting({ current: END, step: 3 })] });
+    expect(list("What we decided")).toEqual([]);
+    expect(text()).toContain("Something that you wrote is still on its way.");
+    await back();
+    expect(list("What we decided")).toEqual(["Theo startsWho feeds the cat"]);
+    expect(text()).not.toContain("on its way");
+  });
+
+  it("that the server refuses is not lost:it is tried again, or let go of", async () => {
     show(mia);
     for (const said of ["One", "Two"]) {
       set({ failure: new ConvexError("A Meeting has at most 200 lines. Delete one first") });

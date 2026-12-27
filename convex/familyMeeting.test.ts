@@ -566,6 +566,38 @@ describe("a Meeting", () => {
     expect((await rowsOf(f, "meetings"))[0].leaderId).toBeUndefined();
   });
 
+  it("that nobody ended stays over when a Parent changes something in it", async () => {
+    const f = await family();
+    vi.advanceTimersByTime(DAY);
+    await f.as.pat.mutation(api.familyMeeting.changeLine, { meeting: f.on, key: "line-of-sam", version: 1, kind: "minute", text: "better-word" });
+    await write(f, "pat", f.on, IMPROVE, "later-word");
+    await f.as.pat.mutation(api.familyMeeting.keepNoWords, { meeting: f.on, item: "m-robin-now" });
+    expect(await now(f, "sam")).toBeNull();
+    expect(await past(f)).toEqual([f.on, f.past]);
+  });
+
+  it("goes on for as long as somebody takes the lead", async () => {
+    const f = await withThree();
+    await start(f, "sam");
+    const { id } = await theMeeting(f);
+    for (const who of ["robin", "sam", "pat"] as const) {
+      vi.advanceTimersByTime(SILENT_MS - MINUTE);
+      await f.as[who].mutation(api.familyMeeting.lead, { meeting: id });
+    }
+    expect(await theMeeting(f)).toMatchObject({ id, leader: "Pat" });
+  });
+
+  it("that is gone on with takes no press from before it ended", async () => {
+    const f = await withThree();
+    await start(f);
+    const before = await theMeeting(f);
+    await write(f, "pat", before.id, IMPROVE, "one-word");
+    await end(f);
+    await start(f);
+    expect(await f.as.pat.mutation(api.familyMeeting.goOn, { meeting: before.id, step: before.step, isTalked: true })).toEqual({ status: "already" });
+    expect((await theMeeting(f)).at).toBe("a-one");
+  });
+
   it("that nobody ended and that had nothing in it is not among the past ones, and goes with the next", async () => {
     const f = await withThree();
     await start(f, "sam");
