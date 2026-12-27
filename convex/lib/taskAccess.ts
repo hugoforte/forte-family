@@ -12,7 +12,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { decideTask, mayChooseWhoSees, maySeeTask, type Viewer } from "./taskRules";
+import { decideTask, mayChooseWhoSees, maySeeTask, TASK_SHOWN_TO, type Viewer } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
 export const TASK_TABLES = ["tasks", "taskDetails"] as const;
@@ -82,7 +82,7 @@ const ownedAndGiven = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], assigneeId
     .query("tasks")
     .withIndex("by_owner_assignee_status_sort", (q) => q.eq("ownerId", ownerId).eq("assigneeId", assigneeId).eq("status", status))
     .order(orderOf(status));
-const ownedGivenAndShown = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], assigneeId: Doc<"members">["_id"], to: string, status: Status) =>
+const ownedGivenAndShown = (ctx: QueryCtx, ownerId: Doc<"members">["_id"], assigneeId: Doc<"members">["_id"], to: string | undefined, status: Status) =>
   ctx.db
     .query("tasks")
     .withIndex("by_owner_assignee_shown_status_sort", (q) => q.eq("ownerId", ownerId).eq("assigneeId", assigneeId).eq("shownTo", to).eq("status", status))
@@ -107,6 +107,25 @@ async function firstOf(rows: AsyncIterable<Doc<"tasks">>, limit: number, keep: (
   return kept;
 }
 
+// What an Owner's Tasks say in shownTo that this code does not know, or undefined
+// where it is absent: rows of a later version that was taken back. Reads one Task
+// for each word there is, known or not, and not one for each Task.
+async function unknownWordsOf(ctx: QueryCtx, ownerId: Doc<"members">["_id"]): Promise<(string | undefined)[]> {
+  const words: (string | undefined)[] = [];
+  const query = () => ctx.db.query("tasks");
+  let task = await query()
+    .withIndex("by_owner_shown_status_sort", (q) => q.eq("ownerId", ownerId))
+    .first();
+  while (task) {
+    const word = task.shownTo;
+    if (!TASK_SHOWN_TO.some((known) => known === word)) words.push(word);
+    task = await query()
+      .withIndex("by_owner_shown_status_sort", (q) => q.eq("ownerId", ownerId).gt("shownTo", word))
+      .first();
+  }
+  return words;
+}
+
 // The first Tasks of a list. Each part of it reads only Tasks that the viewer
 // may see: those given to them, their own, a Child's for a Parent, and those
 // shown to them. maySeeTask is asked of each all the same. Each part has an index
@@ -129,6 +148,14 @@ async function firstTasks(ctx: QueryCtx, viewer: Viewer & { member: Doc<"members
     // those that they gave to a Parent. Nobody else can be given one.
     for (const parent of members.filter((m) => m.role === "parent")) {
       for (const to of ["owner", "parents"]) lists.push(firstOf(ownedGivenAndShown(ctx, member._id, parent._id, to, status), limit, maySee));
+    }
+  }
+  if (whose === "everyone") {
+    // One that its Owner alone sees and that is given to someone else is on no
+    // other part of a list.
+    const others = members.filter((m) => m._id !== member._id);
+    for (const to of await unknownWordsOf(ctx, member._id)) {
+      for (const other of others) lists.push(firstOf(ownedGivenAndShown(ctx, member._id, other._id, to, status), limit, maySee));
     }
   }
   const sign = status === "open" ? 1 : -1;

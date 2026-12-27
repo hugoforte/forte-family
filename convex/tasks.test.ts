@@ -424,7 +424,7 @@ describe("the two lists", () => {
         return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
       });
     await f.t.run(async (ctx) => {
-      for (const [ownerId, assigneeId, shownTo] of [[pat, pat, "everyone"], [pat, sam, "everyone"], [pat, undefined, "everyone"], [pat, pat, "owner"], [sam, sam, "everyone"], [sam, sam, "owner"], [sam, pat, "everyone"], [sam, f.ids.alex, "everyone"]] as const) {
+      for (const [ownerId, assigneeId, shownTo] of [[pat, pat, "everyone"], [pat, sam, "everyone"], [pat, undefined, "everyone"], [pat, pat, "owner"], [sam, sam, "everyone"], [sam, sam, "owner"], [sam, pat, "everyone"], [sam, f.ids.alex, "everyone"], [sam, pat, undefined], [sam, pat, "neighbors"], [sam, sam, "neighbors"], [pat, sam, undefined], [pat, pat, "neighbors"]] as const) {
         for (let i = 0; i < 100; i++) {
           const doneAt = i % 2 ? NOW + i : undefined;
           await ctx.db.insert("tasks", { title: "x", ownerId, assigneeId, shownTo, status: doneAt ? "done" : "open", doneAt, hasNotes: false, subtasksTotal: 0, subtasksDone: 0, sortAt: sortAtOf({ doneAt }), version: 1 });
@@ -444,6 +444,31 @@ describe("the two lists", () => {
     expect([await titles(f.as.sam, "everyone"), await titles(f.as.sam, "mine")]).toEqual([["everyone", "owner"], []]);
     for (const whose of ["everyone", "mine"] as const) expect(await titles(f.as.alex, whose)).toEqual(["everyone", "owner"]);
     expect(await titles(f.as.robin, "everyone")).toEqual(["everyone"]);
+  });
+
+  // As rows are whose version was taken back: the word for who sees them is one
+  // that this code does not know, or is not there.
+  it("hold for its Owner alone a Task whose shownTo is absent or unknown, whoever it was given to", async () => {
+    const f = await everybody();
+    const { ids } = f;
+    const givenBy: Record<Person, string[]> = { pat: [], alex: [], sam: [], robin: [] };
+    for (const owner of PEOPLE) {
+      for (const assignee of PEOPLE.filter((person) => person !== owner)) {
+        for (const shownTo of [undefined, "a-word", "neighbors", "zebras"]) {
+          for (const status of ["open", "done"]) {
+            const name = `${owner}-${assignee}-${shownTo}-${status}`;
+            await put(f, name, { ownerId: ids[owner], assigneeId: ids[assignee], shownTo, status, doneAt: status === "done" ? NOW : undefined });
+            givenBy[owner].push(name);
+          }
+        }
+      }
+    }
+    for (const person of PEOPLE) {
+      const { tasks, done } = await f.as[person].query(api.tasks.list, { whose: "everyone", limit: 50 });
+      expect([person, [...tasks, ...done].map((task) => task.title.replace("Title-of-", "")).sort()]).toEqual([person, givenBy[person].sort()]);
+      const mine = await f.as[person].query(api.tasks.list, { whose: "mine", limit: 50 });
+      expect([...mine.tasks, ...mine.done]).toEqual([]);
+    }
   });
 
   it("leave out one that was given to someone who may not see it, were there one", async () => {
