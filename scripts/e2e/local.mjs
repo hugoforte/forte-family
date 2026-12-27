@@ -25,6 +25,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import webpush from "web-push";
 import { envForCli, getBackend, hidden, withoutKeys } from "./local-backend.mjs";
+import { takeTurn } from "./local-lock.mjs";
 
 const PORT = 3210;
 const SITE_PORT = 3211;
@@ -39,7 +40,8 @@ const state = join(kept, "state");
 
 /** @type {import("node:child_process").ChildProcess[]} */
 const running = [];
-// Not while another run has the ports: the folder is that one's.
+// Only in this run's turn and when its ports are free: until then the folder may be
+// another run's, or that of a backend which outlived one.
 let isStateOurs = false;
 const started = Date.now();
 /** @param {string} what */
@@ -50,7 +52,7 @@ async function refuseTaken(port) {
   const socket = connect({ port, host: "localhost" });
   const isTaken = await new Promise((resolve) => socket.once("connect", () => resolve(true)).once("error", () => resolve(false)));
   socket.destroy();
-  if (isTaken) throw new Error(`Port ${port} is taken. Stop what uses it first, such as npm run dev or another run of this.`);
+  if (isTaken) throw new Error(`Port ${port} is taken. Stop what uses it first, such as npm run dev.`);
 }
 
 /** @param {string} what @param {import("node:child_process").ChildProcess} child @param {() => Promise<boolean>} isUp */
@@ -95,6 +97,8 @@ async function main(args) {
   const { WORKOS_API_KEY = "", E2E_PASSWORD = "", VITE_WORKOS_CLIENT_ID = "" } = process.env;
   for (const [name, value] of Object.entries({ WORKOS_API_KEY, E2E_PASSWORD, VITE_WORKOS_CLIENT_ID })) if (!value) throw new Error(`Missing ${name}`);
 
+  // Held until this program ends, which is after stop().
+  await takeTurn();
   for (const port of [PORT, SITE_PORT, APP_PORT]) await refuseTaken(port);
   isStateOurs = true;
   rmSync(state, { recursive: true, force: true });

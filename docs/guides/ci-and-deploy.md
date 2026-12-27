@@ -72,7 +72,7 @@ npm run check
 npm test
 ```
 
-For the end-to-end tests as CI runs them, on a backend of their own: `node scripts/e2e/ensure-test-accounts.mjs` once, then `npm run test:e2e:local`, or `npm run test:e2e:local -- --project=parent` for some of them, with `WORKOS_API_KEY` (the staging environment's) and `E2E_PASSWORD` set and `VITE_WORKOS_CLIENT_ID` in `.env.local`. It needs no Convex account and downloads a program of about 60 MB the first time. Stop `npm run dev` first: both use port 5173.
+For the end-to-end tests as CI runs them, on a backend of their own: `node scripts/e2e/ensure-test-accounts.mjs` once, then `npm run test:e2e:local`, or `npm run test:e2e:local -- --project=parent` for some of them, with `WORKOS_API_KEY` (the staging environment's) and `E2E_PASSWORD` set and `VITE_WORKOS_CLIENT_ID` in `.env.local`. It needs no Convex account and downloads a program of about 60 MB the first time. Stop `npm run dev` first: both use port 5173. One run at a time on a PC: a second one stops at once and touches nothing of the first (`scripts/e2e/local-lock.mjs`), and a run that was killed does not hold up the next.
 
 To run them against your dev deployment instead, seed it once with `npx convex run seed:preview` (dev needs `ALLOW_DEMO_SEED=true`), then run `node scripts/e2e/ensure-test-accounts.mjs` and `npm run test:e2e -- --project=guest --project=parent --project=child --project=family` with `WORKOS_API_KEY` (the staging environment's) and `E2E_PASSWORD` set. The other phones are the projects `phone-small`, `phone-large` and `phone-webkit`, which needs `npx playwright install webkit` first. Playwright reads `VITE_WORKOS_CLIENT_ID` from `.env.local`.
 
