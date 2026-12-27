@@ -1145,6 +1145,8 @@ test("a Recipe and what it needs stay whole when text is twice as large", async 
   };
   await checkEachWidth();
   await page.getByRole("link", { name: "Put it on the Shopping List" }).click();
+  // The page before has a list of that name too.
+  await expect(page.getByRole("heading", { level: 1, name: "What is at home?" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Ingredients" })).toBeVisible();
   await checkEachWidth();
 });
