@@ -177,7 +177,8 @@ describe("a Task that repeats, on its page", () => {
     await press("This one and all to come");
     expect(backend.calls).toEqual([["tasks:remove", { taskId: "trash", version: 1, andAllToCome: true }]]);
     expect(router.state.location.pathname).toBe("/tasks");
-    expect(screen.getByText("“Put the trash out” was deleted.")).toBeInTheDocument();
+    // The button went with its page, and the focus with it.
+    expect(screen.getByText("“Put the trash out” was deleted.")).toHaveFocus();
     expect(stored("trash")).toBeUndefined();
   });
 

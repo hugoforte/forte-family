@@ -72,7 +72,7 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
           </button>
         ))}
       </div>
-      <PageMessage message={message} />
+      <PageMessage message={message} takesFocus />
       <p role="status" className="sr-only">{said}</p>
       <NoConnection saving={(unsaved || isSending) && "No connection. What you changed is saved as soon as there is one: keep this page open."} />
       <div ref={frame} className="columns">
