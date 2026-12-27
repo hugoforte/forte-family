@@ -20,7 +20,13 @@ export const FIRST_SHOWN = 50;
 type OnPage = { typed: NewTask; isSending: boolean; error: string | null; message: Message | null };
 const EMPTY: OnPage = { typed: NOTHING, isSending: false, error: null, message: null };
 
-type Shown = { whose: Whose; limit: number; pages: Readonly<Record<string, OnPage>> };
+// How the page of a Project shows its Tasks: one choice for all Projects. It is not
+// in the address, which a Member could share: it is theirs, on this device.
+export const PROJECT_VIEWS = ["list", "board"] as const;
+export type ProjectView = (typeof PROJECT_VIEWS)[number];
+
+// `view` is absent until it is picked here.
+type Shown = { whose: Whose; limit: number; view?: ProjectView; pages: Readonly<Record<string, OnPage>> };
 type TaskList = Shown & Unsaved & { pathnames: string[]; put: (change: Partial<Omit<Shown, "pages">>) => void; putOn: (pathname: string, change: (now: OnPage) => Partial<OnPage>) => void };
 
 const START: Shown = { whose: "mine", limit: FIRST_SHOWN, pages: {} };
@@ -46,6 +52,18 @@ export function useTaskPage(pathname: string) {
     [pathname, putOn],
   );
   return { ...(pages[pathname] ?? EMPTY), ...ways };
+}
+
+export function useProjectView(memberId: string): [ProjectView, (view: ProjectView) => void] {
+  const { view, put } = useTaskList();
+  const kept = useMemo(() => lastView(memberId), [memberId]);
+  return [
+    view ?? kept,
+    (picked) => {
+      put({ view: picked });
+      rememberView(memberId, picked);
+    },
+  ];
 }
 
 // Nothing where there is no list.
@@ -98,5 +116,26 @@ export function lastShownTo(memberId: string): TaskShownTo {
     return TASK_SHOWN_TO.find((to) => to === kept) ?? "everyone";
   } catch {
     return "everyone";
+  }
+}
+
+// --- How this Member last looked at a Project on this device. -------------------
+
+const viewKeyOf = (memberId: string) => `ff-project-view:${memberId}`;
+
+function rememberView(memberId: string, view: ProjectView): void {
+  try {
+    localStorage.setItem(viewKeyOf(memberId), view);
+  } catch {
+    // It holds until the page is loaded anew.
+  }
+}
+
+function lastView(memberId: string): ProjectView {
+  try {
+    const kept = localStorage.getItem(viewKeyOf(memberId));
+    return PROJECT_VIEWS.find((view) => view === kept) ?? "list";
+  } catch {
+    return "list";
   }
 }

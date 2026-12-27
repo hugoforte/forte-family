@@ -16,6 +16,7 @@ import {
   mayChooseWhoSees,
   maySeeTask,
   parseLines,
+  parseMove,
   parseProject,
   parseShownTo,
   parseTask,
@@ -24,6 +25,7 @@ import {
   type ShownTask,
   type Viewer,
 } from "../../convex/lib/taskRules";
+import { afterMove } from "../lib/tasks";
 
 // The Tasks and Projects of a made-up Family in memory, for the tests of the
 // pages: who sees one and what they may do with it comes from the same rules as
@@ -57,7 +59,7 @@ export type Stored = {
   doneById?: string;
   version: number;
 };
-export type StoredProject = { _id: string; name: string; ownerId: string; shownTo?: string; color: string; sections: { id: string; name: string }[]; finishedAt?: number; version: number };
+export type StoredProject = { _id: string; name: string; ownerId: string; shownTo?: string; color: string; sections: { id: string; name: string }[]; orders?: { sectionId: string; taskIds: string[] }[]; finishedAt?: number; version: number };
 export type StoredImport = { _id: string; key: string; ownerId: string; at: number; total: number; read: number; came: number; takenBack?: number; projectId?: string; taskIds: string[] };
 type Asked = Record<string, unknown> & { taskId: string; projectId?: string | null; subtaskId?: string; done: boolean; finished: boolean; tasks: number; version: number; whose: string; limit: number; doneLimit: number };
 
@@ -85,6 +87,8 @@ const START = {
   // A change waits for this, when a test sets it.
   answer: null as Promise<void> | null,
   connection: { isWebSocketConnected: true, connectionRetries: 0 },
+  // The changes that a page shows before they are answered.
+  ahead: [] as { shows: Shows; args: Asked }[],
 };
 export const backend = { ...START };
 export const startBackend = (tasks: Stored[], projects: StoredProject[] = []) => Object.assign(backend, { ...START, levels: {}, answers: {}, calls: [], limits: [], tasks, projects });
@@ -142,6 +146,7 @@ function rowOf(t: Stored) {
     doneAt,
     doneBy: named(t.doneById)?.name,
     tick: decideTask(viewerNow(), { ask: "tick", ...t }),
+    mayMove: project !== undefined && decideTask(viewerNow(), { ask: "move", ...t, projectOwnerId: project.ownerId }) === "allow",
   };
 }
 
@@ -204,12 +209,16 @@ function oneProject({ projectId, doneLimit }: Asked) {
   if (backend.limits.at(-1) !== doneLimit) backend.limits.push(doneLimit);
   const viewer = viewerNow();
   const { ownerId } = p;
-  const tasks = inOrder(inside(p));
+  const all = inOrder(inside(p));
+  const tasks = all.filter((t) => !isDone(t)).map(rowOf);
+  const done = all.filter(isDone).reverse().slice(0, doneLimit).map(rowOf);
+  const isShown = (id: string) => [...tasks, ...done].some(({ _id }) => _id === id);
   return {
     ...projectRow(p),
     version: p.version,
-    tasks: tasks.filter((t) => !isDone(t)).map(rowOf),
-    done: tasks.filter(isDone).reverse().slice(0, doneLimit).map(rowOf),
+    tasks,
+    done,
+    orders: (p.orders ?? []).map((order) => ({ ...order, taskIds: order.taskIds.filter(isShown) })).filter(({ taskIds }) => taskIds.length > 0),
     add: decideTask(viewer, { ask: "add" }),
     change: decideProject(viewer, { ask: "change", ownerId }),
     show: decideProject(viewer, { ask: "show", ownerId, holdsOthers: holdsOthers(p) }),
@@ -321,6 +330,33 @@ function placeOf(args: Asked): Partial<Stored> {
   return { projectId: p._id, sectionId: args.sectionId as string | undefined, shownTo: undefined };
 }
 
+// A place in the order of a section, or another section. Null, as the backend has it.
+function applyMove(name: string, args: Asked): null {
+  const viewer = viewerNow();
+  const p = seenProjects().find(({ _id }) => _id === args.projectId);
+  if (!p) throw refused("Project");
+  if (viewer.level === "see") throw new ConvexError("Access to Tasks is See: no changes");
+  const put = (orders: StoredProject["orders"]) => (backend.projects = backend.projects.map((one) => (one._id === p._id ? { ...one, orders } : one)));
+  if (name === "projects:sortByDay") {
+    if (decideProject(viewer, { ask: "change", ownerId: p.ownerId }) !== "allow") throw new ConvexError("Only a Parent, or whoever added this Project, does this");
+    put(p.orders?.filter(({ sectionId }) => sectionId !== (args.sectionId ?? "")));
+    return null;
+  }
+  const move = parseMove(args);
+  const t = inside(p).find(({ _id }) => _id === move.taskId);
+  if (!t) throw new ConvexError("This Task is not in this Project any more");
+  if (decideTask(viewer, { ask: "move", ...t, projectOwnerId: p.ownerId }) !== "allow") throw new ConvexError("This Task is not yours to move");
+  if (isDone(t)) throw new ConvexError("This Task is done by now. Open it again to move it");
+  if (move.sectionId && !p.sections.some(({ id }) => id === move.sectionId)) throw new ConvexError("That section is gone; pick another");
+  const [tasks, done] = [inside(p).filter((one) => !isDone(one)).map(rowOf), inside(p).filter(isDone).map(rowOf)];
+  const before = { tasks, done, orders: p.orders ?? [] };
+  const after = afterMove(before, move);
+  if (after === before) throw new ConvexError("The Task beside it was moved or finished meanwhile; look at them again");
+  put(after.orders);
+  if (move.sectionId !== undefined) edit(t._id, { sectionId: move.sectionId ?? undefined, version: t.version + 1 });
+  return null;
+}
+
 function applyToProject(name: string, args: Asked): Result {
   const viewer = viewerNow();
   if (name === "projects:add") {
@@ -375,6 +411,7 @@ function takeNextBack(t: Stored): void {
 
 function apply(name: string, args: Asked): unknown {
   if (name.startsWith("taskImports:")) return applyImport(name, args);
+  if (name === "projects:moveTask" || name === "projects:sortByDay") return applyMove(name, args);
   if (name.startsWith("projects:")) return applyToProject(name, args);
   if (name === "taskReminders:change") {
     backend.reminders = { ...backend.reminders, ...args };
@@ -436,6 +473,25 @@ function apply(name: string, args: Asked): unknown {
 type Query = Parameters<typeof getFunctionName>[0];
 type Queries = Record<string, { query: Query; args: Asked }>;
 
+// What the pages show of changes that are not answered yet, as Convex does: over
+// each answer until then, and gone with it.
+type Shows = (store: { getAllQueries: (query: Query) => { args: Asked; value: unknown }[]; setQuery: (query: Query, args: Asked, value: unknown) => void }, args: Asked) => void;
+function shownNow(name: string, args: Asked): unknown {
+  let value = answerOf(name, args);
+  if (value === undefined || value instanceof Error) return value;
+  const store: Parameters<Shows>[0] = { getAllQueries: (query) => (getFunctionName(query) === name ? [{ args, value }] : []), setQuery: (_query, _args, next) => void (value = next) };
+  for (const { shows, args: sent } of backend.ahead) shows(store, sent);
+  return value;
+}
+
+async function send(mutation: Query, args: Asked): Promise<unknown> {
+  const name = getFunctionName(mutation);
+  backend.calls.push([name, args]);
+  await backend.answer;
+  if (backend.failure && backend.failsAfter-- <= 0) throw backend.failure;
+  return apply(name, args);
+}
+
 // What takes the place of the module convex/react.
 export const convexReact = {
   useConvexAuth: () => {
@@ -445,14 +501,14 @@ export const convexReact = {
   useAction: () => async () => null,
   useQuery: (query: Query, args: Asked) => {
     useLive();
-    const answer = answerOf(getFunctionName(query), args);
+    const answer = shownNow(getFunctionName(query), args);
     if (answer instanceof Error) throw answer;
     return answer;
   },
   // It hands an Error over rather than throwing it.
   useQueries: (queries: Queries) => {
     useLive();
-    return Object.fromEntries(Object.entries(queries).map(([key, { query, args }]) => [key, answerOf(getFunctionName(query), args)]));
+    return Object.fromEntries(Object.entries(queries).map(([key, { query, args }]) => [key, shownNow(getFunctionName(query), args)]));
   },
   // Asks once, and throws what is refused.
   useConvex: () => ({
@@ -464,17 +520,29 @@ export const convexReact = {
     },
   }),
   usePaginatedQuery: () => ({ results: [], status: "LoadingFirstPage", loadMore: () => {} }),
-  useMutation: (mutation: Query) => async (args: Asked) => {
-    const name = getFunctionName(mutation);
-    backend.calls.push([name, args]);
-    await backend.answer;
-    if (backend.failure && backend.failsAfter-- <= 0) throw backend.failure;
-    const result = apply(name, args);
-    // The page has what changed before the change is answered.
-    refresh();
-    if (backend.losesAnswer) throw new Error("No answer");
-    return result;
-  },
+  useMutation: (mutation: Query) =>
+    Object.assign(
+      async (args: Asked) => {
+        const result = await send(mutation, args);
+        // The page has what changed before the change is answered.
+        refresh();
+        if (backend.losesAnswer) throw new Error("No answer");
+        return result;
+      },
+      {
+        withOptimisticUpdate: (shows: Shows) => async (args: Asked) => {
+          const one = { shows, args };
+          backend.ahead = [...backend.ahead, one];
+          listeners.forEach((again) => again());
+          try {
+            return await send(mutation, args);
+          } finally {
+            backend.ahead = backend.ahead.filter((other) => other !== one);
+            refresh();
+          }
+        },
+      },
+    ),
   useConvexConnectionState: () => {
     useLive();
     return backend.connection;

@@ -85,11 +85,14 @@ export const asAdded = <T extends { createdAt: number }>(tasks: readonly T[]): T
 // --- Words. -------------------------------------------------------------------
 
 const yearOf = (day: number) => new Date(day * DAY_MS).getUTCFullYear();
+// Made once: a page with 500 Tasks asks for one for each of them.
+const inYear = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+const withYear = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 function dayWords(day: number, today: number): string {
   const near = { [-1]: "Yesterday", 0: "Today", 1: "Tomorrow" }[day - today];
   if (near) return near;
-  return new Date(day * DAY_MS).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(yearOf(day) !== yearOf(today) && { year: "numeric" }), timeZone: "UTC" });
+  return (yearOf(day) === yearOf(today) ? inYear : withYear).format(day * DAY_MS);
 }
 
 // "Tomorrow, 4:00 PM", and nothing for a Task without a day.

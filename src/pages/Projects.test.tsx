@@ -384,10 +384,13 @@ describe("the page of a Project", () => {
     expect(router.state.location.pathname).toBe("/tasks/project/shed");
   });
 
-  it("offers a Member who may only see nothing to press", () => {
+  it("offers a Member who may only see nothing to change, on the list and on the board", async () => {
     backend.levels.dana = "see";
     show();
-    expect(within(main()).queryAllByRole("button")).toEqual([]);
+    const buttons = () => within(main()).queryAllByRole("button").map((one) => one.textContent);
+    expect(buttons()).toEqual(["List", "Board", "Go to what is done"]);
+    await press("Board");
+    expect(buttons()).toEqual(["List", "Board", "Go to what is done"]);
     expect(within(main()).queryAllByRole("checkbox")).toEqual([]);
     expect(screen.queryByLabelText("Add a Task")).toBeNull();
   });
