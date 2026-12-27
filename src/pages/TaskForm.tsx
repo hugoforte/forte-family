@@ -84,7 +84,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
     const isMoved = typed.projectId !== (current.project?._id ?? "");
     if (!isMoved && current.project?.shownTo === opened.project?.shownTo) return true;
     if (!members) throw new ConvexError("The Family did not load yet. Try again in a moment");
-    const question = askBeforeShowing(members, "this Task", shownOf(isMoved ? current : opened), project ?? { ...shownOf({ ...current, project: undefined }), shownTo: typed.shownTo });
+    const question = askBeforeShowing(members, "this Task", shownOf(current), project ?? { ...shownOf({ ...current, project: undefined }), shownTo: typed.shownTo }, "", shownOf(opened));
     return question === null || window.confirm(question);
   }
 

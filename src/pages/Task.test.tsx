@@ -821,6 +821,29 @@ describe("a Task and its Project", () => {
     expect(sent()).toMatchObject({ projectId: "party", shownTo: "everyone", notes: "It is under the stairs" });
   });
 
+  it("asks the same when it goes to another Project, for each who did not see both", async () => {
+    inside("party");
+    await change();
+    type("Notes", "It is under the stairs");
+    type("Project", "shed");
+    // Kim sees the Task by now, but not what is typed.
+    backend.projects = PROJECTS.map((p) => (p._id === "party" ? { ...p, shownTo: "parents" } : p));
+    refresh();
+    confirmed.mockReturnValue(false);
+    await press("Save");
+    expect(confirmed).toHaveBeenLastCalledWith("Kim Marlowe, Theo Marlowe, and Mia Marlowe will see this Task. Go on?");
+    backend.projects = PROJECTS.map((p) => (p._id === "party" ? { ...p, shownTo: "everyone" } : p));
+    refresh();
+    await press("Save");
+    expect(confirmed).toHaveBeenCalledTimes(2);
+    expect(confirmed).toHaveBeenLastCalledWith("Kim Marlowe, Theo Marlowe, and Mia Marlowe will see this Task. Go on?");
+    expect(backend.calls).toEqual([]);
+    // Who no longer sees it is who sees it now.
+    type("Project", "taxes");
+    await press("Save");
+    expect(confirmed).toHaveBeenLastCalledWith("Kim Marlowe will see this Task. Theo Marlowe and Mia Marlowe will no longer see this Task. Go on?");
+  });
+
   it("says nothing of Projects where there are none", async () => {
     show();
     await press("Change");

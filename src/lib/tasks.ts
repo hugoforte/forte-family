@@ -164,10 +164,11 @@ const names = (who: readonly Named[]) => inWords(who.map(({ name }) => name));
 // What is asked before something is shown in another way, by name: who will see it
 // and who will not any more. Nothing when that is nobody. `what` is the Task, or
 // the Project with its Tasks, and `after` what else comes of it for those who no
-// longer see it.
-export function askBeforeShowing(members: readonly (Named & { role: Role })[], what: string, was: ShownTask, will: ShownTask, after = ""): string | null {
-  const [saw, sees] = [whoSees(members, was), whoSees(members, will)];
-  const [more, fewer] = [sees.filter((m) => !saw.includes(m)), saw.filter((m) => !sees.includes(m))];
+// longer see it. Whoever sees it already, but did not when somebody began to
+// type, will see what is typed: `begun` is who saw it then.
+export function askBeforeShowing(members: readonly (Named & { role: Role })[], what: string, was: ShownTask, will: ShownTask, after = "", begun = was): string | null {
+  const [saw, sees, knew] = [was, will, begun].map((shown) => whoSees(members, shown));
+  const [more, fewer] = [sees.filter((m) => !saw.includes(m) || !knew.includes(m)), saw.filter((m) => !sees.includes(m))];
   if (more.length === 0 && fewer.length === 0) return null;
   return [
     ...(more.length > 0 ? [`${names(more)} will see ${what}.`] : []),
