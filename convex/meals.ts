@@ -9,7 +9,7 @@ import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import type { Food } from "./lib/mealRules";
-import { addWish, planMeal, readDinner, readPlan, readWishes, type ChangeMeal, type MoveMeal, type PlanMeal } from "./lib/meals";
+import { addWish, changeMeal, moveMeal, planMeal, readDinner, readPlan, readWishes, type ChangeMeal, type MoveMeal, type PlanMeal } from "./lib/meals";
 import { applyOrPropose } from "./lib/proposals";
 
 // Arguments that the app's code sees as T and Convex does not check. A handler takes
@@ -35,12 +35,12 @@ export const plan = mutation({
 
 export const change = mutation({
   args: unchecked<ChangeMeal>(),
-  handler: async (ctx, args: unknown) => await applyOrPropose(ctx, await getCaller(ctx), "meal.change", args),
+  handler: async (ctx, args: unknown) => await changeMeal(ctx, await getCaller(ctx), args),
 });
 
 export const move = mutation({
   args: unchecked<MoveMeal>(),
-  handler: async (ctx, args: unknown) => await applyOrPropose(ctx, await getCaller(ctx), "meal.move", args),
+  handler: async (ctx, args: unknown) => await moveMeal(ctx, await getCaller(ctx), args),
 });
 
 export const takeOff = mutation({

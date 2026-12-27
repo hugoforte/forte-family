@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_MEAL_WORDS } from "../../convex/lib/mealRules";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
-import { day, kitchen, meal, mealElsewhere, planElsewhere, recipeMeal, startKitchen } from "../test/mealBackend";
+import { day, kitchen, meal, mealElsewhere, planElsewhere, recipeDeletedElsewhere, recipeMeal, startKitchen } from "../test/mealBackend";
 import { holdLine, recipe, recipeElsewhere, refresh, shop } from "../test/shoppingBackend";
 import { dana, theo } from "../test/taskBackend";
 
@@ -492,6 +492,13 @@ describe("one Meal", () => {
     show(`/food/plan/${WED}/dinner`);
     act(() => recipeElsewhere("soup", { name: "Red soup" }));
     expect(heading(2)).toEqual(["Red soup"]);
+    act(() => recipeDeletedElsewhere("soup"));
+    expect(heading(2)).toEqual(["Red soup"]);
+    expect(screen.queryByRole("link", { name: "Open the Recipe" })).toBeNull();
+  });
+
+  it("says so when its Recipe is gone and left no name", () => {
+    show(`/food/plan/${WED}/dinner`);
     act(() => recipeElsewhere("soup", null));
     expect(heading(2)).toEqual(["A deleted Recipe"]);
   });
@@ -567,6 +574,53 @@ describe("one Meal", () => {
     expect(has("Take it off the plan")).toBe(true);
   });
 
+  it("is what was chosen while that is on its way, and can be changed again after", async () => {
+    show(`/food/plan/${FRI}/dinner`);
+    let go = holdLine();
+    await press("Choose something else");
+    await choose("Waffles");
+    const isOnItsWay = async (name: string, recipeId: string) => {
+      await follow(new RegExp(`^${name}`));
+      expect(heading(2)).toEqual([name]);
+      expect(link("Open the Recipe")).toHaveAttribute("href", `/food/recipe/${recipeId}`);
+      expect(statuses()).toContain("Saving…");
+      expect([has("Choose something else"), has("Take it off the plan")]).toEqual([false, false]);
+    };
+    await isOnItsWay("Waffles", "waffles");
+    await go();
+    expect(has("Choose something else")).toBe(true);
+    // The way back is one more change.
+    await press("Take it off the plan");
+    go = holdLine();
+    await press("Undo");
+    await isOnItsWay("Waffles", "waffles");
+    await go();
+    await press("Choose something else");
+    await choose("Lentil soup");
+    go = holdLine();
+    await press("Undo");
+    await isOnItsWay("Waffles", "waffles");
+    await go();
+    expect(alerts()).toEqual([]);
+    expect(planned()).toContain("01-08 dinner waffles");
+  });
+
+  it("offers no way back from a change to what it was already, which would undo what somebody else did", async () => {
+    kitchen.meals = [meal("curry", THU, "Curry")];
+    show(`/food/plan/${THU}/dinner`);
+    await press("Choose something else");
+    await write("curry");
+    await enter();
+    expect(statuses()).toEqual(["Dinner on Thursday, January 7 is Curry already."]);
+    act(() => mealElsewhere("curry", { words: "Tacos" }));
+    expect(has("Undo")).toBe(false);
+    await follow(/^Tacos/);
+    await press("Who eats");
+    await act(async () => void fireEvent.submit(screen.getByRole("form", { name: "Who eats" })));
+    expect(statuses()).toEqual(["Who eats Tacos is as it was."]);
+    expect(has("Undo")).toBe(false);
+  });
+
   it("offers no change of a day that is over but to use the Meal on another one", async () => {
     show(`/food/plan/${MON}/dinner`);
     expect(screen.getAllByRole("button").map(text)).toEqual(["Sign out", "Move to another day", "Take it off the plan"]);
@@ -617,6 +671,21 @@ describe("moving a Meal", () => {
     expect(statuses()).toEqual(["Pasta with peas moved to Wednesday, January 6, and Lentil soup to Friday, January 8."]);
     await press("Undo");
     expect(week(0).slice(2, 5)).toEqual(["Lentil soup", "Plan dinner", "Pasta with peas Dana, Kim · For 5"]);
+  });
+
+  it("does not swap with a Meal that has a change on its way", async () => {
+    show(`/food/plan/${WED}/dinner`);
+    const go = holdLine();
+    await press("Choose something else");
+    await choose("Waffles");
+    await follow(/^Pasta/);
+    await press("Move to another day");
+    expect(text(days()[0])).toBe("Wednesday, January 6, today Has Waffles");
+    await to("Wednesday");
+    expect(calls("move")).toEqual([]);
+    await go();
+    await to("Wednesday");
+    expect(week(0).slice(2, 5)).toEqual(["Pasta with peas Dana, Kim · For 5", "Plan dinner", "Waffles"]);
   });
 
   it("does not put a Meal over one that came meanwhile", async () => {
@@ -744,6 +813,36 @@ describe("the Wishes", () => {
     await press("Undo");
     expect(wishes()).toHaveLength(1);
     expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it("are still in the field when they are too long or are not saved, unless the next one is there", async () => {
+    show("/food/plan", theo);
+    const long = "s".repeat(MAX_MEAL_WORDS + 1);
+    await wishFor(long);
+    expect(wishField()).toHaveValue(long);
+    expect(alerts()).toEqual([`A Meal is at most ${MAX_MEAL_WORDS} characters`]);
+    expect(calls("wish")).toEqual([]);
+    shop.failure = new ConvexError("A Member has at most 20 Wishes. Take one back first");
+    await wishFor("Sushi");
+    expect(wishField()).toHaveValue("Sushi");
+    expect(alerts()).toEqual(["Your Wish for “Sushi” is not saved. A Member has at most 20 Wishes. Take one back first"]);
+    const go = holdLine();
+    shop.failure = new ConvexError("No");
+    await act(async () => void fireEvent.submit(wishField().form!));
+    expect(wishField()).toHaveValue("");
+    fireEvent.change(wishField(), { target: { value: "Rice" } });
+    await go();
+    expect(wishField()).toHaveValue("Rice");
+  });
+
+  it("are there again when their Meal goes from the plan", async () => {
+    kitchen.wishes = [{ _id: "w1", memberId: "theo", kind: "words", words: "waffles" }];
+    show(`/food/plan/${THU}/dinner`);
+    await choose("waffles");
+    expect(week(0)[3]).toBe("Waffles");
+    expect(screen.queryByRole("list", { name: "Wishes" })).toBeNull();
+    await press("Undo");
+    expect(wishes()).toEqual(["Waffles Wish of TheoDelete"]);
   });
 
   it("are above the weeks for a Child and under them for a Parent, who may delete one after a question", async () => {
@@ -921,6 +1020,13 @@ describe("Home", () => {
   });
 
   it("says nothing for a Family without a plan, without Access, while it loads and when it fails", () => {
+    // One that was planned long ago does not count.
+    for (const [date, isUsed] of [["2026-12-23", true], ["2026-12-22", false]] as const) {
+      kitchen.meals = [meal("old", date, "Tacos")];
+      show("/");
+      expect(line() !== null).toBe(isUsed);
+      cleanup();
+    }
     kitchen.meals = [];
     show("/");
     expect(line()).toBeNull();

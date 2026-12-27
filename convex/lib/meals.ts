@@ -186,7 +186,10 @@ const wishesOf = async (ctx: QueryCtx, memberId: Id<"members">) =>
   await ctx.db
     .query("mealWishes")
     .withIndex("by_member", (q) => q.eq("memberId", memberId))
-    .take(MAX_WISHES);
+    .take(MAX_ALL_WISHES);
+// A Wish in words may be older than the Recipe of that name, and is one for it.
+const isWishFor = (wish: Dish, dish: Named): boolean => isSameFood(wish, dish) || isSameFood(wish, { kind: "words", words: dish.name });
+const hasWish = async (ctx: QueryCtx, memberId: Id<"members">, dish: Named) => (await wishesOf(ctx, memberId)).some((wish) => isWishFor(wish, dish));
 
 // The oldest first.
 export async function readWishes(ctx: QueryCtx, caller: Caller) {
@@ -202,20 +205,21 @@ export async function readWishes(ctx: QueryCtx, caller: Caller) {
 
 // --- Wishes that come true, and that do not. ------------------------------------
 
-// Whose Wish this food was. They are fulfilled with it. A Wish in words may be older than
-// the Recipe of that name.
+// Whose Wish this food was. They are fulfilled with it.
 async function fulfill(ctx: MutationCtx, dish: Named): Promise<Id<"members">[]> {
-  const same = (await allWishes(ctx)).filter((wish) => isSameFood(wish, dish) || isSameFood(wish, { kind: "words", words: dish.name }));
+  const same = (await allWishes(ctx)).filter((wish) => isWishFor(wish, dish));
   for (const { _id } of same) await ctx.db.delete("mealWishes", _id);
   return [...new Set(same.map(({ memberId }) => memberId))];
 }
 
-// A Meal goes from the plan before it was eaten: whoever wished for it still does.
+// A Meal goes from the plan before it was eaten: whoever wished for it still does, also
+// when they have as many Wishes as they may by now. The words of a Meal may be the name
+// of a Recipe since.
 async function wishAgain(ctx: MutationCtx, meal: Meal): Promise<void> {
   if (isOver(meal.day, Date.now())) return;
+  const dish = meal.kind === "words" ? await dishOf(ctx, { kind: "words", words: meal.words ?? "" }) : { ...meal, name: await nameOf(ctx, meal) };
   for (const memberId of meal.wishedBy ?? []) {
-    const theirs = await wishesOf(ctx, memberId);
-    if (theirs.length < MAX_WISHES && !theirs.some((wish) => isSameFood(wish, meal))) await ctx.db.insert("mealWishes", { memberId, ...(kept(meal) as Dish) });
+    if (!(await hasWish(ctx, memberId, dish))) await ctx.db.insert("mealWishes", { memberId, ...kept(dish) });
   }
 }
 
@@ -227,12 +231,15 @@ const plannedBy = (caller: Caller): Pick<Meal, "plannedBy" | "byAgent"> => {
 
 // --- Changing the plan. ----------------------------------------------------------
 
-// The Meal as the caller saw it.
-async function openedMeal(ctx: QueryCtx, { mealId, version }: SeenMeal): Promise<Meal> {
+async function mealOf(ctx: QueryCtx, { mealId }: SeenMeal): Promise<Meal | null> {
   const id = ctx.db.normalizeId("meals", mealId);
-  const row = id && (await ctx.db.get("meals", id));
+  return id && (await ctx.db.get("meals", id));
+}
+// The Meal as the caller saw it.
+async function openedMeal(ctx: QueryCtx, seen: SeenMeal): Promise<Meal> {
+  const row = await mealOf(ctx, seen);
   if (!row) throw new ConvexError(NO_SUCH_MEAL);
-  if (row.version !== version) throw new ConvexError(MEAL_CHANGED);
+  if (row.version !== seen.version) throw new ConvexError(MEAL_CHANGED);
   return row;
 }
 const asPlace = ({ day, slot }: Meal): MealPlace => ({ day, slot: slot as MealPlace["slot"] });
@@ -373,24 +380,24 @@ function requireMember(caller: Caller): Id<"members"> {
   return caller.member._id;
 }
 
-async function requireRoom(ctx: QueryCtx, food: Food, caller: Caller): Promise<void> {
-  const theirs = await wishesOf(ctx, requireMember(caller));
-  await dishOf(ctx, food);
-  if (theirs.length >= MAX_WISHES) throw new ConvexError(`A Member has at most ${MAX_WISHES} Wishes. Take one back first`);
+// The new Wish, or null for one that the Member has already, which needs no room.
+async function newWish(ctx: QueryCtx, food: Food, caller: Caller): Promise<{ memberId: Id<"members">; dish: Named } | null> {
+  const [memberId, dish] = [requireMember(caller), await dishOf(ctx, food)];
+  if (await hasWish(ctx, memberId, dish)) return null;
+  if ((await wishesOf(ctx, memberId)).length >= MAX_WISHES) throw new ConvexError(`A Member has at most ${MAX_WISHES} Wishes. Take one back first`);
+  return { memberId, dish };
 }
-
-const hasWish = async (ctx: QueryCtx, memberId: Id<"members">, dish: Dish) => (await wishesOf(ctx, memberId)).some((wish) => isSameFood(wish, dish));
 
 const wish: ProposalKind<Food> = {
   area: "food",
   operation: (_args, caller) => askAs(askerOf(caller), "add"),
   parse: parseFood,
-  check: requireRoom,
+  check: async (ctx, args, caller) => void (await newWish(ctx, args, caller)),
   summarize: async (args, ctx) => `Wish for ${(await dishOf(ctx, args)).name}`,
   apply: async (ctx, args, caller, proposalId) => {
-    await requireRoom(ctx, args, caller);
-    const [memberId, dish] = [requireMember(caller), await dishOf(ctx, args)];
-    if (await hasWish(ctx, memberId, dish)) return;
+    const wanted = await newWish(ctx, args, caller);
+    if (!wanted) return;
+    const { memberId, dish } = wanted;
     await ctx.db.insert("mealWishes", { memberId, ...kept(dish) });
     if (caller.kind !== "member") await record(ctx, caller, `wished for ${dish.name}`, proposalId);
   },
@@ -437,6 +444,27 @@ export async function planMeal(ctx: MutationCtx, caller: Caller, raw: unknown): 
   return there ? { status, meal: { mealId: there._id, version: there.version } } : { status };
 }
 
+// With each Meal that this changed, by which the page takes it back. Without one, nothing
+// changed: the next version of that Meal is somebody else's.
+type Changed = { status: "applied" | "proposed"; meal?: SeenMeal; other?: SeenMeal };
+async function changeMeals(ctx: MutationCtx, caller: Caller, kind: "meal.change" | "meal.move", raw: unknown, meal: SeenMeal, other?: SeenMeal): Promise<Changed> {
+  const before = [await mealOf(ctx, meal), other && (await mealOf(ctx, other))];
+  const { status } = await applyOrPropose(ctx, caller, kind, raw);
+  const now = async (row: Meal | null | undefined): Promise<SeenMeal | undefined> => {
+    const next = row && (await ctx.db.get("meals", row._id));
+    return next && next.version !== row.version ? { mealId: next._id, version: next.version } : undefined;
+  };
+  const [changed, swapped] = [await now(before[0]), await now(before[1])];
+  return { status, ...(changed && { meal: changed }), ...(swapped && { other: swapped }) };
+}
+
+export const changeMeal = async (ctx: MutationCtx, caller: Caller, raw: unknown): Promise<Changed> => await changeMeals(ctx, caller, "meal.change", raw, change.parse(raw));
+
+export async function moveMeal(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<Changed> {
+  const args = move.parse(raw);
+  return await changeMeals(ctx, caller, "meal.move", raw, args, args.other);
+}
+
 // "already": the Member has this Wish, so there is nothing to ask a Parent for either.
 export async function addWish(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied" | "proposed" | "already" }> {
   const food = parseFood(raw);
@@ -460,7 +488,12 @@ export async function leaveRecipe(ctx: MutationCtx, recipeId: NonNullable<Meal["
     .query("mealWishes")
     .withIndex("by_recipe", (q) => q.eq("recipeId", recipeId))
     .take(MAX_ALL_WISHES);
-  for (const { _id } of wishes) await ctx.db.patch("mealWishes", _id, words);
+  for (const { _id, memberId } of wishes) {
+    // One Wish of a Member for the same food, also when they have it in words already.
+    const isThere = (await wishesOf(ctx, memberId)).some((wish) => isSameFood(wish, words));
+    if (isThere) await ctx.db.delete("mealWishes", _id);
+    else await ctx.db.patch("mealWishes", _id, words);
+  }
 }
 
 // A Member leaves the Family: their Wishes go, and the Meals stay and say nothing of them

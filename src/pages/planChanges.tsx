@@ -39,7 +39,9 @@ const NONE: State = { running: [], news: null, failures: [], typed: {} };
 
 export type NamedFood = { food: Food; name: string };
 type SavedMeal = ShownMeal & { _id: NonNullable<ShownMeal["_id"]> };
-export const isSaved = (meal: ShownMeal): meal is SavedMeal => meal._id !== undefined;
+// With a change on its way it is not: the version that comes next is not known yet, so
+// nothing can be done with it until the answer is there.
+export const isSaved = (meal: ShownMeal): meal is SavedMeal => meal._id !== undefined && meal.isLate === undefined;
 
 // `may` is "propose" where a Parent has to say yes first.
 type Ways = {
@@ -67,6 +69,8 @@ export const useUnsavedPlan = (): Pick<Changes, "unsaved" | "close" | "running" 
 
 const placeOf = ({ day, slot }: ShownMeal): MealPlace => ({ day, slot: slot as MealPlace["slot"] });
 const seen = ({ _id, version }: SavedMeal) => ({ mealId: _id as string, version });
+const asSeen = ({ mealId, version }: ReturnType<typeof seen>) => ({ _id: mealId as SavedMeal["_id"], version });
+const shownFood = ({ food, name }: NamedFood) => ({ kind: food.kind, name, recipeId: food.kind === "recipe" ? (food.recipeId as ShownMeal["recipeId"]) : undefined });
 const whoOf = ({ eaters, servings }: ShownMeal): Eating => ({ ...(eaters.length > 0 && { eaters: eaters.map(({ _id }) => _id as string) }), ...(servings !== undefined && { servings }) });
 const atText = ({ day, slot }: MealPlace) => `${slot} on ${fullDayName(day)}`;
 const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
@@ -95,8 +99,11 @@ export function PlanChangesProvider({ children }: { children: ReactNode }) {
     let keys = 0;
 
     // `text` is what the page says at once, unless a Parent has to say yes, and `lost`
-    // what it says when that did not come off. `done` has what the answer adds.
-    async function run<A>({ change, text, lost, call, done }: { change: Change; text: string | null; lost: string; call: () => Promise<A>; done: (answer: A) => { text?: string; undo?: Undo } }) {
+    // what it says when that did not come off. `done` has what the answer adds, and an
+    // Undo is for the versions in it: without one nothing changed, and to take that back
+    // could undo what somebody else did since.
+    type Run<A> = { change: Change; text: string | null; lost: string; call: () => Promise<A>; done: (answer: A) => { text?: string; undo?: Undo }; onLost?: () => void };
+    async function run<A>({ change, text, lost, call, done, onLost }: Run<A>) {
       const key = ++keys;
       put({ running: [...now.current.running, { key, isLate: false, change }], news: text === null ? null : { key, text, undo: null } });
       setTimeout(() => put({ running: now.current.running.map((one) => (one.key === key ? { ...one, isLate: true } : one)) }), LATE_MS);
@@ -111,56 +118,74 @@ export function PlanChangesProvider({ children }: { children: ReactNode }) {
         // Convex says in the log which function failed, and nothing here names a Meal.
         if (!(err instanceof ConvexError)) console.error("A change of the Meal Plan was not saved");
         put({ ...isOver(), failures: [...now.current.failures, { key, text: `${lost} ${userMessage(err)}` }], ...(now.current.news?.key === key && { news: null }) });
+        onLost?.();
       }
     }
+    const type = (at: string, text: string) => {
+      const { [at]: _, ...rest } = now.current.typed;
+      put({ typed: text === "" ? rest : { ...rest, [at]: text } });
+    };
 
     // A day that is over cannot be planned again, so what was there does not come back.
     const isAhead = ({ day }: MealPlace) => day >= dayOf(Date.now(), deviceTimeZone());
-    const isDone = ({ status }: { status: string }) => status === "applied";
 
     return {
-      plan: (place, { food, name }, may) => {
+      plan: (place, dish, may) => {
         const asks = may === "propose";
+        const { food, name } = dish;
         void run({
-          change: asks ? { kind: "other" } : { kind: "plan", meal: { ...place, version: 0, kind: food.kind, name, recipeId: undefined, eaters: [], servings: undefined } },
+          change: asks ? { kind: "other" } : { kind: "plan", meal: { ...place, version: 0, ...shownFood(dish), eaters: [], servings: undefined } },
           text: asks ? null : `${capital(atText(place))}: ${name}.`,
           lost: `“${name}” is not planned for ${atText(place)}.`,
           call: () => send.current.plan({ ...place, food }),
-          done: ({ status, meal }) => (status === "proposed" ? { text: `“${name}” for ${atText(place)} ${ASKED}` } : { undo: meal && { place, change: { kind: "takeOff", seen: { _id: meal.mealId as SavedMeal["_id"], version: meal.version } }, run: () => send.current.takeOff(meal) } }),
+          done: ({ status, meal }) => (status === "proposed" ? { text: `“${name}” for ${atText(place)} ${ASKED}` } : { undo: meal && { place, change: { kind: "takeOff", seen: asSeen(meal) }, run: () => send.current.takeOff(meal) } }),
         });
       },
-      changeFood: (meal, { food, name }, may) => {
+      changeFood: (meal, dish, may) => {
         const asks = may === "propose";
-        const back = { ...seen(meal), version: meal.version + 1, food: foodOf(meal) };
+        const { food, name } = dish;
+        const was = { kind: meal.kind, name: meal.name, recipeId: meal.recipeId };
         void run({
-          change: asks ? { kind: "other" } : { kind: "change", seen: meal, to: { kind: food.kind, name, recipeId: undefined } },
+          change: asks ? { kind: "other" } : { kind: "change", seen: meal, to: shownFood(dish) },
           text: asks ? null : `${capital(atText(placeOf(meal)))}: ${name}, and not ${meal.name}.`,
           lost: `${capital(atText(placeOf(meal)))} is still ${meal.name}.`,
           call: () => send.current.change({ ...seen(meal), food }),
-          done: (answer) => (isDone(answer) ? { undo: { run: () => send.current.change(back) } } : { text: `“${name}” for ${atText(placeOf(meal))} ${ASKED}` }),
+          done: ({ status, meal: saved }) => {
+            if (status === "proposed") return { text: `“${name}” for ${atText(placeOf(meal))} ${ASKED}` };
+            if (!saved) return { text: `${capital(atText(placeOf(meal)))} is ${meal.name} already.` };
+            return { undo: { change: { kind: "change", seen: asSeen(saved), to: was }, run: () => send.current.change({ ...saved, food: foodOf(meal) }) } };
+          },
         });
       },
       changeWho: (meal, who, eaters, may) => {
         const asks = may === "propose";
-        const back = { ...seen(meal), version: meal.version + 1, who: whoOf(meal) };
+        const was = { eaters: meal.eaters, servings: meal.servings };
         void run({
           change: asks ? { kind: "other" } : { kind: "change", seen: meal, to: { eaters, servings: who.servings } },
           text: asks ? null : `Who eats ${meal.name} is saved.`,
           lost: `Who eats ${meal.name} is not saved.`,
           call: () => send.current.change({ ...seen(meal), who }),
-          done: (answer) => (isDone(answer) ? { undo: { run: () => send.current.change(back) } } : { text: `Who eats ${meal.name} ${ASKED}` }),
+          done: ({ status, meal: saved }) => {
+            if (status === "proposed") return { text: `Who eats ${meal.name} ${ASKED}` };
+            if (!saved) return { text: `Who eats ${meal.name} is as it was.` };
+            return { undo: { change: { kind: "change", seen: asSeen(saved), to: was }, run: () => send.current.change({ ...saved, who: whoOf(meal) }) } };
+          },
         });
       },
       move: (meal, to, other, may) => {
         const asks = may === "propose";
         const from = placeOf(meal);
-        const back = { ...seen(meal), version: meal.version + 1, ...from, ...(other && { other: { ...seen(other), version: other.version + 1 } }) };
         void run({
           change: asks ? { kind: "other" } : { kind: "move", seen: meal, to, from, other },
           text: asks ? null : `${meal.name} moved to ${fullDayName(to.day)}${other ? `, and ${other.name} to ${fullDayName(from.day)}` : ""}.`,
           lost: `${meal.name} is still on ${fullDayName(from.day)}.`,
           call: () => send.current.move({ ...seen(meal), ...to, ...(other && { other: seen(other) }) }),
-          done: (answer) => (isDone(answer) ? (isAhead(from) ? { undo: { run: () => send.current.move(back) } } : {}) : { text: `The move of ${meal.name} to ${fullDayName(to.day)} ${ASKED}` }),
+          done: ({ status, meal: saved, other: swapped }) => {
+            if (status === "proposed") return { text: `The move of ${meal.name} to ${fullDayName(to.day)} ${ASKED}` };
+            if (!saved || !isAhead(from)) return {};
+            const change: OnItsWay = { kind: "move", seen: asSeen(saved), to: from, from: to, other: swapped && asSeen(swapped) };
+            return { undo: { change, run: () => send.current.move({ ...saved, ...from, ...(swapped && { other: swapped }) }) } };
+          },
         });
       },
       takeOff: (meal, may) => {
@@ -171,7 +196,12 @@ export function PlanChangesProvider({ children }: { children: ReactNode }) {
           text: asks ? null : `${meal.name} is off the plan: ${atText(place)}.`,
           lost: `${meal.name} is still on the plan: ${atText(place)}.`,
           call: () => send.current.takeOff(seen(meal)),
-          done: (answer) => (isDone(answer) ? (isAhead(place) ? { undo: { run: () => send.current.plan({ ...place, food: foodOf(meal), who: whoOf(meal) }) } } : {}) : { text: `To take ${meal.name} off the plan ${ASKED}` }),
+          done: ({ status }) => {
+            if (status === "proposed") return { text: `To take ${meal.name} off the plan ${ASKED}` };
+            if (!isAhead(place)) return {};
+            const again: ShownMeal = { ...meal, _id: undefined, version: 0 };
+            return { undo: { change: { kind: "plan", meal: again }, run: () => send.current.plan({ ...place, food: foodOf(meal), who: whoOf(meal) }) } };
+          },
         });
       },
       wish: ({ food, name }) =>
@@ -179,6 +209,10 @@ export function PlanChangesProvider({ children }: { children: ReactNode }) {
           change: { kind: "other" },
           text: null,
           lost: `Your Wish for “${name}” is not saved.`,
+          // The words are in the field again, unless the next ones are there by now.
+          onLost: () => {
+            if (food.kind === "words" && now.current.typed[PLAN_PATH] === undefined) type(PLAN_PATH, name);
+          },
           call: () => send.current.wish(food),
           done: ({ status }) => ({ text: status === "proposed" ? `Your Wish for “${name}” ${ASKED}` : status === "already" ? `“${name}” is among your Wishes already.` : `“${name}” is among the Wishes now.` }),
         }),
@@ -196,10 +230,7 @@ export function PlanChangesProvider({ children }: { children: ReactNode }) {
         const { run: back, change = { kind: "other" } } = news.undo;
         void run({ change, text: "Taking it back…", lost: "That is not taken back.", call: back, done: () => ({ text: "Taken back." }) });
       },
-      type: (at, text) => {
-        const { [at]: _, ...rest } = now.current.typed;
-        put({ typed: text === "" ? rest : { ...rest, [at]: text } });
-      },
+      type,
       tidy: () => put({ news: null, failures: [] }),
       close: () => put(NONE),
     };

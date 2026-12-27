@@ -1,8 +1,10 @@
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { parseFood } from "../../convex/lib/mealRules";
 import { firstNames } from "../design/calendarUi";
+import { userMessage } from "../lib/errors";
 import { PLAN_PATH } from "../lib/mealPlan";
 import { usePlanChanges } from "./planChanges";
 
@@ -10,6 +12,7 @@ import { usePlanChanges } from "./planChanges";
 export function Wishes({ viewer }: { viewer: Doc<"members"> }) {
   const { typed, type, wish, takeBackWish } = usePlanChanges();
   const answer = useQuery(api.meals.wishes, {});
+  const [error, setError] = useState<string | null>(null);
   const text = typed[PLAN_PATH] ?? "";
   if (!answer) return null;
   const { wishes, add } = answer;
@@ -17,10 +20,15 @@ export function Wishes({ viewer }: { viewer: Doc<"members"> }) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const words = text.trim();
-    if (words === "") return;
-    type(PLAN_PATH, "");
-    wish({ food: { kind: "words", words }, name: words });
+    if (text.trim() === "") return;
+    try {
+      const food = parseFood({ kind: "words", words: text });
+      setError(null);
+      type(PLAN_PATH, "");
+      wish({ food, name: food.kind === "words" ? food.words : text });
+    } catch (err) {
+      setError(userMessage(err));
+    }
   }
 
   function takeBack(one: (typeof wishes)[number]) {
@@ -41,6 +49,7 @@ export function Wishes({ viewer }: { viewer: Doc<"members"> }) {
           </button>
         </form>
       )}
+      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       {add === "propose" && <p className="meta">A Parent looks at it first.</p>}
       {wishes.length > 0 && (
         <ul aria-label="Wishes" className="list">

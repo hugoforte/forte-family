@@ -1,8 +1,8 @@
 import { ConvexError } from "convex/values";
-import { decideMeal, isSameEating, isSameFood, parseEating, parseFood, parsePlace, PLAN_DAYS, requirePlanDay, type Eating, type Food, type MealPlace } from "../../convex/lib/mealRules";
+import { decideMeal, isOver, isSameEating, isSameFood, parseEating, parseFood, parsePlace, PLAN_DAYS, requirePlanDay, type Eating, type Food, type MealPlace } from "../../convex/lib/mealRules";
 import { decideItem } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
-import { mealPart, refresh, shop, startShop, viewerNow, type StoredItem, type StoredRecipe } from "./shoppingBackend";
+import { mealPart, recipeElsewhere, refresh, shop, startShop, viewerNow, type StoredItem, type StoredRecipe } from "./shoppingBackend";
 import { dana, kim, mia, theo } from "./taskBackend";
 
 // The Meal Plan and the Wishes of the same made-up Family, beside its Shopping List and
@@ -44,7 +44,9 @@ function answer(name: string, args: Record<string, unknown>, isOff: boolean): un
   if (name === "meals:dinner") {
     if (isOff) return null;
     const dinner = kitchen.meals.find((one) => one.day === args.day && one.slot === "dinner");
-    return dinner ? { name: nameOf(dinner) } : kitchen.meals.length > 0 ? { name: null } : null;
+    // As LATELY_DAYS in convex/lib/meals.ts.
+    const isUsed = kitchen.meals.some((one) => one.day >= (args.day as number) - 14);
+    return dinner ? { name: nameOf(dinner) } : isUsed ? { name: null } : null;
   }
   if (isOff) return new ConvexError("No Access to Food");
   if (name === "meals:wishes") {
@@ -62,8 +64,30 @@ const dishOf = (food: Food): Dish => {
   const recipe = food.kind === "words" ? shop.recipes.find((one) => wordsOf(one.name) === wordsOf(food.words)) : undefined;
   return recipe ? { kind: "recipe", recipeId: recipe._id } : food;
 };
+const words = (dish: Dish): Dish => ({ kind: "words", words: nameOf(dish) });
+const isWishFor = (wish: Dish, dish: Dish) => isSameFood(wish, dish) || isSameFood(wish, words(dish));
+function fulfill(dish: Dish): string[] {
+  const wishedBy = kitchen.wishes.filter((wish) => isWishFor(wish, dish)).map(({ memberId }) => memberId);
+  kitchen.wishes = kitchen.wishes.filter((wish) => !isWishFor(wish, dish));
+  return [...new Set(wishedBy)];
+}
+function wishAgain({ day, kind, recipeId, words, wishedBy = [] }: StoredMeal) {
+  if (isOver(day, Date.now())) return;
+  const dish = kind === "words" ? dishOf({ kind, words: words ?? "" }) : { kind, recipeId, words };
+  for (const memberId of wishedBy) {
+    if (!kitchen.wishes.some((wish) => wish.memberId === memberId && isWishFor(wish, dish))) kitchen.wishes = [...kitchen.wishes, { ...dish, _id: `wish${++made}`, memberId }];
+  }
+}
+// What another Member does with a Recipe: its Meals and Wishes keep its name as words.
+export function recipeDeletedElsewhere(recipeId: string) {
+  const left = <D extends Dish>(one: D): D => (one.recipeId === recipeId ? { ...one, recipeId: undefined, ...words(one) } : one);
+  kitchen.meals = kitchen.meals.map(left);
+  kitchen.wishes = kitchen.wishes.map(left).filter((wish, i, all) => all.findIndex((one) => one.memberId === wish.memberId && isSameFood(one, wish)) === i);
+  recipeElsewhere(recipeId, null);
+}
 const at = ({ day, slot }: MealPlace) => kitchen.meals.find((one) => one.day === day && one.slot === slot);
 const put = (_id: string, next: StoredMeal | null) => void (kitchen.meals = kitchen.meals.flatMap((one) => (one._id !== _id ? [one] : next ? [{ ...next, version: one.version + 1 }] : [])));
+const next = ({ _id, version }: StoredMeal) => ({ mealId: _id, version: version + 1 });
 function opened({ mealId, version }: { mealId: string; version: number }): StoredMeal {
   const row = kitchen.meals.find(({ _id }) => _id === mealId);
   if (!row) throw new ConvexError("This Meal is not on the plan any more");
@@ -82,10 +106,8 @@ function apply(name: string, raw: unknown): unknown {
     if (decideMeal(viewer, "plan") === "propose") return { status: "proposed" };
     requirePlanDay(place.day, Date.now());
     if (there) return { status: "applied" };
-    const wishedBy = kitchen.wishes.filter((wish) => isSameFood(wish, dish)).map(({ memberId }) => memberId);
-    kitchen.wishes = kitchen.wishes.filter((wish) => !isSameFood(wish, dish));
     const _id = `meal${++made}`;
-    kitchen.meals = [...kitchen.meals, { ...place, ...dish, ...who, _id, version: 1, plannedBy: viewer.memberId, wishedBy }];
+    kitchen.meals = [...kitchen.meals, { ...place, ...dish, ...who, _id, version: 1, plannedBy: viewer.memberId, wishedBy: fulfill(dish) }];
     return { status: "applied", meal: { mealId: _id, version: 1 } };
   }
   if (name === "meals:change") {
@@ -93,8 +115,11 @@ function apply(name: string, raw: unknown): unknown {
     if (decideMeal(viewer, "change") === "propose") return { status: "proposed" };
     const dish = args.food === undefined ? row : dishOf(parseFood(args.food));
     const who = args.who === undefined ? { eaters: row.eaters, servings: row.servings } : { eaters: undefined, servings: undefined, ...parseEating(args.who) };
-    if (!isSameFood(row, dish) || !isSameEating(row, who)) put(row._id, { ...row, kind: dish.kind, recipeId: dish.recipeId, words: dish.words, ...who });
-    return { status: "applied" };
+    const isOther = !isSameFood(row, dish);
+    if (!isOther && isSameEating(row, who)) return { status: "applied" };
+    if (isOther) wishAgain(row);
+    put(row._id, { ...row, ...who, ...(isOther && { kind: dish.kind, recipeId: dish.recipeId, words: dish.words, plannedBy: viewer.memberId, byAgent: undefined, wishedBy: fulfill(dish) }) });
+    return { status: "applied", meal: next(row) };
   }
   if (name === "meals:move") {
     const [row, place] = [opened(args), parsePlace(raw)];
@@ -103,17 +128,18 @@ function apply(name: string, raw: unknown): unknown {
     if (decideMeal(viewer, "change") === "propose") return { status: "proposed" };
     put(row._id, { ...row, ...place });
     if (there) put(there._id, { ...there, day: row.day, slot: row.slot });
-    return { status: "applied" };
+    return { status: "applied", meal: next(row), ...(there && { other: next(there) }) };
   }
   if (name === "meals:takeOff") {
     const row = opened(args);
     if (decideMeal(viewer, "takeOff") === "propose") return { status: "proposed" };
     put(row._id, null);
+    wishAgain(row);
     return { status: "applied" };
   }
   if (name === "meals:wish") {
     const dish = dishOf(parseFood(raw));
-    if (kitchen.wishes.some((one) => one.memberId === viewer.memberId && isSameFood(one, dish))) return { status: "already" };
+    if (kitchen.wishes.some((one) => one.memberId === viewer.memberId && isWishFor(one, dish))) return { status: "already" };
     if (decideItem(viewer, "add") === "propose") return { status: "proposed" };
     kitchen.wishes = [...kitchen.wishes, { ...dish, _id: `wish${++made}`, memberId: viewer.memberId as string }];
     return { status: "applied" };

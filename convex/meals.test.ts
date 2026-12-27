@@ -7,7 +7,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import { KEPT_DAYS, MAX_DAYS_AHEAD, MAX_WISHES, PLAN_DAYS, SLOTS, type Food } from "./lib/mealRules";
-import { addWish, MEAL_CHANGED, NO_SUCH_MEAL, NO_SUCH_WISH, PLANNED_SINCE, planMeal, readDinner, readPlan, readWishes, type ChangeMeal, type MoveMeal, type PlanMeal } from "./lib/meals";
+import { addWish, changeMeal, MEAL_CHANGED, moveMeal, NO_SUCH_MEAL, NO_SUCH_WISH, PLANNED_SINCE, planMeal, readDinner, readPlan, readWishes, type ChangeMeal, type MoveMeal, type PlanMeal } from "./lib/meals";
 import { applyOrPropose } from "./lib/proposals";
 import { NO_SUCH_RECIPE } from "./lib/recipes";
 import { describeActivity } from "../src/lib/activity";
@@ -91,17 +91,17 @@ const CALLS: Record<string, Call> = {
   },
   "change, the food": {
     call: (as, { stew }) => as.mutation(api.meals.change, { mealId: stew, version: 1, food: say("Curry-word") }),
-    core: (ctx, caller, { stew }) => applyOrPropose(ctx, caller, "meal.change", { mealId: stew, version: 1, food: say("Curry-word") }),
+    core: (ctx, caller, { stew }) => changeMeal(ctx, caller, { mealId: stew, version: 1, food: say("Curry-word") }),
     ...PLANNED,
   },
   "change, who eats": {
     call: (as, { stew }) => as.mutation(api.meals.change, { mealId: stew, version: 1, who: { servings: 6 } }),
-    core: (ctx, caller, { stew }) => applyOrPropose(ctx, caller, "meal.change", { mealId: stew, version: 1, who: { servings: 6 } }),
+    core: (ctx, caller, { stew }) => changeMeal(ctx, caller, { mealId: stew, version: 1, who: { servings: 6 } }),
     ...PLANNED,
   },
   "move": {
     call: (as, { stew }) => as.mutation(api.meals.move, { mealId: stew, version: 1, day: WED, slot: "dinner" }),
-    core: (ctx, caller, { stew }) => applyOrPropose(ctx, caller, "meal.move", { mealId: stew, version: 1, day: WED, slot: "dinner" }),
+    core: (ctx, caller, { stew }) => moveMeal(ctx, caller, { mealId: stew, version: 1, day: WED, slot: "dinner" }),
     ...PLANNED,
   },
   "takeOff": {
@@ -335,9 +335,10 @@ describe("a change of a Meal", () => {
   it("is refused to whoever saw the Meal as it was, and one of nothing changes nothing", async () => {
     const f = await family();
     const before = await everything(f);
-    await change(f, { mealId: f.meals.stew, version: 1, food: say("stew-WORD"), who: { eaters: [], servings: undefined } });
+    // Without the Meal: there is nothing to take back, and the next version is somebody else's.
+    expect(await change(f, { mealId: f.meals.stew, version: 1, food: say("stew-WORD"), who: { eaters: [], servings: undefined } })).toEqual({ status: "applied" });
     expect(await everything(f)).toBe(before);
-    await change(f, { mealId: f.meals.stew, version: 1, food: say("Curry") }, "alex");
+    expect(await change(f, { mealId: f.meals.stew, version: 1, food: say("Curry") }, "alex")).toEqual({ status: "applied", meal: { mealId: f.meals.stew, version: 2 } });
     for (const late of [change(f, { mealId: f.meals.stew, version: 1, food: say("Pasta") }), move(f, { mealId: f.meals.stew, version: 1, day: WED }), f.as.pat.mutation(api.meals.takeOff, { mealId: f.meals.stew, version: 1 })]) {
       expect(await refusal(late)).toBe(MEAL_CHANGED);
     }
@@ -388,7 +389,7 @@ describe("a move", () => {
   it("puts a Meal on an empty day as it is, and back", async () => {
     const f = await family();
     await change(f, { mealId: f.meals.stew, version: 1, who: { servings: 3 } });
-    expect(await move(f, { mealId: f.meals.stew, version: 2, day: WED, slot: "lunch" })).toEqual({ status: "applied" });
+    expect(await move(f, { mealId: f.meals.stew, version: 2, day: WED, slot: "lunch" })).toEqual({ status: "applied", meal: { mealId: f.meals.stew, version: 3 } });
     expect(await mealOn(f, WED)).toMatchObject({ _id: f.meals.stew, slot: "lunch", version: 3, servings: 3, plannedBy: { name: "Pat" } });
     await move(f, { mealId: f.meals.stew, version: 3, day: MON });
     expect(await lookOf(f)).toEqual(["0 dinner Stew-word", "1 dinner Tacos-word"]);
@@ -396,7 +397,8 @@ describe("a move", () => {
 
   it("onto a day that has one makes the two change places", async () => {
     const f = await family();
-    await move(f, { mealId: f.meals.stew, version: 1, day: TUE, other: { mealId: f.meals.tacos, version: 1 } });
+    const [meal, other] = [{ mealId: f.meals.stew, version: 2 }, { mealId: f.meals.tacos, version: 2 }];
+    expect(await move(f, { mealId: f.meals.stew, version: 1, day: TUE, other: { mealId: f.meals.tacos, version: 1 } })).toEqual({ status: "applied", meal, other });
     expect(await lookOf(f)).toEqual(["0 dinner Tacos-word", "1 dinner Stew-word"]);
     expect([(await mealOn(f, MON)).version, (await mealOn(f, TUE)).version]).toEqual([2, 2]);
   });
@@ -407,11 +409,15 @@ describe("a move", () => {
     expect(await lookOf(f)).toEqual(["0 dinner Stew-word", "1 dinner Tacos-word"]);
     // One that is gone by now leaves its day free.
     await f.as.pat.mutation(api.meals.takeOff, { mealId: f.meals.tacos, version: 1 });
-    await move(f, { mealId: f.meals.stew, version: 1, day: TUE, other: { mealId: f.meals.tacos, version: 1 } });
+    expect(await move(f, { mealId: f.meals.stew, version: 1, day: TUE, other: { mealId: f.meals.tacos, version: 1 } })).toEqual({ status: "applied", meal: { mealId: f.meals.stew, version: 2 } });
     expect(await lookOf(f)).toEqual(["1 dinner Stew-word"]);
     const before = await everything(f);
-    await move(f, { mealId: f.meals.stew, version: 2, day: TUE });
+    expect(await move(f, { mealId: f.meals.stew, version: 2, day: TUE })).toEqual({ status: "applied" });
     expect(await everything(f)).toBe(before);
+    // So does one that somebody moved meanwhile, which this move did not change.
+    const soup = await put(f, { day: THU, words: "Soup" });
+    await move(f, { mealId: soup, version: 1, day: MON }, "alex");
+    expect(await move(f, { mealId: f.meals.stew, version: 2, day: THU, other: { mealId: soup, version: 1 } })).toEqual({ status: "applied", meal: { mealId: f.meals.stew, version: 3 } });
   });
 
   it("brings one that nobody cooked to a day to come, but puts no other one on a day that is over", async () => {
@@ -460,8 +466,30 @@ describe("a Wish", () => {
     await setAccess(f, { kind: "member", memberId: f.ids.sam }, "suggest");
     expect(await wish(f, "sam", say("Waffles"))).toBe("proposed");
     await wishFor(f, f.ids.sam, { words: "waffles" });
+    // Also when they have as many as they may by then: this yes adds none.
+    for (let i = 2; i < MAX_WISHES; i++) await wishFor(f, f.ids.sam, { words: `Wish ${i}` });
     await decide(f, "Wish for Waffles");
-    expect(await wishesOf(f)).toEqual(["Sam: Pizza-word", "Sam: waffles"]);
+    expect((await wishesOf(f)).slice(0, 3)).toEqual(["Sam: Pizza-word", "Sam: waffles", "Sam: Wish 2"]);
+    expect(await wishesOf(f)).toHaveLength(MAX_WISHES);
+  });
+
+  it("in words and for the Recipe of that name is one Wish of a Member", async () => {
+    const f = await family();
+    const { recipeId } = await f.as.alex.mutation(api.recipes.add, { name: "Pizza-WORD" });
+    const recipe: Food = { kind: "recipe", recipeId: recipeId! };
+    for (const food of [recipe, say("pizza-word")]) expect(await wish(f, "sam", food)).toBe("already");
+    expect(await wish(f, "robin", recipe)).toBe("applied");
+    expect(await wishesOf(f)).toEqual(["Sam: Pizza-word", "Robin: Pizza-WORD"]);
+    // One that comes back too, whichever of the two the Meal had.
+    for (const over of [{ kind: "recipe", words: undefined, recipeId }, { words: "Pizza-word" }]) {
+      const mealId = await put(f, { day: THU, wishedBy: [f.ids.sam, f.ids.robin], ...over });
+      await f.as.pat.mutation(api.meals.takeOff, { mealId, version: 1 });
+      expect(await wishesOf(f)).toEqual(["Sam: Pizza-word", "Robin: Pizza-WORD"]);
+    }
+    // And once that Recipe is deleted.
+    await wishFor(f, f.ids.robin, { words: "pizza-word" });
+    await f.as.alex.mutation(api.recipes.remove, { recipeId: recipeId!, version: 1 });
+    expect(await wishesOf(f)).toEqual(["Sam: Pizza-word", "Robin: pizza-word"]);
   });
 
   it("is fulfilled by its food on the plan, whoever puts it there, and the Meal says whose it was", async () => {
@@ -511,11 +539,21 @@ describe("a Wish", () => {
     const eaten = await put(f, { day: MON - 2, wishedBy: [f.ids.robin] });
     await f.as.pat.mutation(api.meals.takeOff, { mealId: eaten, version: 1 });
     expect(await wishesOf(f)).toEqual(["Sam: Pizza-word"]);
-    // Nobody gets more than they may have.
-    const last = await put(f, { day: MON - 1, wishedBy: [f.ids.robin] });
+  });
+
+  it("comes back also to a Member who has as many as they may by then, and goes with them", async () => {
+    const f = await family();
+    const ofRobin = async () => (await wishesOf(f)).filter((one) => one.startsWith("Robin"));
+    const [off, other] = [await put(f, { day: MON - 1, wishedBy: [f.ids.robin] }), await put(f, { day: WED, words: "Curry-word", wishedBy: [f.ids.robin] })];
     for (let i = 0; i < MAX_WISHES; i++) await wishFor(f, f.ids.robin, { words: `Wish ${i}` });
-    await f.as.pat.mutation(api.meals.takeOff, { mealId: last, version: 1 });
-    expect((await wishesOf(f)).filter((one) => one.startsWith("Robin"))).toHaveLength(MAX_WISHES);
+    await f.as.pat.mutation(api.meals.takeOff, { mealId: off, version: 1 });
+    await change(f, { mealId: other, version: 1, food: say("Soup") });
+    expect((await ofRobin()).slice(MAX_WISHES)).toEqual(["Robin: Stew-word", "Robin: Curry-word"]);
+    // The last of them is one that they have, and a new one waits for room.
+    expect(await wish(f, "robin", say("curry-word"))).toBe("already");
+    expect(await refusal(wish(f, "robin", say("One more")))).toBe(`A Member has at most ${MAX_WISHES} Wishes. Take one back first`);
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.robin });
+    expect(await wishesOf(f)).toEqual(["Sam: Pizza-word"]);
   });
 });
 
