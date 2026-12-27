@@ -22,6 +22,14 @@ const rowsOf = (ctx: QueryCtx, ownerId: Id<"members">) =>
     .withIndex("by_owner", (q) => q.eq("ownerId", ownerId))
     .order("desc");
 
+// Of those that are not kept any more, the keys alone.
+const pastOf = (ctx: QueryCtx, ownerId: Id<"members">) => ctx.db.query("taskImportKeys").withIndex("by_owner_key", (q) => q.eq("ownerId", ownerId));
+const isPast = async (ctx: QueryCtx, ownerId: Id<"members">, key: string): Promise<boolean> =>
+  (await ctx.db
+    .query("taskImportKeys")
+    .withIndex("by_owner_key", (q) => q.eq("ownerId", ownerId).eq("key", key))
+    .first()) !== null;
+
 const tasksWords = (count: number) => (count === 1 ? "1 Task" : `${count} Tasks`);
 
 // What the preview needs: the words that are there already, and how many fit.
@@ -42,7 +50,7 @@ export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): P
   // What an earlier call read of it already. Without its row, or with an older one from
   // a Backup, the rest would be kept as the whole list.
   const skip = (row?.read ?? 0) - lines.from;
-  if (skip < 0) throw new ConvexError("What came in of this list so far is not known any more. Stop here and bring in the rest anew");
+  if (skip < 0 || (!row && (await isPast(ctx, member._id, lines.key)))) throw new ConvexError("What came in of this list so far is not known any more. Stop here and bring in the rest anew");
   if (row && skip >= lines.titles.length) return { read: row.read, came: row.came, isFull: false };
 
   const { taskIds, isFull, isSeen, projectId, ...found } = await insertLines(ctx, member, { ...lines, titles: lines.titles.slice(skip) });
@@ -56,7 +64,10 @@ export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): P
   // they push out none that can be taken back.
   if (!row || (row.came === 0 && came > 0)) {
     const alike = rows.filter((other) => (other.came > 0) === (came > 0));
-    for (const old of alike.slice(KEPT_IMPORTS - 1)) await ctx.db.delete("taskImports", old._id);
+    for (const old of alike.slice(KEPT_IMPORTS - 1)) {
+      await ctx.db.insert("taskImportKeys", { ownerId: member._id, key: old.key });
+      await ctx.db.delete("taskImports", old._id);
+    }
   }
   if (row) {
     if (row.activityId && taskIds.length > 0) await changeSummary(ctx, row.activityId, tasksWords(came));
@@ -114,4 +125,5 @@ export async function noteWanted(ctx: MutationCtx, { _id, ownerId }: Doc<"tasks"
 // Of a Member who leaves. Their Tasks go another way (releaseTasksOf in tasks.ts).
 export async function forgetImportsOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
   for (const { _id } of await rowsOf(ctx, memberId).collect()) await ctx.db.delete("taskImports", _id);
+  for (const { _id } of await pastOf(ctx, memberId).collect()) await ctx.db.delete("taskImportKeys", _id);
 }

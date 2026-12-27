@@ -22,11 +22,11 @@ describe("the way to a table of Tasks", () => {
     expect([...sources["lib/projectTemplates.ts"].matchAll(/\bdb\s*\.\s*\w+\(\s*"(\w+)"/g)].map(([, table]) => table).filter((table) => !table.startsWith("projectTemplate"))).toEqual([]);
   });
 
-  it("is not a file that keeps something beside them: what each Member settled and brought in, the order in a section, what was one that repeated, and what became a Chore. Each has that table alone, and alone has it", () => {
+  it("is not a file that keeps something beside them: what each Member settled and brought in, the order in a section, what was one that repeated, and what became a Chore. Each has its own tables alone, and alone has them", () => {
     const tables = (path: string) => new Set([...sources[path].matchAll(/\bdb\s*\.\s*\w+\(\s*"(\w+)"/g)].map(([, table]) => table));
-    for (const table of ["taskReminders", "taskImports", "taskOrders", "taskSeries", "taskChores"]) {
-      expect([...tables(`lib/${table}.ts`)]).toEqual([table]);
-      expect(Object.keys(sources).filter((path) => tables(path).has(table))).toEqual([`lib/${table}.ts`]);
+    for (const own of [["taskReminders"], ["taskImports", "taskImportKeys"], ["taskOrders"], ["taskSeries"], ["taskChores"]]) {
+      expect([...tables(`lib/${own[0]}.ts`)].sort()).toEqual([...own].sort());
+      for (const table of own) expect(Object.keys(sources).filter((path) => tables(path).has(table))).toEqual([`lib/${own[0]}.ts`]);
     }
   });
 

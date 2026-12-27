@@ -911,6 +911,13 @@ export default defineSchema({
     activityId: v.optional(v.id("activity")),
   }).index("by_owner", ["ownerId"]),
 
+  // The keys of those from before the last ones, for as long as the Member is here:
+  // a part of such a list that is sent again, however late, adds nothing.
+  taskImportKeys: defineTable({
+    ownerId: v.id("members"),
+    key: v.string(),
+  }).index("by_owner_key", ["ownerId", "key"]),
+
   // Project Templates (ADR-0014): what a new Project starts with
   // (lib/projectTemplates.ts). A template is a copy: it does not say which Project it
   // came from, nor a Project which template. In three tables of their own, so that a
