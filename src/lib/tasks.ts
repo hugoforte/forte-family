@@ -199,7 +199,7 @@ export function seenText({ owner: addedBy, shownTo, project }: { owner?: Named; 
 }
 
 // "Theo and Mia"
-const inWords = (parts: string[]) => new Intl.ListFormat("en-US").format(parts);
+export const inWords = (parts: string[]) => new Intl.ListFormat("en-US").format(parts);
 const names = (who: readonly Named[]) => inWords(who.map(({ name }) => name));
 
 // What is asked before something is shown in another way, by name: who will see it

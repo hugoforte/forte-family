@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
@@ -9,9 +8,12 @@ import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { ProjectDot } from "../design/tasksUi";
 import { userMessage } from "../lib/errors";
-import { askBeforeShowing, COLOR_NAMES, leavingText, seenChoices, seenText, tasksText } from "../lib/tasks";
+import { newKey } from "../lib/newKey";
+import { askBeforeShowing, COLOR_NAMES, inWords, leavingText, seenChoices, seenText, tasksText } from "../lib/tasks";
 import { LineFields } from "./LineFields";
+import { OtherForm, SubmitButton } from "./openForm";
 import { toldOf, useOpenProject, type Project, type TypedProject } from "./openProject";
+import { choicesFor, pickedOf, startsAt, useTemplates, type TemplateRow } from "./openTemplate";
 import { Fact } from "./TaskFacts";
 
 type Props = {
@@ -33,6 +35,10 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
   const members = useQuery(api.members.list, {});
   const add = useMutation(api.projects.add);
   const edit = useMutation(api.projects.change);
+  const start = useMutation(api.projectTemplates.start);
+  const templates = useTemplates(opened === null);
+  const template = opened === null ? templates?.find(({ _id }) => _id === typed.templateId) : undefined;
+  const isFrom = opened === null && typed.templateId !== "";
 
   const current = live && !(live instanceof Error) ? live : opened;
   const changed = current !== null && opened !== null && current.version !== opened.version;
@@ -46,26 +52,39 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
     heading.current?.focus();
   }, []);
 
-  const type = (what: Partial<TypedProject>) => change({ typed: { ...typed, ...what } });
+  const type = (what: Partial<TypedProject>) => change({ typed: { ...typed, key: "", ...what } });
+  function startFrom(templateId: string) {
+    const from = templates?.find(({ _id }) => _id === templateId);
+    type({ templateId, ...(from && { shownTo: startsAt(viewer, from, typed.shownTo) }) });
+  }
 
   const mayChoose = opened === null || opened.mayChooseWhoSees;
   const ofChild = opened?.ownerRole === "child" && opened.ownerId !== viewer._id;
-  const choices = seenChoices(ofChild ? "child" : viewer.role, ofChild ? opened.owner?.name : undefined);
+  const all = seenChoices(ofChild ? "child" : viewer.role, ofChild ? opened.owner?.name : undefined);
+  // It starts with nobody who does not see its template.
+  const choices = template ? choicesFor(viewer, members ?? [], template) : all;
+  const shownTo = pickedOf(choices, typed.shownTo);
   const isShownAnew = opened !== null && typed.shownTo !== form.start.shownTo;
   const asks = opened === null ? asksToAdd : opened.change === "propose" || (isShownAnew && opened.show === "propose");
   // One without a name is not kept.
   const sections = typed.sections.filter(({ title }) => title.trim() !== "");
   const losesSection = opened !== null && opened.sections.some(({ id }) => !sections.some((line) => line.id === id));
 
+  // The button waits for what a new one is made of, and for all that the question
+  // below names and counts: Project.tsx asks for every Task once somebody else is to
+  // see it.
+  const count = current ? current.openCount + current.doneCount : 0;
+  const tasks = current ? [...current.tasks, ...current.done] : [];
+  const waitsForStart = isFrom && (!templates || !members);
+  const waitsForQuestion = isShownAnew && (!members || (tasks.length < count && !(live instanceof Error)));
+  const waits = waitsForStart || waitsForQuestion;
+
   // What is asked first: the Project takes its Tasks along when others see it.
   function agree(): boolean {
     if (!isShownAnew || !current) return true;
-    if (!members) throw new ConvexError("The Family did not load yet. Try again in a moment");
-    const count = current.openCount + current.doneCount;
+    if (!members) return false;
     const what = `“${current.name}”${count === 0 ? "" : ` and its ${tasksText(count)}`}`;
-    // Project.tsx asks for all of them once somebody else is to see it.
-    const tasks = [...current.tasks, ...current.done];
-    if (tasks.length < count) throw new ConvexError("The Tasks did not load yet. Try again in a moment");
+    if (tasks.length < count) throw new ConvexError("The Tasks could not load. Try again in a moment");
     const will = { ...current, shownTo: typed.shownTo };
     const question = askBeforeShowing(members, what, current, will, leavingText(members, tasks, current, will));
     return question === null || window.confirm(question);
@@ -73,20 +92,28 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (saving || waits) return;
     try {
       if (!agree()) return;
+      // A press that was sent before is sent again also without its template: only the
+      // backend knows by the key whether it added the Project before the answer got
+      // lost. If it did not, it says that the template is gone.
+      if (isFrom && !template && typed.key === "") throw new ConvexError("You can no longer open that template. Start from another one, or from nothing");
       const fields = {
         name: typed.name.trim(),
         color: typed.color,
         sections: sections.map(({ id, title }) => ({ ...(id && opened && { id }), name: title.trim() })),
       };
-      change({ saving: true, error: null });
+      // The same press, sent again after an answer got lost, starts no second one.
+      const key = typed.key || newKey();
+      change({ typed: { ...typed, key }, saving: true, error: null });
       // The version the form opened with, so a change made while it is open is
       // refused rather than overwritten; and the Tasks that the question was about.
       const { status } = opened
         ? await edit({ projectId: opened._id, version: opened.version, ...fields, ...(isShownAnew && current && { shownTo: typed.shownTo, ...toldOf(current) }) })
-        : await add({ ...fields, shownTo: typed.shownTo });
+        : isFrom
+          ? await start({ templateId: typed.templateId, version: template?.version ?? 1, key, name: fields.name, color: fields.color, shownTo })
+          : await add({ ...fields, shownTo });
       close();
       onDone(status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : `“${fields.name}” was added.`);
     } catch (err) {
@@ -109,6 +136,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
       <form onSubmit={submit} autoComplete="off" aria-label={title} className="card form gap-4">
         {form.loads > 0 && <LoadedCurrent key={form.loads} changed={changed} />}
         {kept && <p role="status" className="form-msg status-msg lost-msg">You wrote this and did not save it yet.</p>}
+        {opened === null && (isFrom || (templates && templates.length > 0)) && <StartFrom templates={templates} value={typed.templateId} onChange={startFrom} disabled={saving} />}
         <label className="field">
           <span>Name</span>
           <input required autoComplete="off" value={typed.name} onChange={(e) => type({ name: e.target.value })} readOnly={saving} className="input" />
@@ -117,7 +145,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
           {mayChoose && (
             <label className="field">
               <span>Who sees it</span>
-              <select value={typed.shownTo} onChange={(e) => type({ shownTo: e.target.value as TaskShownTo })} disabled={saving} className="select">
+              <select value={shownTo} onChange={(e) => type({ shownTo: e.target.value as TaskShownTo })} disabled={saving} className="select">
                 {choices.map(([value, name]) => (
                   <option key={value} value={value}>
                     {name}
@@ -139,8 +167,12 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
             </select>
           </label>
         </div>
-        {mayChoose && <p className="meta">Whoever sees the Project sees every Task in it.</p>}
-        <LineFields legend="Sections (optional)" one="section" value={typed.sections} onChange={(sections) => type({ sections })} disabled={saving} canMove />
+        {mayChoose && (
+          <p className="meta">
+            Whoever sees the Project sees every Task in it.{choices.length < all.length && " Not everyone sees this template, so the Project starts with nobody who does not."}
+          </p>
+        )}
+        {!isFrom && <LineFields legend="Sections (optional)" one="section" value={typed.sections} onChange={(sections) => type({ sections })} disabled={saving} canMove />}
         {losesSection && <p className="meta">The Tasks of a section that you remove stay in the Project.</p>}
         {gone ? (
           <div className="card warn">
@@ -165,17 +197,42 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
         )}
         <NoConnection saving={saving} />
         <div className="btn-row">
-          {!gone && (
-            <button type="submit" aria-disabled={saving} className="btn btn-primary btn-lg">
-              {saving ? "Saving…" : asks ? "Send to a Parent" : opened ? "Save" : "Add"}
-            </button>
-          )}
+          {!gone && <SubmitButton saving={saving} waits={waits}>{asks ? "Send to a Parent" : opened ? "Save" : "Add"}</SubmitButton>}
           <button type="button" disabled={saving} onClick={cancel} className="btn btn-secondary btn-lg">
             Cancel
           </button>
         </div>
         {asks && <p className="meta">A Parent looks at it first. Nothing changes until a Parent says yes.</p>}
       </form>
+    </>
+  );
+}
+
+// What a new Project starts from, and what it gets of that.
+function StartFrom({ templates: loaded, value, onChange, disabled }: { templates: TemplateRow[] | undefined; value: string; onChange: (templateId: string) => void; disabled: boolean }) {
+  const templates = loaded ?? [];
+  const template = templates.find(({ _id }) => _id === value);
+  const sections = template?.sections.map(({ name }) => name) ?? [];
+  const parts = template && [...(template.taskCount > 0 ? [tasksText(template.taskCount)] : []), ...(sections.length > 0 ? [`the ${sections.length === 1 ? "section" : "sections"} ${inWords(sections)}`] : [])];
+  return (
+    <>
+      <label className="field">
+        <span>Start from</span>
+        <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="select">
+          <option value="">Nothing</option>
+          {value !== "" && !template && <option value={value}>{loaded ? "A template that is not here" : "Loading…"}</option>}
+          {templates.map(({ _id, name }) => (
+            <option key={_id} value={_id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {template && (
+        <p className="meta">
+          It gets {inWords(parts!)}.{template.taskCount > 0 && ` ${template.taskCount === 1 ? "The Task is" : "The Tasks are"} for Anyone and without a date.`}
+        </p>
+      )}
     </>
   );
 }
@@ -188,13 +245,4 @@ export function useOtherProject(whose: string): string | null {
 
 export const pathOfProjectForm = (whose: string | undefined) => (whose === "new" ? "/tasks/projects" : `/tasks/project/${whose}`);
 
-export function OtherProject({ whose }: { whose: string }) {
-  return (
-    <div className="card warn">
-      <p className="meta">You wrote something about another Project and did not save it yet. Save or cancel that one first.</p>
-      <Link to={pathOfProjectForm(whose)} className="btn btn-secondary btn-block">
-        Go back to it
-      </Link>
-    </div>
-  );
-}
+export const OtherProject = ({ whose }: { whose: string }) => <OtherForm what="Project" to={pathOfProjectForm(whose)} />;

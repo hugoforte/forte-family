@@ -4,6 +4,7 @@ import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import { MAX_LINES_AT_ONCE, type Lines, type TaskShownTo } from "../../convex/lib/taskRules";
 import { userMessage } from "../lib/errors";
+import { newKey } from "../lib/newKey";
 import type { Unsaved } from "./openForm";
 
 // A pasted list that is not brought in yet, and one that is on its way. Both are
@@ -113,8 +114,8 @@ export function OpenPasteProvider({ children }: { children: ReactNode }) {
       send,
       bringIn: (titles: string[], over: number, place: Place) => {
         setArrived(null);
-        // Made up here, so that each line comes in once, however often it is sent.
-        void send({ key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`, titles, over, place, read: 0, came: 0, problem: null });
+        // Each line comes in once, however often it is sent.
+        void send({ key: newKey(), titles, over, place, read: 0, came: 0, problem: null });
       },
       stop: () => {
         letGo();

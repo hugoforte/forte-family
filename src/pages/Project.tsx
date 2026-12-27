@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useConvex, useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -14,8 +14,9 @@ import { countText, sectionsOf, seenText, tasksText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
 import { Board, SortByDay } from "./Board";
 import { NewTaskForm } from "./NewTaskForm";
-import { useFormOnPage } from "./openForm";
+import { OtherForm, useFormOnPage } from "./openForm";
 import { toldOf, useOpenProject, type Project } from "./openProject";
+import { pathOfTemplateForm, templateOf, useOpenTemplate, useOtherTemplate, whoseFrom } from "./openTemplate";
 import { OtherProject, ProjectForm, useOtherProject } from "./ProjectForm";
 import { PROJECTS_PATH } from "./Projects";
 import { Waiting } from "./Task";
@@ -25,6 +26,7 @@ import { MoveNews, useMoves } from "./taskMoves";
 import { TickProblem, useTaskRows } from "./TaskRows";
 import { DoneTasks } from "./Tasks";
 import { useTicks } from "./taskTicks";
+import { SaveTemplateForm } from "./TemplateForm";
 
 const PROPOSED = "Sent to a Parent as a Proposal.";
 const DONE_SHOWN = 20;
@@ -66,6 +68,8 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   const navigate = useNavigate();
   const [isDeleting, setDeleting] = useState(false);
   const { isHere, isShown, view } = useFormOnPage(open, id);
+  const template = useOpenTemplate();
+  const saving = useFormOnPage(template, whoseFrom(id));
 
   // What came of the last change is news until the Member goes to another page.
   useEffect(() => () => put({ message: null }), []);
@@ -131,6 +135,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   }
 
   if (isHere) return <ProjectForm viewer={viewer} live={live} onDone={say} />;
+  if (saving.isHere) return <SaveTemplateForm viewer={viewer} project={live} onDone={say} />;
   if (isDeleting) return <Waiting>Deleting…</Waiting>;
   if (live === undefined) return <Waiting>Loading…</Waiting>;
   if (live instanceof Error) {
@@ -163,13 +168,40 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
         onFinish={() => void finish(live)}
         onDelete={() => void deleteIt(live)}
         onShowDone={() => setDoneShown(MAX_IN_PROJECT)}
+        template={
+          // After a save the news takes the focus, far above this button, and after
+          // Cancel there is none: the button has it back.
+          <div ref={message === null ? saving.view : undefined} className="contents">
+            <SaveAsTemplate
+              project={live}
+              onOpen={() => {
+                put({ message: null });
+                template.open(whoseFrom(id), null, { start: templateOf(live, viewer), opener: whoseFrom(id) });
+              }}
+            />
+          </div>
+        }
       />
     </div>
   );
 }
 
-type ViewProps = { project: Project; viewer: Doc<"members">; pathname: string; onEdit: () => void; onFinish: () => void; onDelete: () => void; onShowDone: () => void };
-function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, onShowDone }: ViewProps) {
+// The button to a template of this Project, for whoever may make one, once there is
+// something that it could keep.
+function SaveAsTemplate({ project, onOpen }: { project: Project; onOpen: () => void }) {
+  const whose = whoseFrom(project._id);
+  const other = useOtherTemplate(whose);
+  if (!project.maySaveAsTemplate || project.openCount + project.doneCount + project.sections.length === 0) return null;
+  if (other !== null) return <OtherForm what="template" to={pathOfTemplateForm(other)} />;
+  return (
+    <button type="button" data-opens={whose} onClick={onOpen} className="btn btn-secondary btn-inline">
+      Save as a template
+    </button>
+  );
+}
+
+type ViewProps = { project: Project; viewer: Doc<"members">; pathname: string; onEdit: () => void; onFinish: () => void; onDelete: () => void; onShowDone: () => void; template: ReactNode };
+function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, onShowDone, template }: ViewProps) {
   const { message, typed, isSending } = useTaskPage(pathname);
   const { said, unsaved } = useTicks();
   const [view, setView] = useProjectView(viewer._id);
@@ -268,6 +300,7 @@ function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, on
               </button>
             )}
           </div>
+          {template}
         </div>
       </div>
       <MoveNews moved={moves.moved} />

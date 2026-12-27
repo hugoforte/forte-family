@@ -972,7 +972,7 @@ describe("a Member who leaves", () => {
     const doneInOwn = await put(f, "samsDoneInOwn", { ownerId: ids.sam, projectId: projects.samsOwn, status: "done", doneAt: NOW });
     const shared = await putProject(f, "samsForEveryone", { ownerId: ids.sam, shownTo: "everyone" });
     const doneInShared = await put(f, "samsDoneInShared", { ownerId: ids.sam, projectId: shared, status: "done", doneAt: NOW });
-    expect(await as.alex.query(api.tasks.thatGo, { memberId: ids.sam })).toEqual({ privateTasks: 7, privateProjects: 2 });
+    expect(await as.alex.query(api.tasks.thatGo, { memberId: ids.sam })).toEqual({ privateTasks: 7, privateProjects: 2, privateTemplates: 0 });
     await as.alex.mutation(api.members.remove, { memberId: ids.sam });
     await f.t.finishAllScheduledFunctions(vi.runAllTimers);
     const rows = await all(f.t);
@@ -997,7 +997,7 @@ describe("a Member who leaves", () => {
   it("who is a Parent has no number told of them, nor whether there is any", async () => {
     const f = await family();
     const { as, ids, made } = f;
-    for (const memberId of [ids.pat, ids.alex, ids.max, "no such id", made.patsOwn]) expect(await as.alex.query(api.tasks.thatGo, { memberId })).toEqual({ privateTasks: null, privateProjects: null });
+    for (const memberId of [ids.pat, ids.alex, ids.max, "no such id", made.patsOwn]) expect(await as.alex.query(api.tasks.thatGo, { memberId })).toEqual({ privateTasks: null, privateProjects: null, privateTemplates: null });
     const line = async () => (await as.alex.query(api.activity.recent, {})).map((e) => describeActivity(e));
     const before = await line();
     await as.alex.mutation(api.members.remove, { memberId: ids.pat });

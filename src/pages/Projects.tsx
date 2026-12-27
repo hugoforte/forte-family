@@ -13,13 +13,15 @@ import { ProjectDot, TasksNav } from "../design/tasksUi";
 import { countText, seenText } from "../lib/tasks";
 import { useFormOnPage } from "./openForm";
 import { useOpenProject, type ProjectRow } from "./openProject";
+import { pathOfTemplate, useTemplates } from "./openTemplate";
 import { OtherProject, ProjectForm, useOtherProject } from "./ProjectForm";
 import { useTaskPage } from "./taskList";
+import { holdsText } from "./TemplateForm";
 
 export const PROJECTS_PATH = "/tasks/projects";
 
 // The Projects that this Member sees: the open ones, and the finished ones once
-// they ask for them.
+// they ask for them; and the templates that a new one can start from.
 export function Projects({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <section className="page">
@@ -67,6 +69,7 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
           New Project
         </button>
       )}
+      <Templates viewer={viewer} />
       {list && !showsFinished && (
         <button type="button" onClick={() => setShowsFinished(true)} className="btn btn-secondary btn-inline">
           Show finished Projects
@@ -77,6 +80,34 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
           <Finished viewer={viewer} />
         </ShowNothingOnError>
       )}
+    </div>
+  );
+}
+
+// What a new Project can start from, where there is something.
+function Templates({ viewer }: { viewer: Doc<"members"> }) {
+  const templates = useTemplates();
+  if (!templates || templates.length === 0) return null;
+  return (
+    <div className="section">
+      <h2>Templates</h2>
+      <ul aria-label="Templates" className="list">
+        {templates.map((template) => (
+          <li key={template._id}>
+            <Link to={pathOfTemplate(template._id)} className="row">
+              <span className="row-main">
+                <span dir="auto" className="row-title">
+                  {template.name}
+                </span>{" "}
+                <span className="meta subline">{[holdsText(template), template.shownTo === "everyone" ? "" : seenText({ shownTo: template.shownTo, project: template }, viewer)].filter(Boolean).join(" · ")}</span>
+              </span>
+              <span aria-hidden="true" className="chev">
+                ›
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

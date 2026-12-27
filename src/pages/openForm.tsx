@@ -1,12 +1,14 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 
 // A form that is open, and what is typed in it: that of a Visit
 // (openVisit.tsx), of a Medication (openMedication.tsx), of a report
-// (openDocument.tsx), of a Task (openTask.tsx) and of a Project
-// (openProject.tsx). A tap on a tab or the back button does not lose it: it is
-// kept above the pages, and its own page shows it again. It is kept in the
-// memory of this page alone, never in the browser's storage or history
-// (ADR-0012): a sign-out, here or in another tab, takes it away.
+// (openDocument.tsx), of a Task (openTask.tsx), of a Project
+// (openProject.tsx) and of a Project Template (openTemplate.tsx). A tap on a tab
+// or the back button does not lose it: it is kept above the pages, and its own
+// page shows it again. It is kept in the memory of this page alone, never in the
+// browser's storage or history (ADR-0012): a sign-out, here or in another tab,
+// takes it away.
 
 export type Form<Opened, Typed> = {
   whose: string;
@@ -80,6 +82,28 @@ export function useFormOnPage<Opened, Typed>({ form, unsaved, close }: OpenForm<
     if (isFree) view.current?.querySelector<HTMLElement>("[data-opens]")?.focus();
   });
   return { isHere, isShown, view };
+}
+
+// The button that sends a form. While something that the form asks about or counts
+// is still on its way it says so in its name, and the form sends nothing.
+type SubmitProps = { saving?: boolean; waits?: boolean; disabled?: boolean; children: ReactNode };
+export const SubmitButton = ({ saving = false, waits = false, disabled = false, children }: SubmitProps) => (
+  <button type="submit" aria-disabled={saving || waits || disabled} className="btn btn-primary btn-lg">
+    {saving ? "Saving…" : waits ? "Loading…" : children}
+  </button>
+);
+
+// In the place of the button that opens a form, while that of another one holds
+// something: one at a time.
+export function OtherForm({ what, to }: { what: "Task" | "Project" | "template"; to: string }) {
+  return (
+    <div className="card warn">
+      <p className="meta">You wrote something about another {what} and did not save it yet. Save or cancel that one first.</p>
+      <Link to={to} className="btn btn-secondary btn-block">
+        Go back to it
+      </Link>
+    </div>
+  );
 }
 
 export function openForm<Opened extends { _id: string }, Typed>({ typedOf, isSame }: { typedOf: (opened: Opened | null) => Typed; isSame: (a: Typed, b: Typed) => boolean }) {

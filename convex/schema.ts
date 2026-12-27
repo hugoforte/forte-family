@@ -837,6 +837,15 @@ export default defineSchema({
     taskIds: v.array(v.id("tasks")),
   }).index("by_project_section", ["projectId", "sectionId"]),
 
+  // The Tasks of a Project that were one which repeated, once its rule is gone or in
+  // another Project (lib/taskSeries.ts). In a table of its own for the same reason: a
+  // version from before it keeps no template of what is done.
+  taskSeries: defineTable({
+    projectId: v.id("projects"),
+    // Any of them may be elsewhere by now, or gone.
+    taskIds: v.array(v.id("tasks")),
+  }).index("by_project", ["projectId"]),
+
   // The notes and subtasks of a Task that has any.
   taskDetails: defineTable({
     taskId: v.id("tasks"),
@@ -892,6 +901,45 @@ export default defineSchema({
     // Its line in the Activity, if others see these Tasks.
     activityId: v.optional(v.id("activity")),
   }).index("by_owner", ["ownerId"]),
+
+  // Project Templates (ADR-0014): what a new Project starts with
+  // (lib/projectTemplates.ts). A template is a copy: it does not say which Project it
+  // came from, nor a Project which template. In three tables of their own, so that a
+  // version from before them can be deployed again.
+  projectTemplates: defineTable({
+    name: v.string(),
+    ownerId: v.id("members"),
+    // As in projects.
+    shownTo: v.string(),
+    // In their order.
+    sections: v.array(v.object({ id: v.string(), name: v.string() })),
+    // How many Tasks it has, so that a list of templates reads none of them.
+    taskCount: v.number(),
+    // One more with each change.
+    version: v.number(),
+  })
+    .index("by_owner", ["ownerId"])
+    .index("by_shown", ["shownTo"]),
+  projectTemplateTasks: defineTable({
+    templateId: v.id("projectTemplates"),
+    // The id of one of the template's sections; absent: in none.
+    sectionId: v.optional(v.string()),
+    // They stand by this number, which has gaps.
+    place: v.number(),
+    title: v.string(),
+    notes: v.optional(v.string()),
+    // Their titles.
+    subtasks: v.array(v.string()),
+  }).index("by_template_place", ["templateId", "place"]),
+  // Each time that a Member saved a template or started a Project from one, so that
+  // the same press of a button, sent twice, does it once.
+  projectTemplateUses: defineTable({
+    memberId: v.id("members"),
+    // Made up by the page for that press.
+    key: v.string(),
+    // "applied" or "proposed".
+    status: v.string(),
+  }).index("by_member_key", ["memberId", "key"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

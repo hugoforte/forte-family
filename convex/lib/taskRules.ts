@@ -4,7 +4,7 @@
 import { ConvexError } from "convex/values";
 import { decide, type AccessLevel, type CallerKind, type Change, type Decision } from "./accessRules";
 import { CALENDAR_COLORS, isDay } from "./calendarRules";
-import { asObject, optionalId, parseId, parseTitle } from "./parse";
+import { asObject, optionalId, parseId, parseTitle, parseVersion } from "./parse";
 import { atMinutes, dayOf, isTimeZone } from "./repeat";
 
 // For each Owner, so that nobody learns from a limit how many Tasks others keep.
@@ -24,6 +24,10 @@ export const MAX_IN_PROJECT = 2000;
 export const MAX_FINISHED_SHOWN = 500;
 // Of a Project and of a section.
 export const MAX_NAME = 80;
+// Of each Owner, and the Tasks in one: as many as may be open in a Project, so that
+// every start has room for all of them.
+export const MAX_TEMPLATES = 30;
+export const MAX_IN_TEMPLATE = MAX_OPEN_IN_PROJECT;
 export const PROJECT_COLORS = CALENDAR_COLORS;
 export type ProjectColor = (typeof PROJECT_COLORS)[number];
 
@@ -65,13 +69,15 @@ export const mayChooseWhoSees = (viewer: Viewer, owned: { ownerId: string; owner
 export const whoSees = <M extends { _id: string; role: Role }>(members: readonly M[], shown: ShownTask): M[] =>
   members.filter((m) => maySeeTask({ kind: "member", memberId: m._id, role: m.role, level: "see" }, shown));
 
-// Whether the same people see both, also when a Parent or a Child joins the
-// Family.
-export function sameAudience(members: readonly { _id: string; role: Role }[], a: ShownTask, b: ShownTask): boolean {
+// Whether everyone who sees the first sees the second too, also when a Parent or a
+// Child joins the Family.
+type Family = readonly { _id: string; role: Role }[];
+export function isSeenByNoMore(members: Family, a: ShownTask, than: ShownTask): boolean {
   const all = [...members, { _id: "a new Parent", role: "parent" as const }, { _id: "a new Child", role: "child" as const }];
-  const [seeA, seeB] = [whoSees(all, a), whoSees(all, b)];
-  return seeA.length === seeB.length && seeA.every((m) => seeB.includes(m));
+  const see = whoSees(all, than);
+  return whoSees(all, a).every((m) => see.includes(m));
 }
+export const sameAudience = (members: Family, a: ShownTask, b: ShownTask): boolean => isSeenByNoMore(members, a, b) && isSeenByNoMore(members, b, a);
 
 // What someone asks to do with a Task. Given to nobody means that anyone may do it.
 type Given = { ownerId: string; assigneeId?: string };
@@ -131,6 +137,19 @@ export function askAsProject(caller: { kind: CallerKind; memberId?: string }, p:
 
 export const decideProject = (viewer: Viewer, ask: ProjectAsk): Decision =>
   decide(viewer.kind, viewer.level, askAsProject(viewer, ask), { area: "tasks", child: viewer.role === "child" });
+
+// Whether the viewer may save a Project that they see as a template. That gives
+// them a copy of each Task in it, which they can show to others from then on. So
+// where not everyone sees the Project, it is for whoever could show the Project
+// itself to others, and alone.
+export const maySaveAsTemplate = (viewer: Viewer, project: ShownTask & { holdsOthers: boolean }): boolean =>
+  decideProject(viewer, { ask: "add" }) === "allow" &&
+  (project.shownTo === "everyone" || (mayChooseWhoSees(viewer, project) && decideProject(viewer, { ask: "show", ...project }) === "allow"));
+
+// A template is a copy, which changes no Project. So to change or delete one is a
+// Parent's, or its Owner's, and nobody asks for it: whoever wants it another way
+// starts from it and saves their own.
+export const mayChangeTemplate = (viewer: Viewer, ownerId: string): boolean => decideProject(viewer, { ask: "change", ownerId }) === "allow";
 
 // --- What the lists sort by. ------------------------------------------------
 
@@ -196,6 +215,12 @@ export function putBeside<T extends Due & { _id: string }>(tasks: readonly T[], 
   return isSame ? null : next;
 }
 
+// That of the page, by which its Tasks stand.
+export function parseTimeZone(raw: unknown): string {
+  if (typeof raw !== "string" || !isTimeZone(raw)) throw new ConvexError("That is not a time zone");
+  return raw;
+}
+
 // A move in a Project. Without a sectionId the Task stays in its section, and null
 // is for none; without `beside` it has no place of its own there.
 export type MoveTask = { projectId: string; taskId: string; sectionId?: string | null; beside?: Beside; timeZone: string };
@@ -205,13 +230,13 @@ export function parseMove(raw: unknown): MoveTask {
   const beside = given(o.beside) ? asObject(o.beside) : undefined;
   const side = SIDES.find((one) => one === beside?.side);
   if (beside && !side) throw new ConvexError("A Task goes before or after another one");
-  if (typeof o.timeZone !== "string" || !isTimeZone(o.timeZone)) throw new ConvexError("That is not a time zone");
+  const timeZone = parseTimeZone(o.timeZone);
   return {
     projectId: parseId(o.projectId, "projectId"),
     taskId: parseId(o.taskId, "taskId"),
     ...(o.sectionId !== undefined && { sectionId: o.sectionId === null ? null : parseId(o.sectionId, "sectionId") }),
     ...(beside && side && { beside: { taskId: parseId(beside.taskId, "beside"), side } }),
-    timeZone: o.timeZone,
+    timeZone,
   };
 }
 
@@ -342,4 +367,47 @@ export function parseProject(o: Record<string, unknown>): ProjectFields {
   const color = PROJECT_COLORS.find((c) => c === o.color);
   if (!color) throw new ConvexError("That is not a color for a Project");
   return { name, color, sections: parseSections(o.sections) };
+}
+
+// --- A Project Template. --------------------------------------------------------
+
+// `key` is made up by the page for one press of its button, so that what is sent
+// twice is done once. `withDone`: the done Tasks go in too.
+export type SaveTemplate = { projectId: string; key: string; name: string; shownTo: TaskShownTo; withDone: boolean; timeZone: string };
+export type StartProject = Omit<ProjectFields, "sections"> & { templateId: string; version: number; key: string; shownTo: TaskShownTo };
+// All that its form holds: the Tasks in no section, and each section with its own.
+// One that was there already has its id, and keeps its notes and subtasks.
+export type TemplateLine = { id?: string; title: string };
+export type ChangeTemplate = { templateId: string; version: number; name: string; shownTo?: TaskShownTo; tasks: TemplateLine[]; sections: (SectionInput & { tasks: TemplateLine[] })[] };
+
+const templateName = (raw: unknown): string => parseTitle(raw, "A template", MAX_NAME, "name");
+
+export function parseSaveTemplate(raw: unknown): SaveTemplate {
+  const o = asObject(raw);
+  const timeZone = parseTimeZone(o.timeZone);
+  return { projectId: parseId(o.projectId, "projectId"), key: parseId(o.key, "key"), name: templateName(o.name), shownTo: parseShownTo(o.shownTo), withDone: o.withDone === true, timeZone };
+}
+
+export function parseStartProject(raw: unknown): StartProject {
+  const o = asObject(raw);
+  const { name, color } = parseProject({ ...o, sections: undefined });
+  return { name, color, templateId: parseId(o.templateId, "templateId"), version: parseVersion(o.version), key: parseId(o.key, "key"), shownTo: parseShownTo(o.shownTo) };
+}
+
+function parseTemplateLines(raw: unknown): TemplateLine[] {
+  if (!Array.isArray(raw)) throw new ConvexError("Tasks are a list");
+  return raw.map((one) => {
+    const o = asObject(one);
+    const id = optionalId(o.id, "A Task's id");
+    return { ...(id && { id }), title: parseTitle(o.title, "A Task", MAX_TASK_TITLE) };
+  });
+}
+
+export function parseChangeTemplate(raw: unknown): ChangeTemplate {
+  const o = asObject(raw);
+  const typed = Array.isArray(o.sections) ? o.sections : [];
+  const sections = parseSections(o.sections).map((section, i) => ({ ...section, tasks: parseTemplateLines(asObject(typed[i]).tasks) }));
+  const tasks = parseTemplateLines(o.tasks);
+  if (sections.reduce((sum, section) => sum + section.tasks.length, tasks.length) > MAX_IN_TEMPLATE) throw new ConvexError(`A template has at most ${MAX_IN_TEMPLATE} Tasks`);
+  return { templateId: parseId(o.templateId, "templateId"), version: parseVersion(o.version), name: templateName(o.name), ...(given(o.shownTo) && { shownTo: parseShownTo(o.shownTo) }), tasks, sections };
 }

@@ -26,6 +26,9 @@ const OTHER_TABLES = [
   "family",
   "members",
   "pointEntries",
+  "projectTemplates",
+  "projectTemplateTasks",
+  "projectTemplateUses",
   "projects",
   "proposals",
   "purchases",
@@ -38,6 +41,7 @@ const OTHER_TABLES = [
   "taskOrders",
   "taskReminders",
   "taskRepeats",
+  "taskSeries",
   "tasks",
   "workouts",
 ];

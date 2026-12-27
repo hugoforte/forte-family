@@ -6,18 +6,20 @@ import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { userMessage } from "../lib/errors";
 import { offersSignInSetup, signInSetupProblem, signInSetupProgress } from "../lib/signInSetup";
+import { inWords } from "../lib/tasks";
 import { WorkerCheck } from "./WorkerCheck";
 
 type ThatGo = FunctionReturnType<typeof api.tasks.thatGo>;
 
 // What a Parent is asked before a Member goes. Only of a Child it says how many
-// Private Tasks and Projects go too: a Parent's are nobody's to count (ADR-0014).
+// Private Tasks, Projects and templates go too: a Parent's are nobody's to count
+// (ADR-0014).
 function removeQuestion(name: string, thatGo: ThatGo | Error | undefined): string {
   const question = `Remove ${name} from the Family?`;
-  if (thatGo === undefined || thatGo instanceof Error || thatGo.privateTasks === null) return `${question} If they have Private Tasks or Projects, those are deleted too.`;
-  const counts = ([["Task", thatGo.privateTasks], ["Project", thatGo.privateProjects ?? 0]] as const).filter(([, count]) => count > 0);
+  if (thatGo === undefined || thatGo instanceof Error || thatGo.privateTasks === null) return `${question} If they have Private Tasks, Projects or templates, those are deleted too.`;
+  const counts = ([["Task", thatGo.privateTasks], ["Project", thatGo.privateProjects ?? 0], ["template", thatGo.privateTemplates ?? 0]] as const).filter(([, count]) => count > 0);
   if (counts.length === 0) return question;
-  const what = counts.map(([one, count]) => `${count} Private ${one}${count === 1 ? "" : "s"}`).join(" and ");
+  const what = inWords(counts.map(([one, count]) => `${count} Private ${one}${count === 1 ? "" : "s"}`));
   return `${question} Deleted too: ${what}. What they shared stays.`;
 }
 

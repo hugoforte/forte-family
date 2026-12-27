@@ -36,6 +36,7 @@ const BACK = [
   { from: "/tasks/task/:id", to: "/tasks", label: "Tasks" },
   { from: "/tasks/projects", to: "/more", label: "More" },
   { from: "/tasks/project/:id", to: "/tasks/projects", label: "Projects" },
+  { from: "/tasks/template/:id", to: "/tasks/projects", label: "Projects" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },

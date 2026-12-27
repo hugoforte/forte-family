@@ -7,13 +7,16 @@ import {
   decideProject,
   decideTask,
   isOwnersAlone,
+  isSeenByNoMore,
   markOf,
   MAX_NAME,
   MAX_SECTIONS,
   MAX_SUBTASKS,
   MAX_TASK_NOTES,
   MAX_TASK_TITLE,
+  mayChangeTemplate,
   mayChooseWhoSees,
+  maySaveAsTemplate,
   maySeeTask,
   parseProject,
   parseShownTo,
@@ -102,6 +105,47 @@ describe("who sees a Task", () => {
     const parents = family.filter((m) => m.role === "parent");
     expect(same(pats("everyone"), pats("parents"), parents)).toBe(false);
     expect(same(pats("owner"), pats("parents"), parents.slice(0, 1))).toBe(false);
+  });
+
+  it("is no more people than before only when that stays so for whoever joins the Family", () => {
+    const of = (ownerId: "pat" | "alex" | "sam", shownTo: string) => ({ ownerId, ownerRole: PEOPLE[ownerId].role, shownTo });
+    const family = everybody.map((_id) => ({ _id, role: PEOPLE[_id].role }));
+    const TABLE: [ShownTask, ShownTask, boolean][] = [
+      [of("sam", "everyone"), of("pat", "everyone"), true],
+      [of("alex", "owner"), of("pat", "everyone"), true],
+      [of("pat", "owner"), of("pat", "parents"), true],
+      [of("alex", "owner"), of("pat", "parents"), true],
+      [of("alex", "owner"), of("pat", "owner"), false],
+      [of("sam", "owner"), of("pat", "parents"), false],
+      [of("pat", "parents"), of("sam", "owner"), true],
+      [of("sam", "neighbors"), of("sam", "owner"), true],
+      [of("sam", "owner"), of("sam", "neighbors"), false],
+      [of("pat", "everyone"), of("pat", "parents"), false],
+    ];
+    for (const [a, than, expected] of TABLE) expect([a, than, isSeenByNoMore(family, a, than)]).toEqual([a, than, expected]);
+    const alone = family.slice(0, 1);
+    expect(isSeenByNoMore(alone, of("pat", "everyone"), of("pat", "parents"))).toBe(false);
+    expect(isSeenByNoMore(alone, of("pat", "parents"), of("pat", "owner"))).toBe(false);
+  });
+});
+
+describe("a template", () => {
+  const project = (ownerId: Person, shownTo: string, holdsOthers = false) => ({ ownerId, ownerRole: PEOPLE[ownerId].role, shownTo, holdsOthers });
+  const savers = (shown: ReturnType<typeof project>, level: "act" | "suggest" | "see" = "act") => everybody.filter((person) => maySaveAsTemplate({ ...PEOPLE[person], level }, shown));
+
+  it("is saved by whoever could show the Project to others, and by all when everyone sees it", () => {
+    expect(savers(project("pat", "everyone", true))).toEqual(everybody);
+    expect(savers(project("pat", "parents"))).toEqual(["pat"]);
+    expect(savers(project("sam", "owner"))).toEqual(["pat", "alex", "sam"]);
+    // One that holds what somebody else wrote is no more a Child's to show.
+    expect(savers(project("sam", "owner", true))).toEqual(["pat", "alex"]);
+    for (const level of ["suggest", "see"] as const) expect(savers(project("sam", "everyone"), level)).toEqual([]);
+  });
+
+  it("is changed by its Owner and by a Parent", () => {
+    expect(everybody.filter((person) => mayChangeTemplate(PEOPLE[person], "sam"))).toEqual(["pat", "alex", "sam"]);
+    expect(everybody.filter((person) => mayChangeTemplate(PEOPLE[person], "pat"))).toEqual(["pat", "alex"]);
+    expect(mayChangeTemplate({ ...PEOPLE.sam, level: "suggest" }, "sam")).toBe(false);
   });
 });
 

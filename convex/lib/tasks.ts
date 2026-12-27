@@ -24,6 +24,7 @@ import { noteWanted } from "./taskImports";
 import { followInPlace, giveOrder, leavePlace } from "./taskOrders";
 import { noteDue, noteGiven } from "./taskReminders";
 import { EVERY_NAMES, KEPT_DONE, nextDay, parseRepeats, ruleFor, ruleOf, type TaskRepeats } from "./taskRepeats";
+import { noteSeries } from "./taskSeries";
 import {
   askAs,
   decideTask,
@@ -209,6 +210,16 @@ export async function insertTask(ctx: MutationCtx, owner: Doc<"members">, args: 
   return { task, shown };
 }
 
+// --- What a template holds (projectTemplates.ts). ---------------------------------
+
+// Adds the Tasks to a Project that was just made from the template, each for Anyone
+// and without a day. So they stand there in the order in which they are added, and
+// nobody is told of one.
+type OfTemplate = { sectionId?: string; title: string; notes?: string; subtasks: readonly string[] };
+export async function insertTemplateTasks(ctx: MutationCtx, { _id: projectId, ownerId }: Doc<"projects">, tasks: readonly OfTemplate[]): Promise<void> {
+  for (const { sectionId, title, notes, subtasks } of tasks) await insertOpen(ctx, { title, ownerId, projectId, sectionId }, notes, subtasks.map((title) => ({ title })));
+}
+
 // --- A list that a Parent brings in (taskImports.ts). -----------------------------
 
 // Adds a Task for each line, for Anyone and without a day, up to the most that may
@@ -371,7 +382,17 @@ async function deleteTask(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
   const repeat = await repeatOf(ctx, task._id);
   if (repeat) await ctx.db.delete("taskRepeats", repeat._id);
   await ctx.db.delete("tasks", task._id);
+  if (repeat) await noteDone(ctx, task, repeat);
   await recount(ctx, task, undefined);
+}
+
+// The Task was just deleted, moved, or does not repeat any more, and its Project keeps
+// which of the Tasks that are still there were the same one. Not one that is gone,
+// whose Tasks are being deleted: nothing would take the row away again.
+async function noteDone(ctx: MutationCtx, { _id, projectId }: Doc<"tasks">, repeat: Doc<"taskRepeats">): Promise<void> {
+  if (!projectId || !(await ctx.db.get("projects", projectId))) return;
+  const all = await Promise.all([...repeat.done.map(({ taskId }) => taskId), _id].map(async (id) => await ctx.db.get("tasks", id)));
+  await noteSeries(ctx, projectId, all.flatMap((one) => (one?.projectId === projectId ? [one._id] : [])));
 }
 
 // A line in the Activity, which both Parents read, so there is none about a Task
@@ -389,13 +410,14 @@ async function recordGiven(ctx: MutationCtx, caller: Caller & { member: Doc<"mem
   await noteGiven(ctx, task, [caller.member._id, deciding && (await requireParent(ctx))._id]);
 }
 
-type About = { taskId: Id<"tasks"> } | { projectId: Id<"projects">; left?: ReadonlySet<string> };
+type About = { taskId: Id<"tasks"> } | { templateId: Id<"projectTemplates"> } | { projectId: Id<"projects">; left?: ReadonlySet<string> };
 
-// What waits on a Task, or on a Project, each Task in it and each that just
-// `left` it. The rows are read as they are now, so a Task that is deleted or
-// moved is named itself.
+// What waits on a Task, on a template that somebody asks to start from, or on a
+// Project, each Task in it and each that just `left` it. The rows are read as they
+// are now, so a Task that is deleted or moved is named itself.
 async function asksOn(ctx: MutationCtx, about: About): Promise<{ proposal: Doc<"proposals">; hasLeft: boolean }[]> {
   const isAbout = async (args: Record<string, unknown>): Promise<boolean> => {
+    if ("templateId" in about) return typeof args.templateId === "string" && ctx.db.normalizeId("projectTemplates", args.templateId) === about.templateId;
     const taskId = typeof args.taskId === "string" ? ctx.db.normalizeId("tasks", args.taskId) : null;
     if ("taskId" in about) return taskId === about.taskId;
     if (typeof args.projectId === "string" && ctx.db.normalizeId("projects", args.projectId) === about.projectId) return true;
@@ -569,6 +591,7 @@ const change: ProposalKind<ChangeTask> = {
       version: task.version + 1,
     });
     await putRule(ctx, task._id, repeats);
+    if (repeats.row && (!repeats.rule || project?._id !== task.projectId)) await noteDone(ctx, task, repeats.row);
     if (project?._id !== task.projectId || sectionId !== task.sectionId) await leavePlace(ctx, task);
     const now = (await ctx.db.get("tasks", task._id))!;
     if (project?._id !== task.projectId) await recount(ctx, task, now);

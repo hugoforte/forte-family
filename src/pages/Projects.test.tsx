@@ -625,10 +625,20 @@ describe("the form of a Project", () => {
     await change();
     backend.answers["projects:project"] = "loading";
     type("Who sees it", "parents");
+    expect(button("Loading…")).toHaveAttribute("aria-disabled", "true");
+    await press("Loading…");
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    backend.answers["projects:project"] = new Error("Server Error");
+    refresh();
     await press("Save");
     expect(confirmed).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent("The Tasks did not load yet. Try again in a moment");
+    expect(screen.getByRole("alert")).toHaveTextContent("The Tasks could not load. Try again in a moment");
     expect(sent("projects:change")).toEqual([]);
+    delete backend.answers["projects:project"];
+    refresh();
+    await press("Save");
+    expect(sent("projects:change")).toHaveLength(1);
   });
 
   it("names the Child whose Project it is, and says nothing of Tasks where there are none", async () => {
@@ -671,9 +681,14 @@ describe("the form of a Project", () => {
     type("Who sees it", "everyone");
     backend.answers["members:list"] = "loading";
     refresh();
-    await press("Save");
-    expect(screen.getByRole("alert")).toHaveTextContent("The Family did not load yet. Try again in a moment");
+    await press("Loading…");
+    expect(confirmed).not.toHaveBeenCalled();
     expect(backend.calls).toEqual([]);
+    // Other words need nobody's name.
+    type("Who sees it", "owner");
+    type("Name", "Surprise");
+    await press("Save");
+    expect(sent("projects:change")).toMatchObject([{ name: "Surprise" }]);
   });
 
   it("offers who sees it to the Owner, and to a Parent for a Child's", async () => {

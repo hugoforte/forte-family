@@ -298,6 +298,7 @@ describe("the way back", () => {
     ["/tasks/task/t1", "Tasks", "/tasks"],
     ["/tasks/projects", "More", "/more"],
     ["/tasks/project/p1", "Projects", "/tasks/projects"],
+    ["/tasks/template/t1", "Projects", "/tasks/projects"],
     ["/Family/", "More", "/more"],
   ])("from %s goes to %s", (path, label, to) => {
     showAt(path);

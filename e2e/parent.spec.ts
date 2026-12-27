@@ -735,13 +735,9 @@ test("a Parent pastes a list, sees what comes of it, brings it in, and takes bac
   await expect(form.getByRole("list", { name: "Left out" }).getByRole("listitem")).toHaveCount(3);
   await expect(form).toContainText("Seen by: Only you.");
   await expectPhoneLayout(page);
-  // The page brings nothing in before it knows what is there already, and says so. A
-  // test can be quicker than that answer, so it presses again until the list is in.
-  const bringIn = form.getByRole("button", { name: "Bring in 3 Tasks" });
-  await expect(async () => {
-    if (await bringIn.isVisible()) await bringIn.click({ timeout: 500 });
-    await expect(said("3 Tasks came in.")).toBeVisible({ timeout: 500 });
-  }).toPass({ timeout: 15_000 });
+  // The button has this name once the page knows what is there already.
+  await form.getByRole("button", { name: "Bring in 3 Tasks" }).click();
+  await expect(said("3 Tasks came in.")).toBeVisible();
 
   // The same again adds nothing.
   await form.getByRole("textbox", { name: "Your list, one Task a line" }).fill(`${tape}\n${rope}\n${hooks}`);
@@ -776,6 +772,88 @@ test("a Parent pastes a list, sees what comes of it, brings it in, and takes bac
   page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(said(`“${rope}” was deleted.`)).toBeVisible();
+});
+
+test("a Parent saves a Project as a template, starts another one from it, changes the template and deletes it", async ({ page }) => {
+  const run = Date.now();
+  const [name, packing, second] = [`Weekend at the lake ${run}`, `Lake packing ${run}`, `Another weekend ${run}`];
+  const startsWith = (text: string) => new RegExp(`^${text}`);
+  const main = page.getByRole("main");
+  const status = (text: string) => page.getByRole("status").filter({ hasText: text });
+  const deleteIt = async (gone: string) => {
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("button", { name: "Delete" }).click();
+    await expect(status(`“${gone}” was deleted.`)).toBeVisible();
+    await expect(page).toHaveURL(/\/tasks\/projects$/);
+  };
+  await page.goto("/tasks/projects");
+  await page.getByRole("button", { name: "New Project" }).click();
+  const form = page.getByRole("form", { name: "New Project" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByLabel("Who sees it").selectOption({ label: "Only me" });
+  await form.getByRole("button", { name: "Add a section" }).click();
+  await expect(form.getByRole("textbox", { name: "Section 1" })).toBeFocused();
+  await page.keyboard.type("Pack");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("link", { name: startsWith(name) }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  const add = page.getByRole("form", { name: "Add a Task" });
+  for (const title of ["Swimsuits", "Towels", "Fill the tank"]) {
+    await add.getByRole("textbox", { name: "Add a Task" }).fill(title);
+    await add.getByLabel("Section").selectOption({ label: "Pack" });
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("list", { name: "Pack" }).getByRole("link", { name: startsWith(title) })).toBeVisible();
+  }
+  await tick(page.getByRole("checkbox", { name: "Done: Fill the tank" }));
+  await expect(main).toContainText("1 of 3 done");
+
+  // A Private Project gives a Private template, with what is done or without it.
+  await page.getByRole("button", { name: "Save as a template" }).click();
+  const save = page.getByRole("form", { name: "Save as a template" });
+  await expect(save.getByLabel("Name of the template")).toHaveValue(name);
+  await expect(save.getByLabel("Who sees it").getByRole("option")).toHaveText(["Only me"]);
+  const withDone = save.getByRole("checkbox", { name: "Also the 1 done one" });
+  const goesIn = save.getByRole("list", { name: "What goes in" }).getByRole("listitem");
+  await expect(save.getByRole("status")).toHaveText("2 Tasks and 1 section go in.");
+  await withDone.check();
+  await expect(save.getByRole("status")).toHaveText("3 Tasks and 1 section go in.");
+  await expect(goesIn).toHaveText([/^Swimsuits/, /^Towels/, /^Fill the tank/]);
+  await expectPhoneLayout(page);
+  await withDone.uncheck();
+  await expect(goesIn).toHaveText([/^Swimsuits/, /^Towels/]);
+  await save.getByLabel("Name of the template").fill(packing);
+  await save.getByRole("button", { name: "Save" }).click();
+  await expect(status(`Saved as the template “${packing}”.`)).toBeVisible();
+  await deleteIt(name);
+
+  // It is there without the Project that it came from.
+  await page.getByRole("list", { name: "Templates" }).getByRole("link", { name: startsWith(packing) }).click();
+  await expect(page.getByRole("heading", { level: 1, name: packing })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Pack" }).getByRole("listitem")).toHaveText(["Swimsuits", "Towels"]);
+  expect(`${page.url()} ${await page.title()}`).not.toMatch(/lake|packing/i);
+  await expectPhoneLayout(page);
+  await page.getByRole("button", { name: "Start a Project from it" }).click();
+  await expect(form.getByLabel("Start from").getByRole("option", { selected: true })).toHaveText(packing);
+  await expect(form).toContainText("It gets 2 Tasks and the section Pack.");
+  await form.getByLabel("Name").fill(second);
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(status(`“${second}” was added.`)).toBeVisible();
+
+  // A change of the template changes no Project that was made from it.
+  await page.getByRole("list", { name: "Templates" }).getByRole("link", { name: startsWith(packing) }).click();
+  await page.getByRole("button", { name: "Change" }).click();
+  const change = page.getByRole("form", { name: "Change a template" });
+  await change.getByRole("group", { name: "Tasks in “Pack”" }).getByRole("button", { name: "Remove Task 2" }).click();
+  await expectPhoneLayout(page);
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("list", { name: "Pack" }).getByRole("listitem")).toHaveText(["Swimsuits"]);
+  await deleteIt(packing);
+  await expect(page.getByRole("link", { name: startsWith(packing) })).toHaveCount(0);
+  await page.getByRole("link", { name: startsWith(second) }).click();
+  await expect(main).toContainText("Seen by: Only you · 0 of 2 done");
+  await expect(page.getByRole("list", { name: "Pack" }).getByRole("link")).toHaveText([/^Swimsuits/, /^Towels/]);
+  await deleteIt(second);
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

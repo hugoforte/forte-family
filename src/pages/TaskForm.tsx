@@ -11,6 +11,7 @@ import { userMessage } from "../lib/errors";
 import { askBeforeShowing, dueOf, seenChoices, seenText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
 import { LineFields } from "./LineFields";
+import { SubmitButton } from "./openForm";
 import { useOpenTask, type Task, type TypedTask } from "./openTask";
 import type { ProjectRow } from "./openProject";
 import { RepeatFields, repeatsOf } from "./RepeatFields";
@@ -76,22 +77,24 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
   const project = projects.find(({ _id }) => _id === typed.projectId);
   const isProjectGone = typed.projectId !== "" && !project;
 
-  // Why it cannot be saved like this, and what is asked first: a Task that goes to
-  // another Project is seen by others from then on, and so is what is typed when
-  // others see its own Project since the form opened.
+  // A Task that goes to another Project is seen by others from then on, and so is
+  // what is typed when others see its own Project since the form opened. The button
+  // waits for all that is asked then.
+  const isShownAnew = opened !== null && current !== null && (typed.projectId !== (current.project?._id ?? "") || current.project?.shownTo !== opened.project?.shownTo);
+  const waits = (isProjectGone && answer === undefined) || ((isProjectGone || isShownAnew) && !members);
+
+  // Why it cannot be saved like this, and what is asked first.
   function agree(): boolean {
-    if (isProjectGone) throw new ConvexError(all ? "You can no longer put it in that Project. Pick another one" : "The Projects did not load yet. Try again in a moment");
-    if (!opened || !current) return true;
-    const isMoved = typed.projectId !== (current.project?._id ?? "");
-    if (!isMoved && current.project?.shownTo === opened.project?.shownTo) return true;
-    if (!members) throw new ConvexError("The Family did not load yet. Try again in a moment");
+    if (isProjectGone) throw new ConvexError(all ? "You can no longer put it in that Project. Pick another one" : "The Projects could not load. Try again in a moment");
+    if (!isShownAnew) return true;
+    if (!members) return false;
     const question = askBeforeShowing(members, "this Task", shownOf(current), project ?? { ...shownOf({ ...current, project: undefined }), shownTo: typed.shownTo }, "", shownOf(opened));
     return question === null || window.confirm(question);
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (saving || waits) return;
     try {
       if (!agree()) return;
       const fields = {
@@ -240,9 +243,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
         <NoConnection saving={saving} />
         <div className="btn-row">
           {!gone && (
-            <button type="submit" aria-disabled={saving} className="btn btn-primary btn-lg">
-              {saving ? "Saving…" : asks ? "Send to a Parent" : opened ? "Save" : "Add"}
-            </button>
+            <SubmitButton saving={saving} waits={waits}>{asks ? "Send to a Parent" : opened ? "Save" : "Add"}</SubmitButton>
           )}
           <button type="button" disabled={saving} onClick={cancel} className="btn btn-secondary btn-lg">
             Cancel
