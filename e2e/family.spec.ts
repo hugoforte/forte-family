@@ -408,6 +408,8 @@ test("what a Parent adds and puts in another Aisle moves no row for a Child who 
   for (const name of [first, second]) {
     await parent.getByRole("button", { name: `Change ${name}` }).click();
     await parent.getByRole("form", { name: `Change ${name}` }).getByRole("button", { name: "Take it off the list" }).click();
+    // Until then no other form opens.
+    await expect(parent.getByRole("status").filter({ hasText: `“${name}” is off the list.` })).toBeVisible();
     await expect(parent.getByRole("button", { name: `Change ${name}` })).toHaveCount(0);
   }
 });

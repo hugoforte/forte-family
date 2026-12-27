@@ -16,6 +16,7 @@ const FOR_BOTH = [
   ["/calendar", "Calendar"],
   ["/tasks", "Tasks"],
   ["/food/shopping", "Shopping List"],
+  ["/food/paste", "Paste a list"],
   ["/proposals", "Proposals"],
   ["/theme", "Theme"],
 ] as const;
