@@ -117,8 +117,17 @@ function Planned({ meal, place, plan, today, viewer, onDone }: PlannedProps) {
     buttons.current?.querySelector<HTMLElement>(`[data-does="${opener.current}"]`)?.focus();
     opener.current = null;
   }, [doing]);
+  // The Meal that a part was opened for. When somebody else changes it, the part closes
+  // and the page says so: a press would be about what is not there any more.
+  const [opened, setOpened] = useState(meal.version);
+  const isOther = doing !== null && meal.version !== opened;
+  const since = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (isOther) since.current?.focus();
+  }, [isOther]);
   const start = (what: Doing) => {
     opener.current = what;
+    setOpened(meal.version);
     setDoing(what);
   };
 
@@ -144,7 +153,12 @@ function Planned({ meal, place, plan, today, viewer, onDone }: PlannedProps) {
       )}
       {!isSaved(meal) && <p role="status" className="meta">Saving…</p>}
       {isOpen && plan.change === "propose" && ASKS}
-      {isOpen && doing === null && (
+      {isOther && (
+        <p ref={since} role="alert" tabIndex={-1} className="form-msg alert-msg">
+          Somebody changed this Meal meanwhile. Look at it, then choose again.
+        </p>
+      )}
+      {isOpen && (doing === null || isOther) && (
         <div ref={buttons} className="grid gap-3">
           <button type="button" data-does="move" onClick={() => start("move")} className="btn btn-secondary btn-lg">
             Move to another day
@@ -171,7 +185,7 @@ function Planned({ meal, place, plan, today, viewer, onDone }: PlannedProps) {
           </button>
         </div>
       )}
-      {isOpen && doing !== null && (
+      {isOpen && doing !== null && !isOther && (
         <Part title={{ move: `Move ${name} to`, choose: `Instead of ${name}`, eat: `Who eats ${name}` }[doing]} onCancel={() => setDoing(null)}>
           {doing === "move" && <MoveTo meal={meal} place={place} today={today} may={plan.change} onDone={onDone} />}
           {doing === "choose" && (

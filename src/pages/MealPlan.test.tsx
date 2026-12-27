@@ -397,6 +397,13 @@ describe("what there is to choose from", () => {
     expect(options()).toEqual(["Waffles Wish of Theo", "Sushi Wish of Mia", "Lentil soup On the plan: Wed", "Pasta with peas On the plan: Fri"]);
   });
 
+  it("has a Wish of each Member before the second one of anybody, and says how many more there are", () => {
+    kitchen.wishes = [...Array.from({ length: 7 }, (_, i) => ({ _id: `t${i}`, memberId: "theo", kind: "words", words: `Sushi ${i}` })), { _id: "m", memberId: "mia", kind: "words", words: "Pizza" }];
+    show("/food/plan/week");
+    expect(options().slice(0, 5)).toEqual(["Sushi 0 Wish of Theo", "Pizza Wish of Mia", "Sushi 1 Wish of Theo", "Sushi 2 Wish of Theo", "Sushi 3 Wish of Theo"]);
+    expect(screen.getByText("3 more Wishes are on the page of the Meal Plan.")).toBeInTheDocument();
+  });
+
   it("finds a Recipe by a part of its name or an Ingredient, with the own words first", async () => {
     show("/food/plan/week");
     await write("eggs");
@@ -514,6 +521,31 @@ describe("one Meal", () => {
     await go();
     expect(alerts()).toEqual(["Pasta with peas is still on the plan: dinner on Friday, January 8. This Meal changed since. Look at it again"]);
     expect(planned()).toContain("01-08 dinner Curry");
+  });
+
+  it("does not become another one under the finger when somebody else chose meanwhile", async () => {
+    show(`/food/plan/${FRI}/dinner`);
+    await press("Choose something else");
+    act(() => mealElsewhere("fri", { kind: "words", words: "Curry", recipeId: undefined }));
+    expect(alerts()).toEqual(["Somebody changed this Meal meanwhile. Look at it, then choose again."]);
+    expect(screen.queryByRole("list", { name: "What there is to choose from" })).toBeNull();
+    expect(heading(2)).toEqual(["Curry"]);
+    // The way on is there, and the keyboard is at what to read.
+    expect(screen.getByRole("alert")).toHaveFocus();
+    await press("Choose something else");
+    await choose("Waffles");
+    expect(statuses()).toEqual(["Dinner on Friday, January 8: Waffles, and not Curry."]);
+  });
+
+  it("that somebody else planned meanwhile is not taken back with the own press", async () => {
+    show(`/food/plan/${THU}/dinner`);
+    const go = holdLine();
+    await choose("Waffles");
+    act(() => planElsewhere((meals) => [...meals, recipeMeal("theirs", THU, "waffles", { plannedBy: "kim" })]));
+    await go();
+    expect(statuses()).toEqual(["Dinner on Thursday, January 7: Waffles."]);
+    expect(has("Undo")).toBe(false);
+    expect(planned()).toContain("01-07 dinner waffles");
   });
 
   it("says when its change takes long", async () => {
@@ -649,6 +681,22 @@ describe("who eats", () => {
     await save();
     expect(calls("change")).toEqual([{ mealId: "fri", version: 1, who: {} }]);
     expect(week(0)[4]).toBe("Pasta with peas");
+  });
+
+  it("is asked again when somebody changed the Meal meanwhile, and writes over nothing", async () => {
+    show(`/food/plan/${WED}/dinner`);
+    await press("Who eats");
+    await tick("Theo Marlowe");
+    act(() => mealElsewhere("wed", { servings: 7 }));
+    expect(screen.queryByRole("form", { name: "Who eats" })).toBeNull();
+    expect(alerts()).toEqual(["Somebody changed this Meal meanwhile. Look at it, then choose again."]);
+    expect(screen.getByText(/7 servings/)).toBeInTheDocument();
+    await press("Who eats");
+    expect(alerts()).toEqual([]);
+    expect(servings().value).toBe("7");
+    await tick("Theo Marlowe");
+    await save();
+    expect(week(0)[2]).toBe("Lentil soup Dana, Kim, Mia · For 7");
   });
 
   it("is at least one, and at most what a kitchen can do", async () => {
