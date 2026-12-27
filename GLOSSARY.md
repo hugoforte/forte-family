@@ -142,6 +142,10 @@ _Avoid_: Column, status
 A view of a Project with its Sections side by side. To **move** a Task there gives it another place in its Section, or puts it in another one.
 _Avoid_: Kanban, lane
 
+**Project Template**:
+The Sections and Tasks that a new Project can start with, saved from a Project. A copy: a change of it changes no Project, and a change of a Project changes no template.
+_Avoid_: Blueprint, preset
+
 **Points**:
 What a Child earns from Chores and spends on Rewards.
 _Avoid_: Credits, stars, coins
