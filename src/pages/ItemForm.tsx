@@ -1,6 +1,7 @@
 import { useEffect, useRef, type FormEvent } from "react";
 import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { aisleName, OTHER, type Aisle } from "../../convex/lib/aisles";
 import { parseItem } from "../../convex/lib/shoppingRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { userMessage } from "../lib/errors";
@@ -8,9 +9,9 @@ import { SubmitButton } from "./openForm";
 import { useOpenItem } from "./openItem";
 import { useShoppingChanges, type OpenItem } from "./shoppingChanges";
 
-// Changes an Item in the place of its row, or takes it off the list. `now` is the
-// Item as it is now, and absent once it is not to buy any more.
-export function ItemForm({ now }: { now: OpenItem | undefined }) {
+// Changes an Item in the place of its row, puts it in another Aisle, or takes it off
+// the list. `now` is the Item as it is now, and absent once it is not to buy any more.
+export function ItemForm({ now, order }: { now: OpenItem | undefined; order: readonly Aisle[] }) {
   const { form, change, load, close } = useOpenItem();
   const { say } = useShoppingChanges();
   const edit = useMutation(api.shopping.change);
@@ -31,15 +32,20 @@ export function ItemForm({ now }: { now: OpenItem | undefined }) {
     }
   }
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
+  // With an Aisle it is saved in that one, which is then right the next time too.
+  function save(aisle?: Aisle) {
     if (saving) return;
     try {
       const fields = parseItem(typed);
-      void run(() => edit({ itemId, version, ...fields }), `“${fields.name}” is saved.`);
+      void run(() => edit({ itemId, version, ...fields, ...(aisle && { aisle }) }), `“${fields.name}” is ${aisle ? `under ${aisleName(aisle)}` : "saved"}.`);
     } catch (err) {
       change({ error: userMessage(err) });
     }
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    save();
   }
 
   const type = (what: Partial<typeof typed>) => change({ typed: { ...typed, ...what } });
@@ -70,6 +76,18 @@ export function ItemForm({ now }: { now: OpenItem | undefined }) {
           Cancel
         </button>
       </div>
+      {now && (
+        <div role="group" aria-label="Save it in another Aisle" className="section">
+          <p className="meta">Aisle: one press saves it there, also for the next time.</p>
+          <div className="chips">
+            {[...order, OTHER as Aisle].map((aisle) => (
+              <button key={aisle} type="button" aria-pressed={aisle === now.aisle} aria-disabled={saving} onClick={() => save(aisle)} className={`btn ${aisle === now.aisle ? "btn-primary" : "btn-secondary"}`}>
+                {aisleName(aisle)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {!isGone && (
         <button type="button" disabled={saving} onClick={() => void run(() => takeOff({ itemId, version }), `“${was}” is off the list.`)} className="btn btn-danger btn-inline">
           Take it off the list

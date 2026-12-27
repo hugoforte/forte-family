@@ -3,6 +3,8 @@ import { act } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
+import { moved, orderFrom, parseMove } from "../../convex/lib/aisles";
+import { aisleOf } from "../../convex/lib/aisleWords";
 import { decideItem, isGotLately, mayTick, parseItem, putOn, takenOff, takesAmount, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import type { ShoppingList } from "../pages/shoppingChanges";
@@ -21,6 +23,8 @@ const START = {
   signedIn: true,
   level: "act" as AccessLevel,
   items: [] as StoredItem[],
+  // The order of the Aisles, once somebody changed it.
+  order: undefined as string[] | undefined,
   calls: [] as [string, unknown][],
   // Instead of the answer to a query, by its name: "loading", or an Error.
   answers: {} as Record<string, unknown>,
@@ -84,7 +88,7 @@ const viewerNow = (): Viewer => ({ kind: "member", memberId: shop.viewer._id, ro
 export function listNow(): ShoppingList {
   const viewer = viewerNow();
   const who = (id?: string) => FAMILY.filter((m) => m._id === id).map(({ _id, name }) => ({ _id, name }))[0];
-  const shown = ({ _id, version, name, amount, listedAt, addedBy, byAgent }: StoredItem) => ({ _id, version, name, amount, listedAt, addedBy: who(addedBy), byAgent: byAgent ?? false });
+  const shown = ({ byAgent = false, ...one }: StoredItem) => ({ _id: one._id, version: one.version, name: one.name, amount: one.amount, aisle: aisleOf(one), listedAt: one.listedAt, addedBy: who(one.addedBy), byAgent });
   return {
     open: shop.items.filter((one) => one.status === "open").sort((a, b) => a.listedAt - b.listedAt).map((one) => ({ ...shown(one), mayChange: decideItem(viewer, "change", one) === "allow" })),
     got: shop.items.filter((one) => isGotLately(one, Date.now())).sort((a, b) => b.gotAt! - a.gotAt!).map((one) => ({ ...shown(one), gotAt: one.gotAt, gotBy: who(one.gotBy) })),
@@ -99,11 +103,12 @@ function answerOf(name: string): unknown {
   const isOff = viewerNow().level === "off";
   if (name === "shopping:isShown") return !isOff;
   if (name === "shopping:list") return isOff ? new ConvexError("No Access to Food") : listNow();
+  if (name === "shopping:aisles") return isOff ? new ConvexError("No Access to Food") : { order: orderFrom(shop.order), mayOrder: decideItem(viewerNow(), "change") === "allow" };
   // What the rest of the app asks for is not under test here.
   return undefined;
 }
 
-type Asked = { itemId: string; version: number; got: boolean; itemIds: string[] };
+type Asked = { itemId: string; version: number; got: boolean; itemIds: string[]; name: string; amount?: string; aisle?: string };
 function apply(name: string, args: Asked): unknown {
   const by = shop.viewer._id;
   const was = shop.items.find((one) => one._id === args.itemId);
@@ -131,13 +136,19 @@ function apply(name: string, args: Asked): unknown {
       return { status: "amended" };
     }
     if (decideItem(viewerNow(), "add") === "propose") return { status: "proposed" };
-    put(there?._id, putOn(there ? withoutId(there) : null, fields, { addedBy: by }, Date.now()));
+    const item = putOn(there ? withoutId(there) : null, fields, { addedBy: by }, Date.now());
+    put(there?._id, item);
+    return { status: "applied", aisle: aisleOf(item) };
+  }
+  if (name === "shopping:orderAisles") {
+    shop.order = moved(orderFrom(shop.order), parseMove(args));
     return { status: "applied" };
   }
   if (was?.status !== "open") throw new ConvexError("This Item is not on the Shopping List any more");
   if (was.version !== args.version) throw new ConvexError("This Item changed since. Look at it again");
   if (name === "shopping:takeOff") put(was._id, takenOff(withoutId(was)));
-  else put(was._id, putOn(withoutId(was), parseItem(args), { addedBy: was.addedBy }, was.listedAt));
+  else if (args.aisle && was.name === args.name && was.amount === args.amount) put(was._id, { ...withoutId(was), aisle: args.aisle });
+  else put(was._id, putOn(withoutId(was), { ...parseItem(args), aisle: args.aisle }, { addedBy: was.addedBy }, was.listedAt));
   return { status: "applied" };
 }
 

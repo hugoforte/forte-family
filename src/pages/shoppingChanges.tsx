@@ -3,6 +3,7 @@ import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
+import { aisleName, OTHER } from "../../convex/lib/aisles";
 import { parseItem, takesAmount } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { userMessage } from "../lib/errors";
@@ -44,6 +45,8 @@ type State = {
   held: ReadonlyMap<string, Held>;
   added: readonly NewItem[];
   typed: Typed;
+  // Until a moment after the last word typed or Item added: the next one often follows.
+  isAdding: boolean;
   // Whether "Done shopping" is on its way.
   isFinishing: boolean;
   // What came of the last thing done, and what did not come of it.
@@ -53,7 +56,7 @@ type State = {
   said: string;
 };
 const NOTHING: Typed = { name: "", amount: "" };
-const NONE: State = { held: new Map(), added: [], typed: NOTHING, isFinishing: false, news: null, problem: null, said: "" };
+const NONE: State = { held: new Map(), added: [], typed: NOTHING, isAdding: false, isFinishing: false, news: null, problem: null, said: "" };
 
 type Ways = {
   // With hasMoved, the row came under the finger that moment, and the tap does not
@@ -175,13 +178,20 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
     let keys = 0;
     const patch = (key: string, change: Partial<NewItem>) => put({ added: now.current.added.map((one) => (one.key === key ? { ...one, ...change } : one)) });
     const drop = (key: string) => put({ added: now.current.added.filter((one) => one.key !== key) });
+    let lull: ReturnType<typeof setTimeout> | undefined;
+    const goOnAdding = () => {
+      clearTimeout(lull);
+      lull = setTimeout(() => put({ isAdding: false }), UNDO_MS);
+      return { isAdding: true };
+    };
 
     async function run({ key, name, amount }: NewItem) {
       setTimeout(() => patch(key, { isLate: true }), LATE_MS);
       try {
-        const { status } = await send.current.add({ name, amount });
+        const { status, aisle } = await send.current.add({ name, amount });
         drop(key);
-        put({ news: status === "proposed" ? `“${name}” waits for a Parent's yes, as a Proposal.` : status !== "applied" ? isOnAlready(name, amount, status === "amended") : `“${name}” is on the list.` });
+        const isOnIt = `“${name}” is on the list${aisle && aisle !== OTHER ? `, under ${aisleName(aisle)}` : ""}.`;
+        put({ ...goOnAdding(), news: status === "proposed" ? `“${name}” waits for a Parent's yes, as a Proposal.` : status !== "applied" ? isOnAlready(name, amount, status === "amended") : isOnIt });
       } catch (err) {
         // Convex says in the log which function failed, and nothing here names an Item.
         if (!(err instanceof ConvexError)) console.error("An Item could not be added");
@@ -207,7 +217,7 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
       sawGot: (item, gotBy) => {
         if (!now.current.held.has(item._id)) holdFor({ item, stoodIn: "open", got: true, gotBy, isRunning: false, isLate: false, at: Date.now(), isOver: false });
       },
-      type: (typed) => put({ typed: { ...now.current.typed, ...typed } }),
+      type: (typed) => put({ ...goOnAdding(), typed: { ...now.current.typed, ...typed } }),
       add: ({ asks, open }) => {
         const { typed, added } = now.current;
         if (typed.name.trim() === "") return false;

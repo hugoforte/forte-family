@@ -93,6 +93,7 @@ export async function readList(ctx: QueryCtx, caller: Caller) {
     version: row.version,
     name: row.name,
     amount: row.amount,
+    aisle: aisleOf(row),
     listedAt: row.listedAt,
     addedBy: who(row.addedBy),
     byAgent: row.byAgent ?? false,
@@ -100,7 +101,7 @@ export async function readList(ctx: QueryCtx, caller: Caller) {
   return {
     // Whoever may change an Item may take it off too: this is for the app, and an
     // Agent has none.
-    open: open.map((row) => ({ ...shown(row), aisle: aisleOf(row), mayChange: decideItem(viewer, "change", row) === "allow" })),
+    open: open.map((row) => ({ ...shown(row), mayChange: decideItem(viewer, "change", row) === "allow" })),
     got: got.map((row) => ({ ...shown(row), gotAt: row.gotAt!, gotBy: who(row.gotBy) })),
     // Whether the caller adds, asks to, or neither.
     add: decideItem(viewer, "add"),

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FIRST_ORDER } from "../../convex/lib/aisles";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
 import { edited, elsewhere, holdLine, item, listNow, refresh, shop, startShop } from "../test/shoppingBackend";
@@ -39,7 +40,7 @@ const add = async (name: string, amount = "") => {
 const rows = (list = "To buy") =>
   within(screen.getByRole("main"))
     .queryAllByRole("list", { name: list })
-    .flatMap((ul) => within(ul).getAllByRole("listitem").map((row) => `${row.querySelector("[aria-checked=true]") ? "✓ " : ""}${[...row.querySelectorAll(".item-text")].map((text) => [...text.children].map((part) => part.textContent).join(": ")).join("")}`));
+    .flatMap((ul) => within(ul).getAllByRole("listitem").filter((row) => !row.matches(".aisle-head")).map((row) => `${row.querySelector("[aria-checked=true]") ? "✓ " : ""}${[...row.querySelectorAll(".item-text")].map((text) => [...text.children].map((part) => part.textContent).join(": ")).join("")}`));
 const calls = (name: string) => shop.calls.filter(([called]) => called === `shopping:${name}`).map(([, args]) => args);
 const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 const alerts = () => screen.queryAllByRole("alert").map((alert) => alert.textContent);
@@ -58,12 +59,13 @@ beforeEach(() => {
   logged = vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   signOut.mockReset();
+  // All in one Aisle, so that the list is as it is without any.
   startShop([
-    item("milk", "Milk", { amount: "2 liters", addedBy: "kim" }),
-    item("bread", "Bread"),
-    item("pears", "Pears", { addedBy: "theo" }),
-    item("rice", "Rice", { byAgent: true }),
-    item("soap", "Soap", { status: "got", gotAt: NOW - HOUR, gotBy: "kim", timesBought: 1 }),
+    item("milk", "Milk", { amount: "2 liters", addedBy: "kim", aisle: "other" }),
+    item("bread", "Bread", { aisle: "other" }),
+    item("pears", "Pears", { addedBy: "theo", aisle: "other" }),
+    item("rice", "Rice", { byAgent: true, aisle: "other" }),
+    item("soap", "Soap", { status: "got", gotAt: NOW - HOUR, gotBy: "kim", timesBought: 1, aisle: "other" }),
     item("salt", "Salt", { status: "got", gotAt: NOW - 25 * HOUR, gotBy: "kim", timesBought: 1 }),
     item("tea", "Tea", { status: "away", timesBought: 3 }),
   ]);
@@ -367,7 +369,9 @@ describe("adding", () => {
     expect(rows().slice(-2)).toEqual(["Oat milk: 3", "Eggs"]);
     await answer();
     expect(rows().slice(-2)).toEqual(["Oat milk: 3", "Eggs"]);
-    expect(statuses()).toContain("“Eggs” is on the list.");
+    expect(statuses()).toContain("“Eggs” is on the list, under Dairy and eggs.");
+    await add("Oat cakes");
+    expect(statuses()).toContain("“Oat cakes” is on the list.");
     expect(shop.items.filter((one) => one.words === "eggs")).toHaveLength(1);
   });
 
@@ -507,6 +511,159 @@ describe("adding", () => {
     expect(alerts()).toEqual(["An Item's name is at most 80 characters"]);
     expect(field("name").value).toHaveLength(81);
     expect(calls("add")).toEqual([]);
+  });
+});
+
+describe("the Aisles", () => {
+  // The rows with the names of the Aisles between them.
+  const lines = () =>
+    within(screen.getByRole("list", { name: "To buy" }))
+      .getAllByRole("listitem")
+      .map((row) => (row.matches(".aisle-head") ? `# ${within(row).getByRole("heading").textContent}` : (row.querySelector(".row-title")?.textContent ?? "a form")));
+  const PEARS_FIRST = ["# Fruit and vegetables", "Pears", "# Bread", "Bread", "# Dairy and eggs", "Milk", "# Other", "Rice"];
+  const byItself = () => {
+    for (const _id of ["milk", "bread", "pears"]) shop.items = shop.items.map((one) => (one._id === _id ? { ...one, aisle: undefined } : one));
+  };
+  const chip = (name: string) => within(screen.getByRole("group", { name: "Save it in another Aisle" })).getByRole("button", { name });
+  const giveTo = (name: string) => act(async () => void fireEvent.click(chip(name)));
+
+  it("stand in the order of the Family, each with its name, and what is in none at the end", () => {
+    byItself();
+    show();
+    expect(lines()).toEqual(PEARS_FIRST);
+    cleanup();
+    shop.order = ["dairy", "bakery"];
+    show();
+    expect(lines().filter((line) => line.startsWith("#"))).toEqual(["# Dairy and eggs", "# Bread", "# Fruit and vegetables", "# Other"]);
+  });
+
+  it("have no name when all is in one", () => {
+    show();
+    expect(lines()).toEqual(["Milk", "Bread", "Pears", "Rice"]);
+  });
+
+  it("are waited for, so that no row stands elsewhere first", () => {
+    byItself();
+    shop.answers["shopping:aisles"] = "loading";
+    show();
+    expect(screen.queryByRole("list", { name: "To buy" })).toBeNull();
+    expect(statuses()).toContain("Loading…");
+    shop.answers = {};
+    refresh();
+    expect(lines()).toEqual(PEARS_FIRST);
+  });
+
+  it("get a new Item a moment after the last one was added, and it stands at the end until then", async () => {
+    byItself();
+    show();
+    const answer = holdLine();
+    await add("Eggs");
+    expect(lines().slice(-3)).toEqual(["Rice", "# New on the list", "Eggs"]);
+    await answer();
+    await later(UNDO_MS - 100);
+    // The next one is typed.
+    type("name", "App");
+    await later(UNDO_MS - 100);
+    expect(lines().slice(-3)).toEqual(["Rice", "# New on the list", "Eggs"]);
+    await add("Apples");
+    expect(lines().slice(-3)).toEqual(["# New on the list", "Eggs", "Apples"]);
+    await later(UNDO_MS);
+    expect(lines()).toEqual(["# Fruit and vegetables", "Pears", "Apples", "# Bread", "Bread", "# Dairy and eggs", "Milk", "Eggs", "# Other", "Rice"]);
+  });
+
+  it("keep every row where it is while somebody ticks, whatever the others at home do", async () => {
+    byItself();
+    show();
+    await tick("Bread");
+    elsewhere((items) => [...items.map((one) => (one._id === "milk" ? { ...one, aisle: "produce" } : one)), item("eggs", "Eggs", { addedBy: "kim", listedAt: NOW })]);
+    shop.order = ["frozen", "dairy"];
+    refresh();
+    expect(lines()).toEqual([...PEARS_FIRST, "# New on the list", "Eggs"]);
+    await later(UNDO_MS - 100);
+    await tick("Eggs");
+    await later(UNDO_MS - 100);
+    expect(lines()).toEqual([...PEARS_FIRST, "# New on the list", "Eggs"]);
+    // Bread and Eggs leave, and all comes to its place at that one moment.
+    await later(100);
+    expect(lines()).toEqual(["# Fruit and vegetables", "Milk", "Pears", "# Other", "Rice"]);
+  });
+
+  it("let nothing move by what others do on a phone that is only looked at, until it is looked at again", async () => {
+    byItself();
+    show();
+    elsewhere((items) => [...items, item("eggs", "Eggs", { addedBy: "kim", listedAt: NOW })]);
+    await later(UNDO_MS * 3);
+    expect(lines()).toEqual([...PEARS_FIRST, "# New on the list", "Eggs"]);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(lines()).toEqual([...PEARS_FIRST.slice(0, 6), "Eggs", ...PEARS_FIRST.slice(6)]);
+  });
+
+  it("change by one press in the form of the Item, with what is typed there", async () => {
+    byItself();
+    show();
+    await press("Change Rice");
+    expect(chip("Other")).toHaveAttribute("aria-pressed", "true");
+    const answer = holdLine();
+    await giveTo("Cans and dry food");
+    await giveTo("Frozen");
+    expect(calls("change")).toEqual([{ itemId: "rice", version: 1, name: "Rice", amount: undefined, aisle: "dry" }]);
+    await answer();
+    expect(lines().slice(-2)).toEqual(["# Cans and dry food", "Rice"]);
+    expect(statuses()).toContain("“Rice” is under Cans and dry food.");
+    expect(button("Change Rice")).toHaveFocus();
+    await press("Change Rice");
+    fireEvent.change(screen.getByLabelText("Amount (optional)"), { target: { value: "2 bags" } });
+    await giveTo("Frozen");
+    expect(calls("change").at(-1)).toMatchObject({ amount: "2 bags", aisle: "frozen" });
+    await press("Change Rice");
+    fireEvent.change(screen.getByLabelText("Item"), { target: { value: " " } });
+    await giveTo("Other");
+    expect(calls("change")).toHaveLength(2);
+    expect(alerts()).toHaveLength(1);
+  });
+
+  it("are put in order by a Parent, who sees it at once, and the list follows when they are done", async () => {
+    byItself();
+    show();
+    await press("Show the order of the Aisles");
+    const names = () => screen.getAllByRole("radio").map((radio) => radio.closest("label")!.textContent);
+    expect(names()).toHaveLength(10);
+    expect(button("Move Fruit and vegetables up")).toHaveAttribute("aria-disabled", "true");
+    await press("Move Fruit and vegetables up");
+    expect(calls("orderAisles")).toEqual([]);
+    const answer = holdLine();
+    await press("Move Fruit and vegetables down");
+    await press("Move Fruit and vegetables down");
+    expect(names().slice(0, 3)).toEqual(["Bread", "Meat and fish", "Fruit and vegetables"]);
+    expect(statuses()).toContain("Fruit and vegetables is number 3 of 10.");
+    // Somebody else moves another one meanwhile.
+    shop.order = ["frozen", ...FIRST_ORDER.filter((aisle) => aisle !== "frozen")];
+    refresh();
+    await answer();
+    expect(names().slice(0, 4)).toEqual(["Frozen", "Bread", "Meat and fish", "Fruit and vegetables"]);
+    expect(calls("orderAisles")).toEqual([{ aisle: "produce", before: "meat" }, { aisle: "produce", before: "dairy" }]);
+    expect(lines()).toEqual(PEARS_FIRST);
+    await press("Hide the order of the Aisles");
+    expect(lines().slice(0, 4)).toEqual(["# Bread", "Bread", "# Fruit and vegetables", "Pears"]);
+  });
+
+  it("say so when a move is refused, and go to the end as well", async () => {
+    show();
+    await press("Show the order of the Aisles");
+    await act(async () => void fireEvent.click(screen.getByRole("radio", { name: "Bath and body" })));
+    await press("Move Bath and body down");
+    expect(calls("orderAisles")).toEqual([{ aisle: "care" }]);
+    expect(button("Move Bath and body down")).toHaveAttribute("aria-disabled", "true");
+    shop.failure = new Error("Server Error");
+    await press("Move Bath and body up");
+    expect(alerts()).toEqual(["Bath and body did not move. Something went wrong. Try again."]);
+    expect(shop.order?.at(-1)).toBe("care");
+    expect(screen.getAllByRole("radio").at(-1)).toBeChecked();
+  });
+
+  it("are put in order by no Child", () => {
+    show("/food/shopping", theo);
+    expect(has("Show the order of the Aisles")).toBe(false);
   });
 });
 

@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { Decision } from "../../convex/lib/accessRules";
+import { aisleName } from "../../convex/lib/aisles";
 import { isGotLately } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { Empty } from "../design/Empty";
@@ -11,8 +13,10 @@ import { Icon } from "../design/Icon";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { agoText } from "../lib/time";
 import { canKeepScreenOn, useScreenOn } from "../lib/wakeLock";
+import { AisleOrder } from "./AisleOrder";
 import { useHasMoved } from "./hasMoved";
 import { ItemForm } from "./ItemForm";
+import { NEW, usePlaces } from "./itemPlaces";
 import { useOpenItem } from "./openItem";
 import { useShoppingChanges, withoutTicked, type AnyItem, type Held, type NewItem, type OpenItem, type ShoppingList } from "./shoppingChanges";
 
@@ -33,13 +37,15 @@ export function Shopping({ viewer }: { viewer: Doc<"members"> }) {
 
 function Content({ viewer }: { viewer: Doc<"members"> }) {
   const list = useQuery(api.shopping.list, {});
+  // Apart from the list, which each phone reads again at every tick.
+  const aisles = useQuery(api.shopping.aisles, {});
   const { said } = useShoppingChanges();
   return (
     <div className="shopping">
       <p role="status" className="sr-only">{said}</p>
       {/* A tick from before the Access was lowered can still be refused. */}
       {list?.add === "refuse" ? <Said /> : <AddBar add={list?.add} open={list?.open ?? []} />}
-      {list ? <Lists viewer={viewer} list={list} /> : <p role="status" className="meta">Loading…</p>}
+      {list && aisles ? <Lists viewer={viewer} list={list} aisles={aisles} /> : <p role="status" className="meta">Loading…</p>}
       {list?.mayTick && <InTheShop />}
     </div>
   );
@@ -92,11 +98,12 @@ function AddBar({ add: may, open }: { add: Decision | undefined; open: OpenItem[
 // --- The rows. ------------------------------------------------------------------
 
 type Shown = { item: AnyItem; held?: Held };
+type Aisles = FunctionReturnType<typeof api.shopping.aisles>;
 
 // The rows as they stand on the page now: each that was just ticked is still in its
 // place, whoever ticked it.
 function useRows(list: ShoppingList) {
-  const { held, sawGot } = useShoppingChanges();
+  const { held, sawGot, isAdding } = useShoppingChanges();
   const { form } = useOpenItem();
   const now = useNow(list.got[0] ? String(list.got[0].gotAt) : "");
   const wasOpen = useRef<OpenItem[]>([]);
@@ -124,15 +131,20 @@ function useRows(list: ShoppingList) {
     open: open.sort((a, b) => a.item.listedAt - b.item.listedAt),
     got: got.sort((a, b) => gotAt(b) - gotAt(a)),
     now,
+    // Whether the viewer is at it: while they tick, add or change, no row changes place.
+    isBusy: held.size + taken.length > 0 || isAdding || form !== null,
   };
 }
+const NEW_NAME = "New on the list";
 const gotAt = ({ item }: Shown) => ("gotAt" in item ? item.gotAt : 0);
 
-function Lists({ viewer, list }: { viewer: Doc<"members">; list: ShoppingList }) {
+function Lists({ viewer, list, aisles }: { viewer: Doc<"members">; list: ShoppingList; aisles: Aisles }) {
   const { added, isFinishing, finish, held, say } = useShoppingChanges();
   const { form, unsaved: isTyped, open: openForm } = useOpenItem();
-  const { open, got, now } = useRows(list);
+  const { open, got, now, isBusy } = useRows(list);
   const [isGotShown, setIsGotShown] = useState(false);
+  const [isOrdering, setIsOrdering] = useState(false);
+  const { groups, hasHeads } = usePlaces(open, aisles.order, isBusy || isOrdering);
   // What comes into sight by the button for it moved under nobody's finger.
   const { frame, hasMoved } = useHasMoved("item", isGotShown ? "all" : "to buy");
   useFocusAfterForm(frame, form?.whose);
@@ -150,6 +162,16 @@ function Lists({ viewer, list }: { viewer: Doc<"members">; list: ShoppingList })
     }
   }
   const row = (shown: Shown, part: "open" | "got") => <ItemRow key={shown.item._id} {...shown} part={part} viewer={viewer} now={now} mayTick={list.mayTick} hasMoved={hasMoved} onChange={change} />;
+  const head = (name: string) => hasHeads && <li key={name} className="aisle-head"><h2>{name}</h2></li>;
+  const openRow = (shown: Shown) =>
+    form?.whose === shown.item._id ? (
+      <li key={shown.item._id} data-item={shown.item._id} className="item-form">
+        <ItemForm now={list.open.find((item) => item._id === shown.item._id)} order={aisles.order} />
+      </li>
+    ) : (
+      row(shown, "open")
+    );
+  const isNew = groups.at(-1)?.aisle === NEW;
 
   return (
     <div ref={frame} className="shopping-lists">
@@ -159,18 +181,12 @@ function Lists({ viewer, list }: { viewer: Doc<"members">; list: ShoppingList })
         <>
           <p className="meta">{toBuy} to buy</p>
           <ul aria-label="To buy" className="list">
-            {open.map((shown) =>
-              form?.whose === shown.item._id ? (
-                <li key={shown.item._id} data-item={shown.item._id} className="item-form">
-                  <ItemForm now={list.open.find((item) => item._id === shown.item._id)} />
-                </li>
-              ) : (
-                row(shown, "open")
-              ),
-            )}
-            {coming.map((one) => (
-              <ComingRow key={one.key} one={one} />
-            ))}
+            {/* One list, so that a row that goes to its Aisle is still the same one. */}
+            {[
+              ...groups.flatMap(({ aisle, rows }) => [head(aisle === NEW ? NEW_NAME : aisleName(aisle)), ...rows.map(openRow)]),
+              coming.length > 0 && !isNew && head(NEW_NAME),
+              ...coming.map((one) => <ComingRow key={one.key} one={one} />),
+            ]}
           </ul>
         </>
       )}
@@ -202,6 +218,7 @@ function Lists({ viewer, list }: { viewer: Doc<"members">; list: ShoppingList })
           )}
         </div>
       )}
+      {aisles.mayOrder && <AisleOrder order={aisles.order} isOpen={isOrdering} onToggle={() => setIsOrdering(!isOrdering)} />}
     </div>
   );
 }
