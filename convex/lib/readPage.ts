@@ -118,12 +118,12 @@ const ask = async (page: URL, address: string, net: Internet, stop: AbortSignal)
       },
       resolve,
     );
-    request.on("error", fail).on("close", fail);
+    request.on("error", fail);
     // Nothing is sent before this end(), so nothing without a look at the other end.
     request.on("socket", (socket: TLSSocket) =>
       socket.once("secureConnect", () => {
         const { remoteAddress } = socket;
-        if (remoteAddress !== undefined && isSameAddress(remoteAddress, address) && net.isPublic(remoteAddress)) request.end();
+        if (remoteAddress !== undefined && isSameAddress(remoteAddress, address)) request.end();
         else request.destroy();
       }),
     );
@@ -142,7 +142,7 @@ async function* withinSize(parts: AsyncIterable<Buffer>): AsyncGenerator<Buffer>
 
 const UNPACK = new Map<string, () => Duplex>([["gzip", createGunzip], ["br", createBrotliDecompress]]);
 
-async function bytesOf(response: IncomingMessage, stop: AbortSignal): Promise<Buffer> {
+async function bytesOf(response: IncomingMessage): Promise<Buffer> {
   const packing = response.headers["content-encoding"]?.trim().toLowerCase() || "identity";
   const unpack = UNPACK.get(packing);
   if (packing !== "identity" && !unpack) throw new PageRefusal("packing");
@@ -152,8 +152,8 @@ async function bytesOf(response: IncomingMessage, stop: AbortSignal): Promise<Bu
   };
   try {
     // What is packed is counted twice: a page can also send without an end what unpacks
-    // to nothing.
-    await pipeline(unpack ? [response, withinSize, unpack(), withinSize, keep] : [response, withinSize, keep], { signal: stop });
+    // to nothing. Once the time is over, the answer breaks off, and all of this with it.
+    await pipeline(unpack ? [response, withinSize, unpack(), withinSize, keep] : [response, withinSize, keep]);
   } catch (err) {
     throw err instanceof PageRefusal ? err : new PageRefusal("connection");
   }
@@ -179,12 +179,10 @@ export async function readPage(link: string, net: Internet = INTERNET): Promise<
     async (stop) => {
       let page = pageOf(link);
       for (let redirects = 0; page; redirects++) {
+        // The rest of an answer that nobody reads ends with `stop`.
         const response = await ask(page, await addressOf(page.hostname, net), net, stop);
-        // The connection may still break when nobody reads the answer any more.
-        response.on("error", () => {});
         const { statusCode = 0, headers } = response;
         if ([301, 302, 303, 307, 308].includes(statusCode)) {
-          response.destroy();
           if (redirects === MAX_REDIRECTS) throw new PageRefusal("redirects");
           page = pageOf(headers.location ?? "", page);
           continue;
@@ -192,7 +190,7 @@ export async function readPage(link: string, net: Internet = INTERNET): Promise<
         const type = headers["content-type"] ?? "";
         const why = statusCode !== 200 ? "status" : /^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/i.test(type) ? null : "type";
         if (why) throw new PageRefusal(why);
-        return { page, html: textOf(await bytesOf(response, stop), type) };
+        return { page, html: textOf(await bytesOf(response), type) };
       }
       throw new PageRefusal("link");
     },

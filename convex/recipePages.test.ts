@@ -26,8 +26,8 @@ beforeEach(() => {
   for (const log of logs) log.mockClear();
 });
 afterEach(() => {
-  // Neither the link nor the page is in a log, whatever a test did.
-  expect(JSON.stringify(logs.map((log) => log.mock.calls))).not.toMatch(/secret|example\.com/i);
+  // Nothing is in a log, whatever a test did: an error can hold the link or the page.
+  expect(logs.flatMap((log) => log.mock.calls)).toEqual([]);
   vi.useRealTimers();
 });
 
@@ -98,7 +98,7 @@ describe("a page is not read", () => {
   it("from what is no link, and that counts for nothing", async () => {
     const f = await everybody();
     for (const link of ["", " ", null]) expect(await refusal(read(f, "pat", link))).toBe("Paste a link first");
-    for (const link of ["secret","http://example.com/secret", "https://127.0.0.1/secret", "https://secret@example.com/", 7, { secret: 1 }]) {
+    for (const link of ["secret", "http://example.com/secret", "https://127.0.0.1/secret", "https://secret@example.com/", 7, { secret: 1 }]) {
       const said = await refusal(read(f, "pat", link));
       expect(said).toMatch(/^A link (?:begins with|must be text)/);
       expect(said).not.toMatch(/secret/);

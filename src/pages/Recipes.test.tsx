@@ -322,6 +322,11 @@ describe("a Recipe from a link", () => {
     answer = true;
     await press("Read it");
     expect(values()).toEqual([LINK, "Leek pie", "4", "1 h 30 min", "2 leeks\n1 cup milk", "Bake it."]);
+    // It is still filled in from there when they do not want it anew.
+    answer = false;
+    await press("Read it");
+    expect([asked.length, reads().length]).toEqual([3, 1]);
+    expect(statuses()).toContain("Filled in from example.com. Check it before you add it.");
   });
 
   it("takes its time: the form waits, goes on while its Member looks elsewhere, and is sent only then", async () => {

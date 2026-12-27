@@ -41,7 +41,7 @@ export function RecipeForm({ live, add: mayAdd, onDone }: Props) {
   const gone = opened !== null && live instanceof ConvexError && !saving;
   const asks = opened === null ? mayAdd === "propose" : opened.change === "propose";
   // The app reads a page only for whoever adds the Recipe without a Parent.
-  const mayRead = opened === null && (mayAdd === "allow" || mayAdd === "loading");
+  const mayRead = mayAdd === "allow" || mayAdd === "loading";
 
   // Opened a moment ago, or shown again to a Member who had left it.
   const [kept] = useState(unsaved);
@@ -192,7 +192,6 @@ function FromPage({ typed, isLoading, locked, onType }: LinkProps & { isLoading:
 
   function read() {
     if (locked || isLoading) return;
-    forgetPage();
     try {
       // What is no link is said here, before anything is sent.
       const link = parseLink(typed.link);

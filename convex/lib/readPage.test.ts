@@ -5,6 +5,7 @@
 // In this made-up internet a host has the addresses that `hosts` gives it, and all of
 // them are public but those in `inside`. Nothing here leaves this machine.
 import { randomBytes } from "node:crypto";
+import dns from "node:dns/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import https, { createServer, type RequestOptions, type Server } from "node:https";
 import type { AddressInfo, Socket } from "node:net";
@@ -91,9 +92,9 @@ describe("an address", () => {
     // This machine, the network around it, and where a cloud keeps its keys.
     "0.0.0.0", "0.1.2.3", "127.0.0.1", "127.255.255.254", "10.0.0.1", "10.255.255.255", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "169.254.100.1", "100.64.0.1", "100.127.255.255",
     // Made for something else.
-    "192.0.0.1", "192.0.2.1", "198.18.0.1", "198.19.255.255", "198.51.100.7", "203.0.113.9", "192.88.99.1", "224.0.0.1", "239.1.1.1", "240.0.0.1", "255.255.255.255",
+    "192.0.0.1", "192.0.2.1", "198.18.0.1", "198.19.255.255", "198.51.100.7", "203.0.113.9", "192.88.99.1", "192.31.196.1", "192.52.193.1", "192.175.48.1", "224.0.0.1", "239.1.1.1", "240.0.0.1", "255.255.255.255",
     // IPv6: this machine, its network, groups, documentation.
-    "::", "::1", "0:0:0:0:0:0:0:1", "fe80::1", "fe80::1%eth0", "2606:4700::1%eth0", "fec0::1", "fc00::1", "fd12:3456::1", "ff02::1", "100::1", "2001:db8::1", "3fff::1", "5f00::1", "4000::1",
+    "::", "::1", "0:0:0:0:0:0:0:1", "fe80::1", "fe80::1%eth0", "2606:4700::1%eth0", "fec0::1", "fc00::1", "fd12:3456::1", "ff02::1", "100::1", "2001:db8::1", "3fff::1", "2620:4f:8000::1", "5f00::1", "4000::1",
     // An address of IPv4 inside one of IPv6: mapped, compatible, NAT64, 6to4, Teredo.
     "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:8.8.8.8", "::127.0.0.1", "::ffff:0:127.0.0.1", "64:ff9b::7f00:1", "64:ff9b::127.0.0.1", "64:ff9b:1::1", "2002:7f00:1::", "2002:a00:1::1", "2001:0:4136:e378:8000:63bf:80ff:fffe", "2001:10::1", "2001:20::1",
     // No address at all.
@@ -116,6 +117,13 @@ describe("a page", () => {
     expect(await allClosed()).toBe(true);
   });
 
+  // Not every machine that asks has a way out by IPv6.
+  it("is read by IPv4 when its name has both", async () => {
+    hosts["both.example"] = ["::1", HERE];
+    pages["/a"] = html("a");
+    expect((await read("https://both.example/a")).html).toBe("a");
+  });
+
   it("hears nothing of who asks", async () => {
     pages["/a"] = (response) => response.writeHead(302, { Location: "/b", "Set-Cookie": "who=you" }).end();
     pages["/b"] = html("b");
@@ -128,7 +136,7 @@ describe("a page", () => {
     pages["/br"] = packed("BR", brotliCompressSync("<p>br ½</p>"));
     pages["/latin"] = (response) => response.writeHead(200, { "Content-Type": "text/html; charset=ISO-8859-1" }).end(Buffer.from("crème ½", "latin1"));
     pages["/meta"] = (response) => response.writeHead(200, { "Content-Type": "text/html" }).end(Buffer.from('<meta charset="windows-1252">crème', "latin1"));
-    pages["/none"] = (response) => response.writeHead(200, { "Content-Type": "text/html; charset=nonsense" }).end("crème");
+    pages["/none"] = (response) => response.writeHead(200, { "Content-Type": "application/xhtml+xml; charset=nonsense" }).end("crème");
     const texts = [];
     for (const path of Object.keys(pages)) texts.push((await read(`https://kitchen.example${path}`)).html);
     expect(texts).toEqual(["<p>gzip ½</p>", "<p>br ½</p>", "crème ½", '<meta charset="windows-1252">crème', "crème"]);
@@ -186,6 +194,19 @@ describe("the way inside", () => {
     expect(await allClosed()).toBe(true);
   });
 
+  it("is asked nothing before it has shown who it is", async () => {
+    pages["/a"] = html("a");
+    const request = https.request;
+    const ended: boolean[] = [];
+    vi.spyOn(https, "request").mockImplementation(((options: RequestOptions, answered: () => void) => {
+      const asked = request(options, answered);
+      // After all that listens to the connection, which is there before its certificate.
+      return asked.on("socket", (socket) => socket.once("connect", () => process.nextTick(() => ended.push(asked.writableEnded))));
+    }) as unknown as typeof https.request);
+    expect((await read("https://kitchen.example/a")).html).toBe("a");
+    expect(ended).toEqual([false]);
+  });
+
   it.each(["http://kitchen.example/b", "https://10.0.0.1/", "https://inside.example/", "https://localhost/", "https://[::1]/", "https://a:secret@kitchen.example/b", "https://kitchen.example:8443/b", "file:///etc/passwd", "//inside.example/b", "https://"])("is not a redirect to “%s”", async (location) => {
     pages["/a"] = to(location);
     pages["/b"] = html("b");
@@ -210,10 +231,10 @@ describe("a page that harms", () => {
   });
 
   // Goes on until nobody takes it any more, and says how much that was.
-  const endless = (part: Buffer, headers: Record<string, string>) => {
+  const endless = (part: Buffer, headers: Record<string, string>, status = 200) => {
     const sent = { bytes: 0 };
     const answer: Answer = (response) => {
-      response.writeHead(200, { "Content-Type": "text/html", ...headers });
+      response.writeHead(status, { "Content-Type": "text/html", ...headers });
       const go = () => {
         while (!response.destroyed && sent.bytes < 64 * 1024 * 1024) {
           sent.bytes += part.length;
@@ -231,6 +252,14 @@ describe("a page that harms", () => {
     expect(await whyNot("https://kitchen.example/a")).toBe("size");
     expect(await allClosed()).toBe(true);
     expect(sent.bytes).toBeLessThan(32 * 1024 * 1024);
+  });
+
+  it("is not read where it says no more than where to look, or that it is not there", async () => {
+    const [moved, gone] = [endless(Buffer.alloc(64 * 1024, "a"), { Location: "/b" }, 302), endless(Buffer.alloc(64 * 1024, "a"), {}, 404)];
+    pages = { "/a": moved.answer, "/b": gone.answer };
+    expect(await whyNot("https://kitchen.example/a")).toBe("status");
+    expect(await allClosed()).toBe(true);
+    expect(moved.sent.bytes + gone.sent.bytes).toBeLessThan(32 * 1024 * 1024);
   });
 
   it.each([
@@ -335,6 +364,9 @@ describe("the real internet", () => {
     // Neither of the two is there to turn the check of the certificate off.
     expect(asked).toMatchObject([{ host: "1.1.1.1", servername: "kitchen.example", port: 443 }]);
     expect(Object.keys(asked[0]).sort()).toEqual(["agent", "headers", "host", "method", "path", "port", "servername", "signal"]);
+    // All of them, so that one inside is seen beside a public one.
+    const look = vi.spyOn(dns, "lookup");
     expect(await INTERNET.addressesOf("localhost")).toContain("127.0.0.1");
+    expect(look.mock.calls).toEqual([["localhost", { all: true }]]);
   });
 });

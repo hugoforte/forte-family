@@ -29,11 +29,11 @@ describe("the Recipe of a page", () => {
   it("is found in other spellings of the script, and with line ends in its text", () => {
     const json = JSON.stringify(PIE);
     for (const html of [`<SCRIPT class="a" TYPE='application/ld+json' id=b>\n${json}\n</SCRIPT >`, `<script type=application/ld+json>${json}</script>`, `<script type="application/ld&#x2B;json">${json}</script>`]) expect(findRecipe(html).recipe).toEqual(FOUND);
-    expect(find(json.replace("Bake it.", 'Mix \\"it\\".\r\n\tBake it.'))).toEqual({ ...FOUND, steps: 'Mix "it".\nBake it.' });
+    expect(find(json.replace("Bake it.", 'Take a 9\\" tin.\r\n\tBake it.'))).toEqual({ ...FOUND, steps: 'Take a 9" tin.\nBake it.' });
   });
 
   it("is not looked for in another script, in a script's text, or where there is none", () => {
-    for (const html of ["", "<title>Pie</title>", `<script>${JSON.stringify(PIE)}</script>`, `<script>var a = '${script(PIE).replace("</script>", "")}'</script>`, `<script type="application/ld+json">${JSON.stringify(PIE)}`]) expect(findRecipe(html).recipe).toBeNull();
+    for (const html of ["", "<title>Pie</title>", `<script>${JSON.stringify(PIE)}</script>`, `<script>${script(PIE)}</script>`, `<script type="application/ld+json">${JSON.stringify(PIE)}`]) expect(findRecipe(html).recipe).toBeNull();
     for (const json of [null, 7, "7", [], {}, { "@type": "Product", name: "Pie" }, { "@type": "RecipeBook", ...{ recipeIngredient: ["1 leek"] } }, { "@type": "Recipe" }, { "@type": "Recipe", name: "Pie", recipeIngredient: [], recipeInstructions: "" }, { "@type": "Recipe", name: "Pie", recipeIngredient: [null, 7.5, {}].slice(0, 1) }]) expect(find(json)).toBeNull();
   });
 
@@ -50,7 +50,8 @@ describe("the Recipe of a page", () => {
     expect(title("<meta property='og:title' content='A \"big\" pie'><title>Pie</title>")).toBe('A "big" pie');
     expect(title('<meta property="og:title" content=""><TITLE lang="en">\n Pie\n &lt;b&gt;today&lt;/b&gt; </TITLE>')).toBe("Pie today");
     expect(title("<p>Pie</p>")).toBe("");
-    expect(title(`<title>${"a".repeat(MAX_RECIPE_NAME - 1)}😀</title>`)).toBe("a".repeat(MAX_RECIPE_NAME - 1));
+    const long = `${"a".repeat(MAX_RECIPE_NAME - 1)}😀`;
+    for (const html of [`<title>${long}</title>`, `<meta property="og:title" content="${long}">`]) expect(title(html)).toBe("a".repeat(MAX_RECIPE_NAME - 1));
   });
 });
 
@@ -70,7 +71,7 @@ describe("its steps", () => {
   const steps = (recipeInstructions: unknown) => pie({ recipeInstructions }).steps;
   const step = (text: string) => ({ "@type": "HowToStep", text });
   it.each<[string, unknown, string]>([
-    ["one text", "Mix.\n\n  Bake.  ", "Mix.\nBake."],
+    ["one text", "Mix.\n\n  Bake.\rRest.\r\nServe.  ", "Mix.\nBake.\nRest.\nServe."],
     ["one text with tags", "<ol><li>Mix.</li><li>Bake <b>it</b>.</li></ol><p>Serve.</p>", "Mix.\nBake it.\nServe."],
     ["texts", ["Mix.", "Bake."], "Mix.\nBake."],
     ["steps", [step("Mix."), { "@type": "HowToStep", name: "Bake." }, { "@type": "HowToStep", text: "", name: "Rest." }, { "@type": "HowToStep", name: "Serve", text: "Serve it warm." }], "Mix.\nBake.\nRest.\nServe it warm."],
@@ -100,7 +101,7 @@ describe("the text of a page", () => {
   const text = (raw: string) => pie({ recipeInstructions: raw }).steps;
 
   it("has no tag in it, however it is written", () => {
-    expect(text('Mix <a href="https://example.com/">it</a> <img src=x onerror="alert(1)">well<!-- hidden -->.')).toBe("Mix it well.");
+    expect(text('Mix <a href="https://example.com/">it</a> <img src=x onerror="alert(1)">well<!-- <b>not</b> > hidden -->.')).toBe("Mix it well.");
     expect(text("Mix.<script>alert(1)</script ><STYLE media=a>p{}</style> Bake.<style>q{}")).toBe("Mix. Bake.");
     expect(text("&lt;b&gt;Mix&lt;/b&gt; &amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt; it.")).toBe("Mix it.");
     for (const raw of ["<<b>script>alert(1)</<b>script>", "<scr<b></b>ipt src=x>", "<img src=x onerror=alert(1)", "<sc\u200Bript>a</sc\u200Bript>", "&amp;amp;lt;b&amp;amp;gt;", "&#60;b&#62;&#x26;#60;b&#x26;#62;"]) expect(text(`Mix. ${raw}`)).not.toMatch(/<[a-z/!?]/i);

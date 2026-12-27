@@ -85,14 +85,11 @@ function mended(json: string): string {
 }
 
 function parsed(json: string): unknown {
-  for (const text of [() => json, () => mended(json)]) {
-    try {
-      return JSON.parse(text());
-    } catch {
-      // Not in this way.
-    }
+  try {
+    return JSON.parse(mended(json));
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
 // Each script is passed over as a whole, so a text inside of one begins no other.
@@ -121,7 +118,7 @@ function* thingsOf(root: unknown): Generator<Thing> {
       if (isThing(value)) {
         yield value;
         for (const key of INSIDE) if (key in value) next.push(value[key]);
-      } else if (Array.isArray(value)) for (const one of value.slice(0, MAX_THINGS)) next.push(one);
+      } else if (Array.isArray(value)) for (const one of value) next.push(one);
     }
     level = next;
   }
@@ -155,7 +152,7 @@ function minutesOf(raw: unknown): number {
 function timeOf({ totalTime, prepTime, cookTime }: Thing): string {
   const all = minutesOf(totalTime) || minutesOf(prepTime) + minutesOf(cookTime);
   const [days, hours, minutes] = [Math.floor(all / (24 * 60)), Math.floor(all / 60) % 24, all % 60];
-  return [days && `${days} ${days === 1 ? "day" : "days"}`,hours && `${hours} h`, minutes && `${minutes} min`].filter(Boolean).join(" ");
+  return [days && `${days} ${days === 1 ? "day" : "days"}`, hours && `${hours} h`, minutes && `${minutes} min`].filter(Boolean).join(" ");
 }
 
 // A page often has both "12" and "12 muffins", and the longer one says more.

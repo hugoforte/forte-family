@@ -29,10 +29,11 @@ export function RecipeProposal({ proposalId }: { proposalId: string }) {
 function Asked({ proposalId }: { proposalId: string }) {
   const recipe = useQuery(api.recipes.asked, { proposalId });
   if (!recipe) return <p role="status" className="meta">Loading…</p>;
+  const cooking = cookingText(recipe);
   return (
     <div role="group" aria-label="The Recipe as it would be" className="section">
       <p dir="auto" className="row-title">{recipe.name}</p>
-      {(recipe.servings || recipe.time) && <p className="meta">{cookingText(recipe)}</p>}
+      {cooking && <p className="meta">{cooking}</p>}
       {recipe.link && <RecipeSource link={recipe.link} />}
       <RecipeText name="Ingredients" text={recipe.ingredients} />
       <RecipeText name="Steps" text={recipe.steps} asTyped />

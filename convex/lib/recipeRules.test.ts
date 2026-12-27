@@ -17,7 +17,10 @@ describe("what a Recipe may say", () => {
   // A backend stops a change that computes for a second.
   it.each([" ", "\n", "\t\n"])("is refused at once where it is far too long, also when it is nothing but %j", (part) => {
     const start = performance.now();
-    expect(refused({ name: "Soup", steps: `Boil.${part.repeat(60_000)}Serve.` })).toBe(`The steps are at most ${MAX_STEPS} characters`);
+    const long = `Boil.${part.repeat(60_000)}Serve.`;
+    expect(refused({ name: "Soup", steps: long })).toBe(`The steps are at most ${MAX_STEPS} characters`);
+    expect(parseRecipe({ name: "Soup", time: long }).time).toBe("Boil. Serve.");
+    expect(refused({ name: "Soup", link: long })).toBe("A link begins with https:// and the name of a site");
     expect(performance.now() - start).toBeLessThan(1_000);
   });
 
