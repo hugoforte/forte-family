@@ -252,6 +252,23 @@ describe("seed.preview", () => {
     expect((await items()).map(([name]) => name)).toEqual(["Coffee", "Oranges", "Rice", "Dish soap", "Matches"]);
   });
 
+  it("seeds made-up Recipes once, by the Members who are there and may add one", async () => {
+    const t = newTest();
+    vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    await t.mutation(internal.seed.preview, {});
+    await t.mutation(internal.seed.preview, {});
+    const recipes = async () => await t.run(async (ctx) => (await ctx.db.query("recipes").collect()).map(({ name }) => name));
+    expect(await recipes()).toEqual(["Red lentil soup", "Banana pancakes", "Sheet-pan chicken"]);
+    // As a preview from before the Recipes is, where Sam may only see them.
+    await t.run(async (ctx) => {
+      for (const { _id } of await ctx.db.query("recipes").collect()) await ctx.db.delete("recipes", _id);
+      const sam = (await ctx.db.query("members").collect()).find((m) => m.email === "e2e-child@example.org")!;
+      await ctx.db.insert("access", { subjectKind: "member", memberId: sam._id, area: "food", level: "see" });
+    });
+    await t.mutation(internal.seed.preview, {});
+    expect(await recipes()).toEqual(["Red lentil soup", "Sheet-pan chicken"]);
+  });
+
   it("leaves a started Family alone", async () => {
     const t = newTest();
     vi.stubEnv("ALLOW_DEMO_SEED", "true");

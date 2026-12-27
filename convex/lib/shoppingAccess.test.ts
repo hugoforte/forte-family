@@ -1,6 +1,6 @@
-// Which files reach the Shopping List. healthAccess.test.ts keeps every file from
-// reading a table that it does not name in place, so the name of the table is
-// enough to look for here.
+// Which files reach the Shopping List and the Recipes. healthAccess.test.ts keeps
+// every file from reading a table that it does not name in place, so the name of the
+// table is enough to look for here.
 import { describe, expect, it } from "vitest";
 
 // Every backend file but the tests, what they share and Convex's generated code,
@@ -11,6 +11,17 @@ const sources = Object.fromEntries(
   ),
 );
 const files = (pattern: RegExp) => Object.keys(sources).filter((path) => pattern.test(sources[path])).sort();
+
+describe("the way to the Recipes", () => {
+  it("is lib/recipes.ts: no other file names their tables", () => {
+    expect(files(/["'`]recipe(s|Texts)["'`]/)).toEqual(["lib/recipes.ts", "schema.ts"]);
+  });
+
+  it("is asked for by these files only", () => {
+    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?recipes"/)).toEqual(["lib/proposals.ts", "members.ts", "recipes.ts", "seed.ts"]);
+    expect(files(/\b(api|internal)\s*\.\s*recipes\b/)).toEqual([]);
+  });
+});
 
 describe("the way to the Shopping List", () => {
   it("is lib/shopping.ts: no other file names its tables", () => {
@@ -26,8 +37,8 @@ describe("the way to the Shopping List", () => {
     expect(files(/\b(api|internal)\s*\.\s*shopping\b/)).toEqual([]);
   });
 
-  it("writes nothing into a log, and no word of an Item into a refusal", () => {
-    const own = ["shopping.ts", "lib/shopping.ts", "lib/shoppingRules.ts", "lib/aisles.ts", "lib/aisleWords.ts"];
+  it("writes nothing into a log, and no word of an Item or a Recipe into a refusal", () => {
+    const own = ["shopping.ts", "recipes.ts", "lib/shopping.ts", "lib/recipes.ts", "lib/foodCaller.ts", "lib/shoppingRules.ts", "lib/recipeRules.ts", "lib/aisles.ts", "lib/aisleWords.ts"];
     for (const path of own) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text, or the name of one in this file, with nothing in it but a limit.
