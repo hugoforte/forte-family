@@ -127,7 +127,8 @@ function Content() {
           <Link to={`${PLAN_PATH}${weekSearch(state)}`} className="btn btn-primary btn-lg">
             See the Meal Plan
           </Link>
-          {plan.mayList && meals.some(({ recipeId }) => recipeId !== undefined) && (
+          {/* Whoever plans may put Items on the list as well. */}
+          {meals.some(({ recipeId }) => recipeId !== undefined) && (
             <Link to={PLAN_LIST_PATH} className="btn btn-secondary btn-lg">
               Add what we need to the list
             </Link>

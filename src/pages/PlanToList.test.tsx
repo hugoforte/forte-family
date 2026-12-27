@@ -132,6 +132,13 @@ describe("what the Meals need", () => {
     expect(things()[3]).toBe("salt");
   });
 
+  it("names a Meal once that wants a thing in two places", async () => {
+    startKitchen({ recipes: [recipe("tart", "Tart", { servings: "4", ingredients: "1 onion\n2 onions, sliced" })], meals: [recipeMeal("thu", THU, "tart")] });
+    show();
+    await press("Show which Meal wants what");
+    expect(things()).toEqual(["onions: 3 · Without “sliced”Thu: Tart: 3"]);
+  });
+
   it("says the same thing of five Meals once", () => {
     const days = ["2027-01-07", "2027-01-08", "2027-01-09", "2027-01-10", "2027-01-11"];
     startKitchen({ recipes: RECIPES, meals: days.map((day, i) => recipeMeal(`m${i}`, day, "soup")) });
@@ -300,6 +307,25 @@ describe("a Meal that is on the list", () => {
     expect(page()).not.toContain("on the Shopping List");
   });
 
+  it("says nothing of the list once it is over, or while other food is on its way", async () => {
+    kitchen.marks = { wed: LISTED };
+    const router = show(`/food/plan/${WED}/dinner`);
+    const answer = holdLine();
+    await press("Choose something else");
+    await press(/^Leftovers/);
+    await act(async () => void (await router.navigate(`/food/plan/${WED}/dinner`)));
+    expect(heading()).toBe("Leftovers");
+    expect(page()).not.toContain("What it needs is on the Shopping List");
+    await answer();
+    cleanup();
+    startKitchen({ recipes: RECIPES, meals: WEEK });
+    kitchen.marks = { wed: LISTED };
+    vi.setSystemTime(at(THU, "08:00"));
+    show(`/food/plan/${WED}/dinner`);
+    expect(heading()).toBe("Lentil soup");
+    expect(page()).not.toContain("What it needs is on the Shopping List");
+  });
+
   it("says what is on the list still when it becomes another one, or feeds more", async () => {
     kitchen.marks = { wed: LISTED };
     show(`/food/plan/${WED}/dinner`);
@@ -352,6 +378,7 @@ describe("one press", () => {
     await tick("salt");
     await press("Choose the Meals");
     await choose(/^Fri/);
+    expect(choices()[1]).toBe("✓ Fri: Pasta with peas");
     await answer();
     expect(calls("bringIn")).toHaveLength(1);
     expect(onIt()).toContain("salt");
@@ -398,6 +425,14 @@ describe("one press", () => {
     expect(listed()).toEqual([]);
     expect(statuses()).toContain("2 Items came on the list. For 3 there was no room. The Meals stay here until all of it is on the list.");
     expect(heading()).toBe("For these 2 Meals");
+  });
+
+  it("is not there to do while the list is full", async () => {
+    startKitchen({ recipes: RECIPES, meals: WEEK, items: Array.from({ length: MAX_OPEN_ITEMS }, (_, i) => item(`i${i}`, `Thing ${i}`)) });
+    show();
+    expect(button("Nothing to put on the list")).toHaveAttribute("aria-disabled", "true");
+    await send();
+    expect(shop.calls).toEqual([]);
   });
 
   it("says so when it does not come off, and names no Item in the log", async () => {
@@ -514,6 +549,21 @@ describe("the page", () => {
     await follow("Add what we need to the list");
     expect(where(router)).toBe(PATH);
     expect(heading()).toBe("For these 7 Meals");
+    cleanup();
+    startKitchen({ recipes: RECIPES, meals: [WED, THU, FRI, SAT, "2027-01-10", "2027-01-11", NEXT_TUE].map((date) => meal(date, date, "Tacos")) });
+    show(`/food/plan/week?from=${WED}`);
+    expect(link("See the Meal Plan")).toBeInTheDocument();
+    expect(hasLink("Add what we need to the list")).toBe(false);
+  });
+
+  it("is offered beside this week alone, because it begins today", () => {
+    startKitchen({ recipes: RECIPES, meals: [recipeMeal("tue", NEXT_TUE, "soup")] });
+    show("/food/plan");
+    expect(hasLink("Add what we need to the list")).toBe(true);
+    cleanup();
+    show("/food/plan?week=2027-01-11");
+    expect(link(/^Lentil soup/)).toBeInTheDocument();
+    expect(hasLink("Add what we need to the list")).toBe(false);
   });
 
   it("goes by the days that planning the week goes by, also once dinner is over", () => {

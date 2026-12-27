@@ -96,11 +96,17 @@ describe("what cannot be added up", () => {
     [["1,500 g", "500 g"], "1,500 g + 500 g"],
     [["1.500 g", "500 g"], "1.500 g + 500 g"],
     [["1-inch piece", "2 pieces"], "1-inch piece + 2 pieces"],
+    [["3-2", "1"], "3-2 + 1"],
+    [["1 lb 4 g", "1 lb"], "1 lb 4 g + 1 lb"],
+    [["8 oz 8 oz", "8 oz"], "8 oz 8 oz + 8 oz"],
   ])("%j stands side by side: %s", (amounts, all) => expect(sum(...amounts)).toBe(all));
 
   it("is said how many times when it is the same", () => {
     expect(sum("about 1 kg", "About 1 kg")).toBe("about 1 kg × 2");
     expect(sum("1-inch piece", "1-inch piece", "1")).toBe("1-inch piece × 2 + 1");
+    // How many slices is anybody's guess, and so is how many large ones.
+    expect(sum("200 g slices", "200 g slices")).toBe("200 g slices × 2");
+    expect(sum("large", "large")).toBe("large × 2");
   });
 
   it("says that there is more where one line has no amount", () => {
@@ -115,6 +121,8 @@ describe("for more people or for fewer", () => {
     ["2", 1.5, "3"],
     // No 3.33 eggs, and never too few.
     ["2", 5 / 3, "4"],
+    // A computer has a little more than 2 1/3 here.
+    ["1 cup", 7 / 3, "2 1/3 cups"],
     ["1", 4 / 3, "2"],
     ["3 large", 2, "6 large"],
     ["2-3", 1.5, "3-5"],

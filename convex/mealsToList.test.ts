@@ -144,6 +144,18 @@ describe("a Meal on the Shopping List", () => {
     expect((await f.as.pat.query(api.meals.days, { first: MON })).meals[0].isListed).toBe(false);
   });
 
+  it("goes on the list with its other Recipe as one that was never there", async () => {
+    const f = await family();
+    const { recipeId } = await f.as.pat.mutation(api.recipes.add, { ...SOUP, name: "Pie-word" });
+    await bring(f, await shown(f, f.soup));
+    await f.as.pat.mutation(api.meals.change, { mealId: f.soup, version: 1, food: { kind: "recipe", recipeId: recipeId! } });
+    const [pie] = await shown(f, f.soup);
+    expect(pie.listedAt).toBeUndefined();
+    await bring(f, [pie]);
+    expect(await listedOf(f)).toEqual(["listed", "new"]);
+    expect(await marks(f)).toHaveLength(1);
+  });
+
   it("is still on it when somebody takes it off the plan and brings it back", async () => {
     const f = await family();
     await bring(f, await shown(f, f.soup, f.more));
