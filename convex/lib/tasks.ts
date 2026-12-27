@@ -17,9 +17,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { recordChangeIn } from "./activity";
+import { addChore, parseFields } from "./chores";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { markDecided, type ProposalKind } from "./proposals";
-import { detailsOf, openProject, openTask, openWhereItGoes, repeatAfter, repeatOf, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn } from "./taskAccess";
+import { detailsOf, openProject, openTask, openWhereItGoes, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn } from "./taskAccess";
+import { forgetMade, isChoreNow, madeOf, noteMade } from "./taskChores";
 import { noteWanted } from "./taskImports";
 import { followInPlace, giveOrder, leavePlace } from "./taskOrders";
 import { noteDue, noteGiven } from "./taskReminders";
@@ -34,11 +36,13 @@ import {
   MAX_OPEN_TASKS,
   mayChooseWhoSees,
   maySeeTask,
+  parseMakeChore,
   parseMove,
   parseShownTo,
   parseTask,
   sameAudience,
   sortAtOf,
+  whyNoChore,
   wordsOf,
   type Lines,
   type ShownTask,
@@ -381,6 +385,7 @@ async function deleteTask(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
   // takes the day away and leaves the rule.
   const repeat = await repeatOf(ctx, task._id);
   if (repeat) await ctx.db.delete("taskRepeats", repeat._id);
+  await forgetMade(ctx, task);
   await ctx.db.delete("tasks", task._id);
   if (repeat) await noteDone(ctx, task, repeat);
   await recount(ctx, task, undefined);
@@ -634,26 +639,32 @@ const tick: ProposalKind<TickTask> = {
     }
     if ((task.status === "done") === args.done) return;
     const { member } = memberOf(proposer);
-    const doneAt = Date.now();
-    const done = args.done ? { doneAt, doneById: member._id } : { doneAt: undefined, doneById: undefined };
-    const status = args.done ? "done" : "open";
-    await ctx.db.patch("tasks", task._id, { status, ...done, sortAt: sortAtOf({ ...task, ...done }) });
-    await recount(ctx, task, { projectId: task.projectId, status });
-    if (args.done) await addNext(ctx, task, doneAt, member);
-    else {
-      await takeNextBack(ctx, task);
-      await noteWanted(ctx, task);
-      await noteDue(ctx, { ...task, status });
-    }
+    if (args.done) return await finish(ctx, task, member);
+    await forgetMade(ctx, task);
+    await ctx.db.patch("tasks", task._id, { status: "open", doneAt: undefined, doneById: undefined, sortAt: sortAtOf({ ...task, doneAt: undefined }) });
+    await recount(ctx, task, { projectId: task.projectId, status: "open" });
+    await takeNextBack(ctx, task);
+    await noteWanted(ctx, task);
+    await noteDue(ctx, { ...task, status: "open" });
   },
 };
+
+async function finish(ctx: MutationCtx, task: Doc<"tasks">, by: Doc<"members">): Promise<void> {
+  const doneAt = Date.now();
+  await ctx.db.patch("tasks", task._id, { status: "done", doneAt, doneById: by._id, sortAt: sortAtOf({ ...task, doneAt }) });
+  await recount(ctx, task, { projectId: task.projectId, status: "done" });
+  await addNext(ctx, task, doneAt, by);
+}
 
 async function openSubtask(ctx: MutationCtx, args: TickTask, caller: Caller) {
   const { task } = await openTask(ctx, caller, args.taskId);
   const isAnotherDay = args.done && args.dueDay !== undefined && args.dueDay !== task.dueDay;
   // One that does not repeat, or is done, is the same one on any day.
   if (isAnotherDay && (await repeatOf(ctx, task._id))) throw new ConvexError(CHANGED);
-  if (args.subtaskId === undefined) return { task };
+  if (args.subtaskId === undefined) {
+    if (!args.done && (await isChoreNow(ctx, task))) throw new ConvexError("This Task is a Chore now. To have the Task back, a Parent deletes the Chore first");
+    return { task };
+  }
   const details = await detailsOf(ctx, task._id);
   const subtask = details?.subtasks.find((s) => s.id === args.subtaskId);
   if (!details || !subtask) throw new ConvexError("That subtask is gone");
@@ -778,6 +789,43 @@ export async function moveTaskIn(ctx: MutationCtx, asking: Caller, raw: unknown)
   if (isElsewhere || !isNew || task.version > 1) return;
   await touch(ctx, await repeatOf(ctx, task._id));
   await noteWanted(ctx, task);
+}
+
+// --- A Task that becomes a Chore. -----------------------------------------------
+//
+// A Parent's alone, so it is no kind of change for a Proposal. The Chore is there and
+// the Task is done, in one change, or neither. The Chore is open: its Points are
+// earned when a Parent confirms it, as with every other one, and never by this.
+
+export async function makeChore(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<void> {
+  const { member } = await requireParentViewer(ctx, asking);
+  const { taskId, version, shownTo, key } = parseMakeChore(raw);
+  const { task, project, shown } = await openTask(ctx, asking, taskId);
+  // The same press, sent again after an answer got lost.
+  if ((await madeOf(ctx, task._id))?.key === key) return;
+  if (await isChoreNow(ctx, task)) throw new ConvexError("This Task is a Chore already. You find it under Chores");
+  const assignee = task.assigneeId && (await ctx.db.get("members", task.assigneeId));
+  const repeat = await repeatOf(ctx, task._id);
+  const whyNot = whyNoChore({
+    isDone: task.status === "done",
+    assigneeRole: assignee?.role,
+    repeats: repeat !== null && task.dueDay !== undefined && ruleOf(repeat) !== undefined,
+    isInProject: project !== undefined,
+    shownTo: shown.shownTo,
+  });
+  // Said before anything else: the page shows it too.
+  if (whyNot) throw whyNot;
+  // The Parent was asked about whoever sees the Chore and did not see the Task.
+  if (task.version !== version || shown.shownTo !== shownTo) throw new ConvexError(CHANGED);
+  // They would lose the Task and find no Chore.
+  if (!assignee || (await levelFor(ctx, { kind: "member", member: assignee }, "choresAndRewards")) === "off") {
+    throw new ConvexError("This Child does not use Chores: their Access is Off");
+  }
+  const choreId = await addChore(ctx, { ...parseFields({ ...asObject(raw), repeats: "never" }), assigneeId: assignee._id }, asking);
+  await finish(ctx, task, member);
+  await noteMade(ctx, task._id, choreId, key);
+  // Above all a tick that waits: the Child did the Task before it was a Chore.
+  await declineAsksOn(ctx, { taskId: task._id }, "gone", member);
 }
 
 // Deletes some of what is left of a Member or a Project that is gone, and says

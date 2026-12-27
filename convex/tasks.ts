@@ -12,7 +12,8 @@ import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { applyOrPropose } from "./lib/proposals";
 import { hasTasks, listTasks, readNext, readTask, tasksThatGo } from "./lib/taskAccess";
-import type { AddTask, ChangeTask } from "./lib/tasks";
+import type { MakeChore } from "./lib/taskRules";
+import { makeChore as makeChoreOf, type AddTask, type ChangeTask } from "./lib/tasks";
 
 // Arguments that the app's code sees as T and Convex does not check. A handler
 // takes them as unknown, so the compiler lets it do nothing but parse them.
@@ -67,6 +68,15 @@ export const tick = mutation({
 export const skip = mutation({
   args: { taskId: v.string(), version: v.number() },
   handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "task.skip", args),
+});
+
+// Adds a Chore for the Child who has the Task, and finishes the Task. For a Parent.
+export const makeChore = mutation({
+  args: unchecked<MakeChore>(),
+  handler: async (ctx, args: unknown) => {
+    await makeChoreOf(ctx, await getCaller(ctx), args);
+    return null;
+  },
 });
 
 // Of one that repeats, it and all to come.

@@ -25,6 +25,7 @@ import {
   sameAudience,
   sortAtOf,
   whoSees,
+  whyNoChore,
   type ProjectAsk,
   type ShownTask,
   type TaskAsk,
@@ -281,6 +282,28 @@ describe("the mark of some Tasks", () => {
   it("is another one when one of them is another, is missing or came in", () => {
     const marks = [ids, ...ids.flatMap((_, at) => [ids.toSpliced(at, 1), ...["another", "b", "c"].map((other) => ids.toSpliced(at, 1, other))]), [...ids, "another"], []].map(markOf);
     expect(new Set(marks).size).toBe(marks.length);
+  });
+});
+
+describe("a Task that becomes a Chore", () => {
+  it("is open, a Child's, comes once, and is seen by more than its Owner", () => {
+    const FITS = { isDone: false, assigneeRole: "child", repeats: false, isInProject: false, shownTo: "everyone" } as const;
+    const TABLE: [object, string | undefined][] = [
+      [{}, undefined],
+      [{ shownTo: "parents" }, undefined],
+      [{ isInProject: true }, undefined],
+      [{ isDone: true }, "is done by now"],
+      [{ assigneeRole: "parent" }, "Only a Child"],
+      [{ assigneeRole: undefined }, "Only a Child"],
+      [{ repeats: true }, "repeats"],
+      [{ shownTo: "owner" }, "is Private"],
+      [{ shownTo: "neighbors" }, "is Private"],
+      [{ shownTo: undefined }, "is Private"],
+      [{ isInProject: true, shownTo: "owner" }, "in a Private Project"],
+      // What the Parent cannot settle first is not what they are told.
+      [{ repeats: true, shownTo: "owner" }, "repeats"],
+    ];
+    for (const [over, said] of TABLE) expect([over, whyNoChore({ ...FITS, ...over })?.data]).toEqual([over, said && expect.stringContaining(said)]);
   });
 });
 

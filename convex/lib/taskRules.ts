@@ -292,6 +292,29 @@ export function parseTask(o: Record<string, unknown>): TaskFields {
   return { title, ...(assigneeId && { assigneeId }), ...parseDue(o), ...(notes && { notes }), subtasks: parseSubtasks(o.subtasks) };
 }
 
+// --- A Task that becomes a Chore. --------------------------------------------------
+
+// What a Parent sends for it: the Task as they saw it, whom it was shown to then, and
+// what the Chore holds, which lib/chores.ts parses.
+export type MakeChore = { taskId: string; version: number; shownTo?: string; key: string; title: string; points: number; dueAt?: number; timeZone: string };
+
+export function parseMakeChore(raw: unknown): Pick<MakeChore, "taskId" | "version" | "shownTo" | "key"> {
+  const o = asObject(raw);
+  return { taskId: parseId(o.taskId, "taskId"), version: parseVersion(o.version), key: parseId(o.key, "key"), ...(typeof o.shownTo === "string" && { shownTo: o.shownTo }) };
+}
+
+// Why a Task cannot be made a Chore, in words for the Parent: a Chore is one Child's
+// to do, comes again in ways of its own, and is seen by everyone. Undefined for one
+// that can. In a Project, shownTo is that of the Project.
+export function whyNoChore(task: { isDone: boolean; assigneeRole?: Role; repeats: boolean; isInProject: boolean; shownTo?: string }): ConvexError<string> | undefined {
+  if (task.isDone) return new ConvexError("This Task is done by now. Open it again to make it a Chore");
+  if (task.assigneeRole !== "child") return new ConvexError("Only a Child does Chores. Give the Task to one first");
+  if (task.repeats) return new ConvexError("This Task repeats, so it cannot become a Chore. Add a new Chore, which can repeat every day or every week, then delete this Task");
+  if (task.shownTo === "everyone" || task.shownTo === "parents") return undefined;
+  if (task.isInProject) return new ConvexError("This Task is in a Private Project, and everyone sees a Chore. Take it out of the Project and show it to everyone first");
+  return new ConvexError("This Task is Private, and everyone sees a Chore. Show it to everyone first");
+}
+
 export function parseShownTo(raw: unknown): TaskShownTo {
   const known = TASK_SHOWN_TO.find((to) => to === raw);
   if (!known) throw new ConvexError("A Task is shown to its Owner, the Parents or everyone");

@@ -6,7 +6,7 @@
 // (CHILD_MAY_ONLY) and, for assigning and deleting, for every Agent
 // (ALWAYS_PROPOSALS).
 import { ConvexError, type Infer } from "convex/values";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { recordChangeIn } from "./activity";
@@ -153,15 +153,25 @@ const add: ProposalKind<AddArgs> = {
   },
   check: checkAdd,
   summarize: async (args, ctx) => `Add the Chore ${describeChore(args, (await childFor(ctx, args.assigneeId))?.name)}`,
-  apply: async (ctx, args, proposer) => {
-    await checkAdd(ctx, args);
-    const assignee = await childFor(ctx, args.assigneeId);
-    const { assigneeId: _, ...fields } = args;
-    const choreId = await ctx.db.insert("chores", { ...fields, ...dueFields(fields), assigneeId: assignee?._id, status: "open", version: 1 });
-    await syncReminder(ctx, choreId);
-    await recordChange(ctx, "chore.added", proposer, assignee?._id, describeChore(args, assignee?.name));
-  },
+  apply: async (ctx, args, proposer) => void (await addChore(ctx, args, proposer)),
 };
+
+// Whoever calls it has asked whether the caller may.
+export async function addChore(ctx: MutationCtx, args: AddArgs, caller: Caller): Promise<Id<"chores">> {
+  await checkAdd(ctx, args);
+  const assignee = await childFor(ctx, args.assigneeId);
+  const { assigneeId: _, ...fields } = args;
+  const choreId = await ctx.db.insert("chores", { ...fields, ...dueFields(fields), assigneeId: assignee?._id, status: "open", version: 1 });
+  await syncReminder(ctx, choreId);
+  await recordChange(ctx, "chore.added", caller, assignee?._id, describeChore(args, assignee?.name));
+  return choreId;
+}
+
+// Whether a Chore is there and nobody has earned its Points yet.
+export async function isToBeEarned(ctx: QueryCtx, choreId: Id<"chores">): Promise<boolean> {
+  const chore = await ctx.db.get("chores", choreId);
+  return chore !== null && chore.status !== "confirmed";
+}
 
 async function checkEdit(ctx: MutationCtx, args: EditArgs) {
   requireNotConfirmed(await choreFor(ctx, args.choreId, args.version));

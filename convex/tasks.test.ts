@@ -13,7 +13,7 @@ import { hasTasks, listTasks, NO_SUCH_TASK, readTask, RECENTLY_DONE, tasksThatGo
 import { bringIn, listImports, takeBack, whatGoes, whereItGoes } from "./lib/taskImports";
 import { changeReminders, readReminders } from "./lib/taskReminders";
 import { MAX_OPEN_TASKS, sortAtOf, type Lines } from "./lib/taskRules";
-import { releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
+import { makeChore, releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
 import { describeActivity } from "../src/lib/activity";
 import {
   add,
@@ -133,6 +133,7 @@ const list = (whose: Whose): TaskFunction => ({
 });
 const LIST: Lines = { key: "one", from: 0, total: 1, titles: ["New-title"], again: false, shownTo: "everyone" };
 const CHANGED = { version: 1, title: "New-title", notes: "New-notes", subtasks: [], dueDay: TODAY };
+const CHORE = { version: 1, shownTo: "everyone", key: "one", title: "New-title", points: 5, timeZone: "UTC" };
 
 const FUNCTIONS: Record<string, TaskFunction> = {
   "tasks:isShown": {
@@ -188,6 +189,12 @@ const FUNCTIONS: Record<string, TaskFunction> = {
     opens: "one",
     changes: true,
   },
+  // A Parent's, of one Task: which, is in taskChores.test.ts.
+  "tasks:makeChore": {
+    call: (as, taskId) => as.mutation(api.tasks.makeChore, { taskId, ...CHORE }),
+    core: (ctx, caller, taskId) => makeChore(ctx, caller, { taskId, ...CHORE }),
+    opens: "none",
+  },
   // Their own Reminders, and no change to a Task: whoever may see Tasks has them.
   "taskReminders:settings": {
     call: (as) => as.query(api.taskReminders.settings, {}),
@@ -227,7 +234,7 @@ const FUNCTIONS: Record<string, TaskFunction> = {
     opens: "none",
   },
 };
-const FOR_PARENTS = (name: string) => name === "tasks:thatGo" || name.startsWith("taskImports:");
+const FOR_PARENTS = (name: string) => name === "tasks:thatGo" || name === "tasks:makeChore" || name.startsWith("taskImports:");
 // What runs by itself, and what pushNode.send asks (taskReminders.test.ts).
 const NOBODYS = ["taskReminders:due", "taskReminders:given", "taskReminders:look", "taskReminders:toSend"];
 
@@ -1020,7 +1027,7 @@ describe("a Member who leaves", () => {
 
   // Convex stops a change at 4,096 reads, and a Member who cannot be removed
   // would stay. A done Task stays for good, and most have a title alone.
-  it("is removed with one read more, for a rule, for each Private Task that has a title alone", async () => {
+  it("is removed with two reads more, for a rule and for a Chore it became, for each Private Task that has a title alone", async () => {
     const readsToRemove = async (count: number) => {
       const f = await everybody();
       return await f.t.run(async (ctx) => {
@@ -1034,7 +1041,7 @@ describe("a Member who leaves", () => {
         return (await ctx.meta.getTransactionMetrics()).databaseQueries.used - before;
       });
     };
-    expect(await readsToRemove(30)).toBe((await readsToRemove(0)) + 30);
+    expect(await readsToRemove(30)).toBe((await readsToRemove(0)) + 60);
   });
 
   it("is removed at once however many Private Tasks have notes: nobody sees one from then on, and the rows go some at a time", async () => {

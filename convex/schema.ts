@@ -846,6 +846,17 @@ export default defineSchema({
     taskIds: v.array(v.id("tasks")),
   }).index("by_project", ["projectId"]),
 
+  // The done Tasks that a Parent made a Chore (lib/taskChores.ts), until they are
+  // opened again or deleted. In a table of its own for the same reason: a version from
+  // before it opens such a Task again whatever became of its Chore.
+  taskChores: defineTable({
+    taskId: v.id("tasks"),
+    // Gone, once somebody deleted the Chore.
+    choreId: v.id("chores"),
+    // Made up by the page for one press of its button.
+    key: v.string(),
+  }).index("by_task", ["taskId"]),
+
   // The notes and subtasks of a Task that has any.
   taskDetails: defineTable({
     taskId: v.id("tasks"),

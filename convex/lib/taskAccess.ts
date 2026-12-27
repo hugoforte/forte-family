@@ -3,10 +3,10 @@
 // Member may see this Task. lib/tasks.ts, lib/projects.ts and
 // lib/projectTemplates.ts write them, and open each through here first.
 // taskAccess.test.ts fails when any other file names one of the tables, but for the
-// four that hold no word of a Task: the settings of a Member's Reminders, the lists
-// that came in, the order in a section, and which done ones were one that repeated,
-// each in a file of its own (lib/taskReminders.ts, lib/taskImports.ts,
-// lib/taskOrders.ts, lib/taskSeries.ts).
+// five that hold no word of a Task: the settings of a Member's Reminders, the lists
+// that came in, the order in a section, which done ones were one that repeated, and
+// which became a Chore, each in a file of its own (lib/taskReminders.ts,
+// lib/taskImports.ts, lib/taskOrders.ts, lib/taskSeries.ts, lib/taskChores.ts).
 //
 // A Task in a Project is seen by whoever sees the Project, and says nothing of
 // its own about it.
@@ -21,6 +21,7 @@ import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
 import { atMinutes, dayOf } from "./repeat";
+import { isChoreNow } from "./taskChores";
 import { ordersOf } from "./taskOrders";
 import { ruleOf } from "./taskRepeats";
 import { onceEach, seriesOf } from "./taskSeries";
@@ -40,12 +41,13 @@ import {
   parseTimeZone,
   TASK_SHOWN_TO,
   whoSees,
+  whyNoChore,
   type ShownTask,
   type Viewer,
 } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskImports", "taskOrders", "taskSeries", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskImports", "taskOrders", "taskSeries", "taskChores", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
@@ -444,8 +446,18 @@ export async function readTask(ctx: QueryCtx, asking: Caller, taskId: string) {
   const { viewer, task, project, ownerRole } = await openTask(ctx, asking, taskId);
   const details = await detailsOf(ctx, task._id);
   const members = await allMembers(ctx);
+  const row = await rowOf(ctx, viewer, members, task, project);
+  const assigneeRole = members.find(({ _id }) => _id === task.assigneeId)?.role;
   return {
-    ...(await rowOf(ctx, viewer, members, task, project)),
+    ...row,
+    // For a Parent, about an open one that a Child has: whether it can become a
+    // Chore, and why not.
+    chore:
+      viewer.role === "parent" && !row.isDone && assigneeRole === "child"
+        ? { whyNot: whyNoChore({ isDone: false, assigneeRole, repeats: row.repeats !== undefined, isInProject: project !== undefined, shownTo: row.shownTo })?.data }
+        : undefined,
+    // A done one that became a Chore, which is still to be done or confirmed.
+    isChore: await isChoreNow(ctx, task),
     // All of it, because a finished one is not among those to choose from.
     project: project && projectOf(members, project),
     // Of a done one that repeats.

@@ -80,6 +80,7 @@ import type * as lib_sha256 from "../lib/sha256.js";
 import type * as lib_shareRules from "../lib/shareRules.js";
 import type * as lib_shares from "../lib/shares.js";
 import type * as lib_taskAccess from "../lib/taskAccess.js";
+import type * as lib_taskChores from "../lib/taskChores.js";
 import type * as lib_taskImports from "../lib/taskImports.js";
 import type * as lib_taskNotices from "../lib/taskNotices.js";
 import type * as lib_taskOrders from "../lib/taskOrders.js";
@@ -194,6 +195,7 @@ declare const fullApi: ApiFromModules<{
   "lib/shareRules": typeof lib_shareRules;
   "lib/shares": typeof lib_shares;
   "lib/taskAccess": typeof lib_taskAccess;
+  "lib/taskChores": typeof lib_taskChores;
   "lib/taskImports": typeof lib_taskImports;
   "lib/taskNotices": typeof lib_taskNotices;
   "lib/taskOrders": typeof lib_taskOrders;
