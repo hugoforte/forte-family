@@ -305,6 +305,7 @@ function apply(name: string, args: Asked): Result {
       put({ subtasks: t.subtasks.map((s) => (s.id === args.subtaskId ? { ...s, done: args.done } : s)) });
       return APPLIED;
     }
+    if (args.done && !isDone(t) && args.dueDay !== undefined && args.dueDay !== t.dueDay) throw new ConvexError("This Task changed since; look at it again");
     // Whoever did it first stays the one who did.
     if (args.done !== isDone(t)) {
       put(args.done ? { doneAt: Date.now(), doneById: me } : { doneAt: undefined, doneById: undefined });

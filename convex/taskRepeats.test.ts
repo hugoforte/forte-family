@@ -109,6 +109,20 @@ describe("a tick of a Task that repeats", () => {
     expect(await days(f)).toEqual([["open", 0]]);
   });
 
+  // A phone without a connection sends it later.
+  it("from a page that was opened before somebody skipped it is not one of the next one", async () => {
+    const f = await everybody();
+    const taskId = await repeating(f, "pat");
+    const late = async () => await f.as.sam.mutation(api.tasks.tick, { taskId, done: true, dueDay: TODAY });
+    await skip(f, "alex", taskId);
+    const before = await everything(f.t);
+    expect(await refusal(late())).toBe("This Task changed since; look at it again");
+    expect(await everything(f.t)).toBe(before);
+    expect(await f.as.sam.mutation(api.tasks.tick, { taskId, done: true, dueDay: TODAY + 7 })).toMatchObject({ next: { dueDay: TODAY + 14 } });
+    // Of a done one it says the same again, whatever day it names.
+    expect(await late()).toMatchObject({ next: { dueDay: TODAY + 14 } });
+  });
+
   it("goes on when the next day is further away than a Task can be due: it is the last one", async () => {
     const f = await everybody();
     const taskId = await repeating(f, "pat", { dueDay: 100_000, repeats: { ...WEEKLY, every: "year" } });

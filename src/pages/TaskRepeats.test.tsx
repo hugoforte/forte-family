@@ -93,6 +93,25 @@ describe("a Task that repeats, on its page", () => {
     expect(box("Paper")).not.toBeChecked();
   });
 
+  it("is not done, but the next one is there, when somebody skipped it before the tick arrived", async () => {
+    let connect = () => {};
+    backend.answer = new Promise<void>((resolve) => (connect = resolve));
+    show();
+    await tick("Put the trash out");
+    expect(backend.calls).toEqual([["tasks:tick", { taskId: "trash", done: true, dueDay: TODAY }]]);
+    elsewhere("trash", { dueDay: TODAY + 7 });
+    await act(async () => connect());
+    expect(screen.getByRole("alert")).toHaveTextContent("“Put the trash out” is not saved as done. This Task changed since; look at it again");
+    expect(facts().Due).toBe("Sat, Jan 2, 2027");
+    expect(box("Put the trash out")).not.toBeChecked();
+    // The one that is on the screen now can be ticked, and that taken back.
+    await later(1000);
+    await tick("Put the trash out");
+    await later(1000);
+    await press("Undo: Put the trash out");
+    expect(backend.calls.slice(1)).toEqual([["tasks:tick", { taskId: "trash", done: true, dueDay: TODAY + 7 }], ["tasks:tick", { taskId: "trash", done: false }]]);
+  });
+
   it("is as it was when that is taken back", async () => {
     show();
     const before = structuredClone(backend.tasks);

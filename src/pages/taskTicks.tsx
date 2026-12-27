@@ -109,7 +109,10 @@ export function TicksProvider({ children }: { children: ReactNode }) {
       // place would get the second tap.
       setTimeout(() => lapse(taskId, change), change.done ? UNDO_MS : DOUBLE_TAP_MS);
       try {
-        const { status, next } = await sending.current({ taskId, done: change.done });
+        // Of one that repeats, the day that was on the screen: with no connection
+        // this can arrive after somebody skipped it, and is not for the next one.
+        const { repeats, dueDay } = change.row;
+        const { status, next } = await sending.current({ taskId, done: change.done, ...(change.done && repeats && { dueDay }) });
         const held = now.current.held.get(taskId);
         if (!held || isPast(taskId, change)) return;
         // Of one that repeats. When its tick is taken back and the next one is still

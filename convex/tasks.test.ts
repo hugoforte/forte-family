@@ -218,7 +218,7 @@ describe("every function of Tasks", () => {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
       if (args.type === "any") continue;
-      expect([name, Object.keys(args.value!).filter((arg) => !["whose", "limit", "taskId", "subtaskId", "done", "version", "andAllToCome", "memberId"].includes(arg))]).toEqual([name, []]);
+      expect([name, Object.keys(args.value!).filter((arg) => !["whose", "limit", "taskId", "subtaskId", "done", "dueDay", "version", "andAllToCome", "memberId"].includes(arg))]).toEqual([name, []]);
     }
   });
 

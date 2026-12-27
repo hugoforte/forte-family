@@ -47,8 +47,9 @@ export type AddTask = TaskFields & { shownTo: TaskShownTo; projectId?: string; s
 // Without a projectId the Task stays where it is; null takes it out of its
 // Project. Without repeats it repeats as it did, or not; null ends that.
 export type ChangeTask = TaskFields & { taskId: string; version: number; shownTo?: TaskShownTo; projectId?: string | null; sectionId?: string; repeats?: TaskRepeats | null };
-// With a subtaskId, the tick of that one.
-export type TickTask = { taskId: string; subtaskId?: string; done: boolean };
+// With a subtaskId, the tick of that one. dueDay is the day on which the caller
+// saw a Task due that repeats: once somebody skipped it, it is the next one.
+export type TickTask = { taskId: string; subtaskId?: string; done: boolean; dueDay?: number };
 export type SkipTask = { taskId: string; version: number };
 // Of one that repeats, the caller says that they know that none comes after it.
 export type DeleteTask = { taskId: string; version: number; andAllToCome?: boolean };
@@ -508,7 +509,7 @@ const tick: ProposalKind<TickTask> = {
     const o = asObject(raw);
     const subtaskId = optionalId(o.subtaskId, "subtaskId");
     if (typeof o.done !== "boolean") throw new ConvexError("done is yes or no");
-    return { taskId: parseId(o.taskId, "taskId"), ...(subtaskId && { subtaskId }), done: o.done };
+    return { taskId: parseId(o.taskId, "taskId"), ...(subtaskId && { subtaskId }), done: o.done, ...(typeof o.dueDay === "number" && { dueDay: o.dueDay }) };
   },
   check: async (ctx, args, caller) => void (await openSubtask(ctx, args, caller)),
   summarize: async (args, ctx, caller) => {
@@ -538,6 +539,8 @@ const tick: ProposalKind<TickTask> = {
 
 async function openSubtask(ctx: MutationCtx, args: TickTask, caller: Caller) {
   const { task } = await openTask(ctx, caller, args.taskId);
+  const isAnother = args.done && args.dueDay !== undefined && args.dueDay !== task.dueDay;
+  if (isAnother && task.status === "open") throw new ConvexError(CHANGED);
   if (args.subtaskId === undefined) return { task };
   const details = await detailsOf(ctx, task._id);
   const subtask = details?.subtasks.find((s) => s.id === args.subtaskId);

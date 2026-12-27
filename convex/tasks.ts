@@ -53,9 +53,9 @@ export const change = mutation({
 
 // Finishes a Task or opens it again, or one of its subtasks. With the next one of
 // a Task that repeats: after the tick, and after it is taken back when that one
-// is still there.
+// is still there. With dueDay it is refused once such a Task is due on another day.
 export const tick = mutation({
-  args: { taskId: v.string(), subtaskId: v.optional(v.string()), done: v.boolean() },
+  args: { taskId: v.string(), subtaskId: v.optional(v.string()), done: v.boolean(), dueDay: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const caller = await getCaller(ctx);
     const { status } = await applyOrPropose(ctx, caller, "task.tick", args);
