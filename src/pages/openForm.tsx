@@ -1,12 +1,12 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 // A form that is open, and what is typed in it: that of a Visit
 // (openVisit.tsx), of a Medication (openMedication.tsx), of a report
-// (openDocument.tsx) and of a Task (openTask.tsx). A tap on a tab
-// or the back button does not lose it: it is kept above the pages, and its own
-// page shows it again. It is kept in the memory of this page alone, never in
-// the browser's storage or history (ADR-0012): a sign-out, here or in another
-// tab, takes it away.
+// (openDocument.tsx), of a Task (openTask.tsx) and of a Project
+// (openProject.tsx). A tap on a tab or the back button does not lose it: it is
+// kept above the pages, and its own page shows it again. It is kept in the
+// memory of this page alone, never in the browser's storage or history
+// (ADR-0012): a sign-out, here or in another tab, takes it away.
 
 export type Form<Opened, Typed> = {
   whose: string;
@@ -42,6 +42,39 @@ export type OpenForm<Opened, Typed> = Unsaved & {
   // Starts it again from the record as it is now.
   load: (opened: Opened, start?: Typed) => void;
 };
+
+// The form on the page of its record. One with nothing typed in it closes when the
+// Member leaves the page; one that holds something waits for them. `view` goes
+// around the page without the form: the button that opened it gets the focus back
+// once it closes.
+export function useFormOnPage<Opened, Typed>({ form, unsaved, close }: OpenForm<Opened, Typed>, whose: string) {
+  const isHere = form?.whose === whose;
+  const leave = useRef(() => {});
+  useEffect(() => {
+    leave.current = () => {
+      if (isHere && !unsaved && !form.saving) close();
+    };
+  });
+  const isShown = useRef(false);
+  useEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+      // React takes a page away and puts it back at once in development.
+      queueMicrotask(() => {
+        if (!isShown.current) leave.current();
+      });
+    };
+  }, []);
+
+  const view = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (!isHere && wasOpen.current && document.activeElement === document.body) view.current?.querySelector<HTMLElement>("[data-opens]")?.focus();
+    wasOpen.current = isHere;
+  }, [isHere]);
+  return { isHere, isShown, view };
+}
 
 export function openForm<Opened extends { _id: string }, Typed>({ typedOf, isSame }: { typedOf: (opened: Opened | null) => Typed; isSame: (a: Typed, b: Typed) => boolean }) {
   type Shown = Form<Opened, Typed>;

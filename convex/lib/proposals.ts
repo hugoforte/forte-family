@@ -14,6 +14,7 @@ import { EXERCISE_KINDS } from "./exercises";
 import { MEDICATION_CHANGES } from "./medications";
 import { OBSERVATION_CHANGES } from "./observations";
 import { PROGRAM_KINDS } from "./programs";
+import { PROJECT_KINDS } from "./projects";
 import { VALUE_CHANGES } from "./reportValues";
 import { REWARD_KINDS } from "./rewards";
 import { SHARE_CHANGES } from "./shares";
@@ -73,7 +74,7 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
 // modules that import this one, so at load time their kinds may not exist yet.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
 export function proposalKinds(): ProposalKinds {
-  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES, ...VISIT_CHANGES, ...MEDICATION_CHANGES, ...DOCUMENT_CHANGES, ...VALUE_CHANGES, ...SHARE_CHANGES, ...TASK_KINDS };
+  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES, ...VISIT_CHANGES, ...MEDICATION_CHANGES, ...DOCUMENT_CHANGES, ...VALUE_CHANGES, ...SHARE_CHANGES, ...TASK_KINDS, ...PROJECT_KINDS };
 }
 
 function kindOf(kinds: ProposalKinds, kind: string) {

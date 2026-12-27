@@ -16,8 +16,9 @@ import { releaseChoresOf } from "./lib/chores";
 import { dropSharesOfMember } from "./lib/healthAccess";
 import { forgetDevicesOf } from "./lib/notify";
 import { dropEnrollmentOf } from "./lib/programs";
+import { releaseAllOf } from "./lib/projects";
 import { closePurchasesOf } from "./lib/rewards";
-import { forgetSomeTasks, releaseTasksOf } from "./lib/tasks";
+import { forgetSomeTasks } from "./lib/tasks";
 import { describeSignInSetup, signInSetupView, startSignInSetup } from "./signInSetup";
 import schema, { roleValidator } from "./schema";
 
@@ -162,9 +163,23 @@ export const remove = mutation({
     await forgetDevicesOf(ctx, member._id);
     await dropSharesOfMember(ctx, member._id);
     await dropCalendarsOf(ctx, member._id);
-    await releaseTasksOf(ctx, member, parent);
+    await releaseAllOf(ctx, member, parent);
     await ctx.db.delete("members", memberId);
     await recordActivity(ctx, "member.removed", parent._id, member);
+    return null;
+  },
+});
+
+// The rest of what a Member who was removed leaves in Tasks and Projects. The
+// Parent who removed them can be gone by now, and then it goes to another one.
+export const releaseRest = internalMutation({
+  args: { memberId: v.id("members"), role: roleValidator, parentId: v.id("members") },
+  returns: v.null(),
+  handler: async (ctx, { memberId, role, parentId }) => {
+    if (await ctx.db.get("members", memberId)) return null;
+    // Parents come first, and the Family always keeps one.
+    const parent = (await ctx.db.get("members", parentId)) ?? (await allMembers(ctx))[0];
+    await releaseAllOf(ctx, { _id: memberId, role }, parent);
     return null;
   },
 });

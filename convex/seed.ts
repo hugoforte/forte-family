@@ -25,15 +25,16 @@ import {
 } from "./lib/healthAccess";
 import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
-import { areThereTasks, insertTask } from "./lib/tasks";
+import { areThereProjects, insertProject } from "./lib/projects";
+import { type AddTask, areThereTasks, insertTask } from "./lib/tasks";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_MEMBERS, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
+import { DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_MEMBERS, DEMO_PROJECTS, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
-// Observations, Visits, Medications, reports, calendars and Tasks, whose test accounts
-// the end-to-end tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is
+// Observations, Visits, Medications, reports, calendars, Tasks and Projects, whose
+// test accounts the end-to-end tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is
 // "true", which only previews and dev have. On a deployment whose Family has
 // started it only gives the made-up Members what they lack of these.
 export const preview = internalMutation({
@@ -61,6 +62,7 @@ export const preview = internalMutation({
     await seedShares(ctx);
     await seedCalendars(ctx);
     await seedTasks(ctx);
+    await seedProjects(ctx);
     return null;
   },
 });
@@ -97,14 +99,30 @@ async function seedCalendars(ctx: MutationCtx): Promise<void> {
 // have Access to Tasks.
 async function seedTasks(ctx: MutationCtx): Promise<void> {
   if (await areThereTasks(ctx)) return;
-  const userOf = async (email: string) => {
-    const member = await memberOf(ctx, email);
-    return member && (await levelFor(ctx, { kind: "member", member }, "tasks")) !== "off" ? member : null;
-  };
-  for (const { owner: ownerEmail, for: assigneeEmail, ...task } of demoTasks(Date.now())) {
-    const [owner, assignee] = [await userOf(ownerEmail), assigneeEmail && (await userOf(assigneeEmail))];
-    if (owner && assignee !== null) await insertTask(ctx, owner, { ...task, ...(assignee && { assigneeId: assignee._id }) });
+  for (const task of demoTasks(Date.now())) await seedTask(ctx, task);
+}
+
+// The made-up Projects, when there is none, also in a preview that has Tasks.
+async function seedProjects(ctx: MutationCtx): Promise<void> {
+  if (await areThereProjects(ctx)) return;
+  for (const { owner: ownerEmail, sections, tasks, ...fields } of DEMO_PROJECTS) {
+    const owner = await userOfTasks(ctx, ownerEmail);
+    if (!owner) continue;
+    const project = await insertProject(ctx, owner, { ...fields, sections: sections.map((name) => ({ name })) });
+    for (const { section, ...task } of tasks) {
+      await seedTask(ctx, { ...task, subtasks: [], shownTo: fields.shownTo, projectId: project._id, ...(section !== undefined && { sectionId: project.sections[section].id }) });
+    }
   }
+}
+
+async function userOfTasks(ctx: MutationCtx, email: string) {
+  const member = await memberOf(ctx, email);
+  return member && (await levelFor(ctx, { kind: "member", member }, "tasks")) !== "off" ? member : null;
+}
+
+async function seedTask(ctx: MutationCtx, { owner: ownerEmail, for: assigneeEmail, ...task }: AddTask & { owner: string; for?: string }): Promise<void> {
+  const [owner, assignee] = [await userOfTasks(ctx, ownerEmail), assigneeEmail && (await userOfTasks(ctx, assigneeEmail))];
+  if (owner && assignee !== null) await insertTask(ctx, owner, { ...task, ...(assignee && { assigneeId: assignee._id }) });
 }
 
 // How long a made-up Member has taken their Medications.

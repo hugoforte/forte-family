@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
-import { backend, dana, kim, refresh, startBackend, task, theo, type Stored } from "../test/taskBackend";
+import { backend, dana, kim, project, refresh, startBackend, task, theo, type Stored } from "../test/taskBackend";
 import { UNDO_MS } from "./taskTicks";
 
 const signOut = vi.hoisted(() => vi.fn());
@@ -575,6 +575,301 @@ describe("the form of a Task", () => {
     await press("Change");
     expect(options("For")).toEqual(["Me", "Anyone", "Mia Marlowe"]);
     expect(field("For").value).toBe("mia");
+  });
+});
+
+describe("a Task and its Project", () => {
+  const PROJECTS = [
+    project("shed", "Paint the shed", {
+      sections: [
+        { id: "buy", name: "Buy" },
+        { id: "do", name: "Do" },
+      ],
+    }),
+    project("party", "Kim's surprise", { shownTo: "owner" }),
+    project("taxes", "Taxes", { ownerId: "kim", shownTo: "parents" }),
+    project("hut", "Tree hut", { ownerId: "theo", shownTo: "owner" }),
+    project("trip", "Trip to the lake", { finishedAt: NOW }),
+  ];
+  const inside = (projectId: string, over: Partial<Stored> = {}) => {
+    startBackend([task("paint", "Buy green paint", { projectId, ...over })], PROJECTS);
+  };
+  const change = async (at = "/tasks/task/paint", viewer = dana) => {
+    const router = show(at, viewer);
+    await press("Change");
+    return router;
+  };
+  const sent = () => backend.calls.at(-1)?.[1] as Record<string, unknown>;
+
+  it("says which it is in and leads there, also once that is finished", () => {
+    inside("shed", { sectionId: "buy", ownerId: "kim" });
+    show("/tasks/task/paint");
+    expect(facts()).toEqual({ Project: " Paint the shed", Section: "Buy", For: "You", Due: "No date", "Seen by": "Everyone", "Added by": "Kim Marlowe" });
+    expect(screen.getByRole("link", { name: "Open the Project" })).toHaveAttribute("href", "/tasks/project/shed");
+    cleanup();
+    inside("trip", { sectionId: "gone" });
+    show("/tasks/task/paint");
+    expect(facts().Project).toBe(" Trip to the lake");
+    expect(facts()).not.toHaveProperty("Section");
+  });
+
+  it("is seen as the Project is, whoever added it", () => {
+    inside("hut", { ownerId: "dana" });
+    show("/tasks/task/paint");
+    expect(facts()["Seen by"]).toBe("Theo Marlowe and the Parents");
+  });
+
+  it("goes back to the Project once it is deleted", async () => {
+    inside("shed");
+    const router = show("/tasks/task/paint");
+    await press("Delete");
+    expect(router.state.location.pathname).toBe("/tasks/project/shed");
+    expect(screen.getByText("“Buy green paint” was deleted.")).toBeInTheDocument();
+  });
+
+  it("goes to another section, and nobody is asked", async () => {
+    inside("shed", { sectionId: "buy" });
+    await change();
+    expect(["Project", "Section"].map((label) => field(label).value)).toEqual(["shed", "buy"]);
+    expect(options("Section")).toEqual(["None", "Buy", "Do"]);
+    expect(screen.queryByLabelText("Who sees it")).toBeNull();
+    expect(screen.getByText("Seen by: Everyone, as its whole Project.")).toBeInTheDocument();
+    type("Section", "do");
+    expect(leaves()).toBe(true);
+    await press("Save");
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(sent()).toEqual({ taskId: "paint", version: 1, title: "Buy green paint", assigneeId: "dana", projectId: "shed", sectionId: "do", shownTo: "everyone", subtasks: [] });
+  });
+
+  it("asks before it goes to a Project that more people see, by name, and saves nothing on a no", async () => {
+    startBackend([task("paint", "Buy green paint", { shownTo: "owner" })], PROJECTS);
+    await change();
+    expect(options("Project")).toEqual(["None", "Paint the shed", "Kim's surprise", "Taxes", "Tree hut"]);
+    type("Project", "shed");
+    confirmed.mockReturnValue(false);
+    await press("Save");
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("Kim Marlowe, Theo Marlowe, and Mia Marlowe will see this Task. Go on?");
+    expect(backend.calls).toEqual([]);
+    expect(field("Project").value).toBe("shed");
+    confirmed.mockReturnValue(true);
+    await press("Save");
+    expect(sent()).toMatchObject({ projectId: "shed", shownTo: "everyone" });
+    expect(facts().Project).toBe(" Paint the shed");
+  });
+
+  it("asks before it goes out of the sight of others", async () => {
+    inside("shed", { sectionId: "buy" });
+    await change();
+    type("Project", "taxes");
+    // Its section stays behind.
+    expect(screen.queryByLabelText("Section")).toBeNull();
+    await press("Save");
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("Theo Marlowe and Mia Marlowe will no longer see this Task. Go on?");
+    expect(sent()).toMatchObject({ projectId: "taxes", shownTo: "parents" });
+    expect(sent()).not.toHaveProperty("sectionId");
+  });
+
+  it("does not ask where the same people see it", async () => {
+    startBackend([task("paint", "Buy green paint")], PROJECTS);
+    await change();
+    type("Project", "shed");
+    type("Section", "do");
+    await press("Save");
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(sent()).toMatchObject({ projectId: "shed", sectionId: "do" });
+  });
+
+  it("comes out of a Project with a word of its own for who sees it", async () => {
+    inside("shed");
+    await change();
+    type("Project", "");
+    expect(field("Who sees it").value).toBe("everyone");
+    type("Who sees it", "owner");
+    await press("Save");
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("Kim Marlowe, Theo Marlowe, and Mia Marlowe will no longer see this Task. Go on?");
+    expect(sent()).toMatchObject({ projectId: null, shownTo: "owner" });
+    expect(facts()).not.toHaveProperty("Project");
+  });
+
+  it("comes out of somebody else's Project as its own Owner's", async () => {
+    inside("hut");
+    await change();
+    type("Project", "");
+    await press("Save");
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("Kim Marlowe and Theo Marlowe will no longer see this Task. Go on?");
+  });
+
+  it("that is back in its Project as it was has nothing to save", async () => {
+    inside("shed");
+    await change();
+    type("Project", "");
+    type("Who sees it", "owner");
+    expect(leaves()).toBe(true);
+    type("Project", "shed");
+    expect(leaves()).toBe(false);
+  });
+
+  it("whose section is gone is in none, and can be changed", async () => {
+    inside("shed", { sectionId: "gone" });
+    await change();
+    expect(options("Section")).toEqual(["None", "Buy", "Do"]);
+    type("Notes", "Mine");
+    await press("Save");
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("still says for whom it is when they do not see the Project that is picked", async () => {
+    startBackend([task("paint", "Buy green paint", { assigneeId: "theo" })], PROJECTS);
+    await change();
+    type("Project", "taxes");
+    expect(options("For")).toEqual(["Me", "Anyone", "Kim Marlowe", "Theo Marlowe"]);
+    expect(field("For").value).toBe("theo");
+  });
+
+  it("goes only where the same people see it, for who does not say who sees it", async () => {
+    startBackend([task("paint", "Buy green paint", { ownerId: "kim", assigneeId: undefined })], PROJECTS);
+    await change();
+    expect(options("Project")).toEqual(["None", "Paint the shed"]);
+    cleanup();
+    inside("shed", { ownerId: "kim" });
+    await change();
+    expect(options("Project")).toEqual(["Paint the shed"]);
+  });
+
+  it("of a Child is not offered a Project where they would not see it", async () => {
+    startBackend([task("paint", "Buy green paint", { ownerId: "theo", assigneeId: "theo" })], PROJECTS);
+    await change();
+    expect(options("Project")).toEqual(["None", "Paint the shed", "Tree hut"]);
+  });
+
+  it("is given only to who sees the Project", async () => {
+    inside("taxes");
+    await change();
+    expect(options("For")).toEqual(["Me", "Anyone", "Kim Marlowe"]);
+  });
+
+  it("keeps the Project that it is in when that is finished", async () => {
+    inside("trip");
+    await change();
+    expect(options("Project")).toEqual(["None", "Trip to the lake", "Paint the shed", "Kim's surprise", "Taxes", "Tree hut"]);
+    type("Notes", "Take the lamp.");
+    await press("Save");
+    expect(sent()).toMatchObject({ projectId: "trip", shownTo: "everyone" });
+  });
+
+  it("is not put in a Project that went meanwhile, and says so", async () => {
+    startBackend([task("paint", "Buy green paint")], PROJECTS);
+    await change();
+    type("Project", "hut");
+    backend.projects = PROJECTS.slice(0, 1);
+    refresh();
+    expect(field("Project").querySelector("option:checked")).toHaveTextContent("One that is gone");
+    await press("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("You can no longer put it in that Project. Pick another one");
+    expect(backend.calls).toEqual([]);
+    type("Project", "shed");
+    await press("Save");
+    expect(sent()).toMatchObject({ projectId: "shed" });
+  });
+
+  it("is not saved into a Project that nobody can be named for yet", async () => {
+    startBackend([task("paint", "Buy green paint", { shownTo: "owner" })], PROJECTS);
+    await change();
+    type("Project", "shed");
+    backend.answers["members:list"] = "loading";
+    refresh();
+    await press("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("The Projects did not load yet. Try again in a moment");
+    expect(backend.calls).toEqual([]);
+  });
+
+  it("can still be changed while the Projects do not load, and stays in its own", async () => {
+    inside("shed", { sectionId: "buy" });
+    backend.answers["projects:list"] = new Error("Server Error");
+    await change();
+    type("Task", "Buy blue paint");
+    await press("Save");
+    expect(sent()).toMatchObject({ title: "Buy blue paint", projectId: "shed", sectionId: "buy" });
+  });
+
+  it("is not saved as the page told it when who sees the Project changed that moment", async () => {
+    inside("shed", { sectionId: "buy" });
+    await change();
+    type("Notes", "Mine");
+    backend.projects = PROJECTS.map((p) => (p._id === "shed" ? { ...p, shownTo: "parents" } : p));
+    await press("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("Who sees that Project changed since; look at it again");
+    expect(field("Notes").value).toBe("Mine");
+    refresh();
+    await press("Save");
+    expect(sent()).toMatchObject({ shownTo: "parents" });
+  });
+
+  it("asks before what was written goes to more people than saw the Project when the form opened", async () => {
+    inside("party");
+    await change();
+    type("Notes", "It is under the stairs");
+    backend.projects = PROJECTS.map((p) => (p._id === "party" ? { ...p, shownTo: "everyone" } : p));
+    refresh();
+    confirmed.mockReturnValue(false);
+    await press("Save");
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith("Kim Marlowe, Theo Marlowe, and Mia Marlowe will see this Task. Go on?");
+    expect(backend.calls).toEqual([]);
+    expect(field("Notes").value).toBe("It is under the stairs");
+    confirmed.mockReturnValue(true);
+    await press("Save");
+    expect(sent()).toMatchObject({ projectId: "party", shownTo: "everyone", notes: "It is under the stairs" });
+  });
+
+  it("asks the same when it goes to another Project, for each who did not see both", async () => {
+    inside("party");
+    await change();
+    type("Notes", "It is under the stairs");
+    type("Project", "shed");
+    // Kim sees the Task by now, but not what is typed.
+    backend.projects = PROJECTS.map((p) => (p._id === "party" ? { ...p, shownTo: "parents" } : p));
+    refresh();
+    confirmed.mockReturnValue(false);
+    await press("Save");
+    expect(confirmed).toHaveBeenLastCalledWith("Kim Marlowe, Theo Marlowe, and Mia Marlowe will see this Task. Go on?");
+    backend.projects = PROJECTS.map((p) => (p._id === "party" ? { ...p, shownTo: "everyone" } : p));
+    refresh();
+    await press("Save");
+    expect(confirmed).toHaveBeenCalledTimes(2);
+    expect(confirmed).toHaveBeenLastCalledWith("Kim Marlowe, Theo Marlowe, and Mia Marlowe will see this Task. Go on?");
+    expect(backend.calls).toEqual([]);
+    // Who no longer sees it is who sees it now.
+    type("Project", "taxes");
+    await press("Save");
+    expect(confirmed).toHaveBeenLastCalledWith("Kim Marlowe will see this Task. Theo Marlowe and Mia Marlowe will no longer see this Task. Go on?");
+  });
+
+  it("says nothing of Projects where there are none", async () => {
+    show();
+    await press("Change");
+    expect(screen.queryByLabelText("Project")).toBeNull();
+    type("Notes", "Mine");
+    await press("Save");
+    expect(sent()).not.toHaveProperty("projectId");
+  });
+
+  it("loads its place anew when somebody else moved it", async () => {
+    inside("shed", { sectionId: "buy" });
+    await change();
+    type("Notes", "Mine");
+    elsewhere("paint", { projectId: "party", sectionId: undefined });
+    expect(facts(screen.getByRole("group", { name: "The Task as it is now" })).Project).toBe(" Kim's surprise");
+    await press("Load the current version");
+    expect(field("Project").value).toBe("party");
+  });
+});
+
+describe("a Task of a Project on a list", () => {
+  it("has the name of its Project, and not the name of its section or of who sees it twice", async () => {
+    startBackend([task("paint", "Buy green paint", { projectId: "shed" }), task("open", "Left open", { projectId: "trip" })], [project("shed", "Paint the shed"), project("trip", "Trip", { finishedAt: NOW })]);
+    show("/tasks");
+    expect(screen.getAllByRole("link").map((l) => l.textContent)).toContain("Buy green paint  Paint the shed ");
+    expect(screen.queryByText("Left open")).toBeNull();
   });
 });
 

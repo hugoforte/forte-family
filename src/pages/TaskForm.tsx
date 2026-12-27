@@ -1,22 +1,35 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useMutation, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { MAX_TASK_NOTES, type TaskShownTo } from "../../convex/lib/taskRules";
+import { MAX_TASK_NOTES, sameAudience, whoSees, type ShownTask, type TaskShownTo } from "../../convex/lib/taskRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
-import { dueOf, seenChoices } from "../lib/tasks";
+import { askBeforeShowing, dueOf, seenChoices, seenText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
-import { useOpenTask, type Task, type TypedSubtask, type TypedTask } from "./openTask";
+import { LineFields } from "./LineFields";
+import { useOpenTask, type Task, type TypedTask } from "./openTask";
+import type { ProjectRow } from "./openProject";
+import { SectionSelect } from "./SectionSelect";
 import { TaskFacts } from "./TaskFacts";
 
 // From here on the form says how long the notes are.
 const NEARLY = MAX_TASK_NOTES - 200;
 
-let lines = 0;
-const newLine = (): TypedSubtask => ({ key: `new ${++lines}`, title: "" });
+const PROJECTS: RequestForQueries = { projects: { query: api.projects.list, args: {} } };
+
+const shownOf = (task: Task): ShownTask => task.project ?? { ownerId: task.owner?._id ?? "", ownerRole: task.ownerRole, shownTo: task.shownTo };
+
+// The Projects that this Member can put the Task in: whoever added it sees it
+// there, and only who says who sees the Task takes it to where others do.
+function projectsFor(task: Task | null, projects: ProjectRow[], members: Pick<Doc<"members">, "_id" | "role">[]): ProjectRow[] {
+  if (task === null) return projects;
+  const owner = members.filter((m) => m._id === task.owner?._id);
+  return projects.filter((project) => whoSees(owner, project).length === owner.length && (task.mayChooseWhoSees || sameAudience(members, shownOf(task), project)));
+}
 
 // The form of a Task on its page. What is typed lives above the page
 // (openTask.tsx). `live` is the Task as it is now, and an Error once it is
@@ -26,6 +39,8 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
   const form = open!;
   const { opened, typed, saving, error } = form;
   const members = useQuery(api.members.list, {});
+  // Not useQuery, which throws: the rest of the Task can still be changed.
+  const answer = useQueries(PROJECTS).projects as FunctionReturnType<typeof api.projects.list> | Error | undefined;
   const add = useMutation(api.tasks.add);
   const edit = useMutation(api.tasks.change);
   const zone = deviceTimeZone();
@@ -45,34 +60,6 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
   }, []);
 
   const type = (what: Partial<TypedTask>) => change({ typed: { ...typed, ...what } });
-  const put = (key: string, title: string) => type({ subtasks: typed.subtasks.map((s) => (s.key === key ? { ...s, title } : s)) });
-
-  // Where the focus goes once the lines have changed.
-  const nextLine = useRef<string | null>(null);
-  const list = useRef<HTMLUListElement>(null);
-  const addButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (nextLine.current === null) return;
-    const line = [...(list.current?.querySelectorAll<HTMLInputElement>("input") ?? [])].find((input) => input.dataset.line === nextLine.current);
-    (line ?? addButton.current)?.focus();
-    nextLine.current = null;
-  }, [typed.subtasks]);
-  function addLine(after = typed.subtasks.length) {
-    const line = newLine();
-    nextLine.current = line.key;
-    type({ subtasks: [...typed.subtasks.slice(0, after), line, ...typed.subtasks.slice(after)] });
-  }
-  function removeLine(at: number) {
-    const rest = typed.subtasks.filter((_, i) => i !== at);
-    nextLine.current = (rest[at] ?? rest[at - 1])?.key ?? "none";
-    type({ subtasks: rest });
-  }
-  // Enter goes to a line of its own, as in a list, and does not save.
-  function onEnter(e: KeyboardEvent, at: number) {
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-    e.preventDefault();
-    if (!saving && typed.subtasks[at].title.trim() !== "") addLine(at + 1);
-  }
 
   const wasFor = opened?.assignee?._id ?? "";
   const isForOther = typed.assigneeId !== "" && typed.assigneeId !== viewer._id;
@@ -81,23 +68,48 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
   const ofChild = opened?.ownerRole === "child" && opened.owner?._id !== viewer._id;
   const choices = seenChoices(ofChild ? "child" : viewer.role, ofChild ? opened.owner?.name : undefined);
 
+  // The one that it is in is there to pick also when it is finished.
+  const own = opened && current?.project;
+  const all = members && answer && !(answer instanceof Error) ? answer.projects : undefined;
+  const projects = [...(own ? [own] : []), ...projectsFor(opened && current, all ?? [], members ?? []).filter(({ _id }) => _id !== own?._id)];
+  const project = projects.find(({ _id }) => _id === typed.projectId);
+  const isProjectGone = typed.projectId !== "" && !project;
+
+  // Why it cannot be saved like this, and what is asked first: a Task that goes to
+  // another Project is seen by others from then on, and so is what is typed when
+  // others see its own Project since the form opened.
+  function agree(): boolean {
+    if (isProjectGone) throw new ConvexError(all ? "You can no longer put it in that Project. Pick another one" : "The Projects did not load yet. Try again in a moment");
+    if (!opened || !current) return true;
+    const isMoved = typed.projectId !== (current.project?._id ?? "");
+    if (!isMoved && current.project?.shownTo === opened.project?.shownTo) return true;
+    if (!members) throw new ConvexError("The Family did not load yet. Try again in a moment");
+    const question = askBeforeShowing(members, "this Task", shownOf(current), project ?? { ...shownOf({ ...current, project: undefined }), shownTo: typed.shownTo }, "", shownOf(opened));
+    return question === null || window.confirm(question);
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (saving) return;
-    change({ saving: true, error: null });
     try {
+      if (!agree()) return;
       const fields = {
         title: typed.title.trim(),
         ...(typed.assigneeId && { assigneeId: typed.assigneeId }),
         ...dueOf(typed, zone, opened ?? undefined),
         ...(typed.notes.trim() && { notes: typed.notes.trim() }),
         subtasks: typed.subtasks.filter(({ title }) => title.trim() !== "").map(({ id, title }) => ({ ...(id && opened && { id }), title: title.trim() })),
+        // With who sees the Project as the page says it: once that is not so any
+        // more, nothing is saved.
+        ...(project && { projectId: project._id, ...(typed.sectionId && { sectionId: typed.sectionId }) }),
       };
+      const shownTo = project ? (project.shownTo as TaskShownTo) : typed.shownTo;
+      change({ saving: true, error: null });
       // The version the form opened with, so a change made while it is open is
       // refused rather than overwritten.
       const { status } = opened
-        ? await edit({ taskId: opened._id, version: opened.version, ...fields, ...(mayChoose && { shownTo: typed.shownTo }) })
-        : await add({ ...fields, shownTo: typed.shownTo });
+        ? await edit({ taskId: opened._id, version: opened.version, ...(opened.project && !project && { projectId: null }), ...fields, ...((project || mayChoose) && { shownTo }) })
+        : await add({ ...fields, shownTo });
       close();
       onDone(status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : "Added as a new Task.");
     } catch (err) {
@@ -114,7 +126,10 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
   const title = opened ? "Change a Task" : "Add a Task";
   const length = typed.notes.trim().length;
   // Someone who left the Family since, or whose name is not here yet.
-  const others = [...(members ?? []), ...(opened?.assignee && !members?.some((m) => m._id === wasFor) ? [opened.assignee] : [])].filter((m) => m._id !== viewer._id);
+  const known = [...(members ?? []), ...(opened?.assignee && !members?.some((m) => m._id === wasFor) ? [opened.assignee] : [])];
+  // In a Project nobody can be given a Task that they would not see.
+  const seers = project && whoSees(members ?? [], project);
+  const others = known.filter((m) => m._id !== viewer._id && (!seers || seers.some(({ _id }) => _id === m._id) || m._id === typed.assigneeId));
   return (
     <>
       <div className="page-head">
@@ -127,6 +142,23 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
           <span>Task</span>
           <input required autoComplete="off" value={typed.title} onChange={(e) => type({ title: e.target.value })} readOnly={saving} className="input" />
         </label>
+        {(projects.length > 0 || isProjectGone) && (
+          <div className="field-row">
+            <label className="field">
+              <span>Project</span>
+              <select value={typed.projectId} onChange={(e) => type({ projectId: e.target.value, sectionId: "" })} disabled={saving} className="select">
+                {(mayChoose || !own) && <option value="">None</option>}
+                {projects.map(({ _id, name }) => (
+                  <option key={_id} value={_id}>
+                    {name}
+                  </option>
+                ))}
+                {isProjectGone && <option value={typed.projectId}>{all ? "One that is gone" : "Loading…"}</option>}
+              </select>
+            </label>
+            <SectionSelect sections={project?.sections ?? []} value={typed.sectionId} onChange={(sectionId) => type({ sectionId })} disabled={saving} />
+          </div>
+        )}
         <div className="field-row">
           <label className="field">
             <span>For</span>
@@ -140,7 +172,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
               ))}
             </select>
           </label>
-          {mayChoose && (
+          {mayChoose && !typed.projectId && (
             <label className="field">
               <span>Who sees it</span>
               <select value={typed.shownTo} onChange={(e) => type({ shownTo: e.target.value as TaskShownTo })} disabled={saving} className="select">
@@ -153,6 +185,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
             </label>
           )}
         </div>
+        {project && <p className="meta">Seen by: {seenText({ shownTo: project.shownTo, project }, viewer)}, as its whole Project.</p>}
         <div className="field-row">
           <label className="field">
             <span>Due (optional)</span>
@@ -163,32 +196,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
             <input type="time" value={typed.time} onChange={(e) => type({ time: e.target.value })} readOnly={saving} className="input" />
           </label>
         </div>
-        <fieldset className="flex min-w-0 flex-col gap-2">
-          <legend className="legend">Subtasks</legend>
-          <ul ref={list} className="subtask-fields">
-            {typed.subtasks.map(({ key, title: line }, i) => (
-              <li key={key}>
-                <input
-                  aria-label={`Subtask ${i + 1}`}
-                  data-line={key}
-                  autoComplete="off"
-                  enterKeyHint="next"
-                  value={line}
-                  onChange={(e) => put(key, e.target.value)}
-                  onKeyDown={(e) => onEnter(e, i)}
-                  readOnly={saving}
-                  className="input"
-                />
-                <button type="button" aria-label={`Remove subtask ${i + 1}`} disabled={saving} onClick={() => removeLine(i)} className="btn btn-quiet btn-remove">
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-          <button ref={addButton} type="button" disabled={saving} onClick={() => addLine()} className="btn btn-secondary btn-inline">
-            Add a subtask
-          </button>
-        </fieldset>
+        <LineFields legend="Subtasks" one="subtask" value={typed.subtasks} onChange={(subtasks) => type({ subtasks })} disabled={saving} />
         <div className="flex flex-col gap-2">
           <label className="field">
             <span>Notes</span>

@@ -1,0 +1,233 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { ConvexError } from "convex/values";
+import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
+import { MAX_IN_PROJECT } from "../../convex/lib/taskRules";
+import { PageMessage, type Message } from "../design/changedSince";
+import { Empty } from "../design/Empty";
+import { NoConnection } from "../design/healthUi";
+import { ProjectDot } from "../design/tasksUi";
+import { userMessage } from "../lib/errors";
+import { countText, sectionsOf, seenText, tasksText } from "../lib/tasks";
+import { deviceTimeZone } from "../lib/time";
+import { NewTaskForm } from "./NewTaskForm";
+import { useFormOnPage } from "./openForm";
+import { useOpenProject, type Project } from "./openProject";
+import { OtherProject, ProjectForm, useOtherProject } from "./ProjectForm";
+import { PROJECTS_PATH } from "./Projects";
+import { Waiting } from "./Task";
+import { you } from "./TaskFacts";
+import { useTaskPage } from "./taskList";
+import { TickProblem, useTaskRows } from "./TaskRows";
+import { DoneTasks } from "./Tasks";
+import { useTicks } from "./taskTicks";
+
+const PROPOSED = "Sent to a Parent as a Proposal.";
+const DONE_SHOWN = 20;
+
+// One Project, with its Tasks by section. As for a Task, only the page has its
+// name: not the address, the document or the history.
+export function ProjectPage({ viewer }: { viewer: Doc<"members"> }) {
+  const { id = "" } = useParams();
+  return (
+    <section className="page page-columns">
+      <Content key={id} id={id} viewer={viewer} />
+    </section>
+  );
+}
+
+function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
+  const open = useOpenProject();
+  const pathname = `/tasks/project/${id}`;
+  const { message, typed, put } = useTaskPage(pathname);
+  const { put: putOnList } = useTaskPage(PROJECTS_PATH);
+  const [doneShown, setDoneShown] = useState(DONE_SHOWN);
+  // The question before others see it says whose Tasks leave it, done ones too.
+  const isShownAnew = open.form?.whose === id && open.form.typed.shownTo !== open.form.start.shownTo;
+  const doneLimit = isShownAnew ? MAX_IN_PROJECT : doneShown;
+  // Not useQuery, which throws: what is typed stays in sight when it fails.
+  const queries = useMemo((): RequestForQueries => ({ project: { query: api.projects.project, args: { projectId: id, doneLimit } } }), [id, doneLimit]);
+  const answer = useQueries(queries).project as Project | Error | undefined;
+  // The longer list of done ones takes the place of the shorter one once it is here.
+  const last = useRef<Project | Error>(undefined);
+  if (answer) last.current = answer;
+  const live = last.current;
+  const remove = useMutation(api.projects.remove);
+  const send = useMutation(api.projects.finish);
+  const navigate = useNavigate();
+  const [isDeleting, setDeleting] = useState(false);
+  const { isHere, isShown, view } = useFormOnPage(open, id);
+
+  // What came of the last change is news until the Member goes to another page.
+  useEffect(() => () => put({ message: null }), []);
+
+  // What comes after that is no news on the next visit.
+  const say = (message: Message | null) => isShown.current && put({ message });
+  const failed = (err: unknown) => say({ lost: userMessage(err) });
+
+  async function deleteIt(project: Project) {
+    const count = project.openCount + project.doneCount;
+    const what = count === 0 ? "It has no Tasks." : `Its ${tasksText(count)}, done or not, ${count === 1 ? "is" : "are"} deleted with it. To keep ${count === 1 ? "it" : "them"}, finish the Project instead.`;
+    const question = project.remove === "propose" ? "Ask a Parent to delete" : "Delete";
+    if (!window.confirm(`${question} the Project “${project.name}”? ${what} Only the Backup brings it back.`)) return;
+    put({ message: null });
+    // The Project goes before the answer is here: the page says so, and no refusal.
+    setDeleting(true);
+    try {
+      const { status } = await remove({ projectId: id, version: project.version, tasks: count });
+      if (status === "proposed") say(PROPOSED);
+      else if (isShown.current) {
+        putOnList({ message: `“${project.name}” was deleted.` });
+        void navigate(PROJECTS_PATH, { replace: true });
+        return;
+      }
+    } catch (err) {
+      failed(err);
+    }
+    setDeleting(false);
+  }
+
+  // The second tap of two would ask twice.
+  const isAsking = useRef(false);
+  async function finish(project: Project) {
+    if (isAsking.current) return;
+    const { openCount, isFinished } = project;
+    if (!isFinished && openCount > 0) {
+      const [are, they] = openCount === 1 ? ["is", "It stays"] : ["are", "They stay"];
+      if (!window.confirm(`${tasksText(openCount)} ${are} still open. ${they} in the Project, and off the lists of Tasks. Finish it?`)) return;
+    }
+    isAsking.current = true;
+    put({ message: null });
+    try {
+      const { status } = await send({ projectId: id, finished: !isFinished });
+      // Of a finished one the page says so by itself.
+      say(status === "proposed" ? PROPOSED : isFinished ? "This Project is open again." : null);
+    } catch (err) {
+      failed(err);
+    }
+    isAsking.current = false;
+  }
+
+  if (isHere) return <ProjectForm viewer={viewer} live={live} onDone={say} />;
+  if (isDeleting) return <Waiting>Deleting…</Waiting>;
+  if (live === undefined) return <Waiting>Loading…</Waiting>;
+  if (live instanceof Error) {
+    return (
+      <>
+        <div className="page-head">
+          <h1>Project</h1>
+        </div>
+        <PageMessage message={message} takesFocus />
+        <p role="alert" className="refusal">{live instanceof ConvexError ? userMessage(live) : "This Project could not load. Try again in a moment."}</p>
+        {typed.title.trim() !== "" && (
+          <>
+            <p className="meta">The Task that you typed is still here. You can add it outside the Project.</p>
+            <NewTaskForm viewer={viewer} asks={false} pathname={pathname} into={{ list: "mine" }} />
+          </>
+        )}
+      </>
+    );
+  }
+  return (
+    <div ref={view} className="contents">
+      <ProjectView
+        project={live}
+        viewer={viewer}
+        pathname={pathname}
+        onEdit={() => {
+          put({ message: null });
+          open.open(id, live);
+        }}
+        onFinish={() => void finish(live)}
+        onDelete={() => void deleteIt(live)}
+        onShowDone={() => setDoneShown(MAX_IN_PROJECT)}
+      />
+    </div>
+  );
+}
+
+type ViewProps = { project: Project; viewer: Doc<"members">; pathname: string; onEdit: () => void; onFinish: () => void; onDelete: () => void; onShowDone: () => void };
+function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, onShowDone }: ViewProps) {
+  const { message, typed, isSending } = useTaskPage(pathname);
+  const { said, unsaved } = useTicks();
+  const { frame, rowsOf, line } = useTaskRows(project._id, viewer);
+  const other = useOtherProject(project._id);
+  const { isFinished } = project;
+  const hasMoreDone = project.done.length < project.doneCount;
+  // The button that asked for the rest goes once they are here, and the focus
+  // with it: it goes to their heading then, without a scroll.
+  const isAsked = useRef(false);
+  const doneHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (hasMoreDone || !isAsked.current) return;
+    isAsked.current = false;
+    if (document.activeElement === document.body) doneHeading.current?.focus({ preventScroll: true });
+  }, [hasMoreDone]);
+  const parts = sectionsOf(rowsOf(project.tasks, "open"), project.sections, deviceTimeZone());
+  const facts = [project.owner && `Owner: ${you(project.owner, viewer)}`, `Seen by: ${seenText({ shownTo: project.shownTo, project }, viewer)}`, countText(project)].filter(Boolean);
+  return (
+    <>
+      <div className="page-head">
+        <h1 dir="auto">{project.name}</h1>
+      </div>
+      {/* Not in the head, where a theme has a color and a picture of its own. */}
+      <p className="meta">
+        <ProjectDot calendar={project} /> {facts.join(" · ")}
+      </p>
+      <PageMessage message={message} takesFocus />
+      <p role="status" className="sr-only">{said}</p>
+      <NoConnection saving={(unsaved || isSending) && "No connection. What you changed is saved as soon as there is one: keep this page open."} />
+      {isFinished && <p role="status" className="form-msg status-msg">This Project is finished. Its open Tasks are on no other list.</p>}
+      <div ref={frame} className="columns">
+        <div className="col">
+          {project.add !== "refuse" && (!isFinished || typed.title.trim() !== "") && <NewTaskForm viewer={viewer} asks={project.add === "propose"} pathname={pathname} into={{ project }} />}
+          {parts.map(({ id, name, tasks }) => (
+            <div key={id} className="section">
+              <h2 dir="auto">{name}</h2>
+              {tasks.length === 0 && (id === "" ? <Empty icon="tasks">Nothing to do.</Empty> : <p className="meta">Nothing here.</p>)}
+              <ul aria-label={name} className="list">
+                {tasks.map(line)}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <div className="col">
+          <DoneTasks name="Done" tasks={rowsOf(project.done, "done")} line={line} heading={doneHeading} />
+          {hasMoreDone && (
+            <button
+              type="button"
+              onClick={() => {
+                isAsked.current = true;
+                onShowDone();
+              }}
+              className="btn btn-secondary btn-block"
+            >
+              Show all {project.doneCount} done ones
+            </button>
+          )}
+          {other !== null && <OtherProject whose={other} />}
+          <div className="btn-row">
+            {project.change !== "refuse" && other === null && (
+              <button type="button" data-opens={project._id} onClick={onEdit} className="btn btn-secondary btn-lg">
+                Change
+              </button>
+            )}
+            {project.finish !== "refuse" && (
+              <button type="button" onClick={onFinish} className="btn btn-secondary btn-lg">
+                {project.finish === "propose" ? (isFinished ? "Ask a Parent to open it again" : "Ask a Parent to finish it") : isFinished ? "Open again" : "Finish"}
+              </button>
+            )}
+            {project.remove !== "refuse" && (
+              <button type="button" onClick={onDelete} className="btn btn-danger btn-lg">
+                {project.remove === "propose" ? "Ask a Parent to delete it" : "Delete"}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      <TickProblem />
+    </>
+  );
+}

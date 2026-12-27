@@ -2,7 +2,7 @@
 // and at midnight. The device's time zone is handed in. All Tasks are made up.
 import { describe, expect, it } from "vitest";
 import { atMinutes } from "../../convex/lib/repeat";
-import { doneText, dueText, groupsOf, isLate, seenChoices, seenText, typedDue, dueOf, type Due } from "./tasks";
+import { askBeforeShowing, countText, doneText, dueText, groupsOf, isLate, leavingText, sectionsOf, seenChoices, seenText, typedDue, dueOf, type Due } from "./tasks";
 
 const NY = "America/New_York";
 const PARIS = "Europe/Paris";
@@ -165,6 +165,13 @@ describe("who sees a Task", () => {
     expect(seenText({ owner: undefined, shownTo: "owner" }, pat)).toBe("The Parents");
   });
 
+  it("in a Project is whoever its Owner shows the Project to, whoever added the Task", () => {
+    expect(seenText({ owner: owner("Sam"), shownTo: "parents", project: { owner: owner("Pat") } }, pat)).toBe("The Parents");
+    expect(seenText({ owner: owner("Alex"), shownTo: "owner", project: { owner: owner("Pat") } }, pat)).toBe("Only you");
+    expect(seenText({ owner: owner("Pat"), shownTo: "owner", project: { owner: owner("Sam") } }, pat)).toBe("Sam and the Parents");
+    expect(seenText({ owner: owner("Pat"), shownTo: "owner", project: { owner: owner("Sam") } }, sam)).toBe("Only you and your Parents");
+  });
+
   it("is a choice of three for a Parent, and of two for a Child and for a Child's", () => {
     expect(seenChoices("parent")).toEqual([
       ["everyone", "Everyone"],
@@ -179,6 +186,82 @@ describe("who sees a Task", () => {
       ["everyone", "Everyone"],
       ["owner", "Sam and the Parents"],
     ]);
+  });
+});
+
+describe("the question before others see something", () => {
+  const FAMILY = [
+    { _id: "pat", name: "Pat", role: "parent" },
+    { _id: "alex", name: "Alex", role: "parent" },
+    { _id: "sam", name: "Sam", role: "child" },
+    { _id: "robin", name: "Robin", role: "child" },
+  ] as const;
+  const ofPat = (shownTo: string) => ({ ownerId: "pat", ownerRole: "parent", shownTo }) as const;
+  const ofSam = (shownTo: string) => ({ ownerId: "sam", ownerRole: "child", shownTo }) as const;
+  const ask = (was: ReturnType<typeof ofPat | typeof ofSam>, will: ReturnType<typeof ofPat | typeof ofSam>) => askBeforeShowing(FAMILY, "this Task", was, will, " It is gone for them.");
+
+  it("names who will see it, and who will not any more", () => {
+    expect(ask(ofPat("owner"), ofPat("parents"))).toBe("Alex will see this Task. Go on?");
+    expect(ask(ofPat("everyone"), ofPat("parents"))).toBe("Sam and Robin will no longer see this Task. It is gone for them. Go on?");
+    expect(ask(ofPat("parents"), ofPat("owner"))).toBe("Alex will no longer see this Task. It is gone for them. Go on?");
+  });
+
+  it("names both where it goes from some to others", () => {
+    expect(ask(ofPat("owner"), ofSam("owner"))).toBe("Alex and Sam will see this Task. Go on?");
+    expect(ask(ofSam("owner"), ofPat("owner"))).toBe("Alex and Sam will no longer see this Task. It is gone for them. Go on?");
+    expect(askBeforeShowing([...FAMILY], "it", ofSam("owner"), { ownerId: "robin", ownerRole: "child", shownTo: "owner" })).toBe("Robin will see it. Sam will no longer see it. Go on?");
+  });
+
+  it("says of a Project which Tasks go out with those who added them", () => {
+    const added = (...by: string[]) => by.map((_id) => ({ owner: { _id, name: _id } }));
+    const text = (...by: string[]) => leavingText(FAMILY, added(...by), ofPat("everyone"), ofPat("parents"));
+    expect(text()).toBe("");
+    expect(text("pat", "alex")).toBe(" What was given to them there is for Anyone then.");
+    expect(text("pat", "sam")).toBe(" But 1 Task that Sam added leaves it and stays theirs, seen by them and the Parents. What else was given to them there is for Anyone then.");
+    expect(text("sam", "robin", "sam")).toBe(" But 2 Tasks that Sam added and 1 Task that Robin added leave it and stay theirs, seen by them and the Parents. What else was given to them there is for Anyone then.");
+  });
+
+  it("is none where the same people see it", () => {
+    expect(ask(ofPat("everyone"), ofSam("everyone"))).toBeNull();
+    expect(ask(ofPat("parents"), ofPat("parents"))).toBeNull();
+  });
+});
+
+describe("a Project", () => {
+  const SECTIONS = [
+    { id: "buy", name: "Buy" },
+    { id: "do", name: "Do" },
+  ];
+  const parts = (tasks: (Due & { name: string; sectionId?: string })[], sections = SECTIONS) => sectionsOf(tasks, sections, NY).map(({ id, name, tasks }) => [id, name, tasks.map((task) => task.name)]);
+
+  it("has its Tasks by section in its own order, each with the soonest first, and the empty ones", () => {
+    const tasks = [
+      { name: "whenever", sectionId: "do" },
+      { name: "at noon", sectionId: "do", ...due("2027-01-07", "12:00") },
+      { name: "that day", sectionId: "do", ...due("2027-01-07") },
+      { name: "before", sectionId: "do", ...due("2027-01-05") },
+    ];
+    expect(parts(tasks)).toEqual([
+      ["buy", "Buy", []],
+      ["do", "Do", ["before", "at noon", "that day", "whenever"]],
+    ]);
+  });
+
+  it("has those in no section first, also one whose section is gone", () => {
+    expect(parts([{ name: "a", sectionId: "buy" }, { name: "b", sectionId: "old" }, { name: "c" }])[0]).toEqual(["", "In no section", ["b", "c"]]);
+  });
+
+  it("without sections has one list, also with nothing in it", () => {
+    expect(parts([{ name: "a", sectionId: "old" }], [])).toEqual([["", "To do", ["a"]]]);
+    expect(parts([], [])).toEqual([["", "To do", []]]);
+  });
+
+  it.each([
+    [0, 0, "No Tasks yet"],
+    [0, 2, "2 of 2 done"],
+    [3, 0, "0 of 3 done"],
+  ])("with %i open and %i done says so: %s", (openCount, doneCount, words) => {
+    expect(countText({ openCount, doneCount })).toBe(words);
   });
 });
 

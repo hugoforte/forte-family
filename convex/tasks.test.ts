@@ -1,71 +1,49 @@
 // Every public function of Tasks, called by every kind of caller about a Task
 // shown in every way there is. A new function is added to FUNCTIONS, or the first
 // test here fails. All Members and Tasks are made up.
-import { ConvexError } from "convex/values";
+import type { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { MutationCtx } from "./_generated/server";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Id } from "./_generated/dataModel";
 import type { Caller } from "./lib/access";
-import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
+import { ACCESS_LEVELS } from "./lib/accessRules";
 import { applyOrPropose } from "./lib/proposals";
 import { hasTasks, listTasks, NO_SUCH_TASK, readTask, RECENTLY_DONE, tasksThatGo, type Whose } from "./lib/taskAccess";
 import { MAX_OPEN_TASKS, sortAtOf } from "./lib/taskRules";
-import { PRIVATE_TASKS_AT_ONCE, releaseTasksOf, type AddTask, type ChangeTask } from "./lib/tasks";
+import { releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
 import { describeActivity } from "../src/lib/activity";
-import { familyWithParentAndChild, newTest } from "./test.setup";
+import {
+  add,
+  all,
+  approve,
+  change,
+  everybody,
+  everything,
+  form,
+  lines,
+  MILK,
+  newest,
+  NOBODY,
+  NOW,
+  PEOPLE,
+  put,
+  putProject,
+  read,
+  refusal,
+  setAccess,
+  TODAY,
+  waiting,
+  words,
+  type As,
+  type Family,
+  type Person,
+  type Row,
+  type T,
+} from "./test.tasks";
 
-type T = ReturnType<typeof newTest>;
-type As = Pick<T, "query" | "mutation" | "action">;
-
-const DAY = 24 * 60 * 60_000;
-const NOW = Date.UTC(2027, 0, 4, 12);
-const TODAY = Math.floor(NOW / DAY);
-
-const PEOPLE = ["pat", "alex", "sam", "robin"] as const;
-type Person = (typeof PEOPLE)[number];
-const NOBODY = ["removedParent", "removedChild", "stranger", "signedOut"] as const;
-
-// Pat and Alex are Parents, Sam and Robin Children; one more of each was removed.
-async function members(t: T) {
-  const { parentId: pat, childId: sam, asParent, asChild, asStranger } = await familyWithParentAndChild(t);
-  const ids = await t.run(async (ctx) => {
-    const member = async (name: string, role: "parent" | "child") =>
-      await ctx.db.insert("members", { name, email: `${name.toLowerCase()}@example.org`, role, workosUserId: `user_${name.toLowerCase()}` });
-    return { alex: await member("Alex", "parent"), robin: await member("Robin", "child"), max: await member("Max", "parent"), kim: await member("Kim", "child") };
-  });
-  await asParent.mutation(api.members.remove, { memberId: ids.max });
-  await asParent.mutation(api.members.remove, { memberId: ids.kim });
-  const as: Record<Person | (typeof NOBODY)[number], As> = {
-    pat: asParent,
-    alex: t.withIdentity({ subject: "user_alex" }),
-    sam: asChild,
-    robin: t.withIdentity({ subject: "user_robin" }),
-    removedParent: t.withIdentity({ subject: "user_max" }),
-    removedChild: t.withIdentity({ subject: "user_kim" }),
-    stranger: asStranger,
-    signedOut: t,
-  };
-  return { t, as, ids: { pat, sam, ...ids } };
-}
-type Family = Awaited<ReturnType<typeof members>>;
-const everybody = async () => await members(newTest());
-
-type Row = Omit<Doc<"tasks">, "_id" | "_creationTime">;
-const words = (key: string) => ({ title: `Title-of-${key}`, notes: `Notes-of-${key}`, subtask: `Subtask-of-${key}` });
-
-// Puts a Task there as it would be in the database, whatever the rules say of it.
-async function put({ t }: Pick<Family, "t">, key: string, fields: Partial<Row> & Pick<Row, "ownerId">): Promise<Id<"tasks">> {
-  return await t.run(async (ctx) => {
-    const { title, notes, subtask } = words(key);
-    const row: Row = { title, status: "open", hasNotes: true, subtasksTotal: 1, subtasksDone: 0, version: 1, ...fields, sortAt: sortAtOf(fields) };
-    const taskId = await ctx.db.insert("tasks", row);
-    await ctx.db.insert("taskDetails", { taskId, notes, subtasks: [{ id: "one", title: subtask, done: false }] });
-    return taskId;
-  });
-}
-
-// A Task of each Owner shown in each way, and who may see it.
+// A Task of each Owner shown in each way, and who may see it. "samsInPatsOwn" is
+// Sam's Task in the Project patsOwn, which says who sees it.
 const SEEN_BY = {
   patsForEveryone: ["pat", "alex", "sam", "robin"],
   patsForParents: ["pat", "alex"],
@@ -79,6 +57,16 @@ const SEEN_BY = {
   samsOwn: ["pat", "alex", "sam"],
   samsGivenToPat: ["pat", "alex", "sam"],
   samsUnknown: ["sam"],
+  samsInPatsForEveryone: ["pat", "alex", "sam", "robin"],
+  patsInPatsForParents: ["pat", "alex"],
+  patsInPatsOwn: ["pat"],
+  patsInPatsOwnForPat: ["pat"],
+  patsInPatsUnknown: ["pat"],
+  patsInSamsOwn: ["pat", "alex", "sam"],
+  samsInSamsOwnForPat: ["pat", "alex", "sam"],
+  samsInSamsUnknown: ["sam"],
+  // Of a Project that was deleted, before the last of it is gone.
+  patsInOneThatIsGone: [],
 } satisfies Record<string, Person[]>;
 type Key = keyof typeof SEEN_BY;
 const KEYS = Object.keys(SEEN_BY) as Key[];
@@ -87,6 +75,16 @@ const maySee = (person: Person, key: Key) => (SEEN_BY[key] as Person[]).includes
 async function family() {
   const f = await everybody();
   const { pat, alex, sam } = f.ids;
+  const projects = {
+    patsForEveryone: await putProject(f, "patsForEveryone", { ownerId: pat, shownTo: "everyone" }),
+    patsForParents: await putProject(f, "patsForParents", { ownerId: pat, shownTo: "parents" }),
+    patsOwn: await putProject(f, "patsOwn", { ownerId: pat, shownTo: "owner" }),
+    patsUnknown: await putProject(f, "patsUnknown", { ownerId: pat, shownTo: "neighbors" }),
+    samsOwn: await putProject(f, "samsOwn", { ownerId: sam, shownTo: "owner" }),
+    samsUnknown: await putProject(f, "samsUnknown", { ownerId: sam, shownTo: "neighbors" }),
+    gone: await putProject(f, "gone", { ownerId: pat, shownTo: "everyone" }),
+  };
+  await f.t.run(async (ctx) => await ctx.db.delete("projects", projects.gone));
   const rows: Record<Key, Partial<Row> & Pick<Row, "ownerId">> = {
     patsForEveryone: { ownerId: pat, shownTo: "everyone" },
     patsForParents: { ownerId: pat, shownTo: "parents" },
@@ -100,10 +98,19 @@ async function family() {
     samsOwn: { ownerId: sam, shownTo: "owner", assigneeId: sam },
     samsGivenToPat: { ownerId: sam, shownTo: "owner", assigneeId: pat },
     samsUnknown: { ownerId: sam, shownTo: "neighbors" },
+    samsInPatsForEveryone: { ownerId: sam, projectId: projects.patsForEveryone, sectionId: "buy", assigneeId: sam },
+    patsInPatsForParents: { ownerId: pat, projectId: projects.patsForParents },
+    patsInPatsOwn: { ownerId: pat, projectId: projects.patsOwn },
+    patsInPatsOwnForPat: { ownerId: pat, projectId: projects.patsOwn, assigneeId: pat },
+    patsInPatsUnknown: { ownerId: pat, projectId: projects.patsUnknown },
+    patsInSamsOwn: { ownerId: pat, projectId: projects.samsOwn, assigneeId: sam },
+    samsInSamsOwnForPat: { ownerId: sam, projectId: projects.samsOwn, assigneeId: pat },
+    samsInSamsUnknown: { ownerId: sam, projectId: projects.samsUnknown },
+    patsInOneThatIsGone: { ownerId: pat, projectId: projects.gone },
   };
   const made = {} as Record<Key, Id<"tasks">>;
   for (const key of KEYS) made[key] = await put(f, key, rows[key]);
-  return { ...f, made };
+  return { ...f, made, projects };
 }
 
 type TaskFunction = {
@@ -173,22 +180,7 @@ const FUNCTIONS: Record<string, TaskFunction> = {
   },
 };
 
-async function refusal(run: Promise<unknown>): Promise<unknown> {
-  try {
-    await run;
-  } catch (err) {
-    return err instanceof ConvexError ? err.data : (err as Error).message;
-  }
-  return "no refusal";
-}
-
-// All that a change could leave behind.
-const everything = async (t: T) =>
-  JSON.stringify(
-    await t.run(async (ctx) => [await ctx.db.query("tasks").collect(), await ctx.db.query("taskDetails").collect(), await ctx.db.query("proposals").collect(), await ctx.db.query("activity").collect()]),
-  );
-
-const modules = import.meta.glob<Record<string, unknown>>(["./**/task*.ts", "./**/project*.ts", "!./**/*.test.ts"], { eager: true });
+const modules = import.meta.glob<Record<string, unknown>>(["./**/task*.ts", "!./**/*.test.ts"], { eager: true });
 type Registered = { isPublic?: boolean; isInternal?: boolean; exportArgs: () => string; exportReturns: () => string };
 const functions = Object.entries(modules).flatMap(([path, exports]) =>
   Object.entries(exports)
@@ -206,9 +198,6 @@ afterEach(() => {
   expect(JSON.stringify(logs.map((log) => log.mock.calls))).not.toMatch(/Title|Notes|Subtask-of|milk/i);
   vi.useRealTimers();
 });
-
-const setAccess = async (f: Family, who: "sam" | "robin", level: AccessLevel) =>
-  await f.as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: f.ids[who] }, area: "tasks", level });
 
 describe("every function of Tasks", () => {
   it("is in the table above", () => {
@@ -315,12 +304,25 @@ describe("the two lists", () => {
     const f = await family();
     const lists: Record<Person, Record<Whose, Key[]>> = {
       pat: {
-        mine: ["patsForEveryone", "patsForParents", "patsOwn", "patsUnknown", "patsOfAProject", "samsGivenToPat"],
-        everyone: ["patsForEveryone", "patsForParents", "patsGivenToSam", "patsGivenToAlex", "samsForEveryone", "samsForParents", "samsOwn", "samsGivenToPat"],
+        mine: ["patsForEveryone", "patsForParents", "patsOwn", "patsUnknown", "patsOfAProject", "samsGivenToPat", "patsInPatsOwnForPat", "samsInSamsOwnForPat"],
+        // One for Anyone in a Private Project is on no list of theirs but this.
+        everyone: [
+          ...["patsForEveryone", "patsForParents", "patsGivenToSam", "patsGivenToAlex", "samsForEveryone", "samsForParents", "samsOwn", "samsGivenToPat"],
+          ...["samsInPatsForEveryone", "patsInPatsForParents", "patsInPatsOwn", "patsInPatsUnknown", "patsInSamsOwn", "samsInSamsOwnForPat"],
+        ] as Key[],
       },
-      alex: { mine: ["patsGivenToAlex"], everyone: ["patsForEveryone", "patsForParents", "patsGivenToSam", "patsGivenToAlex", "samsForEveryone", "samsForParents", "samsOwn", "samsGivenToPat"] },
-      sam: { mine: ["patsGivenToSam", "samsForEveryone", "samsForParents", "samsOwn", "samsUnknown"], everyone: ["patsForEveryone", "patsGivenToSam", "samsForEveryone", "samsGivenToPat"] },
-      robin: { mine: [], everyone: ["patsForEveryone", "patsGivenToSam", "samsForEveryone"] },
+      alex: {
+        mine: ["patsGivenToAlex"],
+        everyone: [
+          ...["patsForEveryone", "patsForParents", "patsGivenToSam", "patsGivenToAlex", "samsForEveryone", "samsForParents", "samsOwn", "samsGivenToPat"],
+          ...["samsInPatsForEveryone", "patsInPatsForParents", "patsInSamsOwn", "samsInSamsOwnForPat"],
+        ] as Key[],
+      },
+      sam: {
+        mine: ["patsGivenToSam", "samsForEveryone", "samsForParents", "samsOwn", "samsUnknown", "samsInPatsForEveryone", "patsInSamsOwn"],
+        everyone: ["patsForEveryone", "patsGivenToSam", "samsForEveryone", "samsGivenToPat", "samsInPatsForEveryone", "samsInSamsOwnForPat", "samsInSamsUnknown"],
+      },
+      robin: { mine: [], everyone: ["patsForEveryone", "patsGivenToSam", "samsForEveryone", "samsInPatsForEveryone"] },
     };
     for (const person of PEOPLE) {
       const { mine, everyone } = lists[person];
@@ -411,38 +413,11 @@ describe("the two lists", () => {
     }
   });
 
-  // Each tick makes the lists on every open page read again, and a done Task
-  // stays for good. So what is read may not grow with the ones that are there.
-  it("read no more of the done and open ones than they show, however many there are", async () => {
-    const f = await family();
-    const { pat, sam } = f.ids;
-    const cost = async (person: Person, whose: Whose) =>
-      await f.t.run(async (ctx) => {
-        const member = (await ctx.db.get("members", f.ids[person]))!;
-        const before = (await ctx.meta.getTransactionMetrics()).documentsRead.used;
-        await listTasks(ctx, { kind: "member", member }, { whose, limit: 5 });
-        return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
-      });
-    await f.t.run(async (ctx) => {
-      for (const [ownerId, assigneeId, shownTo] of [[pat, pat, "everyone"], [pat, sam, "everyone"], [pat, undefined, "everyone"], [pat, pat, "owner"], [sam, sam, "everyone"], [sam, sam, "owner"], [sam, pat, "everyone"], [sam, f.ids.alex, "everyone"], [sam, pat, undefined], [sam, pat, "neighbors"], [sam, sam, "neighbors"], [pat, sam, undefined], [pat, pat, "neighbors"]] as const) {
-        for (let i = 0; i < 100; i++) {
-          const doneAt = i % 2 ? NOW + i : undefined;
-          await ctx.db.insert("tasks", { title: "x", ownerId, assigneeId, shownTo, status: doneAt ? "done" : "open", doneAt, hasNotes: false, subtasksTotal: 0, subtasksDone: 0, sortAt: sortAtOf({ doneAt }), version: 1 });
-        }
-      }
-    });
-    // Six parts of a list at most, with 6 open ones and 20 done ones of each, and
-    // the Members.
-    for (const person of ["pat", "alex", "sam"] as const) {
-      for (const whose of ["mine", "everyone"] as const) expect([person, whose, await cost(person, whose)]).toEqual([person, whose, expect.toSatisfy((n: number) => n <= 6 * (6 + RECENTLY_DONE) + 10)]);
-    }
-  });
-
   it("hold what a Child gave to a Parent once, whoever sees it", async () => {
     const f = await everybody();
-    for (const shownTo of ["everyone", "owner"]) await put(f, shownTo, { ownerId: f.ids.sam, assigneeId: f.ids.alex, shownTo });
-    expect([await titles(f.as.sam, "everyone"), await titles(f.as.sam, "mine")]).toEqual([["everyone", "owner"], []]);
-    for (const whose of ["everyone", "mine"] as const) expect(await titles(f.as.alex, whose)).toEqual(["everyone", "owner"]);
+    for (const shownTo of ["everyone", "owner", "parents"]) await put(f, shownTo, { ownerId: f.ids.sam, assigneeId: f.ids.alex, shownTo });
+    expect([await titles(f.as.sam, "everyone"), await titles(f.as.sam, "mine")]).toEqual([["everyone", "owner", "parents"], []]);
+    for (const whose of ["everyone", "mine"] as const) expect(await titles(f.as.alex, whose)).toEqual(["everyone", "owner", "parents"]);
     expect(await titles(f.as.robin, "everyone")).toEqual(["everyone"]);
   });
 
@@ -471,10 +446,66 @@ describe("the two lists", () => {
     }
   });
 
+  it("hold for its Owner alone what is in a Project whose shownTo is unknown, whoever it was given to", async () => {
+    const f = await everybody();
+    for (const owner of ["pat", "sam"] as const) {
+      const projectId = await putProject(f, owner, { ownerId: f.ids[owner], shownTo: "neighbors" });
+      for (const other of PEOPLE) await put(f, `${owner}-${other}`, { ownerId: f.ids[other], assigneeId: f.ids[other], projectId });
+      await put(f, `${owner}-anyone`, { ownerId: f.ids.alex, projectId });
+    }
+    const lists = async (person: Person) => (await Promise.all((["everyone", "mine"] as const).map(async (whose) => await titles(f.as[person], whose)))).map((list) => list.sort());
+    expect(await lists("pat")).toEqual([["pat-alex", "pat-anyone", "pat-robin", "pat-sam"], ["pat-pat"]]);
+    expect(await lists("sam")).toEqual([["sam-alex", "sam-anyone", "sam-pat", "sam-robin"], ["sam-sam"]]);
+    for (const person of ["alex", "robin"] as const) expect(await lists(person)).toEqual([[], []]);
+  });
+
   it("leave out one that was given to someone who may not see it, were there one", async () => {
     const f = await everybody();
     await put(f, "wrong", { ownerId: f.ids.pat, shownTo: "parents", assigneeId: f.ids.sam });
     expect([await titles(f.as.sam, "mine"), await titles(f.as.sam, "everyone"), await titles(f.as.alex, "everyone")]).toEqual([[], [], ["wrong"]]);
+  });
+
+  it("go by the Project, were there a Task in one that says something else", async () => {
+    const f = await everybody();
+    const own = await putProject(f, "patsOwn", { ownerId: f.ids.pat, shownTo: "owner" });
+    const taskId = await put(f, "wrong", { ownerId: f.ids.sam, projectId: own, shownTo: "everyone", assigneeId: f.ids.sam });
+    for (const person of ["alex", "sam", "robin"] as const) {
+      expect([person, await titles(f.as[person], "mine"), await titles(f.as[person], "everyone"), await refusal(read(f, taskId, person))]).toEqual([person, [], [], NO_SUCH_TASK]);
+    }
+    expect(await titles(f.as.pat, "everyone")).toEqual([]);
+    expect(await read(f, taskId)).toMatchObject({ shownTo: "owner", project: { name: "Name-of-patsOwn" } });
+  });
+
+  // Each tick makes the lists on every open page read again, and a done Task
+  // stays for good. So what is read may not grow with the ones that are there.
+  it("read no more of the done and open ones than they show, however many there are", async () => {
+    const f = await family();
+    const { pat, alex, sam } = f.ids;
+    const { patsForEveryone, patsOwn, samsOwn } = f.projects;
+    const cost = async (person: Person, whose: Whose) =>
+      await f.t.run(async (ctx) => {
+        const member = (await ctx.db.get("members", f.ids[person]))!;
+        const before = (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+        await listTasks(ctx, { kind: "member", member }, { whose, limit: 5 });
+        return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
+      });
+    const before = await Promise.all(PEOPLE.flatMap((person) => (["mine", "everyone"] as const).map(async (whose) => await cost(person, whose))));
+    await f.t.run(async (ctx) => {
+      const places = [
+        ...([[pat, pat, "everyone"], [pat, sam, "everyone"], [pat, undefined, "everyone"], [pat, pat, "owner"], [sam, sam, "everyone"], [sam, sam, "owner"], [sam, pat, "everyone"], [sam, alex, "everyone"], [sam, pat, undefined], [sam, pat, "neighbors"], [sam, sam, "neighbors"], [pat, sam, undefined], [pat, pat, "neighbors"]] as const).map(([ownerId, assigneeId, shownTo]) => ({ ownerId, assigneeId, shownTo })),
+        ...([[patsForEveryone, pat, sam], [patsForEveryone, pat, undefined], [patsForEveryone, sam, pat], [patsOwn, pat, pat], [patsOwn, pat, undefined], [samsOwn, sam, sam], [samsOwn, sam, pat]] as const).map(([projectId, ownerId, assigneeId]) => ({ projectId, ownerId, assigneeId })),
+      ];
+      for (const place of places) {
+        for (let i = 0; i < 100; i++) {
+          const doneAt = i % 2 ? NOW + i : undefined;
+          await ctx.db.insert("tasks", { title: "x", ...place, status: doneAt ? "done" : "open", doneAt, hasNotes: false, subtasksTotal: 0, subtasksDone: 0, sortAt: sortAtOf({ doneAt }), version: 1 });
+        }
+      }
+    });
+    // Of 2,000 more: the 6 open and 20 done ones of a list, and one of each part
+    // that has now something, twice.
+    const now = await Promise.all(PEOPLE.flatMap((person) => (["mine", "everyone"] as const).map(async (whose) => await cost(person, whose))));
+    expect(now.map((n, i) => n - before[i])).toEqual(now.map(() => expect.toSatisfy((more: number) => more <= 6 + RECENTLY_DONE + 2 * 11)));
   });
 
   it("say what a row needs, and whether its tick is the caller's to set", async () => {
@@ -533,24 +564,6 @@ it("one answer for no: a Task that is not theirs, is gone, never was, or is no T
 });
 
 // --- Changing them. ------------------------------------------------------------
-
-const MILK: AddTask = { title: "Buy milk", shownTo: "everyone", subtasks: [] };
-const all = async (t: T) => await t.run(async (ctx) => await ctx.db.query("tasks").collect());
-const newest = async (t: T) => (await all(t)).at(-1)!;
-const add = async (f: Family, as: Person, over: Partial<AddTask> = {}) => {
-  expect(await f.as[as].mutation(api.tasks.add, { ...MILK, ...over })).toEqual({ status: "applied" });
-  return (await newest(f.t))._id;
-};
-const read = async (f: Family, taskId: string, as: Person = "pat") => await f.as[as].query(api.tasks.task, { taskId });
-// What the app sends to change one: all that its form holds.
-const form = async (f: Family, taskId: string, over: Partial<ChangeTask> = {}, as: Person = "pat"): Promise<ChangeTask> => {
-  const { version, title, assignee, dueDay, dueMinutes, timeZone, notes, subtasks } = await read(f, taskId, as);
-  return { taskId, version, title, assigneeId: assignee?._id, dueDay, dueMinutes, timeZone, notes, subtasks: subtasks.map(({ id, title }) => ({ id, title })), ...over };
-};
-const change = async (f: Family, as: Person, taskId: string, over: Partial<ChangeTask>) => await f.as[as].mutation(api.tasks.change, await form(f, taskId, over, as));
-const waiting = async (f: Family) => (await f.as.pat.query(api.proposals.pending, {})).entries;
-const lines = async (f: Family) => (await f.as.alex.query(api.activity.recent, {})).filter((e) => e.area === "tasks").map((e) => describeActivity(e));
-const approve = async (f: Family, approve = true) => await f.as.pat.mutation(api.proposals.decide, { proposalId: (await waiting(f))[0]._id, approve });
 
 describe("adding one", () => {
   it("keeps all that was typed, and no row of details for a title alone", async () => {
@@ -893,15 +906,25 @@ describe("a Task that becomes Private", () => {
 describe("a Member who leaves", () => {
   it("takes their Private Tasks along, leaves the rest to the Parent who removes them, and what they were given to Anyone", async () => {
     const f = await family();
-    const { as, ids, made } = f;
+    const { as, ids, made, projects } = f;
     const doneOne = await put(f, "samsDone", { ownerId: ids.sam, shownTo: "owner", status: "done", doneAt: NOW });
     const robins = await put(f, "robinsForSam", { ownerId: ids.robin, shownTo: "everyone", assigneeId: ids.sam, status: "done", doneAt: NOW, doneById: ids.sam });
-    expect(await as.alex.query(api.tasks.thatGo, { memberId: ids.sam })).toEqual({ privateTasks: 4 });
+    // Those in a Private Project are among them, the done ones too. Pat's there,
+    // and those in a Project that others see, are not.
+    const doneInOwn = await put(f, "samsDoneInOwn", { ownerId: ids.sam, projectId: projects.samsOwn, status: "done", doneAt: NOW });
+    const shared = await putProject(f, "samsForEveryone", { ownerId: ids.sam, shownTo: "everyone" });
+    const doneInShared = await put(f, "samsDoneInShared", { ownerId: ids.sam, projectId: shared, status: "done", doneAt: NOW });
+    expect(await as.alex.query(api.tasks.thatGo, { memberId: ids.sam })).toEqual({ privateTasks: 7, privateProjects: 2 });
     await as.alex.mutation(api.members.remove, { memberId: ids.sam });
+    await f.t.finishAllScheduledFunctions(vi.runAllTimers);
     const rows = await all(f.t);
     const left = (id: Id<"tasks">) => rows.find((task) => task._id === id);
-    for (const id of [made.samsOwn, made.samsGivenToPat, made.samsUnknown, doneOne]) expect(left(id)).toBeUndefined();
+    for (const id of [made.samsOwn, made.samsGivenToPat, made.samsUnknown, made.samsInSamsOwnForPat, made.samsInSamsUnknown, doneOne, doneInOwn]) expect(left(id)).toBeUndefined();
+    expect(left(made.patsInSamsOwn)).toMatchObject({ ownerId: ids.pat, shownTo: "parents", version: 2 });
+    expect(left(doneInShared)).toMatchObject({ ownerId: ids.alex, projectId: shared });
     for (const id of [made.samsForEveryone, made.samsForParents]) expect(left(id)).toMatchObject({ ownerId: ids.alex, version: 2 });
+    expect(left(made.samsInPatsForEveryone)).toMatchObject({ ownerId: ids.alex, projectId: projects.patsForEveryone, sectionId: "buy" });
+    expect(left(made.samsInPatsForEveryone)?.assigneeId).toBeUndefined();
     for (const id of [made.patsGivenToSam, robins]) {
       expect(left(id)).toMatchObject({ version: 2 });
       expect(left(id)?.assigneeId).toBeUndefined();
@@ -910,21 +933,31 @@ describe("a Member who leaves", () => {
     // Nothing is left of what went, and what stayed still opens.
     expect(await f.t.run(async (ctx) => (await ctx.db.query("taskDetails").collect()).length)).toBe(rows.length);
     expect((await read(f, robins, "robin")).doneBy).toBeUndefined();
-    expect((await as.pat.query(api.tasks.list, { whose: "everyone", limit: 50 })).tasks).toHaveLength(6);
+    expect((await as.pat.query(api.tasks.list, { whose: "everyone", limit: 50 })).tasks).toHaveLength(11);
   });
 
   it("who is a Parent has no number told of them, nor whether there is any", async () => {
     const f = await family();
     const { as, ids, made } = f;
-    for (const memberId of [ids.pat, ids.alex, ids.max, "no such id", made.patsOwn]) expect(await as.alex.query(api.tasks.thatGo, { memberId })).toEqual({ privateTasks: null });
+    for (const memberId of [ids.pat, ids.alex, ids.max, "no such id", made.patsOwn]) expect(await as.alex.query(api.tasks.thatGo, { memberId })).toEqual({ privateTasks: null, privateProjects: null });
     const line = async () => (await as.alex.query(api.activity.recent, {})).map((e) => describeActivity(e));
     const before = await line();
     await as.alex.mutation(api.members.remove, { memberId: ids.pat });
+    await f.t.finishAllScheduledFunctions(vi.runAllTimers);
     expect((await line()).filter((said) => !before.includes(said))).toEqual(["Alex removed Pat"]);
     const rows = await all(f.t);
-    for (const key of ["patsOwn", "patsUnknown", "patsOfAProject"] as const) expect(rows.some((task) => task._id === made[key])).toBe(false);
-    expect(rows.filter((task) => task.ownerId === ids.alex)).toHaveLength(4);
-    expect(rows.some((task) => task.assigneeId === ids.pat || task.ownerId === ids.pat)).toBe(false);
+    for (const key of ["patsOwn", "patsUnknown", "patsOfAProject", "patsInPatsOwn", "patsInPatsOwnForPat", "patsInPatsUnknown"] as const) expect(rows.some((task) => task._id === made[key])).toBe(false);
+    for (const key of ["patsForEveryone", "patsForParents", "patsGivenToSam", "patsGivenToAlex", "patsInPatsForParents", "patsInSamsOwn"] as const) {
+      expect(await read(f, made[key], "alex")).toMatchObject({ owner: { name: "Alex" } });
+    }
+    const projects = await f.t.run(async (ctx) => await ctx.db.query("projects").collect());
+    expect(projects.map((project) => [project.name, project.ownerId === ids.alex, project.version])).toEqual([
+      ["Name-of-patsForEveryone", true, 2],
+      ["Name-of-patsForParents", true, 2],
+      ["Name-of-samsOwn", false, 1],
+      ["Name-of-samsUnknown", false, 1],
+    ]);
+    expect(rows.filter((task) => task.assigneeId === ids.pat || task.ownerId === ids.pat)).toEqual([]);
   });
 
   // Convex stops a change at 4,096 reads, and a Member who cannot be removed
@@ -965,14 +998,14 @@ describe("a Member who leaves", () => {
       ).rejects.toThrow("take it back");
       return used;
     };
-    const many = await putMany(PRIVATE_TASKS_AT_ONCE);
+    const many = await putMany(TASKS_AT_ONCE);
     const reads = await readsToRemove();
-    many.push(...(await putMany(PRIVATE_TASKS_AT_ONCE)));
+    many.push(...(await putMany(TASKS_AT_ONCE)));
     expect(await readsToRemove()).toBe(reads);
 
     await as.pat.mutation(api.members.remove, { memberId: ids.sam });
     const left = (await all(f.t)).filter((task) => task.ownerId === ids.sam).map((task) => task._id);
-    expect(left.length).toBeGreaterThan(PRIVATE_TASKS_AT_ONCE / 2);
+    expect(left.length).toBeGreaterThan(TASKS_AT_ONCE / 2);
     for (const person of ["pat", "alex", "robin"] as const) {
       expect(await refusal(read(f, left[left.length - 1], person))).toBe(NO_SUCH_TASK);
       for (const whose of ["mine", "everyone"] as const) {
@@ -984,7 +1017,8 @@ describe("a Member who leaves", () => {
     await f.t.finishAllScheduledFunctions(vi.runAllTimers);
     const rows = await all(f.t);
     expect(rows.filter((task) => many.includes(task._id) || task.ownerId === ids.sam)).toEqual([]);
-    expect(rows.map((task) => task._id).sort()).toEqual(KEYS.filter((key) => !["samsOwn", "samsGivenToPat", "samsUnknown"].includes(key)).map((key) => made[key]).sort());
+    const gone = ["samsOwn", "samsGivenToPat", "samsUnknown", "samsInSamsOwnForPat", "samsInSamsUnknown"];
+    expect(rows.map((task) => task._id).sort()).toEqual(KEYS.filter((key) => !gone.includes(key)).map((key) => made[key]).sort());
     expect(await f.t.run(async (ctx) => (await ctx.db.query("taskDetails").collect()).length)).toBe(rows.length);
   });
 
@@ -1011,9 +1045,14 @@ describe("after a restore", () => {
   async function restore(t: T) {
     await t.run(async (ctx) => {
       const [tasks, details] = [await ctx.db.query("tasks").collect(), await ctx.db.query("taskDetails").collect()];
+      const projects = new Map<Id<"projects">, Id<"projects">>();
+      for (const { _id, _creationTime, ...row } of await ctx.db.query("projects").collect()) {
+        await ctx.db.delete("projects", _id);
+        projects.set(_id, await ctx.db.insert("projects", row));
+      }
       for (const { _id, _creationTime, ...row } of tasks) {
         await ctx.db.delete("tasks", _id);
-        const back = await ctx.db.insert("tasks", row);
+        const back = await ctx.db.insert("tasks", { ...row, ...(row.projectId && { projectId: projects.get(row.projectId) ?? row.projectId }) });
         for (const { _id: detailsId, _creationTime: __, ...rest } of details.filter((d) => d.taskId === _id)) {
           await ctx.db.delete("taskDetails", detailsId);
           await ctx.db.insert("taskDetails", { ...rest, taskId: back });
@@ -1027,7 +1066,11 @@ describe("after a restore", () => {
     await put(f, "done", { ownerId: f.ids.pat, shownTo: "owner", status: "done", doneAt: NOW, doneById: f.ids.pat });
     const shown = async () => {
       const lists = await Promise.all(PEOPLE.flatMap((person) => (["mine", "everyone"] as const).map(async (whose) => await f.as[person].query(api.tasks.list, { whose, limit: 50 }))));
-      return JSON.parse(JSON.stringify(lists, (key, value: unknown) => (key === "_id" || key === "createdAt" ? undefined : value))) as unknown;
+      const projects = await Promise.all(PEOPLE.map(async (person) => (await f.as[person].query(api.projects.list, {})).projects));
+      // Each Project opens with its Tasks in their sections.
+      const pages = await Promise.all(PEOPLE.flatMap((person, i) => projects[i].map(async ({ _id }) => await f.as[person].query(api.projects.project, { projectId: _id, doneLimit: 5 }))));
+      expect(pages.map((page) => page.tasks.length)).toEqual(pages.map((page) => page.openCount));
+      return JSON.parse(JSON.stringify([lists, projects, pages], (key, value: unknown) => (key === "_id" || key === "createdAt" ? undefined : value))) as unknown;
     };
     const before = await shown();
     await restore(f.t);

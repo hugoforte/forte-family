@@ -105,12 +105,13 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
-    // Access and the form to add an Observation.
+    // Access, the Projects and the form to add an Observation.
     const form = page.getByRole("form", { name: "Add an Observation" });
-    await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).or(form).first()).toBeVisible();
+    const projects = page.getByRole("list", { name: "Projects" });
+    await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).or(projects).or(form).first()).toBeVisible();
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     // A small phone, a phone, and a small laptop, which has no room for two
     // columns then.
@@ -513,6 +514,61 @@ test("a Parent does not lose what they wrote about a Task on another page", asyn
   page.once("dialog", (dialog) => void dialog.accept());
   await form.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("button", { name: "Change" })).toBeFocused();
+});
+
+test("a Parent makes a Project with sections, adds to it, ticks, finishes it, opens it again and deletes it", async ({ page }) => {
+  // Previews keep their data between runs, so each run makes its own Project.
+  const name = `Build a kennel ${Date.now()}`;
+  const main = page.getByRole("main");
+  const accept = () => page.once("dialog", (dialog) => void dialog.accept());
+  await page.goto("/tasks");
+  await page.getByRole("navigation", { name: "Tasks and Projects" }).getByRole("link", { name: "Projects" }).click();
+  // The made-up Projects of the seed (convex/seedData.ts).
+  await expect(page.getByRole("list", { name: "Projects" }).getByRole("link", { name: /^Alex's birthday .*Only you$/ })).toBeVisible();
+  await expectPhoneLayout(page);
+
+  await page.getByRole("button", { name: "New Project" }).click();
+  const form = page.getByRole("form", { name: "New Project" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByLabel("Who sees it").selectOption({ label: "Only me" });
+  await form.getByRole("button", { name: "Add a section" }).click();
+  await expect(form.getByRole("textbox", { name: "Section 1" })).toBeFocused();
+  await page.keyboard.type("Saw");
+  await page.keyboard.press("Enter");
+  await expect(form.getByRole("textbox", { name: "Section 2" })).toBeFocused();
+  await page.keyboard.type("Buy");
+  await form.getByRole("button", { name: "Move section 2 up" }).click();
+  await expect(form.getByRole("textbox", { name: "Section 1" })).toHaveValue("Buy");
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("link", { name: new RegExp(`^${name}`) }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Buy", "Saw"]);
+  expect(`${page.url()} ${await page.title()}`).not.toMatch(/kennel/i);
+
+  const add = page.getByRole("form", { name: "Add a Task" });
+  for (const [title, section] of [["Four boards", "Buy"], ["Cut the roof", "Saw"]]) {
+    await add.getByRole("textbox", { name: "Add a Task" }).fill(title);
+    await add.getByLabel("Section").selectOption({ label: section });
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("list", { name: section }).getByRole("link", { name: new RegExp(`^${title}`) })).toBeVisible();
+  }
+  await expect(main).toContainText("Seen by: Only you · 0 of 2 done");
+  await expectPhoneLayout(page);
+  await tick(page.getByRole("checkbox", { name: "Done: Four boards" }));
+  await expect(main).toContainText("1 of 2 done");
+
+  accept();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByText("This Project is finished.")).toBeVisible();
+  await expect(add).toHaveCount(0);
+  await page.getByRole("button", { name: "Open again" }).click();
+  await expect(add).toBeVisible();
+  accept();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `“${name}” was deleted.` })).toBeVisible();
+  await expect(page).toHaveURL(/\/tasks\/projects$/);
+  await expect(page.getByRole("link", { name: new RegExp(`^${name}`) })).toHaveCount(0);
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

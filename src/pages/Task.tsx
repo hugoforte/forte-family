@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -9,10 +9,11 @@ import { NoConnection } from "../design/healthUi";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { doneText } from "../lib/tasks";
+import { useFormOnPage } from "./openForm";
 import { useOpenTask, type Task } from "./openTask";
 import { TaskFacts } from "./TaskFacts";
 import { TaskForm } from "./TaskForm";
-import { useTaskList } from "./taskList";
+import { useTaskPage } from "./taskList";
 import { TickBox, TickProblem, UndoButton } from "./TaskRows";
 import { useTicks } from "./taskTicks";
 
@@ -31,45 +32,18 @@ export function TaskPage({ viewer }: { viewer: Doc<"members"> }) {
 
 function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   const open = useOpenTask();
-  const { form, unsaved, close } = open;
   // Not useQuery, which throws: what is typed stays in sight when it fails.
   const queries = useMemo((): RequestForQueries => ({ task: { query: api.tasks.task, args: { taskId: id } } }), [id]);
   const live = useQueries(queries).task as Task | Error | undefined;
   const remove = useMutation(api.tasks.remove);
   const send = useMutation(api.tasks.tick);
-  const list = useTaskList();
+  // Where the Member goes once it is deleted: to its Project, or the list.
+  const from = live && !(live instanceof Error) && live.project ? `/tasks/project/${live.project._id}` : "/tasks";
+  const { put: putThere } = useTaskPage(from);
   const navigate = useNavigate();
   const [message, setMessage] = useState<Message | null>(null);
   const [isDeleting, setDeleting] = useState(false);
-  const isHere = form?.whose === id;
-
-  // A form with nothing typed in it closes when the Member leaves the page. One
-  // that holds something waits for them (openForm.tsx).
-  const leave = useRef(() => {});
-  useEffect(() => {
-    leave.current = () => {
-      if (isHere && !unsaved && !form.saving) close();
-    };
-  });
-  const isShown = useRef(false);
-  useEffect(() => {
-    isShown.current = true;
-    return () => {
-      isShown.current = false;
-      // React takes a page away and puts it back at once in development.
-      queueMicrotask(() => {
-        if (!isShown.current) leave.current();
-      });
-    };
-  }, []);
-
-  // The form that closes had the focus: it goes back to what opened it.
-  const view = useRef<HTMLDivElement>(null);
-  const wasOpen = useRef(false);
-  useLayoutEffect(() => {
-    if (!isHere && wasOpen.current && document.activeElement === document.body) view.current?.querySelector<HTMLElement>("[data-opens]")?.focus();
-    wasOpen.current = isHere;
-  }, [isHere]);
+  const { isHere, isShown, view } = useFormOnPage(open, id);
 
   const failed = (err: unknown) => setMessage({ lost: userMessage(err) });
 
@@ -82,8 +56,8 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
       const { status } = await remove({ taskId: id, version: task.version });
       if (status === "proposed") setMessage(PROPOSED);
       else if (isShown.current) {
-        list.put({ message: `“${task.title}” was deleted.` });
-        void navigate("/tasks", { replace: true });
+        putThere({ message: `“${task.title}” was deleted.` });
+        void navigate(from, { replace: true });
         return;
       }
     } catch (err) {
@@ -138,7 +112,7 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   );
 }
 
-const Waiting = ({ children }: { children: ReactNode }) => (
+export const Waiting = ({ children }: { children: ReactNode }) => (
   <>
     <NoConnection />
     <p role="status" className="meta">{children}</p>
@@ -171,6 +145,11 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete }: ViewProps)
         )}
         {task.tick !== "allow" && task.isDone && <p className="row-title">{doneText(task, now)}</p>}
         <TaskFacts task={task} viewer={viewer} />
+        {task.project && (
+          <Link to={`/tasks/project/${task.project._id}`} className="text-link">
+            Open the Project
+          </Link>
+        )}
         {task.tick === "propose" && (
           <button type="button" onClick={onAsk} className="btn btn-secondary btn-inline">
             {task.isDone ? "Ask a Parent to open it again" : "Ask a Parent to mark it done"}

@@ -240,6 +240,52 @@ test("a Parent's Private Task gives a Child no sign of itself, also not by its a
   await expect(child.getByRole("button", { name: "Ask a Parent to mark it done" })).toBeVisible();
 });
 
+test("a Private Project gives a Child no sign of itself or its Tasks, until its Owner is asked and shows it to everyone", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const name = `Plan the reunion ${Date.now()}`;
+  await parent.goto("/tasks/projects");
+  await parent.getByRole("button", { name: "New Project" }).click();
+  const made = parent.getByRole("form", { name: "New Project" });
+  await made.getByLabel("Name").fill(name);
+  await made.getByLabel("Who sees it").selectOption({ label: "Only me" });
+  await made.getByRole("button", { name: "Add", exact: true }).click();
+  await parent.getByRole("link", { name: new RegExp(`^${name}`) }).click();
+  await expect(parent.getByRole("heading", { level: 1, name })).toBeVisible();
+  const address = new URL(parent.url()).pathname;
+  const asked: string[] = [];
+  parent.on("dialog", (dialog) => (asked.push(dialog.message()), void dialog.accept()));
+  cleanUps.push(async () => {
+    await parent.goto(address);
+    await parent.getByRole("button", { name: "Delete" }).click();
+    await expect(parent.getByRole("status").filter({ hasText: `“${name}” was deleted.` })).toBeVisible();
+  });
+  const add = parent.getByRole("form", { name: "Add a Task" });
+  await add.getByRole("textbox", { name: "Add a Task" }).fill("Rent the hall");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(parent.getByRole("list", { name: "To do" }).getByRole("link", { name: /^Rent the hall/ })).toBeVisible();
+
+  await child.goto("/tasks/projects");
+  await expect(child.getByRole("link", { name: /^Paint the shed/ })).toBeVisible();
+  await expect(child.getByText(name)).toHaveCount(0);
+  // The same page for one that never was.
+  const pages: string[] = [];
+  for (const at of ["/tasks/project/nothing", address]) {
+    await child.goto(at);
+    await expect(child.getByRole("alert")).toBeVisible();
+    pages.push(await child.getByRole("main").innerText());
+  }
+  expect(pages[1]).toBe(pages[0]);
+
+  await parent.getByRole("button", { name: "Change" }).click();
+  await parent.getByRole("form", { name: "Change a Project" }).getByLabel("Who sees it").selectOption({ label: "Everyone" });
+  await parent.getByRole("button", { name: "Save" }).click();
+  // Its page is still open, and is no longer refused.
+  await expect(child.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(child.getByRole("link", { name: /^Rent the hall/ })).toBeVisible();
+  expect(asked).toEqual([expect.stringMatching(new RegExp(`Robin Example.* will see “${name}” and its 1 Task\\. Go on\\?$`))]);
+});
+
 test("two Members tick the same Task, which is done once for both", async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const child = await signedIn("child");

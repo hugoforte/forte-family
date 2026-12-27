@@ -4,21 +4,26 @@ import { TASK_SHOWN_TO, type TaskShownTo } from "../../convex/lib/taskRules";
 import type { Message } from "../design/changedSince";
 import type { Unsaved } from "./openForm";
 
-// What a Member picked and typed on the page of Tasks: which list, how long, and
-// a new Task that is not added yet. It is kept above the pages, in the memory of
-// this page alone (openForm.tsx), so that a look at another page loses none of it.
+// What a Member picked and typed on the pages of Tasks: which list, how long, and
+// on each page a new Task that is not added yet. It is kept above the pages, in
+// the memory of this page alone (openForm.tsx), so that a look at another page
+// loses none of it.
 
 // assigneeId is "" for Anyone, and absent until somebody is picked. shownTo is
-// absent until it is picked, too.
-export type NewTask = { title: string; assigneeId?: string; day: string; shownTo?: TaskShownTo };
+// absent until it is picked, too. sectionId is of a Project's page.
+export type NewTask = { title: string; assigneeId?: string; day: string; shownTo?: TaskShownTo; sectionId?: string };
 const NOTHING: NewTask = { title: "", day: "" };
 
 export const FIRST_SHOWN = 50;
 
-type Shown = { whose: Whose; limit: number; typed: NewTask; isSending: boolean; error: string | null; message: Message | null };
-type TaskList = Shown & Unsaved & { put: (change: Partial<Shown>) => void; type: (typed: Partial<NewTask>) => void; added: (message: Message) => void };
+// One page, by its address: its new Task, and what came of the last change there.
+type OnPage = { typed: NewTask; isSending: boolean; error: string | null; message: Message | null };
+const EMPTY: OnPage = { typed: NOTHING, isSending: false, error: null, message: null };
 
-const START: Shown = { whose: "mine", limit: FIRST_SHOWN, typed: NOTHING, isSending: false, error: null, message: null };
+type Shown = { whose: Whose; limit: number; pages: Readonly<Record<string, OnPage>> };
+type TaskList = Shown & Unsaved & { pathnames: string[]; put: (change: Partial<Omit<Shown, "pages">>) => void; putOn: (pathname: string, change: (now: OnPage) => Partial<OnPage>) => void };
+
+const START: Shown = { whose: "mine", limit: FIRST_SHOWN, pages: {} };
 const Context = createContext<TaskList | null>(null);
 
 export function useTaskList(): TaskList {
@@ -27,12 +32,29 @@ export function useTaskList(): TaskList {
   return list;
 }
 
+// What one page holds, and the ways to change it, which stay the same from render
+// to render.
+export function useTaskPage(pathname: string) {
+  const { pages, putOn } = useTaskList();
+  const ways = useMemo(
+    () => ({
+      put: (change: Partial<OnPage>) => putOn(pathname, () => change),
+      type: (typed: Partial<NewTask>) => putOn(pathname, (now) => ({ typed: { ...now.typed, ...typed } })),
+      // Who sees the next one stays as it was picked for this one, and its section.
+      added: (message: Message) => putOn(pathname, ({ typed: { shownTo, sectionId } }) => ({ ...EMPTY, typed: { ...NOTHING, shownTo, sectionId }, message })),
+    }),
+    [pathname, putOn],
+  );
+  return { ...(pages[pathname] ?? EMPTY), ...ways };
+}
+
 // Nothing where there is no list.
-export const useUnsavedNewTask = (): Unsaved | null => useContext(Context);
+export const useUnsavedNewTask = (): (Unsaved & { pathnames: string[] }) | null => useContext(Context);
 
 export function TaskListProvider({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState(START);
-  const unsaved = shown.typed.title.trim() !== "";
+  const pathnames = useMemo(() => Object.keys(shown.pages).filter((pathname) => shown.pages[pathname].typed.title.trim() !== ""), [shown.pages]);
+  const unsaved = pathnames.length > 0;
   useEffect(() => {
     if (!unsaved) return;
     // Closing the tab or loading it anew: the browser asks in its own words.
@@ -40,18 +62,19 @@ export function TaskListProvider({ children }: { children: ReactNode }) {
     window.addEventListener("beforeunload", onUnload);
     return () => window.removeEventListener("beforeunload", onUnload);
   }, [unsaved]);
-  const value = useMemo(
-    (): TaskList => ({
-      ...shown,
-      unsaved,
+  const ways = useMemo(
+    (): Pick<TaskList, "put" | "putOn" | "close"> => ({
       put: (change) => setShown((now) => ({ ...now, ...change })),
-      type: (typed) => setShown((now) => ({ ...now, typed: { ...now.typed, ...typed } })),
-      // Who sees the next one stays as it was picked for this one.
-      added: (message) => setShown((now) => ({ ...now, typed: { ...NOTHING, shownTo: now.typed.shownTo }, isSending: false, error: null, message })),
-      close: () => setShown((now) => ({ ...now, typed: NOTHING, isSending: false, error: null })),
+      putOn: (pathname, change) =>
+        setShown((now) => {
+          const page = now.pages[pathname] ?? EMPTY;
+          return { ...now, pages: { ...now.pages, [pathname]: { ...page, ...change(page) } } };
+        }),
+      close: () => setShown((now) => ({ ...now, pages: {} })),
     }),
-    [shown, unsaved],
+    [],
   );
+  const value = useMemo((): TaskList => ({ ...shown, ...ways, unsaved, pathnames }), [shown, ways, unsaved, pathnames]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

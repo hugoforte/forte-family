@@ -156,7 +156,7 @@ test("a Child sees their Tasks and the Family's, nothing of the Parents', and as
   await expectPhoneLayout(page);
   await page.getByRole("button", { name: "Everyone's" }).click();
   await expect(page.getByRole("link", { name: /^Fix the bike light/ })).toBeVisible();
-  await expect(page.getByRole("main").getByText(/insurance|Birthday|plumber|The Parents/)).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(/insurance|birthday|boat|plumber|The Parents/i)).toHaveCount(0);
   await expectPhoneLayout(page);
 
   await page.getByRole("link", { name: /^Water the plants/ }).click();
@@ -168,6 +168,35 @@ test("a Child sees their Tasks and the Family's, nothing of the Parents', and as
   await expectPhoneLayout(page);
   await form.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("button", { name: "Change" })).toBeFocused();
+});
+
+test("a Child sees the Family's Project and no sign of a Parent's Private one, and adds to it", async ({ page }) => {
+  await page.goto("/tasks/projects");
+  // The made-up Projects of the seed (convex/seedData.ts).
+  await expect(page.getByRole("list", { name: "Projects" }).getByRole("link", { name: /^Paint the shed/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New Project" })).toBeVisible();
+  await expectPhoneLayout(page);
+  await expect(page.getByRole("main").getByText(/birthday|Only/i)).toHaveCount(0);
+
+  await page.getByRole("link", { name: /^Paint the shed/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Paint the shed" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Do" }).getByRole("link", { name: /^Sand the door/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask a Parent to finish it" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask a Parent to delete it" })).toBeVisible();
+  await expectPhoneLayout(page);
+  // Their own is added at once, for nobody else.
+  const add = page.getByRole("form", { name: "Add a Task" });
+  await add.getByRole("textbox", { name: "Add a Task" }).fill("Made up");
+  await expect(add.getByRole("button", { name: "Add", exact: true })).toBeVisible();
+  await add.getByLabel("For").selectOption({ label: "Anyone" });
+  await expect(add.getByRole("button", { name: "Add", exact: true })).toBeVisible();
+  await expect(add.getByText("Seen by: Everyone").last()).toBeVisible();
+  await add.getByRole("textbox", { name: "Add a Task" }).fill("");
+
+  // A Task in it leads back to it.
+  await page.getByRole("link", { name: /^Sand the door/ }).click();
+  await page.getByRole("link", { name: "Back to Project" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Paint the shed" })).toBeVisible();
 });
 
 test("a Child sees their Visits, and sends each change to a Parent first", async ({ page }) => {

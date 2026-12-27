@@ -107,7 +107,7 @@ _Avoid_: Ping, nudge
 ## Tasks and rewards
 
 **Task**:
-Something a Member is meant to do, with an optional due date and assignee. One with no assignee is for **Anyone**. It is shown to its Owner only (Private), to the Parents, or to everyone.
+Something a Member is meant to do, with an optional due date and assignee. One with no assignee is for **Anyone**. It is shown to its Owner only (Private), to the Parents, or to everyone; in a Project, to whoever sees the Project.
 _Avoid_: To-do, job
 
 **Subtask**:
@@ -123,8 +123,12 @@ A Task that a Meeting created; it is a Task, not a separate kind of thing.
 _Avoid_: Follow-up, takeaway
 
 **Project**:
-A group of Tasks toward one goal, such as painting the deck or planning a trip.
+A group of Tasks toward one goal, such as painting the deck or planning a trip. Whoever sees it sees every Task in it, and nobody else does. A **finished** one keeps its Tasks and is off the lists.
 _Avoid_: Board, epic
+
+**Section**:
+A named part of a Project, in order. A Task in a Project is in one, or in none.
+_Avoid_: Column, status
 
 **Points**:
 What a Child earns from Chores and spends on Rewards.

@@ -1,0 +1,315 @@
+// Projects (glossary): the only code that writes them. As in tasks.ts, every
+// change is a kind of change for applyOrPropose and opens its Project through
+// taskAccess.ts first, as whoever asks for it.
+//
+// Who sees a Project sees each Task in it, so a change of one is a change of the
+// other. Nothing here is said of a Project to those who cannot see it: no line in
+// the Activity that names it, and no refusal of its own.
+import { ConvexError } from "convex/values";
+import { internal } from "../_generated/api";
+import type { MutationCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import { allMembers } from "../members";
+import type { Caller } from "./access";
+import { recordChangeIn } from "./activity";
+import { asObject, parseId, parseVersion } from "./parse";
+import type { ProposalKind } from "./proposals";
+import { goesWithItsOwner, holdsOthers, leavingFrom, openProject, requireViewer } from "./taskAccess";
+import { askAsProject, isOwnersAlone, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
+import { declineAsksOn, deleteSome, memberOf, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, shownToWords, type Leaver } from "./tasks";
+
+// The caller's part of each change. shownTo is absent in a change by someone who
+// does not say who sees the Project.
+export type AddProject = ProjectFields & { shownTo: TaskShownTo };
+// With another shownTo, tasks is how many Tasks the caller was told that others
+// see from then on, or no longer: a Task that came in since is in no version.
+export type ChangeProject = ProjectFields & { projectId: string; version: number; shownTo?: TaskShownTo; tasks?: number };
+export type FinishProject = { projectId: string; finished: boolean };
+// How many Tasks the caller was told that go with it.
+export type DeleteProject = { projectId: string; version: number; tasks: number };
+
+const CHANGED = "This Project changed since; look at it again";
+const sectionsWords = (sections: readonly { name: string }[]) => (sections.length === 0 ? "no sections" : `sections “${sections.map((s) => s.name).join(", ")}”`);
+const countOf = (project: Doc<"projects">) => project.openCount + project.doneCount;
+function parseCount(raw: unknown): number {
+  if (!Number.isInteger(raw)) throw new ConvexError("tasks is a number");
+  return raw as number;
+}
+const tasksWords = (count: number) => (count === 1 ? "1 Task" : `${count} Tasks`);
+const withTasks = (count: number) => (count === 0 ? "" : ` with its ${tasksWords(count)}`);
+
+// A line in the Activity, which both Parents read, so there is none about a
+// Project that its Owner alone sees.
+async function record(ctx: MutationCtx, caller: Caller, shown: ShownTask, summary: string): Promise<void> {
+  if (!isOwnersAlone(shown)) await recordChangeIn(ctx, "tasks", "project.changed", caller, undefined, summary);
+}
+
+// Room for one more open Project of this Owner.
+async function requireRoom(ctx: MutationCtx, ownerId: Id<"members">): Promise<void> {
+  const open = await ctx.db
+    .query("projects")
+    .withIndex("by_owner_status_finished", (q) => q.eq("ownerId", ownerId).eq("status", "open"))
+    .take(MAX_OPEN_PROJECTS);
+  if (open.length >= MAX_OPEN_PROJECTS) throw new ConvexError(`One Member has at most ${MAX_OPEN_PROJECTS} open Projects. Finish or delete some first`);
+}
+
+// A section that was there keeps its id, by which its Tasks know it.
+function sectionsFrom(typed: readonly SectionInput[], before: Doc<"projects">["sections"]): Doc<"projects">["sections"] {
+  const left = new Set(before.map((s) => s.id));
+  return typed.map(({ id, name }) => ({ id: id !== undefined && left.delete(id) ? id : Math.random().toString(36).slice(2, 12), name }));
+}
+
+export async function insertProject(ctx: MutationCtx, owner: Doc<"members">, { name, color, sections, shownTo }: AddProject): Promise<Doc<"projects">> {
+  await requireRoom(ctx, owner._id);
+  const projectId = await ctx.db.insert("projects", {
+    name,
+    ownerId: owner._id,
+    shownTo,
+    color,
+    sections: sectionsFrom(sections, []),
+    status: "open",
+    openCount: 0,
+    doneCount: 0,
+    version: 1,
+  });
+  return (await ctx.db.get("projects", projectId))!;
+}
+
+// Whether there is any at all, for the made-up Family (seed.ts), and nobody else.
+export const areThereProjects = async (ctx: MutationCtx): Promise<boolean> => (await ctx.db.query("projects").first()) !== null;
+
+// The Project goes at once, and with it every Task in it from everyone's sight.
+// The Tasks themselves are deleted right after, some at a time.
+async function deleteProject(ctx: MutationCtx, projectId: Id<"projects">): Promise<void> {
+  await ctx.db.delete("projects", projectId);
+  await ctx.scheduler.runAfter(0, internal.projects.sweep, { projectId });
+}
+
+export async function sweepProject(ctx: MutationCtx, projectId: Id<"projects">): Promise<void> {
+  if (await ctx.db.get("projects", projectId)) throw new Error("This Project is still there: its Tasks stay");
+  const tasks = ctx.db.query("tasks").withIndex("by_project_status_sort", (q) => q.eq("projectId", projectId));
+  if (await deleteSome(ctx, tasks)) await ctx.scheduler.runAfter(0, internal.projects.sweep, { projectId });
+}
+
+// --- The kinds of change. -----------------------------------------------------
+
+const add: ProposalKind<AddProject> = {
+  area: "tasks",
+  operation: async (_, caller, ctx) => askAsProject(await requireViewer(ctx, caller), { ask: "add" }),
+  parse: (raw) => {
+    const o = asObject(raw);
+    return { ...parseProject(o), shownTo: parseShownTo(o.shownTo) };
+  },
+  check: async (ctx, _, caller) => await requireRoom(ctx, memberOf(caller).member._id),
+  summarize: (args) => `Add the Project ${args.name} (${[...(args.sections.length === 0 ? [] : [sectionsWords(args.sections)]), shownToWords(args.shownTo)].join(", ")})`,
+  apply: async (ctx, args, proposer) => {
+    const { member } = memberOf(proposer);
+    const project = await insertProject(ctx, member, args);
+    await record(ctx, proposer, { ...project, ownerRole: member.role }, `added the Project ${project.name}`);
+  },
+};
+
+// The Project as the caller saw it when they gave its version, and who sees it
+// after the change.
+async function openToChange(ctx: MutationCtx, args: ChangeProject, caller: Caller) {
+  const opened = await openProject(ctx, caller, args.projectId);
+  const { viewer, project, shown: was } = opened;
+  if (project.version !== args.version) throw new ConvexError(CHANGED);
+  const shown = { ...was, shownTo: args.shownTo ?? project.shownTo };
+  if (shown.shownTo !== project.shownTo) {
+    if (!mayChooseWhoSees(viewer, was)) throw new ConvexError("Only the Owner says who sees this Project");
+    if (countOf(project) !== args.tasks) throw new ConvexError(CHANGED);
+  }
+  const seenBy = whoSees(await allMembers(ctx), shown).map((m) => m._id);
+  return { ...opened, shown, seenBy, leaving: shown.shownTo === project.shownTo ? [] : await leavingFrom(ctx, project, was.ownerRole, seenBy) };
+}
+
+type Leaving = Awaited<ReturnType<typeof leavingFrom>>;
+
+// Whoever added a Task keeps it when they no longer see the Project: it goes out
+// and is a Task of its own, with all but its section. Its author and the Parents
+// see it from then on. None of them is new, because a Project that somebody can
+// lose was seen by the Parents, and no other Child sees it, from whom the Project
+// was just taken. Whom it was given to keeps it only if they see it so.
+//
+// A Parent reads in the Activity that theirs left, which their own list says too.
+// The line does not name the Project, or say that it is still there. A Child
+// reads no Activity, so of a Child's there is no line.
+async function takeOut(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, project: Doc<"projects">, leaving: Leaving): Promise<ReadonlySet<string>> {
+  const members = await allMembers(ctx);
+  const left = leaving.flatMap(({ tasks }) => tasks);
+  for (const { author, tasks } of leaving) {
+    const shownTo = author.role === "child" ? "owner" : "parents";
+    const seenBy = whoSees(members, { ownerId: author._id, ownerRole: author.role, shownTo }).map((m) => m._id);
+    for (const { _id, assigneeId, version } of tasks) {
+      await ctx.db.patch("tasks", _id, { projectId: undefined, sectionId: undefined, shownTo, ...(assigneeId && !seenBy.includes(assigneeId) && { assigneeId: undefined }), version: version + 1 });
+    }
+    if (author.role === "parent" && author._id !== caller.member._id) {
+      await recordChangeIn(ctx, "tasks", "project.changed", caller, author._id, `took ${tasksWords(tasks.length)} that ${author.name} added out of a Project. ${author.name} still has ${tasks.length === 1 ? "it" : "them"}`);
+    }
+  }
+  const open = left.filter((task) => task.status === "open").length;
+  if (left.length > 0) await ctx.db.patch("projects", project._id, { openCount: project.openCount - open, doneCount: project.doneCount - (left.length - open) });
+  return new Set(left.map((task) => task._id));
+}
+
+const change: ProposalKind<ChangeProject> = {
+  area: "tasks",
+  operation: async (args, caller, ctx) => {
+    const { viewer, project } = await openProject(ctx, caller, args.projectId);
+    const { ownerId, shownTo } = project;
+    if (args.shownTo === undefined || args.shownTo === shownTo) return askAsProject(viewer, { ask: "change", ownerId });
+    return askAsProject(viewer, { ask: "show", ownerId, holdsOthers: await holdsOthers(ctx, viewer, project) });
+  },
+  parse: (raw) => {
+    const o = asObject(raw);
+    const shownTo = o.shownTo === undefined || o.shownTo === null ? undefined : parseShownTo(o.shownTo);
+    const tasks = o.tasks === undefined || o.tasks === null ? undefined : parseCount(o.tasks);
+    return { ...parseProject(o), projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...(tasks !== undefined && { tasks }) };
+  },
+  check: async (ctx, args, caller) => void (await openToChange(ctx, args, caller)),
+  // It says each thing that changes, because the Parent reads nothing else.
+  summarize: async (args, ctx, caller) => {
+    const { project, shown, leaving } = await openToChange(ctx, args, caller);
+    const { sections } = project;
+    const stay = countOf(project) - leaving.flatMap(({ tasks }) => tasks).length;
+    const parts = [
+      ...(args.name === project.name ? [] : [`name ${args.name}`]),
+      ...(args.color === project.color ? [] : [`color ${args.color}`]),
+      ...(args.sections.length === sections.length && args.sections.every((s, i) => s.id === sections[i].id && s.name === sections[i].name) ? [] : [sectionsWords(args.sections)]),
+      ...(shown.shownTo === project.shownTo ? [] : [`${shownToWords(shown.shownTo)}${withTasks(stay)}`]),
+      ...leaving.map(({ author, tasks }) => `without ${tasksWords(tasks.length)} that ${author.name} added and keeps`),
+    ];
+    return `Change the Project ${project.name}: ${parts.join(", ") || "nothing new"}`;
+  },
+  apply: async (ctx, args, proposer, deciding) => {
+    const { project, shown, seenBy, leaving } = await openToChange(ctx, args, proposer);
+    const caller = memberOf(proposer);
+    const sections = sectionsFrom(args.sections, project.sections);
+    await ctx.db.patch("projects", project._id, { name: args.name, color: args.color, sections, shownTo: shown.shownTo, version: project.version + 1 });
+    const isShownAnew = shown.shownTo !== project.shownTo;
+    const left = await takeOut(ctx, caller, project, leaving);
+    if (isShownAnew || project.sections.some((s) => !sections.some(({ id }) => id === s.id))) await settleTasksIn(ctx, project, sections, seenBy);
+    if (isShownAnew) await declineAsksOn(ctx, { projectId: project._id, left }, shown, caller.member, deciding);
+  },
+};
+
+// What a change of the Project does to the Tasks that stay in it. One of a
+// section that is gone is in none, and what was given to someone who does not see
+// the Project any more is Anyone's. The version of a Task counts only the second:
+// a form that is open on one of a section that went is told so when it is saved.
+async function settleTasksIn(ctx: MutationCtx, project: Doc<"projects">, sections: Doc<"projects">["sections"], seenBy: readonly Id<"members">[]): Promise<void> {
+  const tasks = await ctx.db
+    .query("tasks")
+    .withIndex("by_project_status_sort", (q) => q.eq("projectId", project._id))
+    .collect();
+  for (const task of tasks) {
+    const isTaken = task.assigneeId !== undefined && !seenBy.includes(task.assigneeId);
+    const isOutOfSection = task.sectionId !== undefined && !sections.some((s) => s.id === task.sectionId);
+    if (!isTaken && !isOutOfSection) continue;
+    await ctx.db.patch("tasks", task._id, {
+      ...(isTaken && { assigneeId: undefined, version: task.version + 1 }),
+      ...(isOutOfSection && { sectionId: undefined }),
+    });
+  }
+}
+
+// Finished or open as asked, whatever it is now, as a tick is.
+async function openToFinish(ctx: MutationCtx, args: FinishProject, caller: Caller) {
+  const opened = await openProject(ctx, caller, args.projectId);
+  const { viewer, project, shown } = opened;
+  const isNew = (project.status === "finished") !== args.finished;
+  // Anyone else is not told that there is no room: it would say how many
+  // Projects the Owner keeps.
+  if (isNew && !args.finished && mayChooseWhoSees(viewer, shown)) await requireRoom(ctx, project.ownerId);
+  return { ...opened, isNew };
+}
+
+const finish: ProposalKind<FinishProject> = {
+  area: "tasks",
+  operation: async (args, caller, ctx) => {
+    const { viewer, project } = await openProject(ctx, caller, args.projectId);
+    return askAsProject(viewer, { ask: "finish", ownerId: project.ownerId });
+  },
+  parse: (raw) => {
+    const o = asObject(raw);
+    if (typeof o.finished !== "boolean") throw new ConvexError("finished is yes or no");
+    return { projectId: parseId(o.projectId, "projectId"), finished: o.finished };
+  },
+  check: async (ctx, args, caller) => void (await openToFinish(ctx, args, caller)),
+  summarize: async (args, ctx, caller) => {
+    const { project } = await openToFinish(ctx, args, caller);
+    return args.finished ? `Finish the Project ${project.name}` : `Open the Project ${project.name} again`;
+  },
+  apply: async (ctx, args, proposer) => {
+    const { project, shown, isNew } = await openToFinish(ctx, args, proposer);
+    if (!isNew) return;
+    await ctx.db.patch("projects", project._id, args.finished ? { status: "finished", finishedAt: Date.now() } : { status: "open", finishedAt: undefined });
+    await record(ctx, proposer, shown, args.finished ? `finished the Project ${project.name}` : `opened the Project ${project.name} again`);
+  },
+};
+
+// The caller agreed to delete so many Tasks, and no others.
+async function openToDelete(ctx: MutationCtx, args: DeleteProject, caller: Caller) {
+  const opened = await openProject(ctx, caller, args.projectId);
+  if (opened.project.version !== args.version || countOf(opened.project) !== args.tasks) throw new ConvexError(CHANGED);
+  return opened;
+}
+
+const remove: ProposalKind<DeleteProject> = {
+  area: "tasks",
+  operation: async (args, caller, ctx) => {
+    const { viewer, project } = await openProject(ctx, caller, args.projectId);
+    return askAsProject(viewer, { ask: "delete", ownerId: project.ownerId, holdsOthers: await holdsOthers(ctx, viewer, project) });
+  },
+  parse: (raw) => {
+    const o = asObject(raw);
+    return { projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), tasks: parseCount(o.tasks) };
+  },
+  check: async (ctx, args, caller) => void (await openToDelete(ctx, args, caller)),
+  summarize: async (args, ctx, caller) => `Delete the Project ${(await openToDelete(ctx, args, caller)).project.name}${withTasks(args.tasks)}`,
+  apply: async (ctx, args, proposer, deciding) => {
+    const { project, shown } = await openToDelete(ctx, args, proposer);
+    // While its Tasks still say which Project they are in.
+    await declineAsksOn(ctx, { projectId: project._id }, "gone", memberOf(proposer).member, deciding);
+    await deleteProject(ctx, project._id);
+    await record(ctx, proposer, shown, `deleted the Project ${project.name}${withTasks(args.tasks)}`);
+  },
+};
+
+export const PROJECT_KINDS = {
+  "project.add": add,
+  "project.change": change,
+  "project.finish": finish,
+  "project.delete": remove,
+} satisfies Record<string, ProposalKind<any>>;
+
+// A Member leaves: their Private Projects go with them, with their Tasks in them,
+// and what they shared becomes the Projects of the Parent who removes them. Gives
+// back what is left of the room, as releaseTasksOf in tasks.ts does.
+export async function releaseProjectsOf(ctx: MutationCtx, member: Leaver, parent: Doc<"members">, room = RELEASED_AT_ONCE): Promise<number> {
+  const owned = await ctx.db
+    .query("projects")
+    .withIndex("by_owner_status_finished", (q) => q.eq("ownerId", member._id))
+    .take(Math.ceil(room / PROJECT_AS_TASKS));
+  for (const project of owned) {
+    if (room <= 0) break;
+    room -= PROJECT_AS_TASKS;
+    if (goesWithItsOwner(project)) {
+      // What the Parents added to a Child's stays theirs.
+      const leaving = await leavingFrom(ctx, project, member.role, [member._id]);
+      const left = await takeOut(ctx, { kind: "member", member: parent }, project, leaving);
+      room -= left.size;
+      await deleteProject(ctx, project._id);
+    } else await ctx.db.patch("projects", project._id, { ownerId: parent._id, version: project.version + 1 });
+  }
+  return room;
+}
+
+// All that a Member leaves behind, some at a time: Convex stops a run that
+// changes too much, and nobody may have too much to be removed. Until the rest is
+// done it is seen by no more people than before, and has no Owner.
+export async function releaseAllOf(ctx: MutationCtx, member: Leaver, parent: Doc<"members">): Promise<void> {
+  const room = await releaseTasksOf(ctx, member, parent, await releaseProjectsOf(ctx, member, parent));
+  if (room <= 0) await ctx.scheduler.runAfter(0, internal.members.releaseRest, { memberId: member._id, role: member.role, parentId: parent._id });
+}

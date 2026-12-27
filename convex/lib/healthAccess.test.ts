@@ -26,6 +26,7 @@ const OTHER_TABLES = [
   "family",
   "members",
   "pointEntries",
+  "projects",
   "proposals",
   "purchases",
   "pushSubscriptions",

@@ -4,7 +4,7 @@
 // clock may show on another day. The time zone is the device's, handed in.
 import { ConvexError } from "convex/values";
 import { atMinutes, dayOf, isTimeZone, minutesOfDay } from "../../convex/lib/repeat";
-import type { TaskShownTo } from "../../convex/lib/taskRules";
+import { whoSees, type ProjectColor, type ShownTask, type TaskShownTo } from "../../convex/lib/taskRules";
 import { agoText, fromDateInput, toDateInput } from "./time";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -43,14 +43,33 @@ function groupOf(task: Due, now: number, zone: string): GroupName {
 // The groups that hold something, each with the soonest first. What has no time
 // is due at the end of its day.
 export function groupsOf<T extends Due>(tasks: readonly T[], now: number, zone: string): { name: GroupName; tasks: T[] }[] {
+  const inOrder = soonestFirst(tasks, zone);
+  return GROUPS.map((name) => ({ name, tasks: inOrder.filter((task) => groupOf(task, now, zone) === name) })).filter(({ tasks }) => tasks.length > 0);
+}
+
+// What has no day comes last.
+function soonestFirst<T extends Due>(tasks: readonly T[], zone: string): T[] {
+  const never = Number.MAX_SAFE_INTEGER;
   const place = (task: T) => {
     const due = dueHere(task, zone);
-    return due ? [due.day, due.at ?? Number.MAX_SAFE_INTEGER] : [0, 0];
+    return due ? [due.day, due.at ?? never] : [never, never];
   };
-  const inOrder = tasks
-    .map((task) => ({ task, group: groupOf(task, now, zone), place: place(task) }))
-    .sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1]);
-  return GROUPS.map((name) => ({ name, tasks: inOrder.filter(({ group }) => group === name).map(({ task }) => task) })).filter(({ tasks }) => tasks.length > 0);
+  return tasks
+    .map((task) => ({ task, place: place(task) }))
+    .sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1])
+    .map(({ task }) => task);
+}
+
+// The parts of a Project: first the Tasks in no section, when there are any, or
+// when it has no sections at all, then each section in the order of the Project,
+// also one that holds nothing. One whose section is gone is in none.
+export function sectionsOf<T extends Due & { sectionId?: string }>(tasks: readonly T[], sections: readonly { id: string; name: string }[], zone: string): { id: string; name: string; tasks: T[] }[] {
+  const inOrder = soonestFirst(tasks, zone);
+  const loose = inOrder.filter((task) => !sections.some(({ id }) => id === task.sectionId));
+  return [
+    ...(loose.length > 0 || sections.length === 0 ? [{ id: "", name: sections.length === 0 ? "To do" : "In no section", tasks: loose }] : []),
+    ...sections.map(({ id, name }) => ({ id, name, tasks: inOrder.filter((task) => task.sectionId === id) })),
+  ];
 }
 
 // --- Words. -------------------------------------------------------------------
@@ -128,8 +147,61 @@ export function seenChoices(ownerRole: Role, name?: string): [TaskShownTo, strin
   ];
 }
 
-export function seenText({ owner, shownTo }: { owner?: { _id: string; name: string }; shownTo?: string }, viewer: { _id: string; role: Role }): string {
+type Named = { _id: string; name: string };
+
+// Of a Task or a Project. A Task in a Project is shown by the Project's Owner.
+export function seenText({ owner: addedBy, shownTo, project }: { owner?: Named; shownTo?: string; project?: { owner?: Named } }, viewer: { _id: string; role: Role }): string {
+  const owner = project ? project.owner : addedBy;
   if (shownTo === "everyone") return "Everyone";
   if (owner?._id === viewer._id) return viewer.role === "child" ? "Only you and your Parents" : shownTo === "parents" ? "The Parents" : "Only you";
   return shownTo === "parents" || !owner ? "The Parents" : `${owner.name} and the Parents`;
 }
+
+// "Theo and Mia"
+const inWords = (parts: string[]) => new Intl.ListFormat("en-US").format(parts);
+const names = (who: readonly Named[]) => inWords(who.map(({ name }) => name));
+
+// What is asked before something is shown in another way, by name: who will see it
+// and who will not any more. Nothing when that is nobody. `what` is the Task, or
+// the Project with its Tasks, and `after` what else comes of it for those who no
+// longer see it. Whoever sees it already, but did not when somebody began to
+// type, will see what is typed: `begun` is who saw it then.
+export function askBeforeShowing(members: readonly (Named & { role: Role })[], what: string, was: ShownTask, will: ShownTask, after = "", begun = was): string | null {
+  const [saw, sees, knew] = [was, will, begun].map((shown) => whoSees(members, shown));
+  const [more, fewer] = [sees.filter((m) => !saw.includes(m) || !knew.includes(m)), saw.filter((m) => !sees.includes(m))];
+  if (more.length === 0 && fewer.length === 0) return null;
+  return [
+    ...(more.length > 0 ? [`${names(more)} will see ${what}.`] : []),
+    ...(fewer.length > 0 ? [`${names(fewer)} will no longer see ${what}.${after}`] : []),
+    "Go on?",
+  ].join(" ");
+}
+
+// What comes of the Tasks in a Project for those who will no longer see it: what
+// they added goes out with them (convex/lib/projects.ts), and the rest stays.
+export function leavingText(members: readonly (Named & { role: Role })[], tasks: readonly { owner?: Named }[], was: ShownTask, will: ShownTask): string {
+  if (tasks.length === 0) return "";
+  const sees = whoSees(members, will);
+  const theirs = whoSees(members, was)
+    .filter((m) => !sees.includes(m))
+    .map(({ _id, name }) => ({ name, count: tasks.filter(({ owner }) => owner?._id === _id).length }))
+    .filter(({ count }) => count > 0);
+  if (theirs.length === 0) return " What was given to them there is for Anyone then.";
+  const isOne = theirs.length === 1 && theirs[0].count === 1;
+  const what = inWords(theirs.map(({ name, count }) => `${tasksText(count)} that ${name} added`));
+  return ` But ${what} ${isOne ? "leaves it and stays" : "leave it and stay"} theirs, seen by them and the Parents. What else was given to them there is for Anyone then.`;
+}
+
+// --- Words of a Project. ---------------------------------------------------------
+
+type Counted = { openCount: number; doneCount: number };
+
+export function countText({ openCount, doneCount }: Counted): string {
+  const all = openCount + doneCount;
+  return all === 0 ? "No Tasks yet" : `${doneCount} of ${all} done`;
+}
+
+export const tasksText = (count: number): string => (count === 1 ? "1 Task" : `${count} Tasks`);
+
+// The colors by name, as the page offers them.
+export const COLOR_NAMES: Record<ProjectColor, string> = { teal: "Teal", blue: "Blue", purple: "Purple", pink: "Pink", red: "Red", orange: "Orange", yellow: "Yellow", green: "Green" };

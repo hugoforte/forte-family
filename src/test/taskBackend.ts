@@ -3,12 +3,12 @@ import { act } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { Doc } from "../../convex/_generated/dataModel";
-import type { AccessLevel } from "../../convex/lib/accessRules";
-import { decideTask, mayChooseWhoSees, maySeeTask, parseShownTo, parseTask, sortAtOf, type Viewer } from "../../convex/lib/taskRules";
+import type { AccessLevel, Decision } from "../../convex/lib/accessRules";
+import { decideProject, decideTask, MAX_FINISHED_SHOWN, mayChooseWhoSees, maySeeTask, parseProject, parseShownTo, parseTask, sortAtOf, type ShownTask, type Viewer } from "../../convex/lib/taskRules";
 
-// The Tasks of a made-up Family in memory, for the tests of the pages: who sees
-// a Task and what they may do with it comes from the same rules as in the
-// backend, and an answer changes on the page as a live one does.
+// The Tasks and Projects of a made-up Family in memory, for the tests of the
+// pages: who sees one and what they may do with it comes from the same rules as
+// in the backend, and an answer changes on the page as a live one does.
 
 const member = (_id: string, name: string, role: "parent" | "child") => ({ _id, name, role }) as unknown as Doc<"members">;
 export const dana = member("dana", "Dana Marlowe", "parent");
@@ -27,13 +27,16 @@ export type Stored = {
   dueMinutes?: number;
   timeZone?: string;
   shownTo?: string;
+  projectId?: string;
+  sectionId?: string;
   notes?: string;
   subtasks: Subtask[];
   doneAt?: number;
   doneById?: string;
   version: number;
 };
-type Asked = Record<string, unknown> & { taskId: string; subtaskId?: string; done: boolean; version: number; whose: string; limit: number };
+export type StoredProject = { _id: string; name: string; ownerId: string; shownTo?: string; color: string; sections: { id: string; name: string }[]; finishedAt?: number; version: number };
+type Asked = Record<string, unknown> & { taskId: string; projectId?: string | null; subtaskId?: string; done: boolean; finished: boolean; tasks: number; version: number; whose: string; limit: number; doneLimit: number };
 
 const START = {
   signedIn: true,
@@ -41,10 +44,11 @@ const START = {
   // Each Member's Access to Tasks, "act" where it is not said.
   levels: {} as Record<string, AccessLevel>,
   tasks: [] as Stored[],
+  projects: [] as StoredProject[],
   // Instead of the answer to a query, by its name: "loading", or an Error.
   answers: {} as Record<string, unknown>,
   calls: [] as [string, unknown][],
-  // How long the list was asked for, in turn.
+  // How long the list, or the done ones of a Project, was asked for, in turn.
   limits: [] as number[],
   failure: null as Error | null,
   // A change waits for this, when a test sets it.
@@ -52,9 +56,10 @@ const START = {
   connection: { isWebSocketConnected: true, connectionRetries: 0 },
 };
 export const backend = { ...START };
-export const startBackend = (tasks: Stored[]) => Object.assign(backend, { ...START, levels: {}, answers: {}, calls: [], limits: [], tasks });
+export const startBackend = (tasks: Stored[], projects: StoredProject[] = []) => Object.assign(backend, { ...START, levels: {}, answers: {}, calls: [], limits: [], tasks, projects });
 
-export const task = (_id: string, title: string, over: Partial<Stored> = {}): Stored => ({ _id, title, ownerId: "dana", assigneeId: "dana", shownTo: "everyone", subtasks: [], version: 1, ...over });
+export const task = (_id: string, title: string, over: Partial<Stored> = {}): Stored => ({ _id, title, ownerId: "dana", assigneeId: "dana", ...(!over.projectId && { shownTo: "everyone" }), subtasks: [], version: 1, ...over });
+export const project = (_id: string, name: string, over: Partial<StoredProject> = {}): StoredProject => ({ _id, name, ownerId: "dana", shownTo: "everyone", color: "teal", sections: [], version: 1, ...over });
 
 // Asked again by every query on the page, as live ones are.
 const listeners = new Set<() => void>();
@@ -68,13 +73,24 @@ function useLive() {
 }
 
 const roleOf = (id: string) => FAMILY.find((m) => m._id === id)?.role;
+const named = (id?: string) => FAMILY.filter((m) => m._id === id).map(({ _id, name }) => ({ _id, name }))[0];
 const viewerNow = (): Viewer => ({ kind: "member", memberId: backend.viewer._id, role: backend.viewer.role, level: backend.levels[backend.viewer._id] ?? "act" });
-const seen = () => backend.tasks.filter((t) => maySeeTask(viewerNow(), { ...t, ownerRole: roleOf(t.ownerId) }));
-const refused = () => new ConvexError("There is no such Task, or you may not open it");
+
+const shownAs = (one: Stored | StoredProject): ShownTask => ({ ownerId: one.ownerId, ownerRole: roleOf(one.ownerId), shownTo: one.shownTo });
+const projectOf = (t: Pick<Stored, "projectId">) => backend.projects.find(({ _id }) => _id === t.projectId);
+const seenProjects = () => backend.projects.filter((p) => maySeeTask(viewerNow(), shownAs(p)));
+// One in a Project is seen by whoever sees the Project, and by nobody once that
+// is gone.
+const seen = () =>
+  backend.tasks.filter((t) => {
+    const shown = t.projectId ? projectOf(t) : t;
+    return shown !== undefined && maySeeTask(viewerNow(), shownAs(shown));
+  });
+const refused = (what: "Task" | "Project") => new ConvexError(`There is no such ${what}, or you may not open it`);
 
 function rowOf(t: Stored) {
-  const named = (id?: string) => FAMILY.filter((m) => m._id === id).map(({ _id, name }) => ({ _id, name }))[0];
-  const { _id, title, dueDay, dueMinutes, timeZone, shownTo, doneAt } = t;
+  const { _id, title, dueDay, dueMinutes, timeZone, doneAt, sectionId } = t;
+  const project = projectOf(t);
   return {
     _id,
     createdAt: backend.tasks.indexOf(t),
@@ -84,7 +100,9 @@ function rowOf(t: Stored) {
     dueDay,
     dueMinutes,
     timeZone,
-    shownTo,
+    project: project && { _id: project._id, name: project.name, color: project.color, owner: named(project.ownerId) },
+    sectionId,
+    shownTo: (project ?? t).shownTo,
     hasNotes: t.notes !== undefined,
     subtasksTotal: t.subtasks.length,
     subtasksDone: t.subtasks.filter(({ done }) => done).length,
@@ -95,35 +113,70 @@ function rowOf(t: Stored) {
   };
 }
 
+const inside = (p: StoredProject) => backend.tasks.filter((t) => t.projectId === p._id);
+const inOrder = (tasks: Stored[]) => [...tasks].sort((a, b) => sortAtOf(a) - sortAtOf(b));
+const isDone = (t: Stored) => t.doneAt !== undefined;
+
 function listOf({ whose, limit }: Asked) {
   if (backend.limits.at(-1) !== limit) backend.limits.push(limit);
   const me = backend.viewer._id;
-  const isMine = (t: Stored) => (t.assigneeId ?? t.ownerId) === me;
-  const isHere = (t: Stored) => (whose === "mine" ? isMine(t) : !(isMine(t) && t.ownerId === me && t.shownTo === "owner"));
-  const all = seen().filter(isHere).sort((a, b) => sortAtOf(a) - sortAtOf(b));
-  const open = all.filter((t) => t.doneAt === undefined);
+  const isMine = (t: Stored) => (t.assigneeId ?? (t.projectId ? undefined : t.ownerId)) === me;
+  const isHere = (t: Stored) => (whose === "mine" ? isMine(t) : !(isMine(t) && t.ownerId === me && (projectOf(t) ?? t).shownTo === "owner")) && (isDone(t) || projectOf(t)?.finishedAt === undefined);
+  const all = inOrder(seen().filter(isHere));
+  const open = all.filter((t) => !isDone(t));
   return {
     tasks: open.slice(0, limit).map(rowOf),
     more: open.length > limit,
-    done: all.filter((t) => t.doneAt !== undefined).reverse().map(rowOf),
+    done: all.filter(isDone).reverse().map(rowOf),
     add: decideTask(viewerNow(), { ask: "add" }),
   };
 }
 
 function oneOf({ taskId }: Asked) {
   const t = seen().find(({ _id }) => _id === taskId);
-  if (!t) return refused();
+  if (!t) return refused("Task");
   const viewer = viewerNow();
   const ownerRole = roleOf(t.ownerId);
+  const project = projectOf(t);
   return {
     ...rowOf(t),
+    project: project && projectRow(project),
     version: t.version,
     ownerRole,
     notes: t.notes,
     subtasks: t.subtasks,
     change: decideTask(viewer, { ask: "change", ...t, newAssigneeId: t.assigneeId }),
     remove: decideTask(viewer, { ask: "delete", ...t }),
-    mayChooseWhoSees: mayChooseWhoSees(viewer, { ...t, ownerRole }),
+    mayChooseWhoSees: mayChooseWhoSees(viewer, { ownerId: t.ownerId, ownerRole }),
+  };
+}
+
+function projectRow(p: StoredProject) {
+  const { _id, name, color, sections, ownerId, shownTo, finishedAt } = p;
+  const doneCount = inside(p).filter(isDone).length;
+  return { _id, name, color, sections, owner: named(ownerId), ownerId, ownerRole: roleOf(ownerId), shownTo, openCount: inside(p).length - doneCount, doneCount, isFinished: finishedAt !== undefined, finishedAt };
+}
+
+const holdsOthers = (p: StoredProject) => inside(p).some((t) => t.ownerId !== p.ownerId || (t.assigneeId ?? p.ownerId) !== p.ownerId);
+
+function oneProject({ projectId, doneLimit }: Asked) {
+  const p = seenProjects().find(({ _id }) => _id === projectId);
+  if (!p) return refused("Project");
+  if (backend.limits.at(-1) !== doneLimit) backend.limits.push(doneLimit);
+  const viewer = viewerNow();
+  const { ownerId } = p;
+  const tasks = inOrder(inside(p));
+  return {
+    ...projectRow(p),
+    version: p.version,
+    tasks: tasks.filter((t) => !isDone(t)).map(rowOf),
+    done: tasks.filter(isDone).reverse().slice(0, doneLimit).map(rowOf),
+    add: decideTask(viewer, { ask: "add" }),
+    change: decideProject(viewer, { ask: "change", ownerId }),
+    show: decideProject(viewer, { ask: "show", ownerId, holdsOthers: holdsOthers(p) }),
+    finish: decideProject(viewer, { ask: "finish", ownerId }),
+    remove: decideProject(viewer, { ask: "delete", ownerId, holdsOthers: holdsOthers(p) }),
+    mayChooseWhoSees: mayChooseWhoSees(viewer, shownAs(p)),
   };
 }
 
@@ -133,47 +186,108 @@ function answerOf(name: string, args: Asked): unknown {
   if (name === "members:list") return FAMILY;
   const isOff = viewerNow().level === "off";
   if (name === "tasks:isShown") return !isOff;
-  if (name === "tasks:list") return isOff ? new ConvexError("No Access to Tasks") : listOf(args);
-  if (name === "tasks:task") return isOff ? new ConvexError("No Access to Tasks") : oneOf(args);
+  if (isOff && /^(tasks|projects):/.test(name)) return new ConvexError("No Access to Tasks");
+  if (name === "tasks:list") return listOf(args);
+  if (name === "tasks:task") return oneOf(args);
+  if (name === "projects:list") return { projects: seenProjects().filter((p) => p.finishedAt === undefined).map(projectRow), add: decideProject(viewerNow(), { ask: "add" }) };
+  if (name === "projects:finished") {
+    if (args.limit > MAX_FINISHED_SHOWN) return new ConvexError("That is not a length for a list");
+    const finished = seenProjects().filter((p) => p.finishedAt !== undefined);
+    return { projects: finished.slice(0, args.limit).map(projectRow), more: finished.length > args.limit };
+  }
+  if (name === "projects:project") return oneProject(args);
   if (name === "chores:list") return { chores: [] };
   // What the rest of the app asks for is not under test here.
   return undefined;
 }
 
+type Result = { status: "applied" | "proposed" };
+const APPLIED: Result = { status: "applied" };
+const PROPOSED: Result = { status: "proposed" };
+// Whether a Parent is asked first. What is refused goes no further, as there.
+function isAsked(decision: Decision): boolean {
+  if (decision === "refuse") throw new ConvexError("Access to Tasks is See: no changes");
+  return decision === "propose";
+}
 let added = 0;
-function apply(name: string, args: Asked): { status: "applied" | "proposed" } {
+
+// Where a Task goes, as the backend looks at it: the page told who sees it there.
+function placeOf(args: Asked): Partial<Stored> {
+  const p = seenProjects().find(({ _id }) => _id === args.projectId);
+  if (!p) throw refused("Project");
+  if (args.shownTo !== p.shownTo) throw new ConvexError("Who sees that Project changed since; look at it again");
+  if (args.sectionId !== undefined && !p.sections.some(({ id }) => id === args.sectionId)) throw new ConvexError("That section is gone; pick another");
+  return { projectId: p._id, sectionId: args.sectionId as string | undefined, shownTo: undefined };
+}
+
+function applyToProject(name: string, args: Asked): Result {
+  const viewer = viewerNow();
+  if (name === "projects:add") {
+    if (isAsked(decideProject(viewer, { ask: "add" }))) return PROPOSED;
+    const { sections, ...fields } = parseProject(args);
+    const made = project(`project${++added}`, fields.name, { ...fields, ownerId: backend.viewer._id, shownTo: parseShownTo(args.shownTo), sections: sections.map((s, i) => ({ id: `n${i}`, name: s.name })) });
+    backend.projects = [...backend.projects, made];
+    return APPLIED;
+  }
+  const p = seenProjects().find(({ _id }) => _id === args.projectId);
+  if (!p) throw refused("Project");
+  const { ownerId } = p;
+  const put = (over: Partial<StoredProject> | null) => (backend.projects = backend.projects.flatMap((one) => (one._id !== p._id ? [one] : over ? [{ ...one, ...over }] : [])));
+  if (name === "projects:finish") {
+    if (isAsked(decideProject(viewer, { ask: "finish", ownerId }))) return PROPOSED;
+    put({ finishedAt: args.finished ? Date.now() : undefined });
+    return APPLIED;
+  }
+  if (args.version !== p.version) throw new ConvexError("This Project changed since; look at it again");
+  if (name === "projects:remove") {
+    if (args.tasks !== inside(p).length) throw new ConvexError("This Project changed since; look at it again");
+    if (isAsked(decideProject(viewer, { ask: "delete", ownerId, holdsOthers: holdsOthers(p) }))) return PROPOSED;
+    put(null);
+    return APPLIED;
+  }
+  const { sections, ...fields } = parseProject(args);
+  const isShownAnew = args.shownTo !== undefined && args.shownTo !== p.shownTo;
+  if (isShownAnew && args.tasks !== inside(p).length) throw new ConvexError("This Project changed since; look at it again");
+  if (isAsked(decideProject(viewer, isShownAnew ? { ask: "show", ownerId, holdsOthers: holdsOthers(p) } : { ask: "change", ownerId }))) return PROPOSED;
+  put({ ...fields, sections: sections.map((s, i) => ({ id: s.id ?? `n${i}`, name: s.name })), ...(isShownAnew && { shownTo: parseShownTo(args.shownTo) }), version: p.version + 1 });
+  return APPLIED;
+}
+
+function apply(name: string, args: Asked): Result {
+  if (name.startsWith("projects:")) return applyToProject(name, args);
   const viewer = viewerNow();
   const me = backend.viewer._id;
   if (name === "tasks:add") {
     const fields = parseTask(args);
-    const decision = decideTask(viewer, { ask: "add", assigneeId: fields.assigneeId });
-    if (decision === "refuse") throw new ConvexError("You may not do this");
-    if (decision === "propose") return { status: "proposed" };
+    const place = args.projectId ? placeOf(args) : { shownTo: parseShownTo(args.shownTo) };
+    if (isAsked(decideTask(viewer, { ask: "add", assigneeId: fields.assigneeId }))) return PROPOSED;
     const subtasks = fields.subtasks.map(({ title }, i) => ({ id: `s${i}`, title, done: false }));
-    backend.tasks = [...backend.tasks, { ...fields, _id: `added${++added}`, ownerId: me, shownTo: parseShownTo(args.shownTo), subtasks, version: 1 }];
-    return { status: "applied" };
+    backend.tasks = [...backend.tasks, { ...fields, _id: `added${++added}`, ownerId: me, ...place, subtasks, version: 1 }];
+    return APPLIED;
   }
   const t = seen().find(({ _id }) => _id === args.taskId);
-  if (!t) throw refused();
+  if (!t) throw refused("Task");
   const put = (over: Partial<Stored> | null) => (backend.tasks = backend.tasks.flatMap((one) => (one._id !== t._id ? [one] : over ? [{ ...one, ...over }] : [])));
   if (name === "tasks:tick") {
-    if (decideTask(viewer, { ask: "tick", ...t }) === "propose") return { status: "proposed" };
+    if (isAsked(decideTask(viewer, { ask: "tick", ...t }))) return PROPOSED;
     if (args.subtaskId) put({ subtasks: t.subtasks.map((s) => (s.id === args.subtaskId ? { ...s, done: args.done } : s)) });
     // Whoever did it first stays the one who did.
-    else if (args.done !== (t.doneAt !== undefined)) put(args.done ? { doneAt: Date.now(), doneById: me } : { doneAt: undefined, doneById: undefined });
-    return { status: "applied" };
+    else if (args.done !== isDone(t)) put(args.done ? { doneAt: Date.now(), doneById: me } : { doneAt: undefined, doneById: undefined });
+    return APPLIED;
   }
   if (args.version !== t.version) throw new ConvexError("This Task changed since; look at it again");
   if (name === "tasks:remove") {
-    if (decideTask(viewer, { ask: "delete", ...t }) === "propose") return { status: "proposed" };
+    if (isAsked(decideTask(viewer, { ask: "delete", ...t }))) return PROPOSED;
     put(null);
-    return { status: "applied" };
+    return APPLIED;
   }
   const { subtasks, ...fields } = parseTask(args);
-  if (decideTask(viewer, { ask: "change", ...t, newAssigneeId: fields.assigneeId }) === "propose") return { status: "proposed" };
+  if (t.projectId && args.projectId === null && args.shownTo === undefined) throw new ConvexError("Say who sees this Task outside the Project");
+  const place = args.projectId ? placeOf(args) : { ...(args.projectId === null && { projectId: undefined, sectionId: undefined }), ...(args.shownTo !== undefined && { shownTo: parseShownTo(args.shownTo) }) };
+  if (isAsked(decideTask(viewer, { ask: "change", ...t, newAssigneeId: fields.assigneeId }))) return PROPOSED;
   const kept = subtasks.map(({ id, title }, i) => ({ id: id ?? `n${i}`, title, done: t.subtasks.find((s) => s.id === id)?.done ?? false }));
-  put({ assigneeId: undefined, dueDay: undefined, dueMinutes: undefined, timeZone: undefined, notes: undefined, ...fields, subtasks: kept, ...(args.shownTo !== undefined && { shownTo: parseShownTo(args.shownTo) }), version: t.version + 1 });
-  return { status: "applied" };
+  put({ assigneeId: undefined, dueDay: undefined, dueMinutes: undefined, timeZone: undefined, notes: undefined, ...fields, subtasks: kept, ...place, version: t.version + 1 });
+  return APPLIED;
 }
 
 type Query = Parameters<typeof getFunctionName>[0];

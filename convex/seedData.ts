@@ -5,7 +5,7 @@ import type { ObservationKind } from "./lib/observationRules";
 import { dayOf } from "./lib/repeat";
 import type { DocumentKind } from "./lib/documentRules";
 import type { ValueLine } from "./lib/reportValueRules";
-import type { TaskShownTo } from "./lib/taskRules";
+import type { ProjectColor, TaskShownTo } from "./lib/taskRules";
 import type { VisitKind } from "./lib/visitRules";
 import { demoPdf } from "./seedFiles";
 
@@ -172,6 +172,31 @@ export const demoTasks = (now: number) =>
     ...(minutes !== undefined && { dueMinutes: minutes, timeZone: DEMO_TIME_ZONE }),
     subtasks: subtasks.map((title) => ({ title })),
   }));
+
+// Made-up Projects, one that everyone sees and a Private one, with their Tasks by
+// the number of the section.
+export const DEMO_PROJECTS: {
+  owner: DemoEmail;
+  name: string;
+  color: ProjectColor;
+  shownTo: TaskShownTo;
+  sections: string[];
+  tasks: { owner: DemoEmail; for?: DemoEmail; title: string; section?: number }[];
+}[] = [
+  {
+    ...{ owner: "e2e-parent@example.org", name: "Paint the shed", color: "teal", shownTo: "everyone", sections: ["Buy", "Do"] },
+    tasks: [
+      { owner: "e2e-parent@example.org", for: "e2e-parent@example.org", title: "Buy green paint", section: 0 },
+      { owner: "alex@example.org", for: "e2e-child@example.org", title: "Sand the door", section: 1 },
+      { owner: "e2e-child@example.org", title: "Pick a color for the shelf", section: 1 },
+      { owner: "e2e-parent@example.org", title: "Ask to borrow a ladder" },
+    ],
+  },
+  {
+    ...{ owner: "e2e-parent@example.org", name: "Alex's birthday", color: "orange", shownTo: "owner", sections: [] },
+    tasks: [{ owner: "e2e-parent@example.org", for: "e2e-parent@example.org", title: "Book the boat" }],
+  },
+];
 
 const DEMO_POINTS = 10;
 const DEMO_DAYS = 45;

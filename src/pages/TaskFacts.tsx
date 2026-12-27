@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useNow } from "../design/notices";
+import { ProjectDot } from "../design/tasksUi";
 import { dueText, isLate, seenText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
 import type { Task } from "./openTask";
 
-const you = (member: { _id: string; name: string } | undefined, viewer: Doc<"members">) => (member?._id === viewer._id ? "You" : member?.name);
+export const you = (member: { _id: string; name: string } | undefined, viewer: Doc<"members">) => (member?._id === viewer._id ? "You" : member?.name);
 
 // What a Task says of itself: on its page, and with all its words in a form whose
 // Task was changed meanwhile.
@@ -13,9 +14,17 @@ export function TaskFacts({ task, viewer, withTitle = false }: { task: Task; vie
   const now = useNow();
   const zone = deviceTimeZone();
   const due = dueText(task, now, zone);
+  const { project } = task;
+  const section = project?.sections.find(({ id }) => id === task.sectionId);
   return (
     <dl className="kv">
       {withTitle && <Fact name="Task">{task.title}</Fact>}
+      {project && (
+        <Fact name="Project">
+          <ProjectDot calendar={project} /> <span dir="auto">{project.name}</span>
+        </Fact>
+      )}
+      {section && <Fact name="Section">{section.name}</Fact>}
       <Fact name="For">{you(task.assignee, viewer) ?? "Anyone"}</Fact>
       <Fact name="Due">
         {due || "No date"}
@@ -35,7 +44,7 @@ export function TaskFacts({ task, viewer, withTitle = false }: { task: Task; vie
   );
 }
 
-function Fact({ name, children }: { name: string; children: ReactNode }) {
+export function Fact({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div>
       <dt>{name}</dt>

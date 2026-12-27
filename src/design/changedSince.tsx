@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-// What the forms that change a Chore, a Reward, a Task, a Workout, a Program, an
-// Observation, a Visit, a Medication or a report share when the record is changed
-// elsewhere (by another Member, an Agent, or the same Member on another device)
+// What the forms that change a Chore, a Reward, a Task, a Project, a Workout, a
+// Program, an Observation, a Visit, a Medication or a report share when the
+// record is changed elsewhere (by another Member, an Agent, or the same Member on another device)
 // while one is open. The backend refuses a save of a version that is no longer
 // the record's. So the form holds the record as it opened, says when the live
 // one is no longer that, and starts again from the live one when the Member asks.
@@ -11,7 +11,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 // and how often the form was started again from that (loads). Key the form by
 // loads, so each load starts it afresh.
 export type Editing<T> = { opened: T; now: T; loads: number; load: () => void };
-type What = "Chore" | "Reward" | "Task" | "Workout" | "Program" | "Observation" | "Visit" | "Medication" | "report" | "list of values";
+type What = "Chore" | "Reward" | "Task" | "Project" | "Workout" | "Program" | "Observation" | "Visit" | "Medication" | "report" | "list of values";
 
 // What came of a form that has closed, or of a field that saves at once: saved,
 // or lost with what was typed.

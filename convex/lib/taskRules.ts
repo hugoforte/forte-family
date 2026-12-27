@@ -3,7 +3,7 @@
 // a table (taskRules.test.ts); taskAccess.ts and tasks.ts apply them.
 import { ConvexError } from "convex/values";
 import { decide, type AccessLevel, type CallerKind, type Change, type Decision } from "./accessRules";
-import { isDay } from "./calendarRules";
+import { CALENDAR_COLORS, isDay } from "./calendarRules";
 import { asObject, optionalId, parseTitle } from "./parse";
 import { isTimeZone } from "./repeat";
 
@@ -12,6 +12,20 @@ export const MAX_OPEN_TASKS = 500;
 export const MAX_TASK_TITLE = 250;
 export const MAX_TASK_NOTES = 4000;
 export const MAX_SUBTASKS = 30;
+// Open ones of each Owner.
+export const MAX_OPEN_PROJECTS = 50;
+export const MAX_SECTIONS = 12;
+// The open Tasks of one Project, which are not among the Owner's
+// MAX_OPEN_TASKS, and all of them with the done ones: one change to a Project
+// can write each of its Tasks, and Convex allows 16,000 writes.
+export const MAX_OPEN_IN_PROJECT = 200;
+export const MAX_IN_PROJECT = 2000;
+// The finished Projects that a list gives at most: they stay for good.
+export const MAX_FINISHED_SHOWN = 500;
+// Of a Project and of a section.
+export const MAX_NAME = 80;
+export const PROJECT_COLORS = CALENDAR_COLORS;
+export type ProjectColor = (typeof PROJECT_COLORS)[number];
 
 // Who a Task is shown to: its Owner alone, the Parents, or everyone. A Child's
 // own is seen by the Parents too. The database holds a string, so one that this
@@ -41,9 +55,23 @@ export function maySeeTask(viewer: Viewer, task: ShownTask): boolean {
 export const isOwnersAlone = (task: ShownTask): boolean =>
   task.shownTo !== "everyone" && task.shownTo !== "parents" && !(task.shownTo === "owner" && task.ownerRole === "child");
 
-// Only the Owner says who sees a Task, and a Parent for a Child's.
-export const mayChooseWhoSees = (viewer: Viewer, task: ShownTask): boolean =>
-  maySeeTask(viewer, task) && (viewer.memberId === task.ownerId || (viewer.role === "parent" && task.ownerRole === "child"));
+// Only the Owner says who sees a Task or a Project, and a Parent for a Child's.
+// Whether the viewer sees it is asked before this.
+export const mayChooseWhoSees = (viewer: Viewer, owned: { ownerId: string; ownerRole?: Role }): boolean =>
+  viewer.memberId === owned.ownerId || (viewer.role === "parent" && owned.ownerRole === "child");
+
+// Who of the Family sees what is shown so. Whose Access is Off is among them,
+// since a Parent can turn it on again.
+export const whoSees = <M extends { _id: string; role: Role }>(members: readonly M[], shown: ShownTask): M[] =>
+  members.filter((m) => maySeeTask({ kind: "member", memberId: m._id, role: m.role, level: "see" }, shown));
+
+// Whether the same people see both, also when a Parent or a Child joins the
+// Family.
+export function sameAudience(members: readonly { _id: string; role: Role }[], a: ShownTask, b: ShownTask): boolean {
+  const all = [...members, { _id: "a new Parent", role: "parent" as const }, { _id: "a new Child", role: "child" as const }];
+  const [seeA, seeB] = [whoSees(all, a), whoSees(all, b)];
+  return seeA.length === seeB.length && seeA.every((m) => seeB.includes(m));
+}
 
 // What someone asks to do with a Task. Given to nobody means that anyone may do it.
 type Given = { ownerId: string; assigneeId?: string };
@@ -74,6 +102,27 @@ export function askAs(caller: { kind: CallerKind; memberId?: string }, t: TaskAs
 // neither.
 export const decideTask = (viewer: Viewer, ask: TaskAsk): Decision =>
   decide(viewer.kind, viewer.level, askAs(viewer, ask), { area: "tasks", child: viewer.role === "child" });
+
+// What someone asks to do with a Project: its name, color and sections, who sees
+// it, whether it is finished, or to delete it with its Tasks. holdsOthers: a
+// Task in it was added by someone else than its Owner, or given to them.
+export type ProjectAsk =
+  | { ask: "add" }
+  | { ask: "change" | "finish"; ownerId: string }
+  | { ask: "show" | "delete"; ownerId: string; holdsOthers: boolean };
+
+// A Child's own part is a Project of their own. Who sees it, and whether it is
+// there, is that of each Task in it too, so a Child settles these alone only as
+// long as no Task in it is someone else's.
+export function askAsProject(caller: { kind: CallerKind; memberId?: string }, p: ProjectAsk): Change {
+  if (p.ask === "add") return "doOwn";
+  const isOwn = caller.memberId !== undefined && p.ownerId === caller.memberId && !("holdsOthers" in p && p.holdsOthers);
+  if (p.ask === "delete") return isOwn && caller.kind === "member" ? "doOwn" : "delete";
+  return isOwn ? "doOwn" : "edit";
+}
+
+export const decideProject = (viewer: Viewer, ask: ProjectAsk): Decision =>
+  decide(viewer.kind, viewer.level, askAsProject(viewer, ask), { area: "tasks", child: viewer.role === "child" });
 
 // --- What the lists sort by. ------------------------------------------------
 
@@ -141,4 +190,27 @@ export function parseShownTo(raw: unknown): TaskShownTo {
   const known = TASK_SHOWN_TO.find((to) => to === raw);
   if (!known) throw new ConvexError("A Task is shown to its Owner, the Parents or everyone");
   return known;
+}
+
+// --- What a Project holds. ------------------------------------------------------
+
+export type SectionInput = { id?: string; name: string };
+export type ProjectFields = { name: string; color: ProjectColor; sections: SectionInput[] };
+
+function parseSections(raw: unknown): SectionInput[] {
+  if (!given(raw)) return [];
+  if (!Array.isArray(raw)) throw new ConvexError("Sections are a list");
+  if (raw.length > MAX_SECTIONS) throw new ConvexError(`A Project has at most ${MAX_SECTIONS} sections`);
+  return raw.map((one) => {
+    const o = asObject(one);
+    const id = optionalId(o.id, "A section's id");
+    return { ...(id && { id }), name: parseTitle(o.name, "A section", MAX_NAME, "name") };
+  });
+}
+
+export function parseProject(o: Record<string, unknown>): ProjectFields {
+  const name = parseTitle(o.name, "A Project", MAX_NAME, "name");
+  const color = PROJECT_COLORS.find((c) => c === o.color);
+  if (!color) throw new ConvexError("That is not a color for a Project");
+  return { name, color, sections: parseSections(o.sections) };
 }
