@@ -487,6 +487,16 @@ describe("an Agenda Item", () => {
     expect(await add(f, "sam", "one more")).toEqual({ status: "applied" });
   });
 
+  // Else one Member could fill the list, of which only so many are read, and hide the others'.
+  it("does not get past that by way of what was talked about, and a Parent reads nothing of it", async () => {
+    const f = await everybody();
+    await put(f, "old", { addedBy: f.ids.sam, status: "talked", talkedAt: NOW });
+    for (let i = 0; i < MAX_OPEN_OF_ONE; i++) await put(f, `sam${i}`, { addedBy: f.ids.sam });
+    expect(await refusal(move(f, "sam", "old", "notYet"))).toMatch(/which is the most/);
+    // To a Parent it would say that all of those are of one Member.
+    expect(await move(f, "pat", "old", "notYet")).toEqual({ status: "applied" });
+  });
+
   it(`shows the newest ${MAX_TALKED} of those that were talked about, and that there are more`, async () => {
     const f = await everybody();
     for (let i = 0; i <= MAX_TALKED; i++) await put(f, `t${i}`, { status: "talked", talkedAt: NOW + i });

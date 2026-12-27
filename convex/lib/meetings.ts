@@ -337,6 +337,8 @@ export async function moveAgendaItem(ctx: MutationCtx, caller: Caller, raw: unkn
   const { deed, ...args } = parseMove(raw);
   const row = await openedItem(ctx, caller, args, deed);
   const next = movedBy(row, deed);
+  // Only for their own: to a Parent it would say how many of what is open are of one Member.
+  if (next?.status === "open" && row.addedBy === memberOf(caller)._id) await requireRoom(ctx, args, caller);
   if (next) await ctx.db.patch("agendaItems", row._id, { shownTo: next.shownTo, status: next.status, talkedAt: next.status === "talked" ? Date.now() : undefined, version: row.version + 1 });
   else await ctx.db.delete("agendaItems", row._id);
   const line = deed === "settle" && row.status !== "apart" ? undefined : LINES[deed];
