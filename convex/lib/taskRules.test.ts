@@ -287,7 +287,7 @@ describe("the mark of some Tasks", () => {
 
 describe("a Task that becomes a Chore", () => {
   it("is open, a Child's, comes once, and is seen by more than its Owner", () => {
-    const FITS = { isDone: false, assigneeRole: "child", repeats: false, isInProject: false, shownTo: "everyone" } as const;
+    const FITS = { isDone: false, assigneeRole: "child", usesChores: true, repeats: false, isInProject: false, shownTo: "everyone" } as const;
     const TABLE: [object, string | undefined][] = [
       [{}, undefined],
       [{ shownTo: "parents" }, undefined],
@@ -295,6 +295,7 @@ describe("a Task that becomes a Chore", () => {
       [{ isDone: true }, "is done by now"],
       [{ assigneeRole: "parent" }, "Only a Child"],
       [{ assigneeRole: undefined }, "Only a Child"],
+      [{ usesChores: false }, "does not use Chores"],
       [{ repeats: true }, "repeats"],
       [{ shownTo: "owner" }, "is Private"],
       [{ shownTo: "neighbors" }, "is Private"],

@@ -212,7 +212,9 @@ describe("which Task can become one", () => {
       const f = await everybody();
       const taskId = await sams(f);
       await setChores(f, level);
-      if (level === "off") await expectRefusal(f, () => make(f, taskId), "This Child does not use Chores: their Access is Off");
+      const whyNot = level === "off" ? "The Child who has this Task does not use Chores: their Access is Off" : undefined;
+      expect([level, (await read(f, taskId)).chore]).toEqual([level, { whyNot }]);
+      if (whyNot) await expectRefusal(f, () => make(f, taskId), whyNot);
       else expect([level, await make(f, taskId)]).toEqual([level, null]);
     }
   });

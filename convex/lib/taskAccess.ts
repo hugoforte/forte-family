@@ -447,15 +447,12 @@ export async function readTask(ctx: QueryCtx, asking: Caller, taskId: string) {
   const details = await detailsOf(ctx, task._id);
   const members = await allMembers(ctx);
   const row = await rowOf(ctx, viewer, members, task, project);
-  const assigneeRole = members.find(({ _id }) => _id === task.assigneeId)?.role;
+  const assignee = members.find(({ _id }) => _id === task.assigneeId);
   return {
     ...row,
     // For a Parent, about an open one that a Child has: whether it can become a
     // Chore, and why not.
-    chore:
-      viewer.role === "parent" && !row.isDone && assigneeRole === "child"
-        ? { whyNot: whyNoChore({ isDone: false, assigneeRole, repeats: row.repeats !== undefined, isInProject: project !== undefined, shownTo: row.shownTo })?.data }
-        : undefined,
+    chore: viewer.role === "parent" && !row.isDone && assignee?.role === "child" ? { whyNot: (await whyNotAChore(ctx, task, assignee, project))?.data } : undefined,
     // A done one that became a Chore, which is still to be done or confirmed.
     isChore: await isChoreNow(ctx, task),
     // All of it, because a finished one is not among those to choose from.
@@ -470,6 +467,19 @@ export async function readTask(ctx: QueryCtx, asking: Caller, taskId: string) {
     remove: decideTask(viewer, { ask: "delete", ...task }),
     mayChooseWhoSees: mayChooseWhoSees(viewer, { ownerId: task.ownerId, ownerRole }),
   };
+}
+
+// Why this Task cannot become a Chore, of a Task that the caller opened.
+export async function whyNotAChore(ctx: QueryCtx, task: Doc<"tasks">, assignee: Doc<"members"> | null | undefined, project: Doc<"projects"> | undefined) {
+  const repeat = await repeatOf(ctx, task._id);
+  return whyNoChore({
+    isDone: task.status === "done",
+    assigneeRole: assignee?.role,
+    usesChores: !!assignee && (await levelFor(ctx, { kind: "member", member: assignee }, "choresAndRewards")) !== "off",
+    repeats: repeat !== null && ruleOf(repeat) !== undefined && task.dueDay !== undefined,
+    isInProject: project !== undefined,
+    shownTo: (project ?? task).shownTo,
+  });
 }
 
 // --- For Reminders (lib/taskReminders.ts). No caller asks for these: a job does,

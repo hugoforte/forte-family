@@ -20,7 +20,7 @@ import { recordChangeIn } from "./activity";
 import { addChore, parseFields } from "./chores";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { markDecided, type ProposalKind } from "./proposals";
-import { detailsOf, openProject, openTask, openWhereItGoes, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn } from "./taskAccess";
+import { detailsOf, openProject, openTask, openWhereItGoes, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, whyNotAChore } from "./taskAccess";
 import { forgetMade, isChoreNow, madeOf, noteMade } from "./taskChores";
 import { noteWanted } from "./taskImports";
 import { followInPlace, giveOrder, leavePlace } from "./taskOrders";
@@ -42,7 +42,6 @@ import {
   parseTask,
   sameAudience,
   sortAtOf,
-  whyNoChore,
   wordsOf,
   type Lines,
   type ShownTask,
@@ -805,23 +804,11 @@ export async function makeChore(ctx: MutationCtx, asking: Caller, raw: unknown):
   if ((await madeOf(ctx, task._id))?.key === key) return;
   if (await isChoreNow(ctx, task)) throw new ConvexError("This Task is a Chore already. You find it under Chores");
   const assignee = task.assigneeId && (await ctx.db.get("members", task.assigneeId));
-  const repeat = await repeatOf(ctx, task._id);
-  const whyNot = whyNoChore({
-    isDone: task.status === "done",
-    assigneeRole: assignee?.role,
-    repeats: repeat !== null && task.dueDay !== undefined && ruleOf(repeat) !== undefined,
-    isInProject: project !== undefined,
-    shownTo: shown.shownTo,
-  });
-  // Said before anything else: the page shows it too.
+  const whyNot = await whyNotAChore(ctx, task, assignee, project);
   if (whyNot) throw whyNot;
   // The Parent was asked about whoever sees the Chore and did not see the Task.
   if (task.version !== version || shown.shownTo !== shownTo) throw new ConvexError(CHANGED);
-  // They would lose the Task and find no Chore.
-  if (!assignee || (await levelFor(ctx, { kind: "member", member: assignee }, "choresAndRewards")) === "off") {
-    throw new ConvexError("This Child does not use Chores: their Access is Off");
-  }
-  const choreId = await addChore(ctx, { ...parseFields({ ...asObject(raw), repeats: "never" }), assigneeId: assignee._id }, asking);
+  const choreId = await addChore(ctx, { ...parseFields({ ...asObject(raw), repeats: "never" }), assigneeId: task.assigneeId }, asking);
   await finish(ctx, task, member);
   await noteMade(ctx, task._id, choreId, key);
   // Above all a tick that waits: the Child did the Task before it was a Chore.
