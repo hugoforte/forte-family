@@ -457,7 +457,7 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   const late = `On Sundays all together ${run}`;
   await child.context().setOffline(true);
   await write(child, late);
-  await expect(written(child, late)).toContainText("Not sent yet: there is no connection");
+  await expect(written(child, late)).toContainText("Not sent yet");
   await expectPhoneLayout(child);
   await parent.getByRole("button", { name: "We talked about it" }).or(parent.getByRole("button", { name: "Next", exact: true })).click();
   await expect(at(parent)).not.toHaveText(one);

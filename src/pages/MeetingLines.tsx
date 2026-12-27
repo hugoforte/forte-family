@@ -7,6 +7,7 @@ import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { useIsLost } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
 import { useMeeting, useOpenLine, type ShownLine, type Unsent } from "./openMeeting";
+import { LATE_MS } from "./shoppingChanges";
 
 // The lines of a Family Meeting, Minutes and Decisions, as somebody wrote them. No name is
 // with them. Whoever may change one has a button for it, which makes a form of its row.
@@ -18,13 +19,24 @@ const Line = ({ kind, text }: Pick<ShownLine, "kind" | "text">) => (
   </>
 );
 
+// A phone learns only after a while that its connection is gone. So this says "not sent"
+// as soon as an answer takes long.
+function OnItsWay() {
+  const [isLate, setIsLate] = useState(false);
+  const isLost = useIsLost();
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLate(true), LATE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return <span className="meta subline">{isLate || isLost ? "Not sent yet" : "Saving…"}</span>;
+}
+
 // `mayAny` for whoever may change some lines, whether or not one of these is among them.
 type LinesProps = { label: string; meeting: string; place: string; lines: readonly ShownLine[]; mayAny: boolean; unsent?: readonly Unsent[]; isWordless?: boolean };
 
 export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWordless = false }: LinesProps) {
   const { form, unsaved, open } = useOpenLine();
   const { say, problem } = useMeeting();
-  const isLost = useIsLost();
   const { pathname: page } = useLocation();
   const list = useRef<HTMLUListElement>(null);
   // Which lines this Member may change is a sign of who wrote them, and a phone lies on the
@@ -75,7 +87,7 @@ export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWor
           <li key={line.key} className="item-row">
             <span className="item-text">
               <Line {...line} />
-              <span className="meta subline">{isLost ? "Not sent yet: there is no connection" : "Saving…"}</span>
+              <OnItsWay />
             </span>
           </li>
         ))}
@@ -192,7 +204,6 @@ function LineForm({ now, isWordless }: { now: ShownLine | undefined; isWordless:
 // under way: it is not lost, and whoever wrote it decides.
 export function LeftOver({ now }: { now: string | undefined }) {
   const { draft, hasDraft, unsent, tryAgain, letGo, add } = useMeeting();
-  const isLost = useIsLost();
   const lines = unsent.filter(({ meeting, error }) => error !== null || meeting !== now);
   const isDraftLeft = hasDraft && draft?.meeting !== now;
   if (lines.length === 0 && !isDraftLeft) return null;
@@ -216,7 +227,7 @@ export function LeftOver({ now }: { now: string | undefined }) {
               <Line kind={kind} text={text} />
             </span>
             {error === null ? (
-              <span className="meta">{isLost ? "Not sent yet: there is no connection" : "Saving…"}</span>
+              <OnItsWay />
             ) : (
               <>
                 <span role="alert" className="form-msg alert-msg">{error}</span>

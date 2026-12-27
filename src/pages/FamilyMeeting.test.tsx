@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { END, GO_ON_MS, IMPROVE, LATE_LINE_MS, SILENT_MS } from "../../convex/lib/familyMeetingRules";
+import { LATE_MS } from "./shoppingChanges";
 import type { StoredItem, StoredLine, StoredMeeting } from "../test/heldMeeting";
 import { leftBehind } from "../test/leftBehind";
 import { agenda, holdLine, set, startAgenda, stored } from "../test/meetingBackend";
@@ -409,6 +410,19 @@ describe("a line", () => {
     expect(calls("addLine")).toEqual([]);
   });
 
+  it("says that it is not sent once the answer takes long, before the phone knows that the connection is gone", async () => {
+    show(mia);
+    const answer = holdLine();
+    type("One");
+    await enter();
+    await later(LATE_MS - 1);
+    expect(written()).toEqual(["OneSaving…"]);
+    await later(1);
+    expect(written()).toEqual(["OneNot sent yet"]);
+    await answer();
+    expect(written()).toEqual(["One"]);
+  });
+
   it("waits and says so while there is no connection, as do the next ones, and each is there once", async () => {
     show(mia);
     const back = holdLine(true);
@@ -416,7 +430,7 @@ describe("a line", () => {
       type(said);
       await enter();
     }
-    expect(written()).toEqual(["OneNot sent yet: there is no connection", "TwoNot sent yet: there is no connection"]);
+    expect(written()).toEqual(["OneNot sent yet", "TwoNot sent yet"]);
     expect(text()).toContain("There is no connection. What you wrote is sent as soon as there is one: keep this page open.");
     set({ lines: [line("line-one", "From somebody else", { addedBy: "theo" })] });
     await back();
