@@ -725,6 +725,17 @@ describe("at the time of a Task", () => {
     expect(got()).toEqual(["Mon 9:07 on 1: 2 Tasks are due"]);
   });
 
+  it("comes to everyone while a Task of any day is on a clock that nobody knows", async () => {
+    const f = await family();
+    for (const who of ["pat", "sam"] as const) await settle(f, who, { ...MORNING, atTime: true });
+    // The page shows such a one by its day alone (dueIn).
+    for (const assigneeId of [f.ids.pat, undefined]) await pats(f, "unknown", { assigneeId, dueDay: TODAY + 90, dueMinutes: 60, timeZone: "Mars/Olympus" });
+    await pats(f, "pats", atTime(9, 7));
+    await put(f, "sams", { ownerId: f.ids.pat, assigneeId: f.ids.sam, shownTo: "everyone", ...atTime(9, 7) });
+    await clockTo(f, at(10));
+    expect(got()).toEqual([1, 2].map((n) => `Mon 7:30 on ${n}: A Task is due today`).concat([1, 2].map((n) => `Mon 9:07 on ${n}: A Task is due`)));
+  });
+
   it("is an hour later on the night that skips it, and at the first of two on the night that has it twice", async () => {
     // The third: five minutes before the clock shows one o'clock again.
     for (const [day, hour, expected] of [[Date.UTC(2027, 2, 14), 2.5, 3.5 + 4], [Date.UTC(2027, 10, 7), 1.5, 1.5 + 4], [Date.UTC(2027, 10, 7), 1 + 55 / 60, 1 + 55 / 60 + 4]] as const) {

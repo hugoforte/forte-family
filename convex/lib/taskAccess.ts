@@ -20,7 +20,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { atMinutes, dayOf, minutesOfDay } from "./repeat";
+import { atMinutes, dayOf, isTimeZone, minutesOfDay } from "./repeat";
 import { isChoreNow } from "./taskChores";
 import { ordersOf } from "./taskOrders";
 import { ruleOf } from "./taskRepeats";
@@ -570,7 +570,8 @@ async function onListIn(
   for (const { firstAfter, rows } of byClock(ctx, memberId)) {
     if (untimed) parts.push({ rows: rows(undefined, untimed), keep });
     for (let task = await firstAfter(undefined); task?.timeZone !== undefined; task = await firstAfter(task.timeZone)) {
-      parts.push({ rows: rows(task.timeZone, timed(task.timeZone)), keep });
+      // One that nobody knows has no moments, and must not stop the look for everyone.
+      if (isTimeZone(task.timeZone)) parts.push({ rows: rows(task.timeZone, timed(task.timeZone)), keep });
     }
   }
   return await firstOf(parts, "open", MAX_REMINDED);
