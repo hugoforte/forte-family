@@ -284,6 +284,10 @@ _Avoid_: Entry, product, article
 What an Item is once a Member has it in hand. It leaves the Shopping List when a Member says that they are done shopping, or by itself after a day.
 _Avoid_: Bought, checked off, done
 
+**Aisle**:
+The part of a shop where an Item is found. The Family puts the Aisles in the order in which it walks past them, and the Shopping List follows that order. What is in no Aisle is under Other, at the end.
+_Avoid_: Category, department, section
+
 ## Meetings and notes
 
 **Meeting**:

@@ -375,6 +375,43 @@ test("two Members put the same thing on the Shopping List, which has it once, an
   for (const page of [parent, child]) await expect(row(page)).toHaveCount(0, { timeout: 20_000 });
 });
 
+test("what a Parent adds and puts in another Aisle moves no row for a Child who is changing an Item", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const run = Date.now();
+  const [first, second] = [`Prunes ${run}`, `Quinces ${run}`];
+  // The names on the list, from the top, without those of the Aisles.
+  const names = async (page: Page) => (await page.getByRole("list", { name: "To buy" }).getByRole("checkbox").evaluateAll((all) => all.map((box) => box.getAttribute("aria-label") ?? ""))).filter((name) => name.includes(String(run)));
+  const add = async (name: string) => {
+    await parent.getByRole("textbox", { name: "Add an Item" }).fill(name);
+    await parent.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(parent.getByRole("button", { name: `Change ${name}` })).toBeVisible();
+  };
+  await parent.goto("/food/shopping");
+  await expect(parent.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
+  await add(first);
+  await child.goto("/food/shopping");
+  await expect(child.getByRole("checkbox", { name: `Got: ${first}` })).toBeVisible();
+  // One of the made-up Items of the seed (convex/seedData.ts), which is this Child's.
+  await child.getByRole("button", { name: "Change Strawberry jam" }).click();
+  await expect(child.getByRole("form", { name: "Change Strawberry jam" })).toBeVisible();
+  await add(second);
+  await expect(child.getByRole("checkbox", { name: `Got: ${second}` })).toBeVisible();
+  await parent.getByRole("button", { name: `Change ${second}` }).click();
+  await parent.getByRole("group", { name: "Save it in another Aisle" }).getByRole("button", { name: "Fruit and vegetables" }).click();
+  // The Parent's own page waits some seconds for a next Item.
+  await expect.poll(() => names(parent), { timeout: 20_000 }).toEqual([`Got: ${second}`, `Got: ${first}`]);
+  expect(await names(child)).toEqual([`Got: ${first}`, `Got: ${second}`]);
+  await child.reload();
+  await expect.poll(() => names(child)).toEqual([`Got: ${second}`, `Got: ${first}`]);
+
+  for (const name of [first, second]) {
+    await parent.getByRole("button", { name: `Change ${name}` }).click();
+    await parent.getByRole("form", { name: `Change ${name}` }).getByRole("button", { name: "Take it off the list" }).click();
+    await expect(parent.getByRole("button", { name: `Change ${name}` })).toHaveCount(0);
+  }
+});
+
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {
   const { held } = await holdChanges(page, "health");
   // Playwright presses "Leave" when the browser asks before a page goes.

@@ -239,6 +239,8 @@ test("a Child adds to the Shopping List, and changes and takes off only what the
   await expect(page.getByRole("button", { name: "Change Strawberry jam" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Got: Dish soap" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Change Dish soap" })).toHaveCount(0);
+  // The order of the Aisles is a Parent's.
+  await expect(page.getByRole("button", { name: "Show the order of the Aisles" })).toHaveCount(0);
   await expectPhoneLayout(page);
 
   await page.getByRole("textbox", { name: "Add an Item" }).fill(name);

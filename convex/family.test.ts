@@ -3,6 +3,7 @@ import { api, internal } from "./_generated/api";
 import { normalizeEmail } from "./lib/email";
 import { worksOut } from "./lib/healthRules";
 import { dayOf } from "./lib/repeat";
+import { readAgain } from "./lib/shopping";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
 describe("family.start", () => {
@@ -238,7 +239,9 @@ describe("seed.preview", () => {
     await t.mutation(internal.seed.preview, {});
     await t.mutation(internal.seed.preview, {});
     const items = async () => await t.run(async (ctx) => (await ctx.db.query("shoppingItems").collect()).map(({ name, status }) => [name, status]));
-    expect(await items()).toEqual([["Oranges", "open"], ["Strawberry jam", "open"], ["Rice", "open"], ["Dish soap", "open"], ["Matches", "got"]]);
+    expect(await items()).toEqual([["Coffee", "away"], ["Oranges", "open"], ["Strawberry jam", "open"], ["Rice", "open"], ["Dish soap", "open"], ["Matches", "got"]]);
+    const pat = await t.run(async (ctx) => (await ctx.db.query("members").collect()).find((m) => m.email === "e2e-parent@example.org")!);
+    expect(await t.run(async (ctx) => await readAgain(ctx, { kind: "member", member: pat }))).toEqual([expect.objectContaining({ name: "Coffee", amount: "a bag" })]);
     // As a preview from before Food is, where Sam may only see it.
     await t.run(async (ctx) => {
       for (const item of await ctx.db.query("shoppingItems").collect()) await ctx.db.delete("shoppingItems", item._id);
@@ -246,7 +249,7 @@ describe("seed.preview", () => {
       await ctx.db.insert("access", { subjectKind: "member", memberId: sam._id, area: "food", level: "see" });
     });
     await t.mutation(internal.seed.preview, {});
-    expect((await items()).map(([name]) => name)).toEqual(["Oranges", "Rice", "Dish soap", "Matches"]);
+    expect((await items()).map(([name]) => name)).toEqual(["Coffee", "Oranges", "Rice", "Dish soap", "Matches"]);
   });
 
   it("leaves a started Family alone", async () => {

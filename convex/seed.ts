@@ -26,7 +26,7 @@ import {
 import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
 import { areThereProjects, insertProject } from "./lib/projects";
-import { insertItem, isListEmpty, readList, tickItem } from "./lib/shopping";
+import { finishShopping, insertItem, isListEmpty, readList, tickItem } from "./lib/shopping";
 import { type AddTask, areThereTasks, insertTask } from "./lib/tasks";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
@@ -122,13 +122,22 @@ async function seedProjects(ctx: MutationCtx): Promise<void> {
 // there and may put something on it.
 async function seedShopping(ctx: MutationCtx): Promise<void> {
   if (!(await isListEmpty(ctx))) return;
-  for (const { addedBy, got, ...fields } of DEMO_ITEMS) {
+  for (const { addedBy, got, bought = 0, ...fields } of DEMO_ITEMS) {
     const member = await memberOf(ctx, addedBy);
     if (!member || (await levelFor(ctx, { kind: "member", member }, "food")) !== "act") continue;
     const caller = { kind: "member", member } as const;
+    const get = async () => {
+      const { _id: itemId, version } = (await readList(ctx, caller)).open.at(-1)!;
+      await tickItem(ctx, caller, { itemId, version, got: true });
+      return itemId;
+    };
+    for (let i = 0; i < bought; i++) {
+      await insertItem(ctx, caller, fields);
+      await finishShopping(ctx, caller, [await get()]);
+    }
+    if (bought > 0) continue;
     await insertItem(ctx, caller, fields);
-    const newest = got && (await readList(ctx, caller)).open.at(-1);
-    if (newest) await tickItem(ctx, caller, { itemId: newest._id, version: newest.version, got });
+    if (got) await get();
   }
 }
 

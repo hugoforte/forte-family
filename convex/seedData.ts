@@ -201,8 +201,9 @@ export const DEMO_PROJECTS: {
   },
 ];
 
-// The made-up Shopping List.
-export const DEMO_ITEMS: { addedBy: DemoEmail; name: string; amount?: string; got?: true }[] = [
+// The made-up Shopping List. What was `bought` some times is off it.
+export const DEMO_ITEMS: { addedBy: DemoEmail; name: string; amount?: string; got?: true; bought?: number }[] = [
+  { addedBy: "e2e-parent@example.org", name: "Coffee", amount: "a bag", bought: 3 },
   { addedBy: "e2e-parent@example.org", name: "Oranges", amount: "a net" },
   { addedBy: "e2e-child@example.org", name: "Strawberry jam" },
   { addedBy: "alex@example.org", name: "Rice", amount: "2 bags" },
