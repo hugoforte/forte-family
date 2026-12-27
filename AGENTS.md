@@ -22,7 +22,8 @@ This file is the single source of truth for how people and coding agents work in
 - **No AI calls from the backend.** AI work is queued for the worker ([ADR-0006](docs/adr/0006-ai-runs-on-a-worker-the-family-controls.md)).
 - **No family's personal data in this repository.** Not in code, fixtures, tests, docs or screenshots. Use made-up Members.
 - **Tests come with the change.** A behavior change ships with the test that proves it.
-- **A new stage brings its signed-in browser test.** It is in the same pull request (`e2e/`), and the pull request says what that test covers and what is checked on the live app, where no test signs in. It runs on the backend in the job, and gets the tag `@preview` only for what no other place can show: a preview's calls count against the quota that the Family's app lives on. A new page also goes into the lists in `e2e/phones.spec.ts`.
+- **A new stage brings its signed-in browser test.** It is in the same pull request (`e2e/`), and the pull request says what that test covers and what is checked on the live app, where no test signs in. It runs on the backend in the job, and gets the tag `@preview` only for what no other place can show: a preview's calls count against the quota that the Family's app lives on. A new page also goes into the lists in `e2e/phones.spec.ts`. A test that needs values of the last days from the seed gets the tag `@fresh-seed` with its reason, since the twin's data is older.
+- **After a merge, wait for the twin.** Whoever merges waits for the run of `twin.yml` on that commit before they say that it is live: the signed-in tests, on data that older versions wrote ([ci-and-deploy.md](docs/guides/ci-and-deploy.md), "After a merge: the twin"). When it is red, mend it or take the change back.
 
 ## Commands
 

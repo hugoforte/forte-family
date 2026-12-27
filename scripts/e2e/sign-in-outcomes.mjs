@@ -9,6 +9,9 @@ export const REACHED = /** @type {const} */ ({
   back: "the app again, let in by AuthKit",
 });
 
+/** The title of the warning when AuthKit is at fault, by which twin-lib.mjs counts them. */
+export const AUTHKIT_NOT_TESTED = "AuthKit's pages were not tested";
+
 /** Why a run says nothing about the app. */
 export const NOT_JUDGED = /** @type {const} */ ({
   notOpen: "AuthKit's page did not open, or asked for no email address",

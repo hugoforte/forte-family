@@ -27,7 +27,7 @@ import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
 import { areThereProjects, insertProject } from "./lib/projects";
 import { areThereRecipes, insertRecipe } from "./lib/recipes";
-import { finishShopping, insertItem, isListEmpty, readList, tickItem } from "./lib/shopping";
+import { finishShopping, insertItem, isItemKnown, readList, tickItem } from "./lib/shopping";
 import { type AddTask, areThereTasks, insertTask } from "./lib/tasks";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
@@ -120,11 +120,12 @@ async function seedProjects(ctx: MutationCtx): Promise<void> {
   }
 }
 
-// The made-up Shopping List, when nothing was ever on it, by the Members who are
-// there and may put something on it.
+// Each of the made-up Items that the app does not know, by the Members who are
+// there and may put something on the list. So one that is new in the seed also
+// comes to a Family that started before it, as the twin's did.
 async function seedShopping(ctx: MutationCtx): Promise<void> {
-  if (!(await isListEmpty(ctx))) return;
   for (const { addedBy, got, bought = 0, ...fields } of DEMO_ITEMS) {
+    if (await isItemKnown(ctx, fields.name)) continue;
     const member = await memberOf(ctx, addedBy);
     if (!member || (await levelFor(ctx, { kind: "member", member }, "food")) !== "act") continue;
     const caller = { kind: "member", member } as const;

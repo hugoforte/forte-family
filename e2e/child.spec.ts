@@ -156,7 +156,11 @@ test("a Child sees their own Health, no one else's, and only asks to delete", as
   await expect(form.getByRole("button", { name: "Ask a Parent to delete it" })).toBeVisible();
   await expect(form.getByText("It stays here until a Parent says yes.")).toBeVisible();
   await expectPhoneLayout(page);
+});
 
+// Not on the twin: a Height is drawn for the last year, and the seeded ones get older.
+test("a Child sees the trend of their own Height, and no one else's", { tag: "@fresh-seed" }, async ({ page }) => {
+  await page.goto("/health");
   await page.getByRole("list", { name: "Latest" }).getByRole("link", { name: /^Height/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Trends" })).toBeVisible();
   await expect(page.getByRole("img", { name: /^Height: \d+ Observations / })).toBeVisible();

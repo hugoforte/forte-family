@@ -240,8 +240,20 @@ describe("seed.preview", () => {
     await t.mutation(internal.seed.preview, {});
     const items = async () => await t.run(async (ctx) => (await ctx.db.query("shoppingItems").collect()).map(({ name, status }) => [name, status]));
     expect(await items()).toEqual([["Coffee", "away"], ["Oranges", "open"], ["Strawberry jam", "open"], ["Rice", "open"], ["Dish soap", "open"], ["Matches", "got"]]);
+    expect(await t.run(async (ctx) => (await ctx.db.query("shoppingItems").collect()).map(({ timesBought }) => timesBought))).toEqual([3, 0, 0, 0, 0, 1]);
     const pat = await t.run(async (ctx) => (await ctx.db.query("members").collect()).find((m) => m.email === "e2e-parent@example.org")!);
     expect(await t.run(async (ctx) => await readAgain(ctx, { kind: "member", member: pat }))).toEqual({ often: [expect.objectContaining({ name: "Coffee", amount: "a bag" })], leftOut: [] });
+    // As the twin is, whose Family started before Coffee was in the seed, and where
+    // a test put another Item on the list since.
+    await t.run(async (ctx) => {
+      const [coffee] = await ctx.db.query("shoppingItems").collect();
+      const { _id, _creationTime, ...oranges } = (await ctx.db.query("shoppingItems").collect())[1];
+      await ctx.db.delete("shoppingItems", coffee._id);
+      await ctx.db.insert("shoppingItems", { ...oranges, name: "Plums", words: "plums" });
+    });
+    await t.mutation(internal.seed.preview, {});
+    expect(await items()).toEqual([["Oranges", "open"], ["Strawberry jam", "open"], ["Rice", "open"], ["Dish soap", "open"], ["Matches", "got"], ["Plums", "open"], ["Coffee", "away"]]);
+    expect((await t.run(async (ctx) => await readAgain(ctx, { kind: "member", member: pat }))).often).toEqual([expect.objectContaining({ name: "Coffee" })]);
     // As a preview from before Food is, where Sam may only see it.
     await t.run(async (ctx) => {
       for (const item of await ctx.db.query("shoppingItems").collect()) await ctx.db.delete("shoppingItems", item._id);

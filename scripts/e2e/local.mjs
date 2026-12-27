@@ -11,6 +11,11 @@
 // environment's), E2E_PASSWORD and VITE_WORKOS_CLIENT_ID, the last one also from
 // .env.local.
 //
+// With --data=<file>.zip the made-up Family gets older from run to run, as the live
+// one does: the backend gets the data of that file before it gets the code, and when
+// all tests have passed the file becomes an export of what is there then, unless a
+// key or a token is in it (local-data.mjs). Without the file it starts anew.
+//
 // The backend listens on this machine only, and holds the staging key while it
 // runs. A key stays in a backend's files even when it is unset, so they are in one
 // folder that nothing uploads or caches, and that is deleted before and after. A
@@ -18,20 +23,22 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
-import { join } from "node:path";
+import { join, resolve as fullPath } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import webpush from "web-push";
 import { envForCli, getBackend, hidden, withoutKeys } from "./local-backend.mjs";
+import { keepExport } from "./local-data.mjs";
+import { takeTurn } from "./local-lock.mjs";
+import { PROJECTS } from "./local-projects.mjs";
 
 const PORT = 3210;
 const SITE_PORT = 3211;
 // The one address on a PC that the staging environment lets a sign-in come back to.
 const APP_PORT = 5173;
 const APP = `http://localhost:${APP_PORT}`;
-const PROJECTS = ["guest", "parent", "child", "family", "phone-small", "phone-large"].map((name) => `--project=${name}`);
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const kept = join(root, "node_modules/.cache/forte-family-e2e");
@@ -39,8 +46,11 @@ const state = join(kept, "state");
 
 /** @type {import("node:child_process").ChildProcess[]} */
 const running = [];
-// Not while another run has the ports: the folder is that one's.
+// Only in this run's turn and when its ports are free: until then the folder may be
+// another run's, or that of a backend which outlived one.
 let isStateOurs = false;
+// What this run is doing. Fixed words: they may be shown to anyone.
+let doing = "starting the backend";
 const started = Date.now();
 /** @param {string} what */
 const say = (what) => console.log(`${((Date.now() - started) / 1000).toFixed(1)} s: ${what}`);
@@ -50,7 +60,7 @@ async function refuseTaken(port) {
   const socket = connect({ port, host: "localhost" });
   const isTaken = await new Promise((resolve) => socket.once("connect", () => resolve(true)).once("error", () => resolve(false)));
   socket.destroy();
-  if (isTaken) throw new Error(`Port ${port} is taken. Stop what uses it first, such as npm run dev or another run of this.`);
+  if (isTaken) throw new Error(`Port ${port} is taken. Stop what uses it first, such as npm run dev.`);
 }
 
 /** @param {string} what @param {import("node:child_process").ChildProcess} child @param {() => Promise<boolean>} isUp */
@@ -89,12 +99,20 @@ async function stop() {
   if (isStateOurs) rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 
-/** @param {string[]} args @returns {Promise<number>} */
-async function main(args) {
+/** @param {string[]} given @returns {Promise<number>} */
+async function main(given) {
+  const DATA = "--data=";
+  const args = given.filter((arg) => !arg.startsWith(DATA));
+  const dataArg = given.find((arg) => arg.startsWith(DATA))?.slice(DATA.length);
+  if (dataArg !== undefined && !dataArg.endsWith(".zip")) throw new Error(`${DATA} needs the name of a .zip file`);
+  const data = dataArg && fullPath(dataArg);
+  const isKept = Boolean(data && existsSync(data));
   if (existsSync(join(root, ".env.local"))) process.loadEnvFile(join(root, ".env.local"));
   const { WORKOS_API_KEY = "", E2E_PASSWORD = "", VITE_WORKOS_CLIENT_ID = "" } = process.env;
   for (const [name, value] of Object.entries({ WORKOS_API_KEY, E2E_PASSWORD, VITE_WORKOS_CLIENT_ID })) if (!value) throw new Error(`Missing ${name}`);
 
+  // Held until this program ends, which is after stop().
+  await takeTurn();
   for (const port of [PORT, SITE_PORT, APP_PORT]) await refuseTaken(port);
   isStateOurs = true;
   rmSync(state, { recursive: true, force: true });
@@ -106,7 +124,8 @@ async function main(args) {
   const secret = randomBytes(32).toString("hex");
   const identity = ["--instance-name", name, "--instance-secret", secret];
   const url = `http://127.0.0.1:${PORT}`;
-  const env = envForCli(process.env, { url, adminKey: execFileSync(program, ["keygen", "admin-key", ...identity], { encoding: "utf8" }).trim() });
+  const adminKey = execFileSync(program, ["keygen", "admin-key", ...identity], { encoding: "utf8" }).trim();
+  const env = envForCli(process.env, { url, adminKey });
 
   const log = join(state, "backend.log");
   const out = openSync(log, "w");
@@ -136,17 +155,35 @@ async function main(args) {
     VAPID_SUBJECT: "https://family.example.org",
   };
   const input = Object.entries(variables).map(([key, value]) => `${key}=${value}\n`).join("");
+  if (data && isKept) {
+    doing = "giving the backend the kept data";
+    await convex(["import", data, "--yes"], env);
+    say("the backend has the kept data");
+  } else if (data) {
+    say("no data is kept: the made-up Family starts anew");
+    // On the page of the run: it is green, and yet no old data met the new code.
+    if (process.env.GITHUB_ACTIONS) console.log("::notice title=The made-up Family starts anew::There was no kept data, or a person asked for a new start. So this run does not show whether the change fits older data. The next one starts from what this one keeps.");
+  }
+  doing = "setting the variables";
   await convex(["env", "set"], env, { input, secrets: [WORKOS_API_KEY, privateKey] });
+  // Here Convex refuses a schema that rows of older versions do not fit.
+  doing = isKept ? "building the app and deploying the code onto the kept data" : "building the app and deploying the code";
   await convex(["deploy", "--yes", "--typecheck", "disable", "--codegen", "disable", "--cmd", "npm run build"], env);
+  doing = "making the made-up Family";
   await convex(["run", "seed:preview"], env);
+  // As the timer does on the live app, which this backend has not. Without it the
+  // made-up calendars end some months after the Family started.
+  if (isKept) await convex(["run", "connections:pollDue"], env);
   say("the functions are deployed, the app is built and the made-up Family is there");
 
+  doing = "starting the app";
   const web = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "preview", "--port", `${APP_PORT}`, "--strictPort"], { cwd: root, env: withoutKeys(process.env), stdio: ["ignore", "ignore", "inherit"] });
   running.push(web);
   await untilUp("The app", web, async () => (await fetch(APP)).ok);
   say("the app is up");
 
-  const tests = spawn(process.execPath, ["node_modules/@playwright/test/cli.js", "test", ...(args.some((arg) => arg.startsWith("--project")) ? [] : PROJECTS), ...args], {
+  doing = "running the tests";
+  const tests = spawn(process.execPath, ["node_modules/@playwright/test/cli.js", "test", ...(args.some((arg) => arg.startsWith("--project")) ? [] : PROJECTS.map((name) => `--project=${name}`)), ...args], {
     cwd: root,
     env: { ...process.env, PLAYWRIGHT_BASE_URL: APP, VERCEL_AUTOMATION_BYPASS_SECRET: "" },
     stdio: "inherit",
@@ -158,6 +195,19 @@ async function main(args) {
     once(backend, "exit").then(([code]) => Promise.reject(new Error(`The backend ended with ${code} during the tests.`))),
   ]);
   say(`the tests ended with ${code}`);
+  if (data && code === 0) {
+    doing = "exporting the data for the next run";
+    const path = join(state, "export.zip");
+    await convex(["export", "--include-file-storage", "--path", path], env);
+    const bytes = keepExport(path, data, {
+      "the staging key": WORKOS_API_KEY,
+      "the test password": E2E_PASSWORD,
+      "the private key for push notifications": privateKey,
+      "the backend's admin key": adminKey.slice(adminKey.indexOf("|") + 1),
+      "the backend's own secret": secret,
+    });
+    say(`the data is kept for the next run (${Math.ceil(bytes / 1024)} KB, no key and no token in it)`);
+  }
   return code ?? 1;
 }
 
@@ -170,6 +220,7 @@ try {
   console.error(message);
   // On the pull request's page, as Playwright does with a test that fails.
   if (process.env.GITHUB_ACTIONS) console.log(`::error title=The browser tests did not run to their end::${message.split("\n")[0]}`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `stopped-while=${doing}\n`);
 } finally {
   await stop();
 }
