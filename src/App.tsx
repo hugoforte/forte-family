@@ -30,10 +30,13 @@ import { Calendar } from "./pages/Calendar";
 import { CalendarEvent } from "./pages/CalendarEvent";
 import { OpenForms } from "./pages/openForms";
 import { LostWithSession } from "./pages/UnsavedForms";
+import { MealPage } from "./pages/MealPage";
+import { MealPlan } from "./pages/MealPlan";
 import { Notifications } from "./pages/Notifications";
 import { More } from "./pages/More";
 import { Activity } from "./pages/Activity";
 import { Access } from "./pages/Access";
+import { PlanWeek } from "./pages/PlanWeek";
 import { Proposals } from "./pages/Proposals";
 import { ProjectPage } from "./pages/Project";
 import { Projects } from "./pages/Projects";
@@ -145,6 +148,9 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/food" element={<Navigate to="/food/shopping" replace />} />
           <Route path="/food/shopping" element={<Shopping viewer={viewer} />} />
           <Route path="/food/paste" element={<ShoppingPaste />} />
+          <Route path="/food/plan" element={<MealPlan viewer={viewer} />} />
+          <Route path="/food/plan/week" element={<PlanWeek />} />
+          <Route path="/food/plan/:day/:slot" element={<MealPage viewer={viewer} />} />
           <Route path="/food/recipes" element={<Recipes />} />
           <Route path="/food/recipe/:id" element={<RecipePage viewer={viewer} />} />
           <Route path="/food/recipe/:id/list" element={<RecipeToList />} />

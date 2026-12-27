@@ -13,6 +13,7 @@ import { userMessage } from "../lib/errors";
 import { formatDay } from "../lib/time";
 import { prefillFor } from "./ProgramCard";
 import { TodayEvents } from "./TodayEvents";
+import { Tonight } from "./Tonight";
 
 // What waits for this Member, what comes next, and the way into each built
 // Area. Every part loads and fails apart from the others (PagePart), and one
@@ -35,6 +36,9 @@ export function Home({ viewer }: { viewer: Doc<"members"> }) {
       )}
       <ShowNothingOnError what="way to today's Events">
         <TodayEvents now={now} />
+      </ShowNothingOnError>
+      <ShowNothingOnError what="line of tonight's dinner">
+        <Tonight now={now} />
       </ShowNothingOnError>
       <PagePart what="Your next workout" failed={(message) => <WorkoutSection>{message}</WorkoutSection>}>
         <NextWorkout memberId={viewer._id} />

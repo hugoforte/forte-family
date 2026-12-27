@@ -15,6 +15,7 @@ import { hasLines, RecipeText } from "./RecipeText";
 import { ScreenOn } from "./ScreenOn";
 import { useShoppingChanges } from "./shoppingChanges";
 import { Waiting } from "./Task";
+import { WishForThis } from "./WishForThis";
 
 // One Recipe, to cook with: read from an arm's length on a phone beside the stove. As
 // for a Project, only the page has its name: not the address, the document or the
@@ -149,6 +150,7 @@ function RecipeView({ recipe, viewer, message, onEdit, onDelete }: { recipe: Rec
           <RecipeText name="Steps" text={steps} asTyped />
         </div>
       </div>
+      {recipe.change !== "refuse" && <WishForThis recipeId={recipe._id} name={name} />}
       {/* Whoever may change it, or ask for that, may do the same to delete it. */}
       {recipe.change !== "refuse" && other !== null && <OtherRecipe whose={other} />}
       {recipe.change !== "refuse" && (
