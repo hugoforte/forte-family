@@ -8,13 +8,14 @@
 // leaves such a one out of the Activity, and only a Child asks for a change, who
 // sees no Task that the Parents do not. No refusal here names a title.
 import { ConvexError } from "convex/values";
+import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { levelFor, type Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { markDecided, type ProposalKind } from "./proposals";
-import { detailsOf, goesWithItsOwner, openTask, requireViewer, roleOf } from "./taskAccess";
+import { detailsOf, openTask, requireViewer, roleOf, SHOWN_TO_OTHERS } from "./taskAccess";
 import {
   askAs,
   isOwnersAlone,
@@ -336,23 +337,38 @@ export const TASK_KINDS = {
   "task.delete": remove,
 } satisfies Record<string, ProposalKind<any>>;
 
+// Private Tasks deleted at once: well below what one function may read, with
+// the longest notes and subtasks on each.
+export const PRIVATE_TASKS_AT_ONCE = 200;
+
 // A Member leaves: their Private Tasks go with them, and what they shared
 // becomes the Tasks of the Parent who removes them. What was given to them is
 // Anyone's. Nothing here says that there were Private ones.
 export async function releaseTasksOf(ctx: MutationCtx, member: Doc<"members">, parent: Doc<"members">): Promise<void> {
-  for (const status of ["open", "done"] as const) {
-    const owned = await ctx.db
+  for (const to of SHOWN_TO_OTHERS) {
+    const shared = await ctx.db
       .query("tasks")
-      .withIndex("by_owner_status_sort", (q) => q.eq("ownerId", member._id).eq("status", status))
+      .withIndex("by_owner_shown_status_sort", (q) => q.eq("ownerId", member._id).eq("shownTo", to))
       .collect();
-    for (const task of owned) {
-      if (goesWithItsOwner(task)) await deleteTask(ctx, task);
-      else await ctx.db.patch("tasks", task._id, { ownerId: parent._id, version: task.version + 1 });
-    }
-    const given = await ctx.db
-      .query("tasks")
-      .withIndex("by_assignee_status_sort", (q) => q.eq("assigneeId", member._id).eq("status", status))
-      .collect();
-    for (const task of given) await ctx.db.patch("tasks", task._id, { assigneeId: undefined, version: task.version + 1 });
+    for (const task of shared) await ctx.db.patch("tasks", task._id, { ownerId: parent._id, version: task.version + 1 });
   }
+  const given = await ctx.db
+    .query("tasks")
+    .withIndex("by_assignee_status_sort", (q) => q.eq("assigneeId", member._id))
+    .collect();
+  // Their own that are left here are Private, and go.
+  for (const task of given) if (task.ownerId !== member._id) await ctx.db.patch("tasks", task._id, { assigneeId: undefined, version: task.version + 1 });
+  await forgetSomeTasks(ctx, member._id);
+}
+
+// Deletes what a Member who leaves still owns, some at a time: one function
+// cannot read the notes of thousands. Nobody sees the rest from the moment that
+// the Member is gone (maySeeTask).
+export async function forgetSomeTasks(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const tasks = await ctx.db
+    .query("tasks")
+    .withIndex("by_owner_status_sort", (q) => q.eq("ownerId", memberId))
+    .take(PRIVATE_TASKS_AT_ONCE);
+  for (const task of tasks) await deleteTask(ctx, task);
+  if (tasks.length === PRIVATE_TASKS_AT_ONCE) await ctx.scheduler.runAfter(0, internal.members.forgetTasks, { memberId });
 }

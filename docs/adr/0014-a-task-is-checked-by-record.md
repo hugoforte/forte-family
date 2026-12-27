@@ -21,7 +21,7 @@ A Child's Task that is shown to its Owner only is seen by the Parents too. A Par
 - **The Activity has a line, with the title,** when a Task is given to someone else or deleted. It has none for a tick or a change, and none at all for a Task that only its Owner sees, because both Parents read it.
 - **A Task that goes out of someone's sight** declines what they asked for about it. A yes could no longer be carried out, and would show the other Parent that the Task is still there.
 - **A tick is no version.** Two people who tick at once leave one done Task, and a form that is open on it can still be saved. A form is refused when what it holds was changed since.
-- **A Member who leaves** takes their Private Tasks along: they are deleted. What they shared belongs to the Parent who removes them, and what they were given is Anyone's. That Parent is told how many Private Tasks go with a Child, and about a Parent only that such Tasks go "if there are any".
+- **A Member who leaves** takes their Private Tasks along: nobody can see one from that moment, and the rows are deleted, some at a time. What they shared belongs to the Parent who removes them, and what they were given is Anyone's. That Parent is told how many Private Tasks go with a Child, and about a Parent only that such Tasks go "if there are any".
 - **No title or note goes into a log or an error.** Convex writes the whole value into its log when an argument or a return value does not match its validator. So a public function takes ids and plain words, a change takes its arguments unchecked and the code parses them, and none declares `returns`.
 
 What this cannot do:

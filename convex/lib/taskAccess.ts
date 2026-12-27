@@ -202,8 +202,10 @@ export async function readTask(ctx: QueryCtx, asking: Caller, taskId: string) {
 
 // --- A Member who leaves. -----------------------------------------------------
 
-// Whether a Task goes with its Owner: one that others see stays for them.
-export const goesWithItsOwner = (task: { shownTo?: string }): boolean => task.shownTo !== "everyone" && task.shownTo !== "parents";
+// A Task that others see stays for them when its Owner leaves, and each other
+// one goes with its Owner.
+export const SHOWN_TO_OTHERS = ["parents", "everyone"] as const;
+const goesWithItsOwner = (task: { shownTo?: string }): boolean => !SHOWN_TO_OTHERS.some((to) => to === task.shownTo);
 
 // How many Private Tasks go when a Child is removed, for the Parent who is about
 // to do it. Of anybody else there is no number: a Parent's Private Tasks are

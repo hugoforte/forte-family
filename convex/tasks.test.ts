@@ -3,7 +3,7 @@
 // test here fails. All Members and Tasks are made up.
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { Caller } from "./lib/access";
@@ -11,7 +11,7 @@ import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import { applyOrPropose } from "./lib/proposals";
 import { hasTasks, listTasks, NO_SUCH_TASK, readTask, RECENTLY_DONE, tasksThatGo, type Whose } from "./lib/taskAccess";
 import { MAX_OPEN_TASKS, sortAtOf } from "./lib/taskRules";
-import { releaseTasksOf, type AddTask, type ChangeTask } from "./lib/tasks";
+import { PRIVATE_TASKS_AT_ONCE, releaseTasksOf, type AddTask, type ChangeTask } from "./lib/tasks";
 import { describeActivity } from "../src/lib/activity";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
@@ -908,6 +908,54 @@ describe("a Member who leaves", () => {
       });
     };
     expect(await readsToRemove(30)).toBe(await readsToRemove(0));
+  });
+
+  it("is removed at once however many Private Tasks have notes: nobody sees one from then on, and the rows go some at a time", async () => {
+    const f = await family();
+    const { as, ids, made } = f;
+    const putMany = async (count: number) => {
+      const taskIds: Id<"tasks">[] = [];
+      for (let i = 0; i < count; i++) taskIds.push(await put(f, "samsOwn", { ownerId: ids.sam, shownTo: "owner", assigneeId: ids.pat, status: "done", doneAt: NOW + i }));
+      return taskIds;
+    };
+    const readsToRemove = async () => {
+      let used = 0;
+      await expect(
+        f.t.run(async (ctx) => {
+          await releaseTasksOf(ctx, (await ctx.db.get("members", ids.sam))!, (await ctx.db.get("members", ids.pat))!);
+          used = (await ctx.meta.getTransactionMetrics()).databaseQueries.used;
+          throw new Error("take it back");
+        }),
+      ).rejects.toThrow("take it back");
+      return used;
+    };
+    const many = await putMany(PRIVATE_TASKS_AT_ONCE);
+    const reads = await readsToRemove();
+    many.push(...(await putMany(PRIVATE_TASKS_AT_ONCE)));
+    expect(await readsToRemove()).toBe(reads);
+
+    await as.pat.mutation(api.members.remove, { memberId: ids.sam });
+    const left = (await all(f.t)).filter((task) => task.ownerId === ids.sam).map((task) => task._id);
+    expect(left.length).toBeGreaterThan(PRIVATE_TASKS_AT_ONCE / 2);
+    for (const person of ["pat", "alex", "robin"] as const) {
+      expect(await refusal(read(f, left[left.length - 1], person))).toBe(NO_SUCH_TASK);
+      for (const whose of ["mine", "everyone"] as const) {
+        const { tasks, done } = await as[person].query(api.tasks.list, { whose, limit: 50 });
+        expect([...tasks, ...done].filter((task) => left.includes(task._id))).toEqual([]);
+      }
+    }
+
+    await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const rows = await all(f.t);
+    expect(rows.filter((task) => many.includes(task._id) || task.ownerId === ids.sam)).toEqual([]);
+    expect(rows.map((task) => task._id).sort()).toEqual(KEYS.filter((key) => !["samsOwn", "samsGivenToPat", "samsUnknown"].includes(key)).map((key) => made[key]).sort());
+    expect(await f.t.run(async (ctx) => (await ctx.db.query("taskDetails").collect()).length)).toBe(rows.length);
+  });
+
+  it("is the only one whose Tasks go: those of a Member who is there stay", async () => {
+    const f = await family();
+    await f.t.mutation(internal.members.forgetTasks, { memberId: f.ids.sam });
+    expect(await all(f.t)).toHaveLength(KEYS.length);
   });
 
   it("cannot be given a Task by a Proposal that waited", async () => {
