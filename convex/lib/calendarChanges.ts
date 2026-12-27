@@ -12,13 +12,14 @@ import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { enabledCalendarConnectors } from "../connectors";
-import type { ChangedFields, KnownEvent, NewEvent, WriteRefusalKind } from "../connectors/types";
+import type { ChangedFields, KnownEvent, NewEvent, NewSeries, WriteRefusalKind } from "../connectors/types";
 import { levelFor, requireAccess, type Caller } from "./access";
 import { recordActivity, recordChangeIn } from "./activity";
-import { adderOf, calendarsOf, calendarToAddTo, CHANGED_SINCE, eventToEdit, isWritingOn, NO_SUCH_CALENDAR, NOT_TO_CHANGE, type OpenCalendar } from "./calendarAccess";
+import { adderOf, calendarsOf, calendarToAddTo, CHANGED_SINCE, eventToEdit, isWritingOn, NO_SUCH_CALENDAR, NOT_TO_CHANGE, seriesInCopy, type OpenCalendar } from "./calendarAccess";
 import { daysAsked, knownFrom, momentOf, parseChange, withFields, type AskedEvent, type WantedEvent } from "./calendarAsks";
 import { keepWritten, readAgain, type Days } from "./calendarCopy";
 import type { EventChange } from "./calendarEvents";
+import { isWholeSeries, type EventRepeats } from "./calendarRepeats";
 import { askAs, KEPT_FOR_DAYS, type EventAsk } from "./calendarRules";
 import { parentIds, sendTo } from "./notify";
 
@@ -132,11 +133,13 @@ const memberOf = (asking: Caller): Doc<"members"> => {
 };
 
 // Whether a Member may have a write done, or has to ask a Parent for it: "propose".
-// To bring an Event back is judged as its deletion.
+// To bring an Event back is judged as its deletion. To take a whole series back is a
+// deletion too, and nobody's own part.
 export async function judge(ctx: QueryCtx, asking: Caller, { kind, asked, before, fields, isTheirs }: Omit<Write, "proposalId">): Promise<"allow" | "propose"> {
   const { _id: memberId } = memberOf(asking);
   const [wasFor, addedById] = [before?.memberIds ?? [], isTheirs ? memberId : undefined];
-  const asks: EventAsk = asked ? { ask: "add", isFor: asked.memberIds } : kind === "change" ? { ask: "change", isFor: fields?.isFor ?? wasFor, wasFor, addedById } : { ask: "delete", wasFor, addedById };
+  if (asked && kind !== "add") return await requireAccess(ctx, asking, "calendar", "delete");
+  const asks: EventAsk = asked ? { ask: "add", isFor: asked.memberIds, times: asked.repeats?.times } : kind === "change" ? { ask: "change", isFor: fields?.isFor ?? wasFor, wasFor, addedById } : { ask: "delete", wasFor, addedById };
   return await requireAccess(ctx, asking, "calendar", askAs({ kind: "member", memberId }, asks));
 }
 
@@ -243,7 +246,7 @@ export const writeOfProposal = async (ctx: QueryCtx, proposalId: Id<"proposals">
 // Whether the Event is private now, and what was asked is gone (calendarCopy.ts).
 export const isForgotten = ({ asked, before }: EventChangeRow): boolean => !asked && !before;
 
-export type Told = Pick<KnownEvent, "title" | "place" | "notes" | "when" | "isFor">;
+export type Told = Pick<KnownEvent, "title" | "place" | "notes" | "when" | "isFor"> & { repeats?: EventRepeats };
 
 // The Event before a write and after it, as far as it was there. Nothing for one whose
 // words are gone (isForgotten).
@@ -251,7 +254,8 @@ export function beforeAndAfter({ kind, externalId, version, asked, before, field
   if (asked) {
     const { memberIds: isFor, when, ...texts } = asked;
     const times = "firstDay" in when ? when : { startAt: momentOf(when.start, when.timeZone), endAt: momentOf(when.end, when.timeZone), startZone: when.timeZone, endZone: when.timeZone };
-    return { now: { ...texts, isFor, when: times } };
+    const told = { ...texts, isFor, when: times };
+    return kind === "add" ? { now: told } : { was: told };
   }
   if (!before) return {};
   const known = knownFrom(externalId, version ?? "", before);
@@ -289,14 +293,16 @@ export type BegunWrite = {
   externalId: string;
   timeZone: string;
   days: Days;
-  write: { kind: "add"; event: NewEvent } | { kind: "change"; was: KnownEvent; mark: string; fields: ChangedFields } | { kind: "delete" | "restore"; was: KnownEvent; mark: string };
+  write: { kind: "add"; event: NewEvent } | { kind: "addSeries"; event: NewSeries } | { kind: "removeSeries"; id: string; version: string } | { kind: "change"; was: KnownEvent; mark: string; fields: ChangedFields } | { kind: "delete" | "restore"; was: KnownEvent; mark: string };
 };
 
 function writeOf({ _id, kind, externalId: id, mark, asked, version, before, fields }: EventChangeRow): BegunWrite["write"] {
   if (kind === "add" && asked) {
-    const { memberIds, ...event } = asked;
-    return { kind, event: { ...event, id, isFor: memberIds } };
+    const { memberIds, repeats, ...rest } = asked;
+    const event = { ...rest, id, isFor: memberIds };
+    return repeats ? { kind: "addSeries", event: { ...event, repeats } } : { kind, event };
   }
+  if (kind === "delete" && asked?.repeats && version !== undefined) return { kind: "removeSeries", id, version };
   if (version !== undefined && before) {
     const edit = { was: knownFrom(id, version, before), mark };
     if (kind === "change" && fields) return { kind, ...edit, fields };
@@ -331,8 +337,9 @@ export async function beginWrite(ctx: MutationCtx, changeId: ChangeId): Promise<
 
 // `change` is the Event as the service has it now. For a write that failed it is there
 // where somebody else was first and the service gave it. isLater: Written in
-// connectors/types.ts.
-export type WriteResult = { status: "sent"; change: EventChange; isLater?: boolean } | { status: "failed"; reason: ChangeReason; change?: EventChange } | { status: "notKnown" };
+// connectors/types.ts. `series`: what was written is a whole one, with what the service
+// gave of its occurrences, and its version unless it is deleted.
+export type WriteResult = { status: "sent"; change: EventChange; isLater?: boolean } | { status: "sent"; series: EventChange[]; version?: string; isLater?: boolean } | { status: "failed"; reason: ChangeReason; change?: EventChange } | { status: "notKnown" };
 
 // This try did nothing. One before it, of which nobody knows, may have: then nobody
 // knows still, unless the service said what became of the Event. That the Event has
@@ -352,9 +359,17 @@ function isAsAsked(change: EventChangeRow, { event, isFor }: EventChange): boole
   return factsOf(now) === factsOf(knownFrom(change.externalId, event.version, { ...event, memberIds: [] }));
 }
 
+// The same for a series, by the occurrences that the service gave.
+function isSeriesAsAsked({ asked }: EventChangeRow, series: readonly EventChange[], c: Doc<"calendars">): boolean {
+  if (!asked?.repeats || c.readFrom === undefined || c.readTo === undefined) return false;
+  const rows = series.flatMap(({ event, isFor }) => (event ? [{ ...event, memberIds: isFor ?? [] }] : []));
+  return isWholeSeries({ ...asked, repeats: asked.repeats }, rows, { from: c.readFrom, to: c.readTo }, c.timeZone);
+}
+
 const DONE: Record<string, string> = { add: "added an Event", change: "changed an Event", delete: "deleted an Event", restore: "brought back an Event" };
 const TAKEN_BACK: Record<string, string> = { change: "took back a change to an Event", delete: "took back an Event that the app had added" };
-const wordsFor = ({ kind, takesBackId }: EventChangeRow): string => (takesBackId && TAKEN_BACK[kind]) || DONE[kind];
+const DONE_TO_SERIES: Record<string, string> = { add: "added an Event that repeats", delete: "took back an Event that repeats" };
+const wordsFor = ({ kind, takesBackId, asked }: EventChangeRow): string => (asked?.repeats && DONE_TO_SERIES[kind]) || (takesBackId && TAKEN_BACK[kind]) || DONE[kind];
 
 // Keeps what became of a write. One that arrived is in the copy from now on, and in
 // the Activity, which says whom the Event is for and nothing else. One that somebody
@@ -367,16 +382,21 @@ export async function settleWrite(ctx: MutationCtx, changeId: ChangeId, result: 
     if (result.status === "failed") await keepFailure(ctx, change, result.reason, result.change !== undefined);
     else await ctx.db.patch("eventChanges", changeId, { status: "notKnown" });
     await tellOfFailure(ctx, change);
-    if (result.status === "failed" && result.change) await keepWritten(ctx, calendarId, result.change);
+    if (result.status === "failed" && result.change) await keepWritten(ctx, calendarId, [result.change]);
     // The copy has the Event as it was before somebody changed it, or as it may be no
     // more. Of one that the app was to add it has nothing, and the next read brings it.
     else if (change.kind !== "add" && (result.status === "notKnown" || result.reason === "changed" || result.reason === "gone")) await readAgain(ctx, calendarId);
     return;
   }
-  const isOwn = !result.isLater || isAsAsked(change, result.change);
-  await ctx.db.patch("eventChanges", changeId, { status: "sent", newVersion: isOwn ? result.change.event?.version : undefined });
-  await keepWritten(ctx, calendarId, result.change, isOwn && (change.kind === "add" || change.isTheirs) ? change.byId : undefined);
   const [c, member] = [await ctx.db.get("calendars", calendarId), await ctx.db.get("members", change.byId)];
+  const isSeries = "series" in result;
+  const isOwn = !result.isLater || (isSeries ? c !== null && isSeriesAsAsked(change, result.series, c) : isAsAsked(change, result.change));
+  const newVersion = isSeries ? result.version : result.change.event?.version;
+  await ctx.db.patch("eventChanges", changeId, { status: "sent", newVersion: isOwn ? newVersion : undefined });
+  // Of a series that is gone, every occurrence that the copy has goes too.
+  const gone = isSeries && change.kind === "delete" ? await seriesInCopy(ctx, calendarId, change.externalId) : [];
+  const written = isSeries ? [...result.series, ...gone.map(({ externalId }) => ({ externalId, isGone: true as const }))] : [result.change];
+  await keepWritten(ctx, calendarId, written, isOwn && (change.kind === "add" || change.isTheirs) ? change.byId : undefined);
   if (!c || !member || !isKnownToParents(c)) return;
   const memberIds = change.fields?.isFor ?? change.before?.memberIds ?? change.asked?.memberIds ?? [];
   const isFor = (await Promise.all(memberIds.map((id) => ctx.db.get("members", id)))).flatMap((m) => m ?? []);

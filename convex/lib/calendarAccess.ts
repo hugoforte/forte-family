@@ -325,6 +325,14 @@ export const eventInCopy = async (ctx: QueryCtx, calendarId: Id<"calendars">, ex
     .withIndex("by_calendar_external", (q) => q.eq("calendarId", calendarId).eq("externalId", externalId))
     .unique();
 
+// The same for the occurrences of a series, the first one first. The app asks for those of
+// a series that it added, which has a few at most (MAX_TIMES in calendarRepeats.ts).
+export const seriesInCopy = async (ctx: QueryCtx, calendarId: Id<"calendars">, seriesId: string, most = MAX_WEEK_ROWS): Promise<Doc<"events">[]> =>
+  await ctx.db
+    .query("events")
+    .withIndex("by_calendar_series", (q) => q.eq("calendarId", calendarId).eq("seriesId", seriesId))
+    .take(most);
+
 // --- One Event. -------------------------------------------------------------
 
 // One Event, with each calendar it is on that the caller may see, and who sees

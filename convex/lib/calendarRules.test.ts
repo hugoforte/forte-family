@@ -2,7 +2,7 @@
 // for every way a calendar can be shown. All Members are made up.
 import { describe, expect, it } from "vitest";
 import { ACCESS_LEVELS, CALLER_KINDS, decide, type AccessLevel } from "./accessRules";
-import { askAs, daysOfWeek, groupSameEvents, isDay, isLongEvent, isPlainEvent, isWaiting, LONG_EVENT_DAYS, mayAddEvent, mayChangeEvent, maySeeCalendar, NEW_CALENDAR_SHOWN_TO, type EventAsk, type ShownTo, type Viewer } from "./calendarRules";
+import { askAs, daysOfWeek, groupSameEvents, isDay, isLongEvent, isPlainEvent, isWaiting, LONG_EVENT_DAYS, MAX_TIMES_ALONE, mayAddEvent, mayChangeEvent, maySeeCalendar, NEW_CALENDAR_SHOWN_TO, type EventAsk, type ShownTo, type Viewer } from "./calendarRules";
 import { atMinutes, dayOf } from "./repeat";
 
 const PEOPLE = { dana: "parent", sam: "parent", juniper: "child", theo: "child" } as const;
@@ -105,6 +105,9 @@ describe("what may be done with an Event", () => {
     ["deletes one she added for herself", { ask: "delete", wasFor: ["juniper"], addedById: "juniper" }, "allow"],
     ["deletes one a Parent added for her", { ask: "delete", wasFor: ["juniper"], addedById: "dana" }, "propose"],
     ["deletes one she added for everyone", { ask: "delete", wasFor: [], addedById: "juniper" }, "propose"],
+    ["adds one for herself that repeats", { ask: "add", isFor: ["juniper"], times: MAX_TIMES_ALONE }, "allow"],
+    ["adds one for herself that repeats too often", { ask: "add", isFor: ["juniper"], times: MAX_TIMES_ALONE + 1 }, "propose"],
+    ["adds one for everyone that repeats", { ask: "add", isFor: [], times: 2 }, "propose"],
   ];
 
   const answer = (asking: Viewer, e: EventAsk, level: AccessLevel = "act") => decide(asking.kind, level, askAs(asking, e), { area: "calendar", child: asking.role === "child" });
@@ -125,6 +128,7 @@ describe("what may be done with an Event", () => {
       expect([isFor, isWaiting("forOthers", "juniper", isFor)]).toEqual([isFor, answer(viewer("juniper"), { ask: "add", isFor }) === "propose"]);
       expect([isFor, isWaiting("forOthers", "juniper", isFor)]).toEqual([isFor, answer(viewer("juniper"), { ask: "change", isFor, wasFor: ["juniper"], addedById: "juniper" }) === "propose"]);
       expect([isWaiting("everything", "juniper", isFor), isWaiting("nothing", "juniper", isFor)]).toEqual([true, false]);
+      for (const times of [2, MAX_TIMES_ALONE, MAX_TIMES_ALONE + 1]) expect([isFor, times, isWaiting("forOthers", "juniper", isFor, times)]).toEqual([isFor, times, answer(viewer("juniper"), { ask: "add", isFor, times }) === "propose"]);
     }
   });
 

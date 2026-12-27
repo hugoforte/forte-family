@@ -744,6 +744,8 @@ export default defineSchema({
     .index("by_calendar_long_last", ["calendarId", "isLong", "lastDay"])
     // The same Event on another calendar: by its moment, or its day without one.
     .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"])
+    // The occurrences of one series, for one that the app added.
+    .index("by_calendar_series", ["calendarId", "seriesId", "firstDay"])
     // What starts soon, on any calendar (lib/eventReminders.ts).
     .index("by_startAt", ["startAt"]),
 
@@ -773,7 +775,8 @@ export default defineSchema({
   // and lib/calendarHistory.ts shows it to the Parents who see its calendar.
   eventChanges: defineTable({
     calendarId: v.id("calendars"),
-    // The Event's id at the service, which the app chose for one that it added.
+    // The Event's id at the service, which the app chose for one that it added. For an
+    // Event that repeats, that of the whole series.
     externalId: v.string(),
     // "add", "change", "delete" or "restore".
     kind: v.string(),
@@ -782,13 +785,16 @@ export default defineSchema({
     // The same for each try of one write, and for no other. For an "add" it is
     // externalId.
     mark: v.string(),
-    // For an "add", the Event as the person asked for it (lib/calendarAsks.ts).
+    // For an "add", the Event as the person asked for it (lib/calendarAsks.ts); also for
+    // the "delete" that takes a whole series back.
     asked: v.optional(
       v.object({
         title: v.string(),
         place: v.optional(v.string()),
         notes: v.optional(v.string()),
         when: v.union(v.object({ firstDay: v.number(), lastDay: v.number() }), v.object({ start: wallTimeValidator, end: wallTimeValidator, timeZone: v.string() })),
+        // For one that repeats (lib/calendarRepeats.ts).
+        repeats: v.optional(v.object({ every: v.union(v.literal("day"), v.literal("week"), v.literal("month"), v.literal("year")), until: v.number(), times: v.number() })),
         memberIds: v.array(v.id("members")),
       }),
     ),

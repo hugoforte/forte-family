@@ -315,6 +315,87 @@ describe("the form", () => {
   });
 });
 
+describe("one that repeats", () => {
+  // January 7, 2027, is a Thursday.
+  const words = () => screen.queryByLabelText("Until")?.getAttribute("aria-describedby") ?? screen.queryByLabelText("Times")?.getAttribute("aria-describedby");
+  const says = () => document.getElementById(words()!)!.textContent;
+  const labels = () => ["It ends", "Until", "Times"].filter((label) => screen.queryByLabelText(label) !== null);
+
+  it("does not to begin with, and then has to have an end", async () => {
+    show();
+    expect([field("Repeats").value, labels()]).toEqual(["never", []]);
+    type("What", "Swimming");
+    type("Repeats", "week");
+    expect([labels(), says()]).toEqual([["It ends", "Until"], "Say when it ends: on a day, or after a number of times"]);
+    await press("Add");
+    expect([said("alert"), state.calls]).toEqual([["Say when it ends: on a day, or after a number of times"], []]);
+  });
+
+  it("says in words what comes of it before the tap, and asks for that", async () => {
+    show();
+    type("What", "Swimming");
+    type("Repeats", "week");
+    // A Friday: the last one is on the day before.
+    type("Until", "2027-03-26");
+    expect(says()).toBe("Every Thursday until March 25, 12 times.");
+    type("It ends", "times");
+    expect([labels(), says()]).toEqual([["It ends", "Times"], "Say when it ends: on a day, or after a number of times"]);
+    type("Times", "3");
+    expect(says()).toBe("Every Thursday until January 21, 3 times.");
+    // Another first day takes the words along.
+    type("Starts", "2027-01-31T09:00");
+    type("Repeats", "month");
+    expect(says()).toBe("On the 31st of every month until May 31, 3 times. Months without a 31st are left out.");
+    state.results.push("c1");
+    await press("Add");
+    const when = { start: { day: day("2027-01-31"), minutes: 540 }, end: { day: day("2027-01-31"), minutes: 600 }, timeZone: NY };
+    expect(state.calls).toEqual([["calendar:add", { calendarId: "fam", event: { title: "Swimming", when, repeats: { every: "month", until: day("2027-05-31"), times: 3 }, memberIds: [] } }]]);
+    await become({ c1: { status: "sent" } });
+    expect(said("status")).toContain("The Event was added.");
+  });
+
+  it("says what cannot be: too many, the hour that the clocks skip, and one that is not over when the next one starts", async () => {
+    show();
+    type("What", "Swimming");
+    type("Repeats", "day");
+    type("It ends", "times");
+    type("Times", "101");
+    expect(says()).toBe("An Event that is added here repeats at most 100 times. Let it end sooner, or add it in the calendar itself.");
+    type("Times", "100");
+    expect(says()).toBe("Every day until April 16, 100 times.");
+    type("Starts", "2027-01-07T02:30");
+    expect(says()).toBe("The clocks go forward on March 14, 2027, so that day does not have the time when it starts. Pick another time, or let it end before that day.");
+    await press("Add");
+    expect([said("alert").length, state.calls]).toEqual([1, []]);
+    fireEvent.click(field("All day"));
+    type("Last day", "2027-01-08");
+    expect(says()).toBe("An Event that repeats every day has to end before the next one starts");
+  });
+
+  it("does not any more once Never is picked again, whatever was typed", async () => {
+    state.results.push("c1");
+    show();
+    type("What", "Swimming");
+    type("Repeats", "week");
+    type("Until", "2027-03-26");
+    type("Repeats", "never");
+    expect(labels()).toEqual([]);
+    await press("Add");
+    expect(state.calls).toEqual([["calendar:add", { calendarId: "fam", event: expect.not.objectContaining({ repeats: expect.anything() }) as object }]]);
+  });
+
+  it("cannot be changed while nobody knows whether it arrived", async () => {
+    show();
+    type("What", "Swimming");
+    type("Repeats", "week");
+    type("Until", "2027-03-26");
+    state.results.push("c1");
+    await press("Add");
+    await become({ c1: { status: "notKnown" } });
+    expect([field("Repeats").disabled, field("It ends").disabled, field("Until").readOnly]).toEqual([true, true, true]);
+  });
+});
+
 describe("after Add", () => {
   it("says that it is on its way, then shows the week it is in, which says once that it was added", async () => {
     const router = await send("/calendar/new?day=2027-01-12");

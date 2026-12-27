@@ -1,9 +1,12 @@
-// The one place that sends anything to Google Calendar. It sends five requests:
+// The one place that sends anything to Google Calendar. It sends six requests:
 // - a GET for one page of a calendar's Events (Events: list,
-//   https://developers.google.com/workspace/calendar/api/v3/reference/events/list);
+//   https://developers.google.com/workspace/calendar/api/v3/reference/events/list), or of
+//   what there is of one series;
+// - a GET for the occurrences of a series (Events: instances,
+//   https://developers.google.com/workspace/calendar/api/v3/reference/events/instances);
 // - a GET for one Event, to learn what became of a write (Events: get,
 //   https://developers.google.com/workspace/calendar/api/v3/reference/events/get);
-// - a POST that adds one Event (Events: insert,
+// - a POST that adds one Event, or one series (Events: insert,
 //   https://developers.google.com/workspace/calendar/api/v3/reference/events/insert);
 // - a PATCH that changes some fields of one (Events: patch,
 //   https://developers.google.com/workspace/calendar/api/v3/reference/events/patch);
@@ -396,15 +399,67 @@ export const versionOf = (event: unknown): string | undefined => {
   return typeof etag === "string" ? etag : undefined;
 };
 
-// An Event that was deleted, as Google still has it: "the get method always returns
-// them" (Events, status). Nothing was written yet, whatever goes wrong here.
-export async function eventToRestore(accessToken: AccessToken, externalId: string, id: string): Promise<unknown> {
+// An Event as Google has it before the app writes to it, also one that was deleted: "the
+// get method always returns them" (Events, status). Nothing was written yet, whatever
+// goes wrong here.
+export async function eventToEdit(accessToken: AccessToken, externalId: string, id: string): Promise<unknown> {
   if (!isAddress(externalId)) throw new WriteRefusal("notAllowed");
   try {
     return await eventNow(accessToken, externalId, id);
   } catch (err) {
     // "They will eventually disappear" (the same).
     if (err instanceof CalendarRefusal && err.kind === "notShared") throw new WriteRefusal("gone");
+    throw refusalFor(err);
+  }
+}
+
+// --- A whole series. --------------------------------------------------------
+
+// A series that the app added is short (MAX_TIMES in lib/calendarRepeats.ts), and "the
+// number of events in the resulting page may be less" than was asked for.
+const MAX_PAGES_OF_SERIES = 10;
+
+// Every item of a short list.
+async function itemsAt(accessToken: AccessToken, address: string, query: Record<string, string>): Promise<unknown[]> {
+  const items: unknown[] = [];
+  let page: unknown;
+  for (let n = 0; n < MAX_PAGES_OF_SERIES; n++) {
+    const url = `${address}?${new URLSearchParams({ ...query, ...(typeof page === "string" && { pageToken: page }) })}`;
+    const body = partsOf(
+      await askInTries(
+        async () => await askOnce(accessToken, { method: "GET", address: url }, async (response) => await refusalOf(response, false)),
+        (err) => err instanceof CalendarRefusal,
+      ),
+    );
+    if (body.kind !== "calendar#events" || !Array.isArray(body.items ?? [])) throw new Error("Google Calendar gave something else than Events");
+    items.push(...((body.items ?? []) as unknown[]));
+    page = body.nextPageToken;
+    if (page === undefined) return items;
+  }
+  throw new Error("The pages of a series do not end");
+}
+
+const inShort = async <T>(work: () => Promise<T>): Promise<T> => await inTime(SETTLED_WITHIN_MS, () => new CalendarRefusal("unavailable"), work);
+
+// The occurrences of a series, as Google wrote them.
+export const occurrencesAt = async (accessToken: AccessToken, externalId: string, id: string): Promise<unknown[]> =>
+  await inShort(() => itemsAt(accessToken, `${eventAt(externalId, id)}/instances`, { fields: `kind,nextPageToken,items(${EVENT_FIELDS})` }));
+
+// Whether a series, as Google gave it, is alone: nobody changed or deleted one of its
+// occurrences. A list that does not expand a series "only returns single events, recurring
+// events, and exceptions; instances that are not exceptions are not returned"
+// (https://developers.google.com/workspace/calendar/api/guides/recurringevents), also
+// cancelled ones with showDeleted (Events: list), and "in recurring events, all occurrences
+// of one event have different ids while they all share the same icalUIDs" (Events, iCalUID).
+// So where there is an exception, the list for that iCalUID has more than the series. It has
+// to have the series too: from one without it nothing can be told.
+export async function isWithoutExceptions(accessToken: AccessToken, externalId: string, series: unknown): Promise<boolean> {
+  const { id, iCalUID } = partsOf(series);
+  if (typeof iCalUID !== "string" || iCalUID === "") return false;
+  try {
+    const items = await inShort(() => itemsAt(accessToken, eventsAt(externalId), { iCalUID, singleEvents: "false", showDeleted: "true", fields: "kind,nextPageToken,items(id,etag,status)" }));
+    return items.length === 1 && partsOf(items[0]).id === id && partsOf(items[0]).status !== "cancelled" && versionOf(items[0]) === versionOf(series);
+  } catch (err) {
     throw refusalFor(err);
   }
 }

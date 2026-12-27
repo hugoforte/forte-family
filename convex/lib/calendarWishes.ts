@@ -48,7 +48,7 @@ const wish = <Args>(ask: AskName, words: string, parse: Kind<Args>["parse"], rea
   summarize: async (args, ctx, caller) => {
     const { asked, before } = await ready(ctx, caller, args);
     const names = (await namesOf(ctx))((asked ?? before)!.memberIds).map(({ name }) => name);
-    return `${words} for ${new Intl.ListFormat("en-US").format(names) || "the whole Family"}`;
+    return `${words}${asked?.repeats ? " that repeats" : ""} for ${new Intl.ListFormat("en-US").format(names) || "the whole Family"}`;
   },
   apply: async (ctx, args, proposer, proposalId) => {
     const write = await ready(ctx, proposer, args).catch((err: unknown) => {

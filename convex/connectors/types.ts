@@ -6,6 +6,7 @@
 // the Family's calendars is another kind, at the end of this file.
 import type { Area } from "../lib/accessRules";
 import type { AskedEvent } from "../lib/calendarAsks";
+import type { EventRepeats } from "../lib/calendarRepeats";
 import type { CalendarRight, EventTraits } from "../lib/calendarRules";
 import type { ExerciseType } from "../lib/trainingRules";
 import type { WorkoutSet } from "../lib/workouts";
@@ -163,8 +164,9 @@ export type CalendarConnector = {
 };
 
 // What the app may do to a calendar, one Event at a time: one that stands alone, or
-// one occurrence of a series, and never a whole series. None of these invites anyone,
-// or has the service write to a guest. Each throws a WriteRefusal; the core takes any
+// one occurrence of a series. A whole series it adds, and takes away again as long as it
+// is as the app added it; it changes none. None of these invites anyone, or has the
+// service write to a guest. Each throws a WriteRefusal; the core takes any
 // other error for "notKnown". Asked again after an answer that was lost, each finds
 // out what became of the first time, and does nothing twice.
 export type CalendarWrites = {
@@ -177,6 +179,15 @@ export type CalendarWrites = {
   remove: (calendar: OneCalendar, edit: EventEdit) => Promise<Written>;
   // Brings back one that was deleted, as long as the service can.
   restore: (calendar: OneCalendar, edit: EventEdit) => Promise<Written>;
+  // Puts an Event that repeats on the calendar, in one write, under the one id. Gives the
+  // version of the series, and its occurrences as the service then has them, or none where
+  // it could not be asked for those: they are there all the same, and a read brings them.
+  // isLater: as in Written.
+  addSeries: (calendar: OneCalendar, event: NewSeries) => Promise<{ version: string; occurrences: ImportedEvent[]; isLater?: boolean }>;
+  // Deletes a whole series of that version, with every occurrence, as long as nobody
+  // changed or deleted one of them alone either. If not done, somebody did, or the service
+  // does not say, and nothing was written. One that is deleted already counts as done.
+  removeSeries: (calendar: OneCalendar, series: { id: string; version: string }) => Promise<{ isDone: boolean }>;
 };
 export type OneCalendar = { externalId: string; timeZone: string };
 
@@ -217,13 +228,16 @@ export type Written = { isDone: true; now: ImportedEvent | GoneEvent; isLater?: 
 // An Event to put on a calendar. Its times are those of the clocks in a time zone,
 // which goes with them by its name: the service then has them right also when the
 // clocks there come to change on another day.
-export type NewEvent = Omit<AskedEvent, "memberIds"> & {
+export type NewEvent = Omit<AskedEvent, "memberIds" | "repeats"> & {
   // Chosen by the app: 32 characters, each a digit or one of a to f.
   id: string;
   // The Members it is for, by their ids; nobody for the whole Family. The Connector
   // writes them where people do not see them, and gives them back as isFor.
   isFor: string[];
 };
+// One that repeats (lib/calendarRepeats.ts): `when` is that of the first, and the others
+// follow by the clocks of the same time zone.
+export type NewSeries = NewEvent & { repeats: EventRepeats };
 
 // Why the service did not do what the app asked. No word of its own goes with it.
 // - notAllowed: the calendar or the Event is gone, or the app may not write there.

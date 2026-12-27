@@ -64,10 +64,16 @@ export const mayAddEvent = (viewer: Viewer, calendar: Writable): boolean =>
 // The same for a change to an Event, or its deletion.
 export const mayChangeEvent = (viewer: Viewer, calendar: Writable, event: { changeable: boolean }): boolean => mayAddEvent(viewer, calendar) && event.changeable;
 
+// How often an Event that a Child adds for themselves alone may repeat without a Parent's
+// yes: a month of days, or a school year's half of weeks. A longer one takes up room in
+// the copy, which is everyone's.
+export const MAX_TIMES_ALONE = 30;
+
 // What someone asks to do with an Event: whom it is for, was for, and who added
-// it, where the app knows. For nobody means for the whole Family.
+// it, where the app knows. For nobody means for the whole Family. `times`: how many
+// there are of one that repeats.
 export type EventAsk =
-  | { ask: "add"; isFor: readonly string[] }
+  | { ask: "add"; isFor: readonly string[]; times?: number }
   | { ask: "change"; isFor: readonly string[]; wasFor: readonly string[]; addedById?: string }
   | { ask: "delete"; wasFor: readonly string[]; addedById?: string };
 
@@ -77,7 +83,7 @@ export type EventAsk =
 // An Agent's delete is a delete, whoever's Event it is (ADR-0005).
 export function askAs(caller: { kind: CallerKind; memberId?: string }, e: EventAsk): Change {
   const isOwn = (memberIds: readonly string[]) => caller.memberId !== undefined && memberIds.length === 1 && memberIds[0] === caller.memberId;
-  if (e.ask === "add") return isOwn(e.isFor) ? "doOwn" : "addEventForSomeoneElse";
+  if (e.ask === "add") return isOwn(e.isFor) && (e.times ?? 1) <= MAX_TIMES_ALONE ? "doOwn" : "addEventForSomeoneElse";
   const wasOwn = isOwn(e.wasFor) && e.addedById === caller.memberId;
   if (e.ask === "delete") return wasOwn && caller.kind === "member" ? "doOwn" : "delete";
   if (!isOwn(e.isFor) && !sameMembers(e.isFor, e.wasFor)) return "addEventForSomeoneElse";
@@ -90,8 +96,8 @@ const sameMembers = (a: readonly string[], b: readonly string[]) => a.every((id)
 // for it: nothing, all but one for themselves alone, or everything. The backend says
 // which of the three it is, and the form says on its button what a tap does.
 export type Waits = "nothing" | "forOthers" | "everything";
-export const isWaiting = (waits: Waits, memberId: string, isFor: readonly string[]): boolean =>
-  waits === "everything" || (waits === "forOthers" && askAs({ kind: "member", memberId }, { ask: "add", isFor }) !== "doOwn");
+export const isWaiting = (waits: Waits, memberId: string, isFor: readonly string[], times?: number): boolean =>
+  waits === "everything" || (waits === "forOthers" && askAs({ kind: "member", memberId }, { ask: "add", isFor, times }) !== "doOwn");
 
 // --- Days. Each is a day of the calendar by its number (repeat.ts). ---------
 

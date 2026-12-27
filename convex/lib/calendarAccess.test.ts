@@ -54,6 +54,7 @@ describe("the way to a table of the Calendar", () => {
     expect(importers("calendarWishes").sort()).toEqual(["calendar.ts", "lib/calendarCopy.ts", "lib/proposals.ts", "proposals.ts"]);
     expect(importers("calendarCopy").sort()).toEqual(["calendarSync.ts", "calendarWrites.ts", "connections.ts", "lib/calendarChanges.ts", "members.ts", "seed.ts"]);
     expect(importers("calendarEvents").sort()).toEqual(["calendarSync.ts", "calendarWrites.ts", "lib/calendarAsks.ts", "lib/calendarChanges.ts", "lib/calendarCopy.ts"]);
+    expect(importers("calendarRepeats").sort()).toEqual(["connectors/pretendCalendar/index.ts", "connectors/types.ts", "lib/calendarAsks.ts", "lib/calendarChanges.ts", "lib/calendarHistory.ts"]);
     expect(importers("calendarChanges").sort()).toEqual(["calendar.ts", "calendarWrites.ts", "lib/calendarHistory.ts", "lib/calendarWishes.ts", "seed.ts"]);
     expect([...importers("calendar"), ...importers("calendarSync"), ...importers("calendarWrites")]).toEqual([]);
     const calls = (name: string) => Object.keys(sources).filter((path) => new RegExp(`\\b(api|internal)\\s*\\.\\s*${name}\\b`).test(sources[path])).sort();

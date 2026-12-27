@@ -750,6 +750,7 @@ describe("a Visit put on the Calendar", () => {
     const router = show();
     await press(/^Put on the Calendar/);
     expect(screen.getByText(COPY)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Repeats")).toBeNull();
     type("What", "Dana is away");
     await act(async () => void router.navigate("/calendar/new?day=2027-01-20"));
     expect([screen.queryByText(COPY) !== null, field("Starts").value]).toEqual([true, "2027-01-12T09:30"]);
@@ -757,7 +758,9 @@ describe("a Visit put on the Calendar", () => {
     await act(async () => void router.navigate("/calendar/new?day=2027-01-21"));
     expect([screen.queryByText(COPY), field("Starts").value]).toEqual([null, "2027-01-21T09:00"]);
     // Any other new Event starts as before: on the first calendar, for the whole Family.
+    // Only such a one can repeat: a Visit is one appointment.
     expect(field("Calendar")).toHaveAccessibleDescription("Seen by everyone");
+    expect(screen.queryByLabelText("Repeats")).not.toBeNull();
     expect([screen.queryByLabelText("The whole Family"), screen.queryByText("Nobody picked: it is for the whole Family.") !== null]).toEqual([null, true]);
   });
 

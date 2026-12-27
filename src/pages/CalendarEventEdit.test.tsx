@@ -777,6 +777,18 @@ describe("what the app changed", () => {
     expect(screen.getByText("It is on its way to the calendar. The list says what comes of it.")).toHaveFocus();
   });
 
+  it("says of a whole series how often it repeats, asks before all of it goes, and says why it did not", async () => {
+    const series = told({ repeats: { every: "month", until: DENTIST.firstDay + 31 + 28, times: 3 } });
+    putChanges(row("c2", { kind: "delete", takesBack: true, status: "failed", reason: "changed", was: series, now: undefined, mayTakeBack: false }), row("c1", { kind: "add", was: undefined, now: series }));
+    open();
+    const [failed, added] = list();
+    for (const li of [failed, added]) expect(facts(li)[1]).toBe("RepeatsOn the 12th of every month until March 12, 3 times");
+    expect(textOf([...failed.querySelectorAll("p")].at(-1)!)).toBe("Somebody changed one of these Events, or all of them, so nothing was deleted. You can still delete them in the calendar itself.");
+    confirmed.mockReturnValueOnce(false);
+    await press("Take it back: Dentist");
+    expect([confirmed.mock.calls, state.calls]).toEqual([[["Delete all 3 Events that were added, the past ones too? They cannot be brought back here."]], []]);
+  });
+
   it("says why one is not taken back, and tries one again that nobody knows of", async () => {
     putChanges(row("c1"));
     open();

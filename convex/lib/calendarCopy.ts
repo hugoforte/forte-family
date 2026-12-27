@@ -262,7 +262,7 @@ export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">,
       if (row) await ctx.db.delete("events", row._id);
       continue;
     }
-    if (change.event.isBusy && !row?.isBusy) await forgetWritten(ctx, calendarId, change.externalId);
+    if (change.event.isBusy && !row?.isBusy) for (const id of [change.externalId, change.seriesId ?? []].flat()) await forgetWritten(ctx, calendarId, id);
     const fields: EventFields = { calendarId, externalId: change.externalId, ...change.event, memberIds: who(change), addedBy: row?.addedBy };
     if (!row) await ctx.db.insert("events", fields);
     else if (!isSame(row, fields)) await ctx.db.replace("events", row._id, fields);
@@ -273,7 +273,7 @@ export async function keepChanges(ctx: MutationCtx, calendarId: Id<"calendars">,
 }
 
 // Of an Event that is private now, nothing stays of what the app wrote to it but that
-// it did.
+// it did. The same for the series that it is one of, which has the same words.
 async function forgetWritten(ctx: MutationCtx, calendarId: Id<"calendars">, externalId: string): Promise<void> {
   const changes = await ctx.db
     .query("eventChanges")
@@ -283,12 +283,13 @@ async function forgetWritten(ctx: MutationCtx, calendarId: Id<"calendars">, exte
 }
 
 // Puts in the copy what the app itself has just put on the calendar, so that the
-// week shows it at once. A read that is on its way may have begun before that, and
-// would take it out again: it is the current one no more, and another starts.
+// week shows it at once: one Event, or the occurrences of a series, at most KEPT_AT_ONCE.
+// A read that is on its way may have begun before that, and would take it out again: it
+// is the current one no more, and another starts.
 //
 // addedById: the Member whose Event it is and stays, because nobody else had a hand in
 // it. A read that was quicker than this may have brought it already.
-export async function keepWritten(ctx: MutationCtx, calendarId: Id<"calendars">, change: EventChange, addedById?: Id<"members">): Promise<void> {
+export async function keepWritten(ctx: MutationCtx, calendarId: Id<"calendars">, changes: EventChange[], addedById?: Id<"members">): Promise<void> {
   const c = await ctx.db.get("calendars", calendarId);
   const connector = c && connectorOf(c.connectorId);
   if (!connector) return;
@@ -296,9 +297,11 @@ export async function keepWritten(ctx: MutationCtx, calendarId: Id<"calendars">,
   const run = runAfter(reads.readRun);
   await ctx.db.patch("calendarReads", reads._id, { readRun: run });
   // A copy that is full keeps it out. The read that starts now makes room for it.
-  await keepChanges(ctx, calendarId, run, [change], false);
-  const row = addedById && (await rowOf(ctx, calendarId, change.externalId));
-  if (row && row.version === change.event?.version) await ctx.db.patch("events", row._id, { addedBy: { memberId: addedById, version: row.version } });
+  await keepChanges(ctx, calendarId, run, changes, false);
+  for (const change of addedById ? changes : []) {
+    const row = await rowOf(ctx, calendarId, change.externalId);
+    if (row && row.version === change.event?.version) await ctx.db.patch("events", row._id, { addedBy: { memberId: addedById!, version: row.version } });
+  }
   await startRead(ctx, reads, connector);
 }
 

@@ -81,8 +81,9 @@ function Content() {
       setAsking(null);
     }
   }
-  function takeItBack({ _id: changeId, kind }: Change) {
-    const question = { add: "Delete the Event that was added? It cannot be brought back here.",change: "Put the Event back as it was before this change?", delete: "Bring the Event back to the calendar?", restore: "" }[kind];
+  function takeItBack({ _id: changeId, kind, now }: Change) {
+    const added = now?.repeats ? `Delete all ${now.repeats.times} Events that were added, the past ones too? They` : "Delete the Event that was added? It";
+    const question = { add: `${added} cannot be brought back here.`, change: "Put the Event back as it was before this change?", delete: "Bring the Event back to the calendar?", restore: "" }[kind];
     if (window.confirm(question)) void ask(changeId, () => takeBack({ changeId }));
   }
 
@@ -146,9 +147,9 @@ function Content() {
 const titleOf = ({ was, now }: Change): string => (was || now ? ((now ?? was)!.title ?? "No title") : "A private Event");
 
 // What became of a write, but for one that is done and stays.
-function standingOf({ status, kind, reason, isTakenBack, mayTryAgain }: Change): string | undefined {
+function standingOf({ status, kind, reason, was, isTakenBack, mayTryAgain }: Change): string | undefined {
   if (status === "waiting") return "On its way to the calendar…";
-  if (status === "failed") return failureWords(kind, reason);
+  if (status === "failed") return failureWords(kind, reason, was?.repeats !== undefined);
   if (status === "notKnown") return mayTryAgain ? NOT_KNOWN[kind] : "The calendar gave no answer, so nobody knows whether it was done.";
   return isTakenBack ? "Taken back." : undefined;
 }

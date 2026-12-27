@@ -1,8 +1,8 @@
 // What the form of a new Event makes of what is typed. By the clock of New York,
 // where the clocks go forward on March 14, 2027 and back on November 7.
 import { describe, expect, it } from "vitest";
-import { parseAsked } from "../../convex/lib/calendarAsks";
-import { askedFrom, blankEvent, blankEventAt, comesTwice, dayOfTyped, isForNobodyYet, startsFor, withAllDay, withStarts, type TypedEvent } from "./newEvent";
+import { parseAsked, parseRepeating } from "../../convex/lib/calendarAsks";
+import { askedFrom, blankEvent, blankEventAt, comesTwice, dayOfTyped, isForNobodyYet, repeatsFrom, startsFor, withAllDay, withStarts, type TypedEvent } from "./newEvent";
 
 const DAY_MS = 86_400_000;
 const NY = "America/New_York";
@@ -36,7 +36,7 @@ describe("the form for a moment", () => {
   it("starts there, to the minute, and is an hour long, with nothing else in it, and nothing picked", () => {
     const { starts, ends, ...rest } = blankEventAt(Date.parse("2027-01-12T09:35:00-05:00"), NY);
     expect([starts, ends]).toEqual(["2027-01-12T09:35", "2027-01-12T10:35"]);
-    expect(rest).toEqual({ title: "", allDay: false, firstDay: "2027-01-12", lastDay: "2027-01-12", place: "", notes: "", calendarId: "", memberIds: [], isForAll: false });
+    expect(rest).toEqual({ title: "", allDay: false, firstDay: "2027-01-12", lastDay: "2027-01-12", repeats: { every: "never", endsBy: "day", until: "", times: "" }, place: "", notes: "", calendarId: "", memberIds: [], isForAll: false });
   });
 
   it("is for nobody until somebody is picked, and any other new Event is for the whole Family", () => {
@@ -134,6 +134,25 @@ describe("what the app is asked for", () => {
   it("says nothing false of a time that is missing: the rules refuse it", () => {
     for (const over of [{ starts: "" }, { ends: "" }, { starts: "2027-01-06" }, { allDay: true, firstDay: "" }, { allDay: true, lastDay: "" }]) {
       expect(() => parseAsked(askedFrom(typed(over), NY))).toThrow("Say when the Event starts and ends");
+    }
+  });
+});
+
+describe("how it is asked to repeat", () => {
+  const repeats = (over: Partial<TypedEvent["repeats"]>) => repeatsFrom({ ...typed().repeats, ...over });
+
+  it("is not at all to begin with, and by the one end that is picked", () => {
+    expect(repeats({})).toBeUndefined();
+    const both = { until: "2027-03-30", times: "12" };
+    expect(repeats({ every: "week", endsBy: "day", ...both })).toEqual({ every: "week", until: day("2027-03-30") });
+    expect(repeats({ every: "week", endsBy: "times", ...both })).toEqual({ every: "week", times: 12 });
+    expect(repeats({ every: "never", ...both })).toBeUndefined();
+  });
+
+  it("says nothing false of an end that is missing or no whole number: the rules refuse it", () => {
+    const when = { firstDay: day("2027-01-12"), lastDay: day("2027-01-12") };
+    for (const over of [{}, { endsBy: "times" }, { endsBy: "times", times: "2.5" }, { endsBy: "times", times: "1e1" }, { endsBy: "times", times: "-3" }] as const) {
+      expect(() => parseRepeating(when, repeats({ every: "day", ...over }))).toThrow("Say when it ends: on a day, or after a number of times");
     }
   });
 });

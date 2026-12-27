@@ -6,8 +6,9 @@
 // flight between two time zones, a private Event, and one on two calendars.
 import { guestMark } from "../../lib/guestMark";
 import { withFields } from "../../lib/calendarAsks";
+import { timesOfSeries } from "../../lib/calendarRepeats";
 import { atMinutes, dayOf } from "../../lib/repeat";
-import { CalendarRefusal, WriteRefusal, type CalendarConnector, type ImportedEvent, type KnownEvent } from "../types";
+import { CalendarRefusal, WriteRefusal, type CalendarConnector, type ImportedEvent, type KnownEvent, type NewEvent } from "../types";
 
 // Their addresses, as a service would give them.
 export const PRETEND_CALENDARS = { family: "family@calendar.example.com", parents: "parents@calendar.example.com", band: "band@calendar.example.com" } as const;
@@ -75,6 +76,8 @@ function takesWrites(externalId: string): void {
   if (externalId !== PRETEND_CALENDARS.family && externalId !== PRETEND_CALENDARS.parents) throw new WriteRefusal("notAllowed");
 }
 
+const newEvent = (event: Omit<NewEvent, "when">, when: ImportedEvent["when"]): ImportedEvent => ({ ...event, version: FIRST_VERSION, updatedAt: Date.now(), uid: `${event.id}@calendar.example.com`, isPrivate: false, when, traits: plain });
+
 // An Event once it was changed, by the app or by the somebody who is always first to
 // change the recycling: so a preview can show what happens then.
 const nextOf = ({ isCut: _, ...event }: KnownEvent): ImportedEvent => ({ ...event, version: String(Number(event.version) + 1), updatedAt: Date.now(), isPrivate: false, traits: plain });
@@ -108,7 +111,7 @@ export const pretendCalendar: CalendarConnector = {
   // with the next read of the whole calendar, within a week. The band's calendar takes
   // nothing, so that a preview can show what happens then.
   writes: {
-    add: async ({ externalId }, { id, title, place, notes, when, isFor }) => {
+    add: async ({ externalId }, { when, ...event }) => {
       takesWrites(externalId);
       const times: ImportedEvent["when"] =
         "firstDay" in when
@@ -119,7 +122,7 @@ export const pretendCalendar: CalendarConnector = {
               startZone: when.timeZone,
               endZone: when.timeZone,
             };
-      return { isDone: true, now: { id, version: FIRST_VERSION, updatedAt: Date.now(), uid: `${id}@calendar.example.com`, isPrivate: false, title, place, notes, when: times, isFor, traits: plain } };
+      return { isDone: true, now: newEvent(event, times) };
     },
     change: async ({ externalId }, { was, fields }) => {
       takesWrites(externalId);
@@ -133,6 +136,16 @@ export const pretendCalendar: CalendarConnector = {
     restore: async ({ externalId }, { was }) => {
       takesWrites(externalId);
       return { isDone: true, now: nextOf(was) };
+    },
+    addSeries: async ({ externalId }, { repeats, when, ...event }) => {
+      takesWrites(externalId);
+      const occurrences = timesOfSeries(when, repeats).map((time, n) => ({ ...newEvent({ ...event, id: `${event.id}-${n}` }, time), uid: `${event.id}@calendar.example.com`, seriesId: event.id, originalStart: String(n) }));
+      return { version: FIRST_VERSION, occurrences };
+    },
+    // That nobody changed one of them, the app's copy knows already.
+    removeSeries: async ({ externalId }) => {
+      takesWrites(externalId);
+      return { isDone: true };
     },
   },
 };

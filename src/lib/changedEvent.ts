@@ -11,7 +11,7 @@ import type { Occurrence } from "./week";
 export type EventToChange = Occurrence & { title?: string; place?: string; notes?: string; edit: { memberIds: readonly string[]; timeZone: string } };
 
 // zone: whose clocks the times are by.
-export type TypedChange = Omit<TypedEvent, "calendarId"> & { zone: string };
+export type TypedChange = Omit<TypedEvent, "calendarId" | "repeats"> & { zone: string };
 
 // One that starts by the clocks of one place and ends by those of another, as a
 // flight does. A form with one clock cannot hold its times, so it does not offer them.

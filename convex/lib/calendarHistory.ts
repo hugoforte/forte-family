@@ -6,9 +6,10 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import type { ChangedFields } from "../connectors/types";
 import type { Caller } from "./access";
-import { calendarsWithHistory, CHANGED_SINCE, eventInCopy, namesOf } from "./calendarAccess";
+import { calendarsWithHistory, CHANGED_SINCE, eventInCopy, namesOf, seriesInCopy } from "./calendarAccess";
 import { fieldsBefore, knownFrom } from "./calendarAsks";
-import { beforeAndAfter, beforeOf, isForgotten, newMark, NO_SUCH_CHANGE, putChange, statusOf, writesTo, type ChangeId, type EventChangeRow, type Told } from "./calendarChanges";
+import { beforeAndAfter, beforeOf, isForgotten, newMark, NO_SUCH_CHANGE, putChange, statusOf, writesTo, type ChangeId, type EventChangeRow, type Told, type Write } from "./calendarChanges";
+import { isWholeSeries, SERIES_CHANGED } from "./calendarRepeats";
 import { dayOf } from "./repeat";
 
 // Rows read at once, of each calendar: each holds up to some 20 KB, and a function may
@@ -16,15 +17,25 @@ import { dayOf } from "./repeat";
 export const CHANGES_A_PAGE = 25;
 
 type Names = Awaited<ReturnType<typeof namesOf>>;
-export function shown({ title, place, notes, when, isFor }: Told, c: Doc<"calendars">, names: Names) {
+export function shown({ title, place, notes, when, isFor, repeats }: Told, c: Doc<"calendars">, names: Names) {
   const times = "firstDay" in when ? { allDay: true, ...when } : { allDay: false, ...when, firstDay: dayOf(when.startAt, c.timeZone), lastDay: dayOf(Math.max(when.startAt, when.endAt - 1), c.timeZone) };
-  return { title, place, notes, ...times, who: names(isFor as Doc<"members">["_id"][]) };
+  return { title, place, notes, ...times, repeats, who: names(isFor as Doc<"members">["_id"][]) };
+}
+
+// Whether the copy has a series as it was asked for: every occurrence on its day, and none
+// of them other than the rest. The service is asked again before anything goes.
+async function isSeriesAsAdded(ctx: QueryCtx, { calendarId, externalId, asked }: EventChangeRow, c: Doc<"calendars">): Promise<boolean> {
+  if (!asked?.repeats || c.readFrom === undefined || c.readTo === undefined) return false;
+  const rows = await seriesInCopy(ctx, calendarId, externalId);
+  return rows.every((e) => e.changeable) && isWholeSeries({ ...asked, repeats: asked.repeats }, rows, { from: c.readFrom, to: c.readTo }, c.timeZone);
 }
 
 // The write that takes this one back, or undefined when there is none any more: it was
 // not done, it takes one back itself, it is taken back, or somebody changed the Event
-// since. `others` are all the writes to its Event.
-async function takingBack(ctx: QueryCtx, change: EventChangeRow, others: readonly EventChangeRow[], c: Doc<"calendars">) {
+// since. `others` are all the writes to its Event. Of a whole series it does not look at
+// each occurrence for a list, because a page of them would be more than a function may
+// read: takeBack does.
+async function takingBack(ctx: QueryCtx, change: EventChangeRow, others: readonly EventChangeRow[], c: Doc<"calendars">): Promise<Omit<Write, "mark"> | undefined> {
   const { _id: takesBackId, calendarId, externalId, kind, before, fields, newVersion } = change;
   if ((await statusOf(ctx, change)) !== "sent" || change.takesBackId || (!change.asked && !before)) return undefined;
   for (const other of others) {
@@ -32,8 +43,9 @@ async function takingBack(ctx: QueryCtx, change: EventChangeRow, others: readonl
   }
   // The copy could not show an Event that comes back on other days than it holds.
   if (before && (c.readFrom === undefined || c.readTo === undefined || before.lastDay < c.readFrom || before.firstDay > c.readTo)) return undefined;
-  const event = await eventInCopy(ctx, calendarId, externalId);
   const write = { calendarId, externalId, takesBackId };
+  if (change.asked?.repeats) return newVersion === undefined ? undefined : { ...write, kind: "delete", version: newVersion, asked: change.asked };
+  const event = await eventInCopy(ctx, calendarId, externalId);
   if (kind === "delete") return event ? undefined : { ...write, kind: "restore", version: change.version, before };
   if (!event?.changeable || newVersion === undefined || event.version !== newVersion) return undefined;
   const asItIs = { ...write, version: event.version, before: beforeOf(event) };
@@ -76,7 +88,8 @@ export async function readChanges(ctx: QueryCtx, asking: Caller, before?: number
       // also not one that was deleted before, which no read makes Busy.
       const { was, now } = c.right === "busy" ? {} : beforeAndAfter(change);
       const back = others.filter(({ takesBackId }) => takesBackId === change._id);
-      const event = await eventInCopy(ctx, c._id, change.externalId);
+      const isSeries = change.asked?.repeats !== undefined;
+      const [event] = isSeries ? await seriesInCopy(ctx, c._id, change.externalId, 1) : [await eventInCopy(ctx, c._id, change.externalId)];
       return [
         {
           _id: change._id,
@@ -94,7 +107,8 @@ export async function readChanges(ctx: QueryCtx, asking: Caller, before?: number
           now: now && shown(now, c, names),
           eventId: event?._id,
           isTakenBack: back.some(({ status }) => status === "sent"),
-          mayTakeBack: isOpen && (await takingBack(ctx, change, others, c)) !== undefined,
+          // Of a series that has no Event left in the copy, nothing is there to take back.
+          mayTakeBack: isOpen && !(isSeries && !event) && (await takingBack(ctx, change, others, c)) !== undefined,
           // As askAgain has it.
           mayTryAgain: isOpen && status === "notKnown" && asking.kind === "member" && change.byId === asking.member._id && !isForgotten(change),
         },
@@ -114,5 +128,6 @@ export async function takeBack(ctx: MutationCtx, asking: Caller, changeId: strin
   if (!change || !own) throw new ConvexError(NO_SUCH_CHANGE);
   const write = await takingBack(ctx, change, await writesTo(ctx, change), own.c);
   if (!write) throw new ConvexError(CHANGED_SINCE);
+  if (write.asked && !(await isSeriesAsAdded(ctx, change, own.c))) throw new ConvexError(SERIES_CHANGED);
   return await putChange(ctx, asking, { ...write, mark: newMark() });
 }

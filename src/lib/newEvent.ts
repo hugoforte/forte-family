@@ -3,6 +3,7 @@
 // has the same inputs (changedEvent.ts). Times are those of a clock on the wall all the
 // way: only the day to show afterwards is by a moment.
 import type { WallTime } from "../../convex/lib/calendarAsks";
+import type { Every } from "../../convex/lib/calendarRepeats";
 import { dayOf, minutesOfDay, momentsAt } from "../../convex/lib/repeat";
 import { fromDateInput, toDateInput } from "./time";
 
@@ -15,7 +16,16 @@ export type TypedTimes = {
   firstDay: string;
   lastDay: string;
 };
+export type TypedRepeats = {
+  every: "never" | Every;
+  endsBy: "day" | "times";
+  // "2027-03-30", as a date input holds it.
+  until: string;
+  times: string;
+};
 export type TypedEvent = TypedTimes & {
+  // Only of a new Event: one that is there is changed alone.
+  repeats: TypedRepeats;
   title: string;
   place: string;
   notes: string;
@@ -54,7 +64,7 @@ const wall = (input: string): Wall | undefined => {
 function blankFrom(time: WallTime, calendarId: string): TypedEvent {
   const starts = wallOf(time);
   const date = toDateInput(time.day);
-  return { title: "", allDay: false, starts: toInput(starts), ends: toInput(starts + HOUR), firstDay: date, lastDay: date, place: "", notes: "", calendarId, memberIds: [] };
+  return { title: "", allDay: false, starts: toInput(starts), ends: toInput(starts + HOUR), firstDay: date, lastDay: date, repeats: { every: "never", endsBy: "day", until: "", times: "" }, place: "", notes: "", calendarId, memberIds: [] };
 }
 
 // One for a day: from the next hour when that is today, or else from the morning.
@@ -104,12 +114,20 @@ export function withAllDay<T extends TypedTimes>(typed: T, allDay: boolean): T {
 
 // The Event that the app is asked for. A time that is missing is left out, and
 // parseAsked says so.
-export function askedFrom(typed: Omit<TypedEvent, "calendarId">, timeZone: string) {
+export function askedFrom(typed: Omit<TypedEvent, "calendarId" | "repeats">, timeZone: string) {
   const { title, place, notes, memberIds } = typed;
   const when = typed.allDay
     ? { firstDay: fromDateInput(typed.firstDay), lastDay: fromDateInput(typed.lastDay) }
     : { start: wallTime(typed.starts), end: wallTime(typed.ends), timeZone };
   return { title, place, notes, when, memberIds };
+}
+
+// How it is asked to repeat: with the one end that is picked, also when something is typed
+// for the other. An end that is missing is left out, and parseRepeats says so.
+export function repeatsFrom({ every, endsBy, until, times }: TypedRepeats): { every: Every; until?: number; times?: number } | undefined {
+  if (every === "never") return undefined;
+  if (endsBy === "day") return { every, until: fromDateInput(until) };
+  return { every, times: /^\d+$/.test(times) ? Number(times) : undefined };
 }
 
 const momentsOf = (input: string, timeZone: string): number[] => {

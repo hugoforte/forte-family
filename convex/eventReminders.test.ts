@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { CALENDAR_CONNECTORS } from "./connectors";
+import { PRETEND_CALENDARS, pretendCalendar } from "./connectors/pretendCalendar";
 import crons from "./crons";
 import { REMIND_MINUTES } from "./lib/calendarRules";
 import { LOOKS_EVERY, TOLD_AT_ONCE } from "./lib/eventReminders";
@@ -432,6 +433,24 @@ describe("one for each Event and start", () => {
     for (const hour of [13, 15]) await addEvent(t, calendarId, at(15), { externalId: `swim-${hour}`, uid: "swim@calendar.example.com", seriesId: "swim", originalStart: `T${hour}` });
     await clockTo(t, at(16));
     expect(got()).toEqual(["14:00 on 1", "14:00 on 1"]);
+  });
+
+  it("goes for each day of an Event that repeats, half an hour before that day's own start, also once the clocks have changed", async () => {
+    const { t, pat } = await family();
+    await remindMe(pat, 30);
+    const calendarId = await addCalendar(t);
+    const NY = "America/New_York";
+    // March 13 to 15, 2027, at 5:30 PM.
+    const first = Date.UTC(2027, 2, 13) / DAY;
+    const wall = (minutes: number) => ({ day: first, minutes });
+    const when = { start: wall(17 * 60 + 30), end: wall(18 * 60), timeZone: NY };
+    const { occurrences } = await pretendCalendar.writes!.addSeries({ externalId: PRETEND_CALENDARS.family, timeZone: NY }, { id: "soccer", title: "Soccer", when, isFor: [], repeats: { every: "day", until: first + 2, times: 3 } });
+    for (const { id, uid, seriesId, originalStart, when } of occurrences) await addEvent(t, calendarId, (when as { startAt: number }).startAt, { externalId: id, uid, seriesId, originalStart });
+    for (let day = 0; day < 3; day++) {
+      vi.setSystemTime(Date.UTC(2027, 2, 13 + day, 20));
+      await clockTo(t, Date.UTC(2027, 2, 13 + day, 23));
+    }
+    expect(service.got.map(({ at }) => new Date(at).toISOString())).toEqual(["2027-03-13T22:00:00.000Z", "2027-03-14T21:00:00.000Z", "2027-03-15T21:00:00.000Z"]);
   });
 
   it("goes again for an Event that moved, before its new start", async () => {

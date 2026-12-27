@@ -78,6 +78,9 @@ const connector: CalendarConnector = {
     change: () => Promise.reject(new Error("No test here changes an Event")),
     remove: () => Promise.reject(new Error("No test here deletes an Event")),
     restore: () => Promise.reject(new Error("No test here brings back an Event")),
+    // calendarSeries.test.ts is about these.
+    addSeries: () => Promise.reject(new Error("No test here adds a series")),
+    removeSeries: () => Promise.reject(new Error("No test here deletes a series")),
   },
 };
 

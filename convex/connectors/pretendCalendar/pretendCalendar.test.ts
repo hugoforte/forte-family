@@ -140,6 +140,36 @@ describe("the made-up Family's calendars", () => {
     expect(await titles()).toContain("Trash goes out");
   });
 
+  it("take an Event that repeats, one occurrence changed alone, and all of it back, but for the band's", async () => {
+    const { t, ids, as } = await seeded();
+    const [family, , band] = await as.pat.query(api.calendar.addTo, {});
+    const add = async (calendarId: Id<"calendars">, title: string) => {
+      const event = { title, when: { firstDay: MONDAY + 1, lastDay: MONDAY + 1 }, repeats: { every: "week" as const, times: 3 }, memberIds: [ids.Sam] };
+      const changeId = (await as.pat.mutation(api.calendar.add, { calendarId, event } as never)).changeId!;
+      await settle(t);
+      return changeId;
+    };
+    const seen = async (title: string) => {
+      const weeks = await Promise.all([0, 1, 2, 3].map((week) => as.pat.query(api.calendar.week, { first: MONDAY + 7 * week })));
+      return [...new Set(weeks.flatMap(({ events }) => events.filter((e) => e.title === title).map((e) => e.firstDay - MONDAY)))];
+    };
+    const onBand = await add(band._id, "Trash goes out");
+    expect([(await as.pat.query(api.calendar.change, { changeId: onBand })).status, await seen("Trash goes out")]).toEqual(["failed", []]);
+    const trash = await add(family._id, "Trash goes out");
+    expect(await seen("Trash goes out")).toEqual([1, 8, 15]);
+    await as.pat.mutation(api.calendar.takeBack, { changeId: trash });
+    await settle(t);
+    expect(await seen("Trash goes out")).toEqual([]);
+
+    const glass = await add(family._id, "Glass goes out");
+    const { events } = await as.pat.query(api.calendar.week, { first: MONDAY });
+    const { _id: eventId, edit } = await as.pat.query(api.calendar.event, { eventId: events.find((e) => e.title === "Glass goes out")!._id });
+    await as.pat.mutation(api.calendar.edit, { eventId, version: edit!.version, event: { title: "Paper goes out", memberIds: edit!.memberIds } });
+    await settle(t);
+    expect([await seen("Paper goes out"), await seen("Glass goes out")]).toEqual([[1], [8, 15]]);
+    await expect(as.pat.mutation(api.calendar.takeBack, { changeId: glass })).rejects.toThrow("Somebody changed one of these Events");
+  });
+
   it("are read whole once a week, and asked for changes on the days between", async () => {
     const { t } = await seeded();
     const read = vi.spyOn(pretendCalendar, "read");

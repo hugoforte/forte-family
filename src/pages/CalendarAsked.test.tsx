@@ -209,6 +209,29 @@ describe("a new Event of a Child", () => {
     expect(says()).toEqual([false, true, "Add"]);
   });
 
+  it("that repeats goes at once up to 30 times, and is a question after that, which says why", async () => {
+    show("/calendar/new?day=2027-01-07");
+    const says = () => [screen.queryByText(ALONE) !== null, screen.queryByText("A Parent has to say yes to this first, because it repeats more than 30 times.") !== null, names("button")[0]];
+    type("What", "Movie");
+    type("Repeats", "week");
+    type("It ends", "times");
+    type("Times", "30");
+    expect(says()).toEqual([true, false, "Add"]);
+    type("Times", "31");
+    expect(says()).toEqual([false, true, "Ask a Parent"]);
+    state.results.push({ proposalId: "p1" });
+    await press("Ask a Parent");
+    expect(state.calls).toMatchObject([["calendar:add", { ask: true, event: { repeats: { every: "week", times: 31 } } }]]);
+    // For others it is a question already, however often it repeats.
+    cleanup();
+    show("/calendar/new?day=2027-01-07");
+    type("Repeats", "week");
+    type("It ends", "times");
+    type("Times", "31");
+    pick("Dana Marlowe");
+    expect(screen.getByText(ASKS)).toBeInTheDocument();
+  });
+
   it("is a question whomever it is for, where a Parent has it so", () => {
     state.answers["calendar:addTo"] = [{ ...CALENDAR, waits: "everything" }];
     show("/calendar/new");
@@ -429,6 +452,11 @@ describe("what they asked for", () => {
     expect(confirmed).toHaveBeenLastCalledWith("Take this back: Dentist? No Parent sees it any more. You can ask again.");
     expect([state.calls, said("status")]).toEqual([[["calendar:takeWish", { proposalId: "p1" }]], ["Taken back: Dentist."]]);
     expect(here(router)).toBe("/calendar/asked");
+  });
+
+  it("says of one that repeats how often and until when", () => {
+    open(wish("p1", { ask: "add", now: undefined, eventId: undefined, then: told({ repeats: { every: "week", until: day("2027-03-30"), times: 12 } }) }));
+    expect(facts(list()[0])[1]).toBe("RepeatsEvery Tuesday until March 30, 12 times");
   });
 
   it("says when a Parent was quicker than taking it back", async () => {

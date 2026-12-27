@@ -308,7 +308,7 @@ describe("an Event of a Child's own", () => {
     const { _id, _creationTime, calendarId, externalId, memberIds, addedBy, ...before } = (await rowOf(s, id))!;
     s.google.put(id, { location: "Place of theirs" });
     await readNow(s);
-    await s.t.run(async (ctx) => await keepWritten(ctx, calendarId, { externalId, updatedAt: before.updatedAt, isFor: [s.sam], event: before }, s.sam));
+    await s.t.run(async (ctx) => await keepWritten(ctx, calendarId, [{ externalId, updatedAt: before.updatedAt, isFor: [s.sam], event: before }], s.sam));
     expect([(await rowOf(s, id))!.place, await refusal(remove(s, id))]).toEqual(["Place of theirs", ASK_FIRST]);
   });
 

@@ -9,12 +9,12 @@ import { placeOf } from "../lib/week";
 // What the form of a new Event (CalendarNew.tsx) and the form of one that is there
 // (CalendarEventEdit.tsx) share.
 
-type Typed = Omit<TypedEvent, "calendarId">;
+type Typed = Omit<TypedEvent, "calendarId" | "repeats">;
 type Members = FunctionReturnType<typeof api.members.list>;
 
-// The inputs, with `calendar` before whom the Event is for. `zone` is whose clocks its
-// times are by, and `isTwice` whether one of them comes twice there. `times` stands where
-// the times are not to be changed here.
+// The inputs, with `repeats` after the times and `calendar` before whom the Event is for.
+// `zone` is whose clocks its times are by, and `isTwice` whether one of them comes twice
+// there. `times` stands where the times are not to be changed here.
 export function EventFields<T extends Typed>({
   typed,
   type,
@@ -23,8 +23,10 @@ export function EventFields<T extends Typed>({
   zone,
   isTwice,
   times,
+  repeats,
   calendar,
   waits,
+  because = "",
 }: {
   typed: T;
   type: (what: Partial<Typed>) => void;
@@ -33,9 +35,12 @@ export function EventFields<T extends Typed>({
   zone: string;
   isTwice: boolean;
   times?: ReactNode;
+  repeats?: ReactNode;
   calendar: ReactNode;
-  // To a Child: whether a Parent has to say yes to it as it is typed.
+  // To a Child: whether a Parent has to say yes to it as it is typed, and why, where
+  // whom it is for is not the reason.
   waits?: boolean;
+  because?: string;
 }) {
   const [starts, ends] = typed.allDay ? [typed.firstDay, typed.lastDay] : [typed.starts, typed.ends];
   const timeType = typed.allDay ? "date" : "datetime-local";
@@ -71,6 +76,7 @@ export function EventFields<T extends Typed>({
           )}
         </div>
       )}
+      {repeats}
       <label className="field">
         <span>Place</span>
         <input autoComplete="off" dir="auto" value={typed.place} onChange={(e) => type({ place: e.target.value })} readOnly={isLocked} className="input" />
@@ -103,7 +109,7 @@ export function EventFields<T extends Typed>({
         <p className="meta">
           {isFor.length > 0 ? `For ${firstNames(isFor)}. Nobody gets a mail.` : !hasToPick ? "Nobody picked: it is for the whole Family." : typed.isForAll ? "For the whole Family. Nobody gets a mail." : "Nobody picked yet."}
         </p>
-        {waits !== undefined && <p role="status">{waits ? "A Parent has to say yes to this first." : "This is for you alone, so no Parent has to say yes."}</p>}
+        {waits !== undefined && <p role="status">{waits ? `A Parent has to say yes to this first${because}.` : "This is for you alone, so no Parent has to say yes."}</p>}
       </fieldset>
     </>
   );

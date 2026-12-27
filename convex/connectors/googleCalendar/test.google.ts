@@ -46,6 +46,11 @@ export function moment(wall: string, timeZone: string): number {
 }
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 
+function ruleOf(text: string): { every: string; count?: number; until?: string } | null {
+  const [, every, count, until] = /^RRULE:FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY);(?:COUNT=(\d+)|UNTIL=(\d{8}(?:T\d{6}Z)?))$/.exec(text) ?? [];
+  return every ? { every, count: count === undefined ? undefined : Number(count), until } : null;
+}
+
 type Time = { date?: string; dateTime?: string; timeZone?: string };
 const timeOf = (fields: Fields, key: string) => fields[key] as Time;
 
@@ -144,6 +149,8 @@ const RFC3339 = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
 // v3/reference/events/insert and v3/reference/events/get, and guides/performance.
 const INSERT_PARAMETERS = ["conferenceDataVersion", "eventLabelVersion", "maxAttendees", "sendNotifications", "sendUpdates", "supportsAttachments", "fields"];
 const GET_PARAMETERS = ["alwaysIncludeEmail", "maxAttendees", "timeZone", "fields"];
+// v3/reference/events/instances.
+const INSTANCES_PARAMETERS = [...GET_PARAMETERS, "maxResults", "originalStart", "pageToken", "showDeleted", "timeMax", "timeMin"];
 // v3/reference/events/patch and v3/reference/events/delete.
 const PATCH_PARAMETERS = [...INSERT_PARAMETERS, "alwaysIncludeEmail"];
 const DELETE_PARAMETERS = ["sendNotifications", "sendUpdates"];
@@ -196,6 +203,9 @@ export type Settings = {
   // What it says first to who asks for a version of an Event that is deleted: that it
   // is deleted, or that this version is no more. The pages do not say.
   deletedSays?: 410 | 412;
+  // Whether its series has another version once an occurrence was changed or deleted
+  // alone. The pages do not say.
+  seriesGoesAlong?: boolean;
 };
 
 export class MadeUpGoogle {
@@ -221,7 +231,7 @@ export class MadeUpGoogle {
   private oldestToken = 0;
 
   constructor(settings: Settings) {
-    this.settings = { role: "reader", tokenKeepsWindow: true, tellsMovedOut: true, tells: "occurrences", pages: [], twice: "first", deletedKeeps: "all", deletedSays: 410, ...settings };
+    this.settings = { role: "reader", tokenKeepsWindow: true, tellsMovedOut: true, tells: "occurrences", pages: [], twice: "first", deletedKeeps: "all", deletedSays: 410, seriesGoesAlong: false, ...settings };
     vi.stubGlobal("fetch", this.fetch);
   }
 
@@ -257,6 +267,8 @@ export class MadeUpGoogle {
     const before = this.exceptions.get(id);
     this.exceptions.set(id, { fields: { ...before?.fields, ...fields }, isDeleted, version: (before?.version ?? 0) + 1, updated: Date.now() });
     this.log.push(id);
+    const series = [...this.former].find(([, instances]) => instances.has(id))![0];
+    if (this.settings.seriesGoesAlong) this.events.get(series)!.version++;
   }
   occurrence(seriesId: string, n: number): string {
     return [...this.former.get(seriesId)!.keys()][n];
@@ -297,7 +309,9 @@ export class MadeUpGoogle {
 
   private answerTo({ method, url, headers, body }: Asked): Response {
     const { id: calendarId, role } = this.settings;
-    const path = /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/.exec(url.pathname);
+    const path = /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+)(\/instances)?)?$/.exec(url.pathname);
+    const isInstances = path?.[3] !== undefined;
+    if (method !== "GET" && isInstances) throw new Refused(404, "notFound", "Not Found");
     const isAdd = method === "POST" && path?.[2] === undefined;
     const isEdit = (method === "PATCH" || method === "DELETE") && path?.[2] !== undefined;
     if (method !== "GET" && !isAdd && !isEdit) throw new Refused(405, "httpMethodNotAllowed", "Method Not Allowed");
@@ -306,7 +320,7 @@ export class MadeUpGoogle {
     // guides/errors: 404 "when accessing a calendar that the user can not access".
     if (url.origin !== ORIGIN || !path || decodeURIComponent(path[1]) !== calendarId || role === "none") throw new Refused(404, "notFound", "Not Found");
     const query = url.searchParams;
-    const parameters = isAdd ? INSERT_PARAMETERS : method === "PATCH" ? PATCH_PARAMETERS : method === "DELETE" ? DELETE_PARAMETERS : path[2] === undefined ? PARAMETERS : GET_PARAMETERS;
+    const parameters = isAdd ? INSERT_PARAMETERS : method === "PATCH" ? PATCH_PARAMETERS : method === "DELETE" ? DELETE_PARAMETERS : path[2] === undefined ? PARAMETERS : isInstances ? INSTANCES_PARAMETERS : GET_PARAMETERS;
     for (const name of query.keys()) if (!parameters.includes(name)) throw new Refused(400, "invalidParameter", `Unknown name ${name}`);
     const fields = query.get("fields");
     const chosen = (value: unknown, known: unknown) => answer(200, fields === null ? value : select(value, selectionOf(fields), known));
@@ -317,15 +331,64 @@ export class MadeUpGoogle {
       // v3/reference/events/delete: "an empty response body".
       return new Response(null, { status: 204 });
     }
+    if (isInstances) return chosen(this.instancesPage(decodeURIComponent(path[2]), query), KNOWN);
     if (path[2] !== undefined) return chosen(this.one(decodeURIComponent(path[2])), KNOWN.items);
+    if (query.get("singleEvents") !== "true" && query.has("iCalUID")) return chosen(this.unexpandedPage(query), KNOWN);
     return chosen(this.pageOf(query), KNOWN);
+  }
+
+  // v3/reference/events/instances: the occurrences of one series, the cancelled ones only
+  // with showDeleted.
+  private instancesPage(id: string, query: URLSearchParams): Fields {
+    const series = this.events.get(id);
+    if (!series?.fields.recurrence) throw new Refused(404, "notFound", "Not Found");
+    if (query.has("timeMin") || query.has("timeMax") || query.has("originalStart")) throw new Error("This made-up Google gives all of a series");
+    return this.shortPage(this.occurrencesNow(series, query.get("showDeleted") === "true"), query);
+  }
+  private occurrencesNow(series: Stored, showDeleted: boolean): Fields[] {
+    return this.instancesOf(series).flatMap(({ id }) => {
+      const isDeleted = this.exceptions.get(id)?.isDeleted === true;
+      return isDeleted && !showDeleted ? [] : [this.one(id)];
+    });
+  }
+
+  // guides/recurringevents: "The events.list() request by default only returns single
+  // events, recurring events, and exceptions; instances that are not exceptions are not
+  // returned." v3/reference/events/list, showDeleted: "Cancelled instances of recurring
+  // events (but not the underlying recurring event) will still be included if showDeleted
+  // and singleEvents are both False", and iCalUID to look for one alone. v3/reference/events,
+  // iCalUID: the occurrences "all share the same icalUIDs".
+  private unexpandedPage(query: URLSearchParams): Fields {
+    const showDeleted = query.get("showDeleted") === "true";
+    if (query.has("syncToken") || query.has("timeMin") || query.has("timeMax")) throw new Error("This made-up Google looks for one iCalUID in all of its days");
+    const items = [...this.events.values()].flatMap((stored): Fields[] => {
+      const occurrences = stored.fields.recurrence ? this.instancesOf(stored).map(({ id }) => id) : [];
+      const exceptions = occurrences.filter((id) => this.exceptions.has(id));
+      return [this.one(stored.id), ...exceptions.map((id) => ({ ...this.one(id), iCalUID: this.one(stored.id).iCalUID }))];
+    });
+    const deleted = showDeleted ? [...this.deleted.keys()].map((id) => this.one(id)) : [];
+    return this.shortPage([...items, ...deleted].filter((item) => item.iCalUID === query.get("iCalUID") && (showDeleted || item.status !== "cancelled")), query);
+  }
+
+  private shortPage(items: Fields[], query: URLSearchParams): Fields {
+    const { pages, role, timeZone } = this.settings;
+    const token = query.get("pageToken");
+    const { from, page } = token === null ? { from: 0, page: 0 } : (readToken(token, "short") as { from: number; page: number });
+    const most = Math.min(Number(query.get("maxResults") ?? 250), 2500);
+    const next = from + (pages.length === 0 ? most : Math.min(most, pages[page % pages.length]));
+    return {
+      kind: "calendar#events",
+      timeZone,
+      accessRole: role,
+      ...(next < items.length ? { nextPageToken: writeToken("short", { from: next, page: page + 1 }) } : { nextSyncToken: writeToken("sync", { upTo: this.log.length }) }),
+      items: items.slice(from, next),
+    };
   }
 
   // One Event or occurrence, whether it is there or deleted, and how it is kept.
   private find(id: string): { isDeleted: boolean; fields: Fields; item: Item; keep: (fields: Fields, isDeleted: boolean) => void } {
     const stored = this.events.get(id) ?? this.deleted.get(id);
     if (stored) {
-      if (stored.fields.recurrence) throw new Error("This made-up Google is asked for no whole series");
       const isDeleted = !this.events.has(id);
       const keep = (fields: Fields, isDeleted: boolean) => {
         this.events.set(id, { ...stored, fields: {} });
@@ -386,6 +449,7 @@ export class MadeUpGoogle {
   // v3/reference/events/patch.
   private patch(id: string, query: URLSearchParams, headers: Headers, body: unknown): Fields {
     const { isDeleted, fields, keep, item, gone } = this.toEdit(id, headers);
+    if (fields.recurrence) throw new Error("Nothing here changes a whole series");
     const { status = isDeleted ? "cancelled" : "confirmed", ...change } = this.fieldsIn(headers, body);
     if (isDeleted && status !== "confirmed") throw gone();
     // guides/recurringevents shows it for an occurrence alone.
@@ -424,10 +488,24 @@ export class MadeUpGoogle {
     if (this.events.has(id) || this.deleted.has(id)) throw new Refused(409, "duplicate", "The requested identifier already exists.");
     const [start, end] = ["start", "end"].map((key) => this.stored(timeOf(fields, key)));
     this.checkTimes(start, end);
+    if (fields.recurrence !== undefined) this.checkSeries(fields);
     this.tellGuests(query, fields);
     const { private: own, shared } = (fields.extendedProperties ?? {}) as Fields;
     this.put(id, { ...fields, start, end, ...(fields.extendedProperties !== undefined && { extendedProperties: { private: keptProperties(own), shared: keptProperties(shared) } }) });
     return this.one(id);
+  }
+
+  // v3/reference/events, start.timeZone: "For recurring events this field is required".
+  // RFC 5545, 3.3.10, UNTIL: "the same value type as the DTSTART property", and "a date
+  // with UTC time" for one with a time zone. concepts/events-calendars: not both COUNT and
+  // UNTIL. What Google says to a wrong one its pages do not tell; here it is a 400.
+  private checkSeries(fields: Fields): void {
+    const [start, end] = [timeOf(fields, "start"), timeOf(fields, "end")];
+    if (!start.timeZone || !end.timeZone) throw new Refused(400, "required", "Missing time zone definition for start time.");
+    const rules = fields.recurrence as string[];
+    const isRule = Array.isArray(rules) && rules.length === 1 && ruleOf(rules[0]) !== null;
+    const until = isRule ? ruleOf(rules[0])!.until : undefined;
+    if (!isRule || (until !== undefined && /^\d{8}$/.test(until) !== (start.date !== undefined))) throw new Refused(400, "invalid", "Invalid recurrence rule.");
   }
 
   private checkTimes(start: Time, end: Time): void {
@@ -606,25 +684,38 @@ export class MadeUpGoogle {
     this.former.set(id, former);
   }
 
-  // concepts/events-calendars: here only RRULE:FREQ=DAILY, WEEKLY or YEARLY, with a
-  // COUNT, and no yearly one on February 29.
+  // concepts/events-calendars: here only RRULE:FREQ= with a COUNT or an UNTIL, which is
+  // "inclusive". RFC 5545, 3.3.10: an "invalid date (e.g., February 30)" is ignored and
+  // does not count; 3.8.5.3: "the same exact duration will apply to all the members".
   // guides/recurringevents: an instance has recurringEventId and originalStartTime,
   // and no recurrence. Its id is "opaque" (v3/reference/events).
   private instancesOf({ id, fields }: Stored): { id: string; fields: Fields }[] {
-    const rule = /^RRULE:FREQ=(DAILY|WEEKLY|YEARLY);COUNT=(\d+)$/.exec((fields.recurrence as string[])[0])!;
+    const { every, count, until } = ruleOf((fields.recurrence as string[])[0])!;
     const { recurrence: _, ...own } = fields;
     const [start, end] = [timeOf(fields, "start"), timeOf(fields, "end")];
-    const nth = (date: string, n: number) => (rule[1] === "YEARLY" ? `${Number(date.slice(0, 4)) + n}${date.slice(4)}` : addDays(date, n * (rule[1] === "DAILY" ? 1 : 7)));
-    const later = (time: Time, n: number): Time => {
-      if (time.date) return { date: nth(time.date, n) };
-      const wall = wallOf(Date.parse(time.dateTime!), time.timeZone!);
-      return { ...time, dateTime: new Date(moment(nth(wall.slice(0, 10), n) + wall.slice(10), time.timeZone!)).toISOString() };
+    const nth = (date: string, n: number): string | undefined => {
+      if (every === "DAILY" || every === "WEEKLY") return addDays(date, n * (every === "DAILY" ? 1 : 7));
+      const [year, month, day] = date.split("-").map(Number);
+      const months = year * 12 + month - 1 + n * (every === "MONTHLY" ? 1 : 12);
+      const later = [String(Math.floor(months / 12)), String((months % 12) + 1).padStart(2, "0"), String(day).padStart(2, "0")].join("-");
+      const at = Date.parse(`${later}T00:00:00Z`);
+      return !Number.isNaN(at) && new Date(at).toISOString().startsWith(later) ? later : undefined;
     };
-    return Array.from({ length: Number(rule[2]) }, (_, n) => {
-      const original = later(start, n);
-      const key = (original.date ?? original.dateTime!.slice(0, 19) + "Z").replace(/[-:]/g, "");
-      return { id: `${id}_${key}`, fields: { ...own, start: original, end: later(end, n), recurringEventId: id, originalStartTime: this.shown(original), iCalUID: own.iCalUID ?? `${id}@calendar.example.com` } };
-    });
+    const wall = start.date ? undefined : wallOf(Date.parse(start.dateTime!), start.timeZone!);
+    const length = start.date ? (Date.parse(end.date!) - Date.parse(start.date)) / DAY : Date.parse(end.dateTime!) - Date.parse(start.dateTime!);
+    const instances: { id: string; fields: Fields }[] = [];
+    for (let n = 0; n < 20_000 && instances.length < (count ?? Infinity); n++) {
+      const date = nth(start.date ?? wall!.slice(0, 10), n);
+      if (date === undefined) continue;
+      const at = wall === undefined ? undefined : moment(date + wall.slice(10), start.timeZone!);
+      // 20270330, or 20270331T035959Z.
+      const key = (at === undefined ? date : `${new Date(at).toISOString().slice(0, 19)}Z`).replace(/[-:]/g, "");
+      if (until !== undefined && key > until) break;
+      const original: Time = at === undefined ? { date } : { ...start, dateTime: new Date(at).toISOString() };
+      const last: Time = at === undefined ? { date: addDays(date, length) } : { ...end, dateTime: new Date(at + length).toISOString() };
+      instances.push({ id: `${id}_${key}`, fields: { ...own, start: original, end: last, recurringEventId: id, originalStartTime: this.shown(original), iCalUID: own.iCalUID ?? `${id}@calendar.example.com` } });
+    }
+    return instances;
   }
 
   // v3/reference/events: a time has an offset, or names its zone; timeZone of a list

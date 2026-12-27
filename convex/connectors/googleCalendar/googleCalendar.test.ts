@@ -572,8 +572,10 @@ describe("the Connector", () => {
     expect(own.flatMap((path) => sources[path].match(/\bsendUpdates.*?[,}]/g) ?? [])).toEqual(['sendUpdates: "none",', 'sendUpdates: "none",']);
     for (const path of own) {
       expect([path, /PUT|XMLHttpRequest|WebSocket|sendBeacon|EventSource|"use node"|console\./.exec(sources[path])?.[0]]).toEqual([path, undefined]);
-      expect([path, /sendNotifications|supportsAttachments|conferenceData|attendees:|attachments:|reminders:|recurrence:/.exec(sources[path])?.[0]]).toEqual([path, undefined]);
+      expect([path, /sendNotifications|supportsAttachments|conferenceData|attendees:|attachments:|reminders:/.exec(sources[path])?.[0]]).toEqual([path, undefined]);
     }
+    // One line writes a rule, for a new series.
+    expect(own.flatMap((path) => sources[path].match(/recurrence:/g) ?? [])).toHaveLength(1);
   });
 });
 

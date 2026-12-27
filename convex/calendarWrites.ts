@@ -11,7 +11,7 @@ import { internal } from "./_generated/api";
 import { enabledCalendarConnectors } from "./connectors";
 import { WriteRefusal, type CalendarWrites, type OneCalendar, type WriteRefusalKind, type Written } from "./connectors/types";
 import { beginWrite, changeIdValidator, forgetOldChanges, renewSwitch as renew, settleWrite, type BegunWrite, type WriteResult } from "./lib/calendarChanges";
-import { calendarIdValidator } from "./lib/calendarCopy";
+import { calendarIdValidator, KEPT_AT_ONCE } from "./lib/calendarCopy";
 import { changeOf } from "./lib/calendarEvents";
 import { inTime } from "./lib/inTime";
 
@@ -32,7 +32,20 @@ export const settle = internalMutation({
   },
 });
 
-async function ask(writes: CalendarWrites, calendar: OneCalendar, write: BegunWrite["write"]): Promise<Written> {
+type SeriesWrite = Extract<BegunWrite["write"], { kind: "addSeries" | "removeSeries" }>;
+
+const isOfSeries = (write: BegunWrite["write"]): write is SeriesWrite => write.kind === "addSeries" || write.kind === "removeSeries";
+
+// A whole series, in one write. The copy takes the occurrences that are on its days.
+async function askForSeries(writes: CalendarWrites, calendar: OneCalendar, write: SeriesWrite, days: BegunWrite["days"]): Promise<WriteResult> {
+  if (write.kind === "removeSeries") return (await writes.removeSeries(calendar, write)).isDone ? { status: "sent", series: [] } : { status: "failed", reason: "changed" };
+  const { version, occurrences, isLater } = await writes.addSeries(calendar, write.event);
+  const series = occurrences.slice(0, KEPT_AT_ONCE).flatMap((raw) => changeOf(raw, { timeZone: calendar.timeZone, right: "write" }, days, Date.now()) ?? []);
+  if (series.some(({ seriesId }) => seriesId !== write.event.id)) throw new Error("The service gave Events of another series than the one that was asked for");
+  return { status: "sent", series: series.filter(({ event }) => event), version: version || undefined, isLater };
+}
+
+async function ask(writes: CalendarWrites, calendar: OneCalendar, write: Exclude<BegunWrite["write"], SeriesWrite>): Promise<Written> {
   switch (write.kind) {
     case "add":
       return await writes.add(calendar, write.event);
@@ -48,11 +61,10 @@ async function ask(writes: CalendarWrites, calendar: OneCalendar, write: BegunWr
 async function carryOut({ connectorId, externalId, timeZone, days, write }: BegunWrite): Promise<WriteResult> {
   const writes = enabledCalendarConnectors(env).find((c) => c.id === connectorId)?.writes;
   if (!writes) return { status: "failed", reason: "notAllowed" };
-  const written = await inTime(
-    SENT_WITHIN_MS,
-    () => new WriteRefusal("notKnown"),
-    () => ask(writes, { externalId, timeZone }, write),
-  );
+  const calendar = { externalId, timeZone };
+  const answered = async <Answer>(asks: () => Promise<Answer>): Promise<Answer> => await inTime(SENT_WITHIN_MS, () => new WriteRefusal("notKnown"), asks);
+  if (isOfSeries(write)) return await answered(() => askForSeries(writes, calendar, write, days));
+  const written = await answered(() => ask(writes, calendar, write));
   const change = changeOf(written.now, { timeZone, right: "write" }, days, Date.now()) ?? undefined;
   const id = write.kind === "add" ? write.event.id : write.was.id;
   if (change && change.externalId !== id) throw new Error("The service gave another Event than the one that was asked for");

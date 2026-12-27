@@ -4,6 +4,7 @@
 import { ConvexError } from "convex/values";
 import type { ChangedFields, KnownEvent, TimeAsked } from "../connectors/types";
 import { MAX_EVENT_NOTES, MAX_EVENT_PLACE, MAX_EVENT_TITLE, plainText, type CopiedEvent } from "./calendarEvents";
+import { parseRepeats, type EventRepeats } from "./calendarRepeats";
 import { isDay } from "./calendarRules";
 import { dayOf, isTimeZone, minutesOfDay, momentsAt } from "./repeat";
 
@@ -15,7 +16,8 @@ export type WallTime = { day: number; minutes: number };
 // The first and the last day of one that lasts all day, both days of the Event; or
 // two times by the clocks of one time zone, which goes with them by its name.
 export type AskedTimes = { firstDay: number; lastDay: number } | { start: WallTime; end: WallTime; timeZone: string };
-export type AskedEvent = { title: string; place?: string; notes?: string; when: AskedTimes; memberIds: string[] };
+// `when` is that of the first one, for an Event that repeats.
+export type AskedEvent = { title: string; place?: string; notes?: string; when: AskedTimes; repeats?: EventRepeats; memberIds: string[] };
 
 type Parts = Record<string, unknown>;
 const partsOf = (raw: unknown): Parts => (typeof raw === "object" && raw !== null ? (raw as Parts) : {});
@@ -72,15 +74,23 @@ function wordsFrom({ title, place, notes, memberIds }: Parts) {
 
 // An Event as it was asked for, or a refusal that says what to change.
 export function parseAsked(raw: unknown): AskedEvent {
-  const { title: rawTitle, when } = partsOf(raw);
+  const { title: rawTitle, when: rawWhen, repeats } = partsOf(raw);
   if (textFrom(rawTitle, "A title", MAX_EVENT_TITLE) === undefined) throw new ConvexError(NO_TITLE);
   const { title, ...rest } = wordsFrom(partsOf(raw));
-  return { title: title!, ...rest, when: timesFrom(when) };
+  const when = timesFrom(rawWhen);
+  return { title: title!, ...rest, when, ...(repeats !== undefined && { repeats: parseRepeats(repeats, when) }) };
 }
+
+// How an Event with these times repeats, as it was typed. For the words in the form, which
+// tell what comes of it before anything else of the Event is there.
+export const parseRepeating = (when: unknown, repeats: unknown): { when: AskedTimes; repeats: EventRepeats } => {
+  const times = timesFrom(when);
+  return { when: times, repeats: parseRepeats(repeats, times) };
+};
 
 // An Event as somebody wants it who saw one that is there. Without `when` its times stay
 // as they are. parseChange says what is different in it.
-export type WantedEvent = Omit<AskedEvent, "when" | "title"> & Partial<Pick<AskedEvent, "when" | "title">>;
+export type WantedEvent = Omit<AskedEvent, "when" | "title" | "repeats"> & Partial<Pick<AskedEvent, "when" | "title">>;
 export function parseWanted(raw: unknown): WantedEvent {
   const { when } = partsOf(raw);
   return { ...wordsFrom(partsOf(raw)), ...(when !== undefined && { when: timesFrom(when) }) };

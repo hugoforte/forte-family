@@ -307,7 +307,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: at(0, 12) });
   vi.stubEnv("CONNECTORS", "fake");
   const nothing = () => Promise.reject(new Error("No test here asks the service"));
-  const writes = { add: nothing, change: nothing, remove: nothing, restore: nothing };
+  const writes = { add: nothing, change: nothing, remove: nothing, restore: nothing, addSeries: nothing, removeSeries: nothing };
   CALENDAR_CONNECTORS.fake = { id: "fake", name: "Fake Calendar", area: "calendar", arrives: { kind: "poll", everyMinutes: 15 }, read: nothing, writes };
 });
 afterEach(() => {

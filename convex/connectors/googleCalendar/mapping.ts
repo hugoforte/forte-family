@@ -18,6 +18,7 @@ import {
   type ImportedEvent,
   type KnownEvent,
   type NewEvent,
+  type NewSeries,
   type TimeAsked,
   type Written,
 } from "../types";
@@ -215,6 +216,37 @@ export function eventFor({ id, title, place, notes, when, isFor }: NewEvent) {
       : { start: wallTimeOf(when.start, when.timeZone), end: wallTimeOf(when.end, when.timeZone) }),
     extendedProperties: { private: { [IS_FOR]: isFor.join(",") } },
   };
+}
+
+const FREQUENCIES = { day: "DAILY", week: "WEEKLY", month: "MONTHLY", year: "YEARLY" } as const;
+
+// The rule of a series, for its field `recurrence`
+// (https://developers.google.com/workspace/calendar/api/concepts/events-calendars). The day
+// of the week, the month or the year is that of the first one (RFC 5545, 3.3.10).
+//
+// It names the last day and never a number of times: whether Google counts a month without
+// a 31st, its pages do not say. The value of UNTIL "MUST have the same value type as the
+// DTSTART property": a day for one that lasts all day. For one with times it "MUST be
+// specified as a date with UTC time" (the same), and here it is the last second of that day
+// by the clocks of the time zone.
+function ruleFor(when: NewSeries["when"], { every, until }: NewSeries["repeats"]): string {
+  const written = (at: number) => new Date(at).toISOString().replace(/[-:]|\.\d+/g, "");
+  const last = "firstDay" in when ? written(until * DAY_MS).slice(0, 8) : written(atMinutes(until + 1, 0, when.timeZone) - 1000);
+  return `RRULE:FREQ=${FREQUENCIES[every]};UNTIL=${last}`;
+}
+
+// A new series: the first Event with the rule beside it. The name of its time zone goes
+// with whole days too: "for recurring events this field is required and specifies the time
+// zone in which the recurrence is expanded" (Events, start.timeZone).
+export function seriesFor({ repeats, ...first }: NewSeries, calendarZone: string) {
+  const { start, end, ...rest } = eventFor(first);
+  return { ...rest, start: { timeZone: calendarZone, ...start }, end: { timeZone: calendarZone, ...end }, recurrence: [ruleFor(first.when, repeats)] };
+}
+
+// The occurrences that a series has, without those that are deleted by now.
+export async function occurrencesFrom(items: readonly unknown[], timeZone: string): Promise<ImportedEvent[]> {
+  const changes = (await Promise.all(items.map((item) => changesFrom(item, timeZone, false)))).flat();
+  return changes.flatMap((change) => ("isGone" in change ? [] : [change]));
 }
 
 // The new Event as Google has it.

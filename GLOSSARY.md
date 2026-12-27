@@ -93,7 +93,7 @@ One of the Family's calendars on Google Calendar that the app shows, such as the
 _Avoid_: Feed, schedule, agenda
 
 **Event**:
-Something on one of the Family's calendars, seen by the Members that calendar is shown to. It lives on Google Calendar; the app has a **copy** that it can throw away and read again. A Parent adds, changes or deletes one in the app on a calendar that the app **may change**, which a Parent turns on for each calendar, and can **take it back** for 30 days. A Child does so with an Event of their own: one for them alone that they added, for as long as nobody else changed it. For any other they ask a Parent with a Proposal. Of an Event that repeats, the app changes one occurrence alone. It is for the Members it names, or for the whole Family when it names none. A Task's due date is not an Event.
+Something on one of the Family's calendars, seen by the Members that calendar is shown to. It lives on Google Calendar; the app has a **copy** that it can throw away and read again. A Parent adds, changes or deletes one in the app on a calendar that the app **may change**, which a Parent turns on for each calendar, and can **take it back** for 30 days. A Child does so with an Event of their own: one for them alone that they added, for as long as nobody else changed it. For any other they ask a Parent with a Proposal. One that **repeats** always has an end when it is added in the app; the app then changes one occurrence alone, and takes back all of them or none. It is for the Members it names, or for the whole Family when it names none. A Task's due date is not an Event.
 _Avoid_: Appointment, booking
 
 **Busy**:

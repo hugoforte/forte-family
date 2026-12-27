@@ -298,7 +298,7 @@ test("an Event that a Parent adds is in the week at once, once, a Child sees it 
   expect(asked).toEqual([expect.stringMatching(/^Delete this Event from “Family”\?/), "Bring the Event back to the calendar?"]);
 });
 
-test("a Child adds and deletes an Event of their own at once, and one for everyone is there only after a Parent's yes", async ({ signedIn }) => {
+test("a Child adds and deletes an Event of their own at once, and one for everyone that repeats is there only after a Parent's yes, until the Parent takes all of it back", async ({ signedIn }) => {
   test.slow();
   const child = await signedIn("child");
   child.on("dialog", (dialog) => void dialog.accept());
@@ -325,6 +325,10 @@ test("a Child adds and deletes an Event of their own at once, and one for everyo
   await form.getByLabel("What").fill(everyones);
   await form.getByLabel("Sam Example").uncheck();
   await expect(form.getByText("A Parent has to say yes to this first.")).toBeVisible();
+  await form.getByLabel("Repeats").selectOption("Every week");
+  await form.getByLabel("It ends").selectOption("After…");
+  await form.getByLabel("Times").fill("3");
+  await expect(form.getByText(/^Every \w+day until .+, 3 times\.$/)).toBeVisible();
   await expectPhoneLayout(child);
   await form.getByRole("button", { name: "Ask a Parent" }).click();
   await expect(child).toHaveURL(/\/calendar\/asked$/);
@@ -340,18 +344,42 @@ test("a Child adds and deletes an Event of their own at once, and one for everyo
   await expect(inWeek(parent, everyones)).toHaveCount(0);
   await parent.goto("/proposals");
   // The oldest first: an earlier run of this test may have left one.
-  const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: "Add an Event for the whole Family" }).last();
+  const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: "Add an Event that repeats for the whole Family" }).last();
   await waiting.getByRole("button", { name: "See the Event" }).click();
   await expect(waiting).toContainText(everyones);
+  await expect(waiting).toContainText(/Every \w+day until .+, 3 times/);
   await expectPhoneLayout(parent);
   await waiting.getByRole("button", { name: "Approve" }).click();
-  await expect(parent.getByText("Add an Event for the whole Family: Done.")).toBeVisible();
+  await expect(parent.getByText("Add an Event that repeats for the whole Family: Done.")).toBeVisible();
   await expect(asked).toContainText("Pat Example said yes. The Event is on the calendar.");
   await parent.goto(address);
   await expect(inWeek(parent, everyones)).toHaveCount(1);
+  await parent.getByRole("link", { name: "Next week" }).click();
+  await expect(parent).not.toHaveURL(address);
+  const second = parent.url();
+  await expect(inWeek(parent, everyones)).toHaveCount(1);
   await parent.goto("/activity");
-  await expect(parent.getByRole("list", { name: "Activity" }).getByText("Add an Event for the whole Family").first()).toBeVisible();
+  await expect(parent.getByRole("list", { name: "Activity" }).getByText("Add an Event that repeats for the whole Family").first()).toBeVisible();
   await expect(parent.getByText(everyones)).toHaveCount(0);
+
+  // All of it goes again with one tap.
+  const questions: string[] = [];
+  parent.on("dialog", (dialog) => {
+    questions.push(dialog.message());
+    void dialog.accept();
+  });
+  await parent.goto("/calendar/changes");
+  const changes = parent.getByRole("list", { name: "Changes, the newest first" }).getByRole("listitem").filter({ hasText: everyones });
+  await changes.first().getByRole("button", { name: /^Take it back/ }).click();
+  await expect(changes).toHaveCount(2);
+  await expect(changes.nth(1)).toContainText("Taken back.");
+  await expectPhoneLayout(parent);
+  expect(questions).toEqual(["Delete all 3 Events that were added, the past ones too? They cannot be brought back here."]);
+  for (const week of [address, second]) {
+    await parent.goto(week);
+    await expect(parent.getByRole("list", { name: /^The week, / })).toBeVisible();
+    await expect(inWeek(parent, everyones)).toHaveCount(0);
+  }
 });
 
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {

@@ -1,14 +1,18 @@
+import type { EventRepeats } from "../../convex/lib/calendarRepeats";
 import { firstNames } from "./calendarUi";
+import { repeatsLines } from "../lib/eventRepeats";
 import { timesThere, whenLines, type Occurrence } from "../lib/week";
 
 // An Event in a few lines: beside the form of somebody who was too late with theirs, and
 // in the list of what the app changed.
 
-export type EventTold = Occurrence & { title?: string; place?: string; notes?: string; who: readonly { name: string }[] };
+// `repeats` of a whole series, with the times of its first Event.
+export type EventTold = Occurrence & { title?: string; place?: string; notes?: string; repeats?: EventRepeats; who: readonly { name: string }[] };
 
 const factsOf = (e: EventTold, zone: string, now: number): { name: string; lines: string[] }[] => [
   { name: "What", lines: [e.title ?? "No title"] },
   { name: "When", lines: [...whenLines(e, zone, now), timesThere(e, zone) ?? []].flat() },
+  { name: "Repeats", lines: e.repeats ? repeatsLines(e.repeats) : [] },
   { name: "Place", lines: [e.place ?? []].flat() },
   { name: "Note", lines: [e.notes ?? []].flat() },
   { name: "For", lines: [firstNames(e.who) || "the whole Family"] },

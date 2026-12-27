@@ -1,12 +1,14 @@
 // The words for what the app writes to the Family's calendars, and for why a write came
 // to nothing (convex/lib/calendarChanges.ts).
+import { SERIES_CHANGED } from "../../convex/lib/calendarRepeats";
 
 export type WriteKind = "add" | "change" | "delete" | "restore";
 
 const DONE: Record<WriteKind, string> = { add: "added", change: "changed", delete: "deleted", restore: "brought back" };
 
-// Why nothing was written, and what to do.
-export function failureWords(kind: WriteKind, reason: string | undefined): string {
+// Why nothing was written, and what to do. isSeries: to a whole series.
+export function failureWords(kind: WriteKind, reason: string | undefined, isSeries = false): string {
+  if (isSeries && kind === "delete" && reason === "changed") return SERIES_CHANGED;
   const nothing = `so nothing was ${DONE[kind]}`;
   switch (reason) {
     case "notAllowed":

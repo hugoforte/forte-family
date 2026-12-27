@@ -4,8 +4,9 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { parseAsked, type AskedEvent } from "../../convex/lib/calendarAsks";
-import { isWaiting } from "../../convex/lib/calendarRules";
+import { parseAsked, parseRepeating, type AskedEvent } from "../../convex/lib/calendarAsks";
+import type { EventRepeats } from "../../convex/lib/calendarRepeats";
+import { isWaiting, MAX_TIMES_ALONE } from "../../convex/lib/calendarRules";
 import { dayOf } from "../../convex/lib/repeat";
 import { CalendarDot, seenByNames, seenByWords } from "../design/calendarUi";
 import { Empty } from "../design/Empty";
@@ -13,11 +14,12 @@ import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { NOT_KNOWN } from "../lib/eventWrites";
-import { askedFrom, blankEvent, comesTwice, isForNobodyYet, startsFor, type TypedEvent } from "../lib/newEvent";
+import { askedFrom, blankEvent, comesTwice, isForNobodyYet, repeatsFrom, startsFor, type TypedEvent } from "../lib/newEvent";
 import { deviceTimeZone } from "../lib/time";
 import { addressOfWeek, dayFrom } from "../lib/week";
 import { EventFields, SendButtons } from "./EventFields";
 import { FILLED, FROM_VISIT, useOpenEvent } from "./openEvent";
+import { RepeatsFields } from "./RepeatsFields";
 import { useSending } from "./sentWrites";
 
 type Calendars = FunctionReturnType<typeof api.calendar.addTo>;
@@ -74,6 +76,17 @@ const LOST_CALENDAR = "The calendar you picked takes no Events from the app any 
 const NO_CALENDAR = "Pick the calendar that it goes on.";
 const FOR_NOBODY = "Say who it is for: the whole Family, or some of you by name.";
 
+// How the Event repeats as it is typed, or what to change; nothing for one that does not.
+function readRepeats(typed: TypedEvent, zone: string): EventRepeats | string | undefined {
+  const asked = repeatsFrom(typed.repeats);
+  if (!asked) return undefined;
+  try {
+    return parseRepeating(askedFrom(typed, zone).when, asked).repeats;
+  } catch (err) {
+    return userMessage(err);
+  }
+}
+
 function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"members">; calendars: Calendars; members: Members; isKept: boolean }) {
   const store = useOpenEvent();
   const { unsaved, change, close } = store;
@@ -91,7 +104,10 @@ function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"member
   // Those that left the Family since are not picked any more.
   const memberIds = typed.memberIds.filter((id) => members.some(({ _id }) => _id === id));
   const isForNobody = isForNobodyYet({ ...typed, memberIds });
-  const isWish = calendar !== undefined && !isForNobody && isWaiting(calendar.waits, viewer._id, memberIds);
+  const repeats = readRepeats(typed, zone);
+  const times = typeof repeats === "object" ? repeats.times : undefined;
+  const isWish = calendar !== undefined && !isForNobody && isWaiting(calendar.waits, viewer._id, memberIds, times);
+  const isTooOften = isWish && !isWaiting(calendar.waits, viewer._id, memberIds);
 
   // It opens at its top, and the heading takes the focus, not the first field,
   // which would bring up a phone's keyboard over the form.
@@ -112,7 +128,7 @@ function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"member
     }
     let event: AskedEvent;
     try {
-      event = parseAsked(askedFrom({ ...typed, memberIds }, zone));
+      event = parseAsked({ ...askedFrom({ ...typed, memberIds }, zone), repeats: repeatsFrom(typed.repeats) });
     } catch (err) {
       change({ error: userMessage(err) });
       return;
@@ -162,6 +178,9 @@ function EventForm({ viewer, calendars, members, isKept }: { viewer: Doc<"member
           zone={zone}
           isTwice={[typed.starts, typed.ends].some((time) => comesTwice(time, zone))}
           waits={viewer.role === "child" && calendar && !isForNobody && !isNotKnown ? isWish : undefined}
+          because={isTooOften ? `, because it repeats more than ${MAX_TIMES_ALONE} times` : undefined}
+          // A Visit is one appointment.
+          repeats={!isFromVisit && <RepeatsFields typed={typed.repeats} type={(to) => type({ repeats: to })} read={repeats} isLocked={isLocked} />}
           calendar={
             <div className="flex flex-col gap-2">
               <label className="field">

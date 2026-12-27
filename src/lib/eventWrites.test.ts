@@ -16,6 +16,9 @@ it("says of each way to fail that nothing was done, or what became of the Event"
   }
   expect(failureWords("change", "changed")).toBe("Somebody else changed the Event first, so nothing was changed. Look at it as it is now.");
   expect(failureWords("delete", "notTaken")).toBe("The calendar did not take that, so nothing was deleted.");
+  // Of a whole series, one changed occurrence is enough. Its other ways to fail are the same.
+  const ofSeries = "Somebody changed one of these Events, or all of them, so nothing was deleted. You can still delete them in the calendar itself.";
+  expect(["changed", "notTaken"].map((reason) => failureWords("delete", reason, true))).toEqual([ofSeries, failureWords("delete", "notTaken")]);
   // One that was to be added can be added again.
   expect(["add", "change"].map((kind) => failureWords(kind as WriteKind, "gone"))).toEqual(["The Event was added, and somebody has deleted it since. Add it again if you still want it.", "The Event is no longer on the calendar, so nothing was changed."]);
   expect(KINDS.map((kind) => NOT_KNOWN[kind].includes("Try again"))).toEqual([true, true, true, true]);

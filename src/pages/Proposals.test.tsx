@@ -178,6 +178,7 @@ describe("a Proposal about an Event", () => {
 
   it.each([
     ["add", { ask: "add", now: undefined }, /This would be added.*Harbor Field/, /The Event now|Before|series/],
+    ["add a series, how often and until when,", { ask: "add", now: undefined, then: event({ repeats: { every: "week", until: dayOf("2027-03-30"), times: 13 } }) }, /This would be added.*RepeatsEvery Tuesday until March 30, 13 times/, /The Event now/],
     ["delete", { ask: "delete", then: undefined, isOccurrence: true }, /Only this one of a series\. The others stay as they are\.This would be deleted.*Mill Park/, /What would change/],
   ])("says what a wish to %s would do", (_, over, says, not) => {
     state.proposed = { a: wish(over) };
