@@ -97,7 +97,8 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
     put({ message: null });
     try {
       const { status } = await send({ projectId: id, finished: !isFinished });
-      put({ message: status === "proposed" ? PROPOSED : isFinished ? "This Project is open again." : "This Project is finished." });
+      // Of a finished one the page says so by itself.
+      put({ message: status === "proposed" ? PROPOSED : isFinished ? "This Project is open again." : null });
     } catch (err) {
       failed(err);
     }
@@ -154,15 +155,16 @@ function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, on
   return (
     <>
       <div className="page-head">
-        <h1>
-          <ProjectDot calendar={project} /> <span dir="auto">{project.name}</span>
-        </h1>
-        <p className="meta">{facts.join(" · ")}</p>
+        <h1 dir="auto">{project.name}</h1>
       </div>
+      {/* Not in the head, where a theme has a color and a picture of its own. */}
+      <p className="meta">
+        <ProjectDot calendar={project} /> {facts.join(" · ")}
+      </p>
       <PageMessage message={message} takesFocus />
       <p role="status" className="sr-only">{said}</p>
       <NoConnection saving={(unsaved || isSending) && "No connection. What you changed is saved as soon as there is one: keep this page open."} />
-      {isFinished && <p className="form-msg status-msg">This Project is finished. Its open Tasks are on no other list.</p>}
+      {isFinished && <p role="status" className="form-msg status-msg">This Project is finished. Its open Tasks are on no other list.</p>}
       <div ref={frame} className="columns">
         <div className="col">
           {project.add !== "refuse" && (!isFinished || typed.title.trim() !== "") && <NewTaskForm viewer={viewer} asks={project.add === "propose"} pathname={pathname} into={{ project }} />}

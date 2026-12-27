@@ -346,7 +346,7 @@ describe("the page of a Project", () => {
     const router = show();
     await follow(/^Buy green paint/);
     expect(router.state.location.pathname).toBe("/tasks/task/paint");
-    expect(screen.getByRole("link", { name: "Paint the shed" })).toHaveAttribute("href", "/tasks/project/shed");
+    expect(screen.getByRole("link", { name: "Open the Project" })).toHaveAttribute("href", "/tasks/project/shed");
     await follow("Back to Project");
     expect(router.state.location.pathname).toBe("/tasks/project/shed");
   });
@@ -626,6 +626,7 @@ describe("the end of a Project", () => {
     expect(router.state.location.pathname).toBe("/tasks/projects");
     expect(router.state.historyAction).toBe("REPLACE");
     expect(screen.getByRole("status")).toHaveTextContent("“Paint the shed” was deleted.");
+    expect(screen.getByRole("status")).toHaveFocus();
     expect(rows("Projects")).toHaveLength(3);
   });
 

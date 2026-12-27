@@ -145,6 +145,11 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete }: ViewProps)
         )}
         {task.tick !== "allow" && task.isDone && <p className="row-title">{doneText(task, now)}</p>}
         <TaskFacts task={task} viewer={viewer} />
+        {task.project && (
+          <Link to={`/tasks/project/${task.project._id}`} className="text-link">
+            Open the Project
+          </Link>
+        )}
         {task.tick === "propose" && (
           <button type="button" onClick={onAsk} className="btn btn-secondary btn-inline">
             {task.isDone ? "Ask a Parent to open it again" : "Ask a Parent to mark it done"}

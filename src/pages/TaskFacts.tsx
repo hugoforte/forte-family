@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useNow } from "../design/notices";
 import { ProjectDot } from "../design/tasksUi";
@@ -22,22 +21,10 @@ export function TaskFacts({ task, viewer, withTitle = false }: { task: Task; vie
       {withTitle && <Fact name="Task">{task.title}</Fact>}
       {project && (
         <Fact name="Project">
-          <ProjectDot calendar={project} />{" "}
-          {/* No way out of a form that is not saved. */}
-          {withTitle ? (
-            <span dir="auto">{project.name}</span>
-          ) : (
-            <Link to={`/tasks/project/${project._id}`} dir="auto" className="text-link">
-              {project.name}
-            </Link>
-          )}
-          {section && (
-            <>
-              , <span dir="auto">{section.name}</span>
-            </>
-          )}
+          <ProjectDot calendar={project} /> <span dir="auto">{project.name}</span>
         </Fact>
       )}
+      {section && <Fact name="Section">{section.name}</Fact>}
       <Fact name="For">{you(task.assignee, viewer) ?? "Anyone"}</Fact>
       <Fact name="Due">
         {due || "No date"}

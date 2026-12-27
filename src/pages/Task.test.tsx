@@ -604,12 +604,13 @@ describe("a Task and its Project", () => {
   it("says which it is in and leads there, also once that is finished", () => {
     inside("shed", { sectionId: "buy", ownerId: "kim" });
     show("/tasks/task/paint");
-    expect(facts()).toEqual({ Project: " Paint the shed, Buy", For: "You", Due: "No date", "Seen by": "Everyone", "Added by": "Kim Marlowe" });
-    expect(screen.getByRole("link", { name: "Paint the shed" })).toHaveAttribute("href", "/tasks/project/shed");
+    expect(facts()).toEqual({ Project: " Paint the shed", Section: "Buy", For: "You", Due: "No date", "Seen by": "Everyone", "Added by": "Kim Marlowe" });
+    expect(screen.getByRole("link", { name: "Open the Project" })).toHaveAttribute("href", "/tasks/project/shed");
     cleanup();
     inside("trip", { sectionId: "gone" });
     show("/tasks/task/paint");
     expect(facts().Project).toBe(" Trip to the lake");
+    expect(facts()).not.toHaveProperty("Section");
   });
 
   it("is seen as the Project is, whoever added it", () => {
