@@ -38,6 +38,8 @@ import type * as lib_accessRules from "../lib/accessRules.js";
 import type * as lib_activity from "../lib/activity.js";
 import type * as lib_agentToken from "../lib/agentToken.js";
 import type * as lib_aiWorkRules from "../lib/aiWorkRules.js";
+import type * as lib_aisleWords from "../lib/aisleWords.js";
+import type * as lib_aisles from "../lib/aisles.js";
 import type * as lib_calendarAccess from "../lib/calendarAccess.js";
 import type * as lib_calendarCopy from "../lib/calendarCopy.js";
 import type * as lib_calendarEvents from "../lib/calendarEvents.js";
@@ -156,6 +158,8 @@ declare const fullApi: ApiFromModules<{
   "lib/activity": typeof lib_activity;
   "lib/agentToken": typeof lib_agentToken;
   "lib/aiWorkRules": typeof lib_aiWorkRules;
+  "lib/aisleWords": typeof lib_aisleWords;
+  "lib/aisles": typeof lib_aisles;
   "lib/calendarAccess": typeof lib_calendarAccess;
   "lib/calendarCopy": typeof lib_calendarCopy;
   "lib/calendarEvents": typeof lib_calendarEvents;

@@ -31,8 +31,13 @@ export type Item = {
   gotAt?: number;
   gotBy?: string;
   timesBought: number;
-  // One more each time that it is put on, changed or taken off. A tick is none.
+  // One more each time that it is put on, changed or taken off. A tick is none, and
+  // another Aisle is none.
   version: number;
+  // Where somebody put it. Absent while the list of words says it (aisleWords.ts).
+  aisle?: string;
+  // Somebody does not want it offered again.
+  isLeftOut?: boolean;
 };
 
 export type ItemFields = { name: string; amount?: string };
@@ -54,6 +59,13 @@ export function parseItem(raw: unknown): ItemFields {
 export function parseGotIds(raw: unknown): string[] {
   if (!Array.isArray(raw) || raw.length > MAX_ITEMS || !raw.every((id) => typeof id === "string" && id !== "")) throw new ConvexError("Expected the ids of Items");
   return [...new Set(raw as string[])];
+}
+
+// A pasted list, one Item a line.
+export function parseItems(raw: unknown): ItemFields[] {
+  const { items } = asObject(raw);
+  if (!Array.isArray(items) || items.length === 0 || items.length > MAX_ITEMS) throw new ConvexError(`Expected 1 to ${MAX_ITEMS} Items`);
+  return items.map(parseItem);
 }
 
 // --- Who does what. -----------------------------------------------------------
@@ -82,17 +94,37 @@ export const mayTick = ({ kind, level }: Pick<Viewer, "kind" | "level">): boolea
 
 export const isGotLately = (item: Pick<Item, "status" | "gotAt">, now: number): boolean => item.status === "got" && (item.gotAt ?? 0) > now - GOT_SHOWN_MS;
 
-// Put on the list, or on it again: as it is typed now, and by whoever types it.
-export const putOn = (was: Item | null, { name, amount }: ItemFields, by: Pick<Item, "addedBy" | "byAgent">, listedAt: number): Item => ({
-  name,
-  words: wordsOf(name),
-  ...(amount !== undefined && { amount }),
-  status: "open",
-  listedAt,
-  ...by,
-  timesBought: was?.timesBought ?? 0,
-  version: (was?.version ?? 0) + 1,
-});
+// Put on the list, or on it again: as it is typed now, and by whoever types it. It
+// keeps the Aisle that somebody gave it, but not with another name.
+export function putOn(was: Item | null, { name, amount, aisle }: ItemFields & { aisle?: string }, by: Pick<Item, "addedBy" | "byAgent">, listedAt: number): Item {
+  const words = wordsOf(name);
+  const where = aisle ?? (was?.words === words ? was.aisle : undefined);
+  return {
+    name,
+    words,
+    ...(amount !== undefined && { amount }),
+    status: "open",
+    listedAt,
+    ...by,
+    timesBought: was?.timesBought ?? 0,
+    version: (was?.version ?? 0) + 1,
+    ...(where !== undefined && { aisle: where }),
+    ...(was?.isLeftOut && { isLeftOut: true }),
+  };
+}
+
+// Bought this often, a thing is worth to be offered: twice may be chance.
+export const OFTEN = 3;
+// What was not on the list for this long is not bought often any more.
+export const AGAIN_MS = 90 * 24 * 60 * 60_000;
+export const MAX_AGAIN = 20;
+
+// What the Family buys often and is not on the list, the most often first.
+export const again = <T extends Item>(rows: readonly T[], now: number): T[] =>
+  rows
+    .filter((row) => row.timesBought >= OFTEN && !row.isLeftOut && row.status !== "open" && !isGotLately(row, now) && row.listedAt > now - AGAIN_MS)
+    .sort((a, b) => b.timesBought - a.timesBought || a.words.localeCompare(b.words))
+    .slice(0, MAX_AGAIN);
 
 // Whether an Item on the list gets the amount that somebody typed for it: only one
 // that has none, where nothing is lost.
@@ -119,9 +151,9 @@ export function ticked(was: Item | null, { version, got }: Tick, by: string | un
 // and should not come back as a suggestion.
 export const takenOff = (was: Item): Item | null => (was.timesBought === 0 ? null : { ...was, status: "away", version: was.version + 1 });
 
-// Which rows go so that there is room for one more.
-export function toForget<T extends Item>(rows: readonly T[], now: number): T[] {
-  const tooMany = rows.length + 1 - MAX_ITEMS;
+// Which rows go so that there is room for so many more.
+export function toForget<T extends Item>(rows: readonly T[], now: number, more = 1): T[] {
+  const tooMany = rows.length + more - MAX_ITEMS;
   if (tooMany <= 0) return [];
   return rows
     .filter((row) => row.status !== "open" && !isGotLately(row, now))

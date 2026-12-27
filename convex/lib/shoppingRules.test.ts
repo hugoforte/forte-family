@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import { ACCESS_LEVELS } from "./accessRules";
-import { askAs, decideItem, GOT_SHOWN_MS, isGotLately, mayTick, MAX_ITEM_AMOUNT, MAX_ITEM_NAME, MAX_ITEMS, parseGotIds, parseItem, putOn, takenOff, ticked, toForget, type Asker, type Item } from "./shoppingRules";
+import { again, AGAIN_MS, askAs, decideItem, GOT_SHOWN_MS, isGotLately, mayTick, MAX_AGAIN, MAX_ITEM_AMOUNT, MAX_ITEM_NAME, MAX_ITEMS, OFTEN, parseGotIds, parseItem, parseItems, putOn, takenOff, ticked, toForget, type Asker, type Item } from "./shoppingRules";
 
 const NOW = Date.UTC(2027, 0, 4, 12);
 const DAY = 24 * 60 * 60_000;
@@ -46,6 +46,12 @@ describe("what an Item may say", () => {
     [{ name: "Milk", amount: "y".repeat(MAX_ITEM_AMOUNT + 1) }, "An Item's amount is at most 120 characters"],
   ])("refuses %o without repeating it", (raw, said) => {
     expect(refusal(() => parseItem(raw))).toBe(said);
+  });
+
+  it("is the same in a pasted list, where one that is wrong refuses all", () => {
+    expect(parseItems({ items: [{ name: " Milk ", amount: "2 l" }, { name: "Bread", status: "got" }] })).toEqual([{ name: "Milk", amount: "2 l" }, { name: "Bread" }]);
+    for (const raw of [{}, { items: "Milk" }, { items: [] }, { items: Array.from({ length: MAX_ITEMS + 1 }, () => ({ name: "Milk" })) }]) expect(refusal(() => parseItems(raw))).toBe(`Expected 1 to ${MAX_ITEMS} Items`);
+    expect(refusal(() => parseItems({ items: [{ name: "Milk" }, { name: "" }] }))).toBe("An Item needs a name");
   });
 
   it("takes the ids of Got Items and nothing else", () => {
@@ -117,6 +123,44 @@ describe("an Item that is put on the list", () => {
   });
 });
 
+describe("the Aisle that somebody gave an Item", () => {
+  const frozen: Item = { ...away, aisle: "frozen", isLeftOut: true };
+  it("stays with the thing, and does not go along to another one", () => {
+    expect(putOn(frozen, { name: "MILK" }, {}, NOW)).toMatchObject({ aisle: "frozen", isLeftOut: true });
+    expect(putOn(frozen, { name: "Milk", aisle: "drinks" }, {}, NOW)).toMatchObject({ aisle: "drinks" });
+    expect(putOn(frozen, { name: "Bread" }, {}, NOW)).not.toHaveProperty("aisle");
+    expect(putOn(away, { name: "Milk" }, {}, NOW)).not.toHaveProperty("isLeftOut");
+    expect(ticked({ ...open, aisle: "frozen" }, { version: 1, got: true }, "theo", NOW).row).toMatchObject({ aisle: "frozen" });
+  });
+});
+
+describe("what the Family buys often", () => {
+  const bought = (words: string, timesBought: number, over: Partial<Item> = {}): Item => ({ ...away, name: words, words, timesBought, listedAt: NOW - DAY, ...over });
+  const offered = (...rows: Item[]) => again(rows, NOW).map(({ words }) => words);
+
+  it("is what was bought three times or more, the most often first", () => {
+    expect(offered(bought("tape", OFTEN - 1), bought("bread", OFTEN), bought("milk", 9), bought("apples", OFTEN))).toEqual(["milk", "apples", "bread"]);
+  });
+
+  it("leaves out what is on the list, what was got today, what nobody wants offered, and what is long ago", () => {
+    expect(
+      offered(
+        bought("milk", 9, { status: "open" }),
+        bought("eggs", 9, { status: "got", gotAt: NOW - DAY + 1 }),
+        bought("salt", 9, { isLeftOut: true }),
+        bought("skates", 9, { listedAt: NOW - AGAIN_MS }),
+        // Got yesterday, and nobody pressed "Done shopping".
+        bought("bread", 3, { status: "got", gotAt: NOW - DAY }),
+        bought("rice", 3, { listedAt: NOW - AGAIN_MS + 1 }),
+      ),
+    ).toEqual(["bread", "rice"]);
+  });
+
+  it(`is no more than ${MAX_AGAIN}`, () => {
+    expect(offered(...Array.from({ length: MAX_AGAIN + 5 }, (_, i) => bought(`thing ${i}`, 3 + i)))).toHaveLength(MAX_AGAIN);
+  });
+});
+
 describe("a tick", () => {
   // The row that was there, what is sent, what the page is told, and what the row
   // becomes; "as it was" where nothing is written.
@@ -177,5 +221,7 @@ describe("the most Items that are kept", () => {
     expect(toForget(rows.slice(1), NOW)).toEqual([]);
     expect(toForget(rows, NOW).map((r) => r.listedAt)).toEqual([3]);
     expect(toForget([...rows, old(9), old(9)], NOW).map((r) => r.listedAt)).toEqual([3, 4, 5]);
+    expect(toForget(rows, NOW, 2).map((r) => r.listedAt)).toEqual([3, 4]);
+    expect(toForget(rows, NOW, 0)).toEqual([]);
   });
 });

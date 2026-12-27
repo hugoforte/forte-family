@@ -991,9 +991,17 @@ export default defineSchema({
     timesBought: v.number(),
     // One more each time that it is put on, changed or taken off.
     version: v.number(),
+    // Where somebody put it (aisles.ts). Absent while the list of words says it.
+    aisle: v.optional(v.string()),
+    // True for one that is not offered again.
+    isLeftOut: v.optional(v.boolean()),
   })
     .index("by_words", ["words"])
-    .index("by_status_gotAt", ["status", "gotAt"]),
+    .index("by_status_gotAt", ["status", "gotAt"])
+    .index("by_status_timesBought", ["status", "timesBought"]),
+
+  // One row: the order of the Aisles, once somebody changed it.
+  foodSettings: defineTable({ aisles: v.array(v.string()) }),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

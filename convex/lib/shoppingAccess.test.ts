@@ -13,9 +13,10 @@ const sources = Object.fromEntries(
 const files = (pattern: RegExp) => Object.keys(sources).filter((path) => pattern.test(sources[path])).sort();
 
 describe("the way to the Shopping List", () => {
-  it("is lib/shopping.ts: no other file names the table", () => {
+  it("is lib/shopping.ts: no other file names its tables", () => {
     expect(Object.keys(sources)).toEqual(expect.arrayContaining(["shopping.ts", "mcp.ts", "worker.ts", "seed.ts", "lib/shoppingRules.ts"]));
     expect(files(/shoppingItems/)).toEqual(["lib/shopping.ts", "schema.ts"]);
+    expect(files(/foodSettings/)).toEqual(["lib/shopping.ts", "schema.ts"]);
   });
 
   // What an Agent, the Worker or the Activity would import to get at an Item. A new
@@ -26,7 +27,7 @@ describe("the way to the Shopping List", () => {
   });
 
   it("writes nothing into a log, and no word of an Item into a refusal", () => {
-    const own = ["shopping.ts", "lib/shopping.ts", "lib/shoppingRules.ts"];
+    const own = ["shopping.ts", "lib/shopping.ts", "lib/shoppingRules.ts", "lib/aisles.ts", "lib/aisleWords.ts"];
     for (const path of own) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text, or the name of one in this file, with nothing in it but a limit.

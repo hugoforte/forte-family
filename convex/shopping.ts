@@ -11,7 +11,7 @@ import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { applyOrPropose } from "./lib/proposals";
-import { addItem, finishShopping, hasFood, readList, tickItem, type AddItem, type ChangeItem } from "./lib/shopping";
+import { addItem, bringIn as bringInItems, finishShopping, hasFood, leaveOut as leaveOutItem, readAgain, readAisles, readList, takeBack as takeBackItems, tickItem, type AddItem, type BringIn, type ChangeItem } from "./lib/shopping";
 
 // Arguments that the app's code sees as T and Convex does not check. A handler
 // takes them as unknown, so the compiler lets it do nothing but parse them.
@@ -54,4 +54,39 @@ export const tick = mutation({
 export const done = mutation({
   args: { itemIds: v.array(v.string()) },
   handler: async (ctx, { itemIds }) => await finishShopping(ctx, await getCaller(ctx), itemIds),
+});
+
+// The order of the Aisles. Apart from the list, so that no phone reads it again at
+// each tick.
+export const aisles = query({
+  args: {},
+  handler: async (ctx) => await readAisles(ctx, await getCaller(ctx)),
+});
+
+export const orderAisles = mutation({
+  args: { aisle: v.string(), before: v.optional(v.string()) },
+  handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "aisles.order", args),
+});
+
+// What the Family buys often. The page asks once when it opens: a live answer would
+// be worked out again at every tick.
+export const again = query({
+  args: {},
+  handler: async (ctx) => await readAgain(ctx, await getCaller(ctx)),
+});
+
+// Not offered any more, or offered again.
+export const leaveOut = mutation({
+  args: { itemId: v.string(), isLeftOut: v.boolean() },
+  handler: async (ctx, args) => await leaveOutItem(ctx, await getCaller(ctx), args),
+});
+
+export const bringIn = mutation({
+  args: unchecked<BringIn>(),
+  handler: async (ctx, args: unknown) => await bringInItems(ctx, await getCaller(ctx), args),
+});
+
+export const takeBack = mutation({
+  args: { came: v.array(v.object({ itemId: v.string(), version: v.number() })) },
+  handler: async (ctx, { came }) => await takeBackItems(ctx, await getCaller(ctx), came),
 });
