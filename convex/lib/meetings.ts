@@ -36,6 +36,7 @@ import {
   type MeetingTime,
   type Viewer,
 } from "./meetingRules";
+import { isFamilyAtTheTable } from "./meetingUnderWay";
 import { parentIds, sendTo } from "./notify";
 import { asObject } from "./parse";
 import { applyOrPropose, MAX_WAITING_PER_PROPOSER, type ProposalKind } from "./proposals";
@@ -69,7 +70,7 @@ function memberOf(caller: Caller): Member {
   return caller.member;
 }
 
-async function viewerWith(ctx: QueryCtx, caller: Caller, operation: "read" | "doOwn"): Promise<Viewer & { member: Member; memberId: Id<"members"> }> {
+export async function viewerWith(ctx: QueryCtx, caller: Caller, operation: "read" | "doOwn"): Promise<Viewer & { member: Member; memberId: Id<"members"> }> {
   const member = memberOf(caller);
   await requireAccess(ctx, caller, "meetings", operation);
   return { member, memberId: member._id, role: member.role, level: await levelFor(ctx, caller, "meetings") };
@@ -113,7 +114,7 @@ function shown(viewer: Viewer, row: Row, nameOf?: ReadonlyMap<Id<"members">, str
 // The key of an Item is made by chance, so this order says nothing of who came first.
 const byKey = (a: Row, b: Row) => (a.key < b.key ? -1 : 1);
 
-const ofEveryone = async (ctx: QueryCtx): Promise<Row[]> =>
+export const openForEveryone = async (ctx: QueryCtx): Promise<Row[]> =>
   await ctx.db
     .query("agendaItems")
     .withIndex("by_shownTo_status", (q) => q.eq("shownTo", "everyone").eq("status", "open"))
@@ -149,7 +150,7 @@ export async function readAgenda(ctx: QueryCtx, caller: Caller) {
     ...(days && { days: { weekday: days.weekday, minutes: days.minutes, timeZone: days.timeZone, leftOut: days.leftOut, version: days.version } }),
     maySetDay: isParent,
     add,
-    open: (await ofEveryone(ctx)).sort(byKey).map((row) => shown(viewer, row)),
+    open: (await openForEveryone(ctx)).sort(byKey).map((row) => shown(viewer, row)),
     first: (await ofParents(ctx, viewer)).sort(byKey).map((row) => shown(viewer, row, names)),
     asks: isParent ? [] : await asksOf(ctx, viewer),
   };
@@ -250,11 +251,16 @@ async function requireRoom(ctx: QueryCtx, _args: unknown, caller: Caller): Promi
   }
 }
 
+// While the Family sits at the table a Parent's phone may lie on it, for all to see. So a
+// notice waits for so long.
+export const AFTER_THE_MEETING_MS = 2 * 60 * 60_000;
+
 // Tells the Parents that somebody wrote something for them. It names nobody and says no
 // word of it, because a phone shows it while it is locked.
 async function tellParents(ctx: MutationCtx, from: Id<"members">): Promise<void> {
   const others = (await parentIds(ctx)).filter((id) => id !== from);
-  await sendTo(ctx, others, { title: "Meetings", body: "Something is waiting in Meetings.", url: "/meetings", tag: "meetings" });
+  const message = { title: "Meetings", body: "Something is waiting in Meetings.", url: "/meetings", tag: "meetings" };
+  await sendTo(ctx, others, message, (await isFamilyAtTheTable(ctx)) ? AFTER_THE_MEETING_MS : 0);
 }
 
 export async function insertAgendaItem(ctx: MutationCtx, caller: Caller, fields: AgendaFields): Promise<void> {
@@ -393,6 +399,33 @@ export async function leaveOut(ctx: MutationCtx, caller: Caller, raw: unknown): 
   // The version stays: it is that of the day and the time, which a form holds.
   await ctx.db.patch("meetingSettings", was._id, { leftOut: isLeftOut === true ? [...others, day as number].sort((a, b) => a - b) : others });
   return { status: "applied" };
+}
+
+// --- For the Meeting (familyMeeting.ts). ------------------------------------------------
+
+// One that is for everyone and waits goes from the agenda into the Meeting. Whatever else
+// has this key, it is not there.
+export async function takeFromAgenda(ctx: MutationCtx, key: string): Promise<Row> {
+  const row = await rowOf(ctx, key);
+  if (!row || !isForEveryone(row) || row.status !== "open") throw new ConvexError(NO_SUCH_AGENDA_ITEM);
+  await ctx.db.delete("agendaItems", row._id);
+  return row;
+}
+
+// It goes back as it was, also to whoever brought it.
+export async function putOnAgenda(ctx: MutationCtx, { key, text, addedBy, version }: Pick<Row, "key" | "text" | "addedBy" | "version">): Promise<void> {
+  await ctx.db.insert("agendaItems", { key, text, addedBy, version, shownTo: "everyone", status: "open" });
+}
+
+// What waits for a Parent about this one holds words of it, and can no longer be done.
+export async function forgetAsksAbout(ctx: MutationCtx, key: string): Promise<void> {
+  const waiting = await ctx.db
+    .query("proposals")
+    .withIndex("by_status", (q) => q.eq("status", "pending"))
+    .collect();
+  for (const { _id, kind, args } of waiting) {
+    if ((kind === "agenda.change" || kind === "agenda.takeOff") && parseKeyAndVersion(JSON.parse(args)).key === key) await ctx.db.delete("proposals", _id);
+  }
 }
 
 // --- The rest. ---------------------------------------------------------------------------

@@ -1110,6 +1110,53 @@ export default defineSchema({
     leftOut: v.array(v.number()),
     version: v.number(),
   }),
+  // A Family Meeting that was started (ADR-0021). Only lib/familyMeeting.ts reads and
+  // writes these three.
+  meetings: defineTable({
+    // "family", and a string for the reason that agendaItems gives.
+    kind: v.string(),
+    startedAt: v.number(),
+    // Up to a few minutes old, so that not each line sends the Meeting to every phone.
+    lastChangeAt: v.number(),
+    // Absent while it is under way, and of one that nobody ended until the next begins.
+    endedAt: v.optional(v.number()),
+    // While it is under way. Absent when that Member was removed.
+    leaderId: v.optional(v.id("members")),
+    // Where it is: the key of an Agenda Item, or a place of familyMeetingRules.ts.
+    current: v.string(),
+    // One more each time that it goes on, so that two presses of "Next" are one.
+    step: v.number(),
+  }).index("by_kind_startedAt", ["kind", "startedAt"]),
+  // An Agenda Item for everyone that a Meeting has dealt with. It left agendaItems.
+  meetingItems: defineTable({
+    meetingId: v.id("meetings"),
+    key: v.string(),
+    // Empty once the Family keeps no words of it.
+    text: v.string(),
+    isWordless: v.optional(v.boolean()),
+    // For when it goes back on the agenda. No answer says it.
+    addedBy: v.optional(v.id("members")),
+    version: v.number(),
+  })
+    .index("by_meeting_key", ["meetingId", "key"])
+    .index("by_addedBy", ["addedBy"]),
+  // A line of the Minutes, or a Decision.
+  meetingLines: defineTable({
+    meetingId: v.id("meetings"),
+    // The key of the Agenda Item, or a place of familyMeetingRules.ts.
+    place: v.string(),
+    // "minute" or "decision".
+    kind: v.string(),
+    text: v.string(),
+    // Whoever wrote it, who may change it. No answer says who that is.
+    addedBy: v.optional(v.id("members")),
+    // Made by the phone, so that a line that is sent twice is there once.
+    key: v.string(),
+    version: v.number(),
+  })
+    .index("by_meeting_place", ["meetingId", "place"])
+    .index("by_meeting_key", ["meetingId", "key"])
+    .index("by_addedBy", ["addedBy"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

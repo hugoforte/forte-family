@@ -23,7 +23,7 @@ const LOOKS = [
 
 /** The tables whose rows anyone may read, as they are made up and open nothing. */
 export const KEPT = [
-  ...["agendaItems", "meetingSettings"],
+  ...["agendaItems", "meetingItems", "meetingLines", "meetingSettings", "meetings"],
   ...["access", "activity", "aiWork", "calendarReads", "calendars", "chores", "doseCorrections", "doseReminders", "doses", "earlierVersions", "enrollments", "events"],
   ...["exercises", "family", "foodSettings", "healthDocuments", "healthShares", "mealWishes", "meals", "medications", "members", "observations", "pointEntries", "projectTemplateTasks"],
   ...["projectTemplateUses", "projectTemplates", "projects", "proposals", "purchases", "recipeReads", "recipeSources", "recipeTexts", "recipes", "refusedWorkouts", "reminders", "rewards", "shoppingItems"],
