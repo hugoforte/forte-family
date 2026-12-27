@@ -33,8 +33,25 @@ How an AI client outside ForteFamily (a chat app or a coding agent that speaks M
 | `change_workout` | Changes the fields given of a Workout, at the version `list_workouts` gave; `exercises` replaces them all, and a change that changes nothing makes none. A Parent can put the Workout back as it was from the Activity until a Member changes it |
 | `delete_workout` | Asks to delete a Workout; it always waits as a Proposal |
 | `add_exercise` | Adds an Exercise the catalog lacks, for the whole Family; from a Child's Agent it waits as a Proposal |
+| `get_shopping_list` | What is to buy with its amount, and what somebody got in the last day (See or more in Food) |
+| `add_to_shopping_list` | Puts all that one sentence names on the Shopping List, up to 40 Items in a call, and says of each what became of it. What is there already stays as it is. It waits as a Proposal at Suggest only |
+| `get_meal_plan` | The Meals of up to 14 days, a week when nothing is said, and the Members' Wishes |
+| `plan_meal` | Plans one Meal where none is: a Recipe by its name, leftovers, eating out or other words. From a Child's Agent it waits. Where a Meal is planned it changes nothing and says what is there; with that name in `insteadOf` it asks a Parent for the change |
+| `find_recipes` | Recipes with all words of a query in the name or the Ingredients, by name, at most 20 |
+| `get_recipe` | One Recipe with its Ingredients and steps |
+| `add_recipe` | Saves a Recipe from text. It takes no link. It waits as a Proposal at Suggest only |
 
-Every tool that takes arguments describes them in its input schema. Each later slice adds the tools of its Area, behind the same Access checks. No tool reaches Health, and the backend refuses an Agent there even at Act ([ADR-0012](../adr/0012-health-is-checked-by-record.md)).
+Every tool that takes arguments describes them in its input schema. Each later slice adds the tools of its Area, behind the same Access checks. No tool reaches Health, and the backend refuses an Agent there even at Act ([ADR-0012](../adr/0012-health-is-checked-by-record.md)). No tool reaches the Family Meeting or its agenda either.
+
+### Food for an Agent
+
+- **A Parent turns it on:** on the Access page, set the Agent to See, Suggest or Act in Food. An Agent that had a level there before Agents had tools for Food says "Chosen before Agents had tools for Food, so it counts as Off", with a button to let it have that level now. Until then each tool answers "No Access to Food".
+- **A client that was connected before may not show the tools.** Many read the list of tools once: start a new conversation, or have the client refresh its connector.
+- **Then say it:** "Put milk and two lemons on the list", "What is for dinner this week?", "Plan tacos for Thursday", "Save this as a Recipe". The Agent says what it did, and what waits for a Parent or was there already.
+- **What it put there says so**, "Sam's Agent", on the list, on the plan and in the Activity. When it put 10 Items or more there in one go, the Shopping List offers to take them all off again, for a day.
+- **It has a limit** for the Agent of each Member: 30 calls in a minute and 400 on a day, with 150 Items, 42 Meals and 20 Recipes. A day ends at midnight UTC.
+- **A Recipe from a web page can hold sentences that are meant for the AI and not for the cook.** The tools tell the Agent that they are data, but no such label is certain ([ADR-0022](../adr/0022-an-agent-puts-things-on-the-list-and-reads-words-as-data.md)). Suggest is the level where a Parent looks at each change first.
+- **Forte Family does not check for allergies.** Read the package, also when an Agent says that something is free from it.
 
 ## Set it up for a deployment
 
