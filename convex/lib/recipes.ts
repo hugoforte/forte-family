@@ -1,6 +1,6 @@
 // The Family's Recipes (glossary, ADR-0016): the only code that reads or writes their
-// tables. Everyone with Access to Food sees all of them. What a Recipe may say is in
-// recipeRules.ts, and who does what with one is as for an Item (shoppingRules.ts).
+// tables. Everyone with Access to Food sees all of them. What a Recipe may say and who
+// does what with one is in recipeRules.ts.
 //
 // Nothing here goes to a log, and no refusal says what is in a Recipe: Convex logs a
 // refusal.
@@ -12,8 +12,8 @@ import type { Decision } from "./accessRules";
 import { addedBy, askerOf, membersByName, record, viewerOf } from "./foodCaller";
 import { asObject, parseId, parseVersion } from "./parse";
 import { applyOrPropose, type ProposalKind } from "./proposals";
-import { findsOf, isSameRecipe, MAX_RECIPES, parseRecipe, type RecipeFields } from "./recipeRules";
-import { askAs, decideItem, mayTick } from "./shoppingRules";
+import { askAsRecipe, decideRecipe, findsOf, isSameRecipe, MAX_RECIPES, parseRecipe, type RecipeFields } from "./recipeRules";
+import { mayTick } from "./shoppingRules";
 import { wordsOf } from "./taskRules";
 
 type Row = Doc<"recipes">;
@@ -63,7 +63,7 @@ export async function readRecipes(ctx: QueryCtx, caller: Caller) {
   const rows = await ctx.db.query("recipes").withIndex("by_words").take(MAX_RECIPES);
   return {
     recipes: rows.map(({ _id, name, finds, servings }) => ({ _id, name, finds, servings })),
-    add: decideItem(await viewerOf(ctx, caller), "add"),
+    add: decideRecipe(await viewerOf(ctx, caller), "add"),
   };
 }
 
@@ -80,8 +80,8 @@ export async function readRecipe(ctx: QueryCtx, caller: Caller, recipeId: string
     ...(await fieldsOf(ctx, row)),
     addedBy: who(row.addedBy),
     byAgent: row.byAgent ?? false,
-    change: decideItem(viewer, "change", row),
-    remove: decideItem(viewer, "takeOff", row),
+    change: decideRecipe(viewer, "change", row),
+    remove: decideRecipe(viewer, "takeOff", row),
     // Whether the caller puts its Ingredients on the Shopping List.
     mayList: mayTick(viewer),
   } satisfies { change: Decision; remove: Decision } & Record<string, unknown>;
@@ -124,7 +124,7 @@ export async function insertRecipe(ctx: MutationCtx, caller: Caller, fields: Rec
 
 const add: ProposalKind<RecipeFields> = {
   area: "food",
-  operation: (_args, caller) => askAs(askerOf(caller), "add"),
+  operation: (_args, caller) => askAsRecipe(askerOf(caller), "add"),
   parse: parseRecipe,
   check: requireRoom,
   summarize: ({ name }) => `Add the Recipe ${name}`,
@@ -152,7 +152,7 @@ const change: ProposalKind<Change> = {
   area: "food",
   operation: async (args, caller, ctx) => {
     await requireAccess(ctx, caller, "food", "read");
-    return askAs(askerOf(caller), "change", await openedRecipe(ctx, args));
+    return askAsRecipe(askerOf(caller), "change", await openedRecipe(ctx, args));
   },
   parse: (raw) => {
     const { recipeId, version } = asObject(raw);
@@ -163,14 +163,13 @@ const change: ProposalKind<Change> = {
     const row = await openedRecipe(ctx, args);
     return `Change the Recipe ${row.name}: ${partsInWords(await fieldsOf(ctx, row), args)}`;
   },
-  apply: async (ctx, args, caller, proposalId) => {
+  // No line in the Activity: that of an Agent always has the one of its Proposal.
+  apply: async (ctx, args) => {
     const row = await openedRecipe(ctx, args);
     await requireFreeName(ctx, args);
-    const was = await fieldsOf(ctx, row);
-    if (isSameRecipe(was, args)) return;
+    if (isSameRecipe(await fieldsOf(ctx, row), args)) return;
     await ctx.db.patch("recipes", row._id, { ...rowFields(args), version: row.version + 1 });
     await ctx.db.patch("recipeTexts", (await textOf(ctx, row._id))._id, { ingredients: args.ingredients, steps: args.steps });
-    if (caller.kind !== "member") await record(ctx, caller, `changed the Recipe ${row.name}: ${partsInWords(was, args)}`, proposalId);
   },
 };
 
@@ -183,7 +182,7 @@ const remove: ProposalKind<DeleteRecipe> = {
   area: "food",
   operation: async (args, caller, ctx) => {
     await requireAccess(ctx, caller, "food", "read");
-    return askAs(askerOf(caller), "takeOff", await openedRecipe(ctx, args));
+    return askAsRecipe(askerOf(caller), "takeOff", await openedRecipe(ctx, args));
   },
   parse: (raw) => {
     const { recipeId, version } = asObject(raw);

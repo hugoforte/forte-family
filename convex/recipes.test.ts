@@ -85,12 +85,12 @@ const CALLS: Record<string, Call> = {
   "change, Pat's": {
     call: (as, { soup }) => as.mutation(api.recipes.change, changeOf(soup)),
     core: (ctx, caller, { soup }) => applyOrPropose(ctx, caller, "recipe.change", changeOf(soup)),
-    ...{ parent: "applied", child: "proposed", parentsAgent: "applied", childsAgent: "proposed", familyAgent: "applied", suggest: "proposed", see: NO_CHANGES },
+    ...{ parent: "applied", child: "proposed", parentsAgent: "proposed", childsAgent: "proposed", familyAgent: "proposed", suggest: "proposed", see: NO_CHANGES },
   },
   "change, Sam's": {
     call: (as, { waffles }) => as.mutation(api.recipes.change, changeOf(waffles)),
     core: (ctx, caller, { waffles }) => applyOrPropose(ctx, caller, "recipe.change", changeOf(waffles)),
-    ...{ parent: "applied", child: "applied", parentsAgent: "applied", childsAgent: "applied", familyAgent: "applied", suggest: "proposed", see: NO_CHANGES },
+    ...{ parent: "applied", child: "applied", parentsAgent: "proposed", childsAgent: "proposed", familyAgent: "proposed", suggest: "proposed", see: NO_CHANGES },
   },
   "remove, Pat's": {
     call: (as, { soup }) => as.mutation(api.recipes.remove, { recipeId: soup, version: 1 }),
@@ -220,6 +220,13 @@ describe("the Recipes", () => {
     expect((await f.as.robin.query(api.recipes.list, {})).add).toBe("propose");
   });
 
+  it("say to an Agent that a change of any of them waits for a Parent, whatever its Access", async () => {
+    const f = await family();
+    await setAccess(f, { kind: "agent", memberId: f.ids.pat }, "act");
+    const seen = await f.t.run(async (ctx) => await readRecipe(ctx, { kind: "agent", member: (await ctx.db.get("members", f.ids.pat))! }, f.recipes.soup));
+    expect(seen).toMatchObject({ change: "propose", remove: "propose", mayList: false });
+  });
+
   it("say on their page who added one, and what the reader may do with it", async () => {
     const f = await family();
     expect(await recipeOf(f, f.recipes.soup, "sam")).toEqual({
@@ -342,7 +349,7 @@ describe("a change", () => {
 });
 
 describe("the Activity", () => {
-  it("has a line for each Recipe that goes and for all that an Agent does, and none for the rest", async () => {
+  it("has a line for each Recipe that goes and for each that an Agent adds, and none for the rest", async () => {
     const f = await family();
     await f.as.pat.mutation(api.recipes.change, { recipeId: f.recipes.soup, version: 1, name: "Soup-word" });
     await f.as.sam.mutation(api.recipes.remove, { recipeId: f.recipes.waffles, version: 1 });
@@ -352,7 +359,11 @@ describe("the Activity", () => {
     await asAgent(async (ctx, caller) => await addRecipe(ctx, caller, { name: "Pie" }));
     await asAgent(async (ctx, caller) => await applyOrPropose(ctx, caller, "recipe.change", { recipeId: f.recipes.soup, version: 2, name: "Soup-word", steps: "Fry." }));
     await f.t.run(async (ctx) => await addRecipe(ctx, { kind: "familyAgent" }, { name: "Cake" }));
-    expect(await lines(f)).toEqual(["The Family Agent added the Recipe Cake", "Pat's Agent changed the Recipe Soup-word: the steps", "Pat's Agent added the Recipe Pie", "Sam deleted the Recipe Waffles-word"]);
+    // What an Agent would write over waits, and has the line of its Proposal.
+    expect(await recipeOf(f, f.recipes.soup)).toMatchObject({ version: 2, steps: "" });
+    await decide(f, "Change the Recipe Soup-word: the steps");
+    expect(await recipeOf(f, f.recipes.soup)).toMatchObject({ version: 3, steps: "Fry.", byAgent: false });
+    expect(await lines(f)).toEqual(["The Family Agent added the Recipe Cake", "Pat's Agent added the Recipe Pie", "Sam deleted the Recipe Waffles-word"]);
     // Both rows of it went.
     expect(await f.t.run(async (ctx) => (await ctx.db.query("recipeTexts").collect()).length)).toBe(3);
     const { recipes } = await f.as.pat.query(api.recipes.list, {});

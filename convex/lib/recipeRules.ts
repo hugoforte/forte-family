@@ -1,8 +1,10 @@
-// The rules of a Recipe (ADR-0016): what it may say, and how one is found. Free of
-// the database, so each rule is tested as a table (recipeRules.test.ts); recipes.ts
-// applies them. Who does what with one is as for an Item (askAs in shoppingRules.ts).
+// The rules of a Recipe (ADR-0016): what it may say, who does what with one, and how
+// one is found. Free of the database, so each rule is tested as a table
+// (recipeRules.test.ts, and recipes.test.ts for who does what); recipes.ts applies them.
 import { ConvexError } from "convex/values";
+import { decide, type Change, type Decision } from "./accessRules";
 import { asObject } from "./parse";
+import { askAs, type Ask, type Asker, type Item, type Viewer } from "./shoppingRules";
 
 export const MAX_RECIPES = 500;
 export const MAX_RECIPE_NAME = 120;
@@ -41,6 +43,15 @@ export function parseRecipe(raw: unknown): RecipeFields {
 }
 
 export const isSameRecipe = (a: RecipeFields, b: RecipeFields): boolean => a.name === b.name && a.servings === b.servings && a.ingredients === b.ingredients && a.steps === b.steps;
+
+// --- Who does what. ----------------------------------------------------------------
+
+// As with an Item, where to take off is to delete. But a change by an Agent waits as a
+// delete does: it writes over what a person typed, and nothing brings that back.
+export const askAsRecipe = (asker: Asker, ask: Ask, recipe?: Pick<Item, "addedBy">): Change => (ask === "change" && asker.kind !== "member" ? "delete" : askAs(asker, ask, recipe));
+
+export const decideRecipe = (viewer: Viewer, ask: Ask, recipe?: Pick<Item, "addedBy">): Decision =>
+  decide(viewer.kind, viewer.level, askAsRecipe(viewer, ask, recipe), { area: "food", child: viewer.role === "child" });
 
 // --- To find one. ----------------------------------------------------------------
 
