@@ -4,6 +4,8 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Whose } from "../../convex/lib/taskAccess";
 import { userMessage } from "../lib/errors";
+import { dueInSentence } from "../lib/tasks";
+import { deviceTimeZone } from "../lib/time";
 import type { Unsaved } from "./openForm";
 
 // The ticks of Tasks that a Member just set. One shows at once, before it is
@@ -107,9 +109,16 @@ export function TicksProvider({ children }: { children: ReactNode }) {
       // place would get the second tap.
       setTimeout(() => lapse(taskId, change), change.done ? UNDO_MS : DOUBLE_TAP_MS);
       try {
-        const { status } = await sending.current({ taskId, done: change.done });
+        const { status, next } = await sending.current({ taskId, done: change.done });
         const held = now.current.held.get(taskId);
         if (!held || isPast(taskId, change)) return;
+        // Of one that repeats. When its tick is taken back and the next one is still
+        // there, somebody did something with that.
+        if (next) {
+          const due = dueInSentence(next, Date.now(), deviceTimeZone());
+          if (change.done) put({ said: `${change.row.title}: done. The next one is due ${due}.` });
+          else put({ said: "", problem: `“${change.row.title}” is open again. The next one, due ${due}, stays too, because somebody changed it. That one repeats, and this one no longer does.` });
+        }
         if (status === "proposed") {
           put({ said: "", problem: `“${change.row.title}” waits for a Parent's yes, as a Proposal.` });
           hold(taskId, null);

@@ -43,6 +43,15 @@ export function parseRepeats(raw: unknown): TaskRepeats {
   return { every, from, timeZone: o.timeZone };
 }
 
+// The rule that a Task gets when it is due so. Its steps are counted from the day
+// that a person gave it, so from this one, unless the Task `was` due on it and
+// repeated in the same way before.
+export function ruleFor({ every, from, timeZone }: TaskRepeats, due: { dueDay?: number; timeZone?: string }, was?: { rule: TaskRule; dueDay?: number }): TaskRule {
+  if (due.dueDay === undefined) throw new ConvexError("A Task that repeats needs a due day");
+  const isAsBefore = was !== undefined && was.dueDay === due.dueDay && was.rule.every === every && was.rule.from === from;
+  return { every, from, timeZone: due.timeZone ?? timeZone, firstDay: isAsBefore ? was.rule.firstDay : due.dueDay };
+}
+
 // The rule in a row. The database holds strings, and one that this code does not
 // know is of a later version that was taken back: that Task does not repeat, and
 // its row stays as it is.

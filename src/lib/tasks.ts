@@ -4,6 +4,7 @@
 // clock may show on another day. The time zone is the device's, handed in.
 import { ConvexError } from "convex/values";
 import { atMinutes, dayOf, isTimeZone, minutesOfDay } from "../../convex/lib/repeat";
+import { EVERY_NAMES, nextDay, type TaskRule } from "../../convex/lib/taskRepeats";
 import { whoSees, type ProjectColor, type ShownTask, type TaskShownTo } from "../../convex/lib/taskRules";
 import { agoText, fromDateInput, toDateInput } from "./time";
 
@@ -93,6 +94,34 @@ export function dueText(task: Due, now: number, zone: string): string {
 export function doneText({ doneBy, doneAt }: { doneBy?: string; doneAt?: number }, now: number): string {
   const when = doneAt === undefined ? "" : agoText(doneAt, now);
   return `Done${doneBy ? ` by ${doneBy}` : ""}${doneBy && when ? "," : ""}${when && ` ${when}`}`;
+}
+
+// --- Words of one that repeats. -------------------------------------------------
+
+export const everyText = ({ every }: Pick<TaskRule, "every">): string => (every === "weekday" ? "Every weekday" : EVERY_NAMES[every]);
+export const repeatsText = (rule: Pick<TaskRule, "every" | "from">): string => `${everyText(rule)}${rule.from === "done" ? ", counted from the day it is done" : ""}`;
+
+// As dueText, in the middle of a sentence.
+export const dueInSentence = (task: Due, now: number, zone: string): string => dueText(task, now, zone).replace(/^(Today|Tomorrow|Yesterday)/, (word) => word.toLowerCase());
+
+// When the next one is due if this one is done or skipped now, by the same rule
+// as in the backend; undefined when there is no later day.
+export function nextText(rule: TaskRule, { dueDay, dueMinutes, timeZone }: Due, now: number, zone: string, how: "done" | "skipped"): string | undefined {
+  const next = dueDay === undefined ? undefined : nextDay(rule, { dueDay, dueMinutes }, now, how);
+  return next === undefined ? undefined : dueInSentence({ dueDay: next, dueMinutes, timeZone }, now, zone);
+}
+
+// What a form says before it is saved: the two that come after this one.
+export function comingText(rule: TaskRule, due: Due, now: number, zone: string): string {
+  const days = [due.dueDay];
+  for (let i = 0; i < 2; i++) {
+    const last = days.at(-1);
+    days.push(last === undefined ? undefined : nextDay(rule, { ...due, dueDay: last }, now, "done"));
+  }
+  const [first, second] = days.slice(1).map((dueDay) => (dueDay === undefined ? "" : dueInSentence({ ...due, dueDay }, now, zone)));
+  if (!first) return "It is the last one: there is no later day.";
+  if (rule.from === "done") return `If it is done today, the next one is due ${first}. If it is done later, the next one is due that much later.`;
+  return `Once it is done, the next one is due ${first}${second && `, then ${second}`}. If it is done late, the days that passed are left out.`;
 }
 
 // --- The fields of a form. ------------------------------------------------------

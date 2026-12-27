@@ -20,7 +20,7 @@ import { recordChangeIn } from "./activity";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { markDecided, type ProposalKind } from "./proposals";
 import { detailsOf, openProject, openTask, repeatAfter, repeatOf, requireViewer, roleOf, SHOWN_TO_OTHERS } from "./taskAccess";
-import { EVERY_NAMES, KEPT_DONE, nextDay, parseRepeats, ruleOf, type TaskRepeats, type TaskRule } from "./taskRepeats";
+import { EVERY_NAMES, KEPT_DONE, nextDay, parseRepeats, ruleFor, ruleOf, type TaskRepeats } from "./taskRepeats";
 import {
   askAs,
   isOwnersAlone,
@@ -160,15 +160,6 @@ async function putDetails(ctx: MutationCtx, taskId: Id<"tasks">, notes: string |
   } else if (before) await ctx.db.patch("taskDetails", before._id, { notes, subtasks });
   else await ctx.db.insert("taskDetails", { taskId, notes, subtasks });
   return { hasNotes: notes !== undefined, subtasksTotal: subtasks.length, subtasksDone: subtasks.filter((s) => s.done).length };
-}
-
-// The rule that a Task gets with these fields. Its steps are counted from the day
-// that a person gave it, so from this one, unless the Task `was` due on it and
-// repeated in the same way before.
-function ruleFor({ every, from, timeZone }: TaskRepeats, due: TaskFields, was?: { rule: TaskRule; dueDay?: number }): TaskRule {
-  if (due.dueDay === undefined) throw new ConvexError("A Task that repeats needs a due day");
-  const isAsBefore = was !== undefined && was.dueDay === due.dueDay && was.rule.every === every && was.rule.from === from;
-  return { every, from, timeZone: due.timeZone ?? timeZone, firstDay: isAsBefore ? was.rule.firstDay : due.dueDay };
 }
 
 // Where a new Task goes, who sees it there, whom it is given to, and how it
