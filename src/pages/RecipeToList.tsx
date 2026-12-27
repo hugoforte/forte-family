@@ -94,7 +94,9 @@ function Choice({ recipe: { _id, name, ingredients }, list }: { recipe: Recipe; 
   function noteOf(line: Line): string {
     if (has(same, line)) {
       const there = amountThere(line);
-      return `On the list already${there === undefined || there === line.amount ? "" : `: ${there}`}`;
+      if (there === line.amount) return "On the list already";
+      // It stays there with the amount it has, which can be less than this Recipe needs.
+      return `On the list already${there === undefined ? "" : `: ${there}`}${line.amount === undefined ? "" : ". This amount is not added"}`;
     }
     if (isHome(line)) return "At home";
     if (has(gets, line)) return "On the list already, gets this amount";

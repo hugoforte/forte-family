@@ -56,7 +56,7 @@ describe("the Ingredients of a Recipe", () => {
     show("/food/recipe/soup");
     await follow("Put it on the Shopping List");
     expect(screen.getByRole("link", { name: /Back to.*Recipe/ })).toHaveAttribute("href", "/food/recipe/soup");
-    expect(rows()).toEqual(["onions: 2 · Without “chopped”", "red lentils: 200 g", "– Milk: 1 l · On the list already: 2 l", "salt", "Lemons: 1 · On the list already, gets this amount"]);
+    expect(rows()).toEqual(["onions: 2 · Without “chopped”", "red lentils: 200 g", "– Milk: 1 l · On the list already: 2 l. This amount is not added", "salt", "Lemons: 1 · On the list already, gets this amount"]);
     await tick("salt");
     expect(rows()[3]).toBe("✓ salt: At home");
     await tick("salt");
@@ -87,7 +87,7 @@ describe("the Ingredients of a Recipe", () => {
     show();
     await tick("salt");
     await press("Put 2 Items on the list");
-    expect(rows()).toEqual(["– onions: 2 · On the list already · Without “chopped”", "– red lentils: 200 g · On the list already", "– Milk: 1 l · On the list already: 2 l", "✓ salt: At home", "– Lemons: 1 · On the list already"]);
+    expect(rows()).toEqual(["– onions: 2 · On the list already · Without “chopped”", "– red lentils: 200 g · On the list already", "– Milk: 1 l · On the list already: 2 l. This amount is not added", "✓ salt: At home", "– Lemons: 1 · On the list already"]);
     expect(button("Nothing to put on the list")).toHaveAttribute("aria-disabled", "true");
     await send();
     expect(calls("bringIn")).toHaveLength(1);
@@ -215,7 +215,12 @@ describe("the Ingredients of a Recipe", () => {
     // What is there without an amount, and is a Child's to leave as it is.
     cleanup();
     show(PATH, theo);
-    expect(rows()[4]).toBe("– Lemons: 1 · On the list already");
+    expect(rows()[4]).toBe("– Lemons: 1 · On the list already. This amount is not added");
+    // The Recipe says no amount, so none is missing.
+    cleanup();
+    startShop([item("salt", "Salt", { amount: "1 box" })], [recipe("soup", "Soup", { ingredients: "salt" })]);
+    show();
+    expect(rows()).toEqual(["– Salt: On the list already: 1 box"]);
   });
 
   it("wait until the list is known, and are for a Member with Act", () => {
