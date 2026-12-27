@@ -148,7 +148,11 @@ describe("for more people or for fewer", () => {
     ["about 1 kg", 1.5, "about 1 kg × 1 1/2"],
     ["about 1 kg", 0.5, "about 1 kg × 1/2"],
     ["2 cans (800 g)", 1.5, "2 cans (800 g) × 1 1/2"],
-    ["a few sprigs", 1.6, "a few sprigs × 1 2/3"],
+    ["a few sprigs", 1.6, "a few sprigs × 1.6"],
+    ["a few sprigs", 5 / 3, "a few sprigs × 1 2/3"],
+    ["a few sprigs", 7 / 6, "a few sprigs × 1.17"],
+    ["a few sprigs", 1 / 7, "a few sprigs × 0.15"],
+    ["a few sprigs", 2, "a few sprigs × 2"],
   ])("%s, %d times, is %s", (amount, factor, all) => expect(times(amount, factor)).toBe(all));
 
   it("adds up first and rounds once", () => {

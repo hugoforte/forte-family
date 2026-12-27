@@ -189,8 +189,12 @@ function inUnits(range: Range, biggest: Unit): string {
   return written(inWords(up(range.low, best)), inWords(high), best, high > 1 + NEARLY);
 }
 
-// How many times the Recipe: "1 1/2".
-export const timesInWords = (times: number): string => inWords(upToPart(times, THIRDS));
+// How many times something is needed: "1 1/2", and "1.17" where no such part says it.
+export function timesInWords(times: number): string {
+  const said = inWords(times);
+  const whole = Math.floor(times + NEARLY);
+  return Math.abs(times - whole) < NEARLY || said.includes("/") ? said : String(Number(upTo(times, 0.01).toFixed(2)));
+}
 
 // --- The sum. --------------------------------------------------------------------
 

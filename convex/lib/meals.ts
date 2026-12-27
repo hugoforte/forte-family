@@ -175,6 +175,7 @@ export async function readPlan(ctx: QueryCtx, caller: Caller, first: number) {
     plan: decideMeal(viewer, "plan"),
     change: decideMeal(viewer, "change"),
     takeOff: decideMeal(viewer, "takeOff"),
+    mayList: mayTick(viewer),
   } satisfies { plan: Decision; change: Decision; takeOff: Decision } & Record<string, unknown>;
 }
 

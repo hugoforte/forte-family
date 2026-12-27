@@ -251,7 +251,7 @@ describe("the plan", () => {
     await put(f, { day: MON + PLAN_DAYS });
     await put(f, { day: MON - 1 });
     const { meals, ...may } = await planOf(f, "sam");
-    expect(may).toEqual({ plan: "propose", change: "propose", takeOff: "propose" });
+    expect(may).toEqual({ plan: "propose", change: "propose", takeOff: "propose", mayList: true });
     const none = { recipeId: undefined, eaters: [], servings: undefined, wishedBy: [], byAgent: false, isListed: false };
     expect(meals.map(({ _id, ...meal }) => meal)).toEqual([
       { ...none, version: 1, day: MON, slot: "dinner", kind: "words", name: "Stew-word", plannedBy: { _id: f.ids.pat, name: "Pat" } },
@@ -259,9 +259,9 @@ describe("the plan", () => {
       { ...none, version: 1, day: MON + PLAN_DAYS - 1, slot: "lunch", kind: "eatingOut", name: "Eating out", eaters: [{ _id: f.ids.sam, name: "Sam" }], servings: 2, wishedBy: [{ _id: f.ids.robin, name: "Robin" }], plannedBy: undefined, byAgent: true },
     ]);
     const { meals: _, ...parents } = await planOf(f, "alex");
-    expect(parents).toEqual({ plan: "allow", change: "allow", takeOff: "allow" });
+    expect(parents).toEqual({ plan: "allow", change: "allow", takeOff: "allow", mayList: true });
     await setAccess(f, { kind: "member", memberId: f.ids.sam }, "see");
-    expect(await planOf(f, "sam")).toMatchObject({ plan: "refuse", change: "refuse", takeOff: "refuse" });
+    expect(await planOf(f, "sam")).toMatchObject({ plan: "refuse", change: "refuse", takeOff: "refuse", mayList: false });
     // An Agent fills what is empty, and asks for the rest.
     await setAccess(f, { kind: "agent", memberId: f.ids.pat }, "act");
     expect(await asAgent(f, f.ids.pat, async (ctx, caller) => await readPlan(ctx, caller, MON))).toMatchObject({ plan: "allow", change: "propose", takeOff: "propose" });
