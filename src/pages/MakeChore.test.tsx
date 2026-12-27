@@ -243,6 +243,18 @@ describe("Make it a Chore", () => {
     expect(screen.getByText("“Take out the bins” is a Chore now, for Theo Marlowe: 6 Points once a Parent confirms it.")).toBeInTheDocument();
   });
 
+  it("says that no Reminder comes when the time is past, as for a Task that is due today, at seven in the evening", async () => {
+    const said = /That time is past, so no Reminder comes for it\./;
+    vi.setSystemTime(new Date(2026, 11, 27, 19));
+    show();
+    await open();
+    expect(field("Due (optional)")).toHaveAccessibleDescription(said);
+    type("Due (optional)", "2026-12-31T18:00");
+    expect(field("Due (optional)")).not.toHaveAccessibleDescription();
+    type("Due (optional)", "");
+    expect(form()).not.toHaveTextContent(said);
+  });
+
   it("says that it is one when the answer got lost", async () => {
     show();
     await open();

@@ -78,6 +78,7 @@ function ChoreForm({ editing, viewer, onDone, onCancel, pending, setPending }: P
 
   const child = opened.assignee?.name ?? "the Child";
   const dueAt = fromLocalInput(due);
+  const isPast = dueAt !== undefined && dueAt <= clock;
   const changed = now.version !== opened.version || now.shownTo !== opened.shownTo || now.isDone;
   const length = title.trim().length;
   const stays = [...(opened.notes ? ["notes"] : []), ...(opened.subtasks.length > 0 ? ["subtasks"] : []), ...(opened.project ? ["Project"] : [])];
@@ -129,9 +130,14 @@ function ChoreForm({ editing, viewer, onDone, onCancel, pending, setPending }: P
         </label>
         <label className="field">
           <span>Due (optional)</span>
-          <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} readOnly={pending} className="input" />
+          <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} readOnly={pending} aria-describedby={isPast ? "past" : undefined} className="input" />
         </label>
       </div>
+      {isPast && (
+        <p id="past" className="meta">
+          That time is past, so no Reminder comes for it.
+        </p>
+      )}
       <p className="meta">Everyone who uses Chores sees it, and so does each Agent that a Parent lets see Chores.</p>
       <SaveProblem what="Task" changed={changed} pending={pending} error={error} onLoad={editing.load}>
         {now.isDone && <p className="row-title">{doneText(now, clock)}</p>}
