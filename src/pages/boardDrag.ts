@@ -48,6 +48,8 @@ export function useBoardDrag(board: RefObject<HTMLElement | null>, onDrop: (task
     const start = { x: e.clientX, y: e.clientY };
     let at = start;
     let now: Drag | null = null;
+    // With Escape. The button is still down then, and a click comes when it goes up.
+    let isOff = false;
     let frame = 0;
     const listening = new AbortController();
     const { signal } = listening;
@@ -76,6 +78,9 @@ export function useBoardDrag(board: RefObject<HTMLElement | null>, onDrop: (task
     window.addEventListener(
       "pointermove",
       (move) => {
+        // It went up where the page does not hear of it: over a menu of the system.
+        if ((move.buttons & 1) === 0) return end();
+        if (isOff) return;
         at = { x: move.clientX, y: move.clientY };
         if (now) look();
         else if (Math.hypot(at.x - start.x, at.y - start.y) >= STARTS) follow();
@@ -95,12 +100,21 @@ export function useBoardDrag(board: RefObject<HTMLElement | null>, onDrop: (task
         };
         window.addEventListener("click", swallow, { capture: true, once: true });
         setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
-        if (last.place) drop.current(taskId, last.place);
+        if (last.place && !isOff) drop.current(taskId, last.place);
       },
       { signal },
     );
     window.addEventListener("pointercancel", end, { signal });
-    window.addEventListener("keydown", (key) => key.key === "Escape" && end(), { signal });
+    window.addEventListener(
+      "keydown",
+      (key) => {
+        if (key.key !== "Escape") return;
+        isOff = true;
+        cancelAnimationFrame(frame);
+        setDrag(null);
+      },
+      { signal },
+    );
   }
 
   return { drag, onPointerDown };

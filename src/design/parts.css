@@ -485,6 +485,8 @@
   .board-col[data-drop="in"] > .meta { position: relative; }
   .board-col[data-drop="in"] > .meta::after { bottom: -0.25rem; }
   .board-card[data-dragged] { opacity: 0.5; }
+  /* It scrolls along by a few pixels at a time, and would snap back from each. */
+  .board[data-dragging] { scroll-snap-type: none; }
   @media (hover: hover) and (pointer: fine) {
     /* A mouse that drags a card selects no text. */
     .board-card[data-grab] { cursor: grab; user-select: none; }

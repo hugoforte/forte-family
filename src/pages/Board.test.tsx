@@ -425,7 +425,7 @@ describe("a card that is dragged with a mouse", () => {
   afterEach(() => later(10));
   const at = (x: number, y: number) => ({ clientX: x, clientY: y });
   const down = (title: string, over: object = {}) => fireEvent.pointerDown(cardOf(title), { pointerType: "mouse", button: 0, ...at(50, 120), ...over });
-  const to = (x: number, y: number) => act(async () => void fireEvent.pointerMove(window, at(x, y)));
+  const to = (x: number, y: number, buttons = 1) => act(async () => void fireEvent.pointerMove(window, { ...at(x, y), buttons }));
   const up = () => act(async () => void fireEvent.pointerUp(window));
   const drops = () => [...main().querySelectorAll<HTMLElement>("[data-drop]")].map((one) => [one.querySelector("h2, .row-title")!.textContent, one.dataset.drop]);
 
@@ -511,6 +511,34 @@ describe("a card that is dragged with a mouse", () => {
     await later(10);
     await act(async () => void fireEvent.click(link));
     expect(router.state.location.pathname).toBe("/tasks/task/nails");
+  });
+
+  it("opens no Task either when Escape ended it and the button goes up later", async () => {
+    const router = show();
+    await press("Board");
+    down("Nails", at(50, 180));
+    await to(150, 200);
+    act(() => void fireEvent.keyDown(window, { key: "Escape" }));
+    await to(50, 180);
+    expect(main().querySelector("[data-dragged]")).toBeNull();
+    await up();
+    await act(async () => expect(fireEvent.click(screen.getByRole("link", { name: /^Nails/ }))).toBe(false));
+    expect(router.state.location.pathname).toBe("/tasks/project/shed");
+    expect(sent()).toEqual([]);
+  });
+
+  it("ends once the button is up, also where the page did not hear of that", async () => {
+    await showBoard();
+    down("Nails", at(50, 180));
+    await to(150, 200, 0);
+    expect(main().querySelector("[data-dragged]")).toBeNull();
+    down("Nails", at(50, 180));
+    await to(150, 200);
+    expect(drops()).toEqual([["Sand", "after"]]);
+    await to(150, 210, 0);
+    expect(drops()).toEqual([]);
+    await up();
+    expect(sent()).toEqual([]);
   });
 
   it("is no drag for a click that shakes, a finger, another button of the mouse, or a card that is not theirs to move", async () => {
