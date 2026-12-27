@@ -13,7 +13,8 @@
 //
 // The backend listens on this machine only, and holds the staging key while it
 // runs. A key stays in a backend's files even when it is unset, so they are in one
-// folder that nothing uploads or caches, and that is deleted before and after.
+// folder that nothing uploads or caches, and that is deleted before and after. A
+// run that is killed, as at a limit of limited.mjs, leaves it for the next one.
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -38,6 +39,8 @@ const state = join(kept, "state");
 
 /** @type {import("node:child_process").ChildProcess[]} */
 const running = [];
+// Not while another run has the ports: the folder is that one's.
+let isStateOurs = false;
 const started = Date.now();
 /** @param {string} what */
 const say = (what) => console.log(`${((Date.now() - started) / 1000).toFixed(1)} s: ${what}`);
@@ -83,7 +86,7 @@ async function stop() {
       await Promise.race([isOver, wait(5_000)]);
     }),
   );
-  rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  if (isStateOurs) rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 
 /** @param {string[]} args @returns {Promise<number>} */
@@ -93,6 +96,7 @@ async function main(args) {
   for (const [name, value] of Object.entries({ WORKOS_API_KEY, E2E_PASSWORD, VITE_WORKOS_CLIENT_ID })) if (!value) throw new Error(`Missing ${name}`);
 
   for (const port of [PORT, SITE_PORT, APP_PORT]) await refuseTaken(port);
+  isStateOurs = true;
   rmSync(state, { recursive: true, force: true });
   mkdirSync(state, { recursive: true });
 
