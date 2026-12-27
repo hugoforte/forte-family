@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { NO_SECTION } from "../lib/tasks";
 import { useBoardDrag } from "./boardDrag";
 import type { Project } from "./openProject";
 import { inText, type Moves, type Place } from "./taskMoves";
-import type { Card } from "./TaskRows";
+import { SETTLES_MS, type Card } from "./TaskRows";
 import { useTicks, type TaskRow } from "./taskTicks";
 
 // A Project as columns, one for each section, side by side and wider than a phone.
@@ -25,9 +25,20 @@ export function Board({ project, parts, line, moves }: Props) {
     if (row) move(row, place, "drag");
   });
 
+  // The second tap of two in a hurry is for "Up" or "Down" again, or for nothing.
+  // Where the page is too short to scroll along with the card, it is another button
+  // that came under the finger, or another card.
+  const tappedAt = useRef(0);
+  function onClickCapture(e: MouseEvent) {
+    if (e.detail === 0 || Date.now() - tappedAt.current >= SETTLES_MS || (e.target as Element).closest("[data-steps]")) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   // Up and down say no section: when somebody moved the Task to another one
   // meanwhile, it is not taken back out of it.
   function move(row: TaskRow, { sectionId, beside }: Place, how: With) {
+    if (how === "tap") tappedAt.current = Date.now();
     const isLeaving = sectionId !== undefined && sectionId !== (row.sectionId ?? "");
     follow(row._id, how, !isLeaving);
     if (isLeaving) setOpen(null);
@@ -36,7 +47,7 @@ export function Board({ project, parts, line, moves }: Props) {
 
   const isOpen = (row: TaskRow) => !(held.get(row._id)?.done ?? row.isDone);
   return (
-    <div ref={board} data-dragging={drag !== null || undefined} onPointerDown={onPointerDown} onDragStart={(e) => e.preventDefault()} className="board">
+    <div ref={board} data-dragging={drag !== null || undefined} onPointerDown={onPointerDown} onClickCapture={onClickCapture} onDragStart={(e) => e.preventDefault()} className="board">
       {parts.map((part) => (
         <div key={part.id} data-section={part.id} data-drop={part.tasks.length === 0 && drag?.place?.sectionId === part.id ? "in" : undefined} className="card secondary board-col">
           <div className="section-head">
@@ -92,7 +103,7 @@ function MoveTo({ row, above, under, sections, onMove, onClose }: MoveToProps) {
       }}
       className="board-move"
     >
-      <div className="chips">
+      <div data-steps className="chips">
         {step("Up", above && { taskId: above._id, side: "before" })}
         {step("Down", under && { taskId: under._id, side: "after" })}
       </div>

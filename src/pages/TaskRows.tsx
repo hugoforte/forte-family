@@ -139,7 +139,7 @@ export function useTaskRows(list: ListName, viewer: Doc<"members">, view: Projec
 
 // A tap this soon after a row came to its place, or was ticked by somebody else,
 // was aimed at what was there before.
-const SETTLES_MS = 700;
+export const SETTLES_MS = 700;
 // The boxes of two rows are further apart than this, in pixels: a row that moves
 // by less cannot have come under a finger that was over another one.
 const STAYS = 40;

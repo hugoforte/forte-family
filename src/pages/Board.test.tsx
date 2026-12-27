@@ -253,6 +253,33 @@ describe("a move with the buttons of a card", () => {
     expect(vi.mocked(window.scrollBy).mock.calls).toEqual([[0, -60]]);
   });
 
+  it("takes a second tap in a hurry for nothing but the same two buttons, where the page could not scroll along", async () => {
+    const router = show();
+    await press("Board");
+    for (const [title, way] of [["Brush", "Up"], ["Paint", "Move to Do"]] as const) {
+      await press(`Move: ${title}`, 1);
+      await press(way, 1);
+      const before = sent().length;
+      // What is under the finger now: another button of the card, or another card.
+      if (way === "Up") await press("Move to Do", 1);
+      await press("Move: Nails", 1);
+      const link = screen.getByRole("link", { name: /^Nails/ });
+      await act(async () => expect(fireEvent.click(link, { detail: 1 })).toBe(false));
+      await act(async () => void fireEvent.click(screen.getByRole("checkbox", { name: "Done: Nails" }), { detail: 1 }));
+      expect(sent()).toHaveLength(before);
+      expect(sent("tasks:tick")).toEqual([]);
+      expect(button("Move: Nails")).toHaveAttribute("aria-expanded", "false");
+      expect(router.state.location.pathname).toBe("/tasks/project/shed");
+      await later(1000);
+    }
+    // The keyboard is where it was, and goes on at once.
+    await press("Move: Brush");
+    await press("Down", 1);
+    await press("Up", 1);
+    await press("Move to Do");
+    expect(sent().slice(-3)).toMatchObject([{ beside: { side: "after" } }, { beside: { side: "before" } }, { sectionId: "do" }]);
+  });
+
   it("opens the buttons of one card at a time, and closes them with Escape", async () => {
     await showBoard();
     await press("Move: Paint");
