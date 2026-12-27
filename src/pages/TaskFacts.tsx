@@ -32,7 +32,7 @@ export function TaskFacts({ task, viewer, withTitle = false }: { task: Task; vie
         {!task.isDone && isLate(task, now, zone) && " (late)"}
       </Fact>
       {task.repeats && <Fact name="Repeats">{repeatsText(task.repeats)}</Fact>}
-      {!withTitle && task.repeats && <Fact name="The next one">{nextText(task.repeats, task, now, zone, "done") ?? "None: there is no later day"}</Fact>}
+      {task.repeats && <Fact name="The next one">{nextText(task.repeats, task, now, zone, "done") ?? "None: there is no later day"}</Fact>}
       {!withTitle && task.next && (
         <Fact name="The next one">
           <Link to={`/tasks/task/${task.next._id}`} className="text-link">

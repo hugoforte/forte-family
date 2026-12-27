@@ -80,7 +80,7 @@ function firstAfter(every: TaskEvery, first: number, after: number, isAhead: (da
   const { every: unit, count, days } = STEPS[every];
   const dayAt = (steps: number) => stepFrom(first, unit, steps * count, "last of the month");
   // Close to it at once, and never past it: no step is longer than `days`.
-  let steps = Math.max(1, Math.floor((after - first) / days));
+  let steps = Math.floor((after - first) / days);
   while (dayAt(steps) <= after || !isAhead(dayAt(steps))) steps++;
   return dayAt(steps);
 }

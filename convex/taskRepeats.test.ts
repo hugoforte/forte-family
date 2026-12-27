@@ -177,12 +177,12 @@ describe("a tick taken back", () => {
   });
 
   it("leaves the next one when this one went elsewhere meanwhile, or lost its day", async () => {
-    for (const over of ["project", "narrower", "no day"] as const) {
+    for (const over of ["into a project", "to another project", "narrower", "no day"] as const) {
       const f = await everybody();
-      const projectId = await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "parents" });
-      const taskId = await repeating(f, "pat");
+      const [projectId, other] = [await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "parents" }), await putProject(f, "garden", { ownerId: f.ids.pat, shownTo: "parents" })];
+      const taskId = await repeating(f, "pat", over === "to another project" ? { projectId: other, shownTo: "parents" } : {});
       await tick(f, "pat", taskId);
-      await change(f, "pat", taskId, over === "project" ? { projectId, sectionId: "buy", shownTo: "parents" } : over === "narrower" ? { shownTo: "owner" } : { dueDay: undefined });
+      await change(f, "pat", taskId, over.endsWith("project") ? { projectId, sectionId: "buy", shownTo: "parents" } : over === "narrower" ? { shownTo: "owner" } : { dueDay: undefined });
       await tick(f, "pat", taskId, false);
       expect([over, (await open(f)).map((task) => task.title)]).toEqual([over, ["Buy milk", "Buy milk"]]);
     }
@@ -195,6 +195,8 @@ describe("a tick taken back", () => {
     await change(f, "pat", second, { title: "Other" });
     await tick(f, "pat", first, false);
     await change(f, "pat", first, { repeats: DAILY });
+    // It is none of the done ones of the other any more, which go one day.
+    expect((await rules(f.t)).map(({ taskId, doneIds }) => [taskId, doneIds])).toEqual([[second, []], [first, []]]);
     await tick(f, "pat", first);
     await tick(f, "pat", second);
     expect((await open(f)).map((task) => [task.title, task.dueDay! - TODAY])).toEqual([["Buy milk", 1], ["Other", 14]]);
@@ -348,6 +350,16 @@ describe("the done ones of a rule", () => {
     expect([project.openCount, project.doneCount]).toEqual([1, MAX_IN_PROJECT - 1]);
     expect((await days(f)).map(([status]) => status)).toEqual(["done", "done", "open"]);
   });
+
+  it("are never the one that was ticked that moment, also in a full Project", async () => {
+    const f = await everybody();
+    const projectId = await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "everyone", doneCount: MAX_IN_PROJECT - 1 });
+    const taskId = await repeating(f, "pat", { projectId: undefined });
+    await f.t.run(async (ctx) => await ctx.db.patch("tasks", taskId, { projectId, shownTo: undefined }));
+    await f.t.run(async (ctx) => await ctx.db.patch("projects", projectId, { openCount: 1 }));
+    await live(f, 1);
+    expect(await days(f)).toEqual([["done", 0], ["open", 7]]);
+  });
 });
 
 describe("skipping one", () => {
@@ -378,8 +390,25 @@ describe("skipping one", () => {
     const given = await repeating(f, "pat", { title: "Trash", assigneeId: f.ids.sam });
     expect(await skip(f, "sam", given)).toMatchObject({ status: "proposed" });
     expect((await waiting(f)).map((p) => p.summary)).toEqual(["Skip the Task Trash this time (due Mon, Jan 4, 2027)"]);
+    await approve(f);
+    expect((await read(f, given)).dueDay).toBe(TODAY + 7);
+    // One line for it: the yes is not taken for one of those that it declines.
+    expect((await lines(f)).filter((line) => /approved|declined/.test(line))).toEqual(["Pat approved what Sam proposed in Tasks: Skip the Task Trash this time (due Mon, Jan 4, 2027)"]);
     // They can still do it.
     expect(await tick(f, "sam", given)).toMatchObject({ status: "applied" });
+  });
+
+  it("counts from its due day when that is still to come, though the rule counts from the day it is done", async () => {
+    const f = await everybody();
+    const taskId = await repeating(f, "pat", { dueDay: TODAY + 3, repeats: { ...WEEKLY, from: "done" } });
+    await skip(f, "pat", taskId);
+    expect(await days(f)).toEqual([["open", 10]]);
+  });
+
+  it("is refused when there is no later day", async () => {
+    const f = await everybody();
+    const taskId = await repeating(f, "pat", { dueDay: 100_000 });
+    expect(await refusal(skip(f, "pat", taskId))).toBe("There is no later day for this Task");
   });
 
   it("declines a tick that waits, because a yes would finish the next one", async () => {
@@ -530,6 +559,15 @@ describe("a version from before repeats, and back again", () => {
     await tick(f, "pat", taskId, false);
     expect(await read(f, taskId)).toMatchObject({ isDone: false, repeats: { every: "week" } });
     expect(await tick(f, "pat", taskId)).toMatchObject({ next: { dueDay: TODAY + 7 } });
+  });
+
+  it("treats one that was done meanwhile as done: not skipped, and deleted with no word of others", async () => {
+    const f = await everybody();
+    const taskId = await repeating(f, "pat");
+    await older(f, taskId, { status: "done", doneAt: NOW, sortAt: NOW });
+    expect(await refusal(skip(f, "pat", taskId))).toBe("This Task does not repeat, or it is done already");
+    await f.as.pat.mutation(api.tasks.remove, { taskId, version: 1 });
+    expect([await all(f.t), await rules(f.t), (await lines(f))[0]]).toEqual([[], [], "Pat deleted the Task Buy milk"]);
   });
 
   it("shows none for a Task without a day, and changes and deletes it like any other", async () => {

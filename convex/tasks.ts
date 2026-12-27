@@ -58,8 +58,8 @@ export const tick = mutation({
   args: { taskId: v.string(), subtaskId: v.optional(v.string()), done: v.boolean() },
   handler: async (ctx, args) => {
     const caller = await getCaller(ctx);
-    const result = await applyOrPropose(ctx, caller, "task.tick", args);
-    return { status: result.status, next: result.status === "applied" && args.subtaskId === undefined ? await readNext(ctx, caller, args.taskId) : undefined };
+    const { status } = await applyOrPropose(ctx, caller, "task.tick", args);
+    return { status, next: await readNext(ctx, caller, args.taskId) };
   },
 });
 

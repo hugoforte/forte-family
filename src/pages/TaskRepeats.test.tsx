@@ -175,6 +175,42 @@ describe("a Task that repeats, on its page", () => {
     expect(stored("trash")).toMatchObject({ dueDay: TODAY, repeats: WEEKLY });
   });
 
+  it("is done from the moment it is ticked, before that is saved: not skipped, and deleted alone", async () => {
+    backend.answer = new Promise(() => {});
+    show();
+    await tick("Put the trash out");
+    expect(screen.queryByRole("button", { name: "Skip this time" })).toBeNull();
+    confirmed.mockReturnValueOnce(false);
+    await press("Delete");
+    expect(confirmed).toHaveBeenLastCalledWith("Delete the Task Put the trash out?");
+    expect(screen.queryByRole("region")).toBeNull();
+  });
+
+  it("asks no more which ones to delete once somebody finished it", async () => {
+    show();
+    await press("Delete");
+    elsewhere("trash", { doneAt: NOW, doneById: "kim" }, 0);
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(button("Delete")).toBeInTheDocument();
+  });
+
+  it("has only all to delete, and nothing to skip, when there is no later day", async () => {
+    show();
+    elsewhere("trash", { dueDay: 100_000 });
+    expect(facts()["The next one"]).toBe("None: there is no later day");
+    expect(screen.queryByRole("button", { name: "Skip this time" })).toBeNull();
+    await press("Delete");
+    expect(screen.getByRole("region")).toHaveTextContent("There is no later one. The done ones stay.");
+    expect(screen.queryByRole("button", { name: "Only this one" })).toBeNull();
+  });
+
+  it("offers nothing to press to a Member who may only see", () => {
+    backend.levels.theo = "see";
+    show("/tasks/task/trash", theo);
+    expect(facts().Repeats).toBe("Every week");
+    expect(screen.queryByRole("button", { name: /[Ss]kip|[Dd]elete/ })).toBeNull();
+  });
+
   it("has nothing of this for one that does not repeat", () => {
     show("/tasks/task/plants");
     expect(Object.keys(facts())).toEqual(["For", "Due", "Seen by", "Added by"]);
@@ -256,6 +292,67 @@ describe("the form", () => {
     expect(screen.queryByText(/meanwhile/)).toBeNull();
     elsewhere("trash", { doneAt: NOW, doneById: "kim" }, 0);
     expect(screen.getByRole("alert")).toHaveTextContent("Somebody finished this one meanwhile. The next one is there already, and does not get what you write here.");
+  });
+
+  it("warns of no next one for a Task that does not repeat", async () => {
+    show("/tasks/task/plants");
+    await press("Change");
+    elsewhere("plants", { doneAt: NOW, doneById: "kim" }, 0);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says of a time without a day that a day is needed", async () => {
+    show("/tasks/task/plants");
+    await press("Change");
+    type("Repeats", "day");
+    type("At (optional)", "18:00");
+    type("Due (optional)", "");
+    expect(field("Repeats")).toHaveAccessibleDescription(/^A Task that repeats needs a due day/);
+  });
+
+  it("goes on from the 31st in February, and keeps the time zone in which the days were set", async () => {
+    show();
+    elsewhere("trash", { dueDay: TODAY + 64, repeats: { every: "month", from: "due", timeZone: "Asia/Tokyo", firstDay: TODAY + 36 } });
+    await press("Change");
+    expect(field("Repeats")).toHaveAccessibleDescription(/is due Wed, Mar 31, 2027, then Fri, Apr 30, 2027\./);
+    type("Repeats", "week");
+    await press("Save");
+    expect(backend.calls[0][1]).toMatchObject({ repeats: { every: "week", timeZone: "Asia/Tokyo" } });
+  });
+
+  it("saves, and does not lose, what it counts from alone", async () => {
+    show();
+    await press("Change");
+    fireEvent.click(field(FROM_DONE));
+    confirmed.mockReturnValueOnce(false);
+    await press("Cancel");
+    expect(confirmed).toHaveBeenCalledWith("Leave this without saving what you wrote?");
+    await press("Save");
+    expect(backend.calls[0][1]).toMatchObject({ repeats: { every: "week", from: "done" } });
+    await press("Change");
+    expect(field(FROM_DONE)).toBeChecked();
+  });
+
+  it("takes the repeat along to a new Task once this one is gone", async () => {
+    show();
+    await press("Change");
+    type("Task", "Put the bins out");
+    backend.tasks = backend.tasks.filter((t) => t._id !== "trash");
+    refresh();
+    await press("Make it a new Task");
+    await press("Add");
+    expect(backend.calls).toEqual([["tasks:add", expect.objectContaining({ title: "Put the bins out", dueDay: TODAY, repeats: { every: "week", from: "due", timeZone: "America/New_York" } })]]);
+  });
+
+  it("leads nowhere away from what is typed when a done one was changed", async () => {
+    show();
+    await tick("Put the trash out");
+    await later(UNDO_MS);
+    await press("Change");
+    type("Task", "Put the bins out");
+    elsewhere("trash", { notes: "Both of them" });
+    expect(facts()).toMatchObject({ Notes: "Both of them" });
+    expect(facts()["The next one"]).toBeUndefined();
   });
 
   it("offers no repeat for a done one", async () => {

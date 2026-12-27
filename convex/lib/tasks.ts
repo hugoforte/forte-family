@@ -176,9 +176,9 @@ async function openToAdd(ctx: MutationCtx, args: AddTask, owner: Doc<"members">)
 type NewRow = Pick<Doc<"tasks">, "title" | "ownerId" | "projectId" | "sectionId" | "shownTo" | "assigneeId" | "dueDay" | "dueMinutes" | "timeZone">;
 
 // Puts an open Task there, with its notes and with subtasks that nobody ticked.
-async function insertOpen(ctx: MutationCtx, row: NewRow, notes: string | undefined, subtasks: readonly { title: string }[]): Promise<Doc<"tasks">> {
+async function insertOpen(ctx: MutationCtx, row: NewRow, notes: string | undefined, subtasks: readonly SubtaskInput[]): Promise<Doc<"tasks">> {
   const taskId = await ctx.db.insert("tasks", { ...row, status: "open", hasNotes: false, subtasksTotal: 0, subtasksDone: 0, sortAt: sortAtOf(row), version: 1 });
-  await ctx.db.patch("tasks", taskId, await putDetails(ctx, taskId, notes, subtasks.map(({ title }) => ({ title }))));
+  await ctx.db.patch("tasks", taskId, await putDetails(ctx, taskId, notes, subtasks));
   const task = (await ctx.db.get("tasks", taskId))!;
   await recount(ctx, undefined, task);
   return task;
@@ -239,7 +239,7 @@ async function takeNextBack(ctx: MutationCtx, opened: Doc<"tasks">): Promise<voi
   const next = repeat && (await ctx.db.get("tasks", repeat.taskId));
   if (!next || opened.dueDay === undefined) return;
   const isTouched = next.version > 1 || next.status !== "open" || next.subtasksDone > 0;
-  const isElsewhere = next.projectId !== opened.projectId || next.shownTo !== opened.shownTo || next.ownerId !== opened.ownerId;
+  const isElsewhere = next.projectId !== opened.projectId || next.shownTo !== opened.shownTo;
   if (isTouched || isElsewhere || (await asksOn(ctx, { taskId: next._id })).length > 0) return;
   const doneIds = repeat.doneIds.slice(0, -1);
   await ctx.db.patch("taskRepeats", repeat._id, { taskId: opened._id, doneIds, lastDoneId: doneIds.at(-1) });

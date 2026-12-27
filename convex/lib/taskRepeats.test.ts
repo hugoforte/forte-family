@@ -2,7 +2,7 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import { atMinutes } from "./repeat";
-import { nextDay, parseRepeats, ruleOf, TASK_EVERY, type TaskEvery, type TaskRule } from "./taskRepeats";
+import { nextDay, parseRepeats, ruleFor, ruleOf, TASK_EVERY, type TaskEvery, type TaskRule } from "./taskRepeats";
 
 const DAY = 24 * 60 * 60_000;
 const NY = "America/New_York";
@@ -58,6 +58,7 @@ describe("the next one of a Task that repeats", () => {
     expect(next({ rule: rule("month", "2027-01-31"), due: "2027-01-31", now: "2047-02-10 09:00" })).toBe("2047-02-28");
     expect(next({ rule: rule("quarter", "2027-01-31"), due: "2027-01-31", now: "2047-02-10 09:00" })).toBe("2047-04-30");
     expect(next({ rule: rule("day", "2027-01-01"), due: "2027-01-01", now: "2047-02-10 09:00" })).toBe("2047-02-11");
+    expect(next({ rule: rule("year", "2027-03-01"), due: "2027-03-01", now: "2047-02-10 09:00" })).toBe("2047-03-01");
   });
 
   it("is one step after its day, not after today, when it was done early", () => {
@@ -77,6 +78,7 @@ describe("the next one of a Task that repeats", () => {
     expect(next({ rule: daily, due: "2027-01-04", time: "23:00", now: "2027-01-05 00:30" })).toBe("2027-01-05");
     expect(next({ rule: daily, due: "2027-01-06", time: "18:00", now: "2027-01-04 09:00" })).toBe("2027-01-07");
     expect(next({ rule: rule("weekday", "2027-01-08"), due: "2027-01-08", time: "18:00", now: "2027-01-11 09:00" })).toBe("2027-01-11");
+    expect(next({ rule: rule("weekday", "2027-01-08"), due: "2027-01-08", time: "18:00", now: "2027-01-11 18:30" })).toBe("2027-01-12");
   });
 
   // In New York the clocks go forward on March 14, 2027, at 2:00, and back on
@@ -143,6 +145,18 @@ describe("what a rule may hold", () => {
     expect(refusal({ every: "day", from: "birth", timeZone: NY })).toBe("A repeat counts from the due day or from the day it is done");
     for (const timeZone of [undefined, "Not/AZone", 5]) expect(refusal({ every: "day", from: "due", timeZone })).toBe("That is not a time zone");
     expect(refusal("week")).toBe("Expected an object");
+  });
+
+  it("counts from the day that a person gave it, and anew once they give another day or another rule", () => {
+    const monthly = rule("month", "2027-01-31");
+    const february = { dueDay: day("2027-02-28") };
+    const was = { rule: monthly, ...february };
+    const first = (...args: Parameters<typeof ruleFor>) => dateOf(ruleFor(...args).firstDay);
+    expect(first(monthly, february)).toBe("2027-02-28");
+    expect(first(monthly, february, was)).toBe("2027-01-31");
+    expect(first(monthly, { dueDay: day("2027-02-27") }, was)).toBe("2027-02-27");
+    expect(first({ ...monthly, every: "year" }, february, was)).toBe("2027-02-28");
+    expect(first(monthly, february, { ...was, rule: { ...monthly, from: "done" } })).toBe("2027-02-28");
   });
 
   // As rows are whose version was taken back.
