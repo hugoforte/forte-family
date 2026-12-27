@@ -532,6 +532,22 @@ describe("a card that is dragged with a mouse", () => {
     expect(vi.mocked(window.scrollBy).mock.calls.filter(([, y]) => y !== (0 as unknown))).toEqual([]);
   });
 
+  it("is the mouse's alone: a finger on the glass meanwhile neither leads it nor ends it", async () => {
+    await showBoard();
+    const finger = { pointerId: 7, pointerType: "touch" };
+    down("Paint", { pointerId: 1 });
+    await act(async () => void fireEvent.pointerMove(window, { ...at(250, 300), buttons: 1, pointerId: 1 }));
+    expect(drops()).toEqual([["Afterwards", "in"]]);
+    await act(async () => void fireEvent.pointerMove(window, { ...at(150, 300), buttons: 1, ...finger }));
+    await act(async () => void fireEvent.pointerMove(window, { ...at(150, 300), buttons: 0, ...finger }));
+    await act(async () => void fireEvent.pointerUp(window, finger));
+    await act(async () => void fireEvent.pointerCancel(window, finger));
+    expect(drops()).toEqual([["Afterwards", "in"]]);
+    expect(sent()).toEqual([]);
+    await act(async () => void fireEvent.pointerUp(window, { pointerId: 1 }));
+    expect(board().Afterwards).toEqual(["Paint"]);
+  });
+
   it("goes nowhere when the browser ends the drag, or the board is gone meanwhile", async () => {
     await showBoard();
     for (const end of [() => act(() => void fireEvent.pointerCancel(window)), () => press("List")]) {

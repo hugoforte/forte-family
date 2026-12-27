@@ -45,6 +45,8 @@ export function useBoardDrag(board: RefObject<HTMLElement | null>, onDrop: (task
     const taskId = (e.target as Element).closest<HTMLElement>("[data-grab]")?.dataset.task;
     if (!taskId || e.pointerType !== "mouse" || e.button !== 0) return;
     stop.current?.();
+    // A finger on the glass meanwhile is none of the drag's.
+    const isOwn = (event: PointerEvent) => event.pointerId === e.pointerId;
     const start = { x: e.clientX, y: e.clientY };
     let at = start;
     let now: Drag | null = null;
@@ -78,6 +80,7 @@ export function useBoardDrag(board: RefObject<HTMLElement | null>, onDrop: (task
     window.addEventListener(
       "pointermove",
       (move) => {
+        if (!isOwn(move)) return;
         // It went up where the page does not hear of it: over a menu of the system.
         if ((move.buttons & 1) === 0) return end();
         if (isOff) return;
@@ -89,7 +92,8 @@ export function useBoardDrag(board: RefObject<HTMLElement | null>, onDrop: (task
     );
     window.addEventListener(
       "pointerup",
-      () => {
+      (up) => {
+        if (!isOwn(up)) return;
         const last = now;
         end();
         if (!last) return;
@@ -104,7 +108,7 @@ export function useBoardDrag(board: RefObject<HTMLElement | null>, onDrop: (task
       },
       { signal },
     );
-    window.addEventListener("pointercancel", end, { signal });
+    window.addEventListener("pointercancel", (off) => isOwn(off) && end(), { signal });
     window.addEventListener(
       "keydown",
       (key) => {
