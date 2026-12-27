@@ -10,6 +10,7 @@ import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
 import { applyOrPropose } from "./lib/proposals";
 import { hasTasks, listTasks, NO_SUCH_TASK, readTask, RECENTLY_DONE, tasksThatGo, type Whose } from "./lib/taskAccess";
+import { changeReminders, readReminders } from "./lib/taskReminders";
 import { MAX_OPEN_TASKS, sortAtOf } from "./lib/taskRules";
 import { releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
 import { describeActivity } from "../src/lib/activity";
@@ -185,7 +186,20 @@ const FUNCTIONS: Record<string, TaskFunction> = {
     opens: "one",
     changes: true,
   },
+  // Their own Reminders, and no change to a Task: whoever may see Tasks has them.
+  "taskReminders:settings": {
+    call: (as) => as.query(api.taskReminders.settings, {}),
+    core: (ctx, caller) => readReminders(ctx, caller),
+    opens: "none",
+  },
+  "taskReminders:change": {
+    call: (as) => as.mutation(api.taskReminders.change, { atTime: true }),
+    core: (ctx, caller) => changeReminders(ctx, caller, { atTime: true }),
+    opens: "none",
+  },
 };
+// What runs by itself, and what pushNode.send asks (taskReminders.test.ts).
+const NOBODYS = ["taskReminders:due", "taskReminders:given", "taskReminders:look", "taskReminders:toSend"];
 
 const modules = import.meta.glob<Record<string, unknown>>(["./**/task*.ts", "!./**/*.test.ts"], { eager: true });
 type Registered = { isPublic?: boolean; isInternal?: boolean; exportArgs: () => string; exportReturns: () => string };
@@ -208,8 +222,9 @@ afterEach(() => {
 
 describe("every function of Tasks", () => {
   it("is in the table above", () => {
-    expect(functions.map((p) => p.name).sort()).toEqual([...new Set(Object.keys(FUNCTIONS).map((name) => name.split(" ")[0]))].sort());
-    expect(functions.every(({ f }) => f.isPublic)).toBe(true);
+    const named = (which: typeof functions) => which.map((p) => p.name).sort();
+    expect(named(functions.filter(({ f }) => f.isPublic))).toEqual([...new Set(Object.keys(FUNCTIONS).map((name) => name.split(" ")[0]))].sort());
+    expect(named(functions.filter(({ f }) => f.isInternal))).toEqual(NOBODYS);
   });
 
   // Convex puts the whole value in the log when a validator refuses it.
@@ -218,7 +233,9 @@ describe("every function of Tasks", () => {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
       if (args.type === "any") continue;
-      expect([name, Object.keys(args.value!).filter((arg) => !["whose", "limit", "taskId", "subtaskId", "done", "dueDay", "version", "andAllToCome", "memberId"].includes(arg))]).toEqual([name, []]);
+      const plain = ["whose", "limit", "taskId", "subtaskId", "done", "dueDay", "version", "andAllToCome", "memberId", "morningMinutes", "timeZone", "atTime", "onGiven", "showTitles"];
+      // Which Tasks a notice is about, by their ids and times.
+      expect([name, Object.keys(args.value!).filter((arg) => !plain.includes(arg))]).toEqual([name, name === "taskReminders:toSend" ? ["tasks"] : []]);
     }
   });
 

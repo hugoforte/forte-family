@@ -8,7 +8,7 @@ import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { inTime } from "./lib/inTime";
-import { isPushEndpoint, pushMessageValidator, vapid } from "./lib/pushConfig";
+import { isPushEndpoint, pushMessageValidator, taskNoticeValidator, vapid } from "./lib/pushConfig";
 
 // A message older than this is no longer worth showing.
 const TTL_SECONDS = 12 * 60 * 60;
@@ -50,19 +50,33 @@ async function sendInTime(...[subscription, payload, options]: Parameters<typeof
 export const send = internalAction({
   args: {
     memberIds: v.array(v.id("members")),
-    message: pushMessageValidator,
+    // Absent for Tasks, whose words are asked for before each try.
+    message: v.optional(pushMessageValidator),
     // On a retry: only these devices, and how many tries came before.
     deviceIds: v.optional(v.array(v.id("pushSubscriptions"))),
     attempt: v.optional(v.number()),
     // For a Reminder of Doses: the Doses of the one Member that it is about,
     // by when they were due. It goes out only while one is still to be taken.
     doses: v.optional(v.object({ from: v.number(), until: v.number() })),
+    // For a Reminder of Tasks: what it is about, to the one Member. It goes out
+    // only while there is something to say.
+    tasks: v.optional(taskNoticeValidator),
   },
   returns: v.null(),
-  handler: async (ctx, { memberIds, message, deviceIds, attempt = 1, doses }) => {
+  handler: async (ctx, { memberIds, message: fixed, deviceIds, attempt = 1, doses, tasks }) => {
     const keys = vapid();
     if (!keys) return null;
+    let message = fixed;
     let ttl = TTL_SECONDS;
+    if (tasks) {
+      const found = await ctx.runQuery(internal.taskReminders.toSend, { memberId: memberIds[0], tasks });
+      ttl = found === null ? 0 : Math.floor((found.until - Date.now()) / 1000);
+      if (found === null || ttl <= 0) return null;
+      message = found.message;
+    }
+    if (!message) throw new Error("A push needs a message, or Tasks to tell of");
+    // At the time of a Dose or of a Task: late is as bad as never.
+    const isAtItsTime = doses !== undefined || tasks?.kind === "due";
     if (doses) {
       const until = await ctx.runQuery(internal.doseReminders.sendUntil, { memberId: memberIds[0], ...doses });
       ttl = until === null ? 0 : Math.floor((until - Date.now()) / 1000);
@@ -85,15 +99,15 @@ export const send = internalAction({
             vapidDetails: { subject: keys.subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
             TTL: ttl,
             // A phone that sleeps gets it now, not with its next look.
-            ...(doses ? { urgency: "high" as const } : {}),
+            ...(isAtItsTime ? { urgency: "high" as const } : {}),
           });
         } catch (err) {
           // 404 and 410: the device dropped the subscription for good.
           if (err instanceof webpush.WebPushError && (err.statusCode === 404 || err.statusCode === 410)) gone.push(d._id);
           // A service that did not answer may have the message all the same, and
-          // the device would show it twice. Better so for a Dose than not at all,
-          // and not for anything else.
-          else if (retryable(err) && (doses || !(err instanceof Unanswered && err.mayHaveIt)) && attempt < MAX_ATTEMPTS) again.push(d._id);
+          // the device would show it twice. Better so at the time of a Dose or a
+          // Task than not at all, and not for anything else.
+          else if (retryable(err) && (isAtItsTime || !(err instanceof Unanswered && err.mayHaveIt)) && attempt < MAX_ATTEMPTS) again.push(d._id);
           // The endpoint is a bearer address for the device, and the message
           // names Members and their Chores: keep both out of logs.
           else failures.push(err instanceof webpush.WebPushError ? `HTTP ${err.statusCode}` : err instanceof Unanswered ? err.message : err instanceof Error ? err.name : "unknown error");
@@ -102,7 +116,7 @@ export const send = internalAction({
     );
     if (gone.length > 0) await ctx.runMutation(internal.push.forget, { ids: gone });
     if (again.length > 0) {
-      await ctx.scheduler.runAfter(RETRY_AFTER_MS * 2 ** (attempt - 1), internal.pushNode.send, { memberIds, message, deviceIds: again, attempt: attempt + 1, doses });
+      await ctx.scheduler.runAfter(RETRY_AFTER_MS * 2 ** (attempt - 1), internal.pushNode.send, { memberIds, message: fixed, deviceIds: again, attempt: attempt + 1, doses, tasks });
     }
     if (failures.length > 0) {
       throw new Error(`A push failed for ${failures.length} of ${devices.length} devices on try ${attempt}: ${failures.join(", ")}`);

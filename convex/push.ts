@@ -10,6 +10,7 @@ import { MAX_OPEN_CHORES } from "./lib/chores";
 import { resyncDoseReminders } from "./lib/doseReminders";
 import { choreRecipients, MAX_DEVICES, MAX_REMINDERS_PER_CHORE, notify, sendTo, syncReminder } from "./lib/notify";
 import { isPushEndpoint, vapid } from "./lib/pushConfig";
+import { beginAgain } from "./lib/taskReminders";
 
 // A P-256 public key, uncompressed, and the auth secret (RFC 8291).
 const P256DH_BYTES = 65;
@@ -181,8 +182,8 @@ export const forget = internalMutation({
 });
 
 // Sets every open Chore's Reminder again, and every Dose's: after a restore,
-// whose Backup has the Reminders but not their scheduled jobs. Says how many
-// open Chores there were.
+// whose Backup has the Reminders but not their scheduled jobs. Those of Tasks
+// need no job, and begin again from now. Says how many open Chores there were.
 export const resyncReminders = internalMutation({
   args: {},
   returns: v.number(),
@@ -193,6 +194,7 @@ export const resyncReminders = internalMutation({
       .take(MAX_OPEN_CHORES);
     for (const chore of open) await syncReminder(ctx, chore._id);
     await resyncDoseReminders(ctx);
+    await beginAgain(ctx);
     return open.length;
   },
 });

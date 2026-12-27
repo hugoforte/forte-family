@@ -15,11 +15,12 @@ import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { allMembers } from "../members";
-import { levelFor, type Caller } from "./access";
+import { levelFor, requireParent, type Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { markDecided, type ProposalKind } from "./proposals";
 import { detailsOf, openProject, openTask, repeatAfter, repeatOf, requireViewer, roleOf, SHOWN_TO_OTHERS } from "./taskAccess";
+import { noteGiven } from "./taskReminders";
 import { EVERY_NAMES, KEPT_DONE, nextDay, parseRepeats, ruleFor, ruleOf, type TaskRepeats } from "./taskRepeats";
 import {
   askAs,
@@ -321,10 +322,13 @@ async function record(ctx: MutationCtx, caller: Caller, task: ShownTask, subject
   if (!isOwnersAlone(task)) await recordChangeIn(ctx, "tasks", "task.changed", caller, subjectId, summary);
 }
 
-async function recordGiven(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, task: Doc<"tasks">, shown: ShownTask): Promise<void> {
+// The Task was just given to someone, who hears of it on their devices. With
+// `deciding`, a Parent said yes to it now.
+async function recordGiven(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, task: Doc<"tasks">, shown: ShownTask, deciding?: Id<"proposals">): Promise<void> {
   if (task.assigneeId === undefined || task.assigneeId === caller.member._id) return;
   const assignee = await ctx.db.get("members", task.assigneeId);
   await record(ctx, caller, shown, task.assigneeId, `gave ${assignee?.name ?? "someone"} the Task ${task.title}`);
+  await noteGiven(ctx, task, [caller.member._id, deciding && (await requireParent(ctx))._id]);
 }
 
 type About = { taskId: Id<"tasks"> } | { projectId: Id<"projects">; left?: ReadonlySet<string> };
@@ -403,10 +407,10 @@ const add: ProposalKind<AddTask> = {
     ];
     return `Add the Task ${args.title} (${parts.join(", ")})`;
   },
-  apply: async (ctx, args, proposer) => {
+  apply: async (ctx, args, proposer, deciding) => {
     const caller = memberOf(proposer);
     const { task, shown } = await insertTask(ctx, caller.member, args);
-    await recordGiven(ctx, caller, task, shown);
+    await recordGiven(ctx, caller, task, shown, deciding);
   },
 };
 
@@ -510,7 +514,7 @@ const change: ProposalKind<ChangeTask> = {
     const now = (await ctx.db.get("tasks", task._id))!;
     if (project?._id !== task.projectId) await recount(ctx, task, now);
     if (project?._id !== task.projectId || shown.shownTo !== was.shownTo) await declineAsksOn(ctx, { taskId: task._id }, shown, caller.member, deciding);
-    if (assignee?._id !== task.assigneeId) await recordGiven(ctx, caller, now, shown);
+    if (assignee?._id !== task.assigneeId) await recordGiven(ctx, caller, now, shown, deciding);
   },
 };
 

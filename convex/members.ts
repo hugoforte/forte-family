@@ -18,6 +18,7 @@ import { forgetDevicesOf } from "./lib/notify";
 import { dropEnrollmentOf } from "./lib/programs";
 import { releaseAllOf } from "./lib/projects";
 import { closePurchasesOf } from "./lib/rewards";
+import { forgetRemindersOf } from "./lib/taskReminders";
 import { forgetSomeTasks } from "./lib/tasks";
 import { describeSignInSetup, signInSetupView, startSignInSetup } from "./signInSetup";
 import schema, { roleValidator } from "./schema";
@@ -161,6 +162,7 @@ export const remove = mutation({
     await dropConnectionsOf(ctx, member._id);
     await closePurchasesOf(ctx, member, parent);
     await forgetDevicesOf(ctx, member._id);
+    await forgetRemindersOf(ctx, member._id);
     await dropSharesOfMember(ctx, member._id);
     await dropCalendarsOf(ctx, member._id);
     await releaseAllOf(ctx, member, parent);
