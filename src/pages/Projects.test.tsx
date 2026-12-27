@@ -610,6 +610,13 @@ describe("the form of a Project", () => {
     expect(backend.limits.slice(0, 2)).toEqual([20, 2000]);
   });
 
+  it("has no other Project load all its done Tasks meanwhile", async () => {
+    const router = await change("/tasks/project/party");
+    type("Who sees it", "everyone");
+    await act(async () => void router.navigate("/tasks/project/shed"));
+    expect(backend.limits).toEqual([20, 2000, 20]);
+  });
+
   it("asks nothing yet while the Tasks that it counts are not here", async () => {
     backend.tasks = [...backend.tasks, ...Array.from({ length: 30 }, (_, i) => task(`t${i}`, `Number ${i}`, { projectId: "shed", ownerId: "theo", doneAt: NOW - 90_000 - i }))];
     await change();

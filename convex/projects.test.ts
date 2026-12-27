@@ -14,7 +14,7 @@ import { releaseProjectsOf, sweepProject, type AddProject, type ChangeProject } 
 import { applyOrPropose } from "./lib/proposals";
 import { listFinished, listProjects, listTasks, NO_SUCH_PROJECT, NO_SUCH_TASK, readProject } from "./lib/taskAccess";
 import { markOf, MAX_IN_PROJECT, MAX_OPEN_IN_PROJECT, MAX_OPEN_PROJECTS, MAX_OPEN_TASKS, MAX_SECTIONS, MAX_SUBTASKS, MAX_TASK_NOTES, MAX_TASK_TITLE, sortAtOf } from "./lib/taskRules";
-import { releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
+import { PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
 import schema from "./schema";
 import { modules } from "./test.setup";
 import {
@@ -1230,6 +1230,27 @@ describe("within what Convex lets one run read and write", () => {
     expect([...(await all(f.t)), ...(await projects(f.t))].map((row) => row.ownerId)).toEqual([alex, alex, alex]);
   });
 
+  it("a Member leaves with more finished Projects than one run takes", async () => {
+    const f = await everybody();
+    const count = RELEASED_AT_ONCE / PROJECT_AS_TASKS + 5;
+    for (let i = 0; i < count; i++) await putProject(f, `p${i}`, { ownerId: f.ids.sam, shownTo: "everyone", status: "finished", finishedAt: NOW + i });
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
+    await settle(f.t);
+    expect((await projects(f.t)).filter((project) => project.ownerId === f.ids.pat)).toHaveLength(count);
+  });
+
+  it("each Project that a Member added a Task to takes up room in a run, whatever is in it", async () => {
+    const f = await everybody();
+    for (let i = 0; i < 5; i++) await put(f, `t${i}`, { ownerId: f.ids.sam, projectId: await putProject(f, `p${i}`, { ownerId: f.ids.alex, shownTo: "everyone" }) });
+    const left = await f.t.run(async (ctx) => {
+      const [sam, pat] = [(await ctx.db.get("members", f.ids.sam))!, (await ctx.db.get("members", f.ids.pat))!];
+      return await releaseTasksOf(ctx, sam, pat, 3 * PROJECT_AS_TASKS);
+    });
+    // Two Projects with a Task each, and no room for the Task of the third.
+    expect(left).toBe(-2);
+    expect((await all(f.t)).filter((task) => task.ownerId === f.ids.pat)).toHaveLength(2);
+  });
+
   it("a Member who has as many Projects as they can leaves", async () => {
     const f = await familyIn(convexTest({ schema, modules, transactionLimits: true }));
     for (let i = 0; i < MAX_OPEN_PROJECTS; i++) {
@@ -1306,6 +1327,24 @@ describe("within what Convex lets one run read and write", () => {
       return before;
     };
     expect(await readsToRemove(30)).toBe(await readsToRemove(1));
+  });
+
+  it("a list of the newest finished Projects reads no more when there are more", async () => {
+    const f = await everybody();
+    const reads = async () =>
+      await f.t.run(async (ctx) => {
+        const member = (await ctx.db.get("members", f.ids.robin))!;
+        const at = (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+        expect((await listFinished(ctx, { kind: "member", member }, 2)).projects).toHaveLength(2);
+        return (await ctx.meta.getTransactionMetrics()).documentsRead.used - at;
+      });
+    const fill = async (count: number) => {
+      for (let i = 0; i < count; i++) await putProject(f, `p${i}`, { ownerId: f.ids.pat, shownTo: "everyone", status: "finished", finishedAt: NOW });
+    };
+    await fill(4);
+    const few = await reads();
+    await fill(20);
+    expect(await reads()).toBe(few);
   });
 
   it("a list of everyone's reads the first Task of each of many Projects, and not all of them", async () => {

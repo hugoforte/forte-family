@@ -565,6 +565,20 @@ describe("a tick", () => {
     expect(lists().Today).toEqual(["Call the plumber Today, 4:00 PM · The Parents"]);
   });
 
+  it("leads back to the page that it was made on, when a sign-out asks about it elsewhere", async () => {
+    backend.answer = new Promise(() => {});
+    for (const [at, list] of [["/tasks/task/bread", undefined], ["/tasks", "Everyone's"], ["/tasks", "Mine"]] as const) {
+      const router = show(at);
+      if (list) await press(list);
+      await tick("Buy bread");
+      await act(async () => router.navigate("/chores"));
+      await press("Sign out");
+      await press("Go back to it");
+      expect([list, router.state.location.pathname]).toEqual([list, at]);
+      cleanup();
+    }
+  });
+
   it("is not hurried by an answer that comes late to the one before", async () => {
     const answers: (() => void)[] = [];
     show();
