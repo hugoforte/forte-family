@@ -115,7 +115,7 @@ describe("the text of a page", () => {
   });
 
   it("has no sign in it that nobody can see", () => {
-    expect(text("M\u200Bi\u202Ex\uFEFF \u{E0041}\u{E0042}i\u00ADt\u2066.\u0007\uE000\uFFFF\u3164&#8203;&#x202E;")).toBe("Mix it.");
+    expect(text("M\u200Bi\u202Ex\uFEFF \u{E0041}\u{E0042}i\u00ADt\u2066.\u0007\uE000\uFFF9\uFFFF\u3164&#8203;&#x202E;")).toBe("Mix it.");
     expect(pie({ name: "Leek\u202E pie", recipeIngredient: ["2 le\u200Beks"] })).toMatchObject({ name: "Leek pie", ingredients: "2 leeks" });
   });
 
