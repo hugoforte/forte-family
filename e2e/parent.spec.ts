@@ -952,6 +952,9 @@ test("a Parent adds two Items without leaving the field, gets one, takes that ba
 
   await page.getByRole("button", { name: `Change ${other}` }).click();
   await page.getByRole("form", { name: `Change ${other}` }).getByRole("button", { name: "Take it off the list" }).click();
+  // The form stands in the place of its box, so only the word says that it is off:
+  // a page that is closed before leaves the Item there, and the list has room for 200.
+  await expect(page.getByRole("status").filter({ hasText: `“${other}” is off the list.` })).toBeVisible();
   await expect(otherBox).toHaveCount(0);
   expect(`${page.url()} ${await page.title()}`).not.toMatch(/nuts/i);
 });
@@ -1008,6 +1011,8 @@ test("a Parent moves an Item to another Aisle, where it is the next time too, an
 
   await change.click();
   await page.getByRole("form", { name: `Change ${name}` }).getByRole("button", { name: "Take it off the list" }).click();
+  // As above: the button is gone while the form is open.
+  await expect(page.getByRole("status").filter({ hasText: `“${name}” is off the list.` })).toBeVisible();
   await expect(change).toHaveCount(0);
 });
 
@@ -1018,6 +1023,7 @@ test("a Parent buys again what is bought often, by one press", async ({ page }) 
   const takeOff = async () => {
     await page.getByRole("button", { name: "Change Coffee" }).click();
     await page.getByRole("form", { name: "Change Coffee" }).getByRole("button", { name: "Take it off the list" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "“Coffee” is off the list." })).toBeVisible();
     await expect(box).toHaveCount(0);
   };
   // One of the made-up Items of the seed (convex/seedData.ts), off the list unless a
