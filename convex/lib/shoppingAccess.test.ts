@@ -19,7 +19,7 @@ describe("the way to the Recipes", () => {
   });
 
   it("is asked for by these files only", () => {
-    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?recipes"/)).toEqual(["lib/meals.ts", "lib/proposals.ts", "members.ts", "recipes.ts", "seed.ts"]);
+    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?recipes"/)).toEqual(["lib/meals.ts", "lib/proposals.ts", "mcpFood.ts", "members.ts", "recipes.ts", "seed.ts"]);
     expect(files(/\b(api|internal)\s*\.\s*recipes\b/)).toEqual(["recipePages.ts"]);
   });
 });
@@ -43,7 +43,7 @@ describe("the way to the Meal Plan", () => {
   });
 
   it("is asked for by these files only", () => {
-    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?meals"/)).toEqual(["lib/proposals.ts", "lib/recipes.ts", "lib/shopping.ts", "meals.ts", "members.ts", "seed.ts"]);
+    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?meals"/)).toEqual(["lib/proposals.ts", "lib/recipes.ts", "lib/shopping.ts", "mcpFood.ts", "meals.ts", "members.ts", "seed.ts"]);
     expect(files(/\b(api|internal)\s*\.\s*meals\b/)).toEqual([]);
   });
 });
@@ -58,12 +58,12 @@ describe("the way to the Shopping List", () => {
   // What an Agent, the Worker or the Activity would import to get at an Item. A new
   // file here is looked at.
   it("is asked for by these files only", () => {
-    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?shopping"/)).toEqual(["lib/proposals.ts", "members.ts", "seed.ts", "shopping.ts"]);
+    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?shopping"/)).toEqual(["lib/proposals.ts", "mcpFood.ts", "members.ts", "seed.ts", "shopping.ts"]);
     expect(files(/\b(api|internal)\s*\.\s*shopping\b/)).toEqual([]);
   });
 
   it("writes nothing into a log, and no word of an Item or a Recipe into a refusal", () => {
-    const own = ["meals.ts", "lib/meals.ts", "lib/mealRules.ts", "shopping.ts", "recipes.ts", "recipePages.ts", "lib/pageLink.ts", "lib/readPage.ts", "lib/recipePage.ts", "lib/shopping.ts", "lib/recipes.ts", "lib/foodCaller.ts", "lib/shoppingRules.ts", "lib/recipeRules.ts", "lib/aisles.ts", "lib/aisleWords.ts"];
+    const own = ["mcpFood.ts", "lib/agentUse.ts", "meals.ts", "lib/meals.ts", "lib/mealRules.ts", "shopping.ts", "recipes.ts", "recipePages.ts", "lib/pageLink.ts", "lib/readPage.ts", "lib/recipePage.ts", "lib/shopping.ts", "lib/recipes.ts", "lib/foodCaller.ts", "lib/shoppingRules.ts", "lib/recipeRules.ts", "lib/aisles.ts", "lib/aisleWords.ts"];
     for (const path of own) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text, or the name of one in this file, with nothing in it but a limit.

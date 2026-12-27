@@ -17,6 +17,7 @@ const OTHER_TABLES = [
   "agendaItems",
   "agendaTakenOff",
   "agentAreas",
+  "agentUse",
   "aiWork",
   "calendarReads",
   "calendars",

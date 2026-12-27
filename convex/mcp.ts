@@ -10,6 +10,7 @@ import { AgentTokenError, AuthkitUnavailableError, authkitKeys, verifyAgentToken
 import { handleMcpMessage, type McpTool } from "./lib/mcp";
 import { allMembers } from "./members";
 import { choresAndRewardsTools } from "./mcpChores";
+import { foodTools } from "./mcpFood";
 import { trainingTools } from "./mcpTraining";
 import { roleValidator } from "./schema";
 
@@ -229,6 +230,7 @@ export const endpoint = httpAction(async (ctx, request) => {
         "Your newest Proposals: changes you asked for that wait for a Parent, or that a Parent approved or declined.",
       run: () => ctx.runQuery(internal.mcp.myProposals, { workosUserId }),
     },
+    ...foodTools(ctx, workosUserId),
     ...choresAndRewardsTools(ctx, workosUserId),
     ...trainingTools(ctx, workosUserId),
   ];

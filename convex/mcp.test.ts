@@ -289,6 +289,38 @@ describe("the MCP endpoint", () => {
   });
 });
 
+// What each tool does, for every caller, is in mcpFood.test.ts.
+describe("Food over MCP", () => {
+  const TOOLS = ["get_shopping_list", "add_to_shopping_list", "get_meal_plan", "plan_meal", "find_recipes", "get_recipe", "add_recipe"];
+  type Result = { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown> };
+  const send = async (t: ReturnType<typeof newTest>, method: string, params: Record<string, unknown> = {}) =>
+    ((await (await rpc(t, await tokenFor("user_child"), { jsonrpc: "2.0", id: 1, method, params })).json()) as { result: unknown }).result;
+  const run = async (t: ReturnType<typeof newTest>, name: string, args: Record<string, unknown> = {}) => (await send(t, "tools/call", { name, arguments: args })) as Result;
+
+  it("gives an Agent that was connected before nothing on the first day, also where a level was chosen", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.shopping.add, { name: "Plums" });
+    // Chosen while there was no tool for Food, so without the mark that it counts.
+    await t.run(async (ctx) => await ctx.db.insert("access", { subjectKind: "agent", memberId: childId, area: "food", level: "act" }));
+    const { tools } = (await send(t, "tools/list")) as { tools: { name: string }[] };
+    expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(TOOLS));
+    for (const name of TOOLS) expect(await run(t, name)).toEqual({ isError: true, content: [{ type: "text", text: "No Access to Food" }] });
+    expect((await run(t, "who_am_i")).structuredContent).toMatchObject({ access: { Food: "Off" } });
+    for (const name of ["list_members", "my_proposals"]) expect(await run(t, name)).toMatchObject({ isError: true });
+  });
+
+  it("puts what one sentence named on the list, once a Parent let it", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level: "act" });
+    expect((await run(t, "who_am_i")).structuredContent).toMatchObject({ access: { Food: "Act" } });
+    expect((await run(t, "add_to_shopping_list", { items: [{ name: "Milk" }, { name: "lemons", amount: "2" }] })).structuredContent).toMatchObject({ status: "done" });
+    expect((await run(t, "get_shopping_list")).structuredContent).toMatchObject({ toBuy: expect.arrayContaining(["Milk", "lemons (2)"]) });
+    expect((await asParent.query(api.shopping.list, {})).open).toEqual([expect.objectContaining({ byAgent: true, addedBy: { _id: childId, name: "Sam" } }), expect.objectContaining({ byAgent: true })]);
+  });
+});
+
 describe("Health over MCP", () => {
   it("is in no tool, whatever an Agent's Access: nothing any tool answers holds a record, its kind or a Proposal about it", { timeout: 30_000 }, async () => {
     const t = newTest();
@@ -324,11 +356,61 @@ describe("Health over MCP", () => {
         for (const args of [{}, { member: "Sam" }, { member: "Pat" }]) {
           const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
           expect([name, res.status]).toEqual([name, 200]);
-          expect([name, await res.text()]).toEqual([name, expect.not.stringMatching(/61\.237|a Weight|observation|visit|medication/i)]);
+          expect([name, await res.text()]).toEqual([name, expect.not.stringMatching(/61\.237|a Weight|observation|visit|medication|times in a minute/i)]);
         }
       }
     }
     expect(await health()).toEqual(start);
+  });
+});
+
+describe("the Family Meeting over MCP", () => {
+  it("is in no tool, whatever an Agent's Access: nothing any tool answers holds a word of it, and no tool changes it", { timeout: 30_000 }, async () => {
+    const t = newTest();
+    const { asParent, asChild, parentId, childId } = await familyWithParentAndChild(t);
+    for (const memberId of [parentId, childId]) for (const area of AREAS) await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId }, area, level: "act" });
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "meetings", level: "suggest" });
+    for (const as of [asParent, asChild]) for (const shownTo of ["everyone", "parents"] as const) await as.mutation(api.meetings.add, { text: "Secret matter", shownTo });
+    const meetingId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("meetings", { kind: "family", startedAt: Date.now(), lastChangeAt: Date.now(), leaderId: parentId, current: "secret-key", step: 1 });
+      await ctx.db.insert("meetingItems", { meetingId: id, key: "secret-key", text: "Secret item", addedBy: childId, version: 1 });
+      for (const kind of ["minute", "decision"]) await ctx.db.insert("meetingLines", { meetingId: id, place: "secret-key", kind, text: "Secret line", addedBy: childId, key: `secret-${kind}`, version: 1 });
+      await ctx.db.insert("meetingSettings", { weekday: 0, minutes: 1080, timeZone: "Secret/Zone", leftOut: [], version: 1 });
+      return id;
+    });
+    const kept = () =>
+      t.run(async (ctx) => [
+        await ctx.db.query("agendaItems").collect(),
+        await ctx.db.query("agendaTakenOff").collect(),
+        await ctx.db.query("meetingSettings").collect(),
+        await ctx.db.query("meetings").collect(),
+        await ctx.db.query("meetingItems").collect(),
+        await ctx.db.query("meetingLines").collect(),
+        await ctx.db.query("proposals").collect(),
+      ]);
+    const start = await kept();
+    // What the Child asked a Parent for is among the Proposals, and their Agent does not get it.
+    expect(start[6]).toEqual([expect.objectContaining({ kind: "agenda.add" }), expect.objectContaining({ kind: "agenda.add" })]);
+
+    for (const sub of ["user_parent", "user_child"]) {
+      const token = await tokenFor(sub);
+      const list = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const { tools } = ((await list.json()) as { result: { tools: { name: string; description: string }[] } }).result;
+      expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(["get_shopping_list", "find_recipes", "my_proposals"]));
+      expect(JSON.stringify(tools)).not.toMatch(/meeting|agenda|\bdecisions?\b/i);
+      for (const { name } of tools) {
+        for (const args of [{}, { member: "Sam" }, { member: "Pat" }, { words: "Secret", recipeId: meetingId }]) {
+          const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+          expect([name, res.status]).toEqual([name, 200]);
+          expect([name, await res.text()]).toEqual([name, expect.not.stringMatching(/secret|agenda|times in a minute/i)]);
+        }
+      }
+      for (const name of ["get_agenda", "get_meeting", "meetings:agenda", "familyMeeting:now"]) {
+        const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { meetingId } } });
+        expect(await res.json()).toMatchObject({ error: { message: `No tool ${name}` } });
+      }
+    }
+    expect(await kept()).toEqual(start);
   });
 });
 
@@ -355,7 +437,7 @@ describe("the Calendar over MCP", () => {
         for (const args of [{}, { member: "Sam" }, { member: "Pat" }, { eventId }]) {
           const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
           expect([name, res.status]).toEqual([name, 200]);
-          expect([name, await res.text()]).toEqual([name, expect.not.stringMatching(/secret/i)]);
+          expect([name, await res.text()]).toEqual([name, expect.not.stringMatching(/secret|times in a minute/i)]);
         }
       }
       for (const name of ["list_events", "get_event", "calendar:week", "calendar:event"]) {

@@ -112,6 +112,12 @@ export async function waitingOf(ctx: QueryCtx, caller: Caller): Promise<Doc<"pro
     .take(MAX_WAITING_PER_PROPOSER);
 }
 
+// Whether that is just this change, because its answer got lost on the way perhaps.
+export async function isAskedAlready(ctx: QueryCtx, caller: Caller, kind: string, args: unknown): Promise<boolean> {
+  const asked = JSON.stringify(kindOf(proposalKinds(), kind).parse(args));
+  return (await waitingOf(ctx, caller)).some((one) => one.kind === kind && one.args === asked);
+}
+
 export async function applyOrPropose(
   ctx: MutationCtx,
   caller: Caller,

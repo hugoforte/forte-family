@@ -179,6 +179,16 @@ export async function readPlan(ctx: QueryCtx, caller: Caller, first: number) {
   } satisfies { plan: Decision; change: Decision; takeOff: Decision } & Record<string, unknown>;
 }
 
+// The one Meal of a slot, for whoever wants to plan something there.
+export async function readMeal(ctx: QueryCtx, caller: Caller, place: MealPlace): Promise<{ seen: SeenMeal; food: Food; name: string; who: Eating } | null> {
+  await requireAccess(ctx, caller, "food", "read");
+  const row = await mealAt(ctx, place);
+  if (!row) return null;
+  const { kind, recipeId, words, name } = (await named(ctx, [row]))[0];
+  const food: Food = isFixed(kind) ? { kind } : recipeId ? { kind: "recipe", recipeId } : { kind: "words", words: words ?? name };
+  return { seen: { mealId: row._id, version: row.version }, food, name, who: { eaters: row.eaters, servings: row.servings } };
+}
+
 // --- What the Meals need, and which of them are on the Shopping List. ------------
 
 type Mark = Doc<"mealsListed">;

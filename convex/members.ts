@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { getCurrentMember, requireMember, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
+import { forgetUseOf } from "./lib/agentUse";
 import { normalizeEmail, requireName, requireValidEmail } from "./lib/email";
 import { AREAS } from "./lib/accessRules";
 import { markDecided, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
@@ -168,6 +169,7 @@ export const remove = mutation({
       .withIndex("by_member_area", (q) => q.eq("memberId", memberId))
       .take(AREAS.length);
     for (const row of areas) await ctx.db.delete("agentAreas", row._id);
+    await forgetUseOf(ctx, memberId);
     await dropAiWorkOf(ctx, member);
     await releaseChoresOf(ctx, member._id);
     await dropEnrollmentOf(ctx, member._id);

@@ -1193,4 +1193,17 @@ export default defineSchema({
   // (SET_BEFORE_TOOLS in lib/access.ts). Apart from the level, so that older code finds
   // each row above as it knows it.
   agentAreas: defineTable({ memberId: v.id("members"), area: areaValidator }).index("by_member_area", ["memberId", "area"]),
+  // How often the Agent of a Member used the tools for Food in one minute and on one day
+  // (UTC, each by its number), and nothing of what for (lib/agentUse.ts). One row for each
+  // Agent that ever did.
+  agentUse: defineTable({
+    memberId: v.id("members"),
+    minute: v.number(),
+    callsInMinute: v.number(),
+    day: v.number(),
+    calls: v.number(),
+    itemsPut: v.number(),
+    mealsPlanned: v.number(),
+    recipesAdded: v.number(),
+  }).index("by_member", ["memberId"]),
 });
