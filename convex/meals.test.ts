@@ -289,7 +289,9 @@ describe("the plan", () => {
     expect(await lookOf(f)).toEqual(["0 dinner Stew-word", "1 dinner Tacos-word", "2 dinner Curry"]);
     // The same food is what they both wanted, and the first one's stays as it is.
     const first = await mealOn(f, WED);
-    expect(await plan(f, WED, say("curry"), { who: { servings: 9 } }, "alex")).toEqual({ status: "applied", meal: { mealId: first._id, version: 1 } });
+    // Alex gets no way to take back what Pat planned.
+    expect(await plan(f, WED, say("curry"), {}, "alex")).toEqual({ status: "applied" });
+    expect(await refusal(plan(f, WED, say("curry"), { who: { servings: 9 } }, "alex"))).toBe(PLANNED_SINCE);
     expect(await mealOn(f, WED)).toEqual(first);
     // Breakfast and lunch are other Meals of the day.
     for (const slot of ["breakfast", "lunch"] as const) await plan(f, WED, say("Toast"), { slot });
@@ -481,6 +483,14 @@ describe("a Wish", () => {
     expect(await wishesOf(f)).toHaveLength(2);
   });
 
+  it("in words is fulfilled too once there is a Recipe of that name", async () => {
+    const f = await family();
+    const { recipeId } = await f.as.alex.mutation(api.recipes.add, { name: "Pizza-WORD" });
+    await plan(f, WED, say("Pizza-word"));
+    expect(await wishesOf(f)).toEqual([]);
+    expect(await mealOn(f, WED)).toMatchObject({ recipeId, wishedBy: [{ name: "Sam" }] });
+  });
+
   it("is there again when its Meal goes from the plan, once, but not after it was eaten", async () => {
     const f = await family();
     const planned = async () => (await plan(f, WED, say("Pizza-word"))).meal!;
@@ -549,6 +559,7 @@ describe("what the plan stands on", () => {
   });
 });
 
+const readPlanOf = async (ctx: QueryCtx, on: number) => (await ctx.db.query("meals").collect()).filter(({ day, slot }) => day === on && slot === "dinner");
 describe("the made-up Family of a preview", () => {
   it("has a dinner today and Wishes, once, and some of its Meals are its Recipes", async () => {
     vi.stubEnv("ALLOW_DEMO_SEED", "true");
@@ -558,6 +569,24 @@ describe("the made-up Family of a preview", () => {
     const [meals, wishes] = await t.run(async (ctx) => [await ctx.db.query("meals").collect(), await ctx.db.query("mealWishes").collect()]);
     expect(meals.map(({ day, slot, kind }) => [day - TODAY, slot, kind])).toEqual([[0, "dinner", "recipe"], [1, "dinner", "words"], [3, "dinner", "recipe"], [5, "breakfast", "words"]]);
     expect(wishes.map(({ kind }) => kind)).toEqual(["recipe", "words"]);
+    vi.unstubAllEnvs();
+  });
+
+  // The twin keeps its Family for weeks, and its browser tests look for tonight's dinner.
+  it("has a dinner today and tomorrow on every later day too, and nobody's Meal is another one by it", async () => {
+    vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    const t = newTest();
+    const names = async (day: number) => await t.run(async (ctx) => (await readPlanOf(ctx, day)).map(({ kind, words, recipeId }) => (kind === "words" ? words : recipeId)));
+    await t.mutation(internal.seed.preview, {});
+    const own = await put({ t }, { day: TODAY + 10, words: "Our own" });
+    for (const later of [1, 2, 3, 9, 30]) {
+      vi.setSystemTime(NOW + later * 24 * 60 * 60_000);
+      const before = await names(TODAY + later);
+      await t.mutation(internal.seed.preview, {});
+      for (const day of [TODAY + later, TODAY + later + 1]) expect([later, await names(day)]).toEqual([later, [expect.any(String)]]);
+      if (before.length > 0) expect(await names(TODAY + later)).toEqual(before);
+    }
+    expect(await t.run(async (ctx) => await ctx.db.get("meals", own))).toMatchObject({ words: "Our own", version: 1 });
     vi.unstubAllEnvs();
   });
 });

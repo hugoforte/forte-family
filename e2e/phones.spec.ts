@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { dinnerIn, MADE_UP_DINNER } from "./dinner";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 import { tick } from "./tick";
@@ -113,10 +114,11 @@ for (const who of ["parent", "child"] as const) {
 
       test("opens a Meal, the days it can move to and who eats, also with text twice as large, and none scrolls sideways", async ({ page }) => {
         await page.goto("/food/plan");
-        // One of the made-up Meals of the seed (convex/seedData.ts), which no test changes.
-        await page.getByRole("link", { name: /^Red lentil soup/ }).tap();
+        const planned = page.getByRole("link", { name: new RegExp(`^${MADE_UP_DINNER}`) }).first();
+        const dish = await dinnerIn(planned);
+        await planned.tap();
         const isDay = /^[A-Z][a-z]+day, [A-Z][a-z]+ \d+$/;
-        await expect(page.getByRole("heading", { level: 2, name: "Red lentil soup" })).toBeVisible();
+        await expect(page.getByRole("heading", { level: 2, name: dish })).toBeVisible();
         await expectPage(page, isDay);
         for (const [button, there] of [
           ["Move to another day", page.getByRole("list", { name: "Days" })],

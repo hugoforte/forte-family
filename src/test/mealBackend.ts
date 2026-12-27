@@ -78,10 +78,10 @@ function apply(name: string, raw: unknown): unknown {
   if (name === "meals:plan") {
     const [place, dish, who] = [parsePlace(raw), dishOf(parseFood(args.food)), parseEating(args.who)];
     const there = at(place);
-    if (there && !isSameFood(there, dish)) throw new ConvexError(PLANNED_SINCE);
+    if (there && !(isSameFood(there, dish) && (isSameEating(who, {}) || isSameEating(who, there)))) throw new ConvexError(PLANNED_SINCE);
     if (decideMeal(viewer, "plan") === "propose") return { status: "proposed" };
     requirePlanDay(place.day, Date.now());
-    if (there) return { status: "applied", meal: { mealId: there._id, version: there.version } };
+    if (there) return { status: "applied" };
     const wishedBy = kitchen.wishes.filter((wish) => isSameFood(wish, dish)).map(({ memberId }) => memberId);
     kitchen.wishes = kitchen.wishes.filter((wish) => !isSameFood(wish, dish));
     const _id = `meal${++made}`;

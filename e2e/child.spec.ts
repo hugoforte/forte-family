@@ -1,3 +1,4 @@
+import { MADE_UP_DINNER } from "./dinner";
 import { expectOneLook, watchLook } from "./look";
 import { openFromMore } from "./navigate";
 import { expect, test } from "./test";
@@ -311,8 +312,8 @@ test.describe("the Meal Plan", () => {
     await expect(page.getByRole("status").filter({ hasText: `The Wish for “${name}” is gone.` })).toBeVisible();
     await expect(own).toHaveCount(0);
 
-    // One of the made-up Meals of the seed (convex/seedData.ts), which a Parent planned.
-    await page.getByRole("link", { name: /^Red lentil soup/ }).click();
+    // One that a Parent planned.
+    await page.getByRole("link", { name: new RegExp(`^${MADE_UP_DINNER}`) }).first().click();
     await expect(page.getByText("A Parent looks at it first.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Ask a Parent to take it off the plan" })).toBeVisible();
     await expectPhoneLayout(page);

@@ -127,6 +127,7 @@ const mealAt = async (ctx: QueryCtx, { day, slot }: MealPlace): Promise<Meal | n
     .query("meals")
     .withIndex("by_day_slot", (q) => q.eq("day", day).eq("slot", slot))
     .first();
+export const isPlanned = async (ctx: QueryCtx, place: MealPlace): Promise<boolean> => (await mealAt(ctx, place)) !== null;
 
 // Two weeks from this day on, and what the caller may do with a Meal: do, ask for, or
 // neither.
@@ -201,9 +202,10 @@ export async function readWishes(ctx: QueryCtx, caller: Caller) {
 
 // --- Wishes that come true, and that do not. ------------------------------------
 
-// Whose Wish this food was. They are fulfilled with it.
-async function fulfill(ctx: MutationCtx, dish: Dish): Promise<Id<"members">[]> {
-  const same = (await allWishes(ctx)).filter((wish) => isSameFood(wish, dish));
+// Whose Wish this food was. They are fulfilled with it. A Wish in words may be older than
+// the Recipe of that name.
+async function fulfill(ctx: MutationCtx, dish: Named): Promise<Id<"members">[]> {
+  const same = (await allWishes(ctx)).filter((wish) => isSameFood(wish, dish) || isSameFood(wish, { kind: "words", words: dish.name }));
   for (const { _id } of same) await ctx.db.delete("mealWishes", _id);
   return [...new Set(same.map(({ memberId }) => memberId))];
 }
@@ -239,11 +241,12 @@ const parseSeen = (raw: unknown): SeenMeal => {
   return { mealId: parseId(mealId, "mealId"), version: parseVersion(version) };
 };
 
-// A slot with the same food in it already has what the caller wants.
+// A slot with the same food in it already has what the caller wants, unless they say who
+// eats and that is not the same.
 async function fitted(ctx: QueryCtx, { day, slot, food, who = {} }: PlanMeal) {
   requirePlanDay(day, Date.now());
   const [dish, eaters, there] = [await dishOf(ctx, food), await eatersOf(ctx, who), await mealAt(ctx, { day, slot })];
-  if (there && !isSameFood(there, dish)) throw new ConvexError(PLANNED_SINCE);
+  if (there && !(isSameFood(there, dish) && (isSameEating(eaters, {}) || isSameEating(eaters, there)))) throw new ConvexError(PLANNED_SINCE);
   return { dish, eaters, there };
 }
 
@@ -425,10 +428,12 @@ export const MEAL_KINDS = {
   "wish.takeBack": takeBackWish,
 } satisfies Record<string, ProposalKind<any>>;
 
-// With the Meal that is there now, by which the page takes it back.
+// With the Meal that this put there, by which the page takes it back. One that somebody
+// planned before is not the caller's to take back.
 export async function planMeal(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied" | "proposed"; meal?: SeenMeal }> {
+  const wasThere = await isPlanned(ctx, parsePlace(raw));
   const { status } = await applyOrPropose(ctx, caller, "meal.plan", raw);
-  const there = status === "applied" ? await mealAt(ctx, parsePlace(raw)) : null;
+  const there = status === "applied" && !wasThere ? await mealAt(ctx, parsePlace(raw)) : null;
   return there ? { status, meal: { mealId: there._id, version: there.version } } : { status };
 }
 
@@ -474,8 +479,4 @@ export async function releaseMealsOf(ctx: MutationCtx, memberId: Id<"members">):
       wishedBy: without(row.wishedBy),
     });
   }
-}
-
-export async function isPlanEmpty(ctx: QueryCtx): Promise<boolean> {
-  return (await ctx.db.query("meals").first()) === null;
 }

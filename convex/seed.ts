@@ -23,7 +23,7 @@ import {
   readVisitsSince,
   storeDocument,
 } from "./lib/healthAccess";
-import { addWish, isPlanEmpty, planMeal } from "./lib/meals";
+import { addWish, isPlanned, planMeal } from "./lib/meals";
 import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
 import { areThereProjects, insertProject } from "./lib/projects";
@@ -157,18 +157,17 @@ async function seedRecipes(ctx: MutationCtx): Promise<void> {
   }
 }
 
-// The made-up Meal Plan and Wishes, when no Meal is there, also in a preview that has
-// Recipes, whose names some of the Meals are.
+// The made-up Wishes, and the Meals from today on where none is planned, so that the twin,
+// whose Family gets older, has a dinner tonight too. Some have the name of a Recipe.
 async function seedMeals(ctx: MutationCtx): Promise<void> {
-  if (!(await isPlanEmpty(ctx))) return;
   const today = dayOf(Date.now(), "UTC");
   const callerOf = async (email: string) => {
     const member = await memberOf(ctx, email);
     return member && (await levelFor(ctx, { kind: "member", member }, "food")) === "act" ? ({ kind: "member", member } as const) : null;
   };
   for (const { plannedBy, inDays, slot = "dinner", words, servings } of DEMO_MEALS) {
-    const caller = await callerOf(plannedBy);
-    if (caller) await planMeal(ctx, caller, { day: today + inDays, slot, food: { kind: "words", words }, who: { servings } });
+    const [caller, day] = [await callerOf(plannedBy), today + inDays];
+    if (caller && !(await isPlanned(ctx, { day, slot }))) await planMeal(ctx, caller, { day, slot, food: { kind: "words", words }, who: { servings } });
   }
   for (const { by, words } of DEMO_WISHES) {
     const caller = await callerOf(by);

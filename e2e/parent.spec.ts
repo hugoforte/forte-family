@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { DEMO_CALENDAR_ZONE } from "../convex/seedData";
+import { dinnerIn, MADE_UP_DINNER } from "./dinner";
 import { expectOneLook, watchLook } from "./look";
 import { openFromMore } from "./navigate";
 import { expect, test } from "./test";
@@ -1293,11 +1294,11 @@ test.describe("the Meal Plan", () => {
 
   test("Home says what there is for dinner, and leads to it", async ({ page }) => {
     await page.goto("/");
-    // After dinner it is about tomorrow. Both are of the seed (convex/seedData.ts), and no test changes them.
-    const line = page.getByRole("main").getByRole("link", { name: /^(Tonight: Red lentil soup|Tomorrow: Pasta with peas)/ });
+    // After dinner it is about tomorrow.
+    const line = page.getByRole("main").getByRole("link", { name: new RegExp(`^(Tonight|Tomorrow): ${MADE_UP_DINNER}`) });
     await expect(line).toBeVisible();
     await expectPhoneLayout(page);
-    const dish = (await line.textContent())!.includes("Tonight") ? "Red lentil soup" : "Pasta with peas";
+    const dish = await dinnerIn(line);
     await line.click();
     await expect(page.getByRole("heading", { level: 2, name: dish })).toBeVisible();
   });
