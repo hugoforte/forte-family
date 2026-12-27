@@ -132,11 +132,15 @@ _Avoid_: Follow-up, takeaway
 
 **Project**:
 A group of Tasks toward one goal, such as painting the deck or planning a trip. Whoever sees it sees every Task in it, and nobody else does. A **finished** one keeps its Tasks and is off the lists.
-_Avoid_: Board, epic
+_Avoid_: Epic
 
 **Section**:
-A named part of a Project, in order. A Task in a Project is in one, or in none.
+A named part of a Project, in order. A Task in a Project is in one, or in none. In each the Tasks stand by due day, until someone gives them an **order** of their own.
 _Avoid_: Column, status
+
+**Board**:
+A view of a Project with its Sections side by side. To **move** a Task there gives it another place in its Section, or puts it in another one.
+_Avoid_: Kanban, lane
 
 **Points**:
 What a Child earns from Chores and spends on Rewards.
