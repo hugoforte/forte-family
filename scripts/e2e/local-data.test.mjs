@@ -1,9 +1,21 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keepExport, KEPT, NEVER_KEPT, secretsIn } from "./local-data.mjs";
 import { zipOf } from "./local-test-zip.mjs";
+
+// A disk that takes half of a file and then has no more room.
+const disk = vi.hoisted(() => ({ isFull: false }));
+vi.mock("node:fs", async (original) => {
+  const fs = /** @type {typeof import("node:fs")} */ (await original());
+  /** @param {string} path @param {Buffer} bytes */
+  const writeHalf = (path, bytes) => {
+    fs.writeFileSync(path, bytes.subarray(0, bytes.length / 2));
+    throw new Error("ENOSPC: no space left on device");
+  };
+  return { ...fs, writeFileSync: (/** @type {Parameters<typeof fs.writeFileSync>} */ ...given) => (disk.isFull ? writeHalf(/** @type {string} */ (given[0]), /** @type {Buffer} */ (given[1])) : fs.writeFileSync(...given)) };
+});
 
 const secrets = { "the staging key": "made&up/key?1", "the test password": 'made "up" password' };
 const clean = {
@@ -74,6 +86,24 @@ describe("secretsIn", () => {
     expect([first, more]).toEqual([`tasks/documents.jsonl has something like a token in "${name}"`, []]);
   });
 
+  // Where a Recipe is from (ADR-0017): the tests type links to example.com.
+  it.each([
+    ["https://example.com/", []],
+    ["https://www.example.com/a-page-with-a-long-name/leek-pie?page=2&print=yes", []],
+    ["https://www.example.com/pie?id=yMade9Up1KqLmZ0rTbWn4sXvEh", ['recipeSources/documents.jsonl has something like a token in "link"']],
+    ["https://www.example.com/pie?page=2&access_token=made-up", ['recipeSources/documents.jsonl has a link with "access_token" in "link"']],
+  ])("looks into the link of a Recipe: %s", (link, what) => {
+    expect(found({ "recipeSources/documents.jsonl": `${JSON.stringify({ _id: "s1", recipeId: "r1", link })}\n`, "recipeReads/documents.jsonl": '{"_id":"n1","memberId":"m1","day":"2026-12-27","count":3}\n' })).toEqual(what);
+  });
+
+  it("looks into a stored file that is text as into a row, and takes nothing in a picture for text", () => {
+    const token = "yMade9Up1KqLmZ0rTbWn4sXvEh";
+    expect(found({ "_storage/kg1.pdf": "%PDF-1.4\n(Name: Pat Example, pat@example.org) Tj /WinAnsiEncoding\n" })).toEqual([]);
+    expect(found({ "_storage/kg1.pdf": `(${token}) Tj` })).toEqual(["_storage/kg1.pdf has something like a token in its text"]);
+    expect(found({ "_storage/kg1.pdf": "(from someone@not-made-up.test) Tj" })).toEqual(["_storage/kg1.pdf has an address that is not made up in its text"]);
+    expect(found({ "_storage/kg1.jpg": Buffer.concat([Buffer.from([0xff, 0xd8, 0]), Buffer.from(token)]) })).toEqual([]);
+  });
+
   it("does not take the ids of Convex and WorkOS and the sums of files for tokens", () => {
     const rows = {
       "members/documents.jsonl": '{"_id":"jd7f3k9q2m5x8w1c4v6b0n3h7g9t2r5y","workosUserId":"user_01MADEUP0123456789ABCDEFGH"}\n',
@@ -118,16 +148,19 @@ describe("keepExport", () => {
 
   /** @param {string} family @param {string} [title] */
   const ofFamily = (family, title = "Sand the door") => zipOf({ ...clean, "family/documents.jsonl": `{"_id":"${family}"}\n`, "tasks/documents.jsonl": `${JSON.stringify({ _id: "t1", title })}\n` });
-  /** What is kept after a run whose export is this one. @param {Buffer} exported @param {Buffer} [before] kept by the run before */
-  function keep(exported, before) {
+  /** What is kept after a run whose export is this one. @param {Buffer} exported @param {Buffer} [before] kept by the run before @param {boolean} [isDiskFull] */
+  function keep(exported, before, isDiskFull = false) {
     const [from, to] = [join(folder, "export.zip"), join(folder, ".twin", "family.zip")];
     writeFileSync(from, exported);
     if (before) mkdirSync(dirname(to)), writeFileSync(to, before);
     let refusal = "";
+    disk.isFull = isDiskFull;
     try {
       keepExport(from, to, secrets);
     } catch (error) {
       refusal = /** @type {Error} */ (error).message;
+    } finally {
+      disk.isFull = false;
     }
     return { refusal, kept: existsSync(to) ? readFileSync(to) : undefined };
   }
@@ -142,6 +175,12 @@ describe("keepExport", () => {
   it("leaves the kept file as it was when a secret is in the export, and says where", () => {
     const before = ofFamily("f1");
     expect(keep(ofFamily("f1", secrets["the staging key"]), before)).toEqual({ refusal: "The export may not be kept: tasks/documents.jsonl holds the staging key. The file of the last run is as it was.", kept: before });
+  });
+
+  it("leaves the kept file as it was when the disk is full halfway, and no half file beside it", () => {
+    const before = ofFamily("f1");
+    expect(keep(ofFamily("f1", "Paint the door"), before, true)).toEqual({ refusal: "ENOSPC: no space left on device", kept: before });
+    expect(readdirSync(join(folder, ".twin"))).toEqual(["family.zip"]);
   });
 
   // Else the seed makes a new Family, every test passes on it, and no old data met the new code.

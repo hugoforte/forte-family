@@ -7,7 +7,8 @@
 // The run knows its own secrets and looks for them as they are. It does not know the
 // sessions of the test accounts, which only the browsers have: those it finds by the
 // look of a value, by the name of a field, and by keeping only the tables named here.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { isUtf8 } from "node:buffer";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { readZip } from "../backup/lib.mjs";
 
@@ -43,6 +44,16 @@ const hasTokenLook = (text) => (text.match(/[\w-]{20,}/g) ?? []).some((word) => 
 /** Whether a text has an address of the mail that is not of a domain for examples. @param {string} text */
 const hasRealAddress = (text) => (text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) ?? []).some((address) => !/[@.]example\.(com|net|org)$/i.test(address));
 
+/** What a text holds that nobody may read, by its look, whatever holds the text. @param {string} text @returns {string[]} */
+function secretLooks(text) {
+  const parameter = [...text.matchAll(/[?&]([\w-]+)=[^&\s]/g)].map(([, name]) => name).find((name) => SECRET_FIELD.test(name));
+  return [
+    ...(hasTokenLook(text) ? ["something like a token"] : []),
+    ...(parameter ? [`a link with "${parameter}"`] : []),
+    ...(hasRealAddress(text) ? ["an address that is not made up"] : []),
+  ];
+}
+
 /** The ways in which a value may be written down. @param {string} value */
 const writtenAs = (value) => {
   const bytes = Buffer.from(value);
@@ -62,8 +73,7 @@ function secretFields(table, row) {
   return textsIn(row).flatMap(([names, text]) => {
     const secret = names.find((name) => SECRET_FIELD.test(name) && !HARMLESS_FIELDS.includes(`${table}.${name}`));
     if (secret) return [`has a field "${secret}"`];
-    const field = names.at(-1);
-    return [...(hasTokenLook(text) ? [`has something like a token in "${field}"`] : []), ...(hasRealAddress(text) ? [`has an address that is not made up in "${field}"`] : [])];
+    return secretLooks(text).map((what) => `has ${what} in "${names.at(-1)}"`);
   });
 }
 
@@ -90,6 +100,8 @@ export function secretsIn(zip, secrets) {
     }
     const text = bytes.toString("latin1");
     for (const [what, look] of LOOKS) if (look.test(text)) found.push(`${file} holds ${what}`);
+    // Only one that is text: in a picture, any bytes can look like a token.
+    if (file.startsWith("_storage/") && file !== "_storage/documents.jsonl" && isUtf8(bytes)) found.push(...secretLooks(bytes.toString("utf8")).map((what) => `${file} has ${what} in its text`));
     const table = file.endsWith("/documents.jsonl") ? file.slice(0, -"/documents.jsonl".length) : undefined;
     if (table === undefined || CONVEX_OWN.includes(table)) continue;
     const rows = rowsOf(bytes);
@@ -122,6 +134,14 @@ export function keepExport(exported, data, secrets) {
   const found = secretsIn(zip, secrets);
   if (found.length > 0) throw new Error(`The export may not be kept: ${found.join("; ")}. The file of the last run is as it was.`);
   mkdirSync(dirname(data), { recursive: true });
-  writeFileSync(data, zip);
+  // Beside it first: a disk that is full halfway must not cost the data of the last run.
+  const beside = `${data}.new`;
+  try {
+    writeFileSync(beside, zip);
+    renameSync(beside, data);
+  } catch (error) {
+    rmSync(beside, { force: true });
+    throw error;
+  }
   return zip.length;
 }
