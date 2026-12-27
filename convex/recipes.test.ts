@@ -45,7 +45,7 @@ const recipeOf = async (f: Family, recipeId: string, who: Person = "pat") => awa
 const names = async (f: Family) => (await f.as.pat.query(api.recipes.list, {})).recipes.map(({ name }) => name);
 const lines = async (f: Family) => (await f.as.alex.query(api.activity.recent, {})).filter((e) => e.area === "food" && e.action === "food.changed").map((e) => describeActivity(e));
 const everything = async (f: Pick<Family, "t">) =>
-  JSON.stringify(await f.t.run(async (ctx) => [await ctx.db.query("recipes").collect(), await ctx.db.query("recipeTexts").collect(), await ctx.db.query("proposals").collect(), await ctx.db.query("activity").collect()]));
+  JSON.stringify(await f.t.run(async (ctx) => [await ctx.db.query("recipes").collect(), await ctx.db.query("recipeTexts").collect(), await ctx.db.query("recipeSources").collect(), await ctx.db.query("proposals").collect(), await ctx.db.query("activity").collect()]));
 
 // --- Every function, for every caller. ------------------------------------------
 
@@ -128,9 +128,10 @@ afterEach(() => {
 });
 
 describe("every function of the Recipes", () => {
+  // recipePages.test.ts has the one that is not public.
   it("is in the table above, and is public", () => {
-    expect(functions.map(([name]) => name).sort()).toEqual([...new Set(Object.keys(CALLS).map((name) => name.split(",")[0]))].sort());
-    expect(functions.filter(([, f]) => !f.isPublic)).toEqual([]);
+    expect(functions.filter(([, f]) => f.isPublic).map(([name]) => name).sort()).toEqual([...new Set(Object.keys(CALLS).map((name) => name.split(",")[0]))].sort());
+    expect(functions.filter(([, f]) => !f.isPublic).map(([name]) => name)).toEqual(["countRead"]);
   });
 
   // Convex puts the whole value in the log when a validator refuses it.
@@ -197,7 +198,7 @@ describe("every function of the Recipes", () => {
 
   it("never repeats what was sent, whatever is wrong with it", async () => {
     const f = await family();
-    const wrong = [[], { name: ["Pie"] }, { name: "Pie".repeat(50) }, { name: "Pie", servings: "Pie".repeat(20) }, { name: "Pie", ingredients: { of: "Pie" } }, { name: "Pie", steps: "Pie".repeat(20_000) }];
+    const wrong = [[], { name: ["Pie"] }, { name: "Pie".repeat(50) }, { name: "Pie", servings: "Pie".repeat(20) }, { name: "Pie", time: "Pie".repeat(20) }, { name: "Pie", link: "http://pie.example/" }, { name: "Pie", link: { of: "Pie" } }, { name: "Pie", ingredients: { of: "Pie" } },{ name: "Pie", steps: "Pie".repeat(20_000) }];
     for (const args of wrong) {
       expect(await refusal(add(f, "pat", args as never))).not.toMatch(/pie|no refusal/i);
       expect(await refusal(f.as.pat.mutation(api.recipes.change, { recipeId: f.recipes.soup, version: 1, ...args } as never))).not.toMatch(/pie|no refusal/i);
@@ -248,6 +249,33 @@ describe("a new Recipe", () => {
     expect(await recipeOf(f, recipeId!, "alex")).toMatchObject({ name: "Fried rice", servings: "4 to 6", ingredients: "1 cup rice\n\nFor the top:\n1 egg", steps: "Fry it.", addedBy: { name: "Sam" } });
     // A Member's own says itself who added it.
     expect(await lines(f)).toEqual([]);
+  });
+
+  it("keeps how long it takes and its link, in a row of their own only when there is one", async () => {
+    const f = await everybody();
+    const sources = async () => await f.t.run(async (ctx) => (await ctx.db.query("recipeSources").collect()).map(({ recipeId, time, link }) => ({ recipeId, time, link })));
+    await add(f, "pat", { name: "Rice", time: " ", link: "" });
+    expect(await sources()).toEqual([]);
+    const pie = { name: "Pie", time: " 1 h  30 min ", link: "https://www.example.com/pie?utm_source=a&id=7#steps" };
+    const { recipeId } = await add(f, "sam", pie);
+    const kept = { time: "1 h 30 min", link: "https://www.example.com/pie?id=7" };
+    expect(await recipeOf(f, recipeId!)).toMatchObject(kept);
+    expect(await sources()).toEqual([{ recipeId, ...kept }]);
+    // Sent again it is the same one, and not with another link.
+    expect(await add(f, "sam", pie)).toEqual({ status: "applied", recipeId });
+    expect(await refusal(add(f, "sam", { ...pie, link: "https://example.com/other" }))).toBe(NAME_IS_TAKEN);
+
+    const change = async (version: number, over: Partial<AddRecipe>) => await f.as.sam.mutation(api.recipes.change, { recipeId: recipeId!, version, name: "Pie", ...over });
+    await change(1, { time: "2 h", link: kept.link });
+    expect(await sources()).toEqual([{ recipeId, time: "2 h", link: kept.link }]);
+    await change(2, { link: kept.link });
+    expect(await recipeOf(f, recipeId!)).not.toHaveProperty("time");
+    await change(3, {});
+    expect(await sources()).toEqual([]);
+    await change(4, { time: "2 h" });
+    expect(await recipeOf(f, recipeId!)).toMatchObject({ time: "2 h", version: 5 });
+    await f.as.sam.mutation(api.recipes.remove, { recipeId: recipeId!, version: 5 });
+    expect(await sources()).toEqual([]);
   });
 
   it("is one when it is sent again, and no second one gets its name", async () => {
@@ -324,10 +352,10 @@ describe("a change", () => {
 
   it("that a Child asks for says which parts, and is refused when somebody changed the Recipe before the yes", async () => {
     const f = await family();
-    await change(f, "sam", f.recipes.soup, { name: "Stew-word", servings: "6", ingredients: "3 leeks", steps: "Fry." });
+    await change(f, "sam", f.recipes.soup, { name: "Stew-word", servings: "6", time: "1 h", link: "https://example.com/stew-word", ingredients: "3 leeks", steps: "Fry." });
     await change(f, "sam", f.recipes.soup, { steps: "Fry." });
     await change(f, "sam", f.recipes.soup, { ingredients: "3 leeks", steps: "Fry." });
-    const all = "Change the Recipe Soup-word: the name to Stew-word, how many it serves, the Ingredients and the steps";
+    const all = "Change the Recipe Soup-word: the name to Stew-word, how many it serves, how long it takes, the link, the Ingredients and the steps";
     expect((await waiting(f)).slice(1).map(({ summary }) => summary)).toEqual([all, "Change the Recipe Soup-word: the steps", "Change the Recipe Soup-word: the Ingredients and the steps"]);
     await decide(f, "Change the Recipe Soup-word: the steps");
     expect(await recipeOf(f, f.recipes.soup)).toMatchObject({ steps: "Fry.", version: 2 });
@@ -383,7 +411,7 @@ describe("what a look costs", () => {
       return { reads: (await ctx.meta.getTransactionMetrics()).documentsRead.used - before, bytes: JSON.stringify(answer).length };
     });
 
-  it("is one document for each Recipe in the list, and six for one Recipe however many there are", async () => {
+  it("is one document for each Recipe in the list, and at most seven for one Recipe however many there are", async () => {
     const f = await everybody();
     const none = await readsOf(f, readRecipes);
     for (let i = 0; i < MAX_RECIPES; i++) await put(f, `Recipe ${i}`);
@@ -391,7 +419,10 @@ describe("what a look costs", () => {
     const all = await readsOf(f, readRecipes);
     expect([none.reads, all.reads]).toEqual([0, MAX_RECIPES]);
     expect(all.bytes).toBeLessThan(100_000);
-    expect((await readsOf(f, async (ctx, caller) => await readRecipe(ctx, caller, first._id))).reads).toBe(6);
+    const one = async () => (await readsOf(f, async (ctx, caller) => await readRecipe(ctx, caller, first._id))).reads;
+    expect(await one()).toBe(6);
+    await f.as.pat.mutation(api.recipes.change, { recipeId: first._id, version: 1, name: "Pie", time: "1 h" });
+    expect(await one()).toBe(7);
   });
 });
 

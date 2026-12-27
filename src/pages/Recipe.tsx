@@ -8,8 +8,9 @@ import { PageMessage, type Message } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
 import { useFormOnPage } from "./openForm";
-import { pathOfRecipe, pathToList, RECIPES_PATH, servingsText, useOpenRecipe, useOtherRecipe, useRecipePages, type Recipe } from "./openRecipe";
+import { cookingText, pathOfRecipe, pathToList, RECIPES_PATH, useOpenRecipe, useOtherRecipe, useRecipePages, type Recipe } from "./openRecipe";
 import { OtherRecipe, RecipeForm } from "./RecipeForm";
+import { RecipeSource } from "./RecipeSource";
 import { hasLines, RecipeText } from "./RecipeText";
 import { ScreenOn } from "./ScreenOn";
 import { useShoppingChanges } from "./shoppingChanges";
@@ -123,14 +124,15 @@ function addedText({ addedBy, byAgent }: Recipe, viewer: Doc<"members">): string
 function RecipeView({ recipe, viewer, message, onEdit, onDelete }: { recipe: Recipe; viewer: Doc<"members">; message: Message | null; onEdit: () => void; onDelete: () => void }) {
   const { say } = useShoppingChanges();
   const other = useOtherRecipe(recipe._id);
-  const { name, servings, ingredients, steps } = recipe;
-  const facts = [servings && servingsText(servings), addedText(recipe, viewer)].filter(Boolean).join(" · ");
+  const { name, link, ingredients, steps } = recipe;
+  const facts = [cookingText(recipe), addedText(recipe, viewer)].filter(Boolean).join(" · ");
   return (
     <>
       <div className="page-head">
         <h1 dir="auto" tabIndex={-1}>{name}</h1>
       </div>
       {facts && <p className="meta">{facts}</p>}
+      {link && <RecipeSource link={link} />}
       <PageMessage message={message} takesFocus />
       <NoConnection />
       {recipe.mayList && hasLines(ingredients) && (

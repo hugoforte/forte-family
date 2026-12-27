@@ -24,7 +24,7 @@ const LOOKS = [
 export const KEPT = [
   ...["access", "activity", "aiWork", "calendarReads", "calendars", "chores", "doseCorrections", "doseReminders", "doses", "earlierVersions", "enrollments", "events"],
   ...["exercises", "family", "foodSettings", "healthDocuments", "healthShares", "medications", "members", "observations", "pointEntries", "projectTemplateTasks"],
-  ...["projectTemplateUses", "projectTemplates", "projects", "proposals", "purchases", "recipeTexts", "recipes", "refusedWorkouts", "reminders", "rewards", "shoppingItems"],
+  ...["projectTemplateUses", "projectTemplates", "projects", "proposals", "purchases", "recipeReads", "recipeSources", "recipeTexts", "recipes", "refusedWorkouts", "reminders", "rewards", "shoppingItems"],
   ...["taskChores", "taskDetails", "taskImportKeys", "taskImports", "taskOrders", "taskReminders", "taskRepeats", "taskSeries", "taskTaken", "tasks", "visits", "workouts"],
 ];
 /** Those that hold the sign-in to a service, or the keys of a device. A row in one is a reason to keep nothing. */

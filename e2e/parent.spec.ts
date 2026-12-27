@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { DEMO_CALENDAR_ZONE } from "../convex/seedData";
 import { expectOneLook, watchLook } from "./look";
 import { openFromMore } from "./navigate";
@@ -1137,6 +1138,133 @@ test("a Parent types a Recipe, finds it by an Ingredient, puts what is not at ho
   await page.getByRole("link", { name: "Shopping List", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: new RegExp(`${run}`) })).toHaveCount(0);
+});
+
+// No test depends on a site outside, and only "Convex's cloud reads the page behind a
+// link" has one read: this answers the app's question for a page in the place of the
+// backend, over the same socket. How a page is read is in
+// convex/lib/readPage.test.ts, and what it says in convex/lib/recipePage.test.ts.
+async function answerForPage(page: Page, recipe: Record<"name" | "servings" | "time" | "link" | "ingredients" | "steps", string>): Promise<unknown[]> {
+  const asked: unknown[] = [];
+  await page.routeWebSocket(/\/api\/[^/]+\/sync$/, (socket) => {
+    const backend = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { type, udfPath, requestId, args } = JSON.parse(String(message)) as { type: string; udfPath?: string; requestId?: number; args?: unknown[] };
+      if (type !== "Action" || udfPath !== "recipePages:read") return backend.send(message);
+      asked.push(args?.[0]);
+      socket.send(JSON.stringify({ type: "ActionResponse", requestId, success: true, result: { recipe }, logLines: [] }));
+    });
+  });
+  return asked;
+}
+
+test("a Parent has the form of a Recipe filled in from a link, checks it and adds it", async ({ page }) => {
+  // Previews keep their data between runs, so each run adds its own Recipe.
+  const name = `Leek pie ${Date.now()}`;
+  const link = "https://www.example.com/a-page-with-a-long-name/leek-pie";
+  const asked = await answerForPage(page, { name, servings: "4 servings", time: "1 h 30 min", link, ingredients: "2 leeks\n½ cup milk\n\nFor the top:\n1 egg", steps: "Line a tin.\nBake it." });
+  await page.goto("/food/recipes");
+  await page.getByRole("button", { name: "New Recipe" }).click();
+  const form = page.getByRole("form", { name: "New Recipe" });
+  await form.getByLabel("Link (optional)").fill(`${link}?utm_source=mail`);
+  await form.getByRole("button", { name: "Read it" }).click();
+  await expect(form.getByRole("status").filter({ hasText: "Filled in from example.com." })).toBeVisible();
+  expect(asked).toEqual([{ link: `${link}?utm_source=mail` }]);
+  await expect(form.getByLabel("Name")).toHaveValue(name);
+  await expect(form.getByLabel("How long (optional)")).toHaveValue("1 h 30 min");
+  await expectPhoneLayout(page);
+
+  // It is for the Member to check, so what they change is what is kept.
+  await form.getByLabel("Steps").fill("Bake it until it is brown.");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(page.getByText("For 4 servings · 1 h 30 min")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveText(["Bake it until it is brown."]);
+  await expect(page.getByRole("link", { name: "From example.com" })).toHaveAttribute("href", link);
+  await expectPhoneLayout(page);
+
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `The Recipe “${name}” was deleted.` })).toBeVisible();
+});
+
+test("a link whose page cannot be read says so in the form, where the Recipe can be pasted", async ({ page }) => {
+  await page.goto("/food/recipes");
+  await page.getByRole("button", { name: "New Recipe" }).click();
+  const form = page.getByRole("form", { name: "New Recipe" });
+  await form.getByLabel("Link (optional)").fill("http://example.com/pie");
+  await form.getByRole("button", { name: "Read it" }).click();
+  await expect(form.getByRole("alert")).toHaveText("A link begins with https:// and the name of a site");
+
+  // The backend itself looks for this one, and no name that ends so is ever there. It
+  // has another word for a Member who had it read many pages today, as this one can have.
+  const link = "https://kitchen.invalid/pie";
+  await form.getByLabel("Link (optional)").fill(link);
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  await form.getByRole("button", { name: "Read it" }).click();
+  // Longer than the ten seconds that the backend gives a page.
+  await expect(form.getByRole("alert")).toHaveText(/^This page could not be read\. Paste the Recipe instead\.$|^You had 20 pages read today/, { timeout: 20_000 });
+  await expect(form.getByLabel("Link (optional)")).toHaveValue(link);
+  await expect(form.getByLabel("Ingredients, one a line")).toBeEditable();
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  for (const width of [320, 375, 1024]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expectPhoneLayout(page);
+  }
+  page.once("dialog", (dialog) => void dialog.accept());
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "New Recipe" })).toBeVisible();
+});
+
+// What the backend itself says about the page, next to what the form makes of it: to the
+// form, no answer at all is a page that could not be read.
+type AnswerForPage = { success: boolean; result?: { recipe: unknown; title?: string } };
+function hearAnswerForPage(page: Page): () => AnswerForPage | undefined {
+  let asked: number | undefined;
+  let answer: AnswerForPage | undefined;
+  page.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      const { type, udfPath, requestId } = JSON.parse(String(payload)) as { type: string; udfPath?: string; requestId?: number };
+      if (type === "Action" && udfPath === "recipePages:read") asked = requestId;
+    });
+    socket.on("framereceived", ({ payload }) => {
+      const { type, requestId, ...said } = JSON.parse(String(payload)) as AnswerForPage & { type: string; requestId?: number };
+      if (type === "ActionResponse" && requestId === asked) answer = said;
+    });
+  });
+  return () => answer;
+}
+
+// The way out to a page (ADR-0017) in the one place that nothing else tests. The page is
+// the one that is kept for examples (https://www.iana.org/help/example-domains). It is
+// not ours, so when it is not read the test is skipped, with a warning in the run.
+test("Convex's cloud reads the page behind a link", { tag: "@preview" }, async ({ page, baseURL }) => {
+  test.skip(new URL(baseURL!).hostname === "localhost", "A backend on this machine is not Convex's cloud");
+  test.setTimeout(60_000);
+  const answer = hearAnswerForPage(page);
+  await page.goto("/food/recipes");
+  await page.getByRole("button", { name: "New Recipe" }).click();
+  const form = page.getByRole("form", { name: "New Recipe" });
+  await form.getByLabel("Link (optional)").fill("https://example.com/");
+  await form.getByRole("button", { name: "Read it" }).click();
+
+  // Longer than the ten seconds that the backend gives a page.
+  await expect.poll(answer, { message: "the backend answers", timeout: 20_000 }).toMatchObject({ success: true, result: { recipe: null } });
+  const isRead = answer()?.result?.title !== "";
+  await expect(form.getByRole("alert")).toHaveText("This page could not be read. Paste the Recipe instead.");
+  await expect(form.getByLabel("Name")).toHaveValue(isRead ? "Example Domain" : "");
+
+  // The form is free again, and nothing of it is kept.
+  page.once("dialog", (dialog) => void dialog.accept());
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "New Recipe" })).toBeVisible();
+
+  test.info().annotations.push(
+    isRead
+      ? { type: "notice", description: "The backend read https://example.com/ and found its title." }
+      : { type: "warning", description: "The backend could not read https://example.com/. That is the site's fault, or the way out to a page does not work in Convex's cloud." },
+  );
+  test.skip(!isRead, "https://example.com/ was not read");
 });
 
 test("a Recipe and what it needs stay whole when text is twice as large", async ({ page }) => {

@@ -1027,6 +1027,20 @@ export default defineSchema({
     ingredients: v.string(),
     steps: v.string(),
   }).index("by_recipe", ["recipeId"]),
+  // How long a Recipe takes, as it was typed, and the page that it is from (ADR-0017).
+  // At most one row for each Recipe, and none for one that has neither.
+  recipeSources: defineTable({
+    recipeId: v.id("recipes"),
+    time: v.optional(v.string()),
+    link: v.optional(v.string()),
+  }).index("by_recipe", ["recipeId"]),
+  // How many pages the app read for a Member on one day (UTC, "2026-07-04"), and
+  // nothing of which. One row for each Member who ever had one read.
+  recipeReads: defineTable({
+    memberId: v.id("members"),
+    day: v.string(),
+    count: v.number(),
+  }).index("by_member", ["memberId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

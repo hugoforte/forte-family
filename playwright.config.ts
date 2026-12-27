@@ -9,10 +9,10 @@ if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 // scripts/e2e/local.mjs puts the whole app there with a Convex backend of its own:
 // in CI that is how all signed-in tests run. On the branch's own Vercel preview,
 // with its own seeded Convex deployment, run guest, sign-in-page and the few others
-// with the tag @preview: one way through the pages for a Parent, one for a Child
-// and one change that the other sees. A preview's calls count against the monthly
-// quota that the Family's app lives on, so a new test gets the tag only for what
-// no other place can show.
+// with the tag @preview: one way through the pages for a Parent, one for a Child,
+// one change that the other sees and one page that the backend reads. A preview's
+// calls count against the monthly quota that the Family's app lives on, so a new
+// test gets the tag only for what no other place can show.
 //
 // Every project uses a phone, since ForteFamily is designed for the phone first
 // (ADR-0004): Chromium at 375 by 812, but for those named phone-.
@@ -39,7 +39,7 @@ export default defineConfig<Fixtures>({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   // With PLAYWRIGHT_JSON_OUTPUT_FILE set, the names of failed tests are read from that file.
-  reporter: process.env.CI ? [["github"], ["html", { open: "never" }], ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [["json"] as ["json"]] : [])] : "list",
+  reporter: process.env.CI ? [["github"], ["./e2e/say-in-the-run.ts"], ["html", { open: "never" }], ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [["json"] as ["json"]] : [])] : "list",
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:5173",
     // No traces in CI: they record request bodies (the test accounts' refresh

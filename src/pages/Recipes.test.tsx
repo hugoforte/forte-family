@@ -7,6 +7,7 @@ import App from "../App";
 import { leftBehind } from "../test/leftBehind";
 import { holdLine, item, recipe, recipeElsewhere, refresh, shop, startShop } from "../test/shoppingBackend";
 import { dana, theo } from "../test/taskBackend";
+import { READ_WITHIN_MS } from "./openRecipe";
 
 const signOut = vi.hoisted(() => vi.fn());
 vi.mock("convex/react", async () => (await import("../test/shoppingBackend")).convexReact);
@@ -18,7 +19,7 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const has = (name: string | RegExp) => screen.queryByRole("button", { name }) !== null;
 const press = (name: string | RegExp) => act(async () => void fireEvent.click(button(name)));
 const follow = (name: string | RegExp) => act(async () => void fireEvent.click(screen.getByRole("link", { name })));
-const FIELDS = { name: "Name", servings: "For how many (optional)", ingredients: "Ingredients, one a line", steps: "Steps" };
+const FIELDS = { link: "Link (optional)", name: "Name", servings: "For how many (optional)", time: "How long (optional)", ingredients: "Ingredients, one a line", steps: "Steps" };
 const field = (which: keyof typeof FIELDS) => screen.getByRole("textbox", { name: FIELDS[which] }) as HTMLInputElement;
 const type = (which: keyof typeof FIELDS, value: string) => fireEvent.change(field(which), { target: { value } });
 const save = () => act(async () => void fireEvent.submit(screen.getByRole("form")));
@@ -211,6 +212,223 @@ describe("a new Recipe", () => {
   });
 });
 
+describe("a Recipe from a link", () => {
+  const LINK = "https://www.example.com/pie";
+  const pie = { name: "Leek pie", servings: "4", time: "1 h 30 min", link: LINK, ingredients: "2 leeks\n1 cup milk", steps: "Bake it." };
+  const reads = () => shop.calls.filter(([called]) => called === "recipePages:read").map(([, args]) => args);
+  const values = () => (Object.keys(FIELDS) as (keyof typeof FIELDS)[]).map((which) => field(which).value);
+  const open = async () => {
+    const router = show();
+    await press("New Recipe");
+    return router;
+  };
+
+  it("fills the form for whoever pastes it, and is kept only once they add it", async () => {
+    shop.page = { recipe: pie };
+    const router = await open();
+    type("link", ` ${LINK}?utm_source=a `);
+    // Nothing is read before the press.
+    expect(reads()).toEqual([]);
+    await press("Read it");
+    expect(reads()).toEqual([{ link: ` ${LINK}?utm_source=a ` }]);
+    expect(values()).toEqual([LINK, "Leek pie", "4", "1 h 30 min", "2 leeks\n1 cup milk", "Bake it."]);
+    expect(statuses()).toContain("Filled in from example.com. Check it before you add it.");
+    expect(asked).toEqual([]);
+    expect(calls("add")).toEqual([]);
+
+    type("servings", "");
+    await save();
+    const { servings: _, ...rest } = pie;
+    expect(calls("add")).toEqual([rest]);
+    expect(router.state.location.pathname).toMatch(/^\/food\/recipe\/recipe\d+$/);
+    expect(screen.getByText("1 h 30 min")).toBeInTheDocument();
+    const from = screen.getByRole("link", { name: "From example.com" });
+    expect(from).toHaveAttribute("href", LINK);
+    // The site does not hear who sent them.
+    expect(from).toHaveAttribute("rel", "noopener noreferrer");
+    expect(from).toHaveAttribute("target", "_blank");
+    // The next new one begins empty, with nothing about this page.
+    await act(async () => void router.navigate("/food/recipes"));
+    await press("New Recipe");
+    expect(values()).toEqual(["", "", "", "", "", ""]);
+    expect(statuses().join()).not.toContain("example.com");
+  });
+
+  it("has the text of a page as text, also where it looks like something else", async () => {
+    startShop([], [recipe("pie", "<b>Pie</b>", { link: LINK, ingredients: "<img src=x onerror=alert(1)>\n1 leek", steps: "Look at https://example.com/more and [press](javascript:alert(1))." })]);
+    show("/food/recipe/pie");
+    expect(heading()).toBe("<b>Pie</b>");
+    expect(lines("Ingredients")).toEqual(["<img src=x onerror=alert(1)>", "1 leek"]);
+    expect(document.querySelector("main img, main script")).toBeNull();
+    expect(screen.getAllByRole("link").filter((link) => /example|javascript/.test(link.getAttribute("href")!)).map((link) => link.textContent)).toEqual(["From example.com"]);
+  });
+
+  it("that was not read has one plain answer, keeps the link, and gives a name where there is none", async () => {
+    shop.page = { recipe: null, title: "Leek pie | Example" };
+    await open();
+    type("link", LINK);
+    await press("Read it");
+    expect(alerts()).toEqual(["This page could not be read. Paste the Recipe instead."]);
+    expect(values()).toEqual([LINK, "Leek pie | Example", "", "", "", ""]);
+    // The answer goes with the link that it was about.
+    type("link", `${LINK}s`);
+    expect(alerts()).toEqual([]);
+    // Pasted right there, and never lost to a page that says nothing.
+    type("name", "Pie");
+    type("ingredients", "2 leeks");
+    for (const page of [{ recipe: null, title: "Another" }, new Error(`Server Error at ${LINK}`)]) {
+      shop.page = page;
+      await press("Read it");
+      expect(alerts()).toEqual(["This page could not be read. Paste the Recipe instead."]);
+      expect(values()).toEqual([`${LINK}s`, "Pie", "", "", "2 leeks", ""]);
+    }
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("example.com");
+    shop.page = new ConvexError("You had 20 pages read today, which is the most. Paste the Recipe, or try again a day later");
+    await press("Read it");
+    expect(alerts()).toEqual(["You had 20 pages read today, which is the most. Paste the Recipe, or try again a day later"]);
+    await save();
+    expect(calls("add")).toEqual([{ name: "Pie", link: `${LINK}s`, ingredients: "2 leeks", steps: "" }]);
+  });
+
+  it("is not read when it is none, and Enter in its field is the same as the press", async () => {
+    await open();
+    await press("Read it");
+    expect(alerts()).toEqual(["Paste a link first"]);
+    for (const link of ["pie", "http://example.com/", "https://10.0.0.1/"]) {
+      type("link", link);
+      expect(alerts()).toEqual([]);
+      await press("Read it");
+      expect(alerts()).toEqual(["A link begins with https:// and the name of a site"]);
+    }
+    expect(reads()).toEqual([]);
+    type("link", LINK);
+    const enter = async (key: string) => await act(async () => fireEvent.keyDown(field("link"), { key }));
+    expect(await enter("a")).toBe(true);
+    expect(reads()).toEqual([]);
+    expect(await enter("Enter")).toBe(false);
+    expect(reads()).toHaveLength(1);
+    expect(calls("add")).toEqual([]);
+  });
+
+  it("asks before it takes the place of what is written", async () => {
+    shop.page = { recipe: pie };
+    await open();
+    type("link", LINK);
+    type("time", " ");
+    type("steps", "Fry it.");
+    answer = false;
+    await press("Read it");
+    expect(asked).toEqual(["Replace what you wrote with the Recipe on this page?"]);
+    expect([reads(), field("steps").value]).toEqual([[], "Fry it."]);
+    answer = true;
+    await press("Read it");
+    expect(values()).toEqual([LINK, "Leek pie", "4", "1 h 30 min", "2 leeks\n1 cup milk", "Bake it."]);
+    // It is still filled in from there when they do not want it anew.
+    answer = false;
+    await press("Read it");
+    expect([asked.length, reads().length]).toEqual([3, 1]);
+    expect(statuses()).toContain("Filled in from example.com. Check it before you add it.");
+  });
+
+  it("takes its time: the form waits, goes on while its Member looks elsewhere, and is sent only then", async () => {
+    shop.page = { recipe: pie };
+    const router = await open();
+    type("link", LINK);
+    const go = holdLine();
+    await press("Read it");
+    for (const name of ["Reading the page…", "Add"]) expect(button(name)).toHaveAttribute("aria-disabled", "true");
+    await press("Reading the page…");
+    await save();
+    expect([reads().length, calls("add")]).toEqual([1, []]);
+    for (const which of Object.keys(FIELDS) as (keyof typeof FIELDS)[]) expect(field(which)).toHaveAttribute("readonly");
+    await act(async () => void router.navigate("/food/shopping"));
+    await go();
+    await act(async () => {});
+    await follow("Recipes");
+    expect(field("name")).toHaveValue("Leek pie");
+    expect(statuses()).toContain("Filled in from example.com. Check it before you add it.");
+    expect(button("Add")).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("that has no answer after a while, as without a connection, gives the form back", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      shop.page = { recipe: pie };
+      await open();
+      type("link", LINK);
+      type("ingredients", "2 leeks");
+      const go = holdLine(true);
+      await press("Read it");
+      await act(async () => void (await vi.advanceTimersByTimeAsync(READ_WITHIN_MS - 1)));
+      expect(field("ingredients")).toHaveAttribute("readonly");
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1)));
+      expect(alerts()).toEqual(["This page could not be read. Paste the Recipe instead."]);
+      expect(field("ingredients")).not.toHaveAttribute("readonly");
+      expect(button("Add")).toHaveAttribute("aria-disabled", "false");
+      // The Member went on by hand, so an answer after that fills nothing.
+      type("ingredients", "2 leeks\n1 egg");
+      await go();
+      await act(async () => {});
+      expect(values()).toEqual([LINK, "", "", "", "2 leeks\n1 egg", ""]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("that comes after the form was left fills nothing", async () => {
+    shop.page = { recipe: pie };
+    await open();
+    type("link", LINK);
+    const go = holdLine();
+    await press("Read it");
+    await press("Cancel");
+    await press("New Recipe");
+    type("name", "Rice");
+    await go();
+    await act(async () => {});
+    expect(values()).toEqual(["", "Rice", "", "", "", ""]);
+    expect([alerts(), statuses().join().includes("example.com")]).toEqual([[], false]);
+  });
+
+  it("is read for nobody who has to ask a Parent, and in no change, but can be typed there", async () => {
+    startShop([], [soup, waffles]);
+    shop.level = "suggest";
+    show("/food/recipes", theo);
+    await press("New Recipe");
+    expect(has("Read it")).toBe(false);
+    type("link", LINK);
+    type("name", "Pie");
+    await save();
+    expect(calls("add")).toEqual([{ name: "Pie", link: LINK, ingredients: "", steps: "" }]);
+    cleanup();
+    startShop([], [soup]);
+    show("/food/recipe/soup");
+    await press("Change");
+    expect(has("Read it")).toBe(false);
+    type("link", LINK);
+    type("time", "20 min");
+    await save();
+    expect(calls("change")).toEqual([expect.objectContaining({ link: LINK, time: "20 min", name: "Lentil soup" })]);
+    expect(screen.getByRole("link", { name: "From example.com" })).toBeInTheDocument();
+    expect(screen.getByText("For 4 · 20 min")).toBeInTheDocument();
+  });
+
+  it("says that it loads until the list says who may add", async () => {
+    const router = await open();
+    type("name", "Pie");
+    await act(async () => void router.navigate("/food/shopping"));
+    shop.answers["recipes:list"] = "loading";
+    await act(async () => void router.navigate("/food/recipes"));
+    expect(button("Loading…")).toHaveAttribute("aria-disabled", "true");
+    type("link", LINK);
+    await press("Loading…");
+    expect(reads()).toEqual([]);
+    delete shop.answers["recipes:list"];
+    refresh();
+    expect(has("Read it")).toBe(true);
+  });
+});
+
 describe("one Recipe", () => {
   it("shows its Ingredients and its steps line by line, the steps with the numbers they have", () => {
     const router = show("/food/recipe/soup", theo);
@@ -305,7 +523,9 @@ describe("one Recipe", () => {
     recipeElsewhere("soup", { steps: "" });
     const now = () => screen.getByRole("group", { name: "The Recipe as it is now" }).textContent;
     expect(now()).toBe("The Recipe as it is nowStepsNoneThe rest is as you opened it.");
-    recipeElsewhere("soup", { steps: "Boil it." });
+    recipeElsewhere("soup", { steps: "1. Fry the onions.\n\n2. Do step 1 again.", time: "1 h", link: "https://example.com/soup" });
+    expect(now()).toBe("The Recipe as it is nowHow long1 hLinkhttps://example.com/soupThe rest is as you opened it.");
+    recipeElsewhere("soup", { steps: "Boil it.", time: undefined, link: undefined });
     expect(field("name").value).toBe("Red soup");
     expect(now()).toBe("The Recipe as it is nowStepsBoil it.The rest is as you opened it.");
     // A save goes with the version that was opened, so it writes over nothing.
@@ -327,10 +547,11 @@ describe("one Recipe", () => {
     type("ingredients", "6 apples");
     type("steps", "Bake it for an hour.");
     type("servings", "4");
-    recipeElsewhere("pie", { ingredients: "8 pears", servings: "6" });
+    type("time", "2 h");
+    recipeElsewhere("pie", { ingredients: "8 pears", servings: "6", link: "https://example.com/pie" });
     expect(alerts().join()).toMatch(/Loading the current version replaces what you typed in the parts below, and keeps the rest\./);
     await press("Load the current version");
-    expect([field("ingredients").value, field("servings").value, field("steps").value]).toEqual(["8 pears", "6", "Bake it for an hour."]);
+    expect((["ingredients", "servings", "link", "time", "steps"] as const).map((part) => field(part).value)).toEqual(["8 pears", "6", "https://example.com/pie", "2 h", "Bake it for an hour."]);
     expect(document.activeElement?.textContent).toMatch(/This is the current version, with what you typed in the other parts\./);
     // It is still nowhere but here.
     expect(leaves()).toBe(false);
