@@ -5,6 +5,7 @@ import type { ObservationKind } from "./lib/observationRules";
 import { dayOf } from "./lib/repeat";
 import type { DocumentKind } from "./lib/documentRules";
 import type { ValueLine } from "./lib/reportValueRules";
+import type { TaskShownTo } from "./lib/taskRules";
 import type { VisitKind } from "./lib/visitRules";
 import { demoPdf } from "./seedFiles";
 
@@ -150,6 +151,27 @@ export const DEMO_CALENDARS: { externalId: string; name: string; color: Calendar
   { externalId: PRETEND_CALENDARS.band, name: "Robin's band", color: "orange", shownTo: ["e2e-parent@example.org", "robin@example.org"], owner: "robin@example.org" },
 ];
 export const DEMO_CALENDAR_ZONE = DEMO_TIME_ZONE;
+
+// Made-up Tasks, by how many days from today they are due: one shown in each way,
+// and one that is late.
+const DEMO_TASKS: { owner: DemoEmail; for?: DemoEmail; title: string; days?: number; minutes?: number; shownTo: TaskShownTo; notes?: string; subtasks?: string[] }[] = [
+  { owner: "e2e-parent@example.org", for: "e2e-parent@example.org", title: "Renew the car insurance", days: -2, shownTo: "parents", notes: "Ask for the price without roadside help." },
+  { owner: "e2e-parent@example.org", title: "Birthday present for Alex", days: 20, shownTo: "owner", notes: "The blue lamp from the shop on the corner." },
+  { owner: "e2e-parent@example.org", title: "Water the plants", days: 0, shownTo: "everyone" },
+  { owner: "e2e-parent@example.org", for: "e2e-child@example.org", title: "Pack for the lake weekend", days: 3, shownTo: "everyone", subtasks: ["Swimsuit", "Rain jacket", "A book"] },
+  { owner: "alex@example.org", for: "alex@example.org", title: "Call the plumber", days: 0, minutes: 16 * 60, shownTo: "parents" },
+  { owner: "e2e-child@example.org", for: "e2e-child@example.org", title: "Return the library books", days: 1, shownTo: "everyone" },
+  { owner: "e2e-child@example.org", for: "e2e-child@example.org", title: "Practice the class speech", shownTo: "owner" },
+  { owner: "robin@example.org", title: "Fix the bike light", shownTo: "everyone" },
+];
+
+export const demoTasks = (now: number) =>
+  DEMO_TASKS.map(({ days, minutes, subtasks = [], ...task }) => ({
+    ...task,
+    ...(days !== undefined && { dueDay: dayOf(now, DEMO_TIME_ZONE) + days }),
+    ...(minutes !== undefined && { dueMinutes: minutes, timeZone: DEMO_TIME_ZONE }),
+    subtasks: subtasks.map((title) => ({ title })),
+  }));
 
 const DEMO_POINTS = 10;
 const DEMO_DAYS = 45;

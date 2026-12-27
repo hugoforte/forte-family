@@ -39,9 +39,9 @@ describe("decide", () => {
     }
   });
 
-  it("lists exactly the changes ADR-0005 makes always Proposals", () => {
+  it("lists exactly the changes ADR-0005 and ADR-0014 make always Proposals", () => {
     expect([...ALWAYS_PROPOSALS].sort()).toEqual(
-      ["addEventForSomeoneElse", "assignChore", "changeReward", "delete", "messageChildBeyondReminder"].sort(),
+      ["addEventForSomeoneElse", "assignChore", "assignTaskToSomeoneElse", "changeReward", "delete", "messageChildBeyondReminder"].sort(),
     );
   });
 });
@@ -82,6 +82,15 @@ describe("decide for a Child", () => {
     for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
       expect(decide("member", "act", change, calendar)).toBe("propose");
       expect(decide("member", "act", change, { area: "calendar", child: false })).toBe("allow");
+    }
+  });
+
+  it("lets a Child at Act only do their own part in Tasks, and a Parent anything", () => {
+    const tasks = { area: "tasks", child: true } as const;
+    expect(decide("member", "act", "doOwn", tasks)).toBe("allow");
+    for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
+      expect(decide("member", "act", change, tasks)).toBe("propose");
+      expect(decide("member", "act", change, { area: "tasks", child: false })).toBe("allow");
     }
   });
 

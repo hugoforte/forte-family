@@ -36,6 +36,7 @@ export type CallerKind = Infer<typeof callerKindValidator>;
 export const ALWAYS_PROPOSALS = [
   "delete",
   "assignChore",
+  "assignTaskToSomeoneElse",
   "changeReward",
   "addEventForSomeoneElse",
   "messageChildBeyondReminder",
@@ -46,8 +47,10 @@ export const ALWAYS_PROPOSALS = [
 // doOwn is a Member's own part in a record: marking their own Chore done,
 // spending their own Points on a Reward, logging, changing or deleting
 // their own Workout, starting, changing or stopping their own Program, or
-// adding or changing their own Observation, marking their own Dose, or adding
-// an Event for themselves alone, and changing or deleting that one.
+// adding or changing their own Observation, marking their own Dose, adding an
+// Event for themselves alone, and changing or deleting that one, or adding a
+// Task for themselves or Anyone, changing or deleting that one, and ticking one
+// given to them or to Anyone.
 export type Change = "add" | "edit" | "doOwn" | (typeof ALWAYS_PROPOSALS)[number];
 export type Operation = "read" | Change;
 
@@ -57,9 +60,12 @@ export type Operation = "read" | Change;
 // changing anyone's Workouts or Program but their own; in Health, from
 // deleting a record their Parents must see (ADR-0010), and from any change to
 // their Visits, Medications and Health Documents; in the Calendar, from
-// touching an Event that is not theirs alone (askAs in calendarRules.ts).
+// touching an Event that is not theirs alone (askAs in calendarRules.ts); in
+// Tasks, from giving one to someone else, and from changing or deleting one
+// that is not theirs (askAs in taskRules.ts).
 export const CHILD_MAY_ONLY: Partial<Record<Area, readonly Change[]>> = {
   calendar: ["doOwn"],
+  tasks: ["doOwn"],
   choresAndRewards: ["doOwn"],
   training: ["doOwn"],
   health: ["doOwn"],

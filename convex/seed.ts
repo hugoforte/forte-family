@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { env, internalMutation, type MutationCtx } from "./_generated/server";
 import { pretendCalendar } from "./connectors/pretendCalendar";
+import { levelFor } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { addCalendar, hasCalendars } from "./lib/calendarCopy";
 import { keptFile, parseDocument } from "./lib/documentRules";
@@ -24,13 +25,14 @@ import {
 } from "./lib/healthAccess";
 import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
+import { areThereTasks, insertTask } from "./lib/tasks";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_MEMBERS, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoVisits } from "./seedData";
+import { DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_MEMBERS, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
-// Observations, Visits, Medications, reports and calendars, whose test accounts
+// Observations, Visits, Medications, reports, calendars and Tasks, whose test accounts
 // the end-to-end tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is
 // "true", which only previews and dev have. On a deployment whose Family has
 // started it only gives the made-up Members what they lack of these.
@@ -58,6 +60,7 @@ export const preview = internalMutation({
     }
     await seedShares(ctx);
     await seedCalendars(ctx);
+    await seedTasks(ctx);
     return null;
   },
 });
@@ -87,6 +90,20 @@ async function seedCalendars(ctx: MutationCtx): Promise<void> {
       ...(ownerId && { ownerId }),
       addedById: parent._id,
     });
+  }
+}
+
+// The made-up Tasks, when there is none, of and for the Members who are there and
+// have Access to Tasks.
+async function seedTasks(ctx: MutationCtx): Promise<void> {
+  if (await areThereTasks(ctx)) return;
+  const userOf = async (email: string) => {
+    const member = await memberOf(ctx, email);
+    return member && (await levelFor(ctx, { kind: "member", member }, "tasks")) !== "off" ? member : null;
+  };
+  for (const { owner: ownerEmail, for: assigneeEmail, ...task } of demoTasks(Date.now())) {
+    const [owner, assignee] = [await userOf(ownerEmail), assigneeEmail && (await userOf(assigneeEmail))];
+    if (owner && assignee !== null) await insertTask(ctx, owner, { ...task, ...(assignee && { assigneeId: assignee._id }) });
   }
 }
 

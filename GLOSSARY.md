@@ -29,7 +29,7 @@ Seen by its Owner only, and by the Parents when the Owner is a Child. Health rec
 _Avoid_: Hidden, personal
 
 **Shared**:
-Seen by every Member who has Access to its Area, or, when Shared with named Members, by those Members only. Records outside Health start Shared. In Health a Member shares one kind of Observation, or one Visit, Medication or Health Document at a time, with the Members they name; "the Family" is then everyone in it that day.
+Seen by every Member who has Access to its Area, or, when Shared with named Members or with the Parents, by those only. Records outside Health start Shared. In Health a Member shares one kind of Observation, or one Visit, Medication or Health Document at a time, with the Members they name; "the Family" is then everyone in it that day.
 _Avoid_: Public, visible
 
 **Connection**:
@@ -67,7 +67,7 @@ One part of the Family's life that Access is set for: Calendar, Tasks, Chores an
 _Avoid_: Module, feature, scope
 
 **Access**:
-What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes). Deleting, assigning a Chore, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them. In Chores and Rewards, a Child and their Agent may only mark the Child's own Chores done and spend the Child's own Points; every other change they make there waits as a Proposal. In Health, Access is checked together with whose record it is: a Member opens their own and a Parent a Child's, a Child adds and changes their own Observations, except those from a Health Document, and marks their own Doses while every other change they make waits as a Proposal, and no Agent opens any. In the Calendar, Access is checked together with whom a calendar is shown to: a Child adds Events for themselves alone and changes or deletes those, while every other change they make waits as a Proposal, and no Agent sees any Event.
+What an Agent or Member may do in one Area: Off (nothing), See (read only), Suggest (read, and every change waits as a Proposal) or Act (read and make changes). Deleting, assigning a Chore, giving a Task to someone else, changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder always wait as a Proposal when an Agent does them. In Chores and Rewards, a Child and their Agent may only mark the Child's own Chores done and spend the Child's own Points; every other change they make there waits as a Proposal. In Health, Access is checked together with whose record it is: a Member opens their own and a Parent a Child's, a Child adds and changes their own Observations, except those from a Health Document, and marks their own Doses while every other change they make waits as a Proposal, and no Agent opens any. In the Calendar, Access is checked together with whom a calendar is shown to: a Child adds Events for themselves alone and changes or deletes those, while every other change they make waits as a Proposal, and no Agent sees any Event. In Tasks, Access is checked together with whom a Task is shown to: a Child adds Tasks for themselves or Anyone, changes or deletes those that nobody else was given, and ticks what is given to them or Anyone, while every other change they make waits as a Proposal, and no Agent sees any Task.
 _Avoid_: Permission, right, scope
 
 **Proposal**:
@@ -107,8 +107,12 @@ _Avoid_: Ping, nudge
 ## Tasks and rewards
 
 **Task**:
-Something a Member is meant to do, with an optional due date and assignee.
+Something a Member is meant to do, with an optional due date and assignee. One with no assignee is for **Anyone**. It is shown to its Owner only (Private), to the Parents, or to everyone.
 _Avoid_: To-do, job
+
+**Subtask**:
+One part of a Task, with a title and a tick only.
+_Avoid_: Checklist item, step
 
 **Chore**:
 A Task that earns Points when a Parent confirms it was done.

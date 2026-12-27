@@ -102,6 +102,12 @@ export function describeActivity(
     case "health.changed":
       // Only a Child's Health is in the Activity; the summary of a Parent's change says for whom.
       return `${actor(e)} ${e.summary ?? `changed a Health record for ${who}`}`;
+    case "task.changed":
+      return `${actor(e)} ${e.summary ?? "changed a Task"}`;
+    case "project.changed":
+      return `${actor(e)} ${e.summary ?? "changed a Project"}`;
+    case "task.imported":
+      return `${actor(e)} brought in ${e.summary ?? "Tasks"}`;
   }
 }
 

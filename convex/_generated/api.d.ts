@@ -77,6 +77,9 @@ import type * as lib_sealing from "../lib/sealing.js";
 import type * as lib_sha256 from "../lib/sha256.js";
 import type * as lib_shareRules from "../lib/shareRules.js";
 import type * as lib_shares from "../lib/shares.js";
+import type * as lib_taskAccess from "../lib/taskAccess.js";
+import type * as lib_taskRules from "../lib/taskRules.js";
+import type * as lib_tasks from "../lib/tasks.js";
 import type * as lib_themes from "../lib/themes.js";
 import type * as lib_trainingRules from "../lib/trainingRules.js";
 import type * as lib_visitRules from "../lib/visitRules.js";
@@ -96,6 +99,7 @@ import type * as seed from "../seed.js";
 import type * as seedData from "../seedData.js";
 import type * as seedFiles from "../seedFiles.js";
 import type * as signInSetup from "../signInSetup.js";
+import type * as tasks from "../tasks.js";
 import type * as worker from "../worker.js";
 import type * as workouts from "../workouts.js";
 
@@ -175,6 +179,9 @@ declare const fullApi: ApiFromModules<{
   "lib/sha256": typeof lib_sha256;
   "lib/shareRules": typeof lib_shareRules;
   "lib/shares": typeof lib_shares;
+  "lib/taskAccess": typeof lib_taskAccess;
+  "lib/taskRules": typeof lib_taskRules;
+  "lib/tasks": typeof lib_tasks;
   "lib/themes": typeof lib_themes;
   "lib/trainingRules": typeof lib_trainingRules;
   "lib/visitRules": typeof lib_visitRules;
@@ -194,6 +201,7 @@ declare const fullApi: ApiFromModules<{
   seedData: typeof seedData;
   seedFiles: typeof seedFiles;
   signInSetup: typeof signInSetup;
+  tasks: typeof tasks;
   worker: typeof worker;
   workouts: typeof workouts;
 }>;

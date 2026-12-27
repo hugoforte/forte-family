@@ -172,6 +172,28 @@ describe("seed.preview", () => {
     expect(await t.run(async (ctx) => (await ctx.db.query("activity").collect()).length)).toBe(4);
   });
 
+  it("seeds made-up Tasks once, one shown in each way, for the Members who are there and use Tasks", async () => {
+    const t = newTest();
+    vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    await t.mutation(internal.seed.preview, {});
+    await t.mutation(internal.seed.preview, {});
+    const tasks = async () => await t.run(async (ctx) => await ctx.db.query("tasks").collect());
+    expect((await tasks()).map((task) => task.shownTo)).toEqual(["parents", "owner", "everyone", "everyone", "parents", "everyone", "owner", "everyone"]);
+    const today = dayOf(Date.now(), "America/New_York");
+    expect((await tasks()).map((task) => task.dueDay && task.dueDay - today)).toEqual([-2, 20, 0, 3, 0, 1, undefined, undefined]);
+    // As a preview from before Tasks is, where someone removed Alex and turned
+    // Tasks Off for Sam.
+    await t.run(async (ctx) => {
+      for (const task of await ctx.db.query("tasks").collect()) await ctx.db.delete("tasks", task._id);
+      const members = await ctx.db.query("members").collect();
+      const id = (email: string) => members.find((m) => m.email === email)!._id;
+      await ctx.db.delete("members", id("alex@example.org"));
+      await ctx.db.insert("access", { subjectKind: "member", memberId: id("e2e-child@example.org"), area: "tasks", level: "off" });
+    });
+    await t.mutation(internal.seed.preview, {});
+    expect((await tasks()).map((task) => task.title)).toEqual(["Renew the car insurance", "Birthday present for Alex", "Water the plants", "Fix the bike light"]);
+  });
+
   it("leaves a started Family alone", async () => {
     const t = newTest();
     vi.stubEnv("ALLOW_DEMO_SEED", "true");
