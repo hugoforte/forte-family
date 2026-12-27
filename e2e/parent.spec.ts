@@ -495,9 +495,11 @@ test("a Parent adds a Task, ticks it, takes that back, ticks it again, and delet
 
 test("a Parent lets a Task repeat, ticks it, follows the next one, takes the tick back, skips one, and deletes all to come", async ({ page }) => {
   // Previews keep their data between runs, so each run adds its own Task.
-  const title = `Take the bins in ${Date.now()}`;
+  const now = Date.now();
+  const title = `Take the bins in ${now}`;
   const said = (what: string) => page.getByRole("status").filter({ hasText: what });
-  const day = (days: number) => new Date(Date.now() + days * 24 * 60 * 60_000);
+  // From one moment, so that a test that runs over midnight means the same days.
+  const day = (days: number) => new Date(now + days * 24 * 60 * 60_000);
   // As a page writes a day that is more than one away.
   const words = (date: Date) => new RegExp(`${date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}\\b`);
   const fact = (name: string) => page.getByRole("main").locator("dl > div").filter({ has: page.getByText(name, { exact: true }) }).getByRole("definition");
