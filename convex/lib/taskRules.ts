@@ -101,14 +101,9 @@ export function askAs(caller: { kind: CallerKind; memberId?: string }, t: TaskAs
 export const decideTask = (viewer: Viewer, ask: TaskAsk): Decision =>
   decide(viewer.kind, viewer.level, askAs(viewer, ask), { area: "tasks", child: viewer.role === "child" });
 
-// Whether a Task in a Project is someone else's than the Project's Owner's:
-// added by them, or given to them.
-export const isOthersIn = (project: { ownerId: string }, task: Given): boolean =>
-  task.ownerId !== project.ownerId || (task.assigneeId !== undefined && task.assigneeId !== project.ownerId);
-
 // What someone asks to do with a Project: its name, color and sections, who sees
 // it, whether it is finished, or to delete it with its Tasks. holdsOthers: a
-// Task in it is someone else's (isOthersIn).
+// Task in it was added by someone else than its Owner, or given to them.
 export type ProjectAsk =
   | { ask: "add" }
   | { ask: "change" | "finish"; ownerId: string }

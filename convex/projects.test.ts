@@ -650,6 +650,13 @@ describe("a Task in a Project", () => {
     await change(f, "pat", taskId, { projectId: own._id, shownTo: "owner" });
     expect(await waiting(f)).toEqual([]);
     expect((await lines(f)).filter((line) => line.includes("present"))).toEqual([]);
+    // The same word for who sees it, but of another Owner: Sam sees one of the two.
+    const [sams, pats] = [await start(f, "sam", { shownTo: "parents" }), await start(f, "pat", { shownTo: "parents" })];
+    const inSams = await add(f, "pat", { projectId: sams._id, shownTo: "parents" });
+    await change(f, "sam", inSams, { title: "Sam's idea" });
+    expect(await waiting(f)).toHaveLength(1);
+    await change(f, "pat", inSams, { projectId: pats._id, shownTo: "parents" });
+    expect(await waiting(f)).toEqual([]);
   });
 
   it("asked for by a Child says where it goes and who sees it there", async () => {
@@ -660,6 +667,9 @@ describe("a Task in a Project", () => {
     await f.as.sam.mutation(api.tasks.add, { ...MILK, assigneeId: f.ids.pat, projectId: sams._id, shownTo: "owner" });
     const pats = await add(f, "pat");
     await change(f, "sam", pats, { projectId: _id, sectionId: buy.id, shownTo: "everyone" });
+    // To another section of the Project that it is in.
+    const inside = await put(f, "inside", { ownerId: f.ids.pat, projectId: _id });
+    await change(f, "sam", inside, { projectId: _id, sectionId: buy.id });
     await setAccess(f, "sam", "suggest");
     const own = await put(f, "own", { ownerId: f.ids.sam, projectId: sams._id });
     await change(f, "sam", own, { projectId: null, shownTo: "everyone" });
@@ -667,8 +677,10 @@ describe("a Task in a Project", () => {
       "Add the Task Buy milk (for Robin, in the Project Paint the shed, under Buy)",
       "Add the Task Buy milk (for Pat, in the Project Lego, shown to the Parents only)",
       "Change the Task Buy milk: in the Project Paint the shed, under Buy",
+      "Change the Task Title-of-inside: in the Project Paint the shed, under Buy",
       "Change the Task Title-of-own: in no Project, shown to everyone",
     ]);
+    await f.as.pat.mutation(api.tasks.remove, { taskId: inside, version: 1 });
     await approve(f);
     expect(await open(f, _id)).toMatchObject({ openCount: 1, tasks: [{ title: "Buy milk", assignee: { name: "Robin" }, owner: { name: "Sam" } }] });
     expect((await lines(f))[1]).toBe("Sam gave Robin the Task Buy milk");
@@ -718,6 +730,9 @@ describe("a Task in a Project", () => {
     // Nor does one come out when its Owner has no room for it.
     await add(f, "pat");
     expect(await refusal(change(f, "pat", own, { projectId: null, shownTo: "everyone" }))).toBe(`Pat has ${MAX_OPEN_TASKS} open Tasks, which is the most. Finish or delete some first`);
+    // A done one takes no room, so it does.
+    await f.as.pat.mutation(api.tasks.tick, { taskId: own, done: true });
+    expect(await change(f, "pat", own, { projectId: null, shownTo: "everyone" })).toEqual({ status: "applied" });
     // The done ones count as well, up to what one change can write.
     await f.t.run(async (ctx) => await ctx.db.patch("projects", _id, { openCount: 0, doneCount: MAX_IN_PROJECT }));
     expect(await refusal(f.as.sam.mutation(api.tasks.add, { ...MILK, ...place }))).toBe(`This Project has ${MAX_IN_PROJECT} Tasks, which is the most. Start another one`);
@@ -790,7 +805,10 @@ describe("a deleted Project", () => {
     await add(f, "sam", { projectId: _id });
     expect(await refusal(f.as.pat.mutation(api.projects.remove, told))).toBe("This Project changed since; look at it again");
     expect(await refusal(f.as.pat.mutation(api.projects.remove, { ...told, tasks: 1.5 }))).toBe("tasks is a number");
-    expect(await f.as.pat.mutation(api.projects.remove, { ...told, tasks: 1 })).toEqual({ status: "applied" });
+    // Nor when it is another one now than whoever deletes it was shown.
+    await alter(f, "alex", _id, { name: "Paint the house" });
+    expect(await refusal(f.as.pat.mutation(api.projects.remove, { ...told, tasks: 1 }))).toBe("This Project changed since; look at it again");
+    expect(await f.as.pat.mutation(api.projects.remove, { ...told, version: 2, tasks: 1 })).toEqual({ status: "applied" });
     const empty = await start(f, "pat", { name: "Empty" });
     await remove(f, "pat", empty._id);
     expect((await lines(f))[0]).toBe("Pat deleted the Project Empty");
@@ -799,7 +817,11 @@ describe("a deleted Project", () => {
   it("is a Child's own to delete, with what is theirs alone", async () => {
     const f = await everybody();
     const { _id } = await start(f, "sam", { shownTo: "owner" });
-    await add(f, "sam", { projectId: _id, shownTo: "owner" });
+    const taskId = await add(f, "sam", { projectId: _id, shownTo: "owner" });
+    await change(f, "pat", taskId, { assigneeId: f.ids.pat });
+    // What somebody else has to do is not theirs alone.
+    expect(await open(f, _id, "sam")).toMatchObject({ show: "propose", remove: "propose" });
+    await change(f, "pat", taskId, { assigneeId: f.ids.sam });
     expect(await remove(f, "sam", _id)).toEqual({ status: "applied" });
     await settle(f.t);
     expect([await projects(f.t), await all(f.t)]).toEqual([[], []]);
@@ -967,6 +989,36 @@ describe("within what Convex lets one run read and write", () => {
     await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
     await settle(f.t);
     expect([(await projects(f.t)).length, (await all(f.t)).length]).toEqual([MAX_OPEN_PROJECTS / 2, MAX_OPEN_PROJECTS / 2]);
+  });
+
+  it("a Member who leaves takes their finished Private Projects along, and leaves the finished ones that others see", async () => {
+    const f = await everybody();
+    const finished = { ownerId: f.ids.sam, status: "finished", finishedAt: NOW };
+    for (const shownTo of ["owner", "everyone"]) await put(f, shownTo, { ownerId: f.ids.sam, projectId: await putProject(f, shownTo, { ...finished, shownTo }) });
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
+    await settle(f.t);
+    expect((await projects(f.t)).map(({ name, ownerId, status }) => [name, ownerId, status])).toEqual([["Name-of-everyone", f.ids.pat, "finished"]]);
+    expect((await all(f.t)).map(({ title, ownerId }) => [title, ownerId])).toEqual([["Title-of-everyone", f.ids.pat]]);
+  });
+
+  // An open page asks again after every tick.
+  it("a Child's own Project is read with no more reads for each done Task in it", async () => {
+    const f = await everybody();
+    const own = await putProject(f, "own", { ownerId: f.ids.sam, shownTo: "owner" });
+    const reads = async () =>
+      await f.t.run(async (ctx) => {
+        const member = (await ctx.db.get("members", f.ids.sam))!;
+        const at = (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+        expect(await readProject(ctx, { kind: "member", member }, own, 1)).toMatchObject({ remove: "allow" });
+        return (await ctx.meta.getTransactionMetrics()).documentsRead.used - at;
+      });
+    const fill = async (count: number) => {
+      for (let i = 0; i < count; i++) await put(f, `done${i}`, { ownerId: f.ids.sam, projectId: own, status: "done", doneAt: NOW });
+    };
+    await fill(3);
+    const few = await reads();
+    await fill(30);
+    expect(await reads()).toBe(few);
   });
 
   // What goes with them is deleted right after, and what stays is read alone.

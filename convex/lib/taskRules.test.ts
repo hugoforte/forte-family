@@ -6,7 +6,6 @@ import {
   askAsProject,
   decideProject,
   decideTask,
-  isOthersIn,
   isOwnersAlone,
   MAX_NAME,
   MAX_SECTIONS,
@@ -131,17 +130,6 @@ describe("what someone asks of a Project", () => {
   it("an Agent's delete waits, whatever its Access", () => {
     expect(decideProject({ ...PEOPLE.pat, kind: "agent" }, { ask: "delete", ownerId: "pat", holdsOthers: false })).toBe("propose");
     expect(askAsProject({ kind: "familyAgent" }, { ask: "change", ownerId: "pat" })).toBe("edit");
-  });
-
-  it("a Task is someone else's in it when they added it or were given it", () => {
-    const sams = { ownerId: "sam" };
-    expect([{ ownerId: "sam" }, { ownerId: "sam", assigneeId: "sam" }, { ownerId: "sam", assigneeId: "pat" }, { ownerId: "pat" }, { ownerId: "pat", assigneeId: "sam" }].map((task) => isOthersIn(sams, task))).toEqual([
-      false,
-      false,
-      true,
-      true,
-      true,
-    ]);
   });
 });
 

@@ -4,7 +4,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { AccessLevel } from "../../convex/lib/accessRules";
-import { decideProject, decideTask, isOthersIn, maySeeTask, parseProject, parseShownTo, parseTask, saysWhoSees, sortAtOf, type ShownTask, type Viewer } from "../../convex/lib/taskRules";
+import { decideProject, decideTask, maySeeTask, parseProject, parseShownTo, parseTask, saysWhoSees, sortAtOf, type ShownTask, type Viewer } from "../../convex/lib/taskRules";
 
 // The Tasks and Projects of a made-up Family in memory, for the tests of the
 // pages: who sees one and what they may do with it comes from the same rules as
@@ -157,7 +157,7 @@ function projectRow(p: StoredProject) {
   return { _id, name, color, sections, owner: named(ownerId), ownerId, ownerRole: roleOf(ownerId), shownTo, openCount: inside(p).length - doneCount, doneCount, isFinished: finishedAt !== undefined, finishedAt };
 }
 
-const holdsOthers = (p: StoredProject) => inside(p).some((t) => isOthersIn(p, t));
+const holdsOthers = (p: StoredProject) => inside(p).some((t) => t.ownerId !== p.ownerId || (t.assigneeId ?? p.ownerId) !== p.ownerId);
 
 function oneProject({ projectId, doneLimit }: Asked) {
   const p = seenProjects().find(({ _id }) => _id === projectId);

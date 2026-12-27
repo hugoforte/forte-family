@@ -289,7 +289,6 @@ type Place = { project?: Doc<"projects">; sectionId?: string; shown: ShownTask }
 // takes it out, because from then on it has a word of its own for that.
 async function placeOutside(ctx: MutationCtx, args: ChangeTask, { viewer, task, project, ownerRole }: Opened): Promise<Place> {
   const mayShow = saysWhoSees(viewer, { ownerId: task.ownerId, ownerRole });
-  if (project && !mayShow) throw new ConvexError(NOT_YOURS_TO_SHOW);
   if (project && args.shownTo === undefined) throw new ConvexError("Say who sees this Task outside the Project");
   const shownTo = args.shownTo ?? task.shownTo;
   if (shownTo !== task.shownTo && !mayShow) throw new ConvexError(NOT_YOURS_TO_SHOW);

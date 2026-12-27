@@ -415,9 +415,9 @@ describe("the two lists", () => {
 
   it("hold what a Child gave to a Parent once, whoever sees it", async () => {
     const f = await everybody();
-    for (const shownTo of ["everyone", "owner"]) await put(f, shownTo, { ownerId: f.ids.sam, assigneeId: f.ids.alex, shownTo });
-    expect([await titles(f.as.sam, "everyone"), await titles(f.as.sam, "mine")]).toEqual([["everyone", "owner"], []]);
-    for (const whose of ["everyone", "mine"] as const) expect(await titles(f.as.alex, whose)).toEqual(["everyone", "owner"]);
+    for (const shownTo of ["everyone", "owner", "parents"]) await put(f, shownTo, { ownerId: f.ids.sam, assigneeId: f.ids.alex, shownTo });
+    expect([await titles(f.as.sam, "everyone"), await titles(f.as.sam, "mine")]).toEqual([["everyone", "owner", "parents"], []]);
+    for (const whose of ["everyone", "mine"] as const) expect(await titles(f.as.alex, whose)).toEqual(["everyone", "owner", "parents"]);
     expect(await titles(f.as.robin, "everyone")).toEqual(["everyone"]);
   });
 
@@ -909,13 +909,18 @@ describe("a Member who leaves", () => {
     const { as, ids, made, projects } = f;
     const doneOne = await put(f, "samsDone", { ownerId: ids.sam, shownTo: "owner", status: "done", doneAt: NOW });
     const robins = await put(f, "robinsForSam", { ownerId: ids.robin, shownTo: "everyone", assigneeId: ids.sam, status: "done", doneAt: NOW, doneById: ids.sam });
-    // Those in a Private Project are among them, Pat's too.
-    expect(await as.alex.query(api.tasks.thatGo, { memberId: ids.sam })).toEqual({ privateTasks: 7, privateProjects: 2 });
+    // Those in a Private Project are among them, Pat's and the done ones too, and
+    // those in a Project that others see are not.
+    const doneInOwn = await put(f, "samsDoneInOwn", { ownerId: ids.sam, projectId: projects.samsOwn, status: "done", doneAt: NOW });
+    const shared = await putProject(f, "samsForEveryone", { ownerId: ids.sam, shownTo: "everyone" });
+    const doneInShared = await put(f, "samsDoneInShared", { ownerId: ids.sam, projectId: shared, status: "done", doneAt: NOW });
+    expect(await as.alex.query(api.tasks.thatGo, { memberId: ids.sam })).toEqual({ privateTasks: 8, privateProjects: 2 });
     await as.alex.mutation(api.members.remove, { memberId: ids.sam });
     await f.t.finishAllScheduledFunctions(vi.runAllTimers);
     const rows = await all(f.t);
     const left = (id: Id<"tasks">) => rows.find((task) => task._id === id);
-    for (const id of [made.samsOwn, made.samsGivenToPat, made.samsUnknown, made.patsInSamsOwn, made.samsInSamsOwnForPat, made.samsInSamsUnknown, doneOne]) expect(left(id)).toBeUndefined();
+    for (const id of [made.samsOwn, made.samsGivenToPat, made.samsUnknown, made.patsInSamsOwn, made.samsInSamsOwnForPat, made.samsInSamsUnknown, doneOne, doneInOwn]) expect(left(id)).toBeUndefined();
+    expect(left(doneInShared)).toMatchObject({ ownerId: ids.alex, projectId: shared });
     for (const id of [made.samsForEveryone, made.samsForParents]) expect(left(id)).toMatchObject({ ownerId: ids.alex, version: 2 });
     expect(left(made.samsInPatsForEveryone)).toMatchObject({ ownerId: ids.alex, projectId: projects.patsForEveryone, sectionId: "buy" });
     expect(left(made.samsInPatsForEveryone)?.assigneeId).toBeUndefined();

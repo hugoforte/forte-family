@@ -16,7 +16,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { decideProject, decideTask, isOthersIn, maySeeTask, saysWhoSees, TASK_SHOWN_TO, whoSees, type ShownTask, type Viewer } from "./taskRules";
+import { decideProject, decideTask, maySeeTask, saysWhoSees, TASK_SHOWN_TO, whoSees, type ShownTask, type Viewer } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
 export const TASK_TABLES = ["tasks", "taskDetails", "projects"] as const;
@@ -414,12 +414,22 @@ function requireLimit(limit: number, most: number): void {
   if (!Number.isInteger(limit) || limit < 1 || limit > most) throw new ConvexError("That is not a length for a list");
 }
 
-// Whether a Task in the Project is someone else's (isOthersIn). It is asked of a
-// Child's own only: of any other, what the caller may do does not hang on it.
+// Whether a Task in the Project is someone else's: added by them, or given to
+// them. It is asked of the caller's own only, because what they may do with any
+// other does not hang on it. It looks for the first Task of each Member, because
+// to go through all of them would read each done one again after every tick.
 export async function holdsOthers(ctx: QueryCtx, viewer: Viewer, project: Doc<"projects">): Promise<boolean> {
-  if (viewer.role !== "child" || viewer.memberId !== project.ownerId) return false;
-  for (const status of ["open", "done"] as const) {
-    for await (const task of inProject(ctx, project._id, status)) if (isOthersIn(project, task)) return true;
+  if (viewer.memberId !== project.ownerId) return false;
+  const tasks = () => ctx.db.query("tasks");
+  for (const { _id } of await allMembers(ctx)) {
+    if (_id === project.ownerId) continue;
+    const added = await tasks()
+      .withIndex("by_owner_project_status_sort", (q) => q.eq("ownerId", _id).eq("projectId", project._id))
+      .first();
+    const given = await tasks()
+      .withIndex("by_project_assignee_status_sort", (q) => q.eq("projectId", project._id).eq("assigneeId", _id))
+      .first();
+    if (added || given) return true;
   }
   return false;
 }
