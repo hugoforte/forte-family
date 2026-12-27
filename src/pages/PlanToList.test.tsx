@@ -245,11 +245,24 @@ describe("what is on the list already", () => {
       "red lentils: 200 g",
       "– Milk: 1 cup · On the list already: 1 l. This amount is not added",
       "– Salt: On the list already",
-      "– Peas: 500 g · On the list already",
+      // As much as these Meals need can be there for something else.
+      "– Peas: 500 g · On the list already: 500 g. This amount is not added",
     ]);
     await press("Put 1 Item on the list");
     expect(onIt()).toEqual(["Milk: 1 l", "Onions: 4", "Peas: 500 g", "Salt", "red lentils: 200 g"]);
-    expect(statuses()).toContain("These 2 Meals are done. 1 Item came on the list. 1 that was there got its amount.");
+    expect(statuses()).toContain("These 2 Meals are done. 1 Item came on the list. 1 that was there got its amount. Not added, because the list has an amount already: Milk (1 l there, 1 cup here), Peas (500 g there, 500 g here). Change it there if that is too little.");
+  });
+
+  it("is said by a Meal that goes there again for more people, and brings nothing", async () => {
+    startKitchen({ recipes: [recipe("rice", "Rice", { servings: "4", ingredients: "2 cups rice" })], meals: [recipeMeal("thu", THU, "rice")] });
+    show();
+    await send();
+    await act(async () => mealElsewhere("thu", { servings: 8 }));
+    await press("Choose the Meals");
+    await choose(/^Tomorrow|^Thu/);
+    await press("Nothing to add: this Meal is done");
+    expect(onIt()).toEqual(["rice: 2 cups"]);
+    expect(statuses()).toContain("That Meal is done. No Item came on the list. Not added, because the list has an amount already: rice (2 cups there, 4 cups here). Change it there if that is too little.");
   });
 
   it("says what a Meal planned later needs of the same thing", async () => {
@@ -404,6 +417,26 @@ describe("one press", () => {
     await act(async () => planElsewhere((all) => [...all, recipeMeal("sat", SAT, "soup")]));
     expect(heading()).toBe("For these 3 Meals");
     expect(things()[0]).toMatch(/^onions: 6/);
+  });
+
+  it("asks again for what is at home once more of it is needed, and only then", async () => {
+    show();
+    for (const name of ["onions", "red lentils", "salt"]) await tick(name);
+    await act(async () => planElsewhere((all) => [...all, recipeMeal("sat", SAT, "pasta")]));
+    // Two onions more. The lentils are for today, and nobody counts salt.
+    expect(things()).toEqual(["onions: 6 · More than when you ticked it · Without “chopped”", "✓ red lentils: 200 g · At home", "milk: 1 1/2 cups", "✓ salt: At home", "peas: 1 kg"]);
+    // What is enough for more is enough for less.
+    await press("Choose the Meals");
+    await choose(/^Sat/);
+    expect(things()[0]).toBe("✓ onions: 4 · At home · Without “chopped”");
+    await choose(/^Fri/);
+    expect(things()[0]).toBe("✓ onions: 2 · At home");
+    await choose(/^Fri/);
+    await choose(/^Sat/);
+    await tick("onions");
+    expect(things()[0]).toBe("✓ onions: 6 · At home · Without “chopped”");
+    await tick("onions");
+    expect(things()[0]).toBe("onions: 6 · Without “chopped”");
   });
 
   it("marks the Meals when all is at home", async () => {

@@ -86,8 +86,9 @@ type Ways = {
   finish: (itemIds: string[]) => void;
   paste: (text: string) => void;
   // `over` is for how many lines the page saw no room, and `from` is its address.
-  // `meals` are those of the Meal Plan that they are for.
-  bringIn: (items: ItemFields[], over: number, from: string, meals?: readonly ToList[]) => void;
+  // `meals` are those of the Meal Plan that they are for, and `notAdded` says what the list
+  // has with an amount of its own.
+  bringIn: (items: ItemFields[], over: number, from: string, meals?: readonly ToList[], notAdded?: readonly string[]) => void;
   takeBack: () => void;
   say: (said: { news: string } | { problem: string } | null) => void;
 };
@@ -113,12 +114,14 @@ const isOnAlready = (name: string, amount: string | undefined, isAdded = false) 
 
 export const itemsText = (count: number) => (count === 1 ? "1 Item" : `${count} Items`);
 const isPasted = (from: string) => from === SHOPPING_PASTE_PATH;
-const arrivedText = ({ came, there, amended, over, meals }: FunctionReturnType<typeof api.shopping.bringIn>, from: string) =>
+const arrivedText = ({ came, there, amended, over, meals }: FunctionReturnType<typeof api.shopping.bringIn>, from: string, notAdded: readonly string[]) =>
   [
     ...(meals.length > 0 ? [`${meals.length === 1 ? "That Meal is" : `These ${meals.length} Meals are`} done.`] : []),
     came.length === 0 ? "No Item came on the list." : `${itemsText(came.length)} came on the list.`,
     ...(amended > 0 ? [`${amended} that ${amended === 1 ? "was there got its amount" : "were there got their amounts"}.`] : []),
     ...(there > 0 ? [`${there} ${there === 1 ? "was" : "were"} there already.`] : []),
+    // Whoever shops sees only what the list has, so this is the last time that it is said.
+    ...(notAdded.length > 0 ? [`Not added, because the list has an amount already: ${notAdded.join(", ")}. Change it there if that is too little.`] : []),
     ...(over > 0 ? [`For ${over} there was no room.${isPasted(from) ? " Your list is still here." : from === PLAN_LIST_PATH ? " The Meals stay here until all of it is on the list." : ""}`] : []),
   ].join(" ");
 
@@ -294,13 +297,13 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         );
       },
       paste: (pasted) => put({ pasted }),
-      bringIn: (items, over, from, meals = []) => {
+      bringIn: (items, over, from, meals = [], notAdded = []) => {
         if (now.current.bringing !== null) return;
         put({ bringing: from, arrived: null, news: null, problem: null });
         // Sent twice it would put nothing there twice: the server knows an Item by its
         // words, and takes all of the list at once.
         send.current.bringIn({ items, ...(meals.length > 0 && { meals: [...meals] }) }).then(
-          (answer) => put({ bringing: null, arrived: { came: answer.came, meals: answer.meals, from }, news: arrivedText({ ...answer, over: over + answer.over }, from), ...(isPasted(from) && over + answer.over === 0 && { pasted: "" }) }),
+          (answer) => put({ bringing: null, arrived: { came: answer.came, meals: answer.meals, from }, news: arrivedText({ ...answer, over: over + answer.over }, from, notAdded), ...(isPasted(from) && over + answer.over === 0 && { pasted: "" }) }),
           (err: unknown) => put({ bringing: null, problem: `${isPasted(from) ? "Your list is" : "The Ingredients are"} not on the Shopping List. ${userMessage(err)}` }),
         );
       },

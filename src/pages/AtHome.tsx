@@ -11,7 +11,7 @@ import { choose } from "../lib/pastedLines";
 import { thingsOf, withoutComma, type Source, type Thing } from "../lib/recipeLines";
 import { Arrived } from "./Arrived";
 import { SubmitButton } from "./openForm";
-import { isAtHome, useRecipePages } from "./openRecipe";
+import { isAtHome, useRecipePages, wasAtHome } from "./openRecipe";
 import { itemsText, useShoppingChanges, withoutTicked, type ShoppingList } from "./shoppingChanges";
 
 // Ingredients on their way to the Shopping List, of one Recipe (RecipeToList.tsx) or of
@@ -87,7 +87,7 @@ export function AtHome({ whose, from, sources, list, meals = [], wantsOf, childr
     [sources, open],
   );
   const { comes, gets, same } = useMemo(() => withAmounts(choose(things, { titles: open.map(({ name }) => name), room: Infinity }, false), open), [things, open]);
-  const isHome = (line: Line) => isAtHome(pages, whose, line.name);
+  const isHome = (line: Line) => isAtHome(pages, whose, line);
   const wanted = comes.filter((line) => !isHome(line));
   const room = Math.max(0, MAX_OPEN_ITEMS - open.length);
   const [coming, over] = [wanted.slice(0, room), wanted.slice(room)];
@@ -96,25 +96,30 @@ export function AtHome({ whose, from, sources, list, meals = [], wantsOf, childr
   // With nothing left to add, the Meals are done all the same.
   const isDone = isNothing && over.length === 0 && meals.length > 0;
 
+  const has = (lines: Line[], { number }: Line) => lines.some((line) => line.number === number);
+  const amountThere = (line: Line) => open.find((item) => wordsOf(item.name) === wordsOf(line.name))?.amount;
+  // It stays there with the amount it has, which can be less than is needed. The same
+  // amount is that of this Recipe, put there before. These Meals were not there yet, so
+  // for them it is one for something else.
+  const isNotAdded = (line: Line) => line.amount !== undefined && (meals.length > 0 || amountThere(line) !== line.amount);
+
   function submit(e: FormEvent) {
     e.preventDefault();
     if (isNothing && !isDone) return;
+    const notAdded = same.filter(isNotAdded).map((line) => `${line.name} (${amountThere(line) ?? "no amount"} there, ${line.amount} here)`);
     // Where something has no room, the Meals stay here, for the next time.
-    bringIn([...coming, ...getting].map(({ name, amount }): ItemFields => ({ name, ...(amount !== undefined && { amount }) })), over.length, from, over.length === 0 ? meals : []);
+    bringIn([...coming, ...getting].map(({ name, amount }): ItemFields => ({ name, ...(amount !== undefined && { amount }) })), over.length, from, over.length === 0 ? meals : [], notAdded);
   }
 
-  const has = (lines: Line[], { number }: Line) => lines.some((line) => line.number === number);
-  const amountThere = (line: Line) => open.find((item) => wordsOf(item.name) === wordsOf(line.name))?.amount;
   function noteOf(line: Line): string {
     if (has(same, line)) {
       const there = amountThere(line);
-      if (there === line.amount) return "On the list already";
-      // It stays there with the amount it has, which can be less than is needed here.
+      if (line.amount !== undefined && !isNotAdded(line)) return "On the list already";
       return `On the list already${there === undefined ? "" : `: ${there}`}${line.amount === undefined ? "" : ". This amount is not added"}`;
     }
     if (isHome(line)) return "At home";
-    if (has(gets, line)) return "On the list already, gets this amount";
-    return has(over, line) ? "No room on the list" : "";
+    const onList = has(gets, line) ? "On the list already, gets this amount" : has(over, line) ? "No room on the list" : "";
+    return [wasAtHome(pages, whose, line.name) && "More than when you ticked it", onList].filter(Boolean).join(". ");
   }
 
   return (
@@ -123,7 +128,7 @@ export function AtHome({ whose, from, sources, list, meals = [], wantsOf, childr
       <ul aria-label="Ingredients" className="list">
         {things.map((line) => (
           <li key={line.number} className="item-row">
-            <Row line={line} note={noteOf(line)} wants={wantsOf?.(line)} isHome={isHome(line)} mayTick={!has(same, line)} onTick={() => !isBringing && pages.tickAtHome(whose, line.name)} />
+            <Row line={line} note={noteOf(line)} wants={wantsOf?.(line)} isHome={isHome(line)} mayTick={!has(same, line)} onTick={() => !isBringing && pages.tickAtHome(whose, line)} />
           </li>
         ))}
       </ul>

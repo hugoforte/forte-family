@@ -9,6 +9,7 @@ import { siteOf } from "../../convex/lib/pageLink";
 import { NOT_READ } from "../../convex/lib/recipeRules";
 import type { Message } from "../design/changedSince";
 import { userMessage } from "../lib/errors";
+import type { Thing } from "../lib/recipeLines";
 import { openForm } from "./openForm";
 
 // What the pages of the Recipes share, above them: the form of a Recipe that is open,
@@ -63,9 +64,11 @@ export function useOtherRecipe(whose: string): string | null {
 // --- What the pages remember. ----------------------------------------------------
 
 // `news` is what came of a change, and `at` the address of the page that says it.
-// `atHome` has the names of the things of one Recipe, or of the Meals on their way to the
-// Shopping List (`whose`), and which of those Meals somebody took in or left out.
-type State = { search: string; atHome: { whose: string; names: readonly string[]; picked: Readonly<Record<string, boolean>> } | null; news: { at: string; message: Message } | null };
+// `atHome` has the things of one Recipe, or of the Meals on their way to the Shopping List
+// (`whose`), as they were when somebody ticked them, and which of those Meals somebody
+// took in or left out.
+type Ticked = Pick<Thing, "name" | "amount" | "wants">;
+type State = { search: string; atHome: { whose: string; things: readonly Ticked[]; picked: Readonly<Record<string, boolean>> } | null; news: { at: string; message: Message } | null };
 // What became of "Read it" in the form of a new Recipe: under way, the site that the
 // form was filled from, or why it was not.
 type PageRead = "reading" | { site: string } | { lost: string } | null;
@@ -77,7 +80,7 @@ type Pages = State & {
   // Also when it is still under way: what comes then fills nothing.
   forgetPage: () => void;
   look: (search: string) => void;
-  tickAtHome: (whose: string, name: string) => void;
+  tickAtHome: (whose: string, thing: Ticked) => void;
   pickMeal: (whose: string, key: string, isIn: boolean) => void;
   forgetAtHome: () => void;
   say: (at: string, message: Message | null) => void;
@@ -90,8 +93,18 @@ export function useRecipePages(): Pages {
   return pages;
 }
 
-const homeOf = ({ atHome }: State, whose: string) => (atHome?.whose === whose ? atHome : { whose, names: [], picked: {} });
-export const isAtHome = (state: State, whose: string, name: string) => homeOf(state, whose).names.some((one) => isSameThing(one, name));
+const homeOf = ({ atHome }: State, whose: string) => (atHome?.whose === whose ? atHome : { whose, things: [], picked: {} });
+const tickedOf = (state: State, whose: string, name: string) => homeOf(state, whose).things.find((one) => isSameThing(one.name, name));
+export const wasAtHome = (state: State, whose: string, name: string): boolean => tickedOf(state, whose, name) !== undefined;
+
+// Four onions at home are not the six that it takes once another Meal wants some. A thing
+// without any amount is at home however many want it.
+const timesOf = ({ wants }: Ticked, of: string | undefined) => wants.reduce((all, { amount, times }) => (amount === of ? all + times : all), 0);
+const isEnough = (had: Ticked, thing: Ticked) => thing.amount === undefined || thing.wants.every(({ amount }) => timesOf(thing, amount) <= timesOf(had, amount) + 1e-6);
+export function isAtHome(state: State, whose: string, thing: Ticked): boolean {
+  const had = tickedOf(state, whose, thing.name);
+  return had !== undefined && isEnough(had, thing);
+}
 export const pickedOf = (state: State, whose: string): Readonly<Record<string, boolean>> => homeOf(state, whose).picked;
 
 // How long the form waits for a page: the time that the backend gives one
@@ -138,10 +151,11 @@ export function RecipePagesProvider({ children }: { children: ReactNode }) {
   const ways = useMemo(
     () => ({
       look: (search: string) => setState((now) => ({ ...now, search })),
-      tickAtHome: (whose: string, name: string) =>
+      tickAtHome: (whose: string, { name, amount, wants }: Ticked) =>
         setState((now) => {
           const home = homeOf(now, whose);
-          return { ...now, atHome: { ...home, names: isAtHome(now, whose, name) ? home.names.filter((one) => !isSameThing(one, name)) : [...home.names, name] } };
+          const [thing, others] = [{ name, amount, wants }, home.things.filter((one) => !isSameThing(one.name, name))];
+          return { ...now, atHome: { ...home, things: isAtHome(now, whose, thing) ? others : [...others, thing] } };
         }),
       pickMeal: (whose: string, key: string, isIn: boolean) =>
         setState((now) => {

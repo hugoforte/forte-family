@@ -80,7 +80,7 @@ describe("the Ingredients of a Recipe", () => {
       },
     ]);
     expect(onIt().sort()).toEqual(["Lemons: 1", "Milk: 2 l", "onions: 2", "red lentils: 200 g"]);
-    expect(statuses()).toContain("2 Items came on the list. 1 that was there got its amount.");
+    expect(statuses()).toContain("2 Items came on the list. 1 that was there got its amount. Not added, because the list has an amount already: Milk (2 l there, 1 l here). Change it there if that is too little.");
   });
 
   it("pressed once more add nothing, and are taken back by one press", async () => {
