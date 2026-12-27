@@ -220,6 +220,38 @@ describe("a whole series that goes again", () => {
     expect([await remove(again), google.all().length]).toEqual([{ isDone: false }, 1]);
   });
 
+  // The next try comes seconds after the answer that nobody had changed one.
+  it("stays when somebody changes one occurrence while Google is too busy to delete it", async () => {
+    for (const busy of [answer(503, errorBody(503, "backendError", "secret")), answer(429, errorBody(429, "rateLimitExceeded", "secret"))]) {
+      const version = await added();
+      let left = 1;
+      google.instead = ({ method }) => {
+        if (method !== "DELETE" || left-- <= 0) return undefined;
+        google.putOccurrence(SOCCER.id, 11, { summary: "Title of final" });
+        return busy;
+      };
+      expect([(await endOf(remove(version))).value, google.all().length]).toEqual([{ isDone: false }, 1]);
+    }
+  });
+
+  it("stays when Google lets the app see the calendar no more before another try, and says so", async () => {
+    const version = await added();
+    let isBusy = false;
+    google.instead = ({ method, url }) => {
+      if (method === "DELETE") isBusy = true;
+      if (method === "DELETE") return answer(503, errorBody(503, "backendError", "secret"));
+      return isBusy && url.searchParams.has("iCalUID") ? answer(403, errorBody(403, "forbidden", "secret")) : undefined;
+    };
+    expect([await refusal(remove(version)), google.all().length]).toEqual(["notAllowed", 1]);
+  });
+
+  it("goes with another try when Google was too busy for the first", async () => {
+    const version = await added();
+    let left = 1;
+    google.instead = ({ method }) => (method === "DELETE" && left-- > 0 ? answer(503, errorBody(503, "backendError", "secret")) : undefined);
+    expect([(await endOf(remove(version))).value, google.all()]).toEqual([{ isDone: true }, []]);
+  });
+
   it("stays when Google does not say what became of its occurrences", async () => {
     const version = await added();
     google.instead = ({ url }) => (url.searchParams.has("iCalUID") ? answer(500, "secret") : undefined);

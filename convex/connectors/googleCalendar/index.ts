@@ -46,14 +46,16 @@ export const googleCalendar = (accessToken: AccessToken): CalendarConnector => (
       return { version: versionOf(now) ?? "", occurrences, isLater };
     },
     // Whether a change to one occurrence gives the series another version, Google's pages do
-    // not say. So the version is not enough, and Google is asked for the exceptions first.
-    // One that is made between that answer and the DELETE goes too, unless it gave the
-    // series another version: "If-Match" then stops the DELETE.
+    // not say. So the version is not enough, and Google is asked for the exceptions before
+    // each DELETE, also when it was too busy for the last one. One that is made between that
+    // answer and the DELETE goes too, unless it gave the series another version: "If-Match"
+    // then stops the DELETE.
     removeSeries: async ({ externalId }, { id, version }) => {
       const now = await eventToEdit(accessToken, externalId, id);
       if (isDeleted(now)) return { isDone: true };
-      if (versionOf(now) !== version || !(await isWithoutExceptions(accessToken, externalId, now))) return { isDone: false };
-      return { isDone: (await editEvent(accessToken, externalId, id, version, undefined, isDeleted)).isDone };
+      if (versionOf(now) !== version) return { isDone: false };
+      const isAlone = async () => await isWithoutExceptions(accessToken, externalId, now);
+      return { isDone: (await editEvent(accessToken, externalId, id, version, undefined, isDeleted, isAlone)).isDone };
     },
   },
 });

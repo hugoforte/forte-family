@@ -298,10 +298,12 @@ async function refusalOfWrite(response: Response): Promise<Error> {
 // back that says it did nothing.
 type Tried = { answer: unknown } | { no: unknown; isLost: boolean };
 
-// Sends one write, and the same again when the answer is lost or Google is busy.
-async function askToWrite(accessToken: AccessToken, request: Request): Promise<Tried> {
+// Sends one write, and the same again when the answer is lost or Google is busy. mayGo is
+// asked right before each of these.
+async function askToWrite(accessToken: AccessToken, request: Request, mayGo?: () => Promise<boolean>): Promise<Tried> {
   let isLost = false;
   const ask = async () => {
+    if (mayGo && !(await mayGo())) throw new NotDone("isOther");
     let isSent = false;
     try {
       return await askOnce(accessToken, { ...request, onSend: (is) => void (isSent = is) }, refusalOfWrite);
@@ -320,6 +322,7 @@ async function askToWrite(accessToken: AccessToken, request: Request): Promise<T
 
 // For a no after which nothing was done.
 function refusalFor(no: unknown): WriteRefusal {
+  if (no instanceof WriteRefusal) return no;
   if (no instanceof NotDone) return new WriteRefusal(WRITE_REFUSALS.find((kind) => kind === no.kind) ?? "notTaken");
   // The way in failed, so nothing was sent.
   return new WriteRefusal(no instanceof CalendarRefusal && no.kind !== "unavailable" ? "notAllowed" : "unavailable");
@@ -364,13 +367,14 @@ const isVersion = (version: string) => /^(W\/)?"[\x21\x23-\x7e]*"$/.test(version
 // as it is still `version`. `now` is what Google gives of it: nothing after a DELETE,
 // and nothing when it cannot be asked. isIn tells from the Event as it is now whether
 // this same edit arrived before; so an answer that was lost is settled by a read, and
-// what that gives is isLater.
-export async function editEvent(accessToken: AccessToken, externalId: string, id: string, version: string | undefined, body: object | undefined, isIn: (now: unknown) => boolean): Promise<{ isDone: boolean; now?: unknown; isLater?: boolean }> {
+// what that gives is isLater. mayGo says before each try whether it is still right to send
+// it, where the version alone does not tell.
+export async function editEvent(accessToken: AccessToken, externalId: string, id: string, version: string | undefined, body: object | undefined, isIn: (now: unknown) => boolean, mayGo?: () => Promise<boolean>): Promise<{ isDone: boolean; now?: unknown; isLater?: boolean }> {
   if (!isAddress(externalId)) throw new WriteRefusal("notAllowed");
   if (version !== undefined && !isVersion(version)) throw new WriteRefusal("notTaken");
   const method = body === undefined ? "DELETE" : "PATCH";
   const address = `${eventAt(externalId, id)}?${new URLSearchParams({ sendUpdates: "none", ...(body && { fields: EVENT_FIELDS }) })}`;
-  const tried = await askToWrite(accessToken, { method, address, version, body: body && JSON.stringify(body) });
+  const tried = await askToWrite(accessToken, { method, address, version, body: body && JSON.stringify(body) }, mayGo);
   if ("answer" in tried) return { isDone: true, now: tried.answer };
   const no = tried.no instanceof NotDone ? tried.no.kind : undefined;
   // "The event has already been deleted, so no further action is necessary" (guides/errors).
