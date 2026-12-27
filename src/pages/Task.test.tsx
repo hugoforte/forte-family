@@ -790,14 +790,43 @@ describe("a Task and its Project", () => {
     expect(sent()).toMatchObject({ projectId: "shed" });
   });
 
-  it("is not saved into a Project that nobody can be named for yet", async () => {
+  it.each(["members:list", "projects:list"])("waits with a Project that is picked until its names are here: %s", async (name) => {
     startBackend([task("paint", "Buy green paint", { shownTo: "owner" })], PROJECTS);
     await change();
     type("Project", "shed");
-    backend.answers["members:list"] = "loading";
+    backend.answers[name] = "loading";
+    refresh();
+    await press("Loading…");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(backend.calls).toEqual([]);
+    delete backend.answers[name];
     refresh();
     await press("Save");
-    expect(screen.getByRole("alert")).toHaveTextContent("The Projects did not load yet. Try again in a moment");
+    expect(sent()).toMatchObject({ projectId: "shed" });
+  });
+
+  it("waits for the Family when it leaves its Project, and not for other words", async () => {
+    inside("shed");
+    await change();
+    backend.answers["members:list"] = "loading";
+    refresh();
+    type("Project", "");
+    await press("Loading…");
+    expect(backend.calls).toEqual([]);
+    type("Project", "shed");
+    type("Notes", "Mine");
+    await press("Save");
+    expect(sent()).toMatchObject({ projectId: "shed", notes: "Mine" });
+  });
+
+  it("is not saved into a Project that is picked and could not load", async () => {
+    startBackend([task("paint", "Buy green paint")], PROJECTS);
+    await change();
+    type("Project", "shed");
+    backend.answers["projects:list"] = new Error("Server Error");
+    refresh();
+    await press("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("The Projects could not load. Try again in a moment");
     expect(backend.calls).toEqual([]);
   });
 
