@@ -218,6 +218,7 @@ describe("in the morning", () => {
     await pats(f, "today");
     await clockTo(f, at(8));
     expect(got()).toEqual([`Mon 7:30 on 1: A Task is due today, ${MAX_REMINDED} are late`]);
+    expect(messages()[0].body).toBe("Open the app to see them.");
   });
 
   it("500 are one notice", { timeout: 60_000 }, async () => {
@@ -393,13 +394,14 @@ describe("at the time of a Task", () => {
     await settle(f, "alex", { atTime: true });
     await clockTo(f, at(9, 1));
     // For someone who did not ask for it, for someone without a device, for
-    // Anyone in a Project, for a minute that is over, and for one that the next
-    // look sets a job for.
+    // Anyone in a Project, for a minute that is over, for one that the next look
+    // sets a job for, and for one that is done.
     await add(f, "sam", { ...atTime(9, 4), assigneeId: f.ids.sam });
     await add(f, "alex", { ...atTime(9, 4), assigneeId: f.ids.alex });
     await add(f, "pat", { ...atTime(9, 4), projectId: await putProject(f, "deck", { ownerId: f.ids.pat, shownTo: "everyone" }) });
     await add(f, "pat", { ...atTime(8, 50), assigneeId: f.ids.pat });
     await add(f, "pat", { ...atTime(9, 17), assigneeId: f.ids.pat });
+    await change(f, "pat", await pats(f, "done", { status: "done", doneAt: at(8) }), atTime(9, 4));
     expect(await jobs(f)).toEqual([]);
     vi.stubEnv("ALLOW_DEMO_SEED", "true");
     await add(f, "pat", { ...atTime(9, 4), assigneeId: f.ids.pat });
@@ -904,6 +906,16 @@ describe("what it costs", () => {
     for (const taskId of given) await change(f, "pat", taskId, { assigneeId: undefined });
     await clockTo(f, at(9, 17));
     expect(await names(f)).toEqual(["taskReminders:due", "taskReminders:given"]);
+  });
+
+  // Were each to set those of the minutes after it, they would double each minute.
+  it("is one job for each minute at which one is due: a job sets no others", async () => {
+    const f = await family();
+    await settle(f, "pat", { atTime: true });
+    for (const minute of [16, 17, 18, 19]) await pats(f, `at 9:${minute}`, atTime(9, minute));
+    await clockTo(f, at(9, 20));
+    expect(got()).toHaveLength(4);
+    expect((await names(f)).filter((name) => name === "taskReminders:due")).toHaveLength(4);
   });
 });
 
