@@ -241,7 +241,7 @@ describe("seed.preview", () => {
     const items = async () => await t.run(async (ctx) => (await ctx.db.query("shoppingItems").collect()).map(({ name, status }) => [name, status]));
     expect(await items()).toEqual([["Coffee", "away"], ["Oranges", "open"], ["Strawberry jam", "open"], ["Rice", "open"], ["Dish soap", "open"], ["Matches", "got"]]);
     const pat = await t.run(async (ctx) => (await ctx.db.query("members").collect()).find((m) => m.email === "e2e-parent@example.org")!);
-    expect(await t.run(async (ctx) => await readAgain(ctx, { kind: "member", member: pat }))).toEqual([expect.objectContaining({ name: "Coffee", amount: "a bag" })]);
+    expect(await t.run(async (ctx) => await readAgain(ctx, { kind: "member", member: pat }))).toEqual({ often: [expect.objectContaining({ name: "Coffee", amount: "a bag" })], leftOut: [] });
     // As a preview from before Food is, where Sam may only see it.
     await t.run(async (ctx) => {
       for (const item of await ctx.db.query("shoppingItems").collect()) await ctx.db.delete("shoppingItems", item._id);

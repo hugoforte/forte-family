@@ -982,12 +982,10 @@ test("a Parent moves an Item to another Aisle, where it is the next time too, an
   await expect(page.getByRole("status").filter({ hasText: `“${name}” is under Frozen.` })).toBeVisible();
   await expect.poll(aisle, { timeout: 20_000 }).toBe("Frozen");
 
-  // Got once, it is off the list, and in its Aisle when it is needed again.
+  // Got once, it is in its Aisle when it is needed again. Without "Done shopping",
+  // which would take what another test just got off the list too.
   await tick(page.getByRole("checkbox", { name: `Got: ${name}` }));
-  await page.getByRole("button", { name: "Show what is Got" }).click();
-  await page.getByRole("button", { name: "Done shopping" }).click();
-  await expect(page.getByRole("status").filter({ hasText: /^\d+ Items? left the list\.$/ })).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: `Got: ${name}` })).toHaveCount(0);
+  await expect(change).toHaveCount(0);
   await add();
   await expect(page.getByRole("status").filter({ hasText: `“${name}” is on the list, under Frozen.` })).toBeVisible();
   await expect.poll(aisle, { timeout: 20_000 }).toBe("Frozen");
@@ -1013,16 +1011,39 @@ test("a Parent buys again what is bought often, by one press", async ({ page }) 
   const box = page.getByRole("checkbox", { name: "Got: Coffee" });
   await page.goto("/food/shopping");
   await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
-  // One of the made-up Items of the seed (convex/seedData.ts), off the list.
+  const takeOff = async () => {
+    await page.getByRole("button", { name: "Change Coffee" }).click();
+    await page.getByRole("form", { name: "Change Coffee" }).getByRole("button", { name: "Take it off the list" }).click();
+    await expect(box).toHaveCount(0);
+  };
+  // One of the made-up Items of the seed (convex/seedData.ts), off the list unless a
+  // run before this one ended half way.
+  if (await box.isVisible()) {
+    await takeOff();
+    await page.reload();
+  }
   await page.getByRole("button", { name: "Buy again" }).click();
+  // Left out, it is found again under what is offered.
+  await page.getByRole("button", { name: "Leave out Coffee" }).click();
+  await expect(page.getByRole("button", { name: "Offer Coffee again" })).toBeVisible();
+  const showLeftOut = page.getByRole("button", { name: "Show what is left out" });
+  // Closed and opened again, until the answer is from after it was saved.
+  await expect(async () => {
+    for (const isShown of [false, true]) {
+      await page.getByRole("button", { name: "Buy again" }).click();
+      await expect(page.getByRole("button", { name: "Buy again" })).toHaveAttribute("aria-expanded", String(isShown));
+    }
+    await expect(showLeftOut).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await showLeftOut.click();
+  await page.getByRole("button", { name: "Offer Coffee again" }).click();
+  await expect(page.getByRole("button", { name: "Leave out Coffee" })).toBeVisible();
   await page.getByRole("button", { name: "Add Coffee" }).click();
   await expect(page.getByRole("button", { name: "On the list: Coffee" })).toBeVisible();
   await expect(box).toBeVisible();
   await expectPhoneLayout(page);
   // It leaves the list for the next run.
-  await page.getByRole("button", { name: "Change Coffee" }).click();
-  await page.getByRole("form", { name: "Change Coffee" }).getByRole("button", { name: "Take it off the list" }).click();
-  await expect(box).toHaveCount(0);
+  await takeOff();
   await expect(page.getByRole("button", { name: "Add Coffee" })).toBeVisible();
 });
 

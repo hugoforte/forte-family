@@ -62,12 +62,12 @@ describe("a pasted list", () => {
     show();
     expect(button("Put them on the list")).toHaveAttribute("aria-disabled", "true");
     await send();
-    paste("- 2 l oat drink", "", "MILK, 3", "[x] Soap", "Bread, 2", "bread", "7 Up", "x".repeat(81));
+    paste("- 2 l oat drink", "", "MILK", "[x] Soap", "Bread, 2", "bread", "7 Up", "x".repeat(81));
     expect(comes()).toEqual(["oat drink: 2 l · Without “-”", "Bread: 2", "7 Up"]);
     expect(statuses()).toContain("3 Items");
     expect(screen.getByRole("heading", { name: "5 lines left out" })).toBeInTheDocument();
     expect(texts("Left out")).toEqual([
-      "2 lines that are on the list already, or above: line 3 “MILK, 3”, line 6 “bread”. What is there stays as it is.",
+      "2 lines that are on the list already, or above: line 3 “MILK”, line 6 “bread”. What is there stays as it is.",
       "1 line ticked already: line 4 “Soap”.",
       expect.stringMatching(/^1 line with more than 80 characters: line 8 “x+…” \(81\)\. Make it shorter to bring it in\.$/),
       "1 line without a word.",
@@ -85,6 +85,43 @@ describe("a pasted list", () => {
     expect(statuses()).toContain("3 Items came on the list.");
     expect(box().value).toBe("");
     expect(leaves()).toBe(true);
+  });
+
+  it("brings its amount to what has none, on the list or further up in it, and says so before", async () => {
+    startShop([item("milk", "Milk"), item("rice", "Rice", { addedBy: "theo" }), item("tea", "Tea", { amount: "a tin" })]);
+    show();
+    paste("Milk, 3", "Milk, 4", "Tea, 5", "Eggs", "eggs, 12");
+    expect(comes()).toEqual(["Eggs: 12", "Milk: 3 · on the list already, gets this amount"]);
+    expect(statuses()).toContain("1 Item, and an amount for 1 that is there already");
+    expect(texts("Left out")).toEqual(["2 lines that are on the list already, or above: line 2 “Milk, 4”, line 3 “Tea, 5”. What is there stays as it is."]);
+    await send();
+    expect(calls("bringIn")).toEqual([{ items: [{ name: "Eggs", amount: "12" }, { name: "Milk", amount: "3" }] }]);
+    expect(onIt().sort()).toEqual(["Eggs: 12", "Milk: 3", "Rice", "Tea: a tin"]);
+    expect(statuses()).toContain("1 Item came on the list. 1 that was there got its amount.");
+    // What was there before stays, with it.
+    await press("Take it back");
+    expect(onIt().sort()).toEqual(["Milk: 3", "Rice", "Tea: a tin"]);
+    // Nothing but an amount is something to send too.
+    paste("rice, 2 bags");
+    await press("Put the amount on the list");
+    expect(onIt()).toContain("Rice: 2 bags");
+    expect(statuses()).toContain("No Item came on the list. 1 that was there got its amount.");
+  });
+
+  it("brings no amount to what a Child may not change", () => {
+    show("/food/paste", theo);
+    paste("milk, 3");
+    expect(comes()).toEqual([]);
+    expect(texts("Left out")).toHaveLength(1);
+  });
+
+  it("knows what was ticked on this page and is not sent yet as Got", async () => {
+    const router = show("/food/shopping");
+    holdLine(true);
+    await act(async () => void fireEvent.click(screen.getByRole("checkbox", { name: "Got: Milk" })));
+    await act(() => router.navigate("/food/paste"));
+    paste("Milk");
+    expect(comes()).toEqual(["Milk"]);
   });
 
   it("waits until it is known what is on the list", async () => {

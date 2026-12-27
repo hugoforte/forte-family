@@ -2,7 +2,8 @@
 // "Milk, 2". It takes an amount only where nothing else can be meant, and leaves the
 // line as it is otherwise: "7 Up" and "2 can openers" are names.
 import { isKnownThing } from "../../convex/lib/aisleWords";
-import type { ItemFields } from "../../convex/lib/shoppingRules";
+import { takesAmount, type ItemFields } from "../../convex/lib/shoppingRules";
+import { wordsOf } from "../../convex/lib/taskRules";
 
 // 2, 1.5, 1,5, 1/2, 1 1/2, 1½ and 2-3: no 00, which is a flour.
 const WHOLE = String.raw`(?:[1-9]\d{0,4}(?:[.,]\d+)?|0[.,]\d+)`;
@@ -25,15 +26,16 @@ const NAME = String.raw`((?!of$)\S.*)`;
 const AMOUNT = `(?:${MEASURE}|${NUMBER}(?: (?:${MANY}|${ONE}))?)`;
 
 const BEFORE = [
-  new RegExp(String.raw`^(?<amount>${MEASURE}) (?:of )?(?<name>${NAME})$`),
+  new RegExp(String.raw`^(?<amount>${MEASURE}(?: ${ONE}(?= of ))?) (?:of )?(?<name>${NAME})$`),
   new RegExp(String.raw`^(?<amount>${NUMBER} ${MANY}) (?:of )?(?<name>${NAME})$`),
   new RegExp(String.raw`^(?<amount>${NUMBER} ${ONE}) of (?<name>${NAME})$`),
-  new RegExp(String.raw`^(?<amount>[1-9]\d?) ?[x×] (?<name>${NAME})$`),
+  // Not 2 x 6 of something.
+  new RegExp(String.raw`^(?<amount>[1-9]\d?) ?[x×] (?!\d)(?<name>${NAME})$`),
 ];
 const ONLY_NUMBER = new RegExp(String.raw`^(?<amount>${NUMBER}) (?<name>${NAME})$`);
 const AFTER = [
-  // "1,5 l" and "1:2" are one number.
-  new RegExp(String.raw`^(?<name>\S.*?) ?(?:(?<!\d)[,:] ?|, )(?:[x×] ?)?(?<amount>${AMOUNT})$`),
+  // "1,5 l", "1:2" and "2 - 3" are one number.
+  new RegExp(String.raw`^(?<name>\S.*?) ?(?:(?<!\d)[,:] ?|, |(?<!\d) [-–—] )(?:[x×] ?)?(?<amount>${AMOUNT})$`),
   new RegExp(String.raw`^(?<name>\S.*?) ?\((?<amount>${AMOUNT})\)$`),
   new RegExp(String.raw`^(?<name>\S.*?) (?<amount>${MEASURE})$`),
   new RegExp(String.raw`^(?<name>\S.*?) [x×] ?(?<amount>[1-9]\d?)$`),
@@ -45,7 +47,29 @@ export function splitAmount(line: string): ItemFields {
   for (const one of [...BEFORE, ONLY_NUMBER, ...AFTER]) {
     const { name, amount } = one.exec(line)?.groups ?? {};
     if (!name || !HAS_LETTER.test(name) || (one === ONLY_NUMBER && !isKnownThing(name))) continue;
+    // Two amounts: nobody can tell which one is meant.
+    if (!AFTER.includes(one) && AFTER.some((other) => other.test(name))) break;
     return { name, amount };
   }
   return { name: line };
+}
+
+type There = ItemFields & { mayChange: boolean };
+
+// What becomes of the amounts of lines whose thing is `there` on the list already, or
+// comes with a line above: one that has no amount gets it, as in the field to add
+// with. `gets` are the lines that bring one to the list, and `same` those that bring
+// nothing.
+export function withAmounts<L extends ItemFields>({ comes, same }: { comes: readonly L[]; same: readonly L[] }, there: readonly There[]): { comes: L[]; gets: L[]; same: L[] } {
+  const isOf = (line: ItemFields) => (other: ItemFields) => wordsOf(other.name) === wordsOf(line.name);
+  const all = comes.map((one) => ({ ...one }));
+  const [gets, rest]: [L[], L[]] = [[], []];
+  for (const line of same) {
+    const above = all.find(isOf(line));
+    const onIt = there.find(isOf(line));
+    if (above && takesAmount(above, line)) above.amount = line.amount;
+    else if (onIt?.mayChange && takesAmount(onIt, line) && !gets.some(isOf(line))) gets.push(line);
+    else rest.push(line);
+  }
+  return { comes: all, gets, same: rest };
 }

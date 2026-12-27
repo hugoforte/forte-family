@@ -107,9 +107,10 @@ const isInUse = (itemId: string) => {
 const isOnAlready = (name: string, amount: string | undefined, isAdded = false) => `“${name}” is on the list already.${amount === undefined ? "" : ` The amount “${amount}” was ${isAdded ? "" : "not "}added to it.`}`;
 
 export const itemsText = (count: number) => (count === 1 ? "1 Item" : `${count} Items`);
-const arrivedText = ({ came, there, over }: { came: Came; there: number; over: number }) =>
+const arrivedText = ({ came, there, amended, over }: FunctionReturnType<typeof api.shopping.bringIn>) =>
   [
     came.length === 0 ? "No Item came on the list." : `${itemsText(came.length)} came on the list.`,
+    ...(amended > 0 ? [`${amended} that ${amended === 1 ? "was there got its amount" : "were there got their amounts"}.`] : []),
     ...(there > 0 ? [`${there} ${there === 1 ? "was" : "were"} there already.`] : []),
     ...(over > 0 ? [`For ${over} there was no room. Your list is still here.`] : []),
   ].join(" ");

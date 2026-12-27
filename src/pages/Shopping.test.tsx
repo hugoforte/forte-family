@@ -756,18 +756,45 @@ describe("what is bought often", () => {
     expect(has("Add Eggs")).toBe(true);
   });
 
-  it("is left out for good by one press, with Undo in its place", async () => {
+  it("that somebody left out is found again under it, also when nothing else is offered", async () => {
+    edited("eggs", { isLeftOut: true });
+    edited("tea", { isLeftOut: true, listedAt: NOW - 400 * 24 * HOUR });
+    show();
+    await later(0);
+    await press("Buy again");
+    expect(often()).toEqual([]);
+    expect(screen.getByRole("heading", { name: "Left out: 2" })).toBeInTheDocument();
+    expect(has("Offer Eggs again")).toBe(false);
+    await press("Show what is left out");
+    await press("Offer Eggs again");
+    expect(calls("leaveOut")).toEqual([{ itemId: "eggs", isLeftOut: false }]);
+    // It stays under the finger until this is opened anew.
+    expect(button("Leave out Eggs")).toBeInTheDocument();
+    await press("Buy again");
+    await press("Buy again");
+    expect(often()).toEqual(["Eggs | 12 | Leave out | Add"]);
+    expect(screen.getByRole("heading", { name: "Left out: 1" })).toBeInTheDocument();
+    cleanup();
+    // It is Theo's to change, and the tea is not.
+    edited("eggs", { isLeftOut: true });
+    show("/food/shopping", theo);
+    await later(0);
+    await press("Buy again");
+    expect(screen.getByRole("heading", { name: "Left out: 1" })).toBeInTheDocument();
+  });
+
+  it("is left out for good by one press, with the way back in its place", async () => {
     show();
     await later(0);
     await press("Buy again");
     const answer = holdLine();
     button("Leave out Eggs").focus();
     await press("Leave out Eggs");
-    expect(often()[0]).toBe("Eggs | Not offered any more | Undo | Add");
-    expect(button("Undo: offer Eggs")).toHaveFocus();
+    expect(often()[0]).toBe("Eggs | Not offered any more | Offer again | Add");
+    expect(button("Offer Eggs again")).toHaveFocus();
     await answer();
     expect(calls("leaveOut")).toEqual([{ itemId: "eggs", isLeftOut: true }]);
-    await press("Undo: offer Eggs");
+    await press("Offer Eggs again");
     expect(often()[0]).toBe("Eggs | 12 | Leave out | Add");
     expect(calls("leaveOut").at(-1)).toEqual({ itemId: "eggs", isLeftOut: false });
     shop.failure = new Error("Server Error");

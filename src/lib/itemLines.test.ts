@@ -53,6 +53,11 @@ describe("the amount in a line", () => {
     ["Milk 2x", "Milk", "2"],
     ["Milk, x2", "Milk", "2"],
     ["Diapers size 4, 2 packs", "Diapers size 4", "2 packs"],
+    ["Eggs - 12", "Eggs", "12"],
+    ["Milk – 2 l", "Milk", "2 l"],
+    // A pack of so much of it.
+    ["2 lb bag of rice", "rice", "2 lb bag"],
+    ["12 oz can of beans", "beans", "12 oz can"],
   ])("%s", (line, name, amount) => expect(split(line)).toEqual([name, amount]));
 
   it.each([
@@ -80,6 +85,12 @@ describe("the amount in a line", () => {
     "2 cans of",
     // Milk of 2 percent, or two of it.
     "Milk 2",
+    // Two amounts, of which none is left in a name.
+    "2 x 6 eggs",
+    "2 x 4 lumber",
+    "1 gal freezer bags, 2",
+    "2 cans of beans, 400 g",
+    "Bananas 2 - 3",
     // Nothing but an amount.
     "2 l",
     "500 g",

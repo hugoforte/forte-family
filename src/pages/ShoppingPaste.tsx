@@ -6,11 +6,11 @@ import { MAX_ITEM_NAME, MAX_OPEN_ITEMS } from "../../convex/lib/shoppingRules";
 import { PageMessage } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage } from "../design/notices";
-import { splitAmount } from "../lib/itemLines";
+import { splitAmount, withAmounts } from "../lib/itemLines";
 import { choose, readLines, type Line } from "../lib/pastedLines";
 import { SubmitButton } from "./openForm";
 import { linesText, Some, takenText } from "./pastedText";
-import { itemsText, SHOPPING_PATH, useShoppingChanges, type ShoppingList } from "./shoppingChanges";
+import { itemsText, SHOPPING_PATH, useShoppingChanges, withoutTicked, type ShoppingList } from "./shoppingChanges";
 import { ShortList } from "./ShortList";
 
 // A Member pastes a list, sees what comes of each line, puts all of it on the Shopping
@@ -61,19 +61,25 @@ function Arrived() {
 }
 
 function PasteForm({ list }: { list: ShoppingList | undefined }) {
-  const { pasted, paste, bringIn, isBringing } = useShoppingChanges();
+  const { pasted, paste, bringIn, isBringing, held } = useShoppingChanges();
   const help = useId();
   const read = useMemo(() => readLines(pasted, false, MAX_ITEM_NAME), [pasted]);
   const lines = useMemo(() => read.lines.map((line) => ({ ...line, ...splitAmount(line.title) })).map((line) => ({ ...line, whole: line.title, title: line.name })), [read]);
-  const choice = useMemo(() => choose(lines, { titles: list?.open.map(({ name }) => name) ?? [], room: list ? MAX_OPEN_ITEMS - list.open.length : Infinity }, false), [lines, list]);
+  const { comes, gets, same, over } = useMemo(() => {
+    const open = withoutTicked(list?.open ?? [], held);
+    const choice = choose(lines, { titles: open.map(({ name }) => name), room: list ? MAX_OPEN_ITEMS - open.length : Infinity }, false);
+    return { ...withAmounts(choice, open), over: choice.over };
+  }, [lines, list, held]);
   const isTyped = pasted.trim() !== "";
   const waits = isTyped && list === undefined;
-  const items = itemsText(choice.comes.length);
+  const items = itemsText(comes.length);
+  const isNothing = comes.length + gets.length === 0;
+  const amounts = gets.length === 1 ? "the amount" : "the amounts";
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (waits || choice.comes.length === 0) return;
-    bringIn(choice.comes.map(({ name, amount }) => ({ name, ...(amount !== undefined && { amount }) })), choice.over.length);
+    if (waits || isNothing) return;
+    bringIn([...comes, ...gets].map(({ name, amount }) => ({ name, ...(amount !== undefined && { amount }) })), over.length);
   }
 
   return (
@@ -89,13 +95,16 @@ function PasteForm({ list }: { list: ShoppingList | undefined }) {
         <div className="section">
           <h2>What comes on the list</h2>
           <p role="status" className="row-title">
-            {waits ? "Looking at what is there already…" : choice.comes.length === 0 ? "No Item" : items}
+            {waits ? "Looking at what is there already…" : `${comes.length === 0 ? "No Item" : items}${gets.length > 0 ? `, and an amount for ${gets.length} that ${gets.length === 1 ? "is" : "are"} there already` : ""}`}
           </p>
-          <LeftOut read={read} same={choice.same.map((line) => ({ ...line, title: line.whole }))} over={choice.over} />
-          <ShortList label="What comes on the list" rows={choice.comes.map((line) => ({ key: line.number, title: line.name, meta: [line.amount, takenText(line)].filter(Boolean).join(" · ") }))} />
+          <LeftOut read={read} same={same.map((line) => ({ ...line, title: line.whole }))} over={over} />
+          <ShortList
+            label="What comes on the list"
+            rows={[...comes, ...gets].map((line) => ({ key: line.number, title: line.name, meta: [line.amount, takenText(line), gets.includes(line) && "on the list already, gets this amount"].filter(Boolean).join(" · ") }))}
+          />
         </div>
       )}
-      <SubmitButton saving={isBringing} waits={waits} disabled={choice.comes.length === 0}>Put {choice.comes.length > 0 ? items : "them"} on the list</SubmitButton>
+      <SubmitButton saving={isBringing} waits={waits} disabled={isNothing}>Put {comes.length > 0 ? items : gets.length > 0 ? amounts : "them"} on the list</SubmitButton>
     </form>
   );
 }

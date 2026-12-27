@@ -130,8 +130,10 @@ export async function readAgain(ctx: QueryCtx, caller: Caller) {
       .withIndex("by_status_timesBought", (q) => q.eq("status", status).gte("timesBought", OFTEN))
       .order("desc")
       .take(AGAIN_READ);
-  const rows = again([...(await often("away")), ...(await often("got"))], Date.now());
-  return rows.map((row) => ({ _id: row._id, name: row.name, amount: row.amount, mayLeaveOut: mayLeaveOut(viewer, row) }));
+  const rows = [...(await often("away")), ...(await often("got"))];
+  const shown = (row: Row) => ({ _id: row._id, name: row.name, amount: row.amount, mayLeaveOut: mayLeaveOut(viewer, row) });
+  // What is left out is there for whoever may want it back, however long ago it was.
+  return { often: again(rows, Date.now()).map(shown), leftOut: rows.filter((row) => row.isLeftOut).map(shown).filter((one) => one.mayLeaveOut) };
 }
 
 // --- Writing. ----------------------------------------------------------------
@@ -195,12 +197,15 @@ const askerOf = (caller: Caller) => ({ kind: caller.kind, ...(caller.kind !== "f
 
 const adderOf = ({ addedBy, byAgent }: Row): Pick<Item, "addedBy" | "byAgent"> => ({ ...(addedBy !== undefined && { addedBy }), ...(byAgent !== undefined && { byAgent }) });
 
+// An Item that is on the list gets this amount, and is as it was otherwise.
+const amend = async (ctx: MutationCtx, was: Row, amount: string | undefined) => await keep(ctx, was, putOn(withoutId(was), { name: was.name, amount }, adderOf(was), was.listedAt));
+
 // Puts an Item on the list. One that is there gets the amount if it has none: a
 // Parent said yes to that.
 export async function insertItem(ctx: MutationCtx, caller: Caller, fields: AddItem): Promise<void> {
   const was = await byWords(ctx, wordsOf(fields.name));
   if (was?.status === "open") {
-    if (takesAmount(was, fields)) await keep(ctx, was, putOn(withoutId(was), { name: was.name, amount: fields.amount }, adderOf(was), was.listedAt));
+    if (takesAmount(was, fields)) await amend(ctx, was, fields.amount);
     return;
   }
   await requireRoom(ctx);
@@ -366,21 +371,27 @@ export async function leaveOut(ctx: MutationCtx, asking: Caller, { itemId, isLef
   return { status: "applied" };
 }
 
-// A pasted list, all of it at once or nothing. What is on the list already stays as it
-// is, so a list that is sent twice makes no second line. `came` is what takeBack asks
-// for, and `over` how many there was no room for.
-export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<{ came: TakeOffItem[]; there: number; over: number }> {
+// A pasted list, all of it at once or nothing. What is on the list already stays there,
+// so a list that is sent twice makes no second line. It gets the amount where addItem
+// would give it, and `amended` is how many did. `came` is what takeBack asks for, and
+// `over` how many there was no room for.
+export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<{ came: TakeOffItem[]; there: number; amended: number; over: number }> {
   const caller = await requireActor(ctx, asking);
+  const viewer = await viewerOf(ctx, caller);
   const now = Date.now();
   const rows = await ctx.db.query("shoppingItems").take(MAX_ITEMS + 1);
   const byWord = new Map(rows.map((row) => [row.words, row]));
   const onIt = new Set(rows.filter(({ status }) => status === "open").map(({ words }) => words));
   const come: { was: Row | undefined; item: Item }[] = [];
+  const amounts = new Map<Row, string | undefined>();
   let [there, over] = [0, 0];
   for (const fields of parseItems(raw)) {
     const words = wordsOf(fields.name);
-    if (onIt.has(words)) there++;
-    else if (onIt.size >= MAX_OPEN_ITEMS) over++;
+    if (onIt.has(words)) {
+      const row = byWord.get(words);
+      if (row?.status === "open" && !amounts.has(row) && takesAmount(row, fields) && decideItem(viewer, "change", row) === "allow") amounts.set(row, fields.amount);
+      else there++;
+    } else if (onIt.size >= MAX_OPEN_ITEMS) over++;
     else {
       onIt.add(words);
       const was = byWord.get(words);
@@ -396,7 +407,8 @@ export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): P
     const itemId = was?._id ?? (await ctx.db.insert("shoppingItems", asFields(item)));
     came.push({ itemId, version: item.version });
   }
-  return { came, there, over };
+  for (const [row, amount] of amounts) await amend(ctx, row, amount);
+  return { came, there, amended: amounts.size, over };
 }
 
 // What the caller brought in leaves the list again, but for what somebody got, changed

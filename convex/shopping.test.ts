@@ -130,9 +130,9 @@ const READS = ["isShown", "list", "aisles", "again"];
 
 const said = async (run: Promise<unknown>): Promise<string> => {
   try {
-    const result = (await run) as boolean | { status?: string; left?: number; gone?: number; came?: unknown[]; open?: unknown; order?: unknown };
+    const result = (await run) as boolean | { status?: string; left?: number; gone?: number; came?: unknown[]; open?: unknown; order?: unknown; often?: unknown };
     if (typeof result === "boolean") return String(result);
-    if (Array.isArray(result) || result.open || result.order) return "read";
+    if (result.open || result.order || result.often) return "read";
     if (result.came) return `${result.came.length} came`;
     return result.status ?? (result.gone === undefined ? `${result.left} left` : `${result.gone} gone`);
   } catch (err) {
@@ -585,7 +585,8 @@ describe("the order of the Aisles", () => {
 
 describe("what is offered again", () => {
   const DAY = GOT_SHOWN_MS;
-  const offered = async (f: Family, who: Person = "pat") => await f.as[who].query(api.shopping.again, {});
+  const again = async (f: Family, who: Person = "pat") => await f.as[who].query(api.shopping.again, {});
+  const offered = async (f: Family, who: Person = "pat") => (await again(f, who)).often;
 
   it("is what was bought often, with the last amount, and not what is on the list", async () => {
     const f = await family();
@@ -615,7 +616,14 @@ describe("what is offered again", () => {
     await f.as.pat.mutation(api.shopping.done, { itemIds: [milk] });
     expect((await rows(f)).at(-1)).toMatchObject({ timesBought: 10, status: "away", version });
     expect(await offered(f)).toEqual([]);
+    // Whoever may want it back finds it, also a year later.
+    expect((await again(f)).leftOut).toEqual([{ _id: milk, name: "Milk", mayLeaveOut: true }]);
+    await f.t.run(async (ctx) => await ctx.db.patch("shoppingItems", milk, { listedAt: NOW - 400 * DAY }));
+    expect((await again(f)).leftOut).toHaveLength(1);
+    expect((await again(f, "sam")).leftOut).toEqual([]);
+    await f.t.run(async (ctx) => await ctx.db.patch("shoppingItems", milk, { listedAt: NOW }));
     await leave(false);
+    expect((await again(f)).leftOut).toEqual([]);
     expect((await offered(f)).map(({ name }) => name)).toEqual(["Milk"]);
     expect((await rows(f)).at(-1)).not.toHaveProperty("isLeftOut");
     await f.t.run(async (ctx) => await ctx.db.delete("shoppingItems", milk));
@@ -637,8 +645,24 @@ describe("a pasted list", () => {
     expect((await list(f)).open.map(({ name, amount, aisle }) => [name, amount, aisle])).toEqual([["Plums-word", undefined, "other"], ["Sultanas-word", undefined, "other"], ["Milk", "2 l", "dairy"], ["TEA", undefined, "drinks"], ["Bread", undefined, "bakery"]]);
     expect((await rows(f)).filter(({ addedBy }) => addedBy === f.ids.sam)).toHaveLength(4);
     // Sent twice, it adds nothing.
-    expect(await paste(f, "sam", { name: "Milk" }, { name: "Tea" }, { name: "Bread" })).toEqual({ came: [], there: 3, over: 0 });
+    expect(await paste(f, "sam", { name: "Milk" }, { name: "Tea" }, { name: "Bread" })).toEqual({ came: [], there: 3, amended: 0, over: 0 });
     expect(await lines(f)).toEqual([]);
+  });
+
+  it("brings its amount to what is on the list without one, as the field to add does, for whoever may change it", async () => {
+    const f = await family();
+    await put(f, "Milk", { amount: "2 liters", addedBy: f.ids.sam });
+    const mine = [{ name: "sultanas-WORD", amount: "2 bags" }, { name: "Sultanas-word", amount: "9" }, { name: "Milk", amount: "9" }, { name: "Plums-word", amount: "9" }];
+    expect(await paste(f, "sam", ...mine)).toEqual({ came: [], there: 3, amended: 1, over: 0 });
+    // As it was typed first, in its place, of whoever put it there; and a new version.
+    expect((await rows(f)).filter(({ status }) => status === "open").map(({ name, amount, version, listedAt }) => [name, amount, version, listedAt])).toEqual([
+      ["Plums-word", undefined, 1, NOW - 3000],
+      ["Sultanas-word", "2 bags", 2, expect.any(Number)],
+      ["Milk", "2 liters", 1, expect.any(Number)],
+    ]);
+    expect(await paste(f, "sam", ...mine)).toEqual({ came: [], there: 4, amended: 0, over: 0 });
+    expect(await paste(f, "alex", { name: "Plums-word", amount: "a bag" })).toMatchObject({ amended: 1 });
+    expect((await rows(f))[0]).toMatchObject({ amount: "a bag", addedBy: f.ids.pat });
   });
 
   it(`stops at ${MAX_OPEN_ITEMS} on the list, and forgets the oldest rows for the new ones`, async () => {
@@ -652,7 +676,7 @@ describe("a pasted list", () => {
     expect(left).toHaveLength(MAX_ITEMS);
     const has = (name: string) => left.some((row) => row.name === name);
     expect([first, `Item ${MAX_OPEN_ITEMS - 2}`, `Item ${MAX_OPEN_ITEMS - 1}`, `Item ${MAX_OPEN_ITEMS}`].map(has)).toEqual([true, false, false, true]);
-    expect(await paste(f, "pat", { name: "C" })).toEqual({ came: [], there: 0, over: 1 });
+    expect(await paste(f, "pat", { name: "C" })).toEqual({ came: [], there: 0, amended: 0, over: 1 });
   });
 
   it("is taken back by whoever brought it in, but for what somebody got, changed or put on again since", async () => {

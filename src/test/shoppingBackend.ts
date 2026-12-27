@@ -104,8 +104,10 @@ function answerOf(name: string): unknown {
   if (name === "shopping:isShown") return !isOff;
   if (name === "shopping:list") return isOff ? new ConvexError("No Access to Food") : listNow();
   if (name === "shopping:aisles") return isOff ? new ConvexError("No Access to Food") : { order: orderFrom(shop.order), mayOrder: decideItem(viewerNow(), "change") === "allow" };
-  if (name === "shopping:again")
-    return again(shop.items, Date.now()).map((one) => ({ _id: one._id, name: one.name, amount: one.amount, mayLeaveOut: decideItem(viewerNow(), "change", one) === "allow" }));
+  if (name === "shopping:again") {
+    const shown = (one: StoredItem) => ({ _id: one._id, name: one.name, amount: one.amount, mayLeaveOut: decideItem(viewerNow(), "change", one) === "allow" });
+    return { often: again(shop.items, Date.now()).map(shown), leftOut: shop.items.filter((one) => one.isLeftOut && one.status !== "open").map(shown).filter((one) => one.mayLeaveOut) };
+  }
   // What the rest of the app asks for is not under test here.
   return undefined;
 }
@@ -144,10 +146,13 @@ function apply(name: string, args: Asked): unknown {
   }
   if (name === "shopping:bringIn") {
     const came: { itemId: string; version: number }[] = [];
-    let [there, over] = [0, 0];
+    let [there, amended, over] = [0, 0, 0];
     for (const fields of parseItems(args)) {
       const same = shop.items.find((one) => one.words === wordsOf(fields.name));
-      if (same?.status === "open") there++;
+      if (same?.status === "open" && takesAmount(same, fields) && decideItem(viewerNow(), "change", same) === "allow") {
+        put(same._id, putOn(withoutId(same), { ...fields, name: same.name }, { addedBy: same.addedBy }, same.listedAt));
+        amended++;
+      } else if (same?.status === "open") there++;
       else if (shop.items.filter(({ status }) => status === "open").length >= MAX_OPEN_ITEMS) over++;
       else {
         const item = putOn(same ? withoutId(same) : null, fields, { addedBy: by }, Date.now() + came.length / 100);
@@ -155,7 +160,7 @@ function apply(name: string, args: Asked): unknown {
         came.push({ itemId: shop.items.at(-1)!._id, version: item.version });
       }
     }
-    return { came, there, over };
+    return { came, there, amended, over };
   }
   if (name === "shopping:takeBack") {
     const gone = args.came.flatMap(({ itemId, version }) => shop.items.filter((one) => one._id === itemId && one.version === version && one.status === "open" && one.addedBy === by));
