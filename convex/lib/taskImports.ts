@@ -64,7 +64,7 @@ export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): P
 export async function listImports(ctx: QueryCtx, asking: Caller) {
   const { member } = await requireParentViewer(ctx, asking);
   const rows = await rowsOf(ctx, member._id).take(KEPT_IMPORTS);
-  return rows.map(({ _id, _creationTime, total, read, came, takenBack, projectId }) => ({ _id, at: _creationTime, total, read, came, takenBack, projectId }));
+  return rows.map(({ _id, _creationTime, key, total, read, came, takenBack, projectId }) => ({ _id, key, at: _creationTime, total, read, came, takenBack, projectId }));
 }
 
 async function openImport(ctx: QueryCtx, asking: Caller, importId: string): Promise<Doc<"taskImports">> {

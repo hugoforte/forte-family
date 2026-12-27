@@ -6,7 +6,24 @@ import type { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { AccessLevel, Decision } from "../../convex/lib/accessRules";
 import { nextDay, parseRepeats, ruleFor, type TaskRule } from "../../convex/lib/taskRepeats";
-import { decideProject, decideTask, markOf, MAX_FINISHED_SHOWN, mayChooseWhoSees, maySeeTask, parseProject, parseShownTo, parseTask, sortAtOf, type ShownTask, type Viewer } from "../../convex/lib/taskRules";
+import {
+  decideProject,
+  decideTask,
+  markOf,
+  MAX_FINISHED_SHOWN,
+  MAX_OPEN_IN_PROJECT,
+  MAX_OPEN_TASKS,
+  mayChooseWhoSees,
+  maySeeTask,
+  parseLines,
+  parseProject,
+  parseShownTo,
+  parseTask,
+  sortAtOf,
+  wordsOf,
+  type ShownTask,
+  type Viewer,
+} from "../../convex/lib/taskRules";
 
 // The Tasks and Projects of a made-up Family in memory, for the tests of the
 // pages: who sees one and what they may do with it comes from the same rules as
@@ -41,6 +58,7 @@ export type Stored = {
   version: number;
 };
 export type StoredProject = { _id: string; name: string; ownerId: string; shownTo?: string; color: string; sections: { id: string; name: string }[]; finishedAt?: number; version: number };
+export type StoredImport = { _id: string; key: string; ownerId: string; at: number; total: number; read: number; came: number; takenBack?: number; projectId?: string; taskIds: string[] };
 type Asked = Record<string, unknown> & { taskId: string; projectId?: string | null; subtaskId?: string; done: boolean; finished: boolean; tasks: number; version: number; whose: string; limit: number; doneLimit: number };
 
 const START = {
@@ -50,6 +68,8 @@ const START = {
   levels: {} as Record<string, AccessLevel>,
   tasks: [] as Stored[],
   projects: [] as StoredProject[],
+  // The lists that somebody brought in, the newest first.
+  imports: [] as StoredImport[],
   // What the viewer settled for the Reminders of Tasks.
   reminders: { morningMinutes: null, atTime: false, onGiven: true, showTitles: false, hasDevice: true } as FunctionReturnType<typeof api.taskReminders.settings>,
   // Instead of the answer to a query, by its name: "loading", or an Error.
@@ -58,6 +78,10 @@ const START = {
   // How long the list, or the done ones of a Project, was asked for, in turn.
   limits: [] as number[],
   failure: null as Error | null,
+  // The first ones go well.
+  failsAfter: 0,
+  // A change is made, and nobody hears of it.
+  losesAnswer: false,
   // A change waits for this, when a test sets it.
   answer: null as Promise<void> | null,
   connection: { isWebSocketConnected: true, connectionRetries: 0 },
@@ -195,13 +219,73 @@ function oneProject({ projectId, doneLimit }: Asked) {
   };
 }
 
+// --- A list that is brought in. -------------------------------------------------
+
+function openThere(projectId: unknown): { titles: string[]; room: number } {
+  const p = projectId === undefined ? undefined : seenProjects().find(({ _id }) => _id === projectId);
+  if (projectId !== undefined && !p) throw refused("Project");
+  const open = backend.tasks.filter((t) => !isDone(t) && (p ? t.projectId === p._id : !t.projectId && t.ownerId === backend.viewer._id));
+  return { titles: open.map(({ title }) => title), room: Math.max(0, (p ? MAX_OPEN_IN_PROJECT : MAX_OPEN_TASKS) - open.length) };
+}
+const ownImport = (importId: unknown) => backend.imports.find((one) => one._id === importId && one.ownerId === backend.viewer._id)!;
+const untouched = (one: StoredImport) => backend.tasks.filter((t) => one.taskIds.includes(t._id) && t.version === 1 && !isDone(t)).map(({ _id }) => _id);
+const stays = (one: StoredImport) => backend.tasks.filter((t) => one.taskIds.includes(t._id)).length - untouched(one).length;
+
+function importAnswer(name: string, args: Asked): unknown {
+  if (viewerNow().role !== "parent") return new ConvexError("Only a Parent can do this");
+  if (name === "taskImports:list") return backend.imports.filter(({ ownerId }) => ownerId === backend.viewer._id);
+  const one = ownImport(args.importId);
+  if (name === "taskImports:whatGoes") return { goes: untouched(one).length, which: markOf(untouched(one)), stays: stays(one) };
+  try {
+    return openThere(args.projectId);
+  } catch (err) {
+    return err;
+  }
+}
+
+function applyImport(name: string, args: Asked): unknown {
+  if (name === "taskImports:takeBack") {
+    const one = ownImport(args.importId);
+    const ids = untouched(one);
+    if (args.which !== markOf(ids)) throw new ConvexError("Some of these Tasks changed since; look at them again");
+    backend.tasks = backend.tasks.filter(({ _id }) => !ids.includes(_id));
+    const kept = { ...one, takenBack: (one.takenBack ?? 0) + ids.length, taskIds: one.taskIds.filter((id) => !ids.includes(id)) };
+    backend.imports = backend.imports.map((other) => (other === one ? kept : other));
+    return { gone: ids.length, stays: stays(kept) };
+  }
+  const { key, from, total, titles, again, shownTo } = parseLines(args);
+  const place = args.projectId ? placeOf(args) : { shownTo };
+  const before = backend.imports.find((one) => one.key === key);
+  const there = openThere(args.projectId);
+  const words = new Set(there.titles.map(wordsOf));
+  const taskIds: string[] = [];
+  let read = Math.max(from, before?.read ?? 0);
+  const rest = titles.slice(read - from);
+  let isFull = false;
+  for (const title of rest) {
+    if (again || !words.has(wordsOf(title))) {
+      if ((isFull = taskIds.length === there.room)) break;
+      const made = task(`came${++added}`, title, { ownerId: backend.viewer._id, assigneeId: undefined, ...place });
+      backend.tasks = [...backend.tasks, made];
+      taskIds.push(made._id);
+      words.add(wordsOf(title));
+    }
+    read++;
+  }
+  const was = before ?? { _id: `import${++added}`, key, ownerId: backend.viewer._id, at: Date.now(), total, projectId: args.projectId ?? undefined, taskIds: [], came: 0 };
+  const one: StoredImport = { ...was, read, taskIds: [...was.taskIds, ...taskIds], came: was.came + taskIds.length };
+  if (one.came > 0) backend.imports = [one, ...backend.imports.filter((other) => other !== before)];
+  return { read, came: one.came, isFull };
+}
+
 function answerOf(name: string, args: Asked): unknown {
   if (name in backend.answers) return backend.answers[name] === "loading" ? undefined : backend.answers[name];
   if (name === "members:viewer") return backend.viewer;
   if (name === "members:list") return FAMILY;
   const isOff = viewerNow().level === "off";
   if (name === "tasks:isShown") return !isOff;
-  if (isOff && /^(tasks|projects|taskReminders):/.test(name)) return new ConvexError("No Access to Tasks");
+  if (isOff && /^(tasks|projects|taskReminders|taskImports):/.test(name)) return new ConvexError("No Access to Tasks");
+  if (name.startsWith("taskImports:")) return importAnswer(name, args);
   if (name === "taskReminders:settings") return backend.reminders;
   if (name === "tasks:list") return listOf(args);
   if (name === "tasks:task") return oneOf(args);
@@ -288,7 +372,8 @@ function takeNextBack(t: Stored): void {
   backend.tasks = backend.tasks.filter((one) => one !== next);
 }
 
-function apply(name: string, args: Asked): Result {
+function apply(name: string, args: Asked): unknown {
+  if (name.startsWith("taskImports:")) return applyImport(name, args);
   if (name.startsWith("projects:")) return applyToProject(name, args);
   if (name === "taskReminders:change") {
     backend.reminders = { ...backend.reminders, ...args };
@@ -382,10 +467,11 @@ export const convexReact = {
     const name = getFunctionName(mutation);
     backend.calls.push([name, args]);
     await backend.answer;
-    if (backend.failure) throw backend.failure;
+    if (backend.failure && backend.failsAfter-- <= 0) throw backend.failure;
     const result = apply(name, args);
     // The page has what changed before the change is answered.
     refresh();
+    if (backend.losesAnswer) throw new Error("No answer");
     return result;
   },
   useConvexConnectionState: () => {

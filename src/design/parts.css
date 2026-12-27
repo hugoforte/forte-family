@@ -658,7 +658,8 @@
   .radios { display: flex; flex-wrap: wrap; gap: 1rem; }
   .radios label, .check { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
   .radios label { font-weight: 600; }
-  .check { font-size: 0.875rem; line-height: 1.25rem; }
+  .check { font-size: 0.875rem; line-height: 1.25rem; overflow-wrap: anywhere; }
+  .check > input { flex: none; }
   .set-list { display: flex; flex-direction: column; gap: 0.5rem; }
   /* A Set takes one line on a phone, and two when large text needs the room. */
   .set-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.3125rem; max-width: 26rem; }
@@ -812,7 +813,6 @@
   /* ---------- A doctor's summary ---------- */
   .picks { display: flex; flex-direction: column; gap: 0.25rem; }
   .picks > li > :not(.check) { margin-left: 1.875rem; }
-  .picks .check > input { flex: none; }
   .picks .check > span { min-width: 0; overflow-wrap: anywhere; }
 
   /* The paper. Its sizes are in points of its own (--pt): of the printer on

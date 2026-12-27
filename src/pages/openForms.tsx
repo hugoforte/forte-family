@@ -3,6 +3,7 @@ import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
 import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
 import type { Unsaved } from "./openForm";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
+import { OpenPasteProvider, PASTE_PATH, useUnsavedPaste } from "./openPaste";
 import { OpenProjectProvider, useUnsavedProject } from "./openProject";
 import { OpenTaskProvider, useUnsavedTask } from "./openTask";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
@@ -21,12 +22,14 @@ export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolea
           <OpenTaskProvider>
             <OpenProjectProvider>
               <TaskListProvider>
-                <TicksProvider>
-                  <DoseChangesProvider>
-                    <Watch onUnsaved={onUnsaved} />
-                    {children}
-                  </DoseChangesProvider>
-                </TicksProvider>
+                <OpenPasteProvider>
+                  <TicksProvider>
+                    <DoseChangesProvider>
+                      <Watch onUnsaved={onUnsaved} />
+                      {children}
+                    </DoseChangesProvider>
+                  </TicksProvider>
+                </OpenPasteProvider>
               </TaskListProvider>
             </OpenProjectProvider>
           </OpenTaskProvider>
@@ -56,6 +59,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     { form: useUnsavedDocument(), what: "a report", pathname: "/health/reports" },
     { form: task, what: "a Task", pathname: `/tasks/task/${task?.form?.whose}` },
     { form: project, what: "a Project", pathname: pathOfProjectForm(project?.form?.whose) },
+    { form: useUnsavedPaste(), what: "a list of Tasks", pathname: PASTE_PATH },
     // One on each page that can add a Task.
     ...(newTask?.pathnames ?? []).map((pathname) => ({ form: newTask, what: "a new Task", pathname })),
   ].filter(({ form }) => form?.unsaved);

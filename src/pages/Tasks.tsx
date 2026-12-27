@@ -79,6 +79,14 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
         <div className="col">
           {add && add !== "refuse" && <NewTaskForm viewer={viewer} asks={add === "propose"} pathname={PATHNAME} into={{ list: whose }} />}
           {list ? <OpenTasks tasks={rowsOf(list.tasks, "open")} more={list.more} line={line} /> : <p role="status" className="meta">Loading…</p>}
+          {viewer.role === "parent" && list && (
+            <Link to="/tasks/import" className="link-row">
+              <span>Bring in a list</span>
+              <span aria-hidden="true" className="chev">
+                ›
+              </span>
+            </Link>
+          )}
           {viewer.role === "child" && (
             <ShowNothingOnError what="way to your Chores">
               <YourChores />
