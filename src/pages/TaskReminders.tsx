@@ -75,6 +75,7 @@ function Settings() {
           type="checkbox"
           checked={morningMinutes !== null}
           onChange={(e) => void change(e.target.checked ? { morningMinutes: USUAL_MORNING, timeZone: here } : { morningMinutes: null })}
+          aria-describedby={`${id}-list`}
         />
         In the morning, how many are due that day
       </label>
@@ -87,7 +88,7 @@ function Settings() {
               value={morningMinutes}
               onChange={(e) => void change({ morningMinutes: Number(e.target.value), timeZone })}
               aria-describedby={isElsewhere ? `${id}-zone` : undefined}
-              className="select"
+              className="select times"
             >
               {MORNINGS.map((minutes) => (
                 <option key={minutes} value={minutes}>
@@ -116,10 +117,15 @@ function Settings() {
           )}
         </div>
       )}
-      <label className="check">
-        <input type="checkbox" checked={atTime} onChange={(e) => void change({ atTime: e.target.checked })} />
-        When a Task with a time is due
-      </label>
+      <div className="flex flex-col gap-1">
+        <label className="check">
+          <input type="checkbox" checked={atTime} onChange={(e) => void change({ atTime: e.target.checked })} aria-describedby={`${id}-list`} />
+          When a Task with a time is due
+        </label>
+        <p id={`${id}-list`} className="meta">
+          The morning and the time are about your own list, “Mine”. Late ones do not count in the morning. Nobody is told of a Task for Anyone in a Project.
+        </p>
+      </div>
       <div className="flex flex-col gap-1">
         <label className="check">
           <input type="checkbox" checked={showTitles} onChange={(e) => void change({ showTitles: e.target.checked })} aria-describedby={`${id}-titles`} />

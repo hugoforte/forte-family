@@ -167,6 +167,14 @@ describe("Reminders of Tasks, on the notifications page", () => {
     expect(section().queryByText(NONE_ARRIVES)).not.toBeInTheDocument();
   });
 
+  it("says which Tasks the morning and the time are about, and of which nobody hears", () => {
+    show();
+    for (const name of [MORNING, AT_TIME]) {
+      expect(box(name)).toHaveAccessibleDescription(/your own list, “Mine”\. Late ones do not count in the morning\. Nobody is told of a Task for Anyone in a Project\.$/);
+    }
+    expect(box(GIVEN)).not.toHaveAccessibleDescription();
+  });
+
   it("says who else can read the titles", () => {
     show();
     expect(box(TITLES)).toHaveAccessibleDescription(/Whoever is near a device of yours can read them on its lock screen/);
