@@ -931,15 +931,15 @@ export default defineSchema({
     // Their titles.
     subtasks: v.array(v.string()),
   }).index("by_template_place", ["templateId", "place"]),
-  // The last times that a Member saved a template or started a Project from one, so
-  // that the same press of a button, sent twice, does it once.
+  // Each time that a Member saved a template or started a Project from one, so that
+  // the same press of a button, sent twice, does it once.
   projectTemplateUses: defineTable({
     memberId: v.id("members"),
     // Made up by the page for that press.
     key: v.string(),
     // "applied" or "proposed".
     status: v.string(),
-  }).index("by_member", ["memberId"]),
+  }).index("by_member_key", ["memberId", "key"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

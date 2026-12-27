@@ -39,27 +39,20 @@ const NOT_THEIRS = "Only a Parent, or whoever saved this template, does this";
 // --- Once for each press of a button. ------------------------------------------
 
 type Status = { status: "applied" | "proposed" };
-// How many of a Member's last ones are known.
-export const KEPT_USES = 20;
-
-const usesOf = async (ctx: MutationCtx, memberId: Id<"members">) =>
-  await ctx.db
-    .query("projectTemplateUses")
-    .withIndex("by_member", (q) => q.eq("memberId", memberId))
-    .order("desc")
-    .collect();
 
 // Does it, and writes the key down in the same change, so that the same press that
 // is sent again gives the same answer and does nothing: a second tap, or one whose
-// answer got lost. Also when what it was about is gone by then.
+// answer got lost. Also when what it was about is gone by then, and however late it
+// is: the key stays as long as the Member does.
 async function once(ctx: MutationCtx, asking: Caller, raw: unknown, run: (member: Doc<"members">) => Promise<Status>): Promise<Status> {
   const { member } = await requireViewer(ctx, asking);
   const key = parseId(asObject(raw).key, "key");
-  const uses = await usesOf(ctx, member._id);
-  const before = uses.find((use) => use.key === key);
+  const before = await ctx.db
+    .query("projectTemplateUses")
+    .withIndex("by_member_key", (q) => q.eq("memberId", member._id).eq("key", key))
+    .first();
   if (before) return { status: before.status === "proposed" ? "proposed" : "applied" };
   const { status } = await run(member);
-  for (const old of uses.slice(KEPT_USES - 1)) await ctx.db.delete("projectTemplateUses", old._id);
   await ctx.db.insert("projectTemplateUses", { memberId: member._id, key, status });
   return { status };
 }
@@ -218,5 +211,9 @@ export async function releaseTemplatesOf(ctx: MutationCtx, member: Doc<"members"
     if (goesWithItsOwner(template)) await dropTemplate(ctx, template._id);
     else await ctx.db.patch("projectTemplates", template._id, { ownerId: parent._id, version: template.version + 1 });
   }
-  for (const { _id } of await usesOf(ctx, member._id)) await ctx.db.delete("projectTemplateUses", _id);
+  const uses = await ctx.db
+    .query("projectTemplateUses")
+    .withIndex("by_member_key", (q) => q.eq("memberId", member._id))
+    .collect();
+  for (const { _id } of uses) await ctx.db.delete("projectTemplateUses", _id);
 }

@@ -10,7 +10,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
-import { changeTemplate, deleteTemplate, KEPT_USES, saveAsTemplate, startProject, sweepTemplate } from "./lib/projectTemplates";
+import { changeTemplate, deleteTemplate, saveAsTemplate, startProject, sweepTemplate } from "./lib/projectTemplates";
 import { listTemplates, NO_SUCH_PROJECT, NO_SUCH_TEMPLATE, readKept, readTemplate } from "./lib/taskAccess";
 import {
   MAX_IN_PROJECT,
@@ -881,6 +881,20 @@ describe("a Project that starts from a template", () => {
     expect(made).toMatchObject({ ownerId: f.ids.sam, openCount: 4 });
   });
 
+  it("is done once for a press that is sent again, however many others came between, and for each Member", async () => {
+    const f = await everybody();
+    const templateId = await packing(f);
+    const projectId = await putProject(f, "trip", { ownerId: f.ids.pat, shownTo: "everyone" });
+    const args = startArgs(templateId);
+    await f.as.pat.mutation(api.projectTemplates.start, args);
+    for (let i = 0; i < 25; i++) await save(f, "pat", projectId, { key: `${i}` });
+    const before = await everything(f.t);
+    expect(await f.as.pat.mutation(api.projectTemplates.start, args)).toEqual({ status: "applied" });
+    expect(await everything(f.t)).toBe(before);
+    await f.as.alex.mutation(api.projectTemplates.start, args);
+    expect(await table(f, "projects")).toHaveLength(3);
+  });
+
   it("is not asked for by a Child who has no room for one more Project", async () => {
     const f = await everybody();
     const templateId = await packing(f);
@@ -919,15 +933,6 @@ describe("a press that is sent again", () => {
     expect(await send()).toEqual({ status: "applied" });
     expect(await table(f, "projectTemplates")).toHaveLength(1);
     expect(await lines(f)).toHaveLength(1);
-  });
-
-  it(`is known for the last ${KEPT_USES} of each Member`, async () => {
-    const f = await everybody();
-    const projectId = await putProject(f, "trip", { ownerId: f.ids.pat, shownTo: "everyone" });
-    await save(f, "alex", projectId, { key: "alexs" });
-    for (let i = 0; i <= KEPT_USES; i++) await save(f, "pat", projectId, { key: `${i}` });
-    const uses = await table(f, "projectTemplateUses");
-    expect(uses.map(({ key }) => key)).toEqual(["alexs", ...Array.from({ length: KEPT_USES }, (_, i) => `${i + 1}`)]);
   });
 });
 
