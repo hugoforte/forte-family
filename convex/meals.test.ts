@@ -489,6 +489,11 @@ describe("a Wish", () => {
     await plan(f, WED, say("Pizza-word"));
     expect(await wishesOf(f)).toEqual([]);
     expect(await mealOn(f, WED)).toMatchObject({ recipeId, wishedBy: [{ name: "Sam" }] });
+    // Words on the plan that become the Recipe of that name: the Wish does not come back.
+    const mealId = await put(f, { day: THU, words: "Pizza-word", wishedBy: [f.ids.robin] });
+    await change(f, { mealId, version: 1, food: { kind: "recipe", recipeId: recipeId! } });
+    expect(await wishesOf(f)).toEqual([]);
+    expect(await mealOn(f, THU)).toMatchObject({ recipeId, wishedBy: [{ name: "Robin" }] });
   });
 
   it("is there again when its Meal goes from the plan, once, but not after it was eaten", async () => {

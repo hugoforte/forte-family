@@ -100,6 +100,11 @@ describe("the weeks", () => {
     expect(week(0).at(-1)).toBe("Plan dinner");
     expect(week(1)).toHaveLength(7);
     expect(link("Plan the week")).toHaveAttribute("href", "/food/plan/week?from=2027-01-10");
+    // After dinner the next one is Monday's.
+    cleanup();
+    vi.setSystemTime(at("2027-01-10", "21:00"));
+    show();
+    expect(link("Plan the week")).toHaveAttribute("href", "/food/plan/week?from=2027-01-11");
   });
 
   it("shows breakfast and lunch where they are planned, in the order of the day", () => {
