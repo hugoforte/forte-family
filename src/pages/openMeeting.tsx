@@ -19,7 +19,7 @@ export const pastPath = (id: string): string => `/meetings/past/${id}`;
 // Asked before the words of an Agenda Item go.
 export const KEEP_NO_WORDS = "Delete for good what this says, and its lines? Decisions under it stay. The Backups of the app still have it for up to 30 nights.";
 
-export type MeetingNow =NonNullable<FunctionReturnType<typeof api.familyMeeting.now>>;
+export type MeetingNow = NonNullable<FunctionReturnType<typeof api.familyMeeting.now>>;
 export type MeetingItem = MeetingNow["items"][number];
 export type MeetingRecord = FunctionReturnType<typeof api.familyMeeting.record>;
 export type ShownLine = FunctionReturnType<typeof api.familyMeeting.lines>[number];

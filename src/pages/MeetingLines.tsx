@@ -26,7 +26,7 @@ export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWor
   const { say, problem } = useMeeting();
   const isLost = useIsLost();
   const { pathname: page } = useLocation();
-  const list =useRef<HTMLUListElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   // Which lines this Member may change is a sign of who wrote them, and a phone lies on the
   // table for all to see: so that shows after a press.
   const [isChanging, setIsChanging] = useState(false);
