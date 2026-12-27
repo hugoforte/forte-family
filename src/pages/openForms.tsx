@@ -6,6 +6,7 @@ import { OpenItemProvider, useUnsavedItem } from "./openItem";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
 import { OpenPasteProvider, PASTE_PATH, useUnsavedPaste } from "./openPaste";
 import { OpenProjectProvider, useUnsavedProject } from "./openProject";
+import { OpenRecipeProvider, pathOfRecipeForm, RecipePagesProvider, useUnsavedRecipe } from "./openRecipe";
 import { OpenTaskProvider, useUnsavedTask } from "./openTask";
 import { OpenTemplateProvider, pathOfTemplateForm, useUnsavedTemplate } from "./openTemplate";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
@@ -30,10 +31,14 @@ export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolea
                     <TicksProvider>
                       <DoseChangesProvider>
                         <OpenItemProvider>
-                          <ShoppingChangesProvider>
-                            <Watch onUnsaved={onUnsaved} />
-                            {children}
-                          </ShoppingChangesProvider>
+                          <OpenRecipeProvider>
+                            <RecipePagesProvider>
+                              <ShoppingChangesProvider>
+                                <Watch onUnsaved={onUnsaved} />
+                                {children}
+                              </ShoppingChangesProvider>
+                            </RecipePagesProvider>
+                          </OpenRecipeProvider>
                         </OpenItemProvider>
                       </DoseChangesProvider>
                     </TicksProvider>
@@ -63,7 +68,10 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const project = useUnsavedProject();
   const template = useUnsavedTemplate();
   const newTask = useUnsavedNewTask();
+  const recipe = useUnsavedRecipe();
   const shopping = useUnsavedShopping();
+  // The page whose Ingredients are on their way to the Shopping List, or back.
+  const fromRecipe = shopping?.bringing === SHOPPING_PASTE_PATH ? null : (shopping?.bringing ?? null);
   const forms: { form: Unsaved | null; what: string; pathname: string }[] = [
     { form: useUnsavedVisit(), what: "a Visit", pathname: "/health/visits" },
     { form: useUnsavedMedication(), what: "a Medication", pathname: "/health/medications" },
@@ -76,7 +84,8 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     ...(newTask?.pathnames ?? []).map((pathname) => ({ form: newTask, what: "a new Task", pathname })),
     { form: useUnsavedItem(), what: "an Item", pathname: SHOPPING_PATH },
     { form: shopping?.hasNew ? shopping : null, what: "a new Item", pathname: SHOPPING_PATH },
-    { form: shopping?.hasPasted ? shopping : null, what: "a list of Items", pathname: SHOPPING_PASTE_PATH },
+    { form: shopping?.hasPasted || shopping?.bringing === SHOPPING_PASTE_PATH ? shopping : null, what: "a list of Items", pathname: SHOPPING_PASTE_PATH },
+    { form: recipe, what: "a Recipe", pathname: pathOfRecipeForm(recipe?.form?.whose ?? "") },
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
   const ticks = useUnsavedTicks();
@@ -85,6 +94,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   if (doses.unsaved) what.push("A change to a Dose is not saved.");
   if (ticks?.unsaved) what.push("A tick of a Task is not saved.");
   if (shopping?.hasTicks) what.push("A tick on the Shopping List is not saved.");
+  if (fromRecipe) what.push("The Ingredients of a Recipe are still on their way to the Shopping List or back.");
   return {
     unsaved: what.length > 0,
     what: what.join(" "),
@@ -93,6 +103,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
       ...[...doses.changes.values()].map(({ place }) => place),
       ...(ticks?.pathnames ?? []).map((pathname) => ({ pathname })),
       ...(shopping?.hasTicks ? [{ pathname: SHOPPING_PATH }] : []),
+      ...(fromRecipe ? [{ pathname: fromRecipe }] : []),
     ],
     close: () => {
       forms.forEach(({ form }) => form?.close());

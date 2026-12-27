@@ -9,11 +9,10 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { recordChangeIn } from "./activity";
 import { aisleName, moved, orderFrom, parseAisle, parseMove, type Aisle, type AisleInOrder, type AisleMove } from "./aisles";
 import { aisleOf } from "./aisleWords";
+import { addedBy, askerOf, membersByName, record, viewerOf } from "./foodCaller";
 import { asObject, parseId, parseVersion } from "./parse";
 import { applyOrPropose, type ProposalKind } from "./proposals";
 import {
@@ -59,12 +58,6 @@ export async function hasFood(ctx: QueryCtx, caller: Caller): Promise<boolean> {
   return (await levelFor(ctx, caller, "food")) !== "off";
 }
 
-const viewerOf = async (ctx: QueryCtx, caller: Caller): Promise<Viewer> => ({
-  kind: caller.kind,
-  level: await levelFor(ctx, caller, "food"),
-  ...(caller.kind !== "familyAgent" && { memberId: caller.member._id, role: caller.member.role }),
-});
-
 const openItems = async (ctx: QueryCtx, most: number) =>
   await ctx.db
     .query("shoppingItems")
@@ -76,11 +69,7 @@ const openItems = async (ctx: QueryCtx, most: number) =>
 export async function readList(ctx: QueryCtx, caller: Caller) {
   await requireAccess(ctx, caller, "food", "read");
   const viewer = await viewerOf(ctx, caller);
-  const names = new Map((await allMembers(ctx)).map(({ _id, name }) => [_id, name]));
-  const who = (id: Id<"members"> | undefined) => {
-    const name = id && names.get(id);
-    return id && name !== undefined ? { _id: id, name } : undefined;
-  };
+  const who = await membersByName(ctx);
   // An Undo may bring back one more than the most that can be added.
   const open = (await openItems(ctx, MAX_ITEMS)).sort((a, b) => a.listedAt - b.listedAt);
   const got = await ctx.db
@@ -176,24 +165,11 @@ async function leave(ctx: MutationCtx, row: Row): Promise<void> {
   else await ctx.db.delete("shoppingItems", row._id);
 }
 
-const addedBy = (caller: Caller): Pick<Item, "addedBy" | "byAgent"> => ({
-  ...(caller.kind !== "familyAgent" && { addedBy: caller.member._id }),
-  ...(caller.kind !== "member" && { byAgent: true }),
-});
-
 async function requireRoom(ctx: QueryCtx): Promise<void> {
   if ((await openItems(ctx, MAX_OPEN_ITEMS)).length >= MAX_OPEN_ITEMS) throw new ConvexError(`The Shopping List has ${MAX_OPEN_ITEMS} Items, which is the most. Take some off first`);
 }
 
 const inWords = ({ name, amount }: ItemFields) => (amount === undefined ? name : `${name} (${amount})`);
-
-// A line in the Activity: of what was taken off, and of all that an Agent did. An
-// approved Proposal has its own line.
-async function record(ctx: MutationCtx, caller: Caller, summary: string, proposalId?: Id<"proposals">): Promise<void> {
-  if (proposalId === undefined) await recordChangeIn(ctx, "food", "food.changed", caller, undefined, summary);
-}
-
-const askerOf = (caller: Caller) => ({ kind: caller.kind, ...(caller.kind !== "familyAgent" && { memberId: caller.member._id }) });
 
 const adderOf = ({ addedBy, byAgent }: Row): Pick<Item, "addedBy" | "byAgent"> => ({ ...(addedBy !== undefined && { addedBy }), ...(byAgent !== undefined && { byAgent }) });
 

@@ -211,6 +211,25 @@ export const DEMO_ITEMS: { addedBy: DemoEmail; name: string; amount?: string; go
   { addedBy: "alex@example.org", name: "Matches", got: true },
 ];
 
+// The made-up Recipes, of which one is the Child's.
+export const DEMO_RECIPES: { addedBy: DemoEmail; name: string; servings?: string; ingredients: string; steps: string }[] = [
+  {
+    ...{ addedBy: "e2e-parent@example.org", name: "Red lentil soup", servings: "6" },
+    ingredients: "2 cups red lentils\n1 onion, chopped\n2 carrots, peeled and diced\n1 can (14 oz) tomatoes\n1 tsp cumin\n\nFor the top:\n1 lime\nYogurt, to serve",
+    steps: "Soften the onion and the carrots in a large pot.\nAdd the lentils, the tomatoes, the cumin and 6 cups of water. Simmer for 25 minutes.\nBlend half of it and stir it back in.\nServe with lime and yogurt.",
+  },
+  {
+    ...{ addedBy: "e2e-child@example.org", name: "Banana pancakes", servings: "4" },
+    ingredients: "2 ripe bananas\n2 eggs\n1 cup flour\n1 cup milk\n1 tsp baking powder",
+    steps: "1. Mash the bananas.\n2. Whisk in the rest.\n3. Cook small pancakes on a hot pan.",
+  },
+  {
+    ...{ addedBy: "alex@example.org", name: "Sheet-pan chicken", servings: "4" },
+    ingredients: "1.5 lb chicken thighs\n3 bell peppers, sliced\n1 onion, cut into wedges\n2 tbsp olive oil\nSalt and pepper to taste",
+    steps: "Heat the oven to 425 °F.\nToss everything with the oil on a sheet pan.\nRoast for 25 minutes.",
+  },
+];
+
 const DEMO_POINTS = 10;
 const DEMO_DAYS = 45;
 const DAY = 24 * 60 * 60 * 1000;

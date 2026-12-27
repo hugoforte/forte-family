@@ -1003,6 +1003,31 @@ export default defineSchema({
   // One row: the order of the Aisles, once somebody changed it.
   foodSettings: defineTable({ aisles: v.array(v.string()) }),
 
+  // A Recipe as the list of them shows and finds it (ADR-0016, lib/recipes.ts). What it
+  // says is in recipeTexts, which only a look at that Recipe reads.
+  recipes: defineTable({
+    name: v.string(),
+    // The name without capitals: no two Recipes have the same.
+    words: v.string(),
+    // The words of the Ingredients, for the search.
+    finds: v.string(),
+    // As it was typed: "4", "12 muffins".
+    servings: v.optional(v.string()),
+    // As of an Item: absent once that Member was removed, and for the Family Agent.
+    addedBy: v.optional(v.id("members")),
+    byAgent: v.optional(v.boolean()),
+    // One more each time that it is changed.
+    version: v.number(),
+  })
+    .index("by_words", ["words"])
+    .index("by_addedBy", ["addedBy"]),
+  // One row for each Recipe: the text as somebody typed it, one Ingredient or step a line.
+  recipeTexts: defineTable({
+    recipeId: v.id("recipes"),
+    ingredients: v.string(),
+    steps: v.string(),
+  }).index("by_recipe", ["recipeId"]),
+
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no
   // row.

@@ -258,6 +258,37 @@ test("a Child adds to the Shopping List, and changes and takes off only what the
   await expect(row).toHaveCount(0);
 });
 
+test("a Child adds a Recipe of their own, changes and deletes it, and asks a Parent about another one", async ({ page }) => {
+  // Previews keep their data between runs, so each run adds its own Recipe.
+  const name = `Popcorn ${Date.now()}`;
+  await page.goto("/food/recipes");
+  // One of the made-up Recipes of the seed (convex/seedData.ts), which is a Parent's.
+  await page.getByRole("link", { name: /^Red lentil soup/ }).click();
+  await expect(page.getByRole("button", { name: "Ask a Parent to delete it" })).toBeVisible();
+  await page.getByRole("button", { name: "Change" }).click();
+  const change = page.getByRole("form", { name: "Change a Recipe" });
+  await expect(change.getByRole("button", { name: "Send to a Parent" })).toBeVisible();
+  await expectPhoneLayout(page);
+  await change.getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("link", { name: "Back to Recipes" }).click();
+  await page.getByRole("button", { name: "New Recipe" }).click();
+  const form = page.getByRole("form", { name: "New Recipe" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await page.getByRole("button", { name: "Change" }).click();
+  await change.getByLabel("Ingredients, one a line").fill("1 cup corn");
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "1 cup corn" })).toBeVisible();
+  await expectPhoneLayout(page);
+
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `The Recipe “${name}” was deleted.` })).toBeVisible();
+});
+
 test("a Child sees their Visits, and sends each change to a Parent first", async ({ page }) => {
   await page.goto("/health/visits");
   await expect(page.getByRole("heading", { level: 1, name: "Visits" })).toBeVisible();

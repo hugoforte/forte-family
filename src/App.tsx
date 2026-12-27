@@ -37,6 +37,9 @@ import { Access } from "./pages/Access";
 import { Proposals } from "./pages/Proposals";
 import { ProjectPage } from "./pages/Project";
 import { Projects } from "./pages/Projects";
+import { RecipePage } from "./pages/Recipe";
+import { Recipes } from "./pages/Recipes";
+import { RecipeToList } from "./pages/RecipeToList";
 import { Reminder } from "./pages/Reminder";
 import { Shopping } from "./pages/Shopping";
 import { ShoppingPaste } from "./pages/ShoppingPaste";
@@ -142,6 +145,9 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/food" element={<Navigate to="/food/shopping" replace />} />
           <Route path="/food/shopping" element={<Shopping viewer={viewer} />} />
           <Route path="/food/paste" element={<ShoppingPaste />} />
+          <Route path="/food/recipes" element={<Recipes />} />
+          <Route path="/food/recipe/:id" element={<RecipePage viewer={viewer} />} />
+          <Route path="/food/recipe/:id/list" element={<RecipeToList />} />
           <Route path="/reminder" element={<Reminder />} />
           <Route path="/notifications" element={<Notifications viewer={viewer} />} />
           <Route path="/theme" element={<Theme viewer={viewer} />} />

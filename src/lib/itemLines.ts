@@ -8,11 +8,11 @@ import { wordsOf } from "../../convex/lib/taskRules";
 // 2, 1.5, 1,5, 1/2, 1 1/2, 1½ and 2-3: no 00, which is a flour.
 const WHOLE = String.raw`(?:[1-9]\d{0,4}(?:[.,]\d+)?|0[.,]\d+)`;
 const PART = String.raw`(?:[1-9]\/[2-9]|[¼½¾⅓⅔])`;
-const NUMBER = String.raw`(?:${PART}|${WHOLE} ?${PART}|${WHOLE}(?: ?[-–] ?${WHOLE})?)`;
+export const NUMBER = String.raw`(?:${PART}|${WHOLE} ?${PART}|${WHOLE}(?: ?[-–] ?${WHOLE})?)`;
 // Short for a measure, and so never the first word of a name. No capital G alone.
-const SHORT = "(?:ml|ML|cl|dl|l|L|g|kg|Kg|KG|oz|Oz|OZ|lbs?|Lbs?|LBS?|qt|pt|gal|dozen)";
+export const SHORT = "(?:ml|ML|cl|dl|l|L|g|kg|Kg|KG|oz|Oz|OZ|lbs?|Lbs?|LBS?|qt|pt|gal|dozen)";
 // Of these one can be the first word of a name, as of a can opener.
-const PACKS: Record<string, string> = {
+export const PACKS: Record<string, string> = {
   bag: "bags", bar: "bars", bottle: "bottles", box: "boxes", bunch: "bunches", can: "cans", carton: "cartons", gallon: "gallons", head: "heads", jar: "jars", liter: "liters", litre: "litres",
   loaf: "loaves", ounce: "ounces", pack: "packs", package: "packages", packet: "packets", piece: "pieces", pint: "pints", pound: "pounds", quart: "quarts", roll: "rolls", slice: "slices", stick: "sticks", tin: "tins", tub: "tubs",
 };

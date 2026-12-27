@@ -509,6 +509,9 @@
   .aisle-head > h2 { min-width: 0; font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); overflow-wrap: anywhere; }
   .aisle-order { display: flex; flex-direction: column; gap: 0.5rem; }
   .amount { color: var(--ff-ink); }
+  /* A Recipe to cook with: read from an arm's length, a line at a time. */
+  .list.cook > li { display: block; padding: 0.75rem min(1rem, 16px); font-size: 1.25rem; line-height: 1.75rem; overflow-wrap: anywhere; }
+  .cook-head { margin-top: 0.5rem; font-size: 1.125rem; line-height: 1.5rem; font-weight: var(--ff-bold); overflow-wrap: anywhere; }
   .list > .item-form { display: block; padding: 0.75rem; background: var(--ff-sunken); }
   /* A Project as columns. On a phone one fills the screen, with the edge of the
      next one in sight. Its scroll takes the space beside the page along, so that

@@ -257,8 +257,12 @@ The Meals the Family means to eat in one week, settled in the Family Meeting.
 _Avoid_: Menu, food plan
 
 **Recipe**:
-How to cook one dish.
+How to cook one dish: its Ingredients and its steps.
 _Avoid_: Cookbook entry
+
+**Ingredient**:
+One line of what a Recipe needs, with its amount. It becomes an Item when a Member puts it on the Shopping List.
+_Avoid_: Component, Stock Item
 
 **Meal**:
 One slot of the Meal Plan (breakfast, lunch or dinner on one day) and what is eaten in it: a Recipe, leftovers or eating out.

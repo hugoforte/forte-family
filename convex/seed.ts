@@ -26,16 +26,17 @@ import {
 import { parseMedication, startedAt } from "./lib/medicationRules";
 import { parseObservation } from "./lib/observationRules";
 import { areThereProjects, insertProject } from "./lib/projects";
+import { areThereRecipes, insertRecipe } from "./lib/recipes";
 import { finishShopping, insertItem, isListEmpty, readList, tickItem } from "./lib/shopping";
 import { type AddTask, areThereTasks, insertTask } from "./lib/tasks";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEMBERS, DEMO_PROJECTS, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
+import { DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEMBERS, DEMO_PROJECTS, DEMO_RECIPES, DEMO_SHARES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
-// Observations, Visits, Medications, reports, calendars, Tasks, Projects and
-// Shopping List, whose test accounts the end-to-end tests sign in as. Refuses to
+// Observations, Visits, Medications, reports, calendars, Tasks, Projects, Recipes
+// and Shopping List, whose test accounts the end-to-end tests sign in as. Refuses to
 // run unless the deployment's ALLOW_DEMO_SEED is "true", which only previews and
 // dev have. On a deployment whose Family has started it only gives the made-up
 // Members what they lack of these.
@@ -66,6 +67,7 @@ export const preview = internalMutation({
     await seedTasks(ctx);
     await seedProjects(ctx);
     await seedShopping(ctx);
+    await seedRecipes(ctx);
     return null;
   },
 });
@@ -138,6 +140,16 @@ async function seedShopping(ctx: MutationCtx): Promise<void> {
     if (bought > 0) continue;
     await insertItem(ctx, caller, fields);
     if (got) await get();
+  }
+}
+
+// The made-up Recipes, when there is none, also in a preview that has a Shopping List.
+async function seedRecipes(ctx: MutationCtx): Promise<void> {
+  if (await areThereRecipes(ctx)) return;
+  for (const { addedBy, ...fields } of DEMO_RECIPES) {
+    const member = await memberOf(ctx, addedBy);
+    if (!member || (await levelFor(ctx, { kind: "member", member }, "food")) !== "act") continue;
+    await insertRecipe(ctx, { kind: "member", member }, fields);
   }
 }
 

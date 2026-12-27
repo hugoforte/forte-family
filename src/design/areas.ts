@@ -12,7 +12,7 @@ export const CALENDAR = { to: "/calendar", icon: "calendar", name: "Calendar", a
 
 export const TASKS = { to: "/tasks", icon: "tasks", name: "Tasks", about: "What to do, and by when" } as const satisfies AreaWay;
 
-export const FOOD = { to: "/food", icon: "food", name: "Food", about: "The Shopping List" } as const satisfies AreaWay;
+export const FOOD = { to: "/food", icon: "food", name: "Food", about: "The Shopping List and Recipes" } as const satisfies AreaWay;
 
 // Every Area without a tab, in the order that the rail, More and Home list them,
 // each with what the backend is asked for it, and what it says when this Member

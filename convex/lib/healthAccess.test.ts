@@ -34,6 +34,8 @@ const OTHER_TABLES = [
   "proposals",
   "purchases",
   "pushSubscriptions",
+  "recipeTexts",
+  "recipes",
   "refusedWorkouts",
   "reminders",
   "rewards",

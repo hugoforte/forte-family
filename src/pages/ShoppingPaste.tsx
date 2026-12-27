@@ -1,5 +1,4 @@
 import { useId, useMemo, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { MAX_ITEM_NAME, MAX_OPEN_ITEMS } from "../../convex/lib/shoppingRules";
@@ -8,9 +7,10 @@ import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage } from "../design/notices";
 import { splitAmount, withAmounts } from "../lib/itemLines";
 import { choose, readLines, type Line } from "../lib/pastedLines";
+import { Arrived } from "./Arrived";
 import { SubmitButton } from "./openForm";
 import { linesText, Some, takenText } from "./pastedText";
-import { itemsText, SHOPPING_PATH, useShoppingChanges, withoutTicked, type ShoppingList } from "./shoppingChanges";
+import { itemsText, SHOPPING_PASTE_PATH, useShoppingChanges, withoutTicked, type ShoppingList } from "./shoppingChanges";
 import { ShortList } from "./ShortList";
 
 // A Member pastes a list, sees what comes of each line, puts all of it on the Shopping
@@ -36,27 +36,9 @@ function Content() {
       <NoConnection saving={isSending && "No connection. Your list goes on the Shopping List as soon as there is one: keep this page open."} />
       {problem && <p role="alert" className="form-msg alert-msg">{problem}</p>}
       <PageMessage message={news} takesFocus />
-      <Arrived />
+      <Arrived from={SHOPPING_PASTE_PATH} />
       {list && !list.mayTick ? <p className="meta">Only a Member with Act in Food brings in a list.</p> : <PasteForm list={list} />}
     </>
-  );
-}
-
-// What came last, until the next list or until this page of the browser closes.
-function Arrived() {
-  const { arrived, takeBack, isBringing } = useShoppingChanges();
-  if (!arrived || arrived.length === 0) return null;
-  return (
-    <div className="card">
-      <div className="btn-row">
-        <Link to={SHOPPING_PATH} className="btn btn-primary">
-          Go to the Shopping List
-        </Link>
-        <button type="button" aria-disabled={isBringing} onClick={takeBack} className="btn btn-secondary">
-          {isBringing ? "One moment…" : `Take ${arrived.length === 1 ? "it" : "them"} back`}
-        </button>
-      </div>
-    </div>
   );
 }
 
@@ -79,7 +61,7 @@ function PasteForm({ list }: { list: ShoppingList | undefined }) {
   function submit(e: FormEvent) {
     e.preventDefault();
     if (waits || isNothing) return;
-    bringIn([...comes, ...gets].map(({ name, amount }) => ({ name, ...(amount !== undefined && { amount }) })), over.length);
+    bringIn([...comes, ...gets].map(({ name, amount }) => ({ name, ...(amount !== undefined && { amount }) })), over.length, SHOPPING_PASTE_PATH);
   }
 
   return (

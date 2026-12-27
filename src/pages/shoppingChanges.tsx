@@ -52,11 +52,12 @@ type State = {
   isAdding: boolean;
   // Whether "Done shopping" is on its way.
   isFinishing: boolean;
-  // A pasted list that is not on the Shopping List yet, whether it is on its way there
-  // or back, and what came of the last one.
+  // A pasted list that is not on the Shopping List yet.
   pasted: string;
-  isBringing: boolean;
-  arrived: Came | null;
+  // The page whose list, pasted or of a Recipe, is on its way there or back, and what
+  // came of the last one.
+  bringing: string | null;
+  arrived: { came: Came; from: string } | null;
   // What came of the last thing done, and what did not come of it.
   news: string | null;
   problem: string | null;
@@ -64,7 +65,7 @@ type State = {
   said: string;
 };
 const NOTHING: Typed = { name: "", amount: "" };
-const NONE: State = { held: new Map(), added: [], typed: NOTHING, isAdding: false, isFinishing: false, pasted: "", isBringing: false, arrived: null, news: null, problem: null, said: "" };
+const NONE: State = { held: new Map(), added: [], typed: NOTHING, isAdding: false, isFinishing: false, pasted: "", bringing: null, arrived: null, news: null, problem: null, said: "" };
 
 type Ways = {
   // With hasMoved, the row came under the finger that moment, and the tap does not
@@ -81,13 +82,13 @@ type Ways = {
   discard: (key: string) => void;
   finish: (itemIds: string[]) => void;
   paste: (text: string) => void;
-  // `over` is for how many lines the page saw no room.
-  bringIn: (items: ItemFields[], over: number) => void;
+  // `over` is for how many lines the page saw no room, and `from` is its address.
+  bringIn: (items: ItemFields[], over: number, from: string) => void;
   takeBack: () => void;
   say: (said: { news: string } | { problem: string } | null) => void;
 };
 // `isSending` while a change waits to be saved, which what is only typed does not.
-type Changes = State & Ways & Unsaved & { hasNew: boolean; hasTicks: boolean; hasPasted: boolean; isSending: boolean };
+type Changes = State & Ways & Unsaved & { hasNew: boolean; hasTicks: boolean; hasPasted: boolean; isBringing: boolean; isSending: boolean };
 
 const Context = createContext<Changes | null>(null);
 
@@ -96,7 +97,7 @@ export function useShoppingChanges(): Changes {
   if (!changes) throw new Error("Changes of the Shopping List need their provider above them");
   return changes;
 }
-export const useUnsavedShopping = (): Pick<Changes, "unsaved" | "close" | "hasNew" | "hasTicks" | "hasPasted"> | null => useContext(Context);
+export const useUnsavedShopping = (): Pick<Changes, "unsaved" | "close" | "hasNew" | "hasTicks" | "hasPasted" | "bringing"> | null => useContext(Context);
 
 // Whether the keyboard is on the row of an Item, which must not go from under it.
 const isInUse = (itemId: string) => {
@@ -107,12 +108,13 @@ const isInUse = (itemId: string) => {
 const isOnAlready = (name: string, amount: string | undefined, isAdded = false) => `“${name}” is on the list already.${amount === undefined ? "" : ` The amount “${amount}” was ${isAdded ? "" : "not "}added to it.`}`;
 
 export const itemsText = (count: number) => (count === 1 ? "1 Item" : `${count} Items`);
-const arrivedText = ({ came, there, amended, over }: FunctionReturnType<typeof api.shopping.bringIn>) =>
+const isPasted = (from: string) => from === SHOPPING_PASTE_PATH;
+const arrivedText = ({ came, there, amended, over }: FunctionReturnType<typeof api.shopping.bringIn>, from: string) =>
   [
     came.length === 0 ? "No Item came on the list." : `${itemsText(came.length)} came on the list.`,
     ...(amended > 0 ? [`${amended} that ${amended === 1 ? "was there got its amount" : "were there got their amounts"}.`] : []),
     ...(there > 0 ? [`${there} ${there === 1 ? "was" : "were"} there already.`] : []),
-    ...(over > 0 ? [`For ${over} there was no room. Your list is still here.`] : []),
+    ...(over > 0 ? [`For ${over} there was no room.${isPasted(from) ? " Your list is still here." : ""}`] : []),
   ].join(" ");
 
 // What is to buy as this page has it: without what was ticked here, which the list
@@ -287,23 +289,24 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         );
       },
       paste: (pasted) => put({ pasted }),
-      bringIn: (items, over) => {
-        if (now.current.isBringing) return;
-        put({ isBringing: true, arrived: null, news: null, problem: null });
+      bringIn: (items, over, from) => {
+        if (now.current.bringing !== null) return;
+        put({ bringing: from, arrived: null, news: null, problem: null });
         // Sent twice it would put nothing there twice: the server knows an Item by its
         // words, and takes all of the list at once.
         send.current.bringIn({ items }).then(
-          (answer) => put({ isBringing: false, arrived: answer.came, news: arrivedText({ ...answer, over: over + answer.over }), ...(over + answer.over === 0 && { pasted: "" }) }),
-          (err: unknown) => put({ isBringing: false, problem: `Your list is not on the Shopping List. ${userMessage(err)}` }),
+          (answer) => put({ bringing: null, arrived: { came: answer.came, from }, news: arrivedText({ ...answer, over: over + answer.over }, from), ...(isPasted(from) && over + answer.over === 0 && { pasted: "" }) }),
+          (err: unknown) => put({ bringing: null, problem: `${isPasted(from) ? "Your list is" : "The Ingredients are"} not on the Shopping List. ${userMessage(err)}` }),
         );
       },
       takeBack: () => {
-        const { arrived: came, isBringing } = now.current;
-        if (!came || isBringing) return;
-        put({ isBringing: true, news: null, problem: null });
+        const { arrived, bringing } = now.current;
+        if (!arrived || bringing !== null) return;
+        const { came, from } = arrived;
+        put({ bringing: from, news: null, problem: null });
         send.current.takeBack({ came }).then(
-          ({ gone, stays }) => put({ isBringing: false, arrived: null, news: `${itemsText(gone)} of your list ${gone === 1 ? "is" : "are"} off the Shopping List again.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since.` : ""}` }),
-          (err: unknown) => put({ isBringing: false, problem: `Your list is not taken back. ${userMessage(err)}` }),
+          ({ gone, stays }) => put({ bringing: null, arrived: null, news: `${itemsText(gone)} of ${isPasted(from) ? "your list" : "the Recipe"} ${gone === 1 ? "is" : "are"} off the Shopping List again.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since.` : ""}` }),
+          (err: unknown) => put({ bringing: null, problem: `${isPasted(from) ? "Your list is" : "The Ingredients are"} not taken back. ${userMessage(err)}` }),
         );
       },
       say: (said) => put({ news: null, problem: null, ...said }),
@@ -314,9 +317,10 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
   const value = useMemo((): Changes => {
     const hasTicks = state.isFinishing || [...state.held.values()].some(({ isRunning }) => isRunning);
     const hasNew = state.added.length > 0 || state.typed.name.trim() !== "";
-    const hasPasted = state.isBringing || state.pasted.trim() !== "";
-    const isSending = hasTicks || state.isBringing || state.added.some(({ error }) => error === null);
-    return { ...state, ...ways, hasTicks, hasNew, hasPasted, isSending, unsaved: hasTicks || hasNew || hasPasted };
+    const isBringing = state.bringing !== null;
+    const hasPasted = state.pasted.trim() !== "";
+    const isSending = hasTicks || isBringing || state.added.some(({ error }) => error === null);
+    return { ...state, ...ways, hasTicks, hasNew, hasPasted, isBringing, isSending, unsaved: hasTicks || hasNew || hasPasted || isBringing };
   }, [state, ways]);
   const { unsaved } = value;
   useEffect(() => {

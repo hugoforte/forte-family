@@ -108,13 +108,13 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
   // It loads the app once for each page.
   test.slow();
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/food/paste", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/food/paste", "/food/recipes", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
-    // Access, the Projects, what is to buy and the forms to add an Observation and
-    // to paste a list.
+    // Access, the Projects, what is to buy, the Recipes and the forms to add an
+    // Observation and to paste a list.
     const form = page.getByRole("form", { name: /^(Add an Observation|Bring in a list|Paste a list)$/ });
-    const list = page.getByRole("list", { name: /^(Projects|To buy)$/ });
+    const list = page.getByRole("list", { name: /^(Projects|To buy|Recipes)$/ });
     await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).or(list).or(form).first()).toBeVisible();
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     // A small phone, a phone, and a small laptop, which has no room for two
@@ -1072,6 +1072,83 @@ test("a Parent pastes a list for the shop, sees what comes of it and takes it ba
   await page.getByRole("link", { name: "Back to Shopping List" }).click();
   await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: new RegExp(`${run}`) })).toHaveCount(0);
+});
+
+test("a Parent types a Recipe, finds it by an Ingredient, puts what is not at home on the Shopping List and takes it back", async ({ page }) => {
+  // Previews keep their data between runs, so each run adds its own Recipe.
+  const run = Date.now();
+  const name = `Barley soup ${run}`;
+  await page.goto("/food/shopping");
+  await page.getByRole("link", { name: "Recipes" }).click();
+  await page.getByRole("button", { name: "New Recipe" }).click();
+  const form = page.getByRole("form", { name: "New Recipe" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByLabel("For how many (optional)").fill("4");
+  await form.getByLabel("Ingredients, one a line").fill(`2 cups barley ${run}, rinsed\n1 lemon ${run}\n3 oranges\n\nFor the top:\nSalt ${run} to taste`);
+  await form.getByLabel("Steps").fill("Boil the barley.\nServe it warm.");
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: `“${name}” was added.` })).toBeVisible();
+  // Only the page has its name, not the address or the history of the browser.
+  expect(page.url()).not.toContain("Barley");
+  expect(await page.title()).not.toContain("Barley");
+  await expectPhoneLayout(page);
+
+  await page.getByRole("link", { name: "Back to Recipes" }).click();
+  await page.getByRole("searchbox", { name: "Find a Recipe" }).fill(`lemon ${run}`);
+  const rows = page.getByRole("list", { name: "Recipes" }).getByRole("listitem");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("In the Ingredients");
+  await expectPhoneLayout(page);
+  await rows.getByRole("link").click();
+
+  await page.getByRole("link", { name: "Put it on the Shopping List" }).click();
+  // Oranges are one of the made-up Items of the seed (convex/seedData.ts).
+  await expect(page.getByRole("list", { name: "Ingredients" }).getByRole("listitem").filter({ hasText: "Oranges" })).toContainText("On the list already");
+  await expect(page.getByRole("button", { name: "Put 3 Items on the list" })).toBeVisible();
+  await tick(page.getByRole("checkbox", { name: `At home: Salt ${run}` }));
+  await expectPhoneLayout(page);
+  await page.getByRole("button", { name: "Put 2 Items on the list" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "2 Items came on the list." })).toBeVisible();
+  await expectPhoneLayout(page);
+
+  await page.getByRole("link", { name: "Go to the Shopping List" }).click();
+  const box = (item: string) => page.getByRole("checkbox", { name: `Got: ${item} ${run}` });
+  await expect(box("barley")).toBeVisible();
+  await expect(box("lemon")).toBeVisible();
+  await expect(box("Salt")).toHaveCount(0);
+  await page.goBack();
+  await page.getByRole("button", { name: "Take them back" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "2 Items of the Recipe are off the Shopping List again." })).toBeVisible();
+
+  await page.getByRole("link", { name: "Back to Recipe" }).click();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `The Recipe “${name}” was deleted.` })).toBeVisible();
+  await page.getByRole("link", { name: "Shopping List", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: new RegExp(`${run}`) })).toHaveCount(0);
+});
+
+test("a Recipe and what it needs stay whole when text is twice as large", async ({ page }) => {
+  await page.goto("/food/recipes");
+  // One of the made-up Recipes of the seed (convex/seedData.ts).
+  await page.getByRole("link", { name: /^Red lentil soup/ }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Steps" })).toBeVisible();
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  const checkEachWidth = async () => {
+    for (const width of [320, 375, 1024]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expectPhoneLayout(page);
+    }
+  };
+  await checkEachWidth();
+  await page.getByRole("link", { name: "Put it on the Shopping List" }).click();
+  // The page before has a list of that name too.
+  await expect(page.getByRole("heading", { level: 1, name: "What is at home?" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Ingredients" })).toBeVisible();
+  await checkEachWidth();
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

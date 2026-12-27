@@ -75,7 +75,8 @@ export type Viewer = Asker & { role?: "parent" | "child"; level: AccessLevel };
 export type Ask = "add" | "change" | "takeOff";
 
 // To add is everyone's own part in the one list. To change or take off is that of
-// whoever added the Item, but for an Agent, whose delete always waits.
+// whoever added the Item, but for an Agent, whose delete always waits. A Recipe goes by
+// this rule too, with one more for an Agent (askAsRecipe in recipeRules.ts).
 export function askAs(asker: Asker, ask: Ask, item: Pick<Item, "addedBy"> = {}): Change {
   if (ask === "add") return "doOwn";
   if (ask === "takeOff" && asker.kind !== "member") return "delete";

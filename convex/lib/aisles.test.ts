@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import words from "./aisleWords?raw";
-import { aisleOf, isKnownThing } from "./aisleWords";
+import { aisleOf, isKnownThing, isSameThing } from "./aisleWords";
 import { AISLES, aisleName, FIRST_ORDER, isAisle, moved, orderFrom, parseAisle, parseMove } from "./aisles";
 import { wordsOf } from "./taskRules";
 
@@ -64,6 +64,12 @@ describe("the Aisle of a thing", () => {
     const twice = listed.filter((word, i) => listed.some((other, j) => j < i && [other, `${other}s`, `${other}es`].includes(word)));
     expect(twice).toEqual([]);
     expect(listed.filter((word) => !isKnownThing(word))).toEqual([]);
+    expect(isSameThing("Onion", "onions")).toBe(true);
+    expect(isSameThing("Berries", "berry")).toBe(true);
+    expect(isSameThing("Red onion", "onion")).toBe(false);
+    expect(isSameThing("gochujang", "Gochujangs")).toBe(true);
+    // Of these only the many are vegetables.
+    expect(isSameThing("pepper", "peppers")).toBe(false);
     // Nothing in Food says that something is safe, or free from something.
     expect(listed.filter((word) => /free\b|safe|allerg|medicine/.test(word))).toEqual([]);
   });

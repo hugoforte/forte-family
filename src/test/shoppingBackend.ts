@@ -5,17 +5,19 @@ import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
 import { moved, orderFrom, parseMove } from "../../convex/lib/aisles";
 import { aisleOf } from "../../convex/lib/aisleWords";
+import { findsOf, isSameRecipe, parseRecipe, type RecipeFields } from "../../convex/lib/recipeRules";
 import { again, decideItem, isGotLately, MAX_OPEN_ITEMS, mayTick, parseItem, parseItems, putOn, takenOff, takesAmount, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import type { ShoppingList } from "../pages/shoppingChanges";
 import { dana, kim, mia, theo } from "./taskBackend";
 
-// The Shopping List of a made-up Family in memory, for the tests of its page: what a
-// change does and who may make it comes from the same rules as in the backend. As
-// Convex does, it takes the changes of the page one after the other, and holds them
-// back while there is no connection.
+// The Shopping List and the Recipes of a made-up Family in memory, for the tests of
+// their pages: what a change does and who may make it comes from the same rules as in
+// the backend. As Convex does, it takes the changes of the page one after the other,
+// and holds them back while there is no connection.
 
 export type StoredItem = Item & { _id: string };
+export type StoredRecipe = RecipeFields & { _id: string; version: number; addedBy?: string; byAgent?: boolean };
 const FAMILY = [dana, kim, theo, mia];
 
 const START = {
@@ -23,6 +25,7 @@ const START = {
   signedIn: true,
   level: "act" as AccessLevel,
   items: [] as StoredItem[],
+  recipes: [] as StoredRecipe[],
   // The order of the Aisles, once somebody changed it.
   order: undefined as string[] | undefined,
   calls: [] as [string, unknown][],
@@ -38,13 +41,15 @@ export const shop = { ...START };
 let made = 0;
 // The change sent last, which the next one waits for.
 let last: Promise<unknown> = Promise.resolve();
-export function startShop(items: StoredItem[]) {
+export function startShop(items: StoredItem[], recipes: StoredRecipe[] = []) {
   made = 0;
   last = Promise.resolve();
-  Object.assign(shop, { ...START, answers: {}, calls: [], items, line: Promise.resolve() });
+  Object.assign(shop, { ...START, answers: {}, calls: [], items, recipes, line: Promise.resolve() });
 }
 
 export const item = (_id: string, name: string, over: Partial<Item> = {}): StoredItem => ({ _id, name, words: wordsOf(name), status: "open", listedAt: made++, addedBy: "dana", timesBought: 0, version: 1, ...over });
+
+export const recipe = (_id: string, name: string, over: Partial<StoredRecipe> = {}): StoredRecipe => ({ _id, version: 1, name, ingredients: "", steps: "", addedBy: "dana", ...over });
 
 const listeners = new Set<() => void>();
 export const refresh = () => act(() => listeners.forEach((again) => again()));
@@ -97,7 +102,7 @@ export function listNow(): ShoppingList {
   } as unknown as ShoppingList;
 }
 
-function answerOf(name: string): unknown {
+function answerOf(name: string, args: Record<string, unknown> = {}): unknown {
   if (name in shop.answers) return shop.answers[name] === "loading" ? undefined : shop.answers[name];
   if (name === "members:viewer") return shop.viewer;
   const isOff = viewerNow().level === "off";
@@ -108,12 +113,56 @@ function answerOf(name: string): unknown {
     const shown = (one: StoredItem) => ({ _id: one._id, name: one.name, amount: one.amount, mayLeaveOut: decideItem(viewerNow(), "change", one) === "allow" });
     return { often: again(shop.items, Date.now()).map(shown), leftOut: shop.items.filter((one) => one.isLeftOut && one.status !== "open").map(shown).filter((one) => one.mayLeaveOut) };
   }
+  if (name.startsWith("recipes:")) return isOff ? new ConvexError("No Access to Food") : recipesNow(name, args);
   // What the rest of the app asks for is not under test here.
   return undefined;
 }
 
+// --- The Recipes. ----------------------------------------------------------------
+
+const mayWith = (operation: "change" | "takeOff", recipe: StoredRecipe) => decideItem(viewerNow(), operation, { addedBy: recipe.addedBy } as Item);
+
+function recipesNow(name: string, { recipeId }: Record<string, unknown>): unknown {
+  if (name === "recipes:list")
+    return {
+      recipes: [...shop.recipes].sort((a, b) => (wordsOf(a.name) < wordsOf(b.name) ? -1 : 1)).map(({ _id, name, ingredients, servings }) => ({ _id, name, finds: findsOf(ingredients), servings })),
+      add: decideItem(viewerNow(), "add"),
+    };
+  const recipe = shop.recipes.find(({ _id }) => _id === recipeId);
+  if (!recipe) return new ConvexError("This Recipe is not there any more");
+  const { addedBy, byAgent = false, ...rest } = recipe;
+  return { ...rest, addedBy: FAMILY.filter((m) => m._id === addedBy).map(({ _id, name }) => ({ _id, name }))[0], byAgent, change: mayWith("change", recipe), remove: mayWith("takeOff", recipe), mayList: mayTick(viewerNow()) };
+}
+
+function applyToRecipe(name: string, args: Record<string, unknown>): unknown {
+  if (name === "recipes:add") {
+    const fields = parseRecipe(args);
+    const there = shop.recipes.find((one) => wordsOf(one.name) === wordsOf(fields.name));
+    if (there && there.addedBy === shop.viewer._id && isSameRecipe(there, fields)) return { status: "applied", recipeId: there._id };
+    if (there) throw new ConvexError("A Recipe has that name already. Give this one another name");
+    if (decideItem(viewerNow(), "add") === "propose") return { status: "proposed" };
+    const recipeId = `recipe${++made}`;
+    shop.recipes = [...shop.recipes, { _id: recipeId, version: 1, addedBy: shop.viewer._id, ...fields }];
+    return { status: "applied", recipeId };
+  }
+  const was = shop.recipes.find(({ _id }) => _id === args.recipeId);
+  if (!was) throw new ConvexError("This Recipe is not there any more");
+  if (was.version !== args.version) throw new ConvexError("This Recipe changed since. Look at it again");
+  if (mayWith(name === "recipes:remove" ? "takeOff" : "change", was) === "propose") return { status: "proposed" };
+  const next = name === "recipes:remove" ? [] : [{ ...was, servings: undefined, ...parseRecipe(args), version: was.version + 1 }];
+  shop.recipes = shop.recipes.flatMap((one) => (one === was ? next : [one]));
+  return { status: "applied" };
+}
+
+// What another Member does to a Recipe meanwhile.
+export function recipeElsewhere(_id: string, over: Partial<StoredRecipe> | null) {
+  shop.recipes = shop.recipes.flatMap((one) => (one._id !== _id ? [one] : over ? [{ ...one, ...over, version: one.version + 1 }] : []));
+  refresh();
+}
+
 type Asked = { itemId: string; version: number; got: boolean; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: { itemId: string; version: number }[] };
 function apply(name: string, args: Asked): unknown {
+  if (name.startsWith("recipes:")) return applyToRecipe(name, args);
   const by = shop.viewer._id;
   const was = shop.items.find((one) => one._id === args.itemId);
   const put = (_id: string | undefined, next: Item | null) => {
@@ -219,15 +268,15 @@ export const convexReact = {
   },
   useAction: () => async () => null,
   useConvex: () => client,
-  useQuery: (query: Query) => {
+  useQuery: (query: Query, args?: Record<string, unknown>) => {
     useLive();
-    const answer = answerOf(getFunctionName(query));
+    const answer = answerOf(getFunctionName(query), args);
     if (answer instanceof Error) throw answer;
     return answer;
   },
-  useQueries: (queries: Record<string, { query: Query }>) => {
+  useQueries: (queries: Record<string, { query: Query; args: Record<string, unknown> }>) => {
     useLive();
-    return Object.fromEntries(Object.entries(queries).map(([key, { query }]) => [key, answerOf(getFunctionName(query))]));
+    return Object.fromEntries(Object.entries(queries).map(([key, { query, args }]) => [key, answerOf(getFunctionName(query), args)]));
   },
   useMutation: (mutation: Query) => (args: Asked) => send(mutation, args),
   usePaginatedQuery: () => ({ results: [], status: "LoadingFirstPage", loadMore: () => {} }),
