@@ -20,6 +20,11 @@ export async function recordChangeIn(
   return await recordActivity(ctx, action, actorId, subject, { proposer: caller.kind, area, summary });
 }
 
+// Of a change that goes on after its line was written.
+export async function changeSummary(ctx: MutationCtx, activityId: Id<"activity">, summary: string): Promise<void> {
+  if (await ctx.db.get("activity", activityId)) await ctx.db.patch("activity", activityId, { summary });
+}
+
 export async function recordActivity(
   ctx: MutationCtx,
   action: Infer<typeof activityActionValidator>,

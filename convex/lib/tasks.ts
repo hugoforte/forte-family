@@ -19,7 +19,8 @@ import { levelFor, requireParent, type Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { markDecided, type ProposalKind } from "./proposals";
-import { detailsOf, openProject, openTask, repeatAfter, repeatOf, requireViewer, roleOf, SHOWN_TO_OTHERS } from "./taskAccess";
+import { detailsOf, openProject, openTask, openWhereItGoes, repeatAfter, repeatOf, requireViewer, roleOf, SHOWN_TO_OTHERS } from "./taskAccess";
+import { noteOpenedAgain } from "./taskImports";
 import { noteDue, noteGiven } from "./taskReminders";
 import { EVERY_NAMES, KEPT_DONE, nextDay, parseRepeats, ruleFor, ruleOf, type TaskRepeats } from "./taskRepeats";
 import {
@@ -34,6 +35,8 @@ import {
   parseTask,
   sameAudience,
   sortAtOf,
+  wordsOf,
+  type Lines,
   type ShownTask,
   type SubtaskInput,
   type TaskFields,
@@ -117,12 +120,20 @@ function requireSection(project: Doc<"projects">, sectionId: string | undefined)
   if (sectionId !== undefined && !project.sections.some((s) => s.id === sectionId)) throw new ConvexError("That section is gone; pick another");
 }
 
-// The Project that a Task goes into.
-async function openToFill(ctx: MutationCtx, caller: Caller, place: { projectId: string; sectionId?: string; shownTo?: string }, status: string) {
+type InProject = { projectId: string; sectionId?: string; shownTo?: string };
+
+// The Project that something goes into.
+async function openToGoInto(ctx: MutationCtx, caller: Caller, place: InProject) {
   const { project, shown } = await openProject(ctx, caller, place.projectId);
   if (place.shownTo !== project.shownTo) throw new ConvexError(SHOWN_CHANGED);
   if (project.status === "finished") throw new ConvexError("This Project is finished. Open it again first");
   requireSection(project, place.sectionId);
+  return { project, shown };
+}
+
+// The same for one Task, for which there has to be room.
+async function openToFill(ctx: MutationCtx, caller: Caller, place: InProject, status: string) {
+  const { project, shown } = await openToGoInto(ctx, caller, place);
   if (status === "open" && project.openCount >= MAX_OPEN_IN_PROJECT) {
     throw new ConvexError(`This Project has ${MAX_OPEN_IN_PROJECT} open Tasks, which is the most. Finish or delete some first`);
   }
@@ -193,6 +204,47 @@ export async function insertTask(ctx: MutationCtx, owner: Doc<"members">, args: 
   const task = await insertOpen(ctx, { title: args.title, ownerId: owner._id, ...place, assigneeId: assignee?._id, ...dueFields(args) }, args.notes, args.subtasks);
   if (rule) await ctx.db.insert("taskRepeats", { taskId: task._id, ...rule, done: [] });
   return { task, shown };
+}
+
+// --- A list that a Parent brings in (taskImports.ts). -----------------------------
+
+// Adds a Task for each line, for Anyone and without a day, up to the most that may
+// be there, and says how many lines it read until then. A line whose words are there
+// already, in an open Task or further up, adds none, unless they are wanted `again`.
+// It tells nobody: a list would be a burst of notices.
+export async function insertLines(ctx: MutationCtx, member: Doc<"members">, { titles, again, shownTo, projectId, sectionId }: Lines) {
+  const into = projectId === undefined ? undefined : await openToGoInto(ctx, { kind: "member", member }, { projectId, sectionId, shownTo });
+  const there = await openWhereItGoes(ctx, member, into?.project);
+  const words = new Set(there.titles.map(wordsOf));
+  const place = into ? { projectId: into.project._id, sectionId } : { shownTo };
+  const taskIds: Id<"tasks">[] = [];
+  let read = 0;
+  for (const title of titles) {
+    if (again || !words.has(wordsOf(title))) {
+      if (taskIds.length === there.room) break;
+      taskIds.push((await insertOpen(ctx, { title, ownerId: member._id, ...place }, undefined, []))._id);
+      words.add(wordsOf(title));
+    }
+    read++;
+  }
+  const shown: ShownTask = into?.shown ?? { ownerId: member._id, ownerRole: member.role, shownTo };
+  return { taskIds, read, isFull: read < titles.length, isSeen: !isOwnersAlone(shown), projectId: into?.project._id };
+}
+
+// Deletes those that nobody did anything with, so that nothing waits on one. Tells
+// whether anybody else saw any of them.
+export async function deleteUntouched(ctx: MutationCtx, tasks: readonly Doc<"tasks">[]): Promise<{ isSeen: boolean }> {
+  const seen = new Map<string, boolean>();
+  for (const task of tasks) {
+    const { projectId, ownerId, shownTo } = task;
+    const where = projectId ?? `${shownTo}`;
+    if (!seen.has(where)) {
+      const shown = (projectId && (await ctx.db.get("projects", projectId))) || { ownerId, shownTo };
+      seen.set(where, !isOwnersAlone({ ...shown, ownerRole: await roleOf(ctx, shown.ownerId) }));
+    }
+    await deleteTask(ctx, task);
+  }
+  return { isSeen: [...seen.values()].some(Boolean) };
 }
 
 // --- One that repeats. --------------------------------------------------------
@@ -561,6 +613,7 @@ const tick: ProposalKind<TickTask> = {
     if (args.done) await addNext(ctx, task, doneAt, member);
     else {
       await takeNextBack(ctx, task);
+      await noteOpenedAgain(ctx, task);
       await noteDue(ctx, { ...task, status });
     }
   },
@@ -691,6 +744,7 @@ export async function releaseTasksOf(ctx: MutationCtx, member: Leaver, parent: D
     if (room <= 0) return;
     const found = await tasks.take(room);
     for (const task of found) await ctx.db.patch("tasks", task._id, { ...what, version: task.version + 1 });
+    await noteDue(ctx, ...found.map((task) => ({ ...task, ...what })));
     room -= found.length;
   };
   const toParent = { ownerId: parent._id };

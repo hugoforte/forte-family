@@ -10,8 +10,9 @@ import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
 import { applyOrPropose } from "./lib/proposals";
 import { hasTasks, listTasks, NO_SUCH_TASK, readTask, RECENTLY_DONE, tasksThatGo, type Whose } from "./lib/taskAccess";
+import { bringIn, listImports, takeBack, whatGoes, whereItGoes } from "./lib/taskImports";
 import { changeReminders, readReminders } from "./lib/taskReminders";
-import { MAX_OPEN_TASKS, sortAtOf } from "./lib/taskRules";
+import { MAX_OPEN_TASKS, sortAtOf, type Lines } from "./lib/taskRules";
 import { releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
 import { describeActivity } from "../src/lib/activity";
 import {
@@ -130,6 +131,7 @@ const list = (whose: Whose): TaskFunction => ({
   core: (ctx, caller) => listTasks(ctx, caller, { whose, limit: 50 }),
   opens: "all",
 });
+const LIST: Lines = { key: "one", from: 0, total: 1, titles: ["New-title"], again: false, shownTo: "everyone" };
 const CHANGED = { version: 1, title: "New-title", notes: "New-notes", subtasks: [], dueDay: TODAY };
 
 const FUNCTIONS: Record<string, TaskFunction> = {
@@ -197,7 +199,35 @@ const FUNCTIONS: Record<string, TaskFunction> = {
     core: (ctx, caller) => changeReminders(ctx, caller, { atTime: true }),
     opens: "none",
   },
+  // A Parent's own lists, and what is there already where the next one goes
+  // (taskImports.test.ts).
+  "taskImports:place": {
+    call: (as) => as.query(api.taskImports.place, {}),
+    core: (ctx, caller) => whereItGoes(ctx, caller, undefined),
+    opens: "none",
+  },
+  "taskImports:bringIn": {
+    call: (as) => as.mutation(api.taskImports.bringIn, LIST),
+    core: (ctx, caller) => bringIn(ctx, caller, LIST),
+    opens: "none",
+  },
+  "taskImports:list": {
+    call: (as) => as.query(api.taskImports.list, {}),
+    core: (ctx, caller) => listImports(ctx, caller),
+    opens: "none",
+  },
+  "taskImports:whatGoes": {
+    call: (as) => as.query(api.taskImports.whatGoes, { importId: "one" }),
+    core: (ctx, caller) => whatGoes(ctx, caller, "one"),
+    opens: "none",
+  },
+  "taskImports:takeBack": {
+    call: (as) => as.mutation(api.taskImports.takeBack, { importId: "one", which: "", stays: 0 }),
+    core: (ctx, caller) => takeBack(ctx, caller, { importId: "one", which: "", stays: 0 }),
+    opens: "none",
+  },
 };
+const FOR_PARENTS = (name: string) => name === "tasks:thatGo" || name.startsWith("taskImports:");
 // What runs by itself, and what pushNode.send asks (taskReminders.test.ts).
 const NOBODYS = ["taskReminders:due", "taskReminders:given", "taskReminders:look", "taskReminders:toSend"];
 
@@ -233,7 +263,7 @@ describe("every function of Tasks", () => {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
       if (args.type === "any") continue;
-      const plain = ["whose", "limit", "taskId", "subtaskId", "done", "dueDay", "version", "andAllToCome", "memberId", "morningMinutes", "timeZone", "atTime", "onGiven", "showTitles"];
+      const plain = ["whose", "limit", "taskId", "subtaskId", "done", "dueDay", "version", "andAllToCome", "memberId", "morningMinutes", "timeZone", "atTime", "onGiven", "showTitles", "projectId", "importId", "which", "stays"];
       // Which Tasks a notice is about, by their ids and times.
       expect([name, Object.keys(args.value!).filter((arg) => !plain.includes(arg))]).toEqual([name, name === "taskReminders:toSend" ? ["tasks"] : []]);
     }
@@ -304,7 +334,7 @@ describe("every function of Tasks", () => {
             const expected =
               level === "off"
                 ? fn.opens === "yes" ? false : "No Access to Tasks"
-                : name === "tasks:thatGo"
+                : FOR_PARENTS(name)
                   ? "Only a Parent can do this"
                   : fn.opens === "one" && key === "patsOwn"
                     ? NO_SUCH_TASK

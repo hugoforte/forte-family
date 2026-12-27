@@ -15,6 +15,7 @@ import { recordChangeIn } from "./activity";
 import { asObject, parseId, parseVersion } from "./parse";
 import type { ProposalKind } from "./proposals";
 import { goesWithItsOwner, holdsOthers, leavingFrom, openProject, requireViewer } from "./taskAccess";
+import { noteDue } from "./taskReminders";
 import { askAsProject, isOwnersAlone, markOf, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
 import { declineAsksOn, deleteSome, memberOf, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, shownToWords, type Leaver } from "./tasks";
 
@@ -163,9 +164,16 @@ async function takeOut(ctx: MutationCtx, caller: Caller & { member: Doc<"members
   for (const { author, tasks } of leaving) {
     const shownTo = author.role === "child" ? "owner" : "parents";
     const seenBy = whoSees(members, { ownerId: author._id, ownerRole: author.role, shownTo }).map((m) => m._id);
-    for (const { _id, assigneeId, version } of tasks) {
-      await ctx.db.patch("tasks", _id, { projectId: undefined, sectionId: undefined, shownTo, ...(assigneeId && !seenBy.includes(assigneeId) && { assigneeId: undefined }), version: version + 1 });
-    }
+    const now = tasks.map((task) => ({
+      ...task,
+      projectId: undefined,
+      sectionId: undefined,
+      shownTo,
+      assigneeId: task.assigneeId && seenBy.includes(task.assigneeId) ? task.assigneeId : undefined,
+      version: task.version + 1,
+    }));
+    for (const { _id, projectId, sectionId, assigneeId, version } of now) await ctx.db.patch("tasks", _id, { projectId, sectionId, shownTo, assigneeId, version });
+    await noteDue(ctx, ...now);
     if (author.role === "parent" && author._id !== caller.member._id) {
       await recordChangeIn(ctx, "tasks", "project.changed", caller, author._id, `took ${tasksWords(tasks.length)} that ${author.name} added out of a Project. ${author.name} still has ${tasks.length === 1 ? "it" : "them"}`);
     }

@@ -105,11 +105,11 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
-    // Access, the Projects and the form to add an Observation.
-    const form = page.getByRole("form", { name: "Add an Observation" });
+    // Access, the Projects and the forms to add an Observation and to paste a list.
+    const form = page.getByRole("form", { name: /^(Add an Observation|Bring in a list)$/ });
     const projects = page.getByRole("list", { name: "Projects" });
     await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).or(projects).or(form).first()).toBeVisible();
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
@@ -632,6 +632,58 @@ test("a Parent makes a Project with sections, adds to it, ticks, finishes it, op
   await expect(page.getByRole("status").filter({ hasText: `“${name}” was deleted.` })).toBeVisible();
   await expect(page).toHaveURL(/\/tasks\/projects$/);
   await expect(page.getByRole("link", { name: new RegExp(`^${name}`) })).toHaveCount(0);
+});
+
+test("a Parent pastes a list, sees what comes of it, brings it in, and takes back what nobody has ticked since", async ({ page }) => {
+  // Previews keep their data between runs, so each run brings in its own words.
+  const run = Date.now();
+  const [tape, rope, hooks] = [`Tape ${run}`, `Rope ${run}`, `Hooks ${run}`];
+  const said = (what: string) => page.getByRole("status").filter({ hasText: what });
+  await page.goto("/tasks");
+  await page.getByRole("link", { name: "Bring in a list" }).click();
+  const form = page.getByRole("form", { name: "Bring in a list" });
+  await form.getByRole("textbox", { name: "Your list, one Task a line" }).fill(`- [ ] ${tape}\r\n\r\n- [ ] ${rope}\r\n- [x] Paint ${run}\r\n- [ ] ${hooks}\r\n- [ ] ${tape}`);
+  const preview = form.getByRole("list", { name: "What comes in" });
+  await expect(preview.getByRole("listitem")).toHaveText([`${tape}Without “- [ ]”`, `${rope}Without “- [ ]”`, `${hooks}Without “- [ ]”`]);
+  await expect(form.getByRole("list", { name: "Left out" }).getByRole("listitem")).toHaveCount(3);
+  await expect(form).toContainText("Seen by: Only you.");
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Bring in 3 Tasks" }).click();
+  await expect(said("3 Tasks came in.")).toBeVisible();
+
+  // The same again adds nothing.
+  await form.getByRole("textbox", { name: "Your list, one Task a line" }).fill(`${tape}\n${rope}\n${hooks}`);
+  await expect(form.getByRole("status")).toHaveText("No Task in no Project");
+  await form.getByRole("textbox", { name: "Your list, one Task a line" }).fill("");
+  await expectPhoneLayout(page);
+
+  await page.getByRole("navigation", { name: "Tasks and Projects" }).getByRole("link", { name: "Tasks" }).click();
+  const list = page.getByRole("list", { name: "No date" });
+  await expect(list.getByRole("link", { name: new RegExp(`^${tape}`) })).toBeVisible();
+  await expect(list.getByRole("link", { name: new RegExp(`^${hooks}`) })).toBeVisible();
+  await tick(page.getByRole("checkbox", { name: `Done: ${rope}` }));
+  // Its row stays for some seconds, with Undo, before it goes there.
+  const done = page.getByRole("list", { name: "Done lately" }).getByRole("link", { name: new RegExp(`^${rope}`) });
+  await expect(done).toBeVisible({ timeout: 20_000 });
+
+  await page.getByRole("link", { name: "Bring in a list" }).click();
+  let question = "";
+  page.once("dialog", (dialog) => {
+    question = dialog.message();
+    void dialog.accept();
+  });
+  // The newest one is the first.
+  await page.getByRole("button", { name: /^Take it back: 3 Tasks/ }).first().click();
+  await expect(said("2 Tasks were taken back. 1 stays.")).toBeVisible();
+  expect(question).toContain("Delete 2 Tasks that came in with this list? 1 stays");
+
+  await page.getByRole("navigation", { name: "Tasks and Projects" }).getByRole("link", { name: "Tasks" }).click();
+  await expect(done).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(`^(Tape|Hooks) ${run}`) })).toHaveCount(0);
+  await done.click();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(said(`“${rope}” was deleted.`)).toBeVisible();
 });
 
 // These check the page; family.spec.ts makes and decides a real Proposal.

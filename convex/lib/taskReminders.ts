@@ -160,16 +160,25 @@ export async function tellNow(ctx: MutationCtx, memberId: MemberId): Promise<voi
   if (row) await tellDue(ctx, row, 0);
 }
 
-// The Task, as it is now, was just added, changed or opened again: the look that
-// would set a job for its time may be over. A job too many finds nothing to tell.
-export async function noteDue(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
-  const at = momentOf(task);
+// These Tasks, as they are now, were just added, changed, opened again or passed on:
+// the look that would set a job for their time may be over. A job too many finds
+// nothing to tell. One job does for all of a Member's that are due at one minute, so
+// whoever changes many hands them over together.
+export async function noteDue(ctx: MutationCtx, ...tasks: readonly Doc<"tasks">[]): Promise<void> {
+  if (!sendsAny()) return;
   const now = Date.now();
-  if (task.status !== "open" || at === undefined || at <= now || at > now + LOOKS_EVERY || !sendsAny()) return;
-  // Whose list it is on. One for Anyone in a Project is on nobody's.
-  const memberId = task.assigneeId ?? (task.projectId === undefined ? task.ownerId : undefined);
-  if (!memberId || !(await rowOf(ctx, memberId))?.atTime || !(await hasDevice(ctx, memberId))) return;
-  await ctx.scheduler.runAt(at, internal.taskReminders.due, { memberId });
+  const minutes = new Map<MemberId, Set<number>>();
+  for (const task of tasks) {
+    const at = momentOf(task);
+    if (task.status !== "open" || at === undefined || at <= now || at > now + LOOKS_EVERY) continue;
+    // Whose list it is on. One for Anyone in a Project is on nobody's.
+    const memberId = task.assigneeId ?? (task.projectId === undefined ? task.ownerId : undefined);
+    if (memberId) minutes.set(memberId, (minutes.get(memberId) ?? new Set()).add(at));
+  }
+  for (const [memberId, ats] of minutes) {
+    if (!(await rowOf(ctx, memberId))?.atTime || !(await hasDevice(ctx, memberId))) continue;
+    for (const at of ats) await ctx.scheduler.runAt(at, internal.taskReminders.due, { memberId });
+  }
 }
 
 // --- What is given to someone. ------------------------------------------------

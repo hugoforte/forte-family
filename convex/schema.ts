@@ -730,7 +730,8 @@ export default defineSchema({
 
   // Tasks (ADR-0014): things to do that a tick finishes, with no Points. Only
   // lib/taskAccess.ts, lib/tasks.ts and lib/projects.ts name these four tables,
-  // and lib/taskReminders.ts the fifth, taskReminders.
+  // lib/taskReminders.ts the fifth, taskReminders, and lib/taskImports.ts the
+  // sixth, taskImports.
   // Words that a later version may add to (status, shownTo) are strings, which
   // the code checks, so that taking a version back leaves no row that the schema
   // refuses.
@@ -855,6 +856,30 @@ export default defineSchema({
     // What was given to them in the last minute, and since when it waits.
     given: v.optional(v.object({ at: v.number(), taskIds: v.array(v.id("tasks")) })),
   }).index("by_member", ["memberId"]),
+
+  // The last lists of Tasks that a Parent brought in, each to be taken back
+  // (lib/taskImports.ts), with no word of what was in them. In a table of its own
+  // for the same reason.
+  taskImports: defineTable({
+    ownerId: v.id("members"),
+    // Made up by the page that sends the list, a part at a time.
+    key: v.string(),
+    // How many lines were to come in, how many of them were looked at by now, and
+    // how many Tasks came of these: a line whose words were there already adds none.
+    total: v.number(),
+    read: v.number(),
+    came: v.number(),
+    // Those Tasks. Any of them may be gone.
+    taskIds: v.array(v.id("tasks")),
+    // Which of them somebody ticked and opened again: such a Task says nothing of it.
+    openedAgain: v.optional(v.array(v.id("tasks"))),
+    // Once somebody took it back, how many Tasks went. No more come in then.
+    takenBack: v.optional(v.number()),
+    // Where they went; the Project may be gone.
+    projectId: v.optional(v.id("projects")),
+    // Its line in the Activity, if others see these Tasks.
+    activityId: v.optional(v.id("activity")),
+  }).index("by_owner", ["ownerId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no
