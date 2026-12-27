@@ -405,7 +405,10 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   const [one, two, hidden] = [`Who walks the dog ${run}`, `The trip in June ${run}`, `Something about Robin ${run}`];
   const at = (page: Page) => page.locator(".meeting-item");
   const written = (page: Page, text: string) => page.getByRole("list", { name: "What we wrote down" }).getByRole("listitem").filter({ hasText: text });
-  const go = async (page: Page, to: string) => await page.getByRole("list", { name: "The agenda" }).getByRole("button", { name: to }).click();
+  // The order is a random one, so a page may be there already, where its button does nothing.
+  const go = async (page: Page, to: string) => {
+    if ((await at(page).textContent()) !== to) await page.getByRole("list", { name: "The agenda" }).getByRole("button", { name: to }).click();
+  };
   const write = async (page: Page, text: string, how = "Add it") => {
     await page.getByRole("textbox", { name: "Write it down" }).fill(text);
     await page.getByRole("button", { name: how, exact: true }).click();
