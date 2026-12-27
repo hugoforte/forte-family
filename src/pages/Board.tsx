@@ -14,6 +14,9 @@ type Part = { id: string; name: string; tasks: TaskRow[] };
 type Props = { project: Project; parts: Part[]; line: (row: TaskRow, card?: Card) => ReactNode; moves: Moves };
 type With = "key" | "tap" | "drag";
 
+// The least size of a button, so the next one is at least as far away.
+const TARGET_PX = 44;
+
 export function Board({ project, parts, line, moves }: Props) {
   const { held } = useTicks();
   const board = useRef<HTMLDivElement>(null);
@@ -27,10 +30,12 @@ export function Board({ project, parts, line, moves }: Props) {
 
   // The second tap of two in a hurry is for "Up" or "Down" again, or for nothing.
   // Where the page is too short to scroll along with the card, it is another button
-  // that came under the finger, or another card.
-  const tappedAt = useRef(0);
+  // that came under the finger, or another card. A tap at another place was aimed.
+  const tapped = useRef({ at: 0, x: 0, y: 0 });
   function onClickCapture(e: MouseEvent) {
-    if (e.detail === 0 || Date.now() - tappedAt.current >= SETTLES_MS || (e.target as Element).closest("[data-steps]")) return;
+    const { at, x, y } = tapped.current;
+    if (e.detail === 0 || Date.now() - at >= SETTLES_MS || Math.hypot(e.clientX - x, e.clientY - y) >= TARGET_PX) return;
+    if ((e.target as Element).closest("[data-steps]")) return;
     e.preventDefault();
     e.stopPropagation();
   }
@@ -38,11 +43,15 @@ export function Board({ project, parts, line, moves }: Props) {
   // Up and down say no section: when somebody moved the Task to another one
   // meanwhile, it is not taken back out of it.
   function move(row: TaskRow, { sectionId, beside }: Place, how: With) {
-    if (how === "tap") tappedAt.current = Date.now();
     const isLeaving = sectionId !== undefined && sectionId !== (row.sectionId ?? "");
     follow(row._id, how, !isLeaving);
     if (isLeaving) setOpen(null);
     void moves.move(row, isLeaving ? { sectionId, beside } : { beside });
+  }
+  function press(row: TaskRow, place: Place, e: MouseEvent) {
+    const isTap = e.detail > 0;
+    if (isTap) tapped.current = { at: Date.now(), x: e.clientX, y: e.clientY };
+    move(row, place, isTap ? "tap" : "key");
   }
 
   const isOpen = (row: TaskRow) => !(held.get(row._id)?.done ?? row.isDone);
@@ -70,7 +79,7 @@ export function Board({ project, parts, line, moves }: Props) {
                   </button>
                 ),
                 below: mayMove && openId === row._id && (
-                  <MoveTo row={row} above={part.tasks[i - 1]} under={part.tasks[i + 1]} sections={project.sections} onMove={(place, how) => move(row, place, how)} onClose={() => setOpen(null)} />
+                  <MoveTo row={row} above={part.tasks[i - 1]} under={part.tasks[i + 1]} sections={project.sections} onMove={(place, e) => press(row, place, e)} onClose={() => setOpen(null)} />
                 ),
               });
             })}
@@ -82,13 +91,12 @@ export function Board({ project, parts, line, moves }: Props) {
   );
 }
 
-type MoveToProps = { row: TaskRow; above?: TaskRow; under?: TaskRow; sections: { id: string; name: string }[]; onMove: (place: Place, how: With) => void; onClose: () => void };
+type MoveToProps = { row: TaskRow; above?: TaskRow; under?: TaskRow; sections: { id: string; name: string }[]; onMove: (place: Place, e: MouseEvent) => void; onClose: () => void };
 function MoveTo({ row, above, under, sections, onMove, onClose }: MoveToProps) {
   const others = [{ id: "", name: NO_SECTION }, ...sections].filter(({ id }) => id !== (row.sectionId ?? ""));
-  const howOf = (e: { detail: number }) => (e.detail > 0 ? "tap" : "key");
   // At its end a button stays, so that the focus does.
   const step = (name: string, beside: Place["beside"]) => (
-    <button type="button" aria-disabled={beside === undefined} onClick={(e) => beside && onMove({ beside }, howOf(e))} className="btn btn-secondary">
+    <button type="button" aria-disabled={beside === undefined} onClick={(e) => beside && onMove({ beside }, e)} className="btn btn-secondary">
       {name}
     </button>
   );
@@ -112,7 +120,7 @@ function MoveTo({ row, above, under, sections, onMove, onClose }: MoveToProps) {
           <p aria-hidden="true" className="meta">Move to</p>
           <div className="chips">
             {others.map(({ id, name }) => (
-              <button key={id} type="button" dir="auto" aria-label={`Move to ${name}`} onClick={(e) => onMove({ sectionId: id }, howOf(e))} className="btn btn-secondary">
+              <button key={id} type="button" dir="auto" aria-label={`Move to ${name}`} onClick={(e) => onMove({ sectionId: id }, e)} className="btn btn-secondary">
                 {name}
               </button>
             ))}

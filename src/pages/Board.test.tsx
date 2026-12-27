@@ -290,6 +290,23 @@ describe("a move with the buttons of a card", () => {
     expect(sent().slice(-3)).toMatchObject([{ beside: { side: "after" } }, { beside: { side: "before" } }, { sectionId: "do" }]);
   });
 
+  it("takes a tap in a hurry at another place on the glass, which was aimed", async () => {
+    const router = show();
+    await press("Board");
+    const tap = (what: HTMLElement, clientX: number, clientY: number) => act(async () => void fireEvent.click(what, { detail: 1, clientX, clientY }));
+    await tap(button("Move: Brush"), 300, 200);
+    await tap(button("Move to Do"), 200, 300);
+    // The finger does not come down twice at the very same point.
+    await tap(button("Move: Nails"), 220, 320);
+    expect(button("Move: Nails")).toHaveAttribute("aria-expanded", "false");
+    // A neighbor is at least the size of a button away.
+    await tap(button("Move: Nails"), 200, 344);
+    expect(button("Move: Nails")).toHaveAttribute("aria-expanded", "true");
+    await tap(button("Up"), 200, 400);
+    await tap(screen.getByRole("link", { name: /^Paint/ }), 40, 100);
+    expect(router.state.location.pathname).not.toBe("/tasks/project/shed");
+  });
+
   it("opens the buttons of one card at a time, and closes them with Escape", async () => {
     await showBoard();
     await press("Move: Paint");
