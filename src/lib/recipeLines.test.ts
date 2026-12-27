@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEMO_RECIPES } from "../../convex/seedData";
 import { MAX_INGREDIENTS } from "../../convex/lib/recipeRules";
 import { MAX_ITEM_AMOUNT, MAX_ITEM_NAME, parseItem } from "../../convex/lib/shoppingRules";
-import { partsOf, thingsToBuy, toBuy } from "./recipeLines";
+import { partsOf, thingsOf, thingsToBuy, toBuy } from "./recipeLines";
 
 describe("the lines of a Recipe", () => {
   it("are read without what stands before them, and go under the heading above them", () => {
@@ -92,6 +92,10 @@ describe("an Ingredient as an Item", () => {
     ["1 t salt", "salt", "1 t", ""],
     ["2 T. butter", "butter", "2 T.", ""],
     ["1 c. flour", "flour", "1 c.", ""],
+    // Two units of one amount.
+    ["1 lb 4 oz ground beef", "ground beef", "1 lb 4 oz", ""],
+    ["2 pounds 8 ounces potatoes, peeled", "potatoes", "2 pounds 8 ounces", ", peeled"],
+    ["1 kg 200 g flour", "flour", "1 kg 200 g", ""],
     ["200 grams flour", "flour", "200 grams", ""],
     ["1 envelope yeast", "yeast", "1 envelope", ""],
     // Another thing in the shop, whatever a cook could do at home.
@@ -110,7 +114,6 @@ describe("an Ingredient as an Item", () => {
   // Half of the amount beside the rest of the line would be a wrong amount.
   it.each([
     "2 eggs + 1 yolk",
-    "1 lb 4 oz ground beef",
     "2 cups plus 1 tablespoon flour",
     "1 tbsp + 1 tsp oil",
     "3 tbsp butter, plus 1 tbsp",
@@ -131,8 +134,8 @@ describe("an Ingredient as an Item", () => {
     expect(amount).toBeUndefined();
     const { amount: long } = toBuy(`1 cup (${"a lot ".repeat(40)}) milk`);
     expect(long!.length).toBeLessThanOrEqual(MAX_ITEM_AMOUNT);
-    const [onions] = thingsToBuy("1 onion\n".repeat(100), []);
-    expect(onions.amount).toMatch(/^1 \+ 1 \+ .*…$/);
+    const [onions] = thingsToBuy(Array.from({ length: 100 }, (_, i) => `1 can (${i + 1} oz) onions`).join("\n"), []);
+    expect(onions.amount).toMatch(/^1 can \(1 oz\) \+ 1 can \(2 oz\) \+ .*…$/);
     expect(onions.amount!.length).toBeLessThanOrEqual(MAX_ITEM_AMOUNT);
   });
 });
@@ -145,13 +148,33 @@ describe("the longest text", () => {
     thingsToBuy(text, []);
     expect(performance.now() - start).toBeLessThan(1_000);
   });
+
+  // Longer than a Family's own Recipes together: 40 Meals with 60 lines each, no two alike.
+  it("of two weeks is read at once", () => {
+    const sources = Array.from({ length: 40 }, (_, meal) => ({ times: 1.5, ingredients: Array.from({ length: 60 }, (_, line) => `1 1/2 cups thing ${"abcdefgh"[line % 8]}${line}x${meal}, finely chopped`).join("\n") }));
+    const onList = Array.from({ length: 200 }, (_, i) => `other thing ${i}`);
+    const start = performance.now();
+    expect(thingsOf(sources, onList)).toHaveLength(2_400);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
 });
 
 describe("what a Recipe needs", () => {
   const all = (ingredients: string, onList: string[] = []) => thingsToBuy(ingredients, onList).map(({ name, amount }) => (amount === undefined ? name : `${name}: ${amount}`));
 
-  it("names each thing once, with every amount beside the other", () => {
-    expect(all("2 onions, chopped\nFor the sauce:\n1 onion\n1 cup milk\nSalt\n1 tsp salt\nMilk")).toEqual(["onions: 2 + 1", "milk: 1 cup", "Salt: 1 tsp"]);
+  it("names each thing once, with all that its lines need together", () => {
+    expect(all("2 onions\nFor the sauce:\n1 onion, chopped\n1 cup milk\nSalt\n1 tsp salt\nMilk\n1 can tomatoes\n200 g tomatoes")).toEqual(["onions: 3", "milk: 1 cup + some", "Salt: 1 tsp + some", "tomatoes: 1 can + 200 g"]);
+    expect(all("Salt\nSalt, to taste\nsalt")).toEqual(["Salt"]);
+  });
+
+  it("calls a thing by the word for many of it, once a line does", () => {
+    expect(all("1 onion\n2 onions\n1 cherry\n10 cherries")).toEqual(["onions: 3", "cherries: 11"]);
+    expect(all("1 onion\n2 onions", ["Onion"])).toEqual(["Onion: 3"]);
+  });
+
+  it("says how many times a line is needed whose numbers it does not understand", () => {
+    expect(all("2 eggs + 1 yolk\n2 eggs + 1 yolk\nJuice of 1 lemon")).toEqual(["2 eggs + 1 yolk: × 2", "Juice of 1 lemon"]);
+    expect(all("5-spice powder\n5-spice powder\nParsley\nParsley")).toEqual(["5-spice powder", "Parsley"]);
   });
 
   it("is pepper as well as peppers", () => {
@@ -182,6 +205,23 @@ describe("what a Recipe needs", () => {
     const began = performance.now();
     expect(all(things.join("\n"), onList)).toEqual(things);
     expect(performance.now() - began).toBeLessThan(1_000);
+  });
+
+  it("is worked out for several Recipes together, each for as many as eat", () => {
+    const soup = "2 onions\n1 cup lentils\nSalt\nJuice of 1 lemon";
+    const things = thingsOf([{ ingredients: soup, times: 1 }, { ingredients: "1 onion, sliced\n500 g pasta\nSalt", times: 1.5 }, { ingredients: soup, times: 1.5 }], []);
+    expect(things.map(({ name, amount }) => [name, amount])).toEqual([
+      ["onions", "7"],
+      ["lentils", "2 1/2 cups"],
+      ["Salt", undefined],
+      ["Juice of 1 lemon", "× 2 1/2"],
+      ["pasta", "750 g"],
+    ]);
+    // Which Recipe wants what, as it is written there.
+    expect(things[0].wants).toEqual([{ source: 0, times: 1, amount: "2" }, { source: 1, times: 1.5, amount: "1" }, { source: 2, times: 1.5, amount: "2" }]);
+    expect(things[2].wants).toEqual([{ source: 0, times: 1 }, { source: 1, times: 1.5 }, { source: 2, times: 1.5 }]);
+    expect(things.map(({ number }) => number)).toEqual([1, 2, 3, 4, 5]);
+    expect(thingsOf([], [])).toEqual([]);
   });
 
   it("is something that the Shopping List takes, for each made-up Recipe", () => {
