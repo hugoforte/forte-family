@@ -11,7 +11,7 @@ import { MORNINGS } from "./lib/taskNotices";
 import { GIVEN_AFTER, WORTH_FOR, type ReminderSettings } from "./lib/taskReminders";
 import { sortAtOf } from "./lib/taskRules";
 import { MAX_ATTEMPTS, RETRY_AFTER_MS } from "./pushNode";
-import { add, approve, change, everybody, MILK, newest, put, putProject, read, refusal, setAccess, type Family, type Person, type Row } from "./test.tasks";
+import { add, approve, change, everybody, MILK, newest, put, putProject, read, refusal, setAccess, toldOf, type Family, type Person, type Row } from "./test.tasks";
 
 // A status is what it answers a device with; "none" is no answer at all, though
 // it has the message.
@@ -363,6 +363,12 @@ describe("at the time of a Task", () => {
     "is opened again": async (f) => f.as.sam.mutation(api.tasks.tick, { taskId: await sams(f, { ...atTime(9, 4), status: "done", doneAt: at(8) }), done: false }),
     "is skipped until then": async (f) => f.as.pat.mutation(api.tasks.skip, { taskId: await sams(f, { ...atTime(9, 4), dueDay: TODAY - 1 }, "day"), version: 1 }),
     "comes after one that is done": async (f) => f.as.sam.mutation(api.tasks.tick, { taskId: await sams(f, { ...atTime(9, 4), dueDay: TODAY - 1 }, "day"), done: true }),
+    // In there it was for Anyone, and on nobody's list.
+    "leaves a Project that they no longer see": async (f) => {
+      const projectId = await putProject(f, "deck", { ownerId: f.ids.pat, shownTo: "everyone" });
+      await add(f, "sam", { ...atTime(9, 4), projectId, shownTo: "everyone" });
+      await f.as.pat.mutation(api.projects.change, { projectId, version: 1, name: "Deck", color: "teal", sections: [], shownTo: "owner", ...(await toldOf(f, projectId)) });
+    },
     "is there when they turn it on": async (f) => {
       await settle(f, "sam", { atTime: false });
       await sams(f, atTime(9, 4));
@@ -386,6 +392,30 @@ describe("at the time of a Task", () => {
       expect(got()).toEqual(["Mon 9:04 on 2: A Task is due"]);
     });
   }
+
+  it("one that comes to be due right before the next look is told on the minute too", async () => {
+    const f = await family();
+    await settle(f, "pat", { atTime: true });
+    await clockTo(f, at(9, 0) + 1000);
+    for (const minute of [5, 14]) await add(f, "pat", { ...atTime(9, minute), assigneeId: f.ids.pat });
+    await clockTo(f, at(12));
+    expect(got()).toEqual(["Mon 9:05 on 1: A Task is due", "Mon 9:14 on 1: A Task is due"]);
+  });
+
+  it("those of a Member who is removed are told on the minute to the Parent who has them then, with one job for each minute", async () => {
+    const f = await family();
+    await settle(f, "pat", { atTime: true });
+    await clockTo(f, at(9, 1));
+    for (let i = 0; i < 5; i++) {
+      await put(f, `shared ${i}`, { ownerId: f.ids.alex, assigneeId: f.ids.alex, shownTo: "everyone", ...atTime(9, 4) });
+      await put(f, `given ${i}`, { ownerId: f.ids.pat, assigneeId: f.ids.alex, shownTo: "everyone", ...atTime(9, 5) });
+    }
+    await put(f, "private", { ownerId: f.ids.alex, assigneeId: f.ids.alex, shownTo: "owner", ...atTime(9, 6) });
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.alex });
+    expect((await pending(f)).filter(({ name }) => name.startsWith("taskReminders")).map(({ scheduledTime }) => scheduledTime)).toEqual([at(9, 4), at(9, 5)]);
+    await clockTo(f, at(12));
+    expect(got()).toEqual(["Mon 9:04 on 1: 5 Tasks are due", "Mon 9:05 on 1: 5 Tasks are due"]);
+  });
 
   it("one that is due before the next look needs no job when nobody is to hear of it then", async () => {
     const f = await family();

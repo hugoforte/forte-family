@@ -37,7 +37,7 @@ describe("the way to a table of Tasks", () => {
   it("is asked for by these files only", () => {
     const importers = (name: string) => Object.keys(sources).filter((path) => new RegExp(`from "(\\./|\\.\\./)*(lib/)?${name}"`).test(sources[path]));
     expect(importers("taskAccess").sort()).toEqual(["lib/projects.ts", "lib/taskImports.ts", "lib/taskReminders.ts", "lib/tasks.ts", "projects.ts", "tasks.ts"]);
-    expect(importers("taskReminders").sort()).toEqual(["lib/tasks.ts", "members.ts", "push.ts", "taskReminders.ts"]);
+    expect(importers("taskReminders").sort()).toEqual(["lib/projects.ts", "lib/tasks.ts", "members.ts", "push.ts", "taskReminders.ts"]);
     expect(importers("taskImports").sort()).toEqual(["lib/tasks.ts", "members.ts", "taskImports.ts"]);
     expect(importers("tasks").sort()).toEqual(["lib/projects.ts", "lib/proposals.ts", "lib/taskImports.ts", "members.ts", "seed.ts", "tasks.ts"]);
     expect(importers("projects").sort()).toEqual(["lib/proposals.ts", "members.ts", "projects.ts", "seed.ts"]);

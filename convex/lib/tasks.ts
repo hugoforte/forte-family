@@ -744,6 +744,7 @@ export async function releaseTasksOf(ctx: MutationCtx, member: Leaver, parent: D
     if (room <= 0) return;
     const found = await tasks.take(room);
     for (const task of found) await ctx.db.patch("tasks", task._id, { ...what, version: task.version + 1 });
+    await noteDue(ctx, ...found.map((task) => ({ ...task, ...what })));
     room -= found.length;
   };
   const toParent = { ownerId: parent._id };
