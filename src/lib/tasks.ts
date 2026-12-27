@@ -3,25 +3,17 @@
 // same on every device. One with a time is due at one moment, which another
 // clock may show on another day. The time zone is the device's, handed in.
 import { ConvexError } from "convex/values";
-import { atMinutes, dayOf, isTimeZone, minutesOfDay } from "../../convex/lib/repeat";
+import { dayOf, minutesOfDay } from "../../convex/lib/repeat";
 import { EVERY_NAMES, nextDay, type TaskRule } from "../../convex/lib/taskRepeats";
-import { whoSees, type ProjectColor, type ShownTask, type TaskShownTo } from "../../convex/lib/taskRules";
+import { dueIn, inPlace, putBeside, soonestFirst, whoSees, type Due, type MoveTask, type ProjectColor, type ShownTask, type TaskShownTo } from "../../convex/lib/taskRules";
 import { agoText, fromDateInput, toDateInput } from "./time";
 
 const DAY_MS = 24 * 60 * 60_000;
 
-export type Due = { dueDay?: number; dueMinutes?: number; timeZone?: string };
-
-// The day it is due here, and the moment when it has one.
-function dueHere({ dueDay, dueMinutes, timeZone }: Due, zone: string): { day: number; at?: number } | undefined {
-  if (dueDay === undefined) return undefined;
-  if (dueMinutes === undefined || timeZone === undefined || !isTimeZone(timeZone)) return { day: dueDay };
-  const at = atMinutes(dueDay, dueMinutes, timeZone);
-  return { day: dayOf(at, zone), at };
-}
+export type { Due };
 
 export function isLate(task: Due, now: number, zone: string): boolean {
-  const due = dueHere(task, zone);
+  const due = dueIn(task, zone);
   if (!due) return false;
   return due.at === undefined ? due.day < dayOf(now, zone) : due.at < now;
 }
@@ -34,7 +26,7 @@ const GROUPS = ["Late", "Today", "Next 7 days", "Later", "No date"] as const;
 export type GroupName = (typeof GROUPS)[number];
 
 function groupOf(task: Due, now: number, zone: string): GroupName {
-  const due = dueHere(task, zone);
+  const due = dueIn(task, zone);
   if (!due) return "No date";
   if (isLate(task, now, zone)) return "Late";
   const days = due.day - dayOf(now, zone);
@@ -48,44 +40,64 @@ export function groupsOf<T extends Due>(tasks: readonly T[], now: number, zone: 
   return GROUPS.map((name) => ({ name, tasks: inOrder.filter((task) => groupOf(task, now, zone) === name) })).filter(({ tasks }) => tasks.length > 0);
 }
 
-// What has no day comes last.
-function soonestFirst<T extends Due>(tasks: readonly T[], zone: string): T[] {
-  const never = Number.MAX_SAFE_INTEGER;
-  const place = (task: T) => {
-    const due = dueHere(task, zone);
-    return due ? [due.day, due.at ?? never] : [never, never];
-  };
-  return tasks
-    .map((task) => ({ task, place: place(task) }))
-    .sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1])
-    .map(({ task }) => task);
-}
+export type Orders = readonly { sectionId: string; taskIds: readonly string[] }[];
 
 // The parts of a Project: first the Tasks in no section, when there are any, or
 // when it has no sections at all, then each section in the order of the Project,
-// also one that holds nothing. One whose section is gone is in none.
-export function sectionsOf<T extends Due & { sectionId?: string }>(tasks: readonly T[], sections: readonly { id: string; name: string }[], zone: string): { id: string; name: string; tasks: T[] }[] {
-  const inOrder = soonestFirst(tasks, zone);
-  const loose = inOrder.filter((task) => !sections.some(({ id }) => id === task.sectionId));
+// also one that holds nothing. One whose section is gone is in none. The Tasks of
+// each stand in the order that somebody gave them there, or by due day.
+export function sectionsOf<T extends Due & { _id: string; sectionId?: string }>(
+  tasks: readonly T[],
+  sections: readonly { id: string; name: string }[],
+  zone: string,
+  orders: Orders = [],
+): { id: string; name: string; tasks: T[] }[] {
+  const standing = (id: string, those: T[]) => inPlace(those, zone, orders.find(({ sectionId }) => sectionId === id)?.taskIds);
+  const loose = tasks.filter((task) => !sections.some(({ id }) => id === task.sectionId));
   return [
-    ...(loose.length > 0 || sections.length === 0 ? [{ id: "", name: sections.length === 0 ? "To do" : "In no section", tasks: loose }] : []),
-    ...sections.map(({ id, name }) => ({ id, name, tasks: inOrder.filter((task) => task.sectionId === id) })),
+    ...(loose.length > 0 || sections.length === 0 ? [{ id: "", name: sections.length === 0 ? "To do" : NO_SECTION, tasks: standing("", loose) }] : []),
+    ...sections.map(({ id, name }) => ({ id, name, tasks: standing(id, tasks.filter((task) => task.sectionId === id)) })),
   ];
 }
+export const NO_SECTION = "In no section";
+
+// A Project as it is once a move is made, by the same rules as the backend has: the
+// page shows that at once, before it is saved. One that cannot be made, because the
+// Task is not here or the one beside it is not, changes nothing.
+type Movable = Due & { _id: string; sectionId?: string; createdAt: number };
+type OnBoard = { tasks: Movable[]; done: Movable[]; orders: { sectionId: string; taskIds: string[] }[] };
+export function afterMove<P extends OnBoard>(project: P, { taskId, sectionId, beside, timeZone }: Omit<MoveTask, "projectId">): P {
+  const task = project.tasks.find(({ _id }) => _id === taskId);
+  if (!task) return project;
+  const from = task.sectionId ?? "";
+  const to = sectionId === undefined ? from : (sectionId ?? "");
+  const tasks = project.tasks.map((one) => (one === task ? { ...one, sectionId: to || undefined } : one));
+  const left = project.orders.map((order) => (to !== from && order.sectionId === from ? { ...order, taskIds: order.taskIds.filter((id) => id !== taskId) } : order));
+  const there = asAdded([...tasks, ...project.done].filter((one) => (one.sectionId ?? "") === to));
+  const taskIds = beside ? putBeside(there, timeZone, left.find((order) => order.sectionId === to)?.taskIds, taskId, beside) : null;
+  if (taskIds === undefined) return project;
+  return { ...project, tasks, orders: taskIds ? [...left.filter((order) => order.sectionId !== to), { sectionId: to, taskIds }] : left };
+}
+
+// Those that are due alike stand in the order in which they were added.
+export const asAdded = <T extends { createdAt: number }>(tasks: readonly T[]): T[] => [...tasks].sort((a, b) => a.createdAt - b.createdAt);
 
 // --- Words. -------------------------------------------------------------------
 
 const yearOf = (day: number) => new Date(day * DAY_MS).getUTCFullYear();
+// Made once: a page with 500 Tasks asks for one for each of them.
+const inYear = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+const withYear = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 function dayWords(day: number, today: number): string {
   const near = { [-1]: "Yesterday", 0: "Today", 1: "Tomorrow" }[day - today];
   if (near) return near;
-  return new Date(day * DAY_MS).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(yearOf(day) !== yearOf(today) && { year: "numeric" }), timeZone: "UTC" });
+  return (yearOf(day) === yearOf(today) ? inYear : withYear).format(day * DAY_MS);
 }
 
 // "Tomorrow, 4:00 PM", and nothing for a Task without a day.
 export function dueText(task: Due, now: number, zone: string): string {
-  const due = dueHere(task, zone);
+  const due = dueIn(task, zone);
   if (!due) return "";
   const day = dayWords(due.day, dayOf(now, zone));
   return due.at === undefined ? day : `${day}, ${new Date(due.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: zone })}`;
@@ -132,7 +144,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 // By this device's clock.
 export function typedDue(task: Due, zone: string): TypedDue {
-  const due = dueHere(task, zone);
+  const due = dueIn(task, zone);
   if (!due) return { day: "", time: "" };
   if (due.at === undefined) return { day: toDateInput(due.day), time: "" };
   const minutes = minutesOfDay(due.at, zone);

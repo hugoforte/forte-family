@@ -35,6 +35,7 @@ const OTHER_TABLES = [
   "rewards",
   "taskDetails",
   "taskImports",
+  "taskOrders",
   "taskReminders",
   "taskRepeats",
   "tasks",

@@ -1,11 +1,12 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { CalendarDot } from "../design/calendarUi";
 import { Icon } from "../design/Icon";
 import { useNow } from "../design/notices";
-import { doneText, dueText, everyText, isLate, seenText } from "../lib/tasks";
+import { asAdded, doneText, dueText, everyText, isLate, seenText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
+import type { ProjectView } from "./taskList";
 import { useTicks, type ListName, type TaskRow } from "./taskTicks";
 
 // What the lists of Tasks, a Project's page and the page of one Task share.
@@ -55,12 +56,15 @@ function whoText({ assignee, owner }: TaskRow, viewerId: string, list: ListName)
   return list === "mine" ? "" : "You";
 }
 
+// What a Task on a board has more than one on a list: a button at the end of its
+// line, what that opens under the line, and how it looks while a card is dragged.
+export type Card = { button: ReactNode; below: ReactNode; mayMove: boolean; isDragged: boolean; drop?: "before" | "after" };
+
 // One Task of a list: its tick, and all the rest as the way to its page. Where
 // the tick is not the viewer's to set, its page says what they can do.
-function TaskLine({ row, viewer, list, onTick }: { row: TaskRow; viewer: Doc<"members">; list: ListName; onTick: OnTick }) {
+function TaskLine({ row, viewer, list, zone, card, onTick }: { row: TaskRow; viewer: Doc<"members">; list: ListName; zone: string; card?: Card; onTick: OnTick }) {
   const { held, undo } = useTicks();
   const now = useNow();
-  const zone = deviceTimeZone();
   const change = held.get(row._id);
   const isDone = change?.done ?? row.isDone;
   const inProject = list !== "mine" && list !== "everyone";
@@ -76,8 +80,8 @@ function TaskLine({ row, viewer, list, onTick }: { row: TaskRow; viewer: Doc<"me
     row.hasNotes ? "Notes" : "",
     row.shownTo === "everyone" || inProject ? "" : seenText(row, viewer),
   ].filter(Boolean);
-  return (
-    <li data-task={row._id} data-done={row.isDone} className="task-row">
+  const parts = (
+    <>
       {row.tick === "allow" ? <TickBox title={row.title} isDone={isDone} onTick={onTick} /> : <span className="tick-gap" />}
       <Link to={`/tasks/task/${row._id}`} state={inProject ? { project: list } : undefined} className="task-link">
         <span dir="auto" className={`row-title ${isDone ? "done-text" : ""}`}>
@@ -93,6 +97,20 @@ function TaskLine({ row, viewer, list, onTick }: { row: TaskRow; viewer: Doc<"me
         {details.length > 0 && <span className="meta subline">{details.join(" · ")}</span>}
       </Link>
       {change?.done && <UndoButton title={row.title} onUndo={() => undo(row._id)} />}
+      {card?.button}
+    </>
+  );
+  if (!card) {
+    return (
+      <li data-task={row._id} data-done={row.isDone} className="task-row">
+        {parts}
+      </li>
+    );
+  }
+  return (
+    <li data-task={row._id} data-done={row.isDone} data-grab={card.mayMove || undefined} data-dragged={card.isDragged || undefined} data-drop={card.drop} className="card compact board-card">
+      <div className="task-row">{parts}</div>
+      {card.below}
     </li>
   );
 }
@@ -100,10 +118,14 @@ function TaskLine({ row, viewer, list, onTick }: { row: TaskRow; viewer: Doc<"me
 // The Tasks of a page with lists. `frame` goes around all of them, `rowsOf` gives
 // those of its open or its done part as they stand there now, and `line` draws
 // one.
-export function useTaskRows(list: ListName, viewer: Doc<"members">) {
+export function useTaskRows(list: ListName, viewer: Doc<"members">, view: ProjectView = "list") {
   const { held, tick } = useTicks();
-  const { frame, hasMoved } = useHasMoved(list);
+  const { frame, hasMoved } = useHasMoved(`${view} ${list}`);
   const here = [...held.values()].filter((change) => change.list === list);
+  // Once for all of them: a browser takes its time to say it. And again with the
+  // clock, because a device can come to another one.
+  useNow();
+  const zone = deviceTimeZone();
   return {
     frame,
     // A row that was just ticked stays in the part of the list where it stood: the
@@ -111,31 +133,33 @@ export function useTaskRows(list: ListName, viewer: Doc<"members">) {
     // that are due alike, and the done ones have the last one first.
     rowsOf: (rows: TaskRow[], part: "open" | "done"): TaskRow[] => {
       const now = [...rows.filter((row) => !here.some((change) => change.row._id === row._id)), ...here.filter((change) => change.stoodIn === part).map((change) => change.row)];
-      return now.sort((a, b) => (part === "open" ? a.createdAt - b.createdAt : (b.doneAt ?? 0) - (a.doneAt ?? 0)));
+      return part === "open" ? asAdded(now) : now.sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
     },
-    line: (row: TaskRow) => <TaskLine key={row._id} row={row} viewer={viewer} list={list} onTick={(isTap) => tick(row, list, isTap && hasMoved(row._id))} />,
+    line: (row: TaskRow, card?: Card) => <TaskLine key={row._id} row={row} viewer={viewer} list={list} zone={zone} card={card} onTick={(isTap) => tick(row, list, isTap && hasMoved(row._id))} />,
   };
 }
 
 // A tap this soon after a row came to its place, or was ticked by somebody else,
 // was aimed at what was there before.
-const SETTLES_MS = 700;
+export const SETTLES_MS = 700;
 // The boxes of two rows are further apart than this, in pixels: a row that moves
 // by less cannot have come under a finger that was over another one.
 const STAYS = 40;
 
 // Says of a Task on the page whether it just moved or changed there. A list that
 // was just opened or picked has nothing that did.
-function useHasMoved(list: ListName) {
+function useHasMoved(list: string) {
   const frame = useRef<HTMLDivElement>(null);
-  const seen = useRef({ list, rows: new Map<string, { top: number; isDone: string | undefined; at: number }>() });
+  const seen = useRef({ list, rows: new Map<string, { top: number; column: string | undefined; isDone: string | undefined; at: number }>() });
   // After every render: any row above one can have come or gone.
   useLayoutEffect(() => {
     const before = seen.current.list === list ? seen.current.rows : new Map<string, never>();
     const rows = [...(frame.current?.querySelectorAll<HTMLElement>("[data-task]") ?? [])].map((row) => {
-      const now = { top: row.getBoundingClientRect().top + window.scrollY, isDone: row.dataset.done, at: before.size > 0 ? Date.now() : 0 };
+      // Of a board: its scroll moves the columns, and no card in them.
+      const column = row.closest<HTMLElement>("[data-section]")?.dataset.section;
+      const now = { top: row.getBoundingClientRect().top + window.scrollY, column, isDone: row.dataset.done, at: before.size > 0 ? Date.now() : 0 };
       const was = before.get(row.dataset.task!);
-      return [row.dataset.task!, was && was.isDone === now.isDone && Math.abs(was.top - now.top) < STAYS ? was : now] as const;
+      return [row.dataset.task!, was && was.isDone === now.isDone && was.column === now.column && Math.abs(was.top - now.top) < STAYS ? was : now] as const;
     });
     seen.current = { list, rows: new Map(rows) };
   });

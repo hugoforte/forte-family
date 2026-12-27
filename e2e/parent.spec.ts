@@ -634,6 +634,93 @@ test("a Parent makes a Project with sections, adds to it, ticks, finishes it, op
   await expect(page.getByRole("link", { name: new RegExp(`^${name}`) })).toHaveCount(0);
 });
 
+test("a Parent moves Tasks on the board of a Project by button, by keyboard and with a mouse, and finds the order again", async ({ page }) => {
+  const name = `Tidy the garage ${Date.now()}`;
+  await page.goto("/tasks/projects");
+  await page.getByRole("button", { name: "New Project" }).click();
+  const form = page.getByRole("form", { name: "New Project" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByLabel("Who sees it").selectOption({ label: "Only me" });
+  await form.getByRole("button", { name: "Add a section" }).click();
+  await expect(form.getByRole("textbox", { name: "Section 1" })).toBeFocused();
+  await page.keyboard.type("Sort");
+  await page.keyboard.press("Enter");
+  await expect(form.getByRole("textbox", { name: "Section 2" })).toBeFocused();
+  await page.keyboard.type("Give away");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("link", { name: new RegExp(`^${name}`) }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const titles = (section: string) => page.getByRole("list", { name: section }).getByRole("link");
+  const add = page.getByRole("form", { name: "Add a Task" });
+  const added: RegExp[] = [];
+  for (const title of ["Bikes", "Paint cans", "Old toys"]) {
+    await add.getByRole("textbox", { name: "Add a Task" }).fill(title);
+    await add.getByLabel("Section").selectOption({ label: "Sort" });
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    added.push(new RegExp(`^${title}`));
+    await expect(titles("Sort")).toHaveText(added);
+  }
+  await expectPhoneLayout(page);
+
+  // By keyboard: the focus stays, and what was done is said.
+  const said = (text: string) => expect(page.getByRole("status").filter({ hasText: text })).toHaveCount(1);
+  await page.getByRole("button", { name: "Move: Old toys" }).focus();
+  await page.keyboard.press("Enter");
+  const up = page.getByRole("group", { name: "Move “Old toys”" }).getByRole("button", { name: "Up" });
+  await expect(up).toBeVisible();
+  await expectPhoneLayout(page);
+  await up.focus();
+  await page.keyboard.press("Enter");
+  await said("“Old toys” moved: 2 of 3 in “Sort”.");
+  await expect(up).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(titles("Sort")).toHaveText([/^Old toys/, /^Bikes/, /^Paint cans/]);
+  await expect(up).toHaveAttribute("aria-disabled", "true");
+
+  // To another section, whose column is out of sight on a phone.
+  await page.getByRole("button", { name: "Move to Give away" }).click();
+  await said("“Old toys” moved: 1 of 1 in “Give away”.");
+  await expect(titles("Give away")).toHaveText([/^Old toys/]);
+  await expect(page.getByRole("button", { name: "Move: Old toys" })).toBeFocused();
+
+  // With a mouse, below the one that is there.
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.getByRole("link", { name: /^Bikes/ }).hover();
+  await page.mouse.down();
+  const other = (await page.getByRole("list", { name: "Give away" }).getByRole("listitem").boundingBox())!;
+  await page.mouse.move(other.x + other.width / 2, other.y + other.height - 4, { steps: 8 });
+  await page.mouse.up();
+  await said("“Bikes” moved: 2 of 2 in “Give away”.");
+  await expect(titles("Give away")).toHaveText([/^Old toys/, /^Bikes/]);
+  await expect(page).toHaveURL(/\/tasks\/project\/[^/]+$/);
+
+  await page.getByRole("button", { name: "Move: Bikes" }).click();
+  await page.getByRole("button", { name: "Up", exact: true }).click();
+  await expect(titles("Give away")).toHaveText([/^Bikes/, /^Old toys/]);
+  // A move shows before it is saved. A new Task shows after that, and what is sent
+  // first is saved first. It stands behind what has a place.
+  await add.getByRole("textbox", { name: "Add a Task" }).fill("Spare tent");
+  await add.getByLabel("Section").selectOption({ label: "Give away" });
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  const all = [/^Bikes/, /^Old toys/, /^Spare tent/];
+  await expect(titles("Give away")).toHaveText(all);
+
+  // The device knows that it was the board, and the list has the same order.
+  await page.reload();
+  await expect(titles("Give away")).toHaveText(all);
+  await expect(page.getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Move: / })).toHaveCount(0);
+  await expect(titles("Give away")).toHaveText(all);
+
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("status").filter({ hasText: `“${name}” was deleted.` })).toBeVisible();
+});
+
 test("a Parent pastes a list, sees what comes of it, brings it in, and takes back what nobody has ticked since", async ({ page }) => {
   // Previews keep their data between runs, so each run brings in its own words.
   const run = Date.now();
@@ -648,8 +735,13 @@ test("a Parent pastes a list, sees what comes of it, brings it in, and takes bac
   await expect(form.getByRole("list", { name: "Left out" }).getByRole("listitem")).toHaveCount(3);
   await expect(form).toContainText("Seen by: Only you.");
   await expectPhoneLayout(page);
-  await form.getByRole("button", { name: "Bring in 3 Tasks" }).click();
-  await expect(said("3 Tasks came in.")).toBeVisible();
+  // The page brings nothing in before it knows what is there already, and says so. A
+  // test can be quicker than that answer, so it presses again until the list is in.
+  const bringIn = form.getByRole("button", { name: "Bring in 3 Tasks" });
+  await expect(async () => {
+    if (await bringIn.isVisible()) await bringIn.click({ timeout: 500 });
+    await expect(said("3 Tasks came in.")).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 15_000 });
 
   // The same again adds nothing.
   await form.getByRole("textbox", { name: "Your list, one Task a line" }).fill(`${tape}\n${rope}\n${hooks}`);

@@ -12,6 +12,7 @@ import { ProjectDot } from "../design/tasksUi";
 import { userMessage } from "../lib/errors";
 import { countText, sectionsOf, seenText, tasksText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
+import { Board, SortByDay } from "./Board";
 import { NewTaskForm } from "./NewTaskForm";
 import { useFormOnPage } from "./openForm";
 import { toldOf, useOpenProject, type Project } from "./openProject";
@@ -19,13 +20,18 @@ import { OtherProject, ProjectForm, useOtherProject } from "./ProjectForm";
 import { PROJECTS_PATH } from "./Projects";
 import { Waiting } from "./Task";
 import { you } from "./TaskFacts";
-import { useTaskPage } from "./taskList";
+import { useProjectView, useTaskPage, type ProjectView } from "./taskList";
+import { MoveNews, useMoves } from "./taskMoves";
 import { TickProblem, useTaskRows } from "./TaskRows";
 import { DoneTasks } from "./Tasks";
 import { useTicks } from "./taskTicks";
 
 const PROPOSED = "Sent to a Parent as a Proposal.";
 const DONE_SHOWN = 20;
+const VIEWS: { view: ProjectView; name: string }[] = [
+  { view: "list", name: "List" },
+  { view: "board", name: "Board" },
+];
 
 // One Project, with its Tasks by section. As for a Task, only the page has its
 // name: not the address, the document or the history.
@@ -166,7 +172,9 @@ type ViewProps = { project: Project; viewer: Doc<"members">; pathname: string; o
 function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, onShowDone }: ViewProps) {
   const { message, typed, isSending } = useTaskPage(pathname);
   const { said, unsaved } = useTicks();
-  const { frame, rowsOf, line } = useTaskRows(project._id, viewer);
+  const [view, setView] = useProjectView(viewer._id);
+  const { frame, rowsOf, line } = useTaskRows(project._id, viewer, view);
+  const moves = useMoves(project);
   const other = useOtherProject(project._id);
   const { isFinished } = project;
   const hasMoreDone = project.done.length < project.doneCount;
@@ -179,7 +187,8 @@ function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, on
     isAsked.current = false;
     if (document.activeElement === document.body) doneHeading.current?.focus({ preventScroll: true });
   }, [hasMoreDone]);
-  const parts = sectionsOf(rowsOf(project.tasks, "open"), project.sections, deviceTimeZone());
+  const parts = sectionsOf(rowsOf(project.tasks, "open"), project.sections, deviceTimeZone(), project.orders);
+  const done = rowsOf(project.done, "done");
   const facts = [project.owner && `Owner: ${you(project.owner, viewer)}`, `Seen by: ${seenText({ shownTo: project.shownTo, project }, viewer)}`, countText(project)].filter(Boolean);
   return (
     <>
@@ -192,23 +201,43 @@ function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, on
       </p>
       <PageMessage message={message} takesFocus />
       <p role="status" className="sr-only">{said}</p>
-      <NoConnection saving={(unsaved || isSending) && "No connection. What you changed is saved as soon as there is one: keep this page open."} />
+      <NoConnection saving={(unsaved || isSending || moves.isMoving) && "No connection. What you changed is saved as soon as there is one: keep this page open."} />
       {isFinished && <p role="status" className="form-msg status-msg">This Project is finished. Its open Tasks are on no other list.</p>}
-      <div ref={frame} className="columns">
-        <div className="col">
-          {project.add !== "refuse" && (!isFinished || typed.title.trim() !== "") && <NewTaskForm viewer={viewer} asks={project.add === "propose"} pathname={pathname} into={{ project }} />}
-          {parts.map(({ id, name, tasks }) => (
-            <div key={id} className="section">
-              <h2 dir="auto">{name}</h2>
-              {tasks.length === 0 && (id === "" ? <Empty icon="tasks">Nothing to do.</Empty> : <p className="meta">Nothing here.</p>)}
-              <ul aria-label={name} className="list">
-                {tasks.map(line)}
-              </ul>
-            </div>
+      <div className="section-head">
+        <div role="group" aria-label="Show the Tasks as" className="chips">
+          {VIEWS.map(({ view: one, name }) => (
+            <button key={one} type="button" aria-pressed={one === view} onClick={() => setView(one)} className={`btn ${one === view ? "btn-primary" : "btn-secondary"}`}>
+              {name}
+            </button>
           ))}
         </div>
+        {/* They are far below the columns, or the lists. */}
+        {done.length > 0 && (
+          <button type="button" onClick={() => doneHeading.current?.focus()} className="btn btn-quiet btn-accent">
+            Go to what is done
+          </button>
+        )}
+      </div>
+      <div ref={frame} className={view === "board" ? "contents" : "columns"}>
         <div className="col">
-          <DoneTasks name="Done" tasks={rowsOf(project.done, "done")} line={line} heading={doneHeading} />
+          {project.add !== "refuse" && (!isFinished || typed.title.trim() !== "") && <NewTaskForm viewer={viewer} asks={project.add === "propose"} pathname={pathname} into={{ project }} />}
+          {view === "board" ? (
+            <Board project={project} parts={parts} line={line} moves={moves} />
+          ) : (
+            parts.map((part) => (
+              <div key={part.id} className="section">
+                <h2 dir="auto" tabIndex={-1}>{part.name}</h2>
+                {part.tasks.length === 0 && (part.id === "" ? <Empty icon="tasks">Nothing to do.</Empty> : <p className="meta">Nothing here.</p>)}
+                <ul aria-label={part.name} className="list">
+                  {part.tasks.map((row) => line(row))}
+                </ul>
+                <SortByDay project={project} part={part} moves={moves} />
+              </div>
+            ))
+          )}
+        </div>
+        <div className="col">
+          <DoneTasks name="Done" tasks={done} line={line} heading={doneHeading} />
           {hasMoreDone && (
             <button
               type="button"
@@ -241,6 +270,7 @@ function ProjectView({ project, viewer, pathname, onEdit, onFinish, onDelete, on
           </div>
         </div>
       </div>
+      <MoveNews moved={moves.moved} />
       <TickProblem />
     </>
   );

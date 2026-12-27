@@ -10,11 +10,11 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
-import { releaseProjectsOf, sweepProject, type AddProject, type ChangeProject } from "./lib/projects";
+import { releaseProjectsOf, sortSectionByDay, sweepProject, type AddProject, type ChangeProject } from "./lib/projects";
 import { applyOrPropose } from "./lib/proposals";
 import { listFinished, listProjects, listTasks, NO_SUCH_PROJECT, NO_SUCH_TASK, readProject } from "./lib/taskAccess";
 import { markOf, MAX_IN_PROJECT, MAX_OPEN_IN_PROJECT, MAX_OPEN_PROJECTS, MAX_OPEN_TASKS, MAX_SECTIONS, MAX_SUBTASKS, MAX_TASK_NOTES, MAX_TASK_TITLE, sortAtOf } from "./lib/taskRules";
-import { PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
+import { moveTaskIn, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
 import schema from "./schema";
 import { modules } from "./test.setup";
 import {
@@ -96,6 +96,9 @@ type ProjectFunction = {
   // and one is about no Project that is there.
   opens: "one" | "open" | "finished" | "none";
   changes?: true;
+  // One that is no Proposal for anybody: null for whoever may do it, and else a
+  // refusal. This is what it says to someone who sees the Project.
+  says?: (person: Person, key: Key, level: "act" | "suggest") => string | null;
 };
 const SHED = { name: "New-name", color: "blue", sections: [] } as const;
 const kind = (name: string, args: (projectId: string) => object) => (ctx: MutationCtx, caller: Caller, projectId: string) => applyOrPropose(ctx, caller, name, args(projectId));
@@ -135,6 +138,24 @@ const FUNCTIONS: Record<string, ProjectFunction> = {
     core: kind("project.delete", (projectId) => ({ projectId, version: 1, tasks: 2 })),
     opens: "one",
     changes: true,
+  },
+  "projects:moveTask": {
+    // The open Task in it, which is for Anyone, so that each who sees it moves it.
+    call: async (as, projectId) => {
+      const seen = await as.query(api.projects.project, { projectId, doneLimit: 20 }).catch(() => null);
+      return await as.mutation(api.projects.moveTask, { projectId, taskId: seen?.tasks[0]._id ?? "unknown", sectionId: "do", timeZone: "UTC" });
+    },
+    core: (ctx, caller, projectId) => moveTaskIn(ctx, caller, { projectId, taskId: "unknown", timeZone: "UTC" }),
+    opens: "one",
+    changes: true,
+    says: (_person, _key, level) => (level === "act" ? null : "This Task is not yours to move"),
+  },
+  "projects:sortByDay": {
+    call: (as, projectId) => as.mutation(api.projects.sortByDay, { projectId, sectionId: "buy" }),
+    core: (ctx, caller, projectId) => sortSectionByDay(ctx, caller, { projectId }),
+    opens: "one",
+    changes: true,
+    says: (person, key, level) => (level === "act" && (["pat", "alex"].includes(person) || key.startsWith(person)) ? null : "Only a Parent, or whoever added this Project, does this"),
   },
 };
 
@@ -197,7 +218,7 @@ describe("every function of Projects", () => {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
       if (args.type === "any") continue;
-      expect([name, Object.keys(args.value!).filter((arg) => !["limit", "doneLimit", "projectId", "finished", "version", "tasks", "which"].includes(arg))]).toEqual([name, []]);
+      expect([name, Object.keys(args.value!).filter((arg) => !["limit", "doneLimit", "projectId", "sectionId", "finished", "version", "tasks", "which"].includes(arg))]).toEqual([name, []]);
     }
   });
 
@@ -214,6 +235,10 @@ describe("every function of Projects", () => {
               if (!maySee(person, key)) {
                 expect([key, result]).toEqual([key, { refused: NO_SUCH_PROJECT }]);
                 expect(await everything(f.t)).toBe(before);
+              } else if (fn.says) {
+                const said = fn.says(person, key, "act");
+                expect([key, result]).toEqual([key, said && { refused: said }]);
+                if (said) expect(await everything(f.t)).toBe(before);
               } else if (fn.changes) expect([key, result]).toEqual([key, expect.objectContaining({ status: expect.stringMatching(/^(applied|proposed)$/) })]);
               else for (const word of [`Name-of-${key}`, `Buy-of-${key}`, `Title-of-${key}`, `Title-of-done-${key}`]) expect(JSON.stringify(result)).toContain(word);
             }
@@ -272,7 +297,9 @@ describe("every function of Projects", () => {
                     ? expect.anything()
                     : level === "see"
                       ? "Access to Tasks is See: no changes"
-                      : expect.objectContaining({ status: level === "suggest" || (fn.opens === "one" && key === "patsForEveryone") ? "proposed" : "applied" });
+                      : fn.says
+                        ? fn.says("sam", key, level)
+                        : expect.objectContaining({ status: level === "suggest" || (fn.opens === "one" && key === "patsForEveryone") ? "proposed" : "applied" });
             expect([level, key, said]).toEqual([level, key, expected]);
           }
         }

@@ -81,6 +81,7 @@ import type * as lib_shares from "../lib/shares.js";
 import type * as lib_taskAccess from "../lib/taskAccess.js";
 import type * as lib_taskImports from "../lib/taskImports.js";
 import type * as lib_taskNotices from "../lib/taskNotices.js";
+import type * as lib_taskOrders from "../lib/taskOrders.js";
 import type * as lib_taskReminders from "../lib/taskReminders.js";
 import type * as lib_taskRepeats from "../lib/taskRepeats.js";
 import type * as lib_taskRules from "../lib/taskRules.js";
@@ -191,6 +192,7 @@ declare const fullApi: ApiFromModules<{
   "lib/taskAccess": typeof lib_taskAccess;
   "lib/taskImports": typeof lib_taskImports;
   "lib/taskNotices": typeof lib_taskNotices;
+  "lib/taskOrders": typeof lib_taskOrders;
   "lib/taskReminders": typeof lib_taskReminders;
   "lib/taskRepeats": typeof lib_taskRepeats;
   "lib/taskRules": typeof lib_taskRules;

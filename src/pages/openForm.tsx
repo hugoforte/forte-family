@@ -69,10 +69,16 @@ export function useFormOnPage<Opened, Typed>({ form, unsaved, close }: OpenForm<
 
   const view = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(false);
+  // After every render: the page can still be loading when the form closes. Whoever
+  // went on elsewhere by then stays there.
   useLayoutEffect(() => {
-    if (!isHere && wasOpen.current && document.activeElement === document.body) view.current?.querySelector<HTMLElement>("[data-opens]")?.focus();
-    wasOpen.current = isHere;
-  }, [isHere]);
+    if (isHere) wasOpen.current = true;
+    if (isHere || !wasOpen.current) return;
+    const isFree = document.activeElement === document.body;
+    if (isFree && !view.current) return;
+    wasOpen.current = false;
+    if (isFree) view.current?.querySelector<HTMLElement>("[data-opens]")?.focus();
+  });
   return { isHere, isShown, view };
 }
 

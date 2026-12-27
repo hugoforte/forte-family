@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { atMinutes } from "../../convex/lib/repeat";
 import type { TaskEvery, TaskRule } from "../../convex/lib/taskRepeats";
-import { askBeforeShowing, comingText, countText, doneText, dueText, everyText, groupsOf, isLate, leavingText, nextDue, repeatsText, sectionsOf, seenChoices, seenText, typedDue, dueOf, type Due } from "./tasks";
+import { askBeforeShowing, comingText, countText, doneText, dueText, everyText, groupsOf, isLate, leavingText, nextDue, repeatsText, sectionsOf, seenChoices, seenText, typedDue, dueOf, type Due, type Orders } from "./tasks";
 
 const NY = "America/New_York";
 const PARIS = "Europe/Paris";
@@ -233,7 +233,8 @@ describe("a Project", () => {
     { id: "buy", name: "Buy" },
     { id: "do", name: "Do" },
   ];
-  const parts = (tasks: (Due & { name: string; sectionId?: string })[], sections = SECTIONS) => sectionsOf(tasks, sections, NY).map(({ id, name, tasks }) => [id, name, tasks.map((task) => task.name)]);
+  const parts = (tasks: (Due & { name: string; sectionId?: string })[], sections = SECTIONS, orders: Orders = []) =>
+    sectionsOf(tasks.map((task) => ({ ...task, _id: task.name })), sections, NY, orders).map(({ id, name, tasks }) => [id, name, tasks.map((task) => task.name)]);
 
   it("has its Tasks by section in its own order, each with the soonest first, and the empty ones", () => {
     const tasks = [
@@ -246,6 +247,25 @@ describe("a Project", () => {
       ["buy", "Buy", []],
       ["do", "Do", ["before", "at noon", "that day", "whenever"]],
     ]);
+  });
+
+  it("has them in the order that somebody gave a section, and by due day behind those that came since", () => {
+    const tasks = [
+      { name: "whenever", sectionId: "do" },
+      { name: "later", sectionId: "do", ...due("2027-01-08") },
+      { name: "soon", sectionId: "do", ...due("2027-01-05") },
+      { name: "b", sectionId: "buy", ...due("2027-01-09") },
+      { name: "a", sectionId: "buy", ...due("2027-01-08") },
+      { name: "loose" },
+    ];
+    // One that is elsewhere now, and one that is gone, take no place from another.
+    const order = { sectionId: "do", taskIds: ["gone", "whenever", "a"] };
+    expect(parts(tasks, SECTIONS, [order])).toEqual([
+      ["", "In no section", ["loose"]],
+      ["buy", "Buy", ["a", "b"]],
+      ["do", "Do", ["whenever", "soon", "later"]],
+    ]);
+    expect(parts([{ name: "x" }, { name: "y" }], SECTIONS, [{ sectionId: "", taskIds: ["y", "x"] }])[0]).toEqual(["", "In no section", ["y", "x"]]);
   });
 
   it("has those in no section first, also one whose section is gone", () => {

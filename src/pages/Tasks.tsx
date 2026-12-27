@@ -112,7 +112,7 @@ function OpenTasks({ tasks: rows, more, line }: PartProps & { more: boolean }) {
         <div key={name} className="section">
           <h2>{name}</h2>
           <ul aria-label={name} className="list">
-            {tasks.map(line)}
+            {tasks.map((row) => line(row))}
           </ul>
         </div>
       ))}
@@ -131,7 +131,7 @@ export function DoneTasks({ name, tasks, line, heading }: PartProps & { name: st
     <div className="section">
       <h2 ref={heading} tabIndex={heading ? -1 : undefined}>{name}</h2>
       <ul aria-label={name} className="list">
-        {tasks.map(line)}
+        {tasks.map((row) => line(row))}
       </ul>
     </div>
   );
