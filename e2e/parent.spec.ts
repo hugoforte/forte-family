@@ -634,7 +634,6 @@ test("a Parent makes a Project with sections, adds to it, ticks, finishes it, op
   await expect(page.getByRole("link", { name: new RegExp(`^${name}`) })).toHaveCount(0);
 });
 
-// These check the page; family.spec.ts makes and decides a real Proposal.
 test("a Parent pastes a list, sees what comes of it, brings it in, and takes back what nobody has ticked since", async ({ page }) => {
   // Previews keep their data between runs, so each run brings in its own words.
   const run = Date.now();
@@ -687,6 +686,7 @@ test("a Parent pastes a list, sees what comes of it, brings it in, and takes bac
   await expect(said(`“${rope}” was deleted.`)).toBeVisible();
 });
 
+// These check the page; family.spec.ts makes and decides a real Proposal.
 test("a Parent sees the Proposals waiting for a Parent", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Proposals" }).click();
