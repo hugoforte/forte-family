@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useNow } from "../design/notices";
 import { ProjectDot } from "../design/tasksUi";
-import { dueInSentence, dueText, isLate, nextText, repeatsText, seenText } from "../lib/tasks";
+import { dueText, isLate, nextDue, repeatsText, seenText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
 import type { Task } from "./openTask";
 
@@ -15,6 +15,7 @@ export function TaskFacts({ task, viewer, withTitle = false }: { task: Task; vie
   const now = useNow();
   const zone = deviceTimeZone();
   const due = dueText(task, now, zone);
+  const toCome = task.repeats && nextDue(task.repeats, task, now, "done");
   const { project } = task;
   const section = project?.sections.find(({ id }) => id === task.sectionId);
   return (
@@ -32,11 +33,11 @@ export function TaskFacts({ task, viewer, withTitle = false }: { task: Task; vie
         {!task.isDone && isLate(task, now, zone) && " (late)"}
       </Fact>
       {task.repeats && <Fact name="Repeats">{repeatsText(task.repeats)}</Fact>}
-      {task.repeats && <Fact name="The next one">{nextText(task.repeats, task, now, zone, "done") ?? "None: there is no later day"}</Fact>}
+      {task.repeats && <Fact name="The next one">{toCome ? dueText(toCome, now, zone) : "None: there is no later day"}</Fact>}
       {!withTitle && task.next && (
         <Fact name="The next one">
           <Link to={`/tasks/task/${task.next._id}`} className="text-link">
-            {dueInSentence(task.next, now, zone)}
+            {dueText(task.next, now, zone)}
           </Link>
         </Fact>
       )}

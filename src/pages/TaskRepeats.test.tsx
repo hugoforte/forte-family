@@ -74,6 +74,14 @@ describe("a Task that repeats, on its page", () => {
     expect(facts()).toMatchObject({ Due: "Today", Repeats: "Every week", "The next one": "Sat, Jan 2, 2027" });
   });
 
+  it("names a day nearby as the due day does, also in the link once it is done", async () => {
+    show();
+    elsewhere("trash", { repeats: { ...WEEKLY, every: "day" } });
+    expect(facts()).toMatchObject({ Due: "Today", "The next one": "Tomorrow" });
+    await tick("Put the trash out");
+    expect(screen.getByRole("link", { name: "Tomorrow" })).toBeInTheDocument();
+  });
+
   it("leads to the next one once it is done, says its day to a screen reader, and repeats no more itself", async () => {
     const router = show();
     await tick("Put the trash out");
@@ -150,6 +158,7 @@ describe("a Task that repeats, on its page", () => {
     await press("This one and all to come");
     expect(backend.calls).toEqual([["tasks:remove", { taskId: "trash", version: 1, andAllToCome: true }]]);
     expect(router.state.location.pathname).toBe("/tasks");
+    expect(screen.getByText("“Put the trash out” was deleted.")).toBeInTheDocument();
     expect(stored("trash")).toBeUndefined();
   });
 

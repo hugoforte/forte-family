@@ -8,7 +8,7 @@ import { PageMessage, type Message } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { doneText, nextText } from "../lib/tasks";
+import { doneText, dueInSentence, nextDue } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
 import { useFormOnPage } from "./openForm";
 import { useOpenTask, type Task } from "./openTask";
@@ -139,7 +139,8 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
   const other = form !== null && unsaved ? form.whose : null;
   // Of one that repeats: when it is due once it is skipped, for who may ask that,
   // and whether the page asks which ones to delete.
-  const skipsTo = task.repeats && !isDone && task.change !== "refuse" ? nextText(task.repeats, task, now, deviceTimeZone(), "skipped") : undefined;
+  const skipped = task.repeats && !isDone && task.change !== "refuse" ? nextDue(task.repeats, task, now, "skipped") : undefined;
+  const skipsTo = skipped && dueInSentence(skipped, now, deviceTimeZone());
   const [isChoosing, setChoosing] = useState(false);
   const deletes = useRef<HTMLButtonElement>(null);
   const isKept = useRef(false);

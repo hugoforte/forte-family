@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { atMinutes } from "../../convex/lib/repeat";
 import type { TaskEvery, TaskRule } from "../../convex/lib/taskRepeats";
-import { askBeforeShowing, comingText, countText, doneText, dueText, everyText, groupsOf, isLate, leavingText, nextText, repeatsText, sectionsOf, seenChoices, seenText, typedDue, dueOf, type Due } from "./tasks";
+import { askBeforeShowing, comingText, countText, doneText, dueText, everyText, groupsOf, isLate, leavingText, nextDue, repeatsText, sectionsOf, seenChoices, seenText, typedDue, dueOf, type Due } from "./tasks";
 
 const NY = "America/New_York";
 const PARIS = "Europe/Paris";
@@ -290,9 +290,9 @@ describe("a Task that repeats", () => {
 
   it("says the day of one that is skipped, on this device's clock", () => {
     const weekly = rule("week", "2027-01-08");
-    expect(nextText(weekly, due("2027-01-08"), NOW, NY, "skipped")).toBe("Fri, Jan 15");
-    expect(plain(nextText(weekly, due("2027-01-08", "20:00"), NOW, PARIS, "skipped")!)).toBe("Sat, Jan 16, 2:00 AM");
-    expect(nextText(weekly, {}, NOW, NY, "done")).toBeUndefined();
+    expect(dueText(nextDue(weekly, due("2027-01-08"), NOW, "skipped")!, NOW, NY)).toBe("Fri, Jan 15");
+    expect(plain(dueText(nextDue(weekly, due("2027-01-08", "20:00"), NOW, "skipped")!, NOW, PARIS))).toBe("Sat, Jan 16, 2:00 AM");
+    expect(nextDue(weekly, {}, NOW, "done")).toBeUndefined();
   });
 });
 

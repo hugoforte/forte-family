@@ -106,9 +106,9 @@ export const dueInSentence = (task: Due, now: number, zone: string): string => d
 
 // When the next one is due if this one is done or skipped now, by the same rule
 // as in the backend; undefined when there is no later day.
-export function nextText(rule: TaskRule, { dueDay, dueMinutes, timeZone }: Due, now: number, zone: string, how: "done" | "skipped"): string | undefined {
+export function nextDue(rule: TaskRule, { dueDay, dueMinutes, timeZone }: Due, now: number, how: "done" | "skipped"): Due | undefined {
   const next = dueDay === undefined ? undefined : nextDay(rule, { dueDay, dueMinutes }, now, how);
-  return next === undefined ? undefined : dueInSentence({ dueDay: next, dueMinutes, timeZone }, now, zone);
+  return next === undefined ? undefined : { dueDay: next, dueMinutes, timeZone };
 }
 
 // What a form says before it is saved: the two that come after this one.
