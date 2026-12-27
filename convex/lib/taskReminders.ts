@@ -22,7 +22,7 @@ import type { Caller } from "./access";
 import { hasDevice } from "./notify";
 import { vapid, type PushMessage, type TaskNotice } from "./pushConfig";
 import { atMinutes, dayOf, isTimeZone } from "./repeat";
-import { dueBefore, dueBetween, dueOnDay, momentOf, requireViewer, stillGivenTo } from "./taskAccess";
+import { dueBetween, dueOnDay, lateOnDay, membersOnce, momentOf, requireViewer, stillGivenTo } from "./taskAccess";
 import { LOOKS_EVERY, MORNINGS, noticeOf } from "./taskNotices";
 
 type Row = Doc<"taskReminders">;
@@ -122,13 +122,14 @@ const sendsAny = (): boolean => env.ALLOW_DEMO_SEED !== "true" && vapid() !== nu
 // Every quarter of an hour.
 export async function lookForDue(ctx: MutationCtx): Promise<void> {
   if (!sendsAny()) return;
+  const members = membersOnce(ctx);
   for (const row of await allRows(ctx)) {
-    await tellMorning(ctx, row);
-    await tellDue(ctx, row, LOOKS_EVERY);
+    await tellMorning(ctx, row, members);
+    await tellDue(ctx, row, LOOKS_EVERY, members);
   }
 }
 
-async function tellMorning(ctx: MutationCtx, row: Row): Promise<void> {
+async function tellMorning(ctx: MutationCtx, row: Row, members: ReturnType<typeof membersOnce>): Promise<void> {
   const { memberId, morningMinutes, timeZone, morningDay = -Infinity } = row;
   if (morningMinutes === undefined || timeZone === undefined) return;
   const now = Date.now();
@@ -136,20 +137,20 @@ async function tellMorning(ctx: MutationCtx, row: Row): Promise<void> {
   if (morningDay >= day) return;
   await ctx.db.patch("taskReminders", row._id, { morningDay: day });
   if (now - atMinutes(day, morningMinutes, timeZone) >= TOLD_WITHIN || !(await hasDevice(ctx, memberId))) return;
-  if ((await dueOnDay(ctx, memberId, day, timeZone)).length > 0) await send(ctx, memberId, { kind: "morning", day });
+  if ((await dueOnDay(ctx, memberId, day, timeZone, now, members)).length > 0) await send(ctx, memberId, { kind: "morning", day });
 }
 
 // Tells of what came due since they were told last, and sets a job at each minute
 // `ahead` at which something is due, so that it is told on time. What comes to be
 // due before the next look, and after this one, gets its job from noteDue.
-async function tellDue(ctx: MutationCtx, row: Row, ahead: number): Promise<void> {
+async function tellDue(ctx: MutationCtx, row: Row, ahead: number, members = membersOnce(ctx)): Promise<void> {
   const { memberId, atTime } = row;
   if (!atTime) return;
   const now = Date.now();
   const after = Math.max(row.toldUntil ?? now, now - TOLD_WITHIN);
   await ctx.db.patch("taskReminders", row._id, { toldUntil: Math.max(row.toldUntil ?? now, now) });
   if (!(await hasDevice(ctx, memberId))) return;
-  const moments = (await dueBetween(ctx, memberId, after, now + ahead)).map(({ at }) => at);
+  const moments = (await dueBetween(ctx, memberId, after, now + ahead, members)).map(({ at }) => at);
   if (moments.some((at) => at <= now)) await send(ctx, memberId, { kind: "due", after, until: now });
   for (const at of new Set(moments.filter((one) => one > now))) await ctx.scheduler.runAt(at, internal.taskReminders.due, { memberId });
 }
@@ -183,10 +184,35 @@ export async function noteDue(ctx: MutationCtx, ...tasks: readonly Doc<"tasks">[
 
 // --- What is given to someone. ------------------------------------------------
 
+// Somebody just took the Task from a Member, who may have it back in a moment, when it
+// was a mistake. One who was not told of it yet is told then.
+export async function noteTaken(ctx: MutationCtx, { _id: taskId, assigneeId: memberId }: Doc<"tasks">): Promise<void> {
+  if (memberId === undefined || !vapid() || !(await hasDevice(ctx, memberId))) return;
+  if ((await rowOf(ctx, memberId))?.given?.taskIds.includes(taskId)) return;
+  const takenId = await ctx.db.insert("taskTaken", { taskId, memberId });
+  await ctx.scheduler.runAfter(GIVEN_AFTER, internal.taskReminders.forgetTaken, { takenId });
+}
+
+// The job a minute later.
+export async function forgetTaken(ctx: MutationCtx, takenId: Id<"taskTaken">): Promise<void> {
+  if (await ctx.db.get("taskTaken", takenId)) await ctx.db.delete("taskTaken", takenId);
+}
+
+async function hadItJustNow(ctx: MutationCtx, taskId: Id<"tasks">, memberId: MemberId): Promise<boolean> {
+  const taken = await ctx.db
+    .query("taskTaken")
+    .withIndex("by_task_member", (q) => q.eq("taskId", taskId).eq("memberId", memberId))
+    .collect();
+  for (const { _id } of taken) await ctx.db.delete("taskTaken", _id);
+  // An older one has lost its job, as after a restore.
+  return taken.some(({ _creationTime }) => _creationTime > Date.now() - GIVEN_AFTER);
+}
+
 // Somebody just gave the Task to a Member. Not told to whoever did it: the one
 // who asked, and the Parent who said yes to it.
 export async function noteGiven(ctx: MutationCtx, { _id, assigneeId }: Doc<"tasks">, doneBy: (MemberId | undefined)[]): Promise<void> {
   if (assigneeId === undefined || doneBy.includes(assigneeId) || !vapid() || !(await hasDevice(ctx, assigneeId))) return;
+  if (await hadItJustNow(ctx, _id, assigneeId)) return;
   const row = await rowOf(ctx, assigneeId);
   if (row && !row.onGiven) return;
   const at = Date.now();
@@ -214,7 +240,7 @@ export async function toSend(ctx: QueryCtx, memberId: MemberId, notice: TaskNoti
   const row = await rowOf(ctx, memberId);
   const found = row && (await stillTrue(ctx, row, notice));
   if (!found || found.tasks.length === 0) return null;
-  const late = notice.kind === "morning" ? (await dueBefore(ctx, memberId, notice.day, row.timeZone!)).length : 0;
+  const late = notice.kind === "morning" ? (await lateOnDay(ctx, memberId, notice.day, row.timeZone!, Date.now())).length : 0;
   return { message: noticeOf(notice, found.tasks, row.showTitles, late), until: found.since + WORTH_FOR[notice.kind] };
 }
 
@@ -226,7 +252,7 @@ async function stillTrue(ctx: QueryCtx, row: Row, notice: TaskNotice): Promise<{
     return due.length > 0 ? { tasks: due.map(({ task }) => task), since: due.at(-1)!.at } : null;
   }
   if (morningMinutes === undefined || timeZone === undefined) return null;
-  return { tasks: await dueOnDay(ctx, memberId, notice.day, timeZone), since: atMinutes(notice.day, morningMinutes, timeZone) };
+  return { tasks: await dueOnDay(ctx, memberId, notice.day, timeZone, Date.now()), since: atMinutes(notice.day, morningMinutes, timeZone) };
 }
 
 // --- After a restore. -----------------------------------------------------------

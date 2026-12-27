@@ -17,9 +17,9 @@ import { dropSharesOfMember } from "./lib/healthAccess";
 import { forgetDevicesOf } from "./lib/notify";
 import { dropEnrollmentOf } from "./lib/programs";
 import { releaseAllOf } from "./lib/projects";
-import { releaseTemplatesOf } from "./lib/projectTemplates";
+import { forgetSomeTemplateKeys, releaseTemplatesOf } from "./lib/projectTemplates";
 import { closePurchasesOf } from "./lib/rewards";
-import { forgetImportsOf } from "./lib/taskImports";
+import { forgetImportsOf, forgetSomeImportKeys } from "./lib/taskImports";
 import { forgetRemindersOf } from "./lib/taskReminders";
 import { forgetSomeTasks } from "./lib/tasks";
 import { describeSignInSetup, signInSetupView, startSignInSetup } from "./signInSetup";
@@ -170,6 +170,7 @@ export const remove = mutation({
     await dropCalendarsOf(ctx, member._id);
     await releaseTemplatesOf(ctx, member, parent);
     await releaseAllOf(ctx, member, parent);
+    await forgetSomeKeys(ctx, memberId);
     await ctx.db.delete("members", memberId);
     await recordActivity(ctx, "member.removed", parent._id, member);
     return null;
@@ -196,6 +197,23 @@ export const forgetTasks = internalMutation({
   returns: v.null(),
   handler: async (ctx, { memberId }) => {
     if (!(await ctx.db.get("members", memberId))) await forgetSomeTasks(ctx, memberId);
+    return null;
+  },
+});
+
+// The keys of what a Member who leaves ever brought in, saved or started, some at a
+// time: they are kept without a limit while the Member is here, and must not stop the
+// Parent who removes them.
+async function forgetSomeKeys(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const isMore = [await forgetSomeImportKeys(ctx, memberId), await forgetSomeTemplateKeys(ctx, memberId)];
+  if (isMore.includes(true)) await ctx.scheduler.runAfter(0, internal.members.forgetKeys, { memberId });
+}
+
+export const forgetKeys = internalMutation({
+  args: { memberId: v.id("members") },
+  returns: v.null(),
+  handler: async (ctx, { memberId }) => {
+    if (!(await ctx.db.get("members", memberId))) await forgetSomeKeys(ctx, memberId);
     return null;
   },
 });

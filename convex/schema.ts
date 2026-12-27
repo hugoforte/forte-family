@@ -775,7 +775,11 @@ export default defineSchema({
     .index("by_owner_project_shown_status_sort", ["ownerId", "projectId", "shownTo", "status", "sortAt"])
     .index("by_project_status_sort", ["projectId", "status", "sortAt"])
     .index("by_project_assignee_status_sort", ["projectId", "assigneeId", "status", "sortAt"])
-    .index("by_shown_status_sort", ["shownTo", "status", "sortAt"]),
+    .index("by_shown_status_sort", ["shownTo", "status", "sortAt"])
+    // For Reminders, which ask what is due at a moment: sortAt is a time on the clock
+    // of the Task. Those without a time have no zone.
+    .index("by_assignee_status_zone_sort", ["assigneeId", "status", "timeZone", "sortAt"])
+    .index("by_owner_project_assignee_status_zone_sort", ["ownerId", "projectId", "assigneeId", "status", "timeZone", "sortAt"]),
 
   // The rule of a Task that repeats, on the one that is open now. In a table of
   // its own, so that a version from before it can be deployed again: the Task is a
@@ -886,6 +890,13 @@ export default defineSchema({
     given: v.optional(v.object({ at: v.number(), taskIds: v.array(v.id("tasks")) })),
   }).index("by_member", ["memberId"]),
 
+  // Who had a Task until a moment ago, for a minute: whoever gets it back by then was
+  // not given it (lib/taskReminders.ts).
+  taskTaken: defineTable({
+    taskId: v.id("tasks"),
+    memberId: v.id("members"),
+  }).index("by_task_member", ["taskId", "memberId"]),
+
   // The last lists of Tasks that a Parent brought in, each to be taken back
   // (lib/taskImports.ts), with no word of what was in them. In a table of its own
   // for the same reason.
@@ -910,6 +921,13 @@ export default defineSchema({
     // Its line in the Activity, if others see these Tasks.
     activityId: v.optional(v.id("activity")),
   }).index("by_owner", ["ownerId"]),
+
+  // The keys of those from before the last ones, for as long as the Member is here:
+  // a part of such a list that is sent again, however late, adds nothing.
+  taskImportKeys: defineTable({
+    ownerId: v.id("members"),
+    key: v.string(),
+  }).index("by_owner_key", ["ownerId", "key"]),
 
   // Project Templates (ADR-0014): what a new Project starts with
   // (lib/projectTemplates.ts). A template is a copy: it does not say which Project it

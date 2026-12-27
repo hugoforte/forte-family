@@ -155,6 +155,27 @@ describe("each line comes in once", () => {
     expect(await bring(f, FRUIT, { key: "anew" })).toEqual({ read: 4, came: 2, isFull: false });
   });
 
+  it("also when it is sent again after so many newer lists that it is not kept any more", async () => {
+    const f = await everybody();
+    await bring(f, ["Milk"], { key: "came" });
+    await bring(f, ["Milk"], { key: "nothing" });
+    for (let i = 0; i < KEPT_IMPORTS; i++) await bring(f, [`List ${i}`], { key: `list ${i}` });
+    for (let i = 0; i < KEPT_IMPORTS; i++) await bring(f, ["List 0"], { key: `none ${i}` });
+    expect((await rows(f)).map(({ key }) => key)).not.toEqual(expect.arrayContaining(["came", "nothing"]));
+    // Done by now, so that its words are not there any more.
+    await f.as.pat.mutation(api.tasks.tick, { taskId: await idOf(f, "Milk"), done: true });
+    const before = await everything(f.t);
+    for (const key of ["came", "nothing"]) {
+      for (const again of [false, true]) {
+        expect(await refusal(bring(f, ["Milk"], { key, again }))).toBe("What came in of this list so far is not known any more. Stop here and bring in the rest anew");
+      }
+    }
+    expect(await everything(f.t)).toBe(before);
+    // Whoever wants it brings it in as a new one. The key is each Member's own.
+    expect(await bring(f, ["Milk"], { key: "anew" })).toMatchObject({ came: 1 });
+    expect(await bring(f, ["Milk"], { key: "came" }, "alex")).toMatchObject({ came: 1 });
+  });
+
   it("from where the last part ended, when parts are cut in another way", async () => {
     const f = await everybody();
     await bring(f, FRUIT.slice(0, 2), { total: 4, again: true });
@@ -538,9 +559,14 @@ describe("later on", () => {
     const f = await everybody();
     await bring(f, FRUIT, { shownTo: "everyone" }, "alex");
     await bring(f, ["A present"], { key: "own" }, "alex");
+    for (let i = 1; i <= KEPT_IMPORTS; i++) await bring(f, [`List ${i}`], { key: `list ${i}` }, "alex");
     await bring(f, ["Milk"]);
+    const past = async () => (await f.t.run(async (ctx) => await ctx.db.query("taskImportKeys").collect())).map(({ ownerId }) => ownerId);
+    expect(await past()).toEqual([f.ids.alex, f.ids.alex]);
+    await f.t.run(async (ctx) => await ctx.db.insert("taskImportKeys", { ownerId: f.ids.pat, key: "past" }));
     await f.as.pat.mutation(api.members.remove, { memberId: f.ids.alex });
     await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await past()).toEqual([f.ids.pat]);
     expect(await titles(f)).toEqual([...FRUIT, "Milk"]);
     expect(await f.t.run(async (ctx) => (await ctx.db.query("taskImports").collect()).map(({ ownerId }) => ownerId))).toEqual([f.ids.pat]);
     // Pat's own list takes back Pat's own alone.

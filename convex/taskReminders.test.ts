@@ -8,7 +8,7 @@ import crons from "./crons";
 import { dayOf } from "./lib/repeat";
 import { MAX_REMINDED } from "./lib/taskAccess";
 import { MORNINGS } from "./lib/taskNotices";
-import { GIVEN_AFTER, WORTH_FOR, type ReminderSettings } from "./lib/taskReminders";
+import { GIVEN_AFTER, lookForDue, WORTH_FOR, type ReminderSettings } from "./lib/taskReminders";
 import { sortAtOf } from "./lib/taskRules";
 import { MAX_ATTEMPTS, RETRY_AFTER_MS } from "./pushNode";
 import { add, approve, change, everybody, MILK, newest, put, putProject, read, refusal, setAccess, toldOf, type Family, type Person, type Row } from "./test.tasks";
@@ -173,26 +173,51 @@ describe("in the morning", () => {
       await pats(f, status, { projectId, shownTo: undefined, dueDay: TODAY - 1, assigneeId: status === "open" ? undefined : f.ids.pat });
     }
     await clockTo(f, at(8, 0, 1));
-    expect(messages()[1]).toMatchObject({ title: "2 Tasks are due today, 3 are late", url: "/tasks" });
+    // The one of 6:00 on that morning is late too.
+    expect(messages()[1]).toMatchObject({ title: "A Task is due today, 4 are late", url: "/tasks" });
     // Late ones alone are no notice.
     await f.as.pat.mutation(api.tasks.tick, { taskId: today, done: true });
     await clockTo(f, at(20, 0, 3));
     expect(got()).toHaveLength(2);
   });
 
+  it("one whose time is over is late, as the page says, and alone it is no notice", async () => {
+    const f = await family();
+    await settle(f, "pat", MORNING);
+    await settle(f, "sam", MORNING);
+    await pats(f, "at 6:30", atTime(6, 30));
+    const both: Partial<Row>[] = [atTime(7, 29), atTime(7, 30)];
+    for (const [i, fields] of both.entries()) await pats(f, `sams ${i}`, { assigneeId: f.ids.sam, ...fields });
+    await clockTo(f, at(7, 30));
+    expect(got()).toEqual(["Mon 7:30 on 2: A Task is due today, 1 is late"]);
+  });
+
+  it("a try that comes after the time of the last one says nothing", async () => {
+    const f = await family();
+    await settle(f, "pat", MORNING);
+    await pats(f, "at 7:31", atTime(7, 31));
+    for (const [time, sent] of [[at(7, 32) - 1, 1], [at(7, 32), 1]]) {
+      vi.setSystemTime(time);
+      await f.t.action(internal.pushNode.send, { memberIds: [f.ids.pat], tasks: { kind: "morning", day: TODAY } });
+      expect(got()).toHaveLength(sent);
+    }
+  });
+
   it("a Task is late by the day of the Member's clock, and never counted twice", async () => {
     const f = await family();
     await settle(f, "pat", MORNING);
     await pats(f, "today");
-    // The last minute of Sunday and the first of Monday in New York, on two
-    // clocks that show another day then; and one of this morning, which is over.
+    // The last minute of Sunday, and the last of Monday and the first of Tuesday in
+    // New York, on two clocks that show another day then; and one of this morning.
     await pats(f, "late, in Kiritimati", { dueDay: TODAY, dueMinutes: 18 * 60 + 59, timeZone: "Pacific/Kiritimati" });
-    await pats(f, "today, in Kiritimati", { dueDay: TODAY, dueMinutes: 19 * 60, timeZone: "Pacific/Kiritimati" });
+    await pats(f, "today, in Kiritimati", { dueDay: TODAY + 1, dueMinutes: 18 * 60 + 59, timeZone: "Pacific/Kiritimati" });
+    await pats(f, "tomorrow, in Kiritimati", { dueDay: TODAY + 1, dueMinutes: 19 * 60, timeZone: "Pacific/Kiritimati" });
     await pats(f, "late, in Honolulu", { dueDay: TODAY - 1, dueMinutes: 18 * 60 + 59, timeZone: "Pacific/Honolulu" });
-    await pats(f, "today, in Honolulu", { dueDay: TODAY - 1, dueMinutes: 19 * 60, timeZone: "Pacific/Honolulu" });
+    await pats(f, "today, in Honolulu", { dueDay: TODAY, dueMinutes: 18 * 60 + 59, timeZone: "Pacific/Honolulu" });
+    await pats(f, "tomorrow, in Honolulu", { dueDay: TODAY, dueMinutes: 19 * 60, timeZone: "Pacific/Honolulu" });
     await pats(f, "at 5", atTime(5));
     await clockTo(f, at(8));
-    expect(got()).toEqual(["Mon 7:30 on 1: 4 Tasks are due today, 2 are late"]);
+    expect(got()).toEqual(["Mon 7:30 on 1: 3 Tasks are due today, 3 are late"]);
   });
 
   it("the late ones are counted again before each try", async () => {
@@ -297,7 +322,8 @@ describe("in the morning", () => {
     await pats(f, "from Honolulu", { dueDay: TODAY, dueMinutes: 0, timeZone: "Pacific/Honolulu" });
     await pats(f, "from Honolulu, too late", { dueDay: TODAY + 1, dueMinutes: 0, timeZone: "Pacific/Honolulu" });
     await clockTo(f, at(20));
-    expect(messages().map(({ title }) => title)).toEqual(["3 Tasks are due today"]);
+    // The first minutes are over by the morning.
+    expect(messages().map(({ title }) => title)).toEqual(["A Task is due today, 2 are late"]);
   });
 
   it("stays at its time when the clocks change, both ways, once a day", async () => {
@@ -699,8 +725,20 @@ describe("at the time of a Task", () => {
     expect(got()).toEqual(["Mon 9:07 on 1: 2 Tasks are due"]);
   });
 
+  it("comes to everyone while a Task of any day is on a clock that nobody knows", async () => {
+    const f = await family();
+    for (const who of ["pat", "sam"] as const) await settle(f, who, { ...MORNING, atTime: true });
+    // The page shows such a one by its day alone (dueIn).
+    for (const assigneeId of [f.ids.pat, undefined]) await pats(f, "unknown", { assigneeId, dueDay: TODAY + 90, dueMinutes: 60, timeZone: "Mars/Olympus" });
+    await pats(f, "pats", atTime(9, 7));
+    await put(f, "sams", { ownerId: f.ids.pat, assigneeId: f.ids.sam, shownTo: "everyone", ...atTime(9, 7) });
+    await clockTo(f, at(10));
+    expect(got()).toEqual([1, 2].map((n) => `Mon 7:30 on ${n}: A Task is due today`).concat([1, 2].map((n) => `Mon 9:07 on ${n}: A Task is due`)));
+  });
+
   it("is an hour later on the night that skips it, and at the first of two on the night that has it twice", async () => {
-    for (const [day, hour, expected] of [[Date.UTC(2027, 2, 14), 2.5, 3.5 + 4], [Date.UTC(2027, 10, 7), 1.5, 1.5 + 4]] as const) {
+    // The third: five minutes before the clock shows one o'clock again.
+    for (const [day, hour, expected] of [[Date.UTC(2027, 2, 14), 2.5, 3.5 + 4], [Date.UTC(2027, 10, 7), 1.5, 1.5 + 4], [Date.UTC(2027, 10, 7), 1 + 55 / 60, 1 + 55 / 60 + 4]] as const) {
       service.got = [];
       vi.setSystemTime(day);
       const f = await family();
@@ -826,12 +864,57 @@ describe("a Task that is given to a Member", () => {
     expect(got()).toEqual(["Mon 6:01 on 4: A Task was given to you"]);
   });
 
+  const taken = async (f: Family) => await f.t.run(async (ctx) => await ctx.db.query("taskTaken").collect());
+
+  it("by mistake and taken back within a minute tells nobody, whoever had it or if it was Anyone's", async () => {
+    const f = await family();
+    const sams = await put(f, "sams", { ownerId: f.ids.pat, assigneeId: f.ids.sam, shownTo: "everyone" });
+    const anyones = await put(f, "anyones", { ownerId: f.ids.pat, shownTo: "everyone" });
+    // By way of a third one, and twice.
+    for (const assigneeId of [f.ids.robin, f.ids.alex, f.ids.sam, f.ids.robin, f.ids.sam]) await change(f, "pat", sams, { assigneeId });
+    for (const assigneeId of [f.ids.robin, undefined]) await change(f, "pat", anyones, { assigneeId });
+    await clockTo(f, at(7));
+    expect(got()).toEqual([]);
+    expect(await taken(f)).toEqual([]);
+  });
+
+  it("is told to whoever had it once, but not a minute ago, or had another one", async () => {
+    const f = await family();
+    const taskId = await put(f, "sams", { ownerId: f.ids.pat, assigneeId: f.ids.sam, shownTo: "everyone" });
+    await change(f, "pat", taskId, { assigneeId: f.ids.robin });
+    await add(f, "pat", { assigneeId: f.ids.sam });
+    await clockTo(f, at(6, 2));
+    expect(got()).toEqual(["Mon 6:01 on 4: A Task was given to you", "Mon 6:01 on 2: A Task was given to you"]);
+    expect(await taken(f)).toEqual([]);
+    // A minute is over, also when the job that forgets it got lost.
+    await f.t.run(async (ctx) => await ctx.db.insert("taskTaken", { taskId, memberId: f.ids.sam }));
+    vi.setSystemTime(at(6, 4));
+    await change(f, "pat", taskId, { assigneeId: f.ids.sam });
+    await clockTo(f, at(7));
+    expect(got().slice(2)).toEqual(["Mon 6:05 on 2: A Task was given to you"]);
+    expect(await taken(f)).toEqual([]);
+  });
+
+  it("is told to whoever has it again and was never told of it", async () => {
+    const f = await family();
+    const taskId = await add(f, "pat", { assigneeId: f.ids.sam });
+    await clockTo(f, at(6) + 50_000);
+    await change(f, "pat", taskId, { assigneeId: undefined });
+    await clockTo(f, at(6) + 70_000);
+    expect(got()).toEqual([]);
+    await change(f, "pat", taskId, { assigneeId: f.ids.sam });
+    await clockTo(f, at(7));
+    expect(got()).toEqual(["Mon 6:02 on 2: A Task was given to you"]);
+  });
+
   it("leaves nothing for someone without a device, or while the Family has no push", async () => {
     const f = await family();
     await f.as.sam.mutation(api.push.unsubscribe, { endpoint: endpointOf(DEVICES.sam) });
-    await add(f, "pat", { assigneeId: f.ids.sam });
+    const taskId = await add(f, "pat", { assigneeId: f.ids.sam });
+    await change(f, "pat", taskId, { assigneeId: undefined });
     vi.stubEnv("VAPID_PRIVATE_KEY", "");
-    await add(f, "pat", { assigneeId: f.ids.robin });
+    await change(f, "pat", await add(f, "pat", { assigneeId: f.ids.robin }), { assigneeId: undefined });
+    expect(await taken(f)).toEqual([]);
     expect(await rows(f)).toEqual([]);
     expect(await jobs(f)).toEqual([]);
   });
@@ -927,6 +1010,7 @@ describe("a push service that is busy, or gives no answer", () => {
     const f = await family();
     await settle(f, "pat", { ...MORNING, atTime: true });
     await pats(f, "at 9:07", atTime(9, 7));
+    await pats(f, "today");
     const send = async (time: number, tasks: { kind: "morning"; day: number } | { kind: "due"; after: number; until: number }) => {
       vi.setSystemTime(time);
       await f.t.action(internal.pushNode.send, { memberIds: [f.ids.pat], tasks });
@@ -957,6 +1041,58 @@ describe("what it costs", () => {
     vi.stubEnv("VAPID_PRIVATE_KEY", "");
     await clockTo(f, at(12, 0, 1));
     expect(await names(f)).toEqual([]);
+  });
+
+  // How many documents the look at eight reads, when each of the four Members has one
+  // Task that is due then, and so many others over some days, from today on or from
+  // another day: half of them with a time in the afternoon, on two clocks, and one in
+  // five for Anyone.
+  const readsOfALook = async (settings: Partial<ReminderSettings>, others: number, days: number, from = TODAY) => {
+    vi.setSystemTime(at(6));
+    const f = await family();
+    const members = (Object.keys(DEVICES) as Person[]).map((who) => f.ids[who]);
+    for (const who of Object.keys(DEVICES) as Person[]) await settle(f, who, settings);
+    for (const [i, memberId] of members.entries()) await put(f, `due ${i}`, { ownerId: f.ids.pat, assigneeId: memberId, shownTo: "everyone", ...atTime(8) });
+    for (let i = 0; i < others; i++) {
+      const memberId = members[i % 4];
+      const whose = i % 5 === 0 ? { ownerId: memberId } : { ownerId: f.ids.pat, assigneeId: memberId, shownTo: "everyone" };
+      const time = { dueMinutes: 12 * 60 + ((i * 7) % 720), timeZone: i % 3 === 0 ? "Pacific/Kiritimati" : NY };
+      await put(f, `${i}`, { ...whose, dueDay: from + (i % days), ...(i % 8 < 4 && time) });
+    }
+    vi.setSystemTime(at(8));
+    return await f.t.run(async (ctx) => {
+      await lookForDue(ctx);
+      return (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+    });
+  };
+
+  it("is as little to read with 500 open Tasks as with 50, and as with none but for one on each clock", { timeout: 60_000 }, async () => {
+    expect(await readsOfALook({ atTime: true }, 0, 1)).toBe(28);
+    // Two clocks more in some lists, three in others.
+    expect(await readsOfALook({ atTime: true }, 50, 2)).toBe(37);
+    expect(await readsOfALook({ atTime: true }, 500, 2)).toBe(40);
+    // Once a day the morning reads what is due on that day, and not the days around it.
+    expect(await readsOfALook({ ...MORNING, atTime: true }, 500, 14, TODAY - 7)).toBe(108);
+  });
+
+  it("reads the Members once for all, and not where nothing is due", async () => {
+    // A Member more is one document more for each time that they are read.
+    const withMoreMembers = async (others: number, isDue: boolean) => {
+      vi.setSystemTime(at(6));
+      const f = await family();
+      for (const who of ["pat", "sam", "alex"] as const) {
+        await settle(f, who, { atTime: true });
+        if (isDue) await put(f, who, { ownerId: f.ids.pat, assigneeId: f.ids[who], shownTo: "everyone", ...atTime(8) });
+      }
+      for (let i = 0; i < others; i++) await f.t.run(async (ctx) => await ctx.db.insert("members", { name: `Marlowe ${i}`, email: `marlowe${i}@example.com`, role: "child" }));
+      vi.setSystemTime(at(8));
+      return await f.t.run(async (ctx) => {
+        await lookForDue(ctx);
+        return (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+      });
+    };
+    expect((await withMoreMembers(5, true)) - (await withMoreMembers(0, true))).toBe(5);
+    expect((await withMoreMembers(5, false)) - (await withMoreMembers(0, false))).toBe(0);
   });
 
   it("is one job for a minute at which many are due, and one for all that is given in a minute", async () => {

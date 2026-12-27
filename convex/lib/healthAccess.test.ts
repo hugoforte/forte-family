@@ -38,11 +38,13 @@ const OTHER_TABLES = [
   "rewards",
   "taskChores",
   "taskDetails",
+  "taskImportKeys",
   "taskImports",
   "taskOrders",
   "taskReminders",
   "taskRepeats",
   "taskSeries",
+  "taskTaken",
   "tasks",
   "workouts",
 ];

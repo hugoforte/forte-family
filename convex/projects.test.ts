@@ -14,7 +14,7 @@ import { releaseProjectsOf, sortSectionByDay, sweepProject, type AddProject, typ
 import { applyOrPropose } from "./lib/proposals";
 import { listFinished, listProjects, listTasks, NO_SUCH_PROJECT, NO_SUCH_TASK, readProject } from "./lib/taskAccess";
 import { markOf, MAX_IN_PROJECT, MAX_OPEN_IN_PROJECT, MAX_OPEN_PROJECTS, MAX_OPEN_TASKS, MAX_SECTIONS, MAX_SUBTASKS, MAX_TASK_NOTES, MAX_TASK_TITLE, sortAtOf } from "./lib/taskRules";
-import { moveTaskIn, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
+import { KEYS_AT_ONCE, moveTaskIn, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, TASKS_AT_ONCE, type AddTask } from "./lib/tasks";
 import schema from "./schema";
 import { modules } from "./test.setup";
 import {
@@ -1268,6 +1268,44 @@ describe("within what Convex lets one run read and write", () => {
     expect((await lines(f)).filter((line) => line.startsWith("Pat took 700 Tasks that Alex added out of a Project"))).toHaveLength(4);
   }, 30_000);
 
+  // Less than what is in the Projects, and more than one run may delete.
+  it("a Parent leaves with however much somebody who is gone too added to their Private Projects", async () => {
+    const f = await familyIn(convexTest({ schema, modules, transactionLimits: { documentsWritten: 280 } }));
+    const { alex, robin } = f.ids;
+    for (let i = 0; i < 3; i++) {
+      const projectId = await putProject(f, `p${i}`, { ownerId: alex, shownTo: "owner", doneCount: 100 });
+      for (let n = 0; n < 100; n++) await put(f, `t${i}-${n}`, { ownerId: robin, projectId, status: "done", doneAt: NOW });
+    }
+    await f.t.run(async (ctx) => await ctx.db.delete("members", robin));
+    await f.as.pat.mutation(api.members.remove, { memberId: alex });
+    await settle(f.t);
+    expect([await all(f.t), await projects(f.t)]).toEqual([[], []]);
+  });
+
+  // As if they had brought in thousands of lists, and saved as many templates.
+  it("a Member leaves however many keys are kept of theirs, and nobody else's go", async () => {
+    const f = await familyIn(convexTest({ schema, modules, transactionLimits: { documentsWritten: 2 * KEYS_AT_ONCE + 10 } }));
+    const { pat, alex } = f.ids;
+    const putKeys = async (memberId: Id<"members">, from: number, to: number) =>
+      await f.t.run(async (ctx) => {
+        for (let i = from; i < to; i++) {
+          await ctx.db.insert("taskImportKeys", { ownerId: memberId, key: `${i}` });
+          await ctx.db.insert("projectTemplateUses", { memberId, key: `${i}`, status: "applied" });
+        }
+      });
+    for (let i = 0; i < 2; i++) await putKeys(alex, i * KEYS_AT_ONCE, (i + 1) * KEYS_AT_ONCE);
+    await putKeys(alex, 2 * KEYS_AT_ONCE, 2 * KEYS_AT_ONCE + 1);
+    await putKeys(pat, 0, 1);
+    const whose = async () =>
+      await f.t.run(async (ctx) => [(await ctx.db.query("taskImportKeys").collect()).map((row) => row.ownerId), (await ctx.db.query("projectTemplateUses").collect()).map((row) => row.memberId)]);
+    // Not of a Member who is there.
+    await f.t.mutation(internal.members.forgetKeys, { memberId: alex });
+    expect((await whose()).map((ids) => ids.length)).toEqual([2 * KEYS_AT_ONCE + 2, 2 * KEYS_AT_ONCE + 2]);
+    await f.as.pat.mutation(api.members.remove, { memberId: alex });
+    await settle(f.t);
+    expect(await whose()).toEqual([[pat], [pat]]);
+  });
+
   it("what a Member leaves goes to a Parent who is there when the one who removed them is gone too", async () => {
     const f = await everybody();
     const { sam, pat, alex } = f.ids;
@@ -1341,6 +1379,50 @@ describe("within what Convex lets one run read and write", () => {
     expect(await read(f, alexs, "alex")).toMatchObject({ owner: { name: "Alex" }, notes: "By hand" });
     const said = await lines(f);
     expect(said.slice(0, said.length - before.length)).toEqual(["Pat took 1 Task that Alex added out of a Project. Alex still has it"]);
+  });
+
+  // As between two runs of what somebody leaves who had thousands of Tasks.
+  it("what somebody added there who has just left too goes to the Parent who removes the Child, and nothing else does", async () => {
+    const f = await everybody();
+    const { sam, pat, alex, robin } = f.ids;
+    const [sams, robins] = [await putProject(f, "sams", { ownerId: sam, shownTo: "owner" }), await putProject(f, "robins", { ownerId: robin, shownTo: "owner" })];
+    for (const [key, projectId] of [["in-sams", sams], ["in-robins", robins]] as const) await put(f, key, { ownerId: alex, projectId, assigneeId: pat });
+    await put(f, "own", { ownerId: sam, projectId: sams });
+    await put(f, "private", { ownerId: alex, shownTo: "owner" });
+    await f.t.run(async (ctx) => await ctx.db.delete("members", alex));
+
+    await f.as.pat.mutation(api.members.remove, { memberId: sam });
+    await settle(f.t);
+    expect((await all(f.t)).map(({ title, ownerId, projectId, shownTo, assigneeId }) => [title, ownerId, projectId, shownTo, assigneeId])).toEqual([
+      ["Title-of-in-sams", pat, undefined, "parents", pat],
+      ["Title-of-in-robins", alex, robins, undefined, pat],
+      ["Title-of-private", alex, undefined, "owner", undefined],
+    ]);
+  });
+
+  it("a Child who leaves while the rest of another one waits takes their own Private Tasks along, in a later run too", async () => {
+    const f = await everybody();
+    const { sam, alex, pat } = f.ids;
+    const sams = await putProject(f, "sams", { ownerId: sam, shownTo: "owner" });
+    await put(f, "own", { ownerId: sam, projectId: sams });
+    await put(f, "alexs", { ownerId: alex, projectId: sams });
+    await f.t.run(async (ctx) => {
+      for (const id of [sam, alex]) await ctx.db.delete("members", id);
+    });
+    await f.t.mutation(internal.members.releaseRest, { memberId: sam, role: "child", parentId: pat });
+    await settle(f.t);
+    expect((await all(f.t)).map(({ title, ownerId }) => [title, ownerId])).toEqual([["Title-of-alexs", pat]]);
+  });
+
+  it("a Parent who leaves takes along what is in their Private Project, because no other Parent saw it", async () => {
+    const f = await everybody();
+    const { pat, alex, robin } = f.ids;
+    await put(f, "robins", { ownerId: robin, projectId: await putProject(f, "alexs", { ownerId: alex, shownTo: "owner" }) });
+    await f.t.run(async (ctx) => await ctx.db.delete("members", robin));
+    await f.as.pat.mutation(api.members.remove, { memberId: alex });
+    await settle(f.t);
+    expect(await all(f.t)).toEqual([]);
+    expect((await f.as.pat.query(api.members.list, {})).map(({ _id }) => _id)).toContain(pat);
   });
 
   // An open page asks again after every tick.

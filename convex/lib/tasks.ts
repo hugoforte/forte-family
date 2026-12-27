@@ -24,7 +24,7 @@ import { detailsOf, openProject, openTask, openWhereItGoes, repeatAfter, repeatO
 import { forgetMade, isChoreNow, noteMade } from "./taskChores";
 import { noteWanted } from "./taskImports";
 import { followInPlace, giveOrder, leavePlace } from "./taskOrders";
-import { noteDue, noteGiven } from "./taskReminders";
+import { noteDue, noteGiven, noteTaken } from "./taskReminders";
 import { EVERY_NAMES, KEPT_DONE, nextDay, parseRepeats, ruleFor, ruleOf, type TaskRepeats } from "./taskRepeats";
 import { noteSeries } from "./taskSeries";
 import {
@@ -600,7 +600,10 @@ const change: ProposalKind<ChangeTask> = {
     const now = (await ctx.db.get("tasks", task._id))!;
     if (project?._id !== task.projectId) await recount(ctx, task, now);
     if (project?._id !== task.projectId || shown.shownTo !== was.shownTo) await declineAsksOn(ctx, { taskId: task._id }, shown, caller.member, deciding);
-    if (assignee?._id !== task.assigneeId) await recordGiven(ctx, caller, now, shown, deciding);
+    if (assignee?._id !== task.assigneeId) {
+      await noteTaken(ctx, task);
+      await recordGiven(ctx, caller, now, shown, deciding);
+    }
     await noteDue(ctx, now);
   },
 };
@@ -826,6 +829,10 @@ export async function deleteSome(ctx: MutationCtx, tasks: { take: (n: number) =>
   for (const task of some) await deleteTask(ctx, task);
   return some.length === TASKS_AT_ONCE;
 }
+
+// How many of the keys that are kept as long as a Member stays go in one run, of each
+// kind: such a row is short, and one run may read 32,000 and write 16,000.
+export const KEYS_AT_ONCE = 1000;
 
 // Who leaves, also once they are gone from the Family.
 export type Leaver = Pick<Doc<"members">, "_id" | "role">;

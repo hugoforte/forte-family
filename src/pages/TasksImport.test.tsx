@@ -143,10 +143,10 @@ describe("the preview", () => {
 
   it("shows each Task with what was taken away from its line", async () => {
     show();
-    await paste("1. [ ] Milk\n- Eggs\u200B\nSalt\u200B\u200B\nRice");
-    expect(comes()).toEqual(["MilkWithout “1. [ ]”", "EggsWithout “-” and a sign that cannot be seen", "SaltWithout 2 signs that cannot be seen", "Rice"]);
+    await paste("* [ ] Milk\n- Eggs\u200B\nSalt\u200B\u200B\nRice");
+    expect(comes()).toEqual(["MilkWithout “* [ ]”", "EggsWithout “-” and a sign that cannot be seen", "SaltWithout 2 signs that cannot be seen", "Rice"]);
     await tick(/^Take away bullets/);
-    expect(comes()).toEqual(["1. [ ] Milk", "- EggsWithout a sign that cannot be seen", "SaltWithout 2 signs that cannot be seen", "Rice"]);
+    expect(comes()).toEqual(["* [ ] Milk", "- EggsWithout a sign that cannot be seen", "SaltWithout 2 signs that cannot be seen", "Rice"]);
     expect(leftOut()).toEqual([]);
   });
 

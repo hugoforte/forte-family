@@ -20,7 +20,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { atMinutes, dayOf } from "./repeat";
+import { atMinutes, dayOf, isTimeZone, minutesOfDay } from "./repeat";
 import { isChoreNow } from "./taskChores";
 import { ordersOf } from "./taskOrders";
 import { ruleOf } from "./taskRepeats";
@@ -47,7 +47,7 @@ import {
 } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskImports", "taskOrders", "taskSeries", "taskChores", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskTaken", "taskImports", "taskImportKeys", "taskOrders", "taskSeries", "taskChores", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
@@ -489,32 +489,92 @@ export async function whyNotAChore(ctx: QueryCtx, task: Doc<"tasks">, assignee: 
 // More than a list of a day ever has.
 export const MAX_REMINDED = 1000;
 
-async function theirList(ctx: QueryCtx, memberId: Doc<"members">["_id"]) {
+// The Members, for who asks about several of them in one go: read once, and only when
+// some Task is found that needs them.
+type ReadMembers = () => Promise<Doc<"members">[]>;
+export function membersOnce(ctx: QueryCtx): ReadMembers {
+  let members: Promise<Doc<"members">[]> | undefined;
+  return () => (members ??= allMembers(ctx));
+}
+
+async function theirList(ctx: QueryCtx, memberId: Doc<"members">["_id"], readMembers: ReadMembers) {
   const member = await ctx.db.get("members", memberId);
   const viewer = member && (await viewerOf(ctx, { kind: "member", member }));
   if (!viewer || viewer.level === "off") return null;
-  const members = await allMembers(ctx);
+  const members = await readMembers();
   return onTheirList(viewer, members, projectReader(ctx, viewer, members, []), "open");
 }
 
 const DAY_MINUTES = 24 * 60;
-// Clocks are at most 14 hours from UTC, and a time that they skip is an hour later.
-const FURTHEST_CLOCK = 15 * 60;
+const MINUTE = 60_000;
 
-// Those that sort from one minute to another (sortAtOf), and are wanted. It reads
-// no other ones, and no done one.
-async function onListBetween(ctx: QueryCtx, memberId: Doc<"members">["_id"], [first, last]: [number, number], isWanted: (task: Doc<"tasks">) => boolean): Promise<Doc<"tasks">[]> {
-  const isOnIt = await theirList(ctx, memberId);
-  if (!isOnIt) return [];
+// From one value of sortAt (sortAtOf) to another, both with them.
+type Minutes = [first: number, last: number];
+
+// The Tasks with a time that one clock shows between two instants. Where the clock was
+// changed since the day before, there is as much more on each side: a time that it skips
+// is later than it says, and one that it shows twice is the first. Who asks still looks
+// at the moment.
+function minutesOn(timeZone: string, after: number, until: number): Minutes {
+  const shownAt = (at: number) => dayOf(at, timeZone) * DAY_MINUTES + minutesOfDay(at, timeZone);
+  const aheadAt = (at: number) => shownAt(at) - Math.floor(at / MINUTE);
+  const change = Math.abs(aheadAt(until) - aheadAt(after - DAY_MINUTES * MINUTE));
+  return [shownAt(after) - change, shownAt(until) + change];
+}
+
+// The two halves of a Member's own list by the clock of the Tasks: what is given to
+// them, and their own for Anyone that is in no Project.
+const byClock = (ctx: QueryCtx, memberId: Doc<"members">["_id"]) => [
+  {
+    firstAfter: async (timeZone: string | undefined) =>
+      await ctx.db
+        .query("tasks")
+        .withIndex("by_assignee_status_zone_sort", (q) => q.eq("assigneeId", memberId).eq("status", "open").gt("timeZone", timeZone))
+        .first(),
+    rows: (timeZone: string | undefined, [first, last]: Minutes) =>
+      ctx.db
+        .query("tasks")
+        .withIndex("by_assignee_status_zone_sort", (q) => q.eq("assigneeId", memberId).eq("status", "open").eq("timeZone", timeZone).gte("sortAt", first).lte("sortAt", last)),
+  },
+  {
+    firstAfter: async (timeZone: string | undefined) =>
+      await ctx.db
+        .query("tasks")
+        .withIndex("by_owner_project_assignee_status_zone_sort", (q) =>
+          q.eq("ownerId", memberId).eq("projectId", undefined).eq("assigneeId", undefined).eq("status", "open").gt("timeZone", timeZone),
+        )
+        .first(),
+    rows: (timeZone: string | undefined, [first, last]: Minutes) =>
+      ctx.db
+        .query("tasks")
+        .withIndex("by_owner_project_assignee_status_zone_sort", (q) =>
+          q.eq("ownerId", memberId).eq("projectId", undefined).eq("assigneeId", undefined).eq("status", "open").eq("timeZone", timeZone).gte("sortAt", first).lte("sortAt", last),
+        ),
+  },
+];
+
+// Those that are wanted, of the ones without a time in `untimed`, and of the ones with
+// a time in what `timed` says for their clock. It reads no others but one Task for each
+// clock there is, and no done one.
+async function onListIn(
+  ctx: QueryCtx,
+  memberId: Doc<"members">["_id"],
+  { untimed, timed }: { untimed?: Minutes; timed: (timeZone: string) => Minutes },
+  isWanted: (task: Doc<"tasks">) => boolean,
+  readMembers: ReadMembers,
+): Promise<Doc<"tasks">[]> {
+  let isOnIt: ReturnType<typeof theirList> | undefined;
   // The others do not count for the limit, or late ones would hide today's.
-  const keep = async (task: Doc<"tasks">) => isWanted(task) && (await isOnIt(task));
-  const given = ctx.db.query("tasks").withIndex("by_assignee_status_sort", (q) => q.eq("assigneeId", memberId).eq("status", "open").gte("sortAt", first).lte("sortAt", last));
-  const loose = ctx.db
-    .query("tasks")
-    .withIndex("by_owner_project_assignee_status_sort", (q) =>
-      q.eq("ownerId", memberId).eq("projectId", undefined).eq("assigneeId", undefined).eq("status", "open").gte("sortAt", first).lte("sortAt", last),
-    );
-  return await firstOf([{ rows: given, keep }, { rows: loose, keep }], "open", MAX_REMINDED);
+  const keep = async (task: Doc<"tasks">) => isWanted(task) && !!(await (await (isOnIt ??= theirList(ctx, memberId, readMembers)))?.(task));
+  const parts: Part[] = [];
+  for (const { firstAfter, rows } of byClock(ctx, memberId)) {
+    if (untimed) parts.push({ rows: rows(undefined, untimed), keep });
+    for (let task = await firstAfter(undefined); task?.timeZone !== undefined; task = await firstAfter(task.timeZone)) {
+      // One that nobody knows has no moments, and must not stop the look for everyone.
+      if (isTimeZone(task.timeZone)) parts.push({ rows: rows(task.timeZone, timed(task.timeZone)), keep });
+    }
+  }
+  return await firstOf(parts, "open", MAX_REMINDED);
 }
 
 // When a Task that has a time is due.
@@ -522,10 +582,10 @@ export const momentOf = ({ dueDay, dueMinutes, timeZone }: Doc<"tasks">): number
   dueDay === undefined || dueMinutes === undefined || timeZone === undefined ? undefined : atMinutes(dueDay, dueMinutes, timeZone);
 
 // Those with a time that is after one instant and not after another, soonest first.
-export async function dueBetween(ctx: QueryCtx, memberId: Doc<"members">["_id"], after: number, until: number): Promise<{ task: Doc<"tasks">; at: number }[]> {
-  const minuteOf = (at: number) => Math.floor(at / 60_000);
+export async function dueBetween(ctx: QueryCtx, memberId: Doc<"members">["_id"], after: number, until: number, readMembers = membersOnce(ctx)): Promise<{ task: Doc<"tasks">; at: number }[]> {
   const atOf = (task: Doc<"tasks">) => momentOf(task) ?? Infinity;
-  const tasks = await onListBetween(ctx, memberId, [minuteOf(after) - FURTHEST_CLOCK, minuteOf(until) + FURTHEST_CLOCK], (task) => atOf(task) > after && atOf(task) <= until);
+  const isWanted = (task: Doc<"tasks">) => atOf(task) > after && atOf(task) <= until;
+  const tasks = await onListIn(ctx, memberId, { timed: (zone) => minutesOn(zone, after, until) }, isWanted, readMembers);
   return tasks.map((task) => ({ task, at: atOf(task) })).sort((a, b) => a.at - b.at);
 }
 
@@ -536,18 +596,29 @@ function dueDayIn(task: Doc<"tasks">, timeZone: string): number {
   return at === undefined ? task.dueDay! : dayOf(at, timeZone);
 }
 
-// Those due on a day of that calendar.
-export const dueOnDay = async (ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string): Promise<Doc<"tasks">[]> =>
-  await onListBetween(ctx, memberId, [(day - 2) * DAY_MINUTES, (day + 3) * DAY_MINUTES], (task) => dueDayIn(task, timeZone) === day);
+// Whether its time is over, as the page says "Late" (isLate in src/lib/tasks.ts), but
+// not before its minute is: a notice of 7:30 goes out some moments after, and one of
+// that time is still due.
+const isOver = (task: Doc<"tasks">, now: number): boolean => (momentOf(task) ?? Infinity) + MINUTE <= now;
 
-// Those that were due before that day. It reads each open one that is late, so it
-// is asked for a notice that goes out, and not at each look.
-export const dueBefore = async (ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string): Promise<Doc<"tasks">[]> =>
-  await onListBetween(ctx, memberId, [0, (day + 2) * DAY_MINUTES], (task) => dueDayIn(task, timeZone) < day);
+// Those due on a day of that calendar and not late by now.
+export async function dueOnDay(ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string, now: number, readMembers = membersOnce(ctx)): Promise<Doc<"tasks">[]> {
+  const [start, end] = [atMinutes(day, 0, timeZone), atMinutes(day + 1, 0, timeZone)];
+  const isWanted = (task: Doc<"tasks">) => dueDayIn(task, timeZone) === day && !isOver(task, now);
+  return await onListIn(ctx, memberId, { untimed: [day * DAY_MINUTES, (day + 1) * DAY_MINUTES - 1], timed: (zone) => minutesOn(zone, start, end) }, isWanted, readMembers);
+}
+
+// Those that are late by now, on that day: from the days before it, or because their
+// time is over. It reads each open one that is late, so it is asked for a notice that
+// goes out, and not at each look.
+export async function lateOnDay(ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string, now: number): Promise<Doc<"tasks">[]> {
+  const isWanted = (task: Doc<"tasks">) => dueDayIn(task, timeZone) < day || isOver(task, now);
+  return await onListIn(ctx, memberId, { untimed: [0, day * DAY_MINUTES - 1], timed: (zone) => [0, minutesOn(zone, now, now)[1]] }, isWanted, membersOnce(ctx));
+}
 
 // Which of these Tasks are given to them.
 export async function stillGivenTo(ctx: QueryCtx, memberId: Doc<"members">["_id"], taskIds: readonly Doc<"tasks">["_id"][]): Promise<Doc<"tasks">[]> {
-  const keep = await theirList(ctx, memberId);
+  const keep = await theirList(ctx, memberId, membersOnce(ctx));
   if (!keep) return [];
   const still: Doc<"tasks">[] = [];
   for (const id of taskIds) {
@@ -638,6 +709,16 @@ export async function leavingFrom(ctx: QueryCtx, project: Doc<"projects">, owner
     })),
   );
   return each.filter(({ tasks }) => tasks.length > 0);
+}
+
+// Those who are gone from the Family and still own Tasks, because what a Member leaves
+// is given away some at a time (releaseAllOf in projects.ts). Reads one Task for each
+// Owner there is.
+export async function goneOwners(ctx: QueryCtx): Promise<Doc<"members">["_id"][]> {
+  const gone: Doc<"members">["_id"][] = [];
+  const next = async (after?: Doc<"members">["_id"]) => (await ctx.db.query("tasks").withIndex("by_owner_project_status_sort", (q) => (after ? q.gt("ownerId", after) : q)).first())?.ownerId;
+  for (let id = await next(); id; id = await next(id)) if (!(await ctx.db.get("members", id))) gone.push(id);
+  return gone;
 }
 
 // The Tasks that can stand on a page in one section, or in none: the open ones, and

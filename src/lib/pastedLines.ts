@@ -52,9 +52,10 @@ export function readLines(text: string, keepMarks = false): ReadList {
     const seen = line.replace(HIDDEN, () => (hidden++, "")).replace(/\s+/g, " ").trim();
     return { number: i + 1, seen, hidden, marks: marksOf(seen) };
   });
-  // A number is taken away where the lines count, as 1, 2, 3: not from a date.
+  // A number is taken away where the lines count up, as 1, 2, 3, and before a checkbox:
+  // not from a date, and not from one alone.
   const numbered = cleaned.flatMap(({ number, marks }) => (marks.number ? [{ number, value: marks.number.value }] : []));
-  const counted = new Set(numbered.filter(({ value }, i) => value === 1 || numbered[i - 1]?.value === value - 1 || numbered[i + 1]?.value === value + 1).map(({ number }) => number));
+  const counted = new Set(numbered.filter(({ value }, i) => numbered[i - 1]?.value === value - 1 || numbered[i + 1]?.value === value + 1).map(({ number }) => number));
 
   for (const { number, seen, hidden, marks } of cleaned) {
     if (!WORD.test(seen)) {
@@ -62,7 +63,9 @@ export function readLines(text: string, keepMarks = false): ReadList {
       continue;
     }
     const { bullet, afterBullet } = marks;
-    const counts = marks.number && (counted.has(number) || marks.number.sign === afterBullet) ? marks.number.sign : "";
+    const sign = marks.number?.sign ?? "";
+    const isMark = counted.has(number) || sign === afterBullet || BOX.test(afterBullet.slice(sign.length).trimStart());
+    const counts = isMark ? sign : "";
     const afterNumber = afterBullet.slice(counts.length).trimStart();
     const box = BOX.exec(afterNumber);
     const without = [bullet, counts, box?.[0] ?? ""].filter((mark) => mark !== "").join(" ");

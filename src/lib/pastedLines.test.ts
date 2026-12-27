@@ -36,14 +36,14 @@ describe("the lines of a pasted text", () => {
     expect(one("•\tMilk")).toEqual(["Milk", "•"]);
     expect(one("•Milk")).toEqual(["Milk", "•"]);
     expect(one("\uF0B7 Milk")).toEqual(["Milk", "\uF0B7"]);
-    expect(one("1. Milk")).toEqual(["Milk", "1."]);
-    expect(one("1) Milk")).toEqual(["Milk", "1)"]);
+    expect(one("1. Milk\n2. Bread")).toEqual(["Milk", "1."]);
+    expect(one("1) Milk\n2) Bread")).toEqual(["Milk", "1)"]);
     expect(one("[ ] Milk")).toEqual(["Milk", "[ ]"]);
     expect(one("[] Milk")).toEqual(["Milk", "[]"]);
     expect(one("☐ Milk")).toEqual(["Milk", "☐"]);
     expect(one("- [ ] Milk")).toEqual(["Milk", "- [ ]"]);
-    expect(one("1. [ ] Milk")).toEqual(["Milk", "1. [ ]"]);
-    expect(one("- 1. Milk")).toEqual(["Milk", "- 1."]);
+    expect(one("1. [ ] Milk\n2. [ ] Bread")).toEqual(["Milk", "1. [ ]"]);
+    expect(one("- 1. Milk\n- 2. Bread")).toEqual(["Milk", "- 1."]);
   });
 
   it("keep what only looks like one", () => {
@@ -52,11 +52,27 @@ describe("the lines of a pasted text", () => {
     }
   });
 
-  it("lose a number only where the lines count", () => {
+  it("lose a number only where the lines count up", () => {
     expect(titles("1. Milk\n2. Bread\n\nand\n3. Eggs")).toEqual(["Milk", "Bread", "and", "Eggs"]);
     expect(titles("7. Milk\n8. Bread")).toEqual(["Milk", "Bread"]);
-    expect(titles("1. Milk\n1. Bread\n1. Eggs")).toEqual(["Milk", "Bread", "Eggs"]);
+    for (const text of ["1. December: call Kim", "Milk\n1. December: call Kim\nBread", "1. Klasse: a cake\n1. December: call Kim", "2. Klasse: a cake\n1. December: call Kim", "1. December: call Kim\n3. Klasse: a cake"]) {
+      expect(titles(text)).toEqual(text.split("\n"));
+    }
+    expect(one("- 1. December: call Kim")).toEqual(["1. December: call Kim", "-"]);
     expect(titles("24. December: call Kim\nMilk\n10. Klasse: evening for parents")).toEqual(["24. December: call Kim", "Milk", "10. Klasse: evening for parents"]);
+  });
+
+  it("lose a number before a checkbox too, whatever the other lines are", () => {
+    for (const text of ["1. [ ] Milk", "1. ☐ Milk", "1. [ ] Milk\n1. [ ] Bread", "- 7) [ ] Milk"]) expect(one(text)![0]).toBe("Milk");
+    for (const text of ["1. [x] Milk", "3) ☑Milk", "- 1. [X] Milk", "Bread\n1. ✓ Milk\n1. Klasse: a cake"]) {
+      const read = readLines(text);
+      expect(read.done.map(({ title }) => title)).toEqual(["Milk"]);
+      expect(read.hasMarks).toBe(true);
+    }
+    const repeated = readLines("1. [x] Milk\n1. [ ] Bread\n1. [x] Eggs");
+    expect(repeated.done.map(({ title, without }) => [title, without])).toEqual([["Milk", "1. [x]"], ["Eggs", "1. [x]"]]);
+    expect(repeated.lines.map(({ title, without }) => [title, without])).toEqual([["Bread", "1. [ ]"]]);
+    expect(titles("1. [x](https://example.com)")).toEqual(["1. [x](https://example.com)"]);
   });
 
   it("are left out when they are ticked already", () => {
@@ -95,7 +111,7 @@ describe("the lines of a pasted text", () => {
   });
 
   it("keep writing from right to left, and what joins or parts its letters", () => {
-    expect(titles("• לקנות חלב\n- شراء الحليب\n1. می‌خواهم")).toEqual(["לקנות חלב", "شراء الحليب", "می‌خواهم"]);
+    expect(titles("• לקנות חלב\n1) شراء الحليب\n2. می‌خواهم")).toEqual(["לקנות חלב", "شراء الحليب", "می‌خواهم"]);
   });
 
   it("lose signs that cannot be seen, and say how many", () => {
