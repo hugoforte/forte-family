@@ -178,6 +178,54 @@ describe("Make it a Chore", () => {
     expect(form()).toBeNull();
   });
 
+  it("waits until it knows whom it has to ask about", async () => {
+    backend.answers = { "members:list": "loading" };
+    show("/tasks/task/shed");
+    await open();
+    type("Points", "5");
+    expect(button("Loading…")).toHaveAttribute("aria-disabled", "true");
+    await press("Loading…");
+    expect(made()).toEqual([]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    backend.answers = {};
+    refresh();
+    await send();
+    expect(confirmed).toHaveBeenCalledTimes(1);
+    expect(made()).toHaveLength(1);
+  });
+
+  it("says what was made, also when the page shows the Chore before the answer is there", async () => {
+    show();
+    await open();
+    type("Points", "5");
+    let answer = () => {};
+    backend.answer = new Promise((resolve) => (answer = resolve));
+    await send();
+    const { key } = made()[0] as { key: string };
+    backend.chores = [{ taskId: "bins", key, title: "Take out the bins", points: 5, assigneeId: "theo" }];
+    act(() => elsewhere("bins", { doneAt: NOW, doneById: "dana" }, true));
+    expect(form()).toBeInTheDocument();
+    await act(async () => answer());
+    expect(form()).toBeNull();
+    expect(screen.getByText("“Take out the bins” is a Chore now, for Theo Marlowe: 5 Points once a Parent confirms it.")).toBeInTheDocument();
+  });
+
+  it("takes away what the page said before, and an error while it is sent again", async () => {
+    show();
+    await press("Change");
+    await press("Save");
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+    await open();
+    expect(screen.queryByText("Saved.")).toBeNull();
+    type("Points", "5");
+    backend.failure = new ConvexError("A Family has at most 200 Chores to do at once");
+    await send();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    backend.answer = new Promise(() => {});
+    await send();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("keeps what is typed when it is not saved, and sends it as the same press until something is typed", async () => {
     show();
     await open();
@@ -300,7 +348,12 @@ describe("a Task that cannot become a Chore", () => {
 
   it("has none from the moment that it is ticked, and has it again with Undo", async () => {
     show();
+    let answer = () => {};
+    backend.answer = new Promise((resolve) => (answer = resolve));
     await act(async () => void fireEvent.click(screen.getByRole("checkbox", { name: "Done: Take out the bins" })));
+    expect(stored("bins").doneAt).toBeUndefined();
+    noButton("Make it a Chore");
+    await act(async () => answer());
     noButton("Make it a Chore");
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: /^Undo/ })));
     expect(button("Make it a Chore")).toBeInTheDocument();

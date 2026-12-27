@@ -183,6 +183,8 @@ describe("which Task can become one", () => {
       ["shown in a way that this version does not know", { shownTo: "neighbors" }, "This Task is Private, and everyone sees a Chore. Show it to everyone first"],
       ["in a Private Project", { projectId: await project("owner"), shownTo: undefined }, "This Task is in a Private Project, and everyone sees a Chore. Take it out of the Project and show it to everyone first"],
       ["repeats", { dueDay: TODAY }, "This Task repeats, so it cannot become a Chore. Add a new Chore, which can repeat every day or every week, then delete this Task", "week"],
+      // An older version takes the day away and knows nothing of the repeat.
+      ["has a repeat and no day, so it does not repeat", {}, undefined, "week"],
     ];
     for (const [what, over, whyNot, every] of TABLE) {
       const taskId = await sams(f, over, every);
