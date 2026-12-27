@@ -20,6 +20,7 @@ const FOR_BOTH = [
   ["/food/paste", "Paste a list"],
   ["/food/recipes", "Recipes"],
   ["/food/plan", "Meal Plan"],
+  ["/food/plan/list", "What is at home?"],
   ["/meetings", "Meetings"],
   ["/proposals", "Proposals"],
   ["/theme", "Theme"],
@@ -132,6 +133,19 @@ for (const who of ["parent", "child"] as const) {
           await expectPage(page, isDay);
           await page.getByRole("button", { name: "Cancel" }).tap();
         }
+      });
+
+      test("chooses the Meals that go on the Shopping List, also with text twice as large, and none scrolls sideways", async ({ page }) => {
+        await page.goto("/food/plan");
+        await page.getByRole("link", { name: "Add what we need to the list" }).tap();
+        // A made-up Meal of the seed (convex/seedData.ts), which no test changes. The twin has
+        // one more from each day that it ran.
+        await expect(page.getByRole("list", { name: "The Meals" }).getByRole("listitem").filter({ hasText: "Sheet-pan chicken" }).first()).toContainText("For 7: 1 3/4 times the Recipe for 4");
+        await page.getByRole("button", { name: "Show which Meal wants what" }).tap();
+        await expectPage(page, "What is at home?");
+        await page.getByRole("button", { name: "Choose the Meals" }).tap();
+        await expect(page.getByRole("checkbox", { name: /Sheet-pan chicken/ }).first()).toBeChecked();
+        await expectPage(page, "What is at home?");
       });
     });
   });

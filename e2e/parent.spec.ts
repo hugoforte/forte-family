@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { DEMO_CALENDAR_ZONE } from "../convex/seedData";
 import { dinnerIn, MADE_UP_DINNER } from "./dinner";
 import { expectOneLook, watchLook } from "./look";
+import { chooseOnly, inDays, planRecipe, takeOffAndDelete } from "./meals";
 import { openFromMore } from "./navigate";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
@@ -1376,6 +1377,45 @@ test.describe("the Meal Plan", () => {
       // It is gone for good once the way back is there.
       await expect(undo).toBeVisible();
     }
+  });
+
+  test("a Parent puts what two Meals need on the Shopping List, but for what is at home, and takes it back", async ({ page }) => {
+    // Previews keep their data between runs, so each run has its own Recipe.
+    const run = Date.now();
+    const name = `Harvest bowl ${run}`;
+    const dates = [inDays(10), inDays(11)];
+    await planRecipe(page, { name, servings: "2 to 8", ingredients: `1 cup farro ${run}, rinsed\n2 lb squash ${run}\nSalt ${run}` }, dates);
+    await page.goto("/food/plan");
+    await page.getByRole("link", { name: "Add what we need to the list" }).click();
+    await chooseOnly(page, name, 2);
+    await expect(page.getByRole("heading", { level: 2, name: "For these 2 Meals" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "The Meals" }).getByText("As in the Recipe for 2 to 8")).toHaveCount(2);
+    const things = page.getByRole("list", { name: "Ingredients" }).getByRole("listitem");
+    await expect(things).toHaveCount(3);
+    await expect(things.filter({ hasText: "farro" })).toContainText("2 cups");
+    await expect(things.filter({ hasText: "squash" })).toContainText("4 lb");
+    await expectPhoneLayout(page);
+    await page.getByRole("button", { name: "Show which Meal wants what" }).click();
+    await expect(things.filter({ hasText: "farro" })).toContainText(`${name}: 1 cup`);
+    await expectPhoneLayout(page);
+    await tick(page.getByRole("checkbox", { name: `At home: Salt ${run}` }));
+    await page.getByRole("button", { name: "Put 2 Items on the list" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "These 2 Meals are done. 2 Items came on the list." })).toBeVisible();
+    await expect(page.getByText(/^On the list already: /)).toContainText(name);
+    await expectPhoneLayout(page);
+
+    await page.getByRole("link", { name: "Go to the Shopping List" }).click();
+    const onList = page.getByRole("list", { name: "To buy" }).getByRole("listitem").filter({ hasText: `${run}` });
+    await expect(onList).toHaveCount(2);
+    await expect(onList.filter({ hasText: "farro" })).toContainText("2 cups");
+    await page.goBack();
+    await page.getByRole("button", { name: "Take that back" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "2 Items of these Meals are off the Shopping List again." })).toBeVisible();
+    await expect(page.getByText(/^On the list already: /).filter({ hasText: name })).toHaveCount(0);
+    await takeOffAndDelete(page, name, dates);
+    await page.goto("/food/shopping");
+    await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: new RegExp(`${run}`) })).toHaveCount(0);
   });
 });
 

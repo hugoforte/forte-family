@@ -261,7 +261,7 @@ How to cook one dish: its Ingredients and its steps, with a link to the page tha
 _Avoid_: Cookbook entry
 
 **Ingredient**:
-One line of what a Recipe needs, with its amount. It becomes an Item when a Member puts it on the Shopping List.
+One line of what a Recipe needs, with its amount. It becomes an Item when a Member puts it on the Shopping List, one Item for all Meals that need the same thing.
 _Avoid_: Component, Stock Item
 
 **Meal**:
