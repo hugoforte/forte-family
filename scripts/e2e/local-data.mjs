@@ -7,6 +7,8 @@
 // The run knows its own secrets and looks for them as they are. It does not know the
 // sessions of the test accounts, which only the browsers have: those it finds by the
 // look of a value, by the name of a field, and by keeping only the tables named here.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { readZip } from "../backup/lib.mjs";
 
 /** What a key or a token looks like, whoever's it is. @type {[string, RegExp][]} */
@@ -98,8 +100,28 @@ export function secretsIn(zip, secrets) {
 }
 
 /** Which Family an export is of: its id, which an import keeps and a new start does not. @param {Uint8Array} zip @returns {string} */
-export function familyIn(zip) {
+function familyIn(zip) {
   const [family] = rowsOf(readZip(zip).get("family/documents.jsonl") ?? Buffer.alloc(0));
   if (!family) throw new Error("The export has no Family.");
   return JSON.parse(family)._id;
+}
+
+/**
+ * Puts the export of a run in the place of the one that it started from, if there was
+ * one, or throws and leaves that as it was.
+ * @param {string} exported @param {string} data
+ * @param {Record<string, string>} secrets as for secretsIn
+ * @returns {number} how many bytes are kept
+ */
+export function keepExport(exported, data, secrets) {
+  const zip = readFileSync(exported);
+  // Without the kept Family the seed makes another one, and all tests pass on that.
+  if (existsSync(data) && familyIn(zip) !== familyIn(readFileSync(data))) {
+    throw new Error("The kept data did not come in: the tests ran on a Family that started anew. The file of the last run is as it was.");
+  }
+  const found = secretsIn(zip, secrets);
+  if (found.length > 0) throw new Error(`The export may not be kept: ${found.join("; ")}. The file of the last run is as it was.`);
+  mkdirSync(dirname(data), { recursive: true });
+  writeFileSync(data, zip);
+  return zip.length;
 }

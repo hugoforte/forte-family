@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { familyIn, KEPT, NEVER_KEPT, secretsIn } from "./local-data.mjs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { keepExport, KEPT, NEVER_KEPT, secretsIn } from "./local-data.mjs";
 import { zipOf } from "./local-test-zip.mjs";
 
 const secrets = { "the staging key": "made&up/key?1", "the test password": 'made "up" password' };
@@ -108,7 +110,45 @@ describe("secretsIn", () => {
   });
 });
 
-it("tells one Family from another, by which a run sees that the kept data came in", () => {
-  expect(familyIn(zipOf({ ...clean, "family/documents.jsonl": '{"_id":"f1","name":"The Example Family"}\n' }))).toBe("f1");
-  expect(() => familyIn(zipOf(clean))).toThrow("no Family");
+describe("keepExport", () => {
+  /** @type {string} */
+  let folder;
+  beforeEach(() => void (folder = mkdtempSync(join(tmpdir(), "local-data-"))));
+  afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+  /** @param {string} family @param {string} [title] */
+  const ofFamily = (family, title = "Sand the door") => zipOf({ ...clean, "family/documents.jsonl": `{"_id":"${family}"}\n`, "tasks/documents.jsonl": `${JSON.stringify({ _id: "t1", title })}\n` });
+  /** What is kept after a run whose export is this one. @param {Buffer} exported @param {Buffer} [before] kept by the run before */
+  function keep(exported, before) {
+    const [from, to] = [join(folder, "export.zip"), join(folder, ".twin", "family.zip")];
+    writeFileSync(from, exported);
+    if (before) mkdirSync(dirname(to)), writeFileSync(to, before);
+    let refusal = "";
+    try {
+      keepExport(from, to, secrets);
+    } catch (error) {
+      refusal = /** @type {Error} */ (error).message;
+    }
+    return { refusal, kept: existsSync(to) ? readFileSync(to) : undefined };
+  }
+
+  it("keeps the export of a Family that starts, and then of the same one", () => {
+    const [first, second] = [ofFamily("f1"), ofFamily("f1", "Paint the door")];
+    expect(keep(first)).toEqual({ refusal: "", kept: first });
+    rmSync(join(folder, ".twin"), { recursive: true });
+    expect(keep(second, first)).toEqual({ refusal: "", kept: second });
+  });
+
+  it("leaves the kept file as it was when a secret is in the export, and says where", () => {
+    const before = ofFamily("f1");
+    expect(keep(ofFamily("f1", secrets["the staging key"]), before)).toEqual({ refusal: "The export may not be kept: tasks/documents.jsonl holds the staging key. The file of the last run is as it was.", kept: before });
+  });
+
+  // Else the seed makes a new Family, every test passes on it, and no old data met the new code.
+  it("sees that the kept data never came in", () => {
+    const before = ofFamily("f1");
+    expect(keep(ofFamily("f2"), before)).toEqual({ refusal: expect.stringMatching(/^The kept data did not come in/), kept: before });
+    rmSync(join(folder, ".twin"), { recursive: true });
+    expect(keep(zipOf(clean), before).refusal).toContain("no Family");
+  });
 });

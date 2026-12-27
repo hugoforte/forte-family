@@ -23,22 +23,22 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
-import { dirname, join, resolve as fullPath } from "node:path";
+import { join, resolve as fullPath } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import webpush from "web-push";
 import { envForCli, getBackend, hidden, withoutKeys } from "./local-backend.mjs";
-import { secretsIn } from "./local-data.mjs";
+import { keepExport } from "./local-data.mjs";
 import { takeTurn } from "./local-lock.mjs";
+import { PROJECTS } from "./local-projects.mjs";
 
 const PORT = 3210;
 const SITE_PORT = 3211;
 // The one address on a PC that the staging environment lets a sign-in come back to.
 const APP_PORT = 5173;
 const APP = `http://localhost:${APP_PORT}`;
-const PROJECTS = ["guest", "parent", "child", "family", "phone-small", "phone-large"].map((name) => `--project=${name}`);
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const kept = join(root, "node_modules/.cache/forte-family-e2e");
@@ -159,7 +159,11 @@ async function main(given) {
     doing = "giving the backend the kept data";
     await convex(["import", data, "--yes"], env);
     say("the backend has the kept data");
-  } else if (data) say("no data is kept: the made-up Family starts anew");
+  } else if (data) {
+    say("no data is kept: the made-up Family starts anew");
+    // On the page of the run: it is green, and yet no old data met the new code.
+    if (process.env.GITHUB_ACTIONS) console.log("::notice title=The made-up Family starts anew::There was no kept data, or a person asked for a new start. So this run does not show whether the change fits older data. The next one starts from what this one keeps.");
+  }
   doing = "setting the variables";
   await convex(["env", "set"], env, { input, secrets: [WORKOS_API_KEY, privateKey] });
   // Here Convex refuses a schema that rows of older versions do not fit.
@@ -179,7 +183,7 @@ async function main(given) {
   say("the app is up");
 
   doing = "running the tests";
-  const tests = spawn(process.execPath, ["node_modules/@playwright/test/cli.js", "test", ...(args.some((arg) => arg.startsWith("--project")) ? [] : PROJECTS), ...args], {
+  const tests = spawn(process.execPath, ["node_modules/@playwright/test/cli.js", "test", ...(args.some((arg) => arg.startsWith("--project")) ? [] : PROJECTS.map((name) => `--project=${name}`)), ...args], {
     cwd: root,
     env: { ...process.env, PLAYWRIGHT_BASE_URL: APP, VERCEL_AUTOMATION_BYPASS_SECRET: "" },
     stdio: "inherit",
@@ -195,18 +199,14 @@ async function main(given) {
     doing = "exporting the data for the next run";
     const path = join(state, "export.zip");
     await convex(["export", "--include-file-storage", "--path", path], env);
-    const zip = readFileSync(path);
-    const found = secretsIn(zip, {
+    const bytes = keepExport(path, data, {
       "the staging key": WORKOS_API_KEY,
       "the test password": E2E_PASSWORD,
       "the private key for push notifications": privateKey,
       "the backend's admin key": adminKey.slice(adminKey.indexOf("|") + 1),
       "the backend's own secret": secret,
     });
-    if (found.length > 0) throw new Error(`The export may not be kept: ${found.join("; ")}. The file of the last run is as it was.`);
-    mkdirSync(dirname(data), { recursive: true });
-    writeFileSync(data, zip);
-    say(`the data is kept for the next run (${Math.ceil(zip.length / 1024)} KB, no key and no token in it)`);
+    say(`the data is kept for the next run (${Math.ceil(bytes / 1024)} KB, no key and no token in it)`);
   }
   return code ?? 1;
 }
