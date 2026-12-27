@@ -20,7 +20,7 @@ const LEFT = ["playwright-report", "test-results"];
 // Where Node and Playwright keep the code that they compiled, and nothing of a page.
 const CACHES = ["node-compile-cache", "playwright-transform-cache"];
 
-/** @typedef {"in" | "closed" | "human" | "refused" | "busy" | "broken"} Ending */
+/** @typedef {"in" | "closed" | "human" | "refused" | "busy" | "broken" | "brokenThenClosed" | "misled"} Ending */
 /** @type {Record<Ending, { code: number, words: string }>} */
 const ENDINGS = {
   in: { code: 0, words: "signed in (" },
@@ -29,7 +29,11 @@ const ENDINGS = {
   refused: { code: 0, words: NOT_JUDGED.notLetIn },
   busy: { code: 0, words: NOT_JUDGED.notTraded },
   broken: { code: 1, words: REACHED.back },
+  brokenThenClosed: { code: 1, words: REACHED.back },
+  // The app names a wrong address to come back to, and AuthKit shows an error page.
+  misled: { code: 1, words: REACHED.app },
 };
+const CLIENT_ID = "client_made_up";
 
 /** @param {import("node:http").RequestListener} answer */
 async function serve(answer) {
@@ -44,13 +48,15 @@ const page = (body) => `<!doctype html><title>Made up</title>${body}`;
 
 /** @param {Ending} ending */
 async function madeUp(ending) {
+  let visits = 0;
   const authkit = await serve((req, res) => {
     const { pathname } = new URL(req.url ?? "/", "http://authkit");
+    if (pathname === "/user_management/authorize") visits++;
     req.resume();
     res.setHeader("Access-Control-Allow-Origin", "*");
     if (pathname === "/user_management/authenticate") return res.writeHead(ending === "busy" ? 429 : 200).end(secrets.session);
     res.setHeader("Content-Type", "text/html");
-    if (ending === "closed") return res.writeHead(503).end(page("Out of order"));
+    if (ending === "closed" || ending === "misled" || (ending === "brokenThenClosed" && visits > 1)) return res.writeHead(503).end(page("Out of order"));
     if (pathname === "/password") {
       return res.end(page(ending === "human" ? "Can't verify the user is human" : '<form method="post" action="/done"><input type="password" name="password"><button>Sign in</button></form>'));
     }
@@ -59,7 +65,8 @@ async function madeUp(ending) {
   });
   const app = await serve((req, res) => {
     res.setHeader("Content-Type", "text/html");
-    if (!req.url?.startsWith("/callback")) return res.end(page(`<button onclick="location.assign('${authkit.url}/')">Sign in</button>`));
+    const asks = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: `${app.url}/${ending === "misled" ? "elsewhere" : "callback"}` });
+    if (!req.url?.startsWith("/callback")) return res.end(page(`<button onclick="location.assign('${authkit.url}/user_management/authorize?${asks}')">Sign in</button>`));
     // Also shows what it got: a page can end up in what Playwright writes.
     res.end(
       page(`<p id="got"></p><script>
@@ -98,6 +105,7 @@ async function check(ending) {
         ...process.env,
         PLAYWRIGHT_BASE_URL: url,
         E2E_PASSWORD: secrets.password,
+        VITE_WORKOS_CLIENT_ID: CLIENT_ID,
         E2E_SIGN_IN_PATIENCE: "3000",
         E2E_SIGN_IN_TIMES: "1",
         TMPDIR: folder,

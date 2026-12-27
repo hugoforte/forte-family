@@ -67,11 +67,11 @@ async function signInOnce() {
       // Not why: the error may repeat what it could not read.
       return { kind: "failed", text: "Playwright ended without a result" };
     }
-    const last = results.at(-1);
-    const again = results.length > 1 ? ", at the second try" : "";
-    if (last?.status === "passed") return { kind: "in", text: `signed in${again}` };
-    if (last?.status === "skipped") return { kind: "notJudged", text: `${said(NOT_JUDGED, last, "notJudged") ?? "skipped"}${again}` };
-    return { kind: "failed", text: `the app did not take the Parent in${again}. It came as far as: ${said(REACHED, last, "reached") ?? "nowhere"}` };
+    // AuthKit's fault at the second try does not take back what the first one found.
+    const last = results.filter(({ status }) => status !== "skipped").at(-1) ?? results.at(-1);
+    if (last?.status === "passed") return { kind: "in", text: `signed in${results.length > 1 ? ", at the second try" : ""}` };
+    if (last?.status === "skipped") return { kind: "notJudged", text: said(NOT_JUDGED, last, "notJudged") ?? "skipped" };
+    return { kind: "failed", text: `the app did not take the Parent in. It came as far as: ${said(REACHED, last, "reached") ?? "nowhere"}` };
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   }

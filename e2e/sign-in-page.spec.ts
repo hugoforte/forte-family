@@ -8,7 +8,8 @@ import { expect, test } from "./test";
 //
 // AuthKit's pages are not ours. When they do not open, ask for something else or
 // let nobody in, the test is skipped with the reason. It fails only for the app:
-// when it does not get to AuthKit, or not in after AuthKit let the account in.
+// when it does not get to AuthKit, asks it for the wrong thing, or does not get in
+// after AuthKit let the account in.
 
 // sign-in-page.check.mjs, whose pages answer at once, waits for less.
 const PATIENCE = Number(process.env.E2E_SIGN_IN_PATIENCE ?? 20_000);
@@ -35,8 +36,14 @@ test("a Parent signs in through AuthKit's pages, and comes back to the page they
   });
 
   await page.goto("/family");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  reached("app");
+  const [asked] = await Promise.all([
+    page.waitForRequest((request) => new URL(request.url()).pathname === "/user_management/authorize", { timeout: PATIENCE }),
+    page.getByRole("button", { name: "Sign in" }).click().then(() => reached("app")),
+  ]);
+  // AuthKit answers a wrong one with an error page, which looks like its own fault.
+  const { searchParams } = new URL(asked.url());
+  expect(searchParams.get("client_id")).toBe(process.env.VITE_WORKOS_CLIENT_ID);
+  expect(searchParams.get("redirect_uri")).toBe(`${here}/callback`);
   await page.waitForURL((url) => url.origin !== here, { timeout: PATIENCE, waitUntil: "commit" });
 
   const email = page.locator('input[type="email"]');
