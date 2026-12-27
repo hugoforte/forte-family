@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { dayOf } from "../../convex/lib/repeat";
-import { agoText, dayText, deviceTimeZone, formatDate, formatDayNumber, formatWhenInYears, fromLocalInput, noonOf, startOfDay, toLocalInput } from "./time";
+import { agoText, dayText, deviceTimeZone, formatDate, formatDayNumber, formatWhenInYears, fromLocalInput, noonOf, sameClock, startOfDay, toLocalInput, zoneName } from "./time";
 
 describe("calendar days", () => {
   const now = new Date(2026, 2, 10, 9, 0).getTime();
@@ -99,6 +99,19 @@ describe("the day of a time, in words", () => {
       process.env.TZ = "America/Chicago";
       for (const when of ["2026-03-07T09:00", "2026-03-08T09:00", "2026-11-01T09:00", "2026-11-02T09:00"]) expect(toLocalInput(fromLocalInput(when))).toBe(when);
     });
+  });
+});
+
+describe("a time zone", () => {
+  it("is named by its place", () => {
+    expect([zoneName("America/New_York"), zoneName("UTC"), zoneName("America/Argentina/Buenos_Aires")]).toEqual(["New York", "UTC", "Buenos Aires"]);
+  });
+
+  it("shows the same clock as another one only when it does all year", () => {
+    const now = Date.UTC(2027, 0, 4);
+    expect(sameClock("America/New_York", "America/Detroit", now)).toBe(true);
+    // In winter alone.
+    expect(sameClock("America/New_York", "America/Panama", now)).toBe(false);
   });
 });
 

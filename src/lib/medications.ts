@@ -5,7 +5,7 @@ import type { api } from "../../convex/_generated/api";
 import { CHANGES_FOR, EVERY_DAY, everyText, isAsNeeded, nextDueAt, sameDays, type EveryFew, type MedicationFields, type Schedule } from "../../convex/lib/medicationRules";
 import type { CorrectedStatus } from "../../convex/lib/medications";
 import { atMinutes, dayOf } from "../../convex/lib/repeat";
-import { agoText, dayText, deviceTimeZone, formatWhenInYears, startOfDay } from "./time";
+import { agoText, clockText, dayText, deviceTimeZone, formatWhenInYears, minutesText, sameClock, startOfDay, zoneName } from "./time";
 
 export type Doses = FunctionReturnType<typeof api.health.doses>;
 export type PastDoses = FunctionReturnType<typeof api.health.pastDoses>;
@@ -17,10 +17,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 const and = (words: string[]): string => new Intl.ListFormat("en").format(words);
-
-// "8:05 AM", on the clock of this device or of a time zone.
-export const clockText = (at: number, timeZone?: string): string => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone });
-const minutesText = (minutes: number): string => clockText(minutes * MINUTE, "UTC");
 
 // "Sun", by its number.
 export const weekdayName = (day: number, weekday: "short" | "long" = "short"): string =>
@@ -70,13 +66,6 @@ export function nextDaysText(schedules: Schedule[], timeZone: string, now: numbe
   return days.length > 0 ? `${days.join(", then ")}${zoneText(timeZone, now)}` : "";
 }
 
-// "New York", from "America/New_York".
-export const zoneName = (timeZone: string): string => timeZone.split("/").pop()!.replace(/_/g, " ");
-
-// Whether two time zones show the same time now and half a year from now, as
-// New York and Detroit do.
-const sameClock = (a: string, b: string, now: number): boolean => [now, now + 182 * 24 * HOUR].every((at) => fullClock(at, a) === fullClock(at, b));
-const fullClock = (at: number, timeZone: string): string => new Date(at).toLocaleString("en-US", { timeZone });
 // " (New York time)", where this device shows another one.
 const zoneText = (timeZone: string, now: number): string => (sameClock(timeZone, deviceTimeZone(), now) ? "" : ` (${zoneName(timeZone)} time)`);
 

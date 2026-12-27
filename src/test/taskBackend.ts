@@ -1,7 +1,8 @@
 import { useEffect, useReducer } from "react";
 import { act } from "@testing-library/react";
-import { getFunctionName } from "convex/server";
+import { getFunctionName, type FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
+import type { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { AccessLevel, Decision } from "../../convex/lib/accessRules";
 import { nextDay, parseRepeats, ruleFor, type TaskRule } from "../../convex/lib/taskRepeats";
@@ -49,6 +50,8 @@ const START = {
   levels: {} as Record<string, AccessLevel>,
   tasks: [] as Stored[],
   projects: [] as StoredProject[],
+  // What the viewer settled for the Reminders of Tasks.
+  reminders: { morningMinutes: null, atTime: false, onGiven: true, showTitles: false, hasDevice: true } as FunctionReturnType<typeof api.taskReminders.settings>,
   // Instead of the answer to a query, by its name: "loading", or an Error.
   answers: {} as Record<string, unknown>,
   calls: [] as [string, unknown][],
@@ -198,7 +201,8 @@ function answerOf(name: string, args: Asked): unknown {
   if (name === "members:list") return FAMILY;
   const isOff = viewerNow().level === "off";
   if (name === "tasks:isShown") return !isOff;
-  if (isOff && /^(tasks|projects):/.test(name)) return new ConvexError("No Access to Tasks");
+  if (isOff && /^(tasks|projects|taskReminders):/.test(name)) return new ConvexError("No Access to Tasks");
+  if (name === "taskReminders:settings") return backend.reminders;
   if (name === "tasks:list") return listOf(args);
   if (name === "tasks:task") return oneOf(args);
   if (name === "projects:list") return { projects: seenProjects().filter((p) => p.finishedAt === undefined).map(projectRow), add: decideProject(viewerNow(), { ask: "add" }) };
@@ -286,6 +290,10 @@ function takeNextBack(t: Stored): void {
 
 function apply(name: string, args: Asked): Result {
   if (name.startsWith("projects:")) return applyToProject(name, args);
+  if (name === "taskReminders:change") {
+    backend.reminders = { ...backend.reminders, ...args };
+    return APPLIED;
+  }
   const viewer = viewerNow();
   const me = backend.viewer._id;
   if (name === "tasks:add") {

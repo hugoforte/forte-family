@@ -20,6 +20,19 @@ export function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+// "New York", from "America/New_York".
+export const zoneName = (timeZone: string): string => timeZone.split("/").pop()!.replace(/_/g, " ");
+
+// Whether two time zones show the same time now and half a year from now, as
+// New York and Detroit do.
+export const sameClock = (a: string, b: string, now: number): boolean => [now, now + 182 * 24 * 60 * 60_000].every((at) => fullClock(at, a) === fullClock(at, b));
+const fullClock = (at: number, timeZone: string): string => new Date(at).toLocaleString("en-US", { timeZone });
+
+// "8:05 AM", on the clock of this device or of a time zone, or so many minutes
+// past midnight.
+export const clockText = (at: number, timeZone?: string): string => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone });
+export const minutesText = (minutes: number): string => clockText(minutes * 60_000, "UTC");
+
 export function formatDay(at: number): string {
   return new Date(at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }

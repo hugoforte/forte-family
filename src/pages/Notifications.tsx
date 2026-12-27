@@ -6,6 +6,7 @@ import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { BLOCKED, forgetDeviceOwner, PushProblem, rememberDeviceOwner, subscribeDevice, unsubscribeDevice } from "../lib/push";
 import { useThisDevice } from "../lib/thisDevice";
+import { TaskReminders } from "./TaskReminders";
 
 // Push notifications are turned on per device: a Reminder, a Chore done, Points
 // earned and a Reward bought. A device can be shared, so the page does not say
@@ -20,6 +21,7 @@ export function Notifications({ viewer }: { viewer: Doc<"members"> }) {
       <ShowErrorMessage>
         <NotificationsContent memberId={viewer._id} />
       </ShowErrorMessage>
+      <TaskReminders />
     </section>
   );
 }
