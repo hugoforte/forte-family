@@ -17,6 +17,7 @@ const FOR_BOTH = [
   ["/tasks", "Tasks"],
   ["/food/shopping", "Shopping List"],
   ["/food/paste", "Paste a list"],
+  ["/food/recipes", "Recipes"],
   ["/proposals", "Proposals"],
   ["/theme", "Theme"],
 ] as const;
@@ -45,6 +46,16 @@ async function goInApp(page: Page, path: string): Promise<void> {
 
 const textSize = (page: Page, size: "100%" | "200%") => page.evaluate((to) => document.documentElement.style.setProperty("font-size", to, "important"), size);
 
+// The page with this heading, once its content is in.
+async function expectPage(page: Page, heading: string): Promise<void> {
+  await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
+  await expect(page.getByText("Loading…")).toHaveCount(0);
+  await expectPhoneLayout(page);
+  await textSize(page, "200%");
+  await expectPhoneLayout(page);
+  await textSize(page, "100%");
+}
+
 for (const who of ["parent", "child"] as const) {
   test.describe(`a ${who === "parent" ? "Parent" : "Child"}`, () => {
     test.use({ signedInAs: who });
@@ -54,14 +65,26 @@ for (const who of ["parent", "child"] as const) {
       for (const [path, heading] of PAGES[who]) {
         await test.step(path, async () => {
           await goInApp(page, path);
-          await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
-          await expect(page.getByText("Loading…")).toHaveCount(0);
-          await expectPhoneLayout(page);
-          await textSize(page, "200%");
-          await expectPhoneLayout(page);
-          await textSize(page, "100%");
+          await expectPage(page, heading);
         });
       }
+    });
+
+    // They have no address that a list can hold: a Recipe's has its ID.
+    test("opens a Recipe, what it needs and its form, also with text twice as large, and none scrolls sideways", async ({ page }) => {
+      await page.goto("/food/recipes");
+      // One of the made-up Recipes of the seed (convex/seedData.ts), which no test changes.
+      await page.getByRole("link", { name: /^Red lentil soup/ }).tap();
+      await expect(page.getByRole("heading", { level: 2, name: "Steps" })).toBeVisible();
+      await expectPage(page, "Red lentil soup");
+      await page.getByRole("link", { name: "Put it on the Shopping List" }).tap();
+      await expect(page.getByRole("button", { name: /^Put \d+ Items on the list$/ })).toBeVisible();
+      await expectPage(page, "What is at home?");
+      await page.getByRole("link", { name: "Back to Recipe" }).tap();
+      await page.getByRole("button", { name: "Change" }).tap();
+      await expectPage(page, "Change a Recipe");
+      await page.getByRole("button", { name: "Cancel" }).tap();
+      await expect(page.getByRole("heading", { level: 2, name: "Steps" })).toBeVisible();
     });
   });
 }
