@@ -16,6 +16,7 @@ Revert its pull request, and the push to `main` deploys the older code. **Look a
 - **When a deploy is refused**, look the row up by its ID in the Convex dashboard. A row that was written while the deploy ran is refused without an ID: look at the newest rows of the table for the field that the log names. Then change the schema so that the row fits, or change the row, and deploy again.
 - **Never take back what makes room for rows that are there.** In the table `observations` that is the field `text` and that `value` is optional: once a value from a report is saved, both stay. Revert only the pull request that writes such values. The older code leaves the rows alone, and they go with their report.
 - **When a revert changes the schema of a Health table**, keep the lines of the schema that the rows need, and revert the rest.
+- **When Tasks are taken back**, keep four things: the tables `tasks` and `taskDetails` in `convex/schema.ts`, so that the Tasks stay and a refused row cannot put a title in a log; `task.changed`, `project.changed` and `task.imported` in `activityActionValidator`, because lines in the Activity hold them; the cases of those three in `describeActivity` (`src/lib/activity.ts`), or the lines are empty; and `tasks` in `CHILD_MAY_ONLY` (`convex/lib/accessRules.ts`). Decline the Proposals in Tasks first: older code cannot apply them, and says so.
 
 ## Checks
 

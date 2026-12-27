@@ -114,6 +114,15 @@ describe("describeActivity", () => {
       "Pat brought in 40 Workouts from the old planner for Sam",
     );
   });
+
+  it("says who did what to a Task, a Project, or a list brought in", () => {
+    const by = { actorName: "Pat", proposer: "member" as const };
+    expect(describeActivity({ action: "task.changed", ...by, subjectName: "Sam", summary: "gave Sam the Task Water the plants" })).toBe("Pat gave Sam the Task Water the plants");
+    expect(describeActivity({ action: "task.changed", ...by })).toBe("Pat changed a Task");
+    expect(describeActivity({ action: "project.changed", ...by })).toBe("Pat changed a Project");
+    expect(describeActivity({ action: "task.imported", ...by, summary: "12 Tasks" })).toBe("Pat brought in 12 Tasks");
+  });
+
   it("says who changed what in a Child's Health, and for whom when it was a Parent", () => {
     expect(describeActivity({ action: "health.changed", actorName: "Sam", subjectName: "Sam", proposer: "member", summary: "added a Weight" })).toBe("Sam added a Weight");
     expect(describeActivity({ action: "health.changed", actorName: "Pat", subjectName: "Sam", proposer: "member", summary: "deleted a Weight for Sam" })).toBe("Pat deleted a Weight for Sam");

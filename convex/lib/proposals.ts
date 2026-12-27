@@ -17,6 +17,7 @@ import { PROGRAM_KINDS } from "./programs";
 import { VALUE_CHANGES } from "./reportValues";
 import { REWARD_KINDS } from "./rewards";
 import { SHARE_CHANGES } from "./shares";
+import { TASK_KINDS } from "./tasks";
 import { VISIT_CHANGES } from "./visits";
 import { WORKOUT_KINDS } from "./workouts";
 
@@ -33,7 +34,9 @@ export const EMPTIED_ARGS = "{}";
 //
 // - operation may depend on the arguments and the caller: adding a Chore for
 //   a Child is assigning it, adding one for anyone is an add; logging one's
-//   own Workout is doOwn, logging someone else's an add.
+//   own Workout is doOwn, logging someone else's an add. It may also depend on
+//   the record, as in Tasks: then it opens that through its Area's door, which
+//   refuses who may not see it before Access is asked about the change.
 // - parse returns the arguments as plain JSON values; only what it returns is
 //   kept, and it runs again on approval.
 // - check, when given, runs against the database once Access has let the
@@ -46,14 +49,15 @@ export const EMPTIED_ARGS = "{}";
 // - apply gets the proposer as the caller, so it must not call requireAccess
 //   again (that would propose once more). On approval it runs later than the
 //   Proposal was made: an edit checks that its record has not changed since,
-//   and throws a ConvexError if it has, which leaves the Proposal waiting.
+//   and throws a ConvexError if it has, which leaves the Proposal waiting. It
+//   gets the Proposal that it applies, if it is one.
 export type ProposalKind<Args = never> = {
   area: Area;
-  operation: Change | ((args: Args, caller: Caller) => Change);
+  operation: Change | ((args: Args, caller: Caller, ctx: MutationCtx) => Change | Promise<Change>);
   parse: (args: unknown) => Args;
   check?: (ctx: MutationCtx, args: Args, caller: Caller) => Promise<void>;
   summarize: (args: Args, ctx: MutationCtx, caller: Caller) => string | Promise<string>;
-  apply: (ctx: MutationCtx, args: Args, proposer: Caller) => Promise<void>;
+  apply: (ctx: MutationCtx, args: Args, proposer: Caller, proposalId?: Id<"proposals">) => Promise<void>;
 };
 
 // Who made a Proposal, in words: "Sam", "Sam's Agent" or "The Family Agent".
@@ -69,7 +73,7 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
 // modules that import this one, so at load time their kinds may not exist yet.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
 export function proposalKinds(): ProposalKinds {
-  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES, ...VISIT_CHANGES, ...MEDICATION_CHANGES, ...DOCUMENT_CHANGES, ...VALUE_CHANGES, ...SHARE_CHANGES };
+  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES, ...VISIT_CHANGES, ...MEDICATION_CHANGES, ...DOCUMENT_CHANGES, ...VALUE_CHANGES, ...SHARE_CHANGES, ...TASK_KINDS };
 }
 
 function kindOf(kinds: ProposalKinds, kind: string) {
@@ -100,7 +104,7 @@ export async function applyOrPropose(
 ): Promise<{ status: "applied" } | { status: "proposed"; proposalId: Id<"proposals"> }> {
   const k = kindOf(kinds, kind);
   const parsed = k.parse(args);
-  const operation = typeof k.operation === "function" ? k.operation(parsed, caller) : k.operation;
+  const operation = typeof k.operation === "function" ? await k.operation(parsed, caller, ctx) : k.operation;
   const decision = await requireAccess(ctx, caller, k.area, operation);
   if (k.check) await k.check(ctx, parsed, caller);
   if (decision === "allow") {
@@ -195,7 +199,7 @@ export async function decideProposal(
       throw new ConvexError(`${who} now has ${ACCESS_LEVEL_NAMES[level]} in ${AREA_NAMES[proposal.area]}; decline it instead`);
     }
     const k = kinds[proposal.kind];
-    await k.apply(ctx, k.parse(JSON.parse(proposal.args)), proposer);
+    await k.apply(ctx, k.parse(JSON.parse(proposal.args)), proposer, proposalId);
   }
   await markDecided(ctx, proposal, approve, parent);
 }

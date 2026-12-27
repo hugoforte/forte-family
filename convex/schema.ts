@@ -62,6 +62,11 @@ export const activityActionValidator = v.union(
   v.literal("workout.imported"),
   // Every kind of change to a Child's Health; the summary says which.
   v.literal("health.changed"),
+  // A Task deleted or given to someone else, a change to a Project, and Tasks
+  // brought in; the summary says which.
+  v.literal("task.changed"),
+  v.literal("project.changed"),
+  v.literal("task.imported"),
 );
 
 export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
@@ -722,6 +727,51 @@ export default defineSchema({
     .index("by_calendar_long_last", ["calendarId", "isLong", "lastDay"])
     // The same Event on another calendar: by its moment, or its day without one.
     .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"]),
+
+  // Tasks (ADR-0014): things to do that a tick finishes, with no Points. Only
+  // lib/taskAccess.ts and lib/tasks.ts name these two tables. Words that a later
+  // version may add to (status, shownTo) are strings, which the code checks, so
+  // that taking a version back leaves no row that the schema refuses.
+  tasks: defineTable({
+    title: v.string(),
+    ownerId: v.id("members"),
+    // Absent: Anyone.
+    assigneeId: v.optional(v.id("members")),
+    // "open" or "done".
+    status: v.string(),
+    // A calendar day by its number (dayOf in lib/repeat.ts), and the minutes of
+    // that day on the wall clock of the time zone, which is there with them only.
+    dueDay: v.optional(v.number()),
+    dueMinutes: v.optional(v.number()),
+    timeZone: v.optional(v.string()),
+    // One of TASK_SHOWN_TO (lib/taskRules.ts); any other word, or none, shows
+    // the Task to its Owner alone.
+    shownTo: v.optional(v.string()),
+    // What a list says of the row in taskDetails, so that it need not read it.
+    hasNotes: v.boolean(),
+    subtasksTotal: v.number(),
+    subtasksDone: v.number(),
+    doneAt: v.optional(v.number()),
+    doneById: v.optional(v.id("members")),
+    // What the lists sort by (sortAtOf in lib/taskRules.ts).
+    sortAt: v.number(),
+    // One more with each change to what the Task says, and not with a tick.
+    version: v.number(),
+  })
+    .index("by_assignee_status_sort", ["assigneeId", "status", "sortAt"])
+    .index("by_owner_status_sort", ["ownerId", "status", "sortAt"])
+    .index("by_owner_assignee_status_sort", ["ownerId", "assigneeId", "status", "sortAt"])
+    .index("by_owner_assignee_shown_status_sort", ["ownerId", "assigneeId", "shownTo", "status", "sortAt"])
+    .index("by_owner_shown_status_sort", ["ownerId", "shownTo", "status", "sortAt"])
+    .index("by_shown_status_sort", ["shownTo", "status", "sortAt"]),
+
+  // The notes and subtasks of a Task that has any.
+  taskDetails: defineTable({
+    taskId: v.id("tasks"),
+    // Plain text, whatever it looks like.
+    notes: v.optional(v.string()),
+    subtasks: v.array(v.object({ id: v.string(), title: v.string(), done: v.boolean() })),
+  }).index("by_task", ["taskId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

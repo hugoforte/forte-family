@@ -17,6 +17,7 @@ import { dropSharesOfMember } from "./lib/healthAccess";
 import { forgetDevicesOf } from "./lib/notify";
 import { dropEnrollmentOf } from "./lib/programs";
 import { closePurchasesOf } from "./lib/rewards";
+import { forgetSomeTasks, releaseTasksOf } from "./lib/tasks";
 import { describeSignInSetup, signInSetupView, startSignInSetup } from "./signInSetup";
 import schema, { roleValidator } from "./schema";
 
@@ -161,8 +162,19 @@ export const remove = mutation({
     await forgetDevicesOf(ctx, member._id);
     await dropSharesOfMember(ctx, member._id);
     await dropCalendarsOf(ctx, member._id);
+    await releaseTasksOf(ctx, member, parent);
     await ctx.db.delete("members", memberId);
     await recordActivity(ctx, "member.removed", parent._id, member);
+    return null;
+  },
+});
+
+// The rest of the Private Tasks of a Member who was removed.
+export const forgetTasks = internalMutation({
+  args: { memberId: v.id("members") },
+  returns: v.null(),
+  handler: async (ctx, { memberId }) => {
+    if (!(await ctx.db.get("members", memberId))) await forgetSomeTasks(ctx, memberId);
     return null;
   },
 });

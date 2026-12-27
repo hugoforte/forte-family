@@ -32,6 +32,8 @@ const OTHER_TABLES = [
   "refusedWorkouts",
   "reminders",
   "rewards",
+  "taskDetails",
+  "tasks",
   "workouts",
 ];
 

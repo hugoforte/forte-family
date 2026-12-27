@@ -128,13 +128,13 @@ describe("requireAccess", () => {
     const { asParent, asChild, childId } = await familyWithParentAndChild(t);
     await asChild.run(async (ctx) => {
       const caller = await getCaller(ctx);
-      expect(await requireAccess(ctx, caller, "tasks", "add")).toBe("allow");
+      expect(await requireAccess(ctx, caller, "notes", "add")).toBe("allow");
     });
-    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "tasks", level: "suggest" });
+    await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "notes", level: "suggest" });
     await asChild.run(async (ctx) => {
       const caller = await getCaller(ctx);
-      expect(await requireAccess(ctx, caller, "tasks", "add")).toBe("propose");
-      expect(await requireAccess(ctx, caller, "tasks", "read")).toBe("allow");
+      expect(await requireAccess(ctx, caller, "notes", "add")).toBe("propose");
+      expect(await requireAccess(ctx, caller, "notes", "read")).toBe("allow");
     });
   });
 
