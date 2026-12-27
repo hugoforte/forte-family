@@ -400,6 +400,16 @@ describe("the form that changes one", () => {
     expect(document.activeElement).toBe(button("Close the options"));
   });
 
+  it("says before what the Parents see of who wrote it", async () => {
+    show();
+    await open();
+    expect(screen.getByText("Once only the Parents see it, they also see that it is from you.")).toBeInTheDocument();
+    await press("Cancel");
+    await press(`Show: ${FIRST_OF.child}`);
+    await open("Something at school");
+    expect(screen.getByText("For everyone it has no name. The Parents know already that it is from you.")).toBeInTheDocument();
+  });
+
   it("moves it to the Parents and says so, though its row is behind a button then", async () => {
     show();
     await open();

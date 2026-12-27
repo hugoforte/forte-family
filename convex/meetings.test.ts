@@ -508,6 +508,20 @@ describe("what a Child at Suggest asks for", () => {
     expect(await refusal(f.as.pat.query(api.meetings.asked, { proposalId: f.proposalId }))).toBe(NOT_ASKED);
   });
 
+  it("reads the same in the summary and in the Activity, whoever it is for", async () => {
+    const said: string[] = [];
+    for (const shownTo of ["everyone", "parents"] as const) {
+      const f = await everybody();
+      await put(f, "a", { addedBy: f.ids.sam });
+      await levelOf(f, "sam", "suggest");
+      await add(f, "sam", "secret-word", shownTo);
+      await f.as.sam.mutation(api.meetings.change, { key: "a", version: 1, text: "a-word", shownTo });
+      said.push(JSON.stringify([(await waiting(f)).map(({ summary }) => summary).sort(), await activity(f)]));
+    }
+    expect(said[0]).toMatch(/Put something on the agenda/);
+    expect(said[1]).toBe(said[0]);
+  });
+
   it("goes with its words after a no", async () => {
     const f = await family();
     await decide(f, false);

@@ -79,6 +79,9 @@ export function AgendaForm({ now, asks }: { now: AgendaItem | undefined; asks: b
           Cancel
         </button>
       </div>
+      {!isGone && (
+        <p className="meta">{was === "everyone" ? "Once only the Parents see it, they also see that it is from you." : "For everyone it has no name. The Parents know already that it is from you."}</p>
+      )}
       {asks && !isGone && <p className="meta">A Parent looks at it first, and sees that it is from you.</p>}
     </form>
   );
