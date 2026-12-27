@@ -224,12 +224,12 @@ describe("the Recipes", () => {
     const f = await family();
     expect(await recipeOf(f, f.recipes.soup, "sam")).toEqual({
       ...{ _id: f.recipes.soup, version: 1, name: "Soup-word", servings: "4", ingredients: INGREDIENTS, steps: STEPS },
-      ...{ addedBy: { _id: f.ids.pat, name: "Pat" }, byAgent: false, change: "propose", remove: "propose" },
+      ...{ addedBy: { _id: f.ids.pat, name: "Pat" }, byAgent: false, change: "propose", remove: "propose", mayList: true },
     });
     expect(await recipeOf(f, f.recipes.waffles, "sam")).toMatchObject({ change: "allow", remove: "allow" });
     expect(await recipeOf(f, f.recipes.waffles, "alex")).toMatchObject({ change: "allow", remove: "allow" });
     await setAccess(f, { kind: "member", memberId: f.ids.sam }, "see");
-    expect(await recipeOf(f, f.recipes.waffles, "sam")).toMatchObject({ change: "refuse", remove: "refuse" });
+    expect(await recipeOf(f, f.recipes.waffles, "sam")).toMatchObject({ change: "refuse", remove: "refuse", mayList: false });
   });
 });
 

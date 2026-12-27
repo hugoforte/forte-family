@@ -36,6 +36,11 @@ vi.mock("convex/react", () => ({
     state.asked.push(name);
     if (name === "proposals:pending") return { entries: state.pending, more: state.more };
     if (name === "proposals:mine") return state.mine;
+    if (name === "recipes:asked") {
+      const recipe = state.proposed[(args as { proposalId: string }).proposalId];
+      if (recipe instanceof Error) throw recipe;
+      return recipe;
+    }
     throw new Error(`Unexpected query ${name}`);
   },
   useQueries: (queries: Record<string, { query: Parameters<typeof getFunctionName>[0]; args: { proposalId: string } }>) =>
@@ -76,6 +81,26 @@ describe("Proposals", () => {
     await waitFor(() => expect(decline.disabled).toBe(false));
     fireEvent.click(decline);
     expect(state.decide).toHaveBeenCalledWith({ proposalId: "b", approve: false });
+  });
+
+  it("shows a Parent the whole of a Recipe that waits, once they ask for it", () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.pending = [entry("a", "pending", { area: "food", kind: "recipe.add" }), entry("b", "pending", { area: "food", kind: "recipe.change" }), entry("c", "pending", { area: "food", kind: "recipe.delete" })];
+    state.proposed = { a: { name: "Soup", servings: "4", ingredients: "2 onions", steps: "1. Fry them." }, b: new ConvexError("This Proposal is not about a Recipe, or was decided already") };
+    render(<Proposals viewer={parent} />);
+    expect(state.asked).not.toContain("recipes:asked");
+    const [show, showOther, ...none] = screen.getAllByRole("button", { name: "Show the Recipe" });
+    expect(none).toEqual([]);
+    fireEvent.click(show);
+    expect(screen.getByRole("group", { name: "The Recipe as it would be" }).textContent).toBe("SoupFor 4Ingredients2 onionsSteps1. Fry them.");
+    fireEvent.click(showOther);
+    expect(screen.getByRole("alert").textContent).toMatch(/was decided already/);
+    // The other Proposals are still there to decide.
+    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(3);
+    fireEvent.click(screen.getAllByRole("button", { name: "Hide the Recipe" })[0]);
+    expect(screen.queryByRole("group", { name: "The Recipe as it would be" })).toBeNull();
+    state.proposed = {};
+    logged.mockRestore();
   });
 
   it("tells a Parent when more wait than are shown", () => {

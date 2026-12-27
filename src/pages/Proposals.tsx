@@ -8,6 +8,7 @@ import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { userMessage } from "../lib/errors";
 import { HealthProposal } from "./HealthProposal";
+import { RecipeProposal, writesRecipe } from "./RecipeProposal";
 import { TakeBackAsk } from "./TakeBackAsk";
 
 type Entry = FunctionReturnType<typeof api.proposals.mine>[number];
@@ -52,6 +53,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                 {pending?.entries.map((p) => (
                   <li key={p._id} className="card">
                     <ProposalText p={p} />
+                    {writesRecipe(p.kind) && <RecipeProposal proposalId={p._id} />}
                     {p.area === "health" ? (
                       <OnlyDeclineOnError disabled={deciding !== null} onDecline={() => void run(p._id, false)}>
                         <HealthProposal

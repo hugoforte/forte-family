@@ -4,7 +4,8 @@ import { Link } from "react-router-dom";
 // A form that is open, and what is typed in it: that of a Visit
 // (openVisit.tsx), of a Medication (openMedication.tsx), of a report
 // (openDocument.tsx), of a Task (openTask.tsx), of a Project
-// (openProject.tsx) and of a Project Template (openTemplate.tsx). A tap on a tab
+// (openProject.tsx), of a Project Template (openTemplate.tsx), of an Item
+// (openItem.tsx) and of a Recipe (openRecipe.tsx). A tap on a tab
 // or the back button does not lose it: it is kept above the pages, and its own
 // page shows it again. It is kept in the memory of this page alone, never in the
 // browser's storage or history (ADR-0012): a sign-out, here or in another tab,
@@ -95,7 +96,7 @@ export const SubmitButton = ({ saving = false, waits = false, disabled = false, 
 
 // In the place of the button that opens a form, while that of another one holds
 // something: one at a time.
-export function OtherForm({ what, to }: { what: "Task" | "Project" | "template"; to: string }) {
+export function OtherForm({ what, to }: { what: "Task" | "Project" | "template" | "Recipe"; to: string }) {
   return (
     <div className="card warn">
       <p className="meta">You wrote something about another {what} and did not save it yet. Save or cancel that one first.</p>

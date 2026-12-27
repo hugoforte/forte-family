@@ -9,17 +9,18 @@ import { aisleName } from "../../convex/lib/aisles";
 import { isGotLately } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { Empty } from "../design/Empty";
+import { FoodNav } from "../design/foodUi";
 import { NoConnection, useIsLost } from "../design/healthUi";
 import { Icon } from "../design/Icon";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { agoText } from "../lib/time";
-import { canKeepScreenOn, useScreenOn } from "../lib/wakeLock";
 import { AisleOrder } from "./AisleOrder";
 import { BoughtOften } from "./BoughtOften";
 import { useHasMoved } from "./hasMoved";
 import { ItemForm } from "./ItemForm";
 import { NEW, usePlaces } from "./itemPlaces";
 import { useOpenItem } from "./openItem";
+import { ScreenOn } from "./ScreenOn";
 import { SHOPPING_PASTE_PATH, useShoppingChanges, withoutTicked, type AnyItem, type Held, type NewItem, type OpenItem, type ShoppingList } from "./shoppingChanges";
 
 // The one Shopping List of the Family, for one hand in a shop: a tap anywhere on a
@@ -30,6 +31,7 @@ export function Shopping({ viewer }: { viewer: Doc<"members"> }) {
       <div className="page-head">
         <h1 tabIndex={-1}>Shopping List</h1>
       </div>
+      <FoodNav />
       <ShowErrorMessage>
         <Content viewer={viewer} />
       </ShowErrorMessage>
@@ -371,17 +373,9 @@ function ComingRow({ one: { key, name, amount, asks, isTyped, isLate, error } }:
 // --- What helps in the shop. -----------------------------------------------------
 
 function InTheShop() {
-  const [wants, setWants] = useState(false);
-  const isOn = useScreenOn(wants);
   return (
     <div className="section">
-      {canKeepScreenOn() && (
-        <label className="check">
-          <input type="checkbox" checked={wants} onChange={(e) => setWants(e.target.checked)} />
-          <span>Keep the screen on</span>
-          {wants && !isOn && <span className="meta">This device does not keep it on now.</span>}
-        </label>
-      )}
+      <ScreenOn />
       <p className="meta">Open this page before you go into the shop: without a connection it does not open yet. While it is open it goes on without one, and sends what you did as soon as it can.</p>
     </div>
   );

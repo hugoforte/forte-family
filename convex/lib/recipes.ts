@@ -13,7 +13,7 @@ import { addedBy, askerOf, membersByName, record, viewerOf } from "./foodCaller"
 import { asObject, parseId, parseVersion } from "./parse";
 import { applyOrPropose, type ProposalKind } from "./proposals";
 import { findsOf, isSameRecipe, MAX_RECIPES, parseRecipe, type RecipeFields } from "./recipeRules";
-import { askAs, decideItem } from "./shoppingRules";
+import { askAs, decideItem, mayTick } from "./shoppingRules";
 import { wordsOf } from "./taskRules";
 
 type Row = Doc<"recipes">;
@@ -82,6 +82,8 @@ export async function readRecipe(ctx: QueryCtx, caller: Caller, recipeId: string
     byAgent: row.byAgent ?? false,
     change: decideItem(viewer, "change", row),
     remove: decideItem(viewer, "takeOff", row),
+    // Whether the caller puts its Ingredients on the Shopping List.
+    mayList: mayTick(viewer),
   } satisfies { change: Decision; remove: Decision } & Record<string, unknown>;
 }
 

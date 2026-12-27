@@ -133,12 +133,12 @@ describe("More", () => {
     logged.mockRestore();
   });
 
-  it("lists Food last of the Areas, by its one page", () => {
+  it("lists Food last of the Areas, by its pages", () => {
     state.hasTasks = true;
     state.hasFood = true;
     show(theo);
     expect(linksIn("Areas")).toEqual(["/tasks", "/food"]);
-    expect(screen.getByRole("link", { name: "Food The Shopping List" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Food The Shopping List and Recipes" })).toBeInTheDocument();
   });
 
   it.each([

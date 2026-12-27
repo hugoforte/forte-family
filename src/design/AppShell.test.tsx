@@ -323,6 +323,9 @@ describe("the way back", () => {
     ["/tasks/projects", "More", "/more"],
     ["/tasks/project/p1", "Projects", "/tasks/projects"],
     ["/tasks/template/t1", "Projects", "/tasks/projects"],
+    ["/food/recipes", "More", "/more"],
+    ["/food/recipe/r1", "Recipes", "/food/recipes"],
+    ["/food/recipe/r1/list", "Recipe", "/food/recipe/r1"],
     ["/Family/", "More", "/more"],
   ])("from %s goes to %s", (path, label, to) => {
     showAt(path);

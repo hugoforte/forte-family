@@ -16,10 +16,10 @@ export type Part = { heading: string | null; lines: RecipeLine[] };
 const LONGEST_HEADING = 60;
 const isHeading = (text: string) => text.endsWith(":") && text.length <= LONGEST_HEADING;
 
-// Without the bullets, numbers and boxes in front, and without empty lines. A box that
-// is ticked is a line like any other here.
-export function partsOf(text: string): Part[] {
-  const { lines, done } = readLines(text, false, Infinity);
+// Without empty lines, and without the bullets, numbers and boxes in front unless
+// somebody wants them (keepMarks). A box that is ticked is a line like any other here.
+export function partsOf(text: string, keepMarks = false): Part[] {
+  const { lines, done } = readLines(text, keepMarks, Infinity);
   const parts: Part[] = [{ heading: null, lines: [] }];
   for (const { number, title } of [...lines, ...done].sort((a, b) => a.number - b.number)) {
     if (isHeading(title)) parts.push({ heading: title.slice(0, -1).trim(), lines: [] });

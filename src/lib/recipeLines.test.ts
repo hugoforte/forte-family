@@ -16,6 +16,10 @@ describe("the lines of a Recipe", () => {
     expect(partsOf("")).toEqual([]);
   });
 
+  it("keep their numbers and bullets where one speaks of another", () => {
+    expect(partsOf("For the top:\n1. Mash them.\n\n- Do step 1 again.", true)).toEqual([{ heading: "For the top", lines: [{ number: 2, text: "1. Mash them." }, { number: 4, text: "- Do step 1 again." }] }]);
+  });
+
   it("are all there, however long, and a long one is no heading", () => {
     const long = `Stir ${"and stir ".repeat(100)}:`;
     expect(partsOf(long)).toEqual([{ heading: null, lines: [{ number: 1, text: long }] }]);

@@ -39,6 +39,8 @@ const BACK = [
   { from: "/tasks/template/:id", to: "/tasks/projects", label: "Projects" },
   { from: "/food/shopping", to: "/more", label: "More" },
   { from: "/food/paste", to: "/food/shopping", label: "Shopping List" },
+  { from: "/food/recipes", to: "/more", label: "More" },
+  { from: "/food/recipe/:id", to: "/food/recipes", label: "Recipes" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },
@@ -63,8 +65,11 @@ function weekSearch(state: unknown): string {
 }
 
 // A Task that was opened from the page of its Project goes back to that one. The
-// state has its id alone, and no name.
+// state has its id alone, and no name. The Ingredients on their way to the Shopping
+// List go back to their Recipe.
 function backFrom(pathname: string, state: unknown): Pick<(typeof BACK)[number], "to" | "label"> | undefined {
+  const recipe = matchPath("/food/recipe/:id/list", pathname)?.params.id;
+  if (recipe) return { to: `/food/recipe/${recipe}`, label: "Recipe" };
   const project = (state as { project?: unknown } | null | undefined)?.project;
   if (matchPath("/tasks/task/:id", pathname) && typeof project === "string" && /^\w+$/.test(project)) return { to: `/tasks/project/${project}`, label: "Project" };
   return BACK.find((page) => matchPath(page.from, pathname));
