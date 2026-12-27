@@ -55,7 +55,7 @@ export const isOwnersAlone = (task: ShownTask): boolean =>
 
 // Only the Owner says who sees a Task or a Project, and a Parent for a Child's.
 // Whether the viewer sees it is asked before this.
-export const saysWhoSees = (viewer: Viewer, owned: { ownerId: string; ownerRole?: Role }): boolean =>
+export const mayChooseWhoSees = (viewer: Viewer, owned: { ownerId: string; ownerRole?: Role }): boolean =>
   viewer.memberId === owned.ownerId || (viewer.role === "parent" && owned.ownerRole === "child");
 
 // Who of the Family sees what is shown so. Whose Access is Off is among them,

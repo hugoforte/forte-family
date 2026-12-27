@@ -4,7 +4,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { AccessLevel } from "../../convex/lib/accessRules";
-import { decideProject, decideTask, maySeeTask, parseProject, parseShownTo, parseTask, saysWhoSees, sortAtOf, type ShownTask, type Viewer } from "../../convex/lib/taskRules";
+import { decideProject, decideTask, mayChooseWhoSees, maySeeTask, parseProject, parseShownTo, parseTask, sortAtOf, type ShownTask, type Viewer } from "../../convex/lib/taskRules";
 
 // The Tasks and Projects of a made-up Family in memory, for the tests of the
 // pages: who sees one and what they may do with it comes from the same rules as
@@ -147,7 +147,7 @@ function oneOf({ taskId }: Asked) {
     subtasks: t.subtasks,
     change: decideTask(viewer, { ask: "change", ...t, newAssigneeId: t.assigneeId }),
     remove: decideTask(viewer, { ask: "delete", ...t }),
-    mayChooseWhoSees: saysWhoSees(viewer, { ownerId: t.ownerId, ownerRole }),
+    mayChooseWhoSees: mayChooseWhoSees(viewer, { ownerId: t.ownerId, ownerRole }),
   };
 }
 
@@ -175,7 +175,7 @@ function oneProject({ projectId, doneLimit }: Asked) {
     show: decideProject(viewer, { ask: "show", ownerId, holdsOthers: holdsOthers(p) }),
     finish: decideProject(viewer, { ask: "finish", ownerId }),
     remove: decideProject(viewer, { ask: "delete", ownerId, holdsOthers: holdsOthers(p) }),
-    mayChooseWhoSees: saysWhoSees(viewer, shownAs(p)),
+    mayChooseWhoSees: mayChooseWhoSees(viewer, shownAs(p)),
   };
 }
 

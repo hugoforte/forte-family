@@ -12,13 +12,13 @@ import {
   MAX_SUBTASKS,
   MAX_TASK_NOTES,
   MAX_TASK_TITLE,
+  mayChooseWhoSees,
   maySeeTask,
   parseProject,
   parseShownTo,
   parseTask,
   PROJECT_COLORS,
   sameAudience,
-  saysWhoSees,
   sortAtOf,
   whoSees,
   type ProjectAsk,
@@ -72,11 +72,11 @@ describe("who sees a Task", () => {
   });
 
   it("is said by its Owner, and by a Parent for a Child's", () => {
-    const choosers = (ownerId: Person) => everybody.filter((person) => saysWhoSees(PEOPLE[person], { ownerId, ownerRole: PEOPLE[ownerId].role }));
+    const choosers = (ownerId: Person) => everybody.filter((person) => mayChooseWhoSees(PEOPLE[person], { ownerId, ownerRole: PEOPLE[ownerId].role }));
     expect(choosers("pat")).toEqual(["pat"]);
     expect(choosers("sam")).toEqual(["pat", "alex", "sam"]);
     // One of somebody who left is nobody's to show.
-    expect(everybody.filter((person) => saysWhoSees(PEOPLE[person], { ownerId: "gone" }))).toEqual([]);
+    expect(everybody.filter((person) => mayChooseWhoSees(PEOPLE[person], { ownerId: "gone" }))).toEqual([]);
   });
 
   it("is told by name, also of those whose Access is Off", () => {

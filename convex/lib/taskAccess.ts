@@ -16,7 +16,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
-import { decideProject, decideTask, maySeeTask, saysWhoSees, TASK_SHOWN_TO, whoSees, type ShownTask, type Viewer } from "./taskRules";
+import { decideProject, decideTask, mayChooseWhoSees, maySeeTask, TASK_SHOWN_TO, whoSees, type ShownTask, type Viewer } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
 export const TASK_TABLES = ["tasks", "taskDetails", "projects"] as const;
@@ -360,7 +360,7 @@ export async function readTask(ctx: QueryCtx, asking: Caller, taskId: string) {
     subtasks: details?.subtasks ?? [],
     change: decideTask(viewer, { ask: "change", ownerId: task.ownerId, assigneeId: task.assigneeId, newAssigneeId: task.assigneeId }),
     remove: decideTask(viewer, { ask: "delete", ...task }),
-    mayChooseWhoSees: saysWhoSees(viewer, { ownerId: task.ownerId, ownerRole }),
+    mayChooseWhoSees: mayChooseWhoSees(viewer, { ownerId: task.ownerId, ownerRole }),
   };
 }
 
@@ -453,7 +453,7 @@ export async function readProject(ctx: QueryCtx, asking: Caller, projectId: stri
     show: decideProject(viewer, { ask: "show", ownerId, holdsOthers: others }),
     finish: decideProject(viewer, { ask: "finish", ownerId }),
     remove: decideProject(viewer, { ask: "delete", ownerId, holdsOthers: others }),
-    mayChooseWhoSees: saysWhoSees(viewer, shown),
+    mayChooseWhoSees: mayChooseWhoSees(viewer, shown),
   };
 }
 

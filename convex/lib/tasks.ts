@@ -26,11 +26,11 @@ import {
   MAX_IN_PROJECT,
   MAX_OPEN_IN_PROJECT,
   MAX_OPEN_TASKS,
+  mayChooseWhoSees,
   maySeeTask,
   parseShownTo,
   parseTask,
   sameAudience,
-  saysWhoSees,
   sortAtOf,
   type ShownTask,
   type SubtaskInput,
@@ -288,7 +288,7 @@ type Place = { project?: Doc<"projects">; sectionId?: string; shown: ShownTask }
 // Out of a Project, or in none before and after. Whoever says who sees the Task
 // takes it out, because from then on it has a word of its own for that.
 async function placeOutside(ctx: MutationCtx, args: ChangeTask, { viewer, task, project, ownerRole }: Opened): Promise<Place> {
-  const mayShow = saysWhoSees(viewer, { ownerId: task.ownerId, ownerRole });
+  const mayShow = mayChooseWhoSees(viewer, { ownerId: task.ownerId, ownerRole });
   if (project && args.shownTo === undefined) throw new ConvexError("Say who sees this Task outside the Project");
   const shownTo = args.shownTo ?? task.shownTo;
   if (shownTo !== task.shownTo && !mayShow) throw new ConvexError(NOT_YOURS_TO_SHOW);
@@ -308,7 +308,7 @@ async function placeInside(ctx: MutationCtx, args: ChangeTask, caller: Caller, {
   }
   await openToFill(ctx, caller, { projectId, sectionId: args.sectionId, shownTo: args.shownTo }, task.status);
   const members = await allMembers(ctx);
-  if (!sameAudience(members, was, shown) && !saysWhoSees(viewer, { ownerId: task.ownerId, ownerRole })) throw new ConvexError(NOT_YOURS_TO_SHOW);
+  if (!sameAudience(members, was, shown) && !mayChooseWhoSees(viewer, { ownerId: task.ownerId, ownerRole })) throw new ConvexError(NOT_YOURS_TO_SHOW);
   const owner = members.find((m) => m._id === task.ownerId);
   if (owner && !maySeeTask({ kind: "member", memberId: owner._id, role: owner.role, level: "see" }, shown)) {
     throw new ConvexError(`${owner.name} added this Task and could not see it in that Project`);

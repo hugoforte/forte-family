@@ -15,7 +15,7 @@ import { recordChangeIn } from "./activity";
 import { asObject, parseId, parseVersion } from "./parse";
 import type { ProposalKind } from "./proposals";
 import { goesWithItsOwner, holdsOthers, openProject, requireViewer } from "./taskAccess";
-import { askAsProject, isOwnersAlone, MAX_OPEN_PROJECTS, parseProject, parseShownTo, saysWhoSees, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
+import { askAsProject, isOwnersAlone, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
 import { declineAsksOn, deleteSome, memberOf, shownToWords } from "./tasks";
 
 // The caller's part of each change. shownTo is absent in a change by someone who
@@ -109,7 +109,7 @@ async function openToChange(ctx: MutationCtx, args: ChangeProject, caller: Calle
   const { viewer, project, shown: was } = opened;
   if (project.version !== args.version) throw new ConvexError(CHANGED);
   const shown = { ...was, shownTo: args.shownTo ?? project.shownTo };
-  if (shown.shownTo !== project.shownTo && !saysWhoSees(viewer, was)) throw new ConvexError("Only the Owner says who sees this Project");
+  if (shown.shownTo !== project.shownTo && !mayChooseWhoSees(viewer, was)) throw new ConvexError("Only the Owner says who sees this Project");
   return { ...opened, was, shown };
 }
 
@@ -181,7 +181,7 @@ async function openToFinish(ctx: MutationCtx, args: FinishProject, caller: Calle
   const isNew = (project.status === "finished") !== args.finished;
   // Anyone else is not told that there is no room: it would say how many
   // Projects the Owner keeps.
-  if (isNew && !args.finished && saysWhoSees(viewer, shown)) await requireRoom(ctx, project.ownerId);
+  if (isNew && !args.finished && mayChooseWhoSees(viewer, shown)) await requireRoom(ctx, project.ownerId);
   return { ...opened, isNew };
 }
 
