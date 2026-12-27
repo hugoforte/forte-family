@@ -110,6 +110,10 @@ _Avoid_: Ping, nudge
 Something a Member is meant to do, with an optional due date and assignee. One with no assignee is for **Anyone**. It is shown to its Owner only (Private), to the Parents, or to everyone; in a Project, to whoever sees the Project.
 _Avoid_: To-do, job
 
+**Repeating Task**:
+A Task that comes again. One of its series is open at a time: when it is done or skipped, the **next one** gets its day by the **repeat**, such as every week. To **skip** one is to leave it out this time, and it does not count as done.
+_Avoid_: Recurring Task, occurrence, instance
+
 **Subtask**:
 One part of a Task, with a title and a tick only.
 _Avoid_: Checklist item, step

@@ -18,7 +18,7 @@ Done when the first Family has stopped using its current planner, Microsoft To D
 | 4 | Training: Workouts, Exercises, Sets and Programs; the Connector interface and a first training Connector; Workout history brought in | The current planner's training pages | 2 |
 | 5 | Health: Observations (body fat and pulse included), Baselines, trends and Alerts; Medications, Schedules, Doses and their Reminders; Visits; growth; Withings, Oura and Health Auto Export Connectors; Lab Reports and Body Scans read into Drafts; Agent write-ups and a doctor's summary; weight, lab and Body Scan history brought in | The current planner's health pages | 3, 4 |
 | 6 | Calendar: the Google Calendar Connector, both ways, and one week view with Tasks | The current planner's calendar feeds | 4 |
-| 7 | Tasks and Projects: sections, subtasks, assignees, recurring Tasks, a board view, templates; open Tasks brought in from To Do and Asana | To Do and Asana, for family use | 2 |
+| 7 | Tasks and Projects: sections, subtasks, assignees, repeating Tasks, a board view, templates; open Tasks brought in from To Do and Asana | To Do and Asana, for family use | 2 |
 | 8 | Food: Recipes from a link, the Meal Plan, the Pantry with barcodes and expiry dates, the Shopping List | Nothing (new) | 2 |
 | 9 | Meetings: the Family Meeting and the Parents' Meeting, agenda, recording, Transcript, Decisions, Action Items, the Meal Plan step | Nothing (new) | 3, 6, 7, 8 |
 | 10 | Notes, and talking to an Agent in the app | Nothing (new) | 2 |

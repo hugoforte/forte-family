@@ -493,6 +493,67 @@ test("a Parent adds a Task, ticks it, takes that back, ticks it again, and delet
   await expect(page.getByRole("link", { name: new RegExp(`^${title}`) })).toHaveCount(0);
 });
 
+test("a Parent lets a Task repeat, ticks it, follows the next one, takes the tick back, skips one, and deletes all to come", async ({ page }) => {
+  // Previews keep their data between runs, so each run adds its own Task.
+  const title = `Take the bins in ${Date.now()}`;
+  const said = (what: string) => page.getByRole("status").filter({ hasText: what });
+  const day = (days: number) => new Date(Date.now() + days * 24 * 60 * 60_000);
+  // As a page writes a day that is more than one away.
+  const words = (date: Date) => new RegExp(`${date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}\\b`);
+  const fact = (name: string) => page.getByRole("main").locator("dl > div").filter({ has: page.getByText(name, { exact: true }) }).getByRole("definition");
+  await page.goto("/tasks");
+  const add = page.getByRole("form", { name: "Add a Task" });
+  await add.getByRole("textbox", { name: "Add a Task" }).fill(title);
+  await add.getByLabel("Who sees it").selectOption({ label: "Only me" });
+  await add.getByLabel("Due (optional)").fill(day(3).toISOString().slice(0, 10));
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("list", { name: "Next 7 days" }).getByRole("link", { name: new RegExp(`^${title}`) }).click();
+
+  await page.getByRole("button", { name: "Change" }).click();
+  const form = page.getByRole("form", { name: "Change a Task" });
+  await form.getByLabel("Repeats").selectOption({ label: "Every week" });
+  // The days are there before it is saved.
+  await expect(form.getByText(/^Once it is done, the next one is due/)).toContainText(words(day(10)));
+  await expect(form.getByText(/^Once it is done, the next one is due/)).toContainText(words(day(17)));
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(fact("Repeats")).toHaveText("Every week");
+  await expect(fact("The next one")).toHaveText(words(day(10)));
+  await expectPhoneLayout(page);
+
+  const box = page.getByRole("checkbox", { name: `Done: ${title}` });
+  await tick(box);
+  const next = fact("The next one").getByRole("link");
+  await expect(next).toHaveText(words(day(10)));
+  await page.getByRole("button", { name: `Undo: ${title}` }).click();
+  await expect(box).not.toBeChecked();
+  await expect(next).toHaveCount(0);
+  await expect(fact("Repeats")).toHaveText("Every week");
+  await tick(box);
+  await next.click();
+  await expect(fact("Due")).toHaveText(words(day(10)));
+  await expect(box).not.toBeChecked();
+
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Skip this time" }).click();
+  await expect(said("This one is left out.")).toBeVisible();
+  await expect(fact("Due")).toHaveText(words(day(17)));
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("heading", { name: "This Task repeats. Which ones do you want to delete?" })).toBeFocused();
+  await expectPhoneLayout(page);
+  await page.getByRole("button", { name: "This one and all to come" }).click();
+  await expect(said(`“${title}” was deleted.`)).toBeVisible();
+
+  // The done one is left, a Task like any other, and goes too.
+  const done = page.getByRole("list", { name: "Done lately" }).getByRole("link", { name: new RegExp(`^${title}`) });
+  await done.click();
+  await expect(fact("Repeats")).toHaveCount(0);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(said(`“${title}” was deleted.`)).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(`^${title}`) })).toHaveCount(0);
+});
+
 test("a Parent does not lose what they wrote about a Task on another page", async ({ page }) => {
   await page.goto("/tasks");
   await page.getByRole("link", { name: /^Birthday present for Alex/ }).click();
