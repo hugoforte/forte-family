@@ -1,0 +1,89 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./test";
+import { expectPhoneLayout } from "./phone-layout";
+import { tick } from "./tick";
+
+// What has to hold on every phone: each project of playwright.config.ts that runs
+// this file is one. The other specs use a phone of 375 by 812.
+
+// Each page by its address and its heading.
+const FOR_BOTH = [
+  ["/more", "More"],
+  ["/chores", "Chores"],
+  ["/chores/rewards", "Rewards"],
+  ["/training", "Training"],
+  ["/health", "Health"],
+  ["/calendar", "Calendar"],
+  ["/tasks", "Tasks"],
+  ["/food/shopping", "Shopping List"],
+  ["/proposals", "Proposals"],
+  ["/theme", "Theme"],
+] as const;
+const PAGES = {
+  parent: [
+    ["/", "Hi, Pat"],
+    ...FOR_BOTH,
+    ["/health/medications", "Medications"],
+    ["/tasks/projects", "Projects"],
+    ["/family", "Family"],
+    ["/access", "Access"],
+    ["/activity", "Activity"],
+    ["/notifications", "Notifications"],
+  ],
+  child: [["/", "Hi, Sam"], ...FOR_BOTH],
+} as const;
+
+// Goes to a page as the app's own links do. A page load asks the backend for
+// everything around the page again, and Convex counts each question.
+async function goInApp(page: Page, path: string): Promise<void> {
+  await page.evaluate((to) => {
+    window.history.pushState({}, "", to);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, path);
+}
+
+const textSize = (page: Page, size: "100%" | "200%") => page.evaluate((to) => document.documentElement.style.setProperty("font-size", to, "important"), size);
+
+for (const who of ["parent", "child"] as const) {
+  test.describe(`a ${who === "parent" ? "Parent" : "Child"}`, () => {
+    test.use({ signedInAs: who });
+
+    test("opens every page, also with text twice as large, and none scrolls sideways", async ({ page }) => {
+      await page.goto("/");
+      for (const [path, heading] of PAGES[who]) {
+        await test.step(path, async () => {
+          await goInApp(page, path);
+          await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
+          await expect(page.getByText("Loading…")).toHaveCount(0);
+          await expectPhoneLayout(page);
+          await textSize(page, "200%");
+          await expectPhoneLayout(page);
+          await textSize(page, "100%");
+        });
+      }
+    });
+  });
+}
+
+test.describe("with text twice as large", () => {
+  test.use({ signedInAs: "parent" });
+
+  test("a Parent adds an Item, gets it and takes it off", async ({ page }) => {
+    const name = `Almonds ${Date.now()}`;
+    await page.goto("/food/shopping");
+    await textSize(page, "200%");
+    const box = page.getByRole("checkbox", { name: `Got: ${name}` });
+    await page.getByRole("textbox", { name: "Add an Item" }).fill(name);
+    await page.getByRole("button", { name: "Add", exact: true }).tap();
+    await expect(box).toBeVisible();
+    await expectPhoneLayout(page);
+    await tick(box);
+    await expectPhoneLayout(page);
+    await page.getByRole("button", { name: `Undo: ${name}` }).tap();
+    await expect(box).not.toBeChecked();
+    await page.getByRole("button", { name: `Change ${name}` }).tap();
+    await page.getByRole("form", { name: `Change ${name}` }).getByRole("button", { name: "Take it off the list" }).tap();
+    await expect(page.getByText(`“${name}” is off the list.`)).toBeVisible();
+    await expect(box).toHaveCount(0);
+  });
+});
