@@ -4,7 +4,7 @@
 import { ConvexError } from "convex/values";
 import { decide, type AccessLevel, type CallerKind, type Change, type Decision } from "./accessRules";
 import { CALENDAR_COLORS, isDay } from "./calendarRules";
-import { asObject, optionalId, parseTitle } from "./parse";
+import { asObject, optionalId, parseId, parseTitle } from "./parse";
 import { isTimeZone } from "./repeat";
 
 // For each Owner, so that nobody learns from a limit how many Tasks others keep.
@@ -190,6 +190,42 @@ export function parseShownTo(raw: unknown): TaskShownTo {
   const known = TASK_SHOWN_TO.find((to) => to === raw);
   if (!known) throw new ConvexError("A Task is shown to its Owner, the Parents or everyone");
   return known;
+}
+
+// --- A list that somebody pastes, one Task a line. --------------------------------
+
+// The most lines that one call brings in.
+export const MAX_LINES_AT_ONCE = 50;
+// How many of their last lists a Member can still look at and take back.
+export const KEPT_IMPORTS = 20;
+
+// What two Tasks share that say the same: capitals, and the ways to write an accent,
+// do not count.
+export const wordsOf = (title: string): string => title.normalize("NFC").toLowerCase();
+
+// The lines from the place `from` on, of `total` that are to come in. `key` is made
+// up by the page for the whole list, so that each line comes in once, however
+// often its batch is sent.
+export type Lines = { key: string; from: number; total: number; titles: string[]; again: boolean; shownTo: TaskShownTo; projectId?: string; sectionId?: string };
+
+export function parseLines(raw: unknown): Lines {
+  const o = asObject(raw);
+  const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_OPEN_TASKS;
+  if (!Array.isArray(o.titles) || o.titles.length === 0) throw new ConvexError("Lines are a list");
+  if (o.titles.length > MAX_LINES_AT_ONCE) throw new ConvexError(`Send at most ${MAX_LINES_AT_ONCE} lines at a time`);
+  if (!isCount(o.from) || !isCount(o.total) || o.from + o.titles.length > o.total) throw new ConvexError(`A list has at most ${MAX_OPEN_TASKS} lines`);
+  const projectId = optionalId(o.projectId, "projectId");
+  const sectionId = projectId && optionalId(o.sectionId, "sectionId");
+  return {
+    key: parseId(o.key, "key"),
+    from: o.from,
+    total: o.total,
+    titles: o.titles.map((title) => parseTitle(title, "A Task", MAX_TASK_TITLE)),
+    again: o.again === true,
+    shownTo: parseShownTo(o.shownTo),
+    ...(projectId && { projectId }),
+    ...(sectionId && { sectionId }),
+  };
 }
 
 // --- What a Project holds. ------------------------------------------------------
