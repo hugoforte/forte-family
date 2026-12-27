@@ -114,6 +114,10 @@ _Avoid_: To-do, job
 A Task that comes again. One of its series is open at a time: when it is done or skipped, the **next one** gets its day by the **repeat**, such as every week. To **skip** one is to leave it out this time, and it does not count as done.
 _Avoid_: Recurring Task, occurrence, instance
 
+**Pasted list**:
+Text that a Parent brings in as Tasks, one from each line. To **take it back** deletes the Tasks that came of it and that nobody did anything with since.
+_Avoid_: Upload, sync
+
 **Subtask**:
 One part of a Task, with a title and a tick only.
 _Avoid_: Checklist item, step
