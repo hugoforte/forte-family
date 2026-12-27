@@ -19,6 +19,9 @@ export const pastPath = (id: string): string => `/meetings/past/${id}`;
 // Asked before the words of an Agenda Item go.
 export const KEEP_NO_WORDS = "Delete for good what this says, and its lines? Decisions under it stay. The Backups of the app still have it for up to 30 nights.";
 
+// Said of what was typed in a Meeting that is over by now.
+export const NOT_ADDED = "You typed it, and did not add it. It can still go under what it was about.";
+
 export type MeetingNow = NonNullable<FunctionReturnType<typeof api.familyMeeting.now>>;
 export type MeetingItem = MeetingNow["items"][number];
 export type MeetingRecord = FunctionReturnType<typeof api.familyMeeting.record>;
@@ -105,7 +108,12 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
       );
 
     return {
-      type: (draft) => put({ draft: draft.text === "" ? null : draft }),
+      type: (draft) => {
+        const { draft: before, unsent } = now.current;
+        // What was typed in a Meeting before this one makes room, and is not lost.
+        const isLeft = before !== null && before.meeting !== draft.meeting && before.text.trim() !== "";
+        put({ draft: draft.text === "" ? null : draft, ...(isLeft && { unsent: [...unsent, { ...before, key: lineKey(), kind: "minute", error: NOT_ADDED }] }) });
+      },
       add: (kind) => {
         const { draft } = now.current;
         let fields;

@@ -624,6 +624,51 @@ describe("a line", () => {
     expect(at()).toBe("The trip in June");
   });
 
+  it("that is being changed in a past Meeting holds nobody up in the one under way, and waits there", async () => {
+    set({ ...past, meetings: [...past.meetings.map((one) => ({ ...one, id: "old" })), meeting({ leaderId: "dana" })], dealt: past.dealt.map((one) => ({ ...one, meeting: "old" })), lines: past.lines.map((one) => ({ ...one, meeting: "old" })) });
+    const router = show(dana, "/meetings/past/old");
+    await press("Show: What we talked about");
+    await press("Change a line");
+    await press("Change", screen.getByText("Mornings are hard").closest("li")!);
+    type("Mornings", field("The line"));
+    await act(async () => void (await router.navigate("/meetings/now")));
+    await press("We talked about it");
+    expect(at()).toBe("The trip in June");
+    await press("The end");
+    await press("End the Meeting");
+    expect(text()).toContain("The Meeting is over.");
+    await act(async () => void (await router.navigate("/meetings/past/old")));
+    expect(field("The line").value).toBe("Mornings");
+  });
+
+  it("that was typed in a Meeting before is not lost when somebody types in the next one", async () => {
+    show(mia);
+    type("One more thing");
+    set({ meetings: [meeting({ endedAt: NOW - MINUTE, leaderId: undefined }), meeting({ id: "m2", startedAt: NOW, current: "c" })] });
+    expect(list("Not added yet")[0]).toContain("One more thing");
+    type("June is hot");
+    type("June is hot!");
+    expect(field().value).toBe("June is hot!");
+    expect(list("Not added yet")).toHaveLength(1);
+    expect(list("Not added yet")[0]).toContain("One more thing");
+    await press("Try again");
+    expect(agenda.lines).toEqual([expect.objectContaining({ meeting: "m1", place: "b", text: "One more thing" })]);
+    expect(field().value).toBe("June is hot!");
+  });
+
+  it("of what the Family keeps no words of does not become a Decision by Enter", async () => {
+    show(mia);
+    type("She said something sad");
+    set({ dealt: [{ meeting: "m1", key: "b", text: "", isWordless: true }], items: ITEMS.filter(({ key }) => key !== "b") });
+    const input = field("What did we decide?");
+    await enter(input);
+    expect(calls("addLine")).toEqual([]);
+    expect(input.value).toBe("She said something sad");
+    expect(alerts()).toEqual(["We keep no words of this. Is it a Decision? Then press \"Add it as a Decision\"."]);
+    await press("Add it as a Decision");
+    expect(calls("addLine")).toEqual([expect.objectContaining({ kind: "decision", text: "She said something sad" })]);
+  });
+
   it("waits, as it is typed, for a look at another page", async () => {
     const router = show(mia);
     type("Every second day");

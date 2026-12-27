@@ -76,9 +76,21 @@ function Over() {
 
 // --- While one is. ------------------------------------------------------------------------
 
+// Whether somebody typed something for this Meeting and did not add or save it: it would
+// stay behind with nobody to look at it. A line of a past Meeting that is being changed
+// waits on its own page.
+function useTyped(meeting: string) {
+  const { draft, hasDraft } = useMeeting();
+  const { form, unsaved, close } = useOpenLine();
+  const isFormHere = form?.opened?.meeting === meeting;
+  return { isTyped: (hasDraft && draft?.meeting === meeting) || (isFormHere && unsaved), closeForm: () => void (isFormHere && close()) };
+}
+const TYPED_FIRST = "You typed something and did not add it yet. Add it, or clear it, first.";
+
 function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: number }) {
   const { draft, hasDraft, letGo } = useMeeting();
-  const { form, unsaved: isFormUnsaved, close } = useOpenLine();
+  const { form } = useOpenLine();
+  const { isTyped, closeForm } = useTyped(now.id);
   const [lookAt, setLookAt] = useState<string | null>(null);
   const name = (place: string | undefined) => (place === undefined ? undefined : placeName(place, now.items));
 
@@ -93,10 +105,10 @@ function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: 
   }, [lookAt, now.at, now.youLead]);
 
   function goAlong() {
-    if (typing !== undefined && (hasDraft || isFormUnsaved) && !window.confirm("Let go of what you typed?")) return;
+    if (isTyped && !window.confirm("Let go of what you typed?")) return;
     if (typing !== undefined) {
       letGo("draft");
-      close();
+      closeForm();
     }
     setLookAt(null);
   }
@@ -184,8 +196,10 @@ function Place({ now, isParent, place }: { now: Now; isParent: boolean; place: s
   );
 }
 
+const ENTER_ADDS_NONE = 'We keep no words of this. Is it a Decision? Then press "Add it as a Decision".';
+
 function AddLine({ meeting, place, isWordless }: { meeting: string; place: string; isWordless: boolean }) {
-  const { draft, type, add, problem } = useMeeting();
+  const { draft, type, add, say, problem } = useMeeting();
   const typed = draft?.meeting === meeting && draft.place === place ? draft.text : "";
   return (
     <form onSubmit={(e) => e.preventDefault()} autoComplete="off" aria-label="Write it down" className="form">
@@ -200,7 +214,9 @@ function AddLine({ meeting, place, isWordless }: { meeting: string; place: strin
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
             e.preventDefault();
-            add(isWordless ? "decision" : "minute");
+            // Somebody may have begun it as a Minute, before the words went.
+            if (isWordless) say({ problem: { at: "line", text: ENTER_ADDS_NONE } });
+            else add("minute");
           }}
           aria-describedby="line-help"
           className="textarea"
@@ -302,18 +318,17 @@ function TheEnd({ now }: { now: Now }) {
 
 // Under the thumb, above the tabs, wherever the page is scrolled to.
 function LeadBar({ now }: { now: Now }) {
-  const { run, running, problem, hasDraft, draft, say } = useMeeting();
+  const { run, running, problem, say } = useMeeting();
   const goOn = useMutation(api.familyMeeting.goOn);
   const end = useMutation(api.familyMeeting.end);
-  const { unsaved: isFormUnsaved, close } = useOpenLine();
+  const { isTyped, closeForm } = useTyped(now.id);
   const at = now.items.find(({ key }) => key === now.at);
   const waits = at?.isTalked === false;
   const next = now.at === undefined || now.at === END ? undefined : placeName(following(now.items, now.at), now.items);
 
-  // What is typed would stay behind with nobody to look at it.
   function press(what: string, send: () => Promise<{ status: string }>) {
-    if ((hasDraft && draft?.meeting === now.id) || isFormUnsaved) return say({ problem: { at: "bar", text: "You typed something and did not add it yet. Add it, or clear it, first." } });
-    close();
+    if (isTyped) return say({ problem: { at: "bar", text: TYPED_FIRST } });
+    closeForm();
     return run({ at: what === "end" ? "end" : "bar", what }, send);
   }
   const go = (what: string, isTalked: boolean) => void press(what, () => goOn({ meeting: now.id, step: now.step, isTalked }));
@@ -354,15 +369,15 @@ function LeadBar({ now }: { now: Now }) {
 // Every place of the Meeting. A press of whoever leads takes everyone there. Anybody else
 // looks alone.
 function Agenda({ now, place, onLook }: { now: Now; place: string | undefined; onLook: (place: string) => void }) {
-  const { run, running, problem, hasDraft, say } = useMeeting();
-  const { unsaved: isFormUnsaved, close } = useOpenLine();
+  const { run, running, problem, say } = useMeeting();
+  const { isTyped, closeForm } = useTyped(now.id);
   const goOn = useMutation(api.familyMeeting.goOn);
   const stops = [...now.items, { key: IMPROVE, isTalked: false }, { key: END, isTalked: false }];
 
   function press(to: string) {
-    if (hasDraft || isFormUnsaved) return say({ problem: { at: "agenda", text: "You typed something and did not add it yet. Add it, or clear it, first." } });
+    if (isTyped) return say({ problem: { at: "agenda", text: TYPED_FIRST } });
     if (running) return;
-    close();
+    closeForm();
     say(null);
     if (now.youLead) void run({ at: "agenda", what: to }, () => goOn({ meeting: now.id, step: now.step, to, isTalked: false }));
     else onLook(to);

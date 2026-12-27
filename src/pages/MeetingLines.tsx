@@ -6,7 +6,7 @@ import { parseLine } from "../../convex/lib/familyMeetingRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { useIsLost } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
-import { useMeeting, useOpenLine, type ShownLine, type Unsent } from "./openMeeting";
+import { NOT_ADDED, useMeeting, useOpenLine, type ShownLine, type Unsent } from "./openMeeting";
 import { LATE_MS } from "./shoppingChanges";
 
 // The lines of a Family Meeting, Minutes and Decisions, as somebody wrote them. No name is
@@ -214,7 +214,7 @@ export function LeftOver({ now }: { now: string | undefined }) {
         {isDraftLeft && (
           <li className="stack">
             <span dir="auto" id="left-draft" className="event-text">{draft!.text}</span>
-            <span className="meta">You typed it, and did not add it. It can still go under what it was about.</span>
+            <span className="meta">{NOT_ADDED}</span>
             <div className="btn-row">
               <button type="button" aria-describedby="left-draft" onClick={() => add("minute")} className="btn btn-secondary">Add it</button>
               <button type="button" aria-describedby="left-draft" onClick={() => letGo("draft")} className="btn btn-secondary">Let go of it</button>
