@@ -17,7 +17,7 @@ async function pointsOf(page: Page): Promise<number> {
   return Number(/(\d+) Points?/.exec(text ?? "")?.[1]);
 }
 
-test("a Child marks a Chore done, a Parent confirms it, and the Child earns its Points", async ({ signedIn }) => {
+test("a Child marks a Chore done, a Parent confirms it, and the Child earns its Points", { tag: "@preview" }, async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const child = await signedIn("child");
   const title = `Feed the cat ${Date.now()}`;

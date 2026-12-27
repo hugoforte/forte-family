@@ -21,7 +21,7 @@ This file is the single source of truth for how people and coding agents work in
 - **No AI calls from the backend.** AI work is queued for the worker ([ADR-0006](docs/adr/0006-ai-runs-on-a-worker-the-family-controls.md)).
 - **No family's personal data in this repository.** Not in code, fixtures, tests, docs or screenshots. Use made-up Members.
 - **Tests come with the change.** A behavior change ships with the test that proves it.
-- **A new stage brings its signed-in browser test.** It is in the same pull request (`e2e/`), and the pull request says what that test covers on the branch's preview and what is checked on the live app, where no test signs in. A new page also goes into the lists in `e2e/phones.spec.ts`.
+- **A new stage brings its signed-in browser test.** It is in the same pull request (`e2e/`), and the pull request says what that test covers and what is checked on the live app, where no test signs in. It runs on the backend in the job, and gets the tag `@preview` only for what no other place can show: a preview's calls count against the quota that the Family's app lives on. A new page also goes into the lists in `e2e/phones.spec.ts`.
 
 ## Commands
 
@@ -29,6 +29,7 @@ This file is the single source of truth for how people and coding agents work in
 - `npm run check`: typecheck the backend, the app, the tests and the backup scripts, then build. CI runs it.
 - `npm test`: unit tests (Vitest; the backend through `convex-test`). For some of them, `npm test -- <path>`.
 - `npm run limited -- <command>`: runs a command under a memory limit and a time limit, and stops all its processes at a limit (`scripts/limits/limited.mjs`). `npm test` and `npm run test:e2e` use it. A local Convex backend for a test on a PC that others use runs only through it, for example `npm run limited -- --minutes=20 npx convex dev`: no limit of Node or Vitest reaches a backend's memory. In PowerShell, write `'--'` with its quotes, here and for every script: npm does not get a bare one.
+- `npm run test:e2e:local -- --project=<name>`: end-to-end tests as CI runs them, with a Convex backend and the built app on this machine and under limits (`scripts/e2e/local.mjs`). One run at a time.
 - `npm run test:e2e -- --project=<name>`: end-to-end tests against `PLAYWRIGHT_BASE_URL`; see [docs/guides/ci-and-deploy.md](docs/guides/ci-and-deploy.md) for the projects and how they sign in.
 - Every branch gets its own preview deployment with seeded made-up Members; verify a change there, not in production.
 

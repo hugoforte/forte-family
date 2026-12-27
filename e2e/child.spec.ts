@@ -62,10 +62,12 @@ test("a Child sees their own Proposals but none waiting for a Parent", async ({ 
   await expectPhoneLayout(page);
 });
 
-test("a Child finds where to turn notifications on for their device", async ({ page }) => {
+// On the preview too: its keys, its Family, and how Vercel serves the service worker.
+test("a Child finds where to turn notifications on for their device", { tag: "@preview" }, async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Notifications on this device" }).click();
-  // Previews have VAPID keys as preview defaults, so push is set up.
+  // Previews have VAPID keys as preview defaults, and scripts/e2e/local.mjs makes a
+  // pair, so push is set up.
   await expect(page.getByText(/^Notifications are (on|off) for/)).toHaveText("Notifications are off for this device.");
   // Headless Chromium reports notifications as denied even when granted, so
   // the page shows where to allow them instead of the button.
