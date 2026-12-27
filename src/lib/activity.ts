@@ -102,6 +102,10 @@ export function describeActivity(
     case "health.changed":
       // Only a Child's Health is in the Activity; the summary of a Parent's change says for whom.
       return `${actor(e)} ${e.summary ?? `changed a Health record for ${who}`}`;
+    case "event.changed":
+      return `${actor(e)} ${e.summary ?? "changed an Event"}`;
+    case "calendar.changed":
+      return `${actor(e)} ${e.summary ?? "changed a calendar"}`;
   }
 }
 

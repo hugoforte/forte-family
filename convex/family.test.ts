@@ -125,9 +125,10 @@ describe("seed.preview", () => {
       ["Alex Example", "Pat Example", "Alex Example"],
       ["Sam Example", "Robin Example", "Pat Example"],
     ]);
-    // The Activity names who joined, and nothing of anyone's Health.
+    // The Activity names who joined, and that the app may add to two calendars;
+    // nothing of anyone's Health, nor of the calendar shown to Members by name.
     const actions = await t.run(async (ctx) => (await ctx.db.query("activity").collect()).map((e) => e.action));
-    expect(actions).toEqual(["family.started", "member.added", "member.added", "member.added"]);
+    expect(actions).toEqual(["family.started", "member.added", "member.added", "member.added", "calendar.changed", "calendar.changed"]);
   });
 
   it("gives a made-up Family from before Health its Observations, and no more than once", async () => {
@@ -169,7 +170,7 @@ describe("seed.preview", () => {
     });
     await t.mutation(internal.seed.preview, {});
     expect(await t.run(async (ctx) => ctx.db.query("healthShares").collect())).toEqual([]);
-    expect(await t.run(async (ctx) => (await ctx.db.query("activity").collect()).length)).toBe(4);
+    expect(await t.run(async (ctx) => (await ctx.db.query("activity").collect()).filter((e) => e.area !== "calendar").length)).toBe(4);
   });
 
   it("leaves a started Family alone", async () => {

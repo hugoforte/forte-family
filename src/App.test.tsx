@@ -9,6 +9,7 @@ const link = vi.fn();
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useQuery: () => viewer,
+  useQueries: () => ({}),
   useAction: () => link,
   useMutation: () => vi.fn(),
 }));

@@ -95,9 +95,9 @@ it("works out contrast as WCAG does", () => {
 // Of what other Members share it prints nothing.
 // Of a page with a doctor's summary it prints the summary and nothing beside it,
 // and nothing at all while a sign-out asks its question.
-it("prints neither the tab bar, the link to skip it, the ways to another week, what moves a report, what others share, nor what is beside a summary", () => {
+it("prints neither the tab bar, the link to skip it, the ways to another week and to a new Event, what moves a report, what others share, nor what is beside a summary", () => {
   const hidden = rulesOf(parts).filter((rule) => (rule.parent as AtRule).params === "print" && rule.nodes.some((d) => d.toString() === "display: none"));
-  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link", ".week-moves", ".week-today", ".page.not-printed", ".page .not-printed", ".doc-tools", ".beside-switch", ".doc-page > .doc-whole + canvas", ".paper-out > .paper-measure", "body:has([hidden] > .shell) > .paper-out", "body:has(> .paper-out):not(:has([hidden] > .shell)) > :not(.paper-out)"]);
+  expect(hidden.flatMap(selectorsOf)).toEqual([".tabbar", ".skip-link", ".week-moves", ".week-today", ".week-add", ".page.not-printed", ".page .not-printed", ".doc-tools", ".beside-switch", ".doc-page > .doc-whole + canvas", ".paper-out > .paper-measure", "body:has([hidden] > .shell) > .paper-out", "body:has(> .paper-out):not(:has([hidden] > .shell)) > :not(.paper-out)"]);
 });
 
 // On its side a sheet spills onto a page that has no name on it.

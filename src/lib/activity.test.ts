@@ -114,6 +114,12 @@ describe("describeActivity", () => {
       "Pat brought in 40 Workouts from the old planner for Sam",
     );
   });
+  it("says who added an Event and who let the app do so", () => {
+    expect(describeActivity({ action: "event.changed", actorName: "Pat", subjectName: "Sam", summary: "added an Event for Sam" })).toBe("Pat added an Event for Sam");
+    expect(describeActivity({ action: "event.changed", actorName: "Pat" })).toBe("Pat changed an Event");
+    expect(describeActivity({ action: "calendar.changed", actorName: "Pat", summary: "let the app add Events to a calendar" })).toBe("Pat let the app add Events to a calendar");
+    expect(describeActivity({ action: "calendar.changed", actorName: "Pat" })).toBe("Pat changed a calendar");
+  });
   it("says who changed what in a Child's Health, and for whom when it was a Parent", () => {
     expect(describeActivity({ action: "health.changed", actorName: "Sam", subjectName: "Sam", proposer: "member", summary: "added a Weight" })).toBe("Sam added a Weight");
     expect(describeActivity({ action: "health.changed", actorName: "Pat", subjectName: "Sam", proposer: "member", summary: "deleted a Weight for Sam" })).toBe("Pat deleted a Weight for Sam");

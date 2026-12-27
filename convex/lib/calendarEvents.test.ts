@@ -1,5 +1,7 @@
 // What becomes of an Event that a service gives. All of them are made up.
 import { describe, expect, it } from "vitest";
+import { DAYS_AHEAD, DAYS_BACK } from "./calendarCopy";
+import { MAX_EVENTS } from "./calendarRules";
 import { batchesOf, changeOf, fitting, MAX_EVENT_NOTES, MAX_EVENT_PLACE, MAX_EVENT_TITLE, type EventChange } from "./calendarEvents";
 import { atMinutes } from "./repeat";
 
@@ -237,6 +239,14 @@ describe("a calendar with very many Events", () => {
     expect([kept.length, to]).toEqual([18, DAYS.from + 8]);
     expect(kept.every((c) => c.event!.firstDay <= to)).toBe(true);
     expect(fitting(changes(101, 1), DAYS, 100).kept).toHaveLength(90);
+  });
+
+  // Each has one Event on each day that the copy holds, however many years it goes on.
+  it("has room for four series of every day, and with a fifth holds some 360 days in place of 436", () => {
+    const whole = { from: DAYS.from, to: DAYS.from + DAYS_BACK + DAYS_AHEAD };
+    const series = (n: number) => fitting(changes(436 * n, n), whole, MAX_EVENTS);
+    expect([series(4).kept.length, series(4).to]).toEqual([4 * 436, whole.to]);
+    expect([series(5).kept.length, series(5).to - whole.from + 1]).toEqual([1800, 360]);
   });
 
   it("holds those that began before its days when the first day alone has too many", () => {

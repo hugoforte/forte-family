@@ -82,6 +82,28 @@ test("a Child finds where to turn notifications on for their device", async ({ p
   expect(worker.text).toContain("showNotification");
 });
 
+test("a Child turns a Reminder before an Event on, for themselves, and off again", async ({ page }) => {
+  await page.goto("/notifications");
+  const event = page.getByRole("group", { name: "Before an Event" });
+  const when = event.getByLabel("Send me a Reminder");
+  const title = event.getByRole("checkbox", { name: "Show the title of the Event" });
+  await expect(when).toHaveValue("");
+  await expect(title).toHaveCount(0);
+  try {
+    await when.selectOption("30 minutes before");
+    await expect(event.getByText("You get a Reminder 30 minutes before an Event.")).toBeVisible();
+    // No device of this account has notifications on.
+    await expect(event.getByText(/^No device of yours has notifications on/)).toBeVisible();
+    await expectPhoneLayout(page);
+    await page.reload();
+    await expect(when).toHaveValue("30");
+    await expect(title).not.toBeChecked();
+  } finally {
+    await when.selectOption("Never");
+    await expect(event.getByText("You get no Reminder before an Event.")).toBeVisible();
+  }
+});
+
 test("a Child logs a Workout, sees it in their history and deletes it", async ({ page }) => {
   const title = `Leg day ${Date.now()}`;
   await page.goto("/");

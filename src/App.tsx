@@ -27,7 +27,11 @@ import { HealthSummary } from "./pages/HealthSummary";
 import { HealthTrends } from "./pages/HealthTrends";
 import { HealthVisits } from "./pages/HealthVisits";
 import { Calendar } from "./pages/Calendar";
+import { CalendarAsked } from "./pages/CalendarAsked";
+import { CalendarChanges } from "./pages/CalendarChanges";
 import { CalendarEvent } from "./pages/CalendarEvent";
+import { CalendarEventEdit } from "./pages/CalendarEventEdit";
+import { CalendarNew } from "./pages/CalendarNew";
 import { OpenForms } from "./pages/openForms";
 import { LostWithSession } from "./pages/UnsavedForms";
 import { Notifications } from "./pages/Notifications";
@@ -123,8 +127,12 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/health/share" element={<HealthShare viewer={viewer} />} />
           <Route path="/health/sharing" element={<HealthSharing viewer={viewer} />} />
           <Route path="/health/shared" element={<HealthShared viewer={viewer} />} />
-          <Route path="/calendar" element={<Calendar />} />
-          <Route path="/calendar/event/:id" element={<CalendarEvent />} />
+          <Route path="/calendar" element={<Calendar viewer={viewer} />} />
+          <Route path="/calendar/asked" element={<CalendarAsked />} />
+          <Route path="/calendar/event/:id" element={<CalendarEvent viewer={viewer} />} />
+          <Route path="/calendar/event/:id/edit" element={<CalendarEventEdit viewer={viewer} />} />
+          <Route path="/calendar/changes" element={<CalendarChanges />} />
+          <Route path="/calendar/new" element={<CalendarNew viewer={viewer} />} />
           <Route path="/reminder" element={<Reminder />} />
           <Route path="/notifications" element={<Notifications viewer={viewer} />} />
           <Route path="/theme" element={<Theme viewer={viewer} />} />

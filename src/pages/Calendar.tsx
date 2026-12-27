@@ -1,8 +1,13 @@
-import { useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useQueries, type RequestForQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
 import { dayOf } from "../../convex/lib/repeat";
 import { CalendarDot, CalendarNotes, EventLink, firstNames, ForWhom, isFailure, unbroken, useWeek, type Week } from "../design/calendarUi";
+import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { NoConnection, useIsLost } from "../design/healthUi";
 import { Icon } from "../design/Icon";
@@ -10,12 +15,15 @@ import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { agoText, deviceTimeZone, toDateInput } from "../lib/time";
 import { choresOn, clock, dayNumber, fullDayName, gapOn, notesOn, ofDay, WEEK_DAYS, weekdayName, weekFrom, weekName, weekStart, type Gap } from "../lib/week";
+import { useUnsavedEvent } from "./openEvent";
+import { addressOfEdit, useUnsavedEventChange } from "./openEventChange";
+import { ASKED_FOR, WISHES, type Done, type Wishes } from "./sentWrites";
 
 const addressOf = (first: number) => `/calendar?week=${toDateInput(first)}`;
 
 // The week: a list of days on a phone, seven columns where there is room. A day
 // says "Nothing" only when the app knows that there is nothing (gapOn).
-export function Calendar() {
+export function Calendar({ viewer }: { viewer: Doc<"members"> }) {
   const now = useNow();
   const zone = deviceTimeZone();
   const [params] = useSearchParams();
@@ -32,6 +40,7 @@ export function Calendar() {
       <div className="page-head">
         <h1>Calendar</h1>
       </div>
+      <WhatWasDone />
       {content}
     </section>
   );
@@ -45,8 +54,68 @@ export function Calendar() {
       <NoConnection />
       {week && <Notes week={week} first={first} now={now} choresFailed={isFailure(chores)} />}
       <Days week={week} chores={chores} first={first} today={today} zone={zone} now={now} isLost={isLost} backTo={isThisWeek ? undefined : toDateInput(first)} />
+      <AddLink isParent={viewer.role === "parent"} day={isThisWeek ? today : first} week={isThisWeek ? undefined : toDateInput(first)} />
       {week && <Key week={week} now={now} hasChores={chores !== undefined && !(chores instanceof Error)} />}
     </>,
+  );
+}
+
+const DONE: Record<Done, string> = { added: "The Event was added.", changed: "The Event was changed.", deleted: "The Event was deleted." };
+
+// Said once, in the week that shows what was done as soon as the calendar has it
+// (sentWrites.tsx): the history forgets it, so a step back or a reload does not say
+// it again.
+function WhatWasDone() {
+  const { state, pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const [said] = useState(() => {
+    const done = (state as { done?: Done } | null)?.done;
+    return done && { words: DONE[done], search };
+  });
+  useEffect(() => {
+    if (said) void navigate(`${pathname}${search}`, { replace: true });
+  }, []);
+  return <PageMessage message={said?.search === search ? said.words : null} takesFocus />;
+}
+
+// Not useQuery, which throws: without an answer the week still stands.
+const ADD_TO: RequestForQueries = { addTo: { query: api.calendar.addTo, args: {} } };
+const ADD_OR_ASK: RequestForQueries = { ...ADD_TO, ...WISHES };
+
+// The way to a new Event on a day, for whoever may add one or ask for one; for a Parent
+// to what the app has changed, and for a Child to what they asked for. `week` as for
+// EventLink.
+function AddLink({ isParent, day, week }: { isParent: boolean; day: number; week?: string }) {
+  const { addTo, wishes } = useQueries(isParent ? ADD_TO : ADD_OR_ASK) as { addTo?: FunctionReturnType<typeof api.calendar.addTo> | Error; wishes?: Wishes | Error };
+  const waits = useUnsavedEvent()?.unsaved === true;
+  const changed = useUnsavedEventChange();
+  const mayAdd = Array.isArray(addTo) && addTo.length > 0;
+  // The answers stay there for a Child who may ask no more.
+  const hasAsked = Array.isArray(wishes) && wishes.length > 0;
+  const toList = isParent ? mayAdd && { to: "/calendar/changes", words: "What the app changed" } : hasAsked && { to: ASKED_FOR, words: "What you asked for" };
+  if (!waits && !changed?.unsaved && !mayAdd && !toList) return null;
+  return (
+    <div className="week-add">
+      {changed?.unsaved && (
+        <p className="meta">
+          You are still changing an Event.{" "}
+          <Link to={addressOfEdit(changed.form!.opened!._id)} className="text-link">
+            Go back to it
+          </Link>
+        </p>
+      )}
+      {waits && <p className="meta">You wrote an Event that is not added yet.</p>}
+      {(waits || mayAdd) && (
+        <Link to={`/calendar/new?day=${toDateInput(day)}`} state={week === undefined ? undefined : { week }} className="btn btn-primary btn-lg btn-block">
+          Add an Event
+        </Link>
+      )}
+      {toList && (
+        <Link to={toList.to} state={week === undefined ? undefined : { week }} className="btn btn-quiet btn-accent btn-inline">
+          {toList.words}
+        </Link>
+      )}
+    </div>
   );
 }
 

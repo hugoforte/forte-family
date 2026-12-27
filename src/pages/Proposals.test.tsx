@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 
@@ -124,6 +125,154 @@ describe("Proposals", () => {
     expect(confirmed.mock.lastCall![0]).toMatch(/\? No Parent sees it any more\. You can ask again\.$/);
     expect(state.takeBack).not.toHaveBeenCalled();
     confirmed.mockRestore();
+  });
+});
+
+describe("a Proposal about an Event", () => {
+  const dayOf = (date: string) => Date.parse(`${date}T00:00Z`) / 86_400_000;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const event = (over: object = {}) => ({ title: "Soccer practice", place: "Mill Park", allDay: false, firstDay: dayOf("2027-01-05"), lastDay: dayOf("2027-01-05"), startAt: new Date(2027, 0, 5, 16).getTime(), endAt: new Date(2027, 0, 5, 17).getTime(), startZone: zone, endZone: zone, who: [], ...over });
+  const wish = (over: object = {}) => ({ isAnswered: false, ask: "change", calendar: { _id: "fam", name: "Family", color: "teal", seenBy: "everyone" }, stands: "open", now: event(), then: event({ place: "Harbor Field" }), isOccurrence: false, ...over });
+  const waits = (id: string) => entry(id, "pending", { area: "calendar", kind: "event.change", summary: "Change an Event for the whole Family", proposer: "Theo" });
+  const show = (viewer = parent) => {
+    const page = () => (
+      <MemoryRouter>
+        <Proposals viewer={{ ...viewer }} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(page());
+    return () => act(() => rerender(page()));
+  };
+  const buttons = () => screen.getAllByRole("button").map((b) => b.textContent);
+  const about = () => screen.getByRole("group", { name: "What this is about" });
+  const see = () => fireEvent.click(screen.getByRole("button", { name: "See the Event" }));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2027, 0, 4, 12), toFake: ["Date"] });
+    state.pending = [waits("a")];
+    state.proposed = { a: wish() };
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("asks for no Event and offers no approval until a Parent opens it", () => {
+    show();
+    expect(buttons()).toEqual(["See the Event", "Decline"]);
+    expect(state.asked.filter((q) => q.startsWith("calendar"))).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/Soccer|Mill|Harbor/);
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "a", approve: false });
+  });
+
+  it("shows the Event as it is beside what would change, on which calendar and who sees it", () => {
+    show();
+    see();
+    expect(about()).toHaveFocus();
+    expect(about().textContent).toMatch(/^ ?Family, seen by everyoneThe Event now.*Soccer practice.*Mill Park.*What would changePlace.*Before: Mill Park.*After: Harbor Field ?$/);
+    expect(buttons()).toEqual(["Approve", "Decline"]);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    // The backend refuses an app that does not say so.
+    expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "a", approve: true, recordSeen: true });
+  });
+
+  it.each([
+    ["add", { ask: "add", now: undefined }, /This would be added.*Harbor Field/, /The Event now|Before|series/],
+    ["add a series, how often and until when,", { ask: "add", now: undefined, then: event({ repeats: { every: "week", until: dayOf("2027-03-30"), times: 13 } }) }, /This would be added.*RepeatsEvery Tuesday until March 30, 13 times/, /The Event now/],
+    ["delete", { ask: "delete", then: undefined, isOccurrence: true }, /Only this one of a series\. The others stay as they are\.This would be deleted.*Mill Park/, /What would change/],
+  ])("says what a wish to %s would do", (_, over, says, not) => {
+    state.proposed = { a: wish(over) };
+    show();
+    see();
+    expect(about().textContent).toMatch(says);
+    expect(about().textContent).not.toMatch(not);
+  });
+
+  it.each([
+    ["changed", {}, "Somebody changed the Event after Theo asked. This can only be declined, and Theo can ask again.", /The Event now.*Mill Park.*What Theo asked for.*Harbor Field/],
+    ["changed", { ask: "delete", then: undefined }, "Somebody changed the Event after Theo asked. This can only be declined, and Theo can ask again.", /The Event now.*Mill Park/],
+    ["gone", { ask: "add", now: undefined }, "The Event is gone, or the app may not do this any more. This can only be declined.", /What Theo asked for.*Harbor Field/],
+  ])("can only be declined once it is out of date: %s %o", (stands, over, alert, says) => {
+    state.proposed = { a: wish({ stands, ...over }) };
+    show();
+    see();
+    expect(screen.getByRole("alert")).toHaveTextContent(alert);
+    expect(about().textContent).toMatch(says);
+    // What somebody else changed since is not the Child's wish.
+    expect(about().textContent).not.toMatch(/Before:|What would change|would be deleted/);
+    expect(buttons()).toEqual(["Decline"]);
+  });
+
+  it("takes Approve away when somebody changes the Event under the Parent's eyes", () => {
+    const again = show();
+    see();
+    expect(buttons()).toEqual(["Approve", "Decline"]);
+    state.proposed = { a: wish({ stands: "changed" }) };
+    again();
+    expect(buttons()).toEqual(["Decline"]);
+  });
+
+  it.each([
+    ["loads", undefined, "Loading…"],
+    ["is refused", new ConvexError("There is no such question, or you may not see it"), "There is no such question, or you may not see it"],
+    ["cannot load", new Error("Server Error"), "The Event could not load."],
+    ["was answered by the other Parent", { isAnswered: true }, "This was answered."],
+  ])("can only be declined while its Event %s", (_, answer, said) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.proposed = { a: answer };
+    show();
+    see();
+    expect(about()).toHaveTextContent(said);
+    expect(buttons()).toEqual(["Decline"]);
+    logged.mockRestore();
+  });
+
+  it("that cannot be shown takes no other with it", () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.pending = [waits("a"), waits("b")];
+    // Of a newer backend, say: this page cannot read it.
+    state.proposed = { a: { ...wish(), calendar: undefined } };
+    show();
+    fireEvent.click(screen.getAllByRole("button", { name: "See the Event" })[0]);
+    expect(screen.getByRole("alert")).toHaveTextContent("What this is about could not be shown. This can only be declined.");
+    expect(buttons()).toEqual(["Decline", "See the Event", "Decline"]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Decline" })[0]);
+    expect(state.decide).toHaveBeenCalledExactlyOnceWith({ proposalId: "a", approve: false });
+    logged.mockRestore();
+  });
+
+  it.each([
+    [{ status: "waiting" }, "On its way to the calendar…", false],
+    [{ status: "sent" }, "Done.", false],
+    [{ status: "failed", reason: "changed" }, "Somebody else changed the Event first, so nothing was changed. Look at it as it is now.", true],
+    [{ status: "notKnown" }, "The calendar gave no answer, so nobody knows whether it was done. Only whoever asked can try again.", true],
+  ])("says what came of the yes, which is not the yes: %o", (write, words, isBad) => {
+    const again = show();
+    see();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    // Not before the backend has it.
+    expect(screen.queryByRole("status")).toBeNull();
+    state.pending = [];
+    state.proposed = { a: { isAnswered: true, write } };
+    again();
+    expect(screen.getByRole("status")).toHaveTextContent(`Change an Event for the whole Family: ${words}`);
+    expect(screen.queryByRole("link", { name: "See what the app changed" })?.getAttribute("href")).toBe(isBad ? "/calendar/changes" : undefined);
+  });
+
+  it("says nothing of a yes that was refused, whose words stay in sight", async () => {
+    state.decide.mockRejectedValueOnce(new ConvexError("Somebody changed the Event since."));
+    show();
+    see();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Approve" })));
+    expect(screen.getByRole("alert")).toHaveTextContent("Somebody changed the Event since.");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("leads a Child to the list where it can be taken back", () => {
+    state.mine = [waits("a"), entry("b", "pending")];
+    show(child);
+    expect(screen.getAllByRole("link").map((el) => [el.textContent, el.getAttribute("href")])).toEqual([["See what you asked for", "/calendar/asked"]]);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });
 
@@ -350,7 +499,7 @@ describe("a Proposal about a Child's Health", () => {
       state.proposed = { d: { documentId: "d1", document: was, now: [], then: [{ name: "Iron", result: "62.519.1" }] } };
       render(<Proposals viewer={parent} />);
       fireEvent.click(screen.getAllByRole("button", { name: "See the record" })[0]);
-      expect(await screen.findByRole("alert")).toHaveTextContent("The record could not be shown. This can only be declined.");
+      expect(await screen.findByRole("alert")).toHaveTextContent("What this is about could not be shown. This can only be declined.");
       expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
       expect(screen.getByText("Add a Health Document for Robin")).toBeVisible();
       expect(screen.getByRole("button", { name: "See the record" })).toBeEnabled();

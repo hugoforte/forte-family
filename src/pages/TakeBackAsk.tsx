@@ -6,12 +6,14 @@ import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
 
 // Beside what a Child asked for and no Parent answered yet: the Child takes it
-// back. `name` tells it from the others on the page, and `isReport` says that a
-// report goes with it. The ask leaves the page with this button, taken back or
-// answered, so `onTakenBack` says which it was, or takes the focus. It gets
-// nothing to say first, so that the same words twice are news both times.
-export function TakeBackAsk({ proposalId, name, isReport = false, onTakenBack }: { proposalId: string; name: string; isReport?: boolean; onTakenBack: (message: string) => void }) {
-  const takeBack = useMutation(api.health.takeBackAsk);
+// back. `name` tells it from the others on the page, `isReport` says that a
+// report goes with it, and `isEvent` that it is about the Calendar. This button
+// leaves the page when the ask is taken back or answered, so `onTakenBack` says
+// which it was, or takes the focus. It gets nothing to say first, so that the
+// same words twice are news both times.
+export function TakeBackAsk({ proposalId, name, isReport = false, isEvent = false, onTakenBack }: { proposalId: string; name: string; isReport?: boolean; isEvent?: boolean; onTakenBack: (message: string) => void }) {
+  const fromHealth = useMutation(api.health.takeBackAsk);
+  const fromCalendar = useMutation(api.calendar.takeWish);
   const [taking, setTaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -22,7 +24,7 @@ export function TakeBackAsk({ proposalId, name, isReport = false, onTakenBack }:
     setError(null);
     onTakenBack("");
     setTaking(true);
-    takeBack({ proposalId })
+    (isEvent ? fromCalendar : fromHealth)({ proposalId })
       .then(() => onTakenBack(`Taken back: ${name}.`))
       .catch((err: unknown) => {
         const why = userMessage(err);

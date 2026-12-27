@@ -62,6 +62,20 @@ export const activityActionValidator = v.union(
   v.literal("workout.imported"),
   // Every kind of change to a Child's Health; the summary says which.
   v.literal("health.changed"),
+  // An Event that the app changed at the service, and what it may do with a
+  // calendar. The summary never has a title, a place, a day or a calendar's name.
+  v.literal("event.changed"),
+  v.literal("calendar.changed"),
+);
+
+// A time as a clock on the wall shows it: a day by its number, and the minutes
+// past its midnight.
+const wallTimeValidator = v.object({ day: v.number(), minutes: v.number() });
+// TimeAsked in connectors/types.ts.
+const timeAskedValidator = v.union(
+  v.object({ day: v.number() }),
+  v.object({ day: v.number(), minutes: v.number(), timeZone: v.string() }),
+  v.object({ at: v.number(), timeZone: v.optional(v.string()) }),
 );
 
 export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
@@ -198,9 +212,12 @@ export default defineSchema({
     // A key of proposalKinds() (lib/proposals.ts): the code that applies the change.
     kind: v.string(),
     // The change's arguments as JSON, checked by the kind when it is made and
-    // again when it is applied. A Health Proposal's are emptied once it is
-    // decided or can no longer be applied (EMPTIED_ARGS).
+    // again when it is applied. Those of one about Health or the Calendar are
+    // emptied once it is decided or can no longer be applied (EMPTIED_ARGS).
     args: v.string(),
+    // The calendar that it is about, in the Calendar. Whoever does not see that
+    // calendar hears nothing of it.
+    calendarId: v.optional(v.id("calendars")),
     // What the change does, in words, written when it was proposed.
     summary: v.string(),
     proposerKind: proposerKindValidator,
@@ -640,8 +657,10 @@ export default defineSchema({
     ownerId: v.optional(v.id("members")),
     // "everyone", "parents" or the Members it is shown to, and nobody else.
     shownTo: v.union(v.string(), v.array(v.id("members"))),
-    // A Parent's yes to the app changing it.
+    // A Parent's yes to the app changing it, and the scheduled job that the yes
+    // holds by. The job is not in a Backup, so a restore never turns this on.
     mayWrite: v.boolean(),
+    writeJobId: v.optional(v.string()),
     addedById: v.optional(v.id("members")),
     // The days the copy holds, by their number (lib/repeat.ts); absent until it
     // was read whole.
@@ -716,12 +735,126 @@ export default defineSchema({
     memberIds: v.array(v.id("members")),
     // Whether the app may ever offer to change it (isPlainEvent).
     changeable: v.boolean(),
+    // The Member who added it here, and the version that they left it in. It says
+    // nothing any more once the Event has another version (adderOf).
+    addedBy: v.optional(v.object({ memberId: v.id("members"), version: v.string() })),
   })
     .index("by_calendar_external", ["calendarId", "externalId"])
     .index("by_calendar_long_first", ["calendarId", "isLong", "firstDay"])
     .index("by_calendar_long_last", ["calendarId", "isLong", "lastDay"])
     // The same Event on another calendar: by its moment, or its day without one.
-    .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"]),
+    .index("by_calendar_uid_start", ["calendarId", "uid", "startAt", "firstDay"])
+    // The occurrences of one series, for one that the app added.
+    .index("by_calendar_series", ["calendarId", "seriesId", "firstDay"])
+    // What starts soon, on any calendar (lib/eventReminders.ts).
+    .index("by_startAt", ["startAt"]),
+
+  // A Member who wants a Reminder before an Event, and none for one who does not.
+  // Read and written only in lib/eventReminders.ts.
+  calendarSettings: defineTable({
+    memberId: v.id("members"),
+    // One of REMIND_MINUTES.
+    remindMinutes: v.number(),
+    // Whether the Reminder shows the title of the Event, also on a locked screen.
+    titlesOnLockScreen: v.boolean(),
+  }).index("by_member", ["memberId"]),
+
+  // A Reminder that a Member was given: one row for each Event and start, so that
+  // there is no second one. Kept until the Event has begun and the Member gets the
+  // next Reminder, or until they are told of another start that it moved to.
+  eventReminders: defineTable({
+    memberId: v.id("members"),
+    startAt: v.number(),
+    // Stands for the Event (markOf in lib/calendarAccess.ts), and says nothing of it: not
+    // the row of the copy, which a read can make anew.
+    mark: v.string(),
+  }).index("by_member_start", ["memberId", "startAt"]),
+
+  // What the app was asked to write to a calendar, one row for each time, with the
+  // Event as it was before, kept for KEPT_FOR_DAYS. lib/calendarChanges.ts writes it,
+  // and lib/calendarHistory.ts shows it to the Parents who see its calendar.
+  eventChanges: defineTable({
+    calendarId: v.id("calendars"),
+    // The Event's id at the service, which the app chose for one that it added. For an
+    // Event that repeats, that of the whole series.
+    externalId: v.string(),
+    // "add", "change", "delete" or "restore".
+    kind: v.string(),
+    // The write that this one takes back.
+    takesBackId: v.optional(v.id("eventChanges")),
+    // The same for each try of one write, and for no other. For an "add" it is
+    // externalId.
+    mark: v.string(),
+    // For an "add", the Event as the person asked for it (lib/calendarAsks.ts); also for
+    // the "delete" that takes a whole series back.
+    asked: v.optional(
+      v.object({
+        title: v.string(),
+        place: v.optional(v.string()),
+        notes: v.optional(v.string()),
+        when: v.union(v.object({ firstDay: v.number(), lastDay: v.number() }), v.object({ start: wallTimeValidator, end: wallTimeValidator, timeZone: v.string() })),
+        // For one that repeats (lib/calendarRepeats.ts).
+        repeats: v.optional(v.object({ every: v.union(v.literal("day"), v.literal("week"), v.literal("month"), v.literal("year")), until: v.number(), times: v.number() })),
+        memberIds: v.array(v.id("members")),
+      }),
+    ),
+    // For the others, the version that the person saw, and the Event as that was.
+    version: v.optional(v.string()),
+    before: v.optional(
+      v.object({
+        uid: v.optional(v.string()),
+        seriesId: v.optional(v.string()),
+        originalStart: v.optional(v.string()),
+        allDay: v.boolean(),
+        firstDay: v.number(),
+        lastDay: v.number(),
+        startAt: v.optional(v.number()),
+        endAt: v.optional(v.number()),
+        startZone: v.optional(v.string()),
+        endZone: v.optional(v.string()),
+        title: v.optional(v.string()),
+        place: v.optional(v.string()),
+        notes: v.optional(v.string()),
+        isCut: v.optional(v.boolean()),
+        link: v.optional(v.string()),
+        memberIds: v.array(v.id("members")),
+      }),
+    ),
+    // For a "change", what is to be other than before (ChangedFields in
+    // connectors/types.ts); null for a text that is to go.
+    fields: v.optional(
+      v.object({
+        title: v.optional(v.union(v.string(), v.null())),
+        place: v.optional(v.union(v.string(), v.null())),
+        notes: v.optional(v.union(v.string(), v.null())),
+        start: v.optional(timeAskedValidator),
+        end: v.optional(timeAskedValidator),
+        isFor: v.optional(v.array(v.id("members"))),
+      }),
+    ),
+    // "waiting", "sent", "failed", or "notKnown": the service gave no answer, so it
+    // may be done. `reason` says in one word why it failed.
+    status: v.string(),
+    reason: v.optional(v.string()),
+    // The version that the Event had once this was done. While it has that one still,
+    // nobody changed it since.
+    newVersion: v.optional(v.string()),
+    // The one job that sends it. A row whose job is gone, as after a restore, is
+    // never sent.
+    jobId: v.optional(v.string()),
+    byId: v.id("members"),
+    at: v.number(),
+    // The Event was one that they had added, as they had left it.
+    isTheirs: v.optional(v.boolean()),
+    // The Proposal by which a Parent let it go, for one that a Child had to ask for.
+    proposalId: v.optional(v.id("proposals")),
+    // This one reached a limit, and the Parents were told.
+    toldParents: v.optional(v.boolean()),
+  })
+    .index("by_at", ["at"])
+    .index("by_proposal", ["proposalId"])
+    .index("by_calendar", ["calendarId"])
+    .index("by_calendar_external", ["calendarId", "externalId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

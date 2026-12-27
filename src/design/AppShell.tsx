@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Link, matchPath, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { generatePath, Link, matchPath, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../../convex/_generated/api";
@@ -23,7 +23,8 @@ import type { Place } from "../pages/doseChanges";
 import { useUnsavedForms } from "../pages/openForms";
 import { UnsavedForms } from "../pages/UnsavedForms";
 
-// The page a page without a tab was reached from.
+// The page a page without a tab was reached from. What an address has after a colon goes
+// along.
 const BACK = [
   { from: "/family", to: "/more", label: "More" },
   { from: "/activity", to: "/more", label: "More" },
@@ -32,6 +33,10 @@ const BACK = [
   { from: "/health", to: "/more", label: "More" },
   { from: "/calendar", to: "/more", label: "More" },
   { from: "/calendar/event/:id", to: "/calendar", label: "Calendar" },
+  { from: "/calendar/event/:id/edit", to: "/calendar/event/:id", label: "the Event" },
+  { from: "/calendar/new", to: "/calendar", label: "Calendar" },
+  { from: "/calendar/changes", to: "/calendar", label: "Calendar" },
+  { from: "/calendar/asked", to: "/calendar", label: "Calendar" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },
@@ -49,7 +54,8 @@ const BACK = [
 // The Member whose Health a page shows, from the state of its address.
 const whoseOf = (state: unknown): unknown => (state as { whose?: string } | null | undefined)?.whose;
 
-// The week an Event was opened from, for the way back to it (EventLink).
+// The week that an Event, or the form of a new one, was opened from, for the way
+// back to it (EventLink, and AddLink in Calendar.tsx).
 function weekSearch(state: unknown): string {
   const week = (state as { week?: unknown } | null | undefined)?.week;
   return typeof week === "string" && fromDateInput(week) !== undefined ? `?week=${week}` : "";
@@ -65,6 +71,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   const forgetDevice = useMutation(api.push.unsubscribe);
   const { pathname, state } = useLocation();
   const back = BACK.find((page) => matchPath(page.from, pathname));
+  const backTo = back && generatePath(back.to, matchPath(back.from, pathname)!.params);
   const main = useRef<HTMLElement>(null);
 
   // A page opens at its top, not as far down as the one before it was. A step
@@ -99,7 +106,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   }
 
   // A sign-out that would lose something asks first, with the page hidden.
-  const { unsaved, what, places, close } = useUnsavedForms();
+  const { unsaved, isLost, what, places, close } = useUnsavedForms();
   const [asking, setAsking] = useState(false);
   const signOutButton = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
@@ -136,8 +143,9 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
       <div className="shell-page">
         <header className="topbar">
           {back ? (
-            // Back to the same Member's Health, whose id the pages of Health hand on.
-            <Link to={`${back.to}${back.to === "/calendar" ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : undefined} className="back">
+            // Back to the same Member's Health, whose id the pages of Health hand on, and
+            // to an Event with the week it was opened from.
+            <Link to={`${backTo}${back.to === "/calendar" ? weekSearch(state) : ""}`} state={/^\/(health|calendar\/event)/.test(back.to) ? state : undefined} className="back">
               <span aria-hidden="true">‹</span>
               <span>
                 <span className="sr-only">Back to</span> {back.label}
@@ -172,7 +180,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   );
   return (
     <>
-      {asking && <UnsavedForms unsaved={unsaved} what={what} onBack={goBack} onLose={lose} onSignOut={leave} />}
+      {asking && <UnsavedForms unsaved={unsaved} isLost={isLost} what={what} onBack={goBack} onLose={lose} onSignOut={leave} />}
       {/* Around .shell, which has a display of its own on a laptop. */}
       <div hidden={asking}>{page}</div>
     </>

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 const WAIT_MS = 30_000;
 
 // Above the sign-in page, after the session ended before a save. Whoever is next
-// may read it, so it names nothing of Health.
+// may read it, so it does not name what was lost.
 export function LostWithSession() {
   // The page before it may have been scrolled far down.
   useLayoutEffect(() => {
@@ -17,11 +17,11 @@ export function LostWithSession() {
   );
 }
 
-// Asked at a sign-out that would lose what is typed in a form of Health, or a
-// change of a Dose. The page is hidden behind it from the tap on, and it never
-// holds up the sign-out of a Member who walked away: with no answer it goes on
-// by itself (ADR-0012).
-export function UnsavedForms({ unsaved, what, onBack, onLose, onSignOut }: { unsaved: boolean; what: string; onBack: () => void; onLose: () => void; onSignOut: () => void }) {
+// Asked at a sign-out that would lose what is typed in a form (openForms.tsx) or a
+// change of a Dose, or that leaves an Event on its way. The page is hidden behind it
+// from the tap on, and it never holds up the sign-out of a Member who walked away:
+// with no answer it goes on by itself (ADR-0012).
+export function UnsavedForms({ unsaved, isLost, what, onBack, onLose, onSignOut }: { unsaved: boolean; isLost: boolean; what: string; onBack: () => void; onLose: () => void; onSignOut: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
 
@@ -42,14 +42,16 @@ export function UnsavedForms({ unsaved, what, onBack, onLose, onSignOut }: { uns
   return (
     <main className="bare-main">
       <h1 ref={title} tabIndex={-1}>
-        Sign out without saving?
+        {isLost ? "Sign out without saving?" : "Sign out now?"}
       </h1>
-      <p className="lede">{what} With no answer, you are signed out in {WAIT_MS / 1000} seconds and it is lost.</p>
+      <p className="lede">
+        {what} With no answer, you are signed out in {WAIT_MS / 1000} seconds{isLost && " and it is lost"}.
+      </p>
       <button type="button" onClick={onBack} className="btn btn-primary btn-lg">
         Go back to it
       </button>
       <button type="button" onClick={onLose} className="btn btn-secondary btn-lg">
-        Sign out and lose it
+        {isLost ? "Sign out and lose it" : "Sign out"}
       </button>
     </main>
   );

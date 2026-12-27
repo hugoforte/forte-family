@@ -1,18 +1,19 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-// A form of Health that is open, and what is typed in it: that of a Visit
-// (openVisit.tsx), of a Medication (openMedication.tsx) and of a report
-// (openDocument.tsx). A tap on a tab
-// or the back button does not lose it: it is kept above the pages, and its own
-// page shows it again. It is kept in the memory of this page alone, never in
-// the browser's storage or history (ADR-0012): a sign-out, here or in another
-// tab, takes it away.
+// A form that is open, and what is typed in it: that of a Visit (openVisit.tsx), of
+// a Medication (openMedication.tsx), of a report (openDocument.tsx), of a new
+// Event (openEvent.tsx) and of one that is there (openEventChange.tsx). A tap on a tab
+// or the back button does not lose it: it is kept above the pages, and its own page
+// shows it again. It is kept in the memory of this page alone, never in the browser's
+// storage or history (ADR-0012, ADR-0013): a sign-out, here or in another tab, takes it
+// away.
 
 export type Form<Opened, Typed> = {
   whose: string;
   // The record as the form opened with it, and nothing for a new one.
   opened: Opened | null;
-  // What its button says in data-opens, which gets the focus back.
+  // What its button says in data-opens, which gets the focus back. For a new Event,
+  // whether it has its times from a Visit (openEvent.tsx).
   opener: string;
   // What was in it when it opened, and what is in it now.
   start: Typed;
@@ -50,12 +51,12 @@ export function openForm<Opened extends { _id: string }, Typed>({ typedOf, isSam
 
   function useOpen(): OpenForm<Opened, Typed> {
     const open = useContext(Context);
-    if (!open) throw new Error("A form of Health needs its provider above it");
+    if (!open) throw new Error("A form that waits needs its provider above it");
     return open;
   }
 
   // Nothing where no form can be open.
-  const useUnsaved = (): Unsaved | null => useContext(Context);
+  const useUnsaved = (): OpenForm<Opened, Typed> | null => useContext(Context);
 
   function Provider({ children }: { children: ReactNode }) {
     const [form, setForm] = useState<Shown | null>(null);

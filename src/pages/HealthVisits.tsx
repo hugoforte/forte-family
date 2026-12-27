@@ -14,6 +14,7 @@ import { asksWhatCame, ASKS_FOR_DAYS, isOver } from "../lib/visits";
 import { HealthFormPage, Section } from "./HealthFormPage";
 import { nameOf, WhoSees } from "./ObservationFields";
 import { useOpenVisit, type Visit } from "./openVisit";
+import { PutOnCalendar } from "./PutOnCalendar";
 import { ShareLink } from "./ShareLink";
 import { TakeBackAsk } from "./TakeBackAsk";
 import { VisitForm } from "./VisitForm";
@@ -166,6 +167,7 @@ function VisitRow({
             {asks ? "What came of it?" : "Edit"}
           </button>
         )}
+        {!isOver(visit, now) && <PutOnCalendar viewer={viewer} at={visit.at} name={nameIn(visit, now)} />}
       </div>
       <VisitNote note={visit.note} />
       {ask && (

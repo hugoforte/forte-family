@@ -56,6 +56,34 @@ export function CalendarDot({ calendar }: { calendar: Pick<WeekCalendar, "color"
   return <span aria-hidden="true" data-color={calendar.color} className="cal-dot" />;
 }
 
+// The way to an Event in the service that it comes from, in a tab that learns nothing of
+// this one. Nothing for one without a link.
+export function OpenInCalendar({ link }: { link: string | undefined }) {
+  if (!link) return null;
+  return (
+    <a href={link} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-inline">
+      Open in Google Calendar
+      <span className="sr-only">, in a new tab</span>
+    </a>
+  );
+}
+
+type SeenBy = FunctionReturnType<typeof api.calendar.addTo>[number]["seenBy"];
+
+// Whom a calendar is shown to, after "Seen by".
+export const seenByWords = (seenBy: SeenBy): string => {
+  if (seenBy === "everyone") return "everyone";
+  if (typeof seenBy === "string") return "Parents only";
+  return seenBy.map(({ name }) => name).join(", ");
+};
+
+// The same with each of them by name.
+export const seenByNames = (seenBy: SeenBy, members: readonly { name: string; role: string }[]): string => {
+  if (seenBy === "everyone") return firstNames(members);
+  if (typeof seenBy === "string") return firstNames(members.filter(({ role }) => role === "parent"));
+  return firstNames(seenBy);
+};
+
 // Times that stay whole at the end of a line: never "9:15" and then "AM".
 export const unbroken = (times: string): string => times.replace(/(\d) (?=[AP]M\b)/g, "$1\u00a0");
 

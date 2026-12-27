@@ -63,13 +63,18 @@ function offsetAt(at: number, timeZone: string): number {
   return wallAsUtc(whole, timeZone) - whole;
 }
 
-// The instant the wall clock shows `wall` (a wall-clock time read as UTC).
-// Of two (the hour the clocks go back), the first; of none (the hour they
-// skip), the time as many minutes past the skip as `wall` was into it.
+// The instants the wall clock shows `wall` (a wall-clock time read as UTC), the
+// first one first: two in the hour the clocks go back, none in the hour they skip.
+function instantsOf(wall: number, timeZone: string): number[] {
+  const candidates = new Set([offsetAt(wall - DAY_MS, timeZone), offsetAt(wall + DAY_MS, timeZone)].map((o) => wall - o));
+  return [...candidates].filter((t) => wallAsUtc(t, timeZone) === wall).sort((a, b) => a - b);
+}
+
+// The instant the wall clock shows `wall`: of two, the first; of none, the time
+// as many minutes past the skip as `wall` was into it.
 function instantOf(wall: number, timeZone: string): number {
-  const candidates = [offsetAt(wall - DAY_MS, timeZone), offsetAt(wall + DAY_MS, timeZone)].map((o) => wall - o);
-  const exact = candidates.filter((t) => wallAsUtc(t, timeZone) === wall);
-  if (exact.length > 0) return Math.min(...exact);
+  const [first] = instantsOf(wall, timeZone);
+  if (first !== undefined) return first;
   // Skipped: read with the offset before the skip, which lands after it.
   return wall - offsetAt(wall - DAY_MS, timeZone);
 }
@@ -90,6 +95,12 @@ export function dayOf(at: number, timeZone: string): number {
 // number (dayOf).
 export function atMinutes(day: number, minutes: number, timeZone: string): number {
   return instantOf(day * DAY_MS + minutes * 60_000, timeZone);
+}
+
+// Every instant at which the wall clock shows so many minutes past midnight on
+// that day: one, or two where the clocks go back over it, or none where they skip it.
+export function momentsAt(day: number, minutes: number, timeZone: string): number[] {
+  return instantsOf(day * DAY_MS + minutes * 60_000, timeZone);
 }
 
 // The same wall-clock time `days` days later.

@@ -5,8 +5,10 @@
 // with an occurrence that was moved and one that was deleted, a trip, a night, a
 // flight between two time zones, a private Event, and one on two calendars.
 import { guestMark } from "../../lib/guestMark";
+import { withFields } from "../../lib/calendarAsks";
+import { timesOfSeries } from "../../lib/calendarRepeats";
 import { atMinutes, dayOf } from "../../lib/repeat";
-import { CalendarRefusal, type CalendarConnector, type ImportedEvent } from "../types";
+import { CalendarRefusal, WriteRefusal, type CalendarConnector, type ImportedEvent, type KnownEvent, type NewEvent } from "../types";
 
 // Their addresses, as a service would give them.
 export const PRETEND_CALENDARS = { family: "family@calendar.example.com", parents: "parents@calendar.example.com", band: "band@calendar.example.com" } as const;
@@ -15,6 +17,7 @@ type PretendId = keyof typeof PRETEND_CALENDARS;
 const EVENTS_A_PAGE = 100;
 const TOKEN = "nothing changes here";
 const HOUR = 60;
+const FIRST_VERSION = "1";
 
 const plain = { isInvitation: false, hasGuests: false, isMadeByService: false, isLocked: false };
 
@@ -26,7 +29,7 @@ function weekOf(calendar: PretendId, monday: number, week: number, timeZone: str
   const turn = week % 4;
   const event = (key: string, when: ImportedEvent["when"], parts: Parts): ImportedEvent => ({
     id: `${calendar}-${key}-${week}`,
-    version: "1",
+    version: FIRST_VERSION,
     updatedAt: 0,
     uid: `${key}-${week}@calendar.example.com`,
     isPrivate: false,
@@ -69,6 +72,16 @@ function weekOf(calendar: PretendId, monday: number, week: number, timeZone: str
   ];
 }
 
+function takesWrites(externalId: string): void {
+  if (externalId !== PRETEND_CALENDARS.family && externalId !== PRETEND_CALENDARS.parents) throw new WriteRefusal("notAllowed");
+}
+
+const newEvent = (event: Omit<NewEvent, "when">, when: ImportedEvent["when"]): ImportedEvent => ({ ...event, version: FIRST_VERSION, updatedAt: Date.now(), uid: `${event.id}@calendar.example.com`, isPrivate: false, when, traits: plain });
+
+// An Event once it was changed, by the app or by the somebody who is always first to
+// change the recycling: so a preview can show what happens then.
+const nextOf = ({ isCut: _, ...event }: KnownEvent): ImportedEvent => ({ ...event, version: String(Number(event.version) + 1), updatedAt: Date.now(), isPrivate: false, traits: plain });
+
 export const pretendCalendar: CalendarConnector = {
   id: "pretend-calendar",
   name: "Pretend Calendar",
@@ -82,7 +95,7 @@ export const pretendCalendar: CalendarConnector = {
     if (!calendar) throw new CalendarRefusal("notShared");
     if ("token" in from) {
       if (from.token !== TOKEN) throw new CalendarRefusal("tokenEnded");
-      return { changes: [], right: "read", token: TOKEN };
+      return { changes: [], right: "write", token: TOKEN };
     }
     const [first, last] = [dayOf(from.startAt, timeZone), dayOf(from.endAt, timeZone)];
     const changes: ImportedEvent[] = [];
@@ -91,6 +104,48 @@ export const pretendCalendar: CalendarConnector = {
     const start = page === undefined ? 0 : Number(page);
     const next = start + EVENTS_A_PAGE;
     const marked = changes.slice(start, next).map(async (e) => ({ ...e, ...(e.guests && { guests: await Promise.all(e.guests.map(guestMark)) }) }));
-    return { changes: await Promise.all(marked), right: "read", ...(next < changes.length ? { nextPage: String(next) } : { token: TOKEN }) };
+    return { changes: await Promise.all(marked), right: "write", ...(next < changes.length ? { nextPage: String(next) } : { token: TOKEN }) };
+  },
+
+  // Nothing is kept here: what the app wrote is in its copy alone, and goes from there
+  // with the next read of the whole calendar, within a week. The band's calendar takes
+  // nothing, so that a preview can show what happens then.
+  writes: {
+    add: async ({ externalId }, { when, ...event }) => {
+      takesWrites(externalId);
+      const times: ImportedEvent["when"] =
+        "firstDay" in when
+          ? when
+          : {
+              startAt: atMinutes(when.start.day, when.start.minutes, when.timeZone),
+              endAt: atMinutes(when.end.day, when.end.minutes, when.timeZone),
+              startZone: when.timeZone,
+              endZone: when.timeZone,
+            };
+      return { isDone: true, now: newEvent(event, times) };
+    },
+    change: async ({ externalId }, { was, fields }) => {
+      takesWrites(externalId);
+      const isTooLate = was.version === FIRST_VERSION && was.id.startsWith("family-recycling-");
+      return isTooLate ? { isDone: false, now: nextOf({ ...was, title: "Recycling and glass go out" }) } : { isDone: true, now: nextOf(withFields(was, fields)) };
+    },
+    remove: async ({ externalId }, { was }) => {
+      takesWrites(externalId);
+      return { isDone: true, now: { id: was.id, isGone: true } };
+    },
+    restore: async ({ externalId }, { was }) => {
+      takesWrites(externalId);
+      return { isDone: true, now: nextOf(was) };
+    },
+    addSeries: async ({ externalId }, { repeats, when, ...event }) => {
+      takesWrites(externalId);
+      const occurrences = timesOfSeries(when, repeats).map((time, n) => ({ ...newEvent({ ...event, id: `${event.id}-${n}` }, time), uid: `${event.id}@calendar.example.com`, seriesId: event.id, originalStart: String(n) }));
+      return { version: FIRST_VERSION, occurrences };
+    },
+    // That nobody changed one of them, the app's copy knows already.
+    removeSeries: async ({ externalId }) => {
+      takesWrites(externalId);
+      return { isDone: true };
+    },
   },
 };

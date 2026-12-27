@@ -1,6 +1,6 @@
 import { DEMO_CALENDAR_ZONE } from "../convex/seedData";
 import { expectOneLook, watchLook } from "./look";
-import { openFromMore } from "./navigate";
+import { openFromMore, openNextWeek } from "./navigate";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 
@@ -103,7 +103,7 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 });
 
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/notifications", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
     // Access and the form to add an Observation.
@@ -298,7 +298,7 @@ test("a Parent sees a trend, of another kind and of a Child, and comes back to t
   await expect(page.getByRole("heading", { name: "Latest for Robin" })).toBeVisible();
 });
 
-test("a Parent adds a Visit, does not lose what they wrote about it on another page, and deletes it", async ({ page }) => {
+test("a Parent adds a Visit, does not lose what they wrote about it on another page, takes its day and time and no more to a new Event, and deletes it", async ({ page }) => {
   const said = (what: string) => page.getByRole("status").filter({ hasText: what });
   const who = `Dr. Example ${Date.now()}`;
   const coming = page.getByRole("list", { name: "Coming up" });
@@ -309,7 +309,8 @@ test("a Parent adds a Visit, does not lose what they wrote about it on another p
   const add = page.getByRole("form", { name: "Add a Visit" });
   await add.getByRole("combobox", { name: "What", exact: true }).selectOption({ label: "Dentist" });
   await add.getByLabel("With whom").fill(who);
-  await add.getByLabel("When").fill(`${new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString().slice(0, 10)}T09:30`);
+  const day = new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+  await add.getByLabel("When").fill(`${day}T09:30`);
   await add.getByLabel("What came of it").fill("Made up.");
   await expectPhoneLayout(page);
 
@@ -323,6 +324,22 @@ test("a Parent adds a Visit, does not lose what they wrote about it on another p
   await expect(said("Visit added.")).toBeVisible();
   await expect(coming.getByRole("listitem").filter({ hasText: who })).toContainText("Made up.");
   await expectPhoneLayout(page);
+
+  // To the Calendar goes its day and its time, and nothing else is filled in or picked.
+  await coming.getByRole("button", { name: new RegExp(`^Put on the Calendar: Dentist, ${who}`) }).click();
+  const event = page.getByRole("form", { name: "Add an Event" });
+  await expect(event.getByLabel("Starts")).toHaveValue(`${day}T09:30`);
+  for (const empty of ["What", "Place", "Note"]) await expect(event.getByLabel(empty, { exact: true })).toHaveValue("");
+  await expect(event.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(event.getByLabel("Calendar")).toHaveValue("");
+  await event.getByLabel("Calendar").selectOption({ index: 1 });
+  await expect(event.getByLabel("Calendar")).toHaveAccessibleDescription(/^Seen by .+, and by anyone who can open this calendar in Google Calendar$/);
+  await expect(page.getByText(who)).toHaveCount(0);
+  expect(page.url()).toMatch(/\/calendar\/new$/);
+  await expectPhoneLayout(page);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await event.getByRole("button", { name: "Cancel" }).click();
+  await expect(coming.getByRole("listitem").filter({ hasText: who })).toBeVisible();
 
   // The Health page says with whom and when, and not what was written.
   await page.getByRole("link", { name: "Overview" }).click();
@@ -448,6 +465,98 @@ test.describe("the Calendar", () => {
     await page.getByRole("link", { name: "Back to today" }).click();
     await expect(name).toHaveText(/^This week, /);
     await expect(name).toBeFocused();
+  });
+
+  // family.spec.ts adds one. The calendar of Robin's band takes none, on a preview.
+  test("an Event that a calendar does not take stays as it was typed, by the keyboard alone", async ({ page }) => {
+    await page.goto("/calendar");
+    const address = await openNextWeek(page);
+    await page.getByRole("link", { name: "Add an Event" }).focus();
+    await page.keyboard.press("Enter");
+    const form = page.getByRole("form", { name: "Add an Event" });
+    await expect(page.getByRole("heading", { level: 1, name: "Add an Event" })).toBeFocused();
+    expect(new URL(page.url()).searchParams.get("day")).toBe(new URL(address).searchParams.get("week"));
+    await expectPhoneLayout(page);
+
+    await page.keyboard.press("Tab");
+    await expect(form.getByLabel("What")).toBeFocused();
+    await page.keyboard.type("Extra rehearsal");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await expect(form.getByLabel("First day")).toHaveValue(new URL(address).searchParams.get("week")!);
+    await expectPhoneLayout(page);
+    await page.keyboard.press("Space");
+    await expect(form.getByLabel("Starts")).toHaveValue(/T09:00$/);
+    await form.getByLabel("Calendar").focus();
+    await page.keyboard.type("Robin");
+    await expect(form.getByLabel("Calendar")).toHaveAccessibleDescription("Seen by Pat Example, Robin Example");
+    // On the list of calendars, Enter opens that list.
+    await form.getByRole("button", { name: "Add", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(form.getByRole("alert")).toHaveText("The calendar takes no Events from the app right now, so nothing was added.");
+    await expect(form.getByLabel("What")).toHaveValue("Extra rehearsal");
+    await expect(form.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
+    await expectPhoneLayout(page);
+
+    // Playwright presses "OK" when the page asks whether to leave.
+    page.once("dialog", (dialog) => void dialog.accept());
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(page).toHaveURL(address);
+    await expect(page.getByText("Extra rehearsal")).toHaveCount(0);
+  });
+
+  // A week that hardly any other run has written to. On a preview somebody is always
+  // first to change the recycling, and every fourth week has no soccer
+  // (convex/connectors/pretendCalendar).
+  test("a Parent whose change was too late puts it on the Event as it is now, and deletes one of a series alone", async ({ page }) => {
+    const thisMonday = Math.floor((Date.now() / 86_400_000 - 4) / 7) * 7 + 4;
+    let monday = thisMonday + 7 * (4 + Math.floor(Math.random() * 45));
+    if (((monday - 4) / 7) % 4 === 3) monday += 7;
+    const address = `/calendar?week=${new Date(monday * 86_400_000).toISOString().slice(0, 10)}`;
+    await page.goto(address);
+    const week = page.getByRole("list", { name: /^The week, / });
+
+    // One with guests is for Google Calendar.
+    await week.getByRole("link", { name: /^Swimming/ }).click();
+    await expect(page.getByRole("link", { name: /^Open in Google Calendar/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
+    await page.goBack();
+
+    await week.getByRole("link", { name: /^Recycling goes out/ }).click();
+    await expectPhoneLayout(page);
+    await page.getByRole("link", { name: "Change", exact: true }).click();
+    const form = page.getByRole("form", { name: "Change an Event" });
+    await form.getByLabel("Place").fill("The curb");
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form.getByRole("alert")).toContainText("This Event was changed while you were editing it.");
+    await expect(form.getByRole("group", { name: "The Event as it is now" })).toContainText("Recycling and glass go out");
+    await expect(form.getByLabel("What")).toHaveValue("Recycling goes out");
+    await expectPhoneLayout(page);
+    await form.getByRole("button", { name: "Put my changes on it" }).click();
+    await expect(form.getByLabel("What")).toHaveValue("Recycling and glass go out");
+    await expect(form.getByLabel("Place")).toHaveValue("The curb");
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("The Event was changed.")).toBeVisible();
+    await expect(week.getByRole("link", { name: /^Recycling and glass go out/ })).toHaveCount(1);
+
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void dialog.accept();
+    });
+    await week.getByRole("link", { name: /^Soccer practice/ }).click();
+    await expect(page.getByText(/^This is one of a series\./)).toBeVisible();
+    await page.getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByText("The Event was deleted.")).toBeVisible();
+    await expect(week.getByRole("link", { name: /^Soccer practice/ })).toHaveCount(0);
+    expect(asked).toEqual([expect.stringMatching(/^Delete only this one of the series from “Family”\?/)]);
+
+    await page.getByRole("link", { name: "What the app changed" }).click();
+    const newest = page.getByRole("list", { name: "Changes, the newest first" }).getByRole("listitem").first();
+    await expect(newest).toContainText("only this one of a series");
+    // Not among the pages of the test above: on a new preview this list is empty.
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    await expectPhoneLayout(page);
   });
 });
 

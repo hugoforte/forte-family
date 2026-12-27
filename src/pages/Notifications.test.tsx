@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   calls: [] as [string, unknown][],
   subscribeDevice: vi.fn(),
   failing: new Set<string>(),
+  // Whether the Member has a calendar to see.
+  calendar: "none" as "none" | "shown" | "failing",
 }));
 
 vi.mock("convex/react", () => ({
@@ -17,6 +19,12 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(query);
     if (name === "push:config") return { publicKey: state.publicKey };
     if (name === "push:isOn") return args === "skip" ? undefined : state.onFor.has((args as { endpoint: string }).endpoint);
+    if (name === "calendar:isShown") return state.calendar !== "none";
+    if (name === "calendar:reminder") {
+      if (args === "skip") return undefined;
+      if (state.calendar === "failing") throw new Error("No such function");
+      return { isSetUp: true, hasDevice: true, minutes: null, titles: false };
+    }
     throw new Error(`Unexpected query ${name}`);
   },
   useMutation: (mutation: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
@@ -60,6 +68,7 @@ afterEach(() => {
   state.current = null;
   state.calls = [];
   state.failing.clear();
+  state.calendar = "none";
   state.subscribeDevice.mockReset();
   localStorage.clear();
 });
@@ -126,6 +135,28 @@ describe("Notifications", () => {
     expect(await screen.findByText(/for this device\.$/)).toHaveTextContent("Notifications are off for this device.");
     expect(screen.getByText(/Allow them in the device's settings/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Turn on for this device" })).not.toBeInTheDocument();
+  });
+
+  it("offers the Reminder before an Event to whoever sees a calendar, also where this browser cannot, and stands without it", async () => {
+    const event = () => screen.queryByRole("group", { name: "Before an Event" });
+    render(<Notifications viewer={me} />);
+    await screen.findByText(/Notifications are/);
+    expect(event()).not.toBeInTheDocument();
+    cleanup();
+
+    state.calendar = "shown";
+    state.unsupported = "This browser cannot show notifications.";
+    render(<Notifications viewer={me} />);
+    expect(event()).toBeInTheDocument();
+    cleanup();
+
+    state.unsupported = null;
+    state.calendar = "failing";
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<Notifications viewer={me} />);
+    expect(await screen.findByRole("button", { name: "Turn on for this device" })).toBeInTheDocument();
+    expect(event()).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("says when this browser cannot, or the Family has not set push up", async () => {

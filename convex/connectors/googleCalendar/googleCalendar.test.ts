@@ -36,8 +36,9 @@ beforeEach(() => {
   setUpGoogle();
   log = (["error", "warn", "log", "info", "debug"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
 });
-// Whatever a test did: nothing left the app but a GET without a body, for the
-// Events of this calendar and to Google alone, and no log says a word of it.
+// Whatever a test did: a read sent nothing but a GET without a body, for the Events
+// of this calendar and to Google alone, and no log says a word of it. A new Event is
+// in adding.test.ts.
 afterEach(() => {
   for (const { method, url, body, headers, redirect } of google.asked) {
     expect([method, url.origin, decodeURIComponent(url.pathname), body, redirect]).toEqual(["GET", "https://www.googleapis.com", `/calendar/v3/calendars/${google.settings.id}/events`, undefined, "manual"]);
@@ -93,7 +94,8 @@ describe("the request", () => {
     expect(headers.get("Accept")).toBe("application/json");
     // Not whose Event it is, who made it, where to call in, or what is attached.
     expect(fields).toMatch(/^kind,accessRole,nextPageToken,nextSyncToken,items\(.*\)$/);
-    expect(fields).not.toMatch(/creator|displayName|conference|hangout|attachments|extendedProperties|reminders|color/i);
+    // Of the properties that apps put on an Event, only those of this app.
+    expect(fields).not.toMatch(/creator|displayName|conference|hangout|attachments|extendedProperties(?!\/private)|reminders|color/i);
   });
 
   it("asks for each next page with the same query, and for changes with the token in place of the window", async () => {
@@ -559,14 +561,21 @@ describe("the Connector", () => {
   });
 
   // Not only what the tests asked: what the source can ask at all.
-  it("sends a GET from one place, and nothing else", () => {
+  it("sends its requests from one place, writes to nobody, and has no word for a guest that it could send", () => {
     const sources = import.meta.glob<string>("./*.ts", { query: "?raw", import: "default", eager: true });
     const own = Object.keys(sources).filter((path) => !/\.test\.ts$|\/test\./.test(path));
     expect(own.sort()).toEqual(["./api.ts", "./index.ts", "./mapping.ts"]);
     expect(own.filter((path) => /\bfetch\b/.test(sources[path]))).toEqual(["./api.ts"]);
     expect(sources["./api.ts"].match(/\bfetch\b/g)).toHaveLength(1);
-    expect(sources["./api.ts"].match(/method: "\w+"/g)).toEqual(['method: "GET"']);
-    for (const path of own) expect([path, /POST|PUT|PATCH|DELETE|XMLHttpRequest|WebSocket|sendBeacon|EventSource|"use node"|console\./.exec(sources[path])?.[0]]).toEqual([path, undefined]);
+    // Two places write: one adds, and one changes or deletes.
+    expect(sources["./api.ts"].match(/await askToWrite\(/g)).toHaveLength(2);
+    expect(own.flatMap((path) => sources[path].match(/\bsendUpdates.*?[,}]/g) ?? [])).toEqual(['sendUpdates: "none",', 'sendUpdates: "none",']);
+    for (const path of own) {
+      expect([path, /PUT|XMLHttpRequest|WebSocket|sendBeacon|EventSource|"use node"|console\./.exec(sources[path])?.[0]]).toEqual([path, undefined]);
+      expect([path, /sendNotifications|supportsAttachments|conferenceData|attendees:|attachments:|reminders:/.exec(sources[path])?.[0]]).toEqual([path, undefined]);
+    }
+    // One line writes a rule, for a new series.
+    expect(own.flatMap((path) => sources[path].match(/recurrence:/g) ?? [])).toHaveLength(1);
   });
 });
 

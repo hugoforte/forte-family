@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { TEST_ACCOUNTS } from "../convex/seedData";
 import { demoPdf } from "../convex/seedFiles";
 import { signInAs } from "./auth";
+import { openNextWeek } from "./navigate";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 
@@ -206,6 +207,174 @@ test("the address of an Event on the Parents' calendar opens nothing for a Child
   await child.goto(new URL(parent.url()).pathname);
   await expect(child.getByRole("alert")).toHaveText("There is no such Event, or you may not open it");
   await expect(child.getByText("Budget evening")).toHaveCount(0);
+});
+
+test("an Event that a Parent adds is in the week at once, once, a Child sees it and only asks, and the Parent changes, deletes and brings it back", async ({ signedIn }) => {
+  test.slow();
+  const parent = await signedIn("parent");
+  const title = `Dentist ${Date.now()}`;
+  await parent.goto("/calendar");
+  const address = await openNextWeek(parent);
+  await parent.getByRole("link", { name: "Add an Event" }).click();
+  const form = parent.getByRole("form", { name: "Add an Event" });
+  await form.getByLabel("What").fill(title);
+  await form.getByLabel("Place").fill("12 Example Street");
+  await form.getByLabel("Note").fill("Bring the card.");
+  await expect(form.getByLabel("Calendar")).toHaveAccessibleDescription("Seen by everyone");
+  await form.getByLabel("Sam Example").check();
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(parent.getByText("The Event was added.")).toBeVisible();
+  await expect(parent).toHaveURL(address);
+  const added = parent.getByRole("listitem").getByRole("link", { name: new RegExp(`^${title} `) });
+  await expect(added).toHaveCount(1);
+  await expect(added).toHaveAccessibleName(/· Sam Calendar: Family$/);
+  await expectPhoneLayout(parent);
+  // A step back goes to the week, not to a form that would add it again.
+  await parent.goBack();
+  await expect(parent.getByRole("form", { name: "Add an Event" })).toHaveCount(0);
+  await parent.goto(address);
+  await expect(added).toHaveCount(1);
+
+  const child = await signedIn("child");
+  await child.goto(address);
+  await child.getByRole("link", { name: new RegExp(`^${title} `) }).click();
+  await expect(child.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(child.getByText("Bring the card.")).toBeVisible();
+  // The Child changes none that a Parent added without asking, by its page or by the
+  // address, nor sees what the app changed.
+  await parent.goto(address);
+  await added.click();
+  await parent.getByRole("link", { name: "Change", exact: true }).click();
+  const change = parent.getByRole("form", { name: "Change an Event" });
+  await expect(change.getByLabel("What")).toHaveValue(title);
+  const formPath = new URL(parent.url()).pathname;
+  const eventPath = formPath.replace("/edit", "");
+  await child.goto(eventPath);
+  await expect(child.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(child.getByText("To change or delete this Event, you ask a Parent.")).toBeVisible();
+  await expect(child.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
+  await child.goto(formPath);
+  await expect(child.getByRole("button", { name: "Ask a Parent" })).toBeVisible();
+  await expect(child.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await child.goto("/calendar/changes");
+  await expect(child.getByRole("alert")).toHaveText("Only a Parent sees what the app changed");
+
+  // What the Parent changes is there for the Child, who has the page open.
+  await child.goto(eventPath);
+  await expect(child.getByText("12 Example Street")).toBeVisible();
+  await change.getByLabel("Place").fill("14 Example Street");
+  await expectPhoneLayout(parent);
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(parent.getByText("The Event was changed.")).toBeVisible();
+  await expect(parent).toHaveURL(address);
+  await expect(child.getByText("14 Example Street")).toBeVisible();
+
+  const asked: string[] = [];
+  parent.on("dialog", (dialog) => {
+    asked.push(dialog.message());
+    void dialog.accept();
+  });
+  await added.click();
+  await parent.getByRole("button", { name: "Delete" }).click();
+  await expect(parent.getByText("The Event was deleted.")).toBeVisible();
+  await expect(parent).toHaveURL(address);
+  await expect(added).toHaveCount(0);
+  await expect(child.getByRole("alert")).toHaveText("There is no such Event, or you may not open it");
+
+  // And back, with what was changed in it.
+  await parent.getByRole("link", { name: "What the app changed" }).click();
+  const changes = parent.getByRole("list", { name: "Changes, the newest first" }).getByRole("listitem").filter({ hasText: title });
+  await expect(changes).toHaveCount(3);
+  await expect(changes.nth(1)).toContainText(/Before:\s+12 Example Street\s+After:\s+14 Example Street/);
+  await expectPhoneLayout(parent);
+  await changes.first().getByRole("button", { name: /^Take it back/ }).click();
+  await expect(changes).toHaveCount(4);
+  await expect(changes.nth(1)).toContainText("Taken back.");
+  await child.goto(address);
+  await child.getByRole("link", { name: new RegExp(`^${title} `) }).click();
+  await expect(child.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(child.getByText("14 Example Street")).toBeVisible();
+  expect(asked).toEqual([expect.stringMatching(/^Delete this Event from “Family”\?/), "Bring the Event back to the calendar?"]);
+});
+
+test("a Child adds and deletes an Event of their own at once, and one for everyone that repeats is there only after a Parent's yes, until the Parent takes all of it back", async ({ signedIn }) => {
+  test.slow();
+  const child = await signedIn("child");
+  child.on("dialog", (dialog) => void dialog.accept());
+  const title = `Chess club ${Date.now()}`;
+  await child.goto("/calendar");
+  const address = await openNextWeek(child);
+  const inWeek = (page: Page, name: string) => page.getByRole("listitem").getByRole("link", { name: new RegExp(`^${name} `) });
+  await child.getByRole("link", { name: "Add an Event" }).click();
+  const form = child.getByRole("form", { name: "Add an Event" });
+  await expect(form.getByLabel("Sam Example")).toBeChecked();
+  await expect(form.getByText("This is for you alone, so no Parent has to say yes.")).toBeVisible();
+  await form.getByLabel("What").fill(title);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(child.getByText("The Event was added.")).toBeVisible();
+  await inWeek(child, title).click();
+  await child.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(child.getByText("The Event was deleted.")).toBeVisible();
+  await expect(inWeek(child, title)).toHaveCount(0);
+
+  const everyones = `Picnic ${Date.now()}`;
+  await child.getByRole("link", { name: "Add an Event" }).click();
+  await form.getByLabel("What").fill(everyones);
+  await form.getByLabel("Sam Example").uncheck();
+  await expect(form.getByText("A Parent has to say yes to this first.")).toBeVisible();
+  await form.getByLabel("Repeats").selectOption("Every week");
+  await form.getByLabel("It ends").selectOption("After…");
+  await form.getByLabel("Times").fill("3");
+  await expect(form.getByText(/^Every \w+day until .+, 3 times\.$/)).toBeVisible();
+  await expectPhoneLayout(child);
+  await form.getByRole("button", { name: "Ask a Parent" }).click();
+  await expect(child).toHaveURL(/\/calendar\/asked$/);
+  await expect(child.getByText("You asked a Parent. Their answer shows here.")).toBeVisible();
+  const asked = child.getByRole("list", { name: "What you asked for, the newest first" }).getByRole("listitem").filter({ hasText: everyones });
+  await expect(asked).toContainText("It waits for a Parent.");
+  await expectPhoneLayout(child);
+
+  // The Parent reads what it is about before the yes, and Activity never has its title.
+  const parent = await signedIn("parent");
+  await parent.goto(address);
+  await expect(parent.getByRole("list", { name: /^The week, / })).toBeVisible();
+  await expect(inWeek(parent, everyones)).toHaveCount(0);
+  await parent.goto("/proposals");
+  // The oldest first: an earlier run of this test may have left one.
+  const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: "Add an Event that repeats for the whole Family" }).last();
+  await waiting.getByRole("button", { name: "See the Event" }).click();
+  await expect(waiting).toContainText(everyones);
+  await expect(waiting).toContainText(/Every \w+day until .+, 3 times/);
+  await expectPhoneLayout(parent);
+  await waiting.getByRole("button", { name: "Approve" }).click();
+  await expect(parent.getByText("Add an Event that repeats for the whole Family: Done.")).toBeVisible();
+  await expect(asked).toContainText("Pat Example said yes. The Event is on the calendar.");
+  await parent.goto(address);
+  await expect(inWeek(parent, everyones)).toHaveCount(1);
+  const second = await openNextWeek(parent);
+  await expect(inWeek(parent, everyones)).toHaveCount(1);
+  await parent.goto("/activity");
+  await expect(parent.getByRole("list", { name: "Activity" }).getByText("Add an Event that repeats for the whole Family").first()).toBeVisible();
+  await expect(parent.getByText(everyones)).toHaveCount(0);
+
+  // All of it goes again with one tap.
+  const questions: string[] = [];
+  parent.on("dialog", (dialog) => {
+    questions.push(dialog.message());
+    void dialog.accept();
+  });
+  await parent.goto("/calendar/changes");
+  const changes = parent.getByRole("list", { name: "Changes, the newest first" }).getByRole("listitem").filter({ hasText: everyones });
+  await changes.first().getByRole("button", { name: /^Take it back/ }).click();
+  await expect(changes).toHaveCount(2);
+  await expect(changes.nth(1)).toContainText("Taken back.");
+  await expectPhoneLayout(parent);
+  expect(questions).toEqual(["Delete all 3 Events that were added, the past ones too? They cannot be brought back here."]);
+  for (const week of [address, second]) {
+    await parent.goto(week);
+    await expect(parent.getByRole("list", { name: /^The week, / })).toBeVisible();
+    await expect(inWeek(parent, everyones)).toHaveCount(0);
+  }
 });
 
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {
