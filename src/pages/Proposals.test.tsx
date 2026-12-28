@@ -106,8 +106,9 @@ describe("Proposals", () => {
   it("shows a Parent what somebody wrote for the Family Meeting only once they ask, as a sibling may look on", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     state.asked = [];
-    state.pending = ["a", "b", "c", "d"].map((id) => entry(id, "pending", { area: "meetings", kind: "agenda.change" }));
+    state.pending = ["a", "b", "c", "d", "e"].map((id) => entry(id, "pending", { area: "meetings", kind: "agenda.change" }));
     state.proposed = {
+      e: { kind: "add", text: "Pick a movie", shownTo: "everyone", byAgent: true },
       a: { kind: "add", text: "Who feeds the cat", shownTo: "parents" },
       b: { kind: "change", text: "A later bedtime", shownTo: "everyone", was: "Bedtime" },
       d: new ConvexError("This Proposal is not about the agenda, or was decided already"),
@@ -119,11 +120,12 @@ describe("Proposals", () => {
     expect(screen.getAllByRole("group", { name: "What was written" }).map((group) => group.textContent)).toEqual([
       "Who feeds the catTo add, for the Parents first",
       "A later bedtimeTo change it to this, for everyoneNow it says:Bedtime",
+      "Pick a movieTo add, for everyoneAn Agent sent these words. Once you say yes, everyone in the Family can read them, and that an Agent put them there.",
     ]);
     expect(screen.getByRole("status").textContent).toBe("Loading…");
     expect(screen.getByRole("alert").textContent).toMatch(/was decided already/);
     // Each can still be decided.
-    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(4);
+    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(5);
     fireEvent.click(screen.getAllByRole("button", { name: "Hide it" })[0]);
     expect(document.body.textContent).not.toMatch(/the cat/);
     state.proposed = {};

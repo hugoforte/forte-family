@@ -5,12 +5,12 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import type { Decision } from "../../convex/lib/accessRules";
-import { LEFT_OUT_WEEKS, MAX_TALKED, type AgendaMove, type Deed, type ShownTo } from "../../convex/lib/meetingRules";
+import { isOfAgent, LEAST_TO_CLEAR, LEFT_OUT_WEEKS, MAX_TALKED, mayClear, type AgendaMove, type Deed, type ShownTo } from "../../convex/lib/meetingRules";
 import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
-import { longDay, nextMeetingText, WEEK_NAME } from "../lib/meetings";
+import { byAgentText, longDay, nextMeetingText, WEEK_NAME } from "../lib/meetings";
 import { AgendaForm } from "./AgendaForm";
 import { Fold } from "./Fold";
 import { PastMeetings, StartMeeting, UnderWay, useNewestMeeting, type Held } from "./HoldMeeting";
@@ -102,6 +102,7 @@ function Content({ isParent }: { isParent: boolean }) {
             <div className="section">
               <h2>On the agenda</h2>
               {isFormAlone && <div className="card">{agendaForm}</div>}
+              <OfAgents items={agenda.open} isParent={isParent} />
               {agenda.open.length === 0 ? (
                 <Empty icon="meetings">Nothing yet.</Empty>
               ) : (
@@ -267,6 +268,33 @@ function OnlyRead() {
   );
 }
 
+// --- What Agents put there. ---------------------------------------------------------------
+
+// Above the agenda, once Agents put many things there: one press takes all of them off. For a
+// Parent it is one lot, whichever Agents they are of, because nobody reads that.
+function OfAgents({ items, isParent }: { items: AgendaItem[]; isParent: boolean }) {
+  const { run, running } = useAgenda();
+  const clear = useMutation(api.meetings.clearAgents);
+  const those = items.filter((item) => mayClear(item, item.may));
+  const count = those.length;
+  if (count < LEAST_TO_CLEAR) return null;
+  const who = isParent ? "Agents" : "your Agent";
+  function press() {
+    if (running || !window.confirm(`Take all ${count} that ${who} put here off for good? They cannot be put back.${isParent ? " Whoever they are from reads that a Parent took something off." : ""}`)) return;
+    void run({ at: "agents", what: "clear" }, () => clear({ items: those.map(({ key, version }) => ({ key, version: version! })) }), { news: `What ${who} put here is off the agenda. What changed meanwhile is still there.` });
+  }
+  return (
+    <div className="card">
+      <p>{isParent ? "Agents" : "Your Agent"} put {count} of these on the agenda.</p>
+      <div className="btn-row">
+        <button type="button" aria-disabled={running !== null} onClick={press} className="btn btn-secondary">
+          {running?.what === "clear" ? "Taking them off…" : `Take these ${count} off`}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // --- The rows. ------------------------------------------------------------------------------
 
 const MOVES: Partial<Record<Deed, { what: string; news: string; undo?: AgendaMove }>> = {
@@ -282,7 +310,8 @@ type RowProps = { item: AgendaItem; shownTo: ShownTo; isParent: boolean; asks: b
 function Row({ item, shownTo, isParent, asks, isOpen, onToggle }: RowProps) {
   const { key, text, isYours, isApart, from, may } = item;
   const isWithParents = shownTo === "parents" && !isApart;
-  const about = [isYours && (isWithParents ? "Yours: the Parents see that it is from you" : "Yours: the others see no name"), from && `From ${from}`, isApart && (isYours ? "A Parent wants to talk with you about it first" : "Taken out of the Meeting, to talk about it first")].filter(Boolean).join(" · ");
+  const isByYourAgent = isYours && isOfAgent(item);
+  const about = [isYours && (isWithParents ? "Yours: the Parents see that it is from you" : isByYourAgent ? "Yours: your Agent put it here. The others see that an Agent did, and no name" : "Yours: the others see no name"), !isYours && byAgentText(item), from && `From ${from}`, isApart && (isYours ? "A Parent wants to talk with you about it first" : "Taken out of the Meeting, to talk about it first")].filter(Boolean).join(" · ");
   return (
     <li data-item={key} className="item-row">
       <div className="item-text">
@@ -398,7 +427,7 @@ function AskRow({ ask }: { ask: Ask }) {
   return (
     <li className="stack">
       <p dir="auto" id={at} className="event-text">{ask.text}</p>
-      <p className="meta">{askedText(ask)}</p>
+      <p className="meta">{askedText(ask)}{ask.byAgent && ". Your Agent asked for this"}</p>
       <button
         type="button"
         aria-disabled={running !== null}

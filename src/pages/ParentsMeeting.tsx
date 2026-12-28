@@ -10,6 +10,7 @@ import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage } from "../design/notices";
 import { Fold } from "./Fold";
 import { PastMeetings, StartMeeting, UnderWay, useNewestMeeting } from "./HoldMeeting";
+import { ByAgent } from "./MeetingLines";
 import { MeetingNow } from "./MeetingNow";
 import { LookBack } from "./MeetingTasks";
 import { parentsPageOf, RoomProvider, ROOMS } from "./meetingRoom";
@@ -144,6 +145,7 @@ function Content() {
                   {agenda.first.map(({ key, text, from }) => (
                     <li key={key} className="stack">
                       <span dir="auto">{text}</span>
+                      <ByAgent item={{ key }} />
                       {from && <span className="meta">From <span dir="auto">{from}</span></span>}
                     </li>
                   ))}

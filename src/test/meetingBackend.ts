@@ -4,7 +4,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
 import { PARTS, type Part } from "../../convex/lib/familyMeetingRules";
-import { isForEveryone, isTheirs, mayDo, maySee, movedBy, parseAgendaItem, parseMeetingTime, type AgendaMove, type Deed, type MeetingTime, type ShownTo, type Viewer } from "../../convex/lib/meetingRules";
+import { isForEveryone, isTheirs, mayClear, mayDo, maySee, movedBy, parseAgendaItem, parseMeetingTime, type AgendaMove, type Deed, type MeetingTime, type ShownTo, type Viewer } from "../../convex/lib/meetingRules";
 import type { Agenda, Ask, Days } from "../pages/openAgenda";
 import { answerOfHeld, changeHeld, type Held, type OfMeetings, type StoredAction, type StoredItem, type StoredLine, type StoredMeeting } from "./heldMeeting";
 import { dana, kim, mia, theo } from "./taskBackend";
@@ -188,6 +188,11 @@ function apply(name: string, args: Sent): unknown {
     agenda.asks = [...agenda.asks, { ...asked, proposalId: `ask${++made}`, by: viewer.memberId } as StoredAsk];
     return { status: "proposed" };
   };
+  if (what === "clearAgents") {
+    const seen = (args as unknown as { items: { key: string; version: number }[] }).items;
+    agenda.items = agenda.items.filter((row) => !seen.some(({ key, version }) => key === row.key && version === row.version && mayClear(row, mayDo(viewer, row))));
+    return { status: "applied" };
+  }
   if (what === "add") {
     const fields = parseAgendaItem(args);
     if (viewer.level === "suggest") return ask({ kind: "add", ...fields });

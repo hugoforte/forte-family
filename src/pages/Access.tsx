@@ -90,7 +90,9 @@ export function Access({ viewer }: { viewer: Doc<"members"> }) {
             <p>
               An Agent never gets more than its Member. Whatever its Access, an Agent&apos;s deleting, assigning a Chore,
               changing a Reward, adding an Event for someone else and messaging a Child beyond a Reminder wait as a
-              Proposal. In Meetings no Agent reads or changes anything yet, whatever you set here.
+              Proposal. In Meetings an Agent reads nothing, whatever you set here: a Member&apos;s Agent at Act puts
+              something on the agenda for everyone to read, and at Suggest it asks a Parent first. The Family Agent
+              does nothing there yet.
             </p>
           </div>
           <label className="field">

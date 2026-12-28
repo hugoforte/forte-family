@@ -6,8 +6,8 @@ import { END, IMPROVE, LOOK_BACK, START, WEEK, following, isUnderWay } from "../
 import { PageMessage } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
-import { minutesSoFar, placeName } from "../lib/meetings";
-import { LeftOver, Lines, StaysThere } from "./MeetingLines";
+import { byAgentText, minutesSoFar, placeName } from "../lib/meetings";
+import { ByAgent, LeftOver, Lines, StaysThere } from "./MeetingLines";
 import { LeftTask, LookBack, MakeTask, NoWords, TaskForm, TaskMark, TaskNews, useActionHere, WhoDoesWhat } from "./MeetingTasks";
 import { useAgenda } from "./openAgenda";
 import { linkTo, useCalls, useMeetingPage, useRoom } from "./meetingRoom";
@@ -223,6 +223,7 @@ function Place({ now, isParent, place, back, week }: PlaceProps) {
   return (
     <div className="card" data-at={place}>
       <h2 dir="auto" className="meeting-item">{placeName(place, now.items)}</h2>
+      <ByAgent item={item} />
       <StaysThere item={item} />
       {place === LOOK_BACK && <WhatWeSaid back={back} mayRead={tasks !== null} />}
       {place === WEEK && <WeekAhead week={week} />}
@@ -482,8 +483,8 @@ function Agenda({ now, place, looksBack, hasWeek, onLook }: AgendaProps) {
       {problem?.at === "agenda" && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
       <ul aria-label="The agenda" className="list">
         {stops.map(({ key, isTalked }) => {
-          const from = now.items.find((item) => item.key === key)?.from;
-          const about = running?.what === key ? "Saving…" : [from && `From ${from}`, key === now.at ? "We are here" : isTalked && "Talked about"].filter(Boolean).join(" · ");
+          const item = now.items.find((one) => one.key === key);
+          const about = running?.what === key ? "Saving…" : [byAgentText(item), item?.from && `From ${item.from}`, key === now.at ? "We are here" : isTalked && "Talked about"].filter(Boolean).join(" · ");
           return (
             <li key={key} className="item-row">
               <button type="button" aria-current={key === place ? "true" : undefined} aria-disabled={running !== null || key === place} onClick={() => key !== place && press(key)} className="agenda-stop">

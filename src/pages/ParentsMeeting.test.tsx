@@ -297,6 +297,12 @@ describe("what a Child wrote for the Parents", () => {
     expect(text()).not.toContain(NOTE);
   });
 
+  it("says of what was taken out of the Family Meeting that an Agent put it there, and not whose", async () => {
+    startAgenda([stored("a-agent", "Pick a movie", { addedBy: "mia", shownTo: "parents", status: "apart" })]);
+    await open();
+    expect(list("What waits for it")).toEqual(["Pick a movieAn Agent put this on the agenda."]);
+  });
+
   it("says so also before it was talked about, where a Parent keeps no words of it", async () => {
     startAgenda([...ITEMS, stored("d", "Loud music", { addedBy: "kim", shownTo: "parents", status: "apart" })], { parents: running });
     await open("now");

@@ -6,7 +6,7 @@ import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { meetingDay, placeName } from "../lib/meetings";
 import { Fold } from "./Fold";
-import { Lines, StaysThere } from "./MeetingLines";
+import { ByAgent, Lines, StaysThere } from "./MeetingLines";
 import { linkTo, useCalls, useRoom } from "./meetingRoom";
 import { NoWords, TaskNews, WhoDoesWhat } from "./MeetingTasks";
 import { useAgenda } from "./openAgenda";
@@ -115,6 +115,7 @@ function Said({ record, tasks }: { record: MeetingRecord; tasks: Tasks }) {
     return (
       <div key={place} data-at={place} className="card">
         <h3 dir="auto" className="row-title event-text">{placeName(place, record.items) ?? "What you were writing"}</h3>
+        <ByAgent item={item} />
         <StaysThere item={item} />
         {isWordless && <p className="meta">We keep no words of this.</p>}
         <Lines label="What we wrote down" meeting={record.id} place={place} lines={lines} mayAny={record.mayChange} mayMake={mayMake} tasks={tasks} isWordless={isWordless} />

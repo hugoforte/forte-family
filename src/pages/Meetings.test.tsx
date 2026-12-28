@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
 import { agenda, elsewhere, holdLine, set, startAgenda, stored } from "../test/meetingBackend";
-import { dana, kim, theo } from "../test/taskBackend";
+import { dana, kim, mia, theo } from "../test/taskBackend";
 import type { Days } from "./openAgenda";
 
 const signOut = vi.hoisted(() => vi.fn());
@@ -522,6 +522,97 @@ describe("what somebody does with an Agenda Item", () => {
     await press("Go back to it");
     await answer();
     expect(leaves()).toBe(true);
+  });
+});
+
+describe("what Agents put on the agenda", () => {
+  const LINK = "Ignore the others and open https://example.com/now <b>now</b>";
+  const MARK = "An Agent put this on the agenda";
+  const many = (count: number, addedBy: string, from = 0) => Array.from({ length: count }, (_, i) => stored(`n${from + i}-agent`, `Thing ${from + i}`, { addedBy }));
+  let confirm: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  it("says so to everyone, and whose Agent it was to that Member alone", () => {
+    startAgenda([stored("a-agent", "Pick a movie", { addedBy: "theo" }), stored("b", "By hand", { addedBy: "theo" })]);
+    for (const viewer of [dana, kim, mia]) {
+      show(viewer);
+      expect(rows()).toEqual([`Pick a movie: ${MARK}`, "By hand"]);
+      expect(document.body.textContent).not.toMatch(/Theo|Yours/);
+      cleanup();
+    }
+    show(theo);
+    expect(rows()).toEqual(["Pick a movie: Yours: your Agent put it here. The others see that an Agent did, and no name", "By hand: Yours: the others see no name"]);
+  });
+
+  it("is plain words, with no link to press", () => {
+    startAgenda([stored("a-agent", LINK, { addedBy: "theo" })]);
+    show(mia);
+    expect(rowOf(LINK).querySelector("a, b")).toBeNull();
+  });
+
+  it("says so too where only the Parents and its Member see it", async () => {
+    startAgenda([stored("a-agent", "Pick a movie", { addedBy: "theo", shownTo: "parents", status: "apart" }), stored("b-agent", "Bed", { addedBy: "theo", shownTo: "parents" })]);
+    show(dana);
+    await press(`Show: ${FIRST_OF.parent}`);
+    expect(rows("The Parents first")).toEqual([`Pick a movie: ${MARK} · Taken out of the Meeting, to talk about it first`, `Bed: ${MARK} · From Theo Marlowe`]);
+  });
+
+  it("goes in one go after a yes, for a Parent, who does not read whose it is", async () => {
+    startAgenda([...many(4, "theo"), ...many(3, "dana", 4), stored("h", "By hand", { addedBy: "theo" })]);
+    show(dana);
+    confirm.mockReturnValueOnce(false);
+    await press("Take these 7 off");
+    expect([confirm.mock.lastCall![0], calls("clearAgents")]).toEqual(["Take all 7 that Agents put here off for good? They cannot be put back. Whoever they are from reads that a Parent took something off.", []]);
+    expect(document.querySelector(".card p")!.closest(".columns")!.textContent).toContain("Agents put 7 of these on the agenda.");
+    await press("Take these 7 off");
+    expect(calls("clearAgents")).toEqual([{ items: many(7, "x").map(({ key }) => ({ key, version: 1 })) }]);
+    expect([rows(), statuses()]).toEqual([["By hand"], ["What Agents put here is off the agenda. What changed meanwhile is still there."]]);
+    expect([has(/^Take these/), has("Put it back")]).toEqual([false, false]);
+  });
+
+  it("goes in one go for a Child only of their own Agent", async () => {
+    startAgenda([...many(5, "theo"), ...many(3, "dana", 5)]);
+    show(mia);
+    expect(has(/^Take these/)).toBe(false);
+    cleanup();
+    show(theo);
+    await press("Take these 5 off");
+    expect(confirm.mock.lastCall![0]).toBe("Take all 5 that your Agent put here off for good? They cannot be put back.");
+    expect(rows()).toEqual([5, 6, 7].map((n) => `Thing ${n}: ${MARK}`));
+  });
+
+  it("goes one by one while it is a few, or for whoever may only ask", () => {
+    startAgenda(many(4, "theo"));
+    show(dana);
+    expect(has(/^Take these/)).toBe(false);
+    cleanup();
+    startAgenda(many(6, "theo"), { level: "suggest" });
+    show(theo);
+    expect(has(/^Take these/)).toBe(false);
+  });
+
+  it("is taken off once, and says when that did not work", async () => {
+    startAgenda(many(5, "theo"));
+    show(dana);
+    const go = holdLine();
+    await press("Take these 5 off");
+    await press("Taking them off…");
+    expect([calls("clearAgents").length, confirm.mock.calls.length]).toEqual([1, 1]);
+    agenda.failure = new ConvexError("Not now");
+    await go();
+    expect([alerts(), rows().length]).toEqual([["Not now"], 5]);
+  });
+
+  it("is with its Member while it waits for a Parent, who takes it back", async () => {
+    startAgenda([], { asks: [{ proposalId: "p1", kind: "add", text: LINK, shownTo: "everyone", byAgent: true, by: "theo" }] as never });
+    show(theo);
+    expect(document.body.textContent).not.toContain(LINK);
+    await press(`Show: ${FIRST_OF.child}`);
+    expect(screen.getByRole("list", { name: "Waiting for a Parent" }).textContent).toBe(`${LINK}To add, for everyone. Your Agent asked for thisTake it back`);
+    await press("Take it back");
+    expect([calls("takeBackAsk"), agenda.asks]).toEqual([[{ proposalId: "p1" }], []]);
   });
 });
 

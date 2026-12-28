@@ -29,6 +29,7 @@ function Asked({ proposalId }: { proposalId: string }) {
     <div role="group" aria-label="What was written" className="section">
       <p dir="auto" className="event-text">{asked.text}</p>
       <p className="meta">{askedText(asked)}</p>
+      {asked.byAgent && <p className="meta">An Agent sent these words. Once you say yes, everyone in the Family can read them, and that an Agent put them there.</p>}
       {asked.was !== undefined && (
         <>
           <p className="meta">Now it says:</p>
