@@ -373,6 +373,7 @@ describe("what a Parent chooses", () => {
     show(dana, "/meetings/parts");
     for (const name of NAMES) expect(box(name)).toHaveAccessibleDescription(/\w+/);
     expect(box("Chores and Rewards")).toHaveAccessibleDescription(/the others may guess who it is about/);
+    expect(box("What we eat")).toHaveAccessibleDescription(/the words of one may have a name\. In a small Family the others may guess whose Wish it is/);
   });
 
   it("says “Saving…” until it is, also of two at once, and what was refused goes back", async () => {

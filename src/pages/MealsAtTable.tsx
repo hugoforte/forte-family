@@ -60,10 +60,10 @@ export function MealsAtTable({ found }: { found: Found }) {
           Add what we need to the list
         </Link>
       )}
+      <p className="meta">The Meal Plan has names: who eats, and whose Wish it is. Open it when this phone is not on the table.</p>
       <Link to={PLAN_PATH} state={back} className="text-link">
         Open the Meal Plan
       </Link>
-      <p className="meta">That page has names: who eats, and whose Wish it was. Open it when this phone is not on the table.</p>
     </>
   );
 }

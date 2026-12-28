@@ -131,7 +131,7 @@ describe("the days", () => {
     show(theo);
     expect(part()!.textContent).not.toMatch(NAMES);
     expect(part()!.textContent).not.toContain("For ");
-    expect(part()!.textContent).toContain("That page has names: who eats, and whose Wish it was. Open it when this phone is not on the table.");
+    expect(part()!.textContent).toContain("The Meal Plan has names: who eats, and whose Wish it is. Open it when this phone is not on the table.Open the Meal Plan");
   });
 
   it("have no way to plan for whoever only reads, and no way to the list", () => {
