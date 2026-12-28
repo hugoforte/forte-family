@@ -53,10 +53,12 @@ describe("the way to a table of Tasks", () => {
     expect(importers("taskImports").sort()).toEqual(["lib/tasks.ts", "members.ts", "taskImports.ts"]);
     expect(importers("taskOrders").sort()).toEqual(["lib/projects.ts", "lib/taskAccess.ts", "lib/tasks.ts"]);
     expect(importers("taskSeries").sort()).toEqual(["lib/projects.ts", "lib/taskAccess.ts", "lib/tasks.ts"]);
-    expect(importers("taskChores").sort()).toEqual(["lib/taskAccess.ts", "lib/tasks.ts"]);
+    expect(importers("taskChores").sort()).toEqual(["chores.ts", "lib/taskAccess.ts", "lib/tasks.ts"]);
     // Chores know nothing of Tasks: these two make one, and ask what became of it.
     expect(importers("chores").filter((path) => /task/.test(path)).sort()).toEqual(["lib/taskChores.ts", "lib/tasks.ts"]);
-    expect(sources["lib/chores.ts"] + sources["chores.ts"]).not.toMatch(/from "[^"]*task/i);
+    // They only say which Chore came after which, and hear nothing back.
+    expect((sources["lib/chores.ts"] + sources["chores.ts"]).match(/import .* from "[^"]*task.*/gi)).toEqual(['import { noteNext } from "./lib/taskChores";']);
+    expect(sources["lib/taskChores.ts"]).toMatch(/export async function noteNext\(.*\): Promise<void> \{/);
     expect(importers("tasks").sort()).toEqual(["lib/familyMeeting.ts", "lib/projectTemplates.ts", "lib/projects.ts", "lib/proposals.ts", "lib/taskImports.ts", "members.ts", "projects.ts", "seed.ts", "tasks.ts"]);
     expect(importers("projects").sort()).toEqual(["lib/projectTemplates.ts", "lib/proposals.ts", "members.ts", "projects.ts", "seed.ts"]);
     // What is left of a Project is deleted by a function that they call by name.

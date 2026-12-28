@@ -863,9 +863,11 @@ export default defineSchema({
   // before it opens such a Task again whatever became of its Chore.
   taskChores: defineTable({
     taskId: v.id("tasks"),
-    // Gone, once somebody deleted the Chore.
+    // The one to do now, of a Chore that repeats. Gone, once somebody deleted it.
     choreId: v.id("chores"),
-  }).index("by_task", ["taskId"]),
+  })
+    .index("by_task", ["taskId"])
+    .index("by_chore", ["choreId"]),
 
   // The notes and subtasks of a Task that has any.
   taskDetails: defineTable({

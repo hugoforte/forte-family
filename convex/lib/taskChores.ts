@@ -27,6 +27,16 @@ export async function noteMade(ctx: MutationCtx, taskId: Id<"tasks">, choreId: I
   else await ctx.db.insert("taskChores", { taskId, choreId });
 }
 
+// A Parent made its Chore one that repeats, and confirmed this one: the next one is
+// what is still to be done.
+export async function noteNext(ctx: MutationCtx, choreId: Id<"chores">, nextId: Id<"chores">): Promise<void> {
+  const row = await ctx.db
+    .query("taskChores")
+    .withIndex("by_chore", (q) => q.eq("choreId", choreId))
+    .unique();
+  if (row) await ctx.db.patch("taskChores", row._id, { choreId: nextId });
+}
+
 // The Task is opened again, or deleted.
 export async function forgetMade(ctx: MutationCtx, task: Pick<Doc<"tasks">, "_id" | "status">): Promise<void> {
   const row = task.status === "done" ? await madeOf(ctx, task._id) : null;

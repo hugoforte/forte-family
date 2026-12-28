@@ -313,6 +313,38 @@ describe("the way back", () => {
     expect(await points(f)).toEqual({ Sam: 5, Robin: 0 });
   });
 
+  it("stays shut while the Chore repeats, however often one is confirmed, and is open after its last one", async () => {
+    const { f, taskId, choreId } = await start();
+    const latest = async () => (await chores(f)).filter(({ status }) => status !== "confirmed");
+    const setRepeats = async (chore: { _id: Id<"chores">; version: number }, repeats: "never" | "weekly") =>
+      await f.as.pat.mutation(api.chores.edit, { choreId: chore._id, version: chore.version, title: PRESS.title, points: 5, dueAt: NOW + HOUR, repeats, timeZone: "UTC", assigneeId: f.ids.sam });
+    await setRepeats({ _id: choreId, version: 1 }, "weekly");
+    for (const times of [1, 2]) {
+      const [chore] = await latest();
+      await f.as.pat.mutation(api.chores.confirm, { choreId: chore._id });
+      expect(await latest()).toHaveLength(1);
+      expect([times, (await read(f, taskId)).isChore]).toEqual([times, true]);
+      await expectRefusal(f, () => tick(f, taskId, false), NOT_YET);
+    }
+    expect(await made(f)).toEqual([expect.objectContaining({ taskId, choreId: (await latest())[0]._id })]);
+    await setRepeats((await latest())[0], "never");
+    await f.as.pat.mutation(api.chores.confirm, { choreId: (await latest())[0]._id });
+    expect(await latest()).toEqual([]);
+    expect(await tick(f, taskId, false)).toEqual({ status: "applied" });
+  });
+
+  it("is to delete the one that is to be done now, when the Chore repeats", async () => {
+    const { f, taskId, choreId } = await start();
+    // One that has nothing to do with a Task repeats beside it.
+    await f.as.pat.mutation(api.chores.add, { title: "Water the plants", points: 2, dueAt: NOW + HOUR, repeats: "daily", timeZone: "UTC", assigneeId: f.ids.sam });
+    await f.t.run(async (ctx) => await ctx.db.patch("chores", choreId, { repeats: "daily", dueAt: NOW + HOUR }));
+    for (const chore of await chores(f)) await f.as.pat.mutation(api.chores.confirm, { choreId: chore._id });
+    expect(await made(f)).toHaveLength(1);
+    const next = (await chores(f)).find(({ title, status }) => title === PRESS.title && status === "open")!;
+    await f.as.pat.mutation(api.chores.remove, { choreId: next._id, version: 1 });
+    expect(await tick(f, taskId, false)).toEqual({ status: "applied" });
+  });
+
   it("leaves the Chore alone when the Task is changed or deleted", async () => {
     const { f, taskId } = await start();
     await change(f, "pat", taskId, { title: "Bins", assigneeId: f.ids.robin });
