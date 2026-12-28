@@ -42,6 +42,8 @@ const START = {
   calls: [] as [string, unknown][],
   // The queries that a page asked, by their names.
   asked: [] as string[],
+  // The days for which it asked what is due.
+  daysAsked: [] as unknown[],
   // Instead of the answer to a query, by its name: "loading", or an Error.
   answers: {} as Record<string, unknown>,
   // What the next change fails with.
@@ -56,7 +58,7 @@ let last: Promise<unknown> = Promise.resolve();
 export function startAgenda(items: Stored[], over: Partial<typeof START> = {}) {
   made = 0;
   last = Promise.resolve();
-  Object.assign(agenda, { ...START, answers: {}, calls: [], asked: [], asks: [], takenOff: [], line: Promise.resolve(), items, ...over });
+  Object.assign(agenda, { ...START, answers: {}, calls: [], asked: [], daysAsked: [], asks: [], takenOff: [], line: Promise.resolve(), items, ...over });
 }
 export const stored = (key: string, text: string, over: Partial<Stored> = {}): Stored => ({ key, text, shownTo: "everyone", status: "open", version: 1, ...over });
 
@@ -249,11 +251,12 @@ export const convexReact = {
     if (answer instanceof Error) throw answer;
     return answer;
   },
-  useQueries: (queries: Record<string, { query: Query; args: Record<string, unknown> }>) => {
+  useQueries: (queries: Record<string, { query: Query; args?: Record<string, unknown> }>) => {
     useLive();
     return Object.fromEntries(
       Object.entries(queries).map(([key, { query, args }]) => {
         agenda.asked.push(getFunctionName(query));
+        if (args?.day !== undefined) agenda.daysAsked.push(args.day);
         return [key, answerOf(getFunctionName(query), args)];
       }),
     );

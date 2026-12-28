@@ -142,6 +142,16 @@ describe("the week ahead, in the Family Meeting", () => {
     expect(said("late")).toBe("Still open from beforeThere is more under Tasks");
   });
 
+  it("asks for the day that it is now, also on a page that is open since yesterday", async () => {
+    show();
+    expect(new Set(agenda.daysAsked)).toEqual(new Set([TODAY]));
+    const night = 8 * 60 * MINUTE;
+    vi.setSystemTime(NOW + night);
+    set({ meetings: [meeting({ lastChangeAt: NOW + night })] });
+    await act(async () => void vi.advanceTimersByTime(2 * MINUTE));
+    expect(new Set(agenda.daysAsked)).toEqual(new Set([TODAY, TODAY + 1]));
+  });
+
   it("does not show what is left before it knows what the Family looked back at", () => {
     set({ answers: { "familyMeeting:lookBack": "loading" } });
     show();
@@ -260,6 +270,8 @@ describe("the way through the Meeting", () => {
     show();
     expect(within(screen.getByRole("group", { name: "Lead the Meeting" })).getByRole("button")).toHaveTextContent("Loading…");
     set({ answers: {}, week: ALL });
+    // Which place comes after it only the server knows, so none is named.
+    expect(screen.queryByText(/^Next: /)).toBeNull();
     await press("Next");
     expect(at()).toBe("The week ahead");
   });

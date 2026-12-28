@@ -388,6 +388,17 @@ describe("a Parent", () => {
     }
   });
 
+  it("changes nothing for whoever has no Access: that a part is off is no answer for them", async () => {
+    const f = await family();
+    await setLevel(f, "sam", "meetings", "off");
+    for (const part of PARTS) {
+      await turn(f, part, false);
+      expect([part, await refusal(CALLS[part].call(f.as.sam))]).toEqual([part, "No Access to Meetings"]);
+      const agent = f.t.run(async (ctx) => await CALLS[part].core(ctx, { kind: "familyAgent" }));
+      expect([part, await refusal(agent)]).toEqual([part, NO_AGENT]);
+    }
+  });
+
   it("does not undo what the other Parent does in the same second, and twice is once", async () => {
     const f = await family();
     await Promise.all([turn(f, "late", false), turn(f, "shopping", false, "alex"), turn(f, "late", false, "alex")]);
