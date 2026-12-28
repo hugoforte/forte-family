@@ -127,7 +127,7 @@ A Task that earns Points when a Parent confirms it was done.
 _Avoid_: Duty
 
 **Action Item**:
-A Task that a Meeting created; it is a Task, not a separate kind of thing.
+A Task that a Meeting created, out of one of its lines; it is a Task, not a separate kind of thing. The next Meeting begins with how those of the last one stand, without a name.
 _Avoid_: Follow-up, takeaway
 
 **Project**:
