@@ -119,6 +119,7 @@ import type * as lib_workosUsers from "../lib/workosUsers.js";
 import type * as lib_workouts from "../lib/workouts.js";
 import type * as mcp from "../mcp.js";
 import type * as mcpChores from "../mcpChores.js";
+import type * as mcpDoor from "../mcpDoor.js";
 import type * as mcpFood from "../mcpFood.js";
 import type * as mcpTraining from "../mcpTraining.js";
 import type * as meals from "../meals.js";
@@ -264,6 +265,7 @@ declare const fullApi: ApiFromModules<{
   "lib/workouts": typeof lib_workouts;
   mcp: typeof mcp;
   mcpChores: typeof mcpChores;
+  mcpDoor: typeof mcpDoor;
   mcpFood: typeof mcpFood;
   mcpTraining: typeof mcpTraining;
   meals: typeof meals;

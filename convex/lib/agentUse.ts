@@ -1,8 +1,8 @@
-// How much the Agents do in Food: enough for a Family that talks to them all day, no more
-// than a person can look through when it went wrong, and no more reading and writing than
-// the plan that the app runs on bears. Counted for the Agent of each Member apart, whatever
-// became of a call, but for the bytes: the app of the whole Family lives on those, so its
-// Agents share them.
+// How much the Agents do with all their tools: enough for a Family that talks to them all
+// day, no more than a person can look through when it went wrong, and no more reading and
+// writing than the plan that the app runs on bears. Counted for the Agent of each Member
+// apart, whatever became of a call, but for the bytes: the app of the whole Family lives on
+// those, so its Agents share them. Only mcpDoor.ts lets a call begin.
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -12,14 +12,16 @@ export const MAX_CALLS = 400;
 export const MAX_ITEMS_A_DAY = 150;
 export const MAX_MEALS_A_DAY = 42;
 export const MAX_RECIPES_A_DAY = 20;
-// Read and written, of all Agents together. The free plan has 1 GB in a month.
-export const MAX_BYTES_A_DAY = 8_000_000;
-// What the counting itself takes for one call, which no function can see of itself: a
-// little more than Convex's own backend says (about 6 KB).
+// Read and written, of all Agents together. The free plan has 1 GB in a month, and this
+// leaves more than half of it to the pages.
+export const MAX_BYTES_A_DAY = 12_000_000;
+// What the counting itself takes for one call, which no function can see of itself: more
+// than Convex's own backend says (about 3 KB), because that also has some bytes for each
+// row that a tool reads, which the tool does not see.
 export const CALL_BYTES = 8_000;
-// What a call that broke off counts for, because nobody knows what it read: about the most
-// that one can.
-export const LOST_BYTES = 2_000_000;
+// What a call that broke off counts for, because nobody knows what it read. Hardly one
+// reads more.
+export const LOST_BYTES = 3_000_000;
 // How long a call has its turn when its end never comes.
 const TURN_MS = 30_000;
 
@@ -62,11 +64,18 @@ function untilTomorrow(now: number): string {
 // Agents of the Family.
 export function refusalOf(uses: readonly Use[], memberId: Id<"members">, now: number): string | null {
   const { callsInMinute, calls, day } = asOfNow(uses.find((row) => row.memberId === memberId), memberId, now);
-  if (calls >= MAX_CALLS) return `An Agent uses the tools for Food at most ${MAX_CALLS} times on one day (UTC). Nothing was done. ${untilTomorrow(now)}`;
+  if (calls >= MAX_CALLS) return `An Agent uses these tools at most ${MAX_CALLS} times on one day (UTC). Nothing was done. ${untilTomorrow(now)}. Call no tool of this server before then: each answers the same`;
   const bytes = uses.reduce((sum, row) => sum + (row.day === day ? row.bytes + (isLost(row, now) ? LOST_BYTES : 0) : 0), 0);
-  if (bytes >= MAX_BYTES_A_DAY) return `The Agents of the Family looked up as much in Food as they may on one day (UTC). Nothing was done. ${untilTomorrow(now)}`;
-  if (callsInMinute >= MAX_CALLS_A_MINUTE) return `An Agent uses the tools for Food at most ${MAX_CALLS_A_MINUTE} times in a minute. Nothing was done. Wait a minute, and send many Items in one call`;
+  if (bytes >= MAX_BYTES_A_DAY) return `The Agents of the Family looked up as much as they may on one day (UTC). Nothing was done. ${untilTomorrow(now)}. Call no tool of this server before then: each answers the same`;
+  if (callsInMinute >= MAX_CALLS_A_MINUTE) return `An Agent uses these tools at most ${MAX_CALLS_A_MINUTE} times in a minute. Nothing was done. Wait a minute, and send many Items in one call`;
   return null;
+}
+
+// The Members whose Agent met a limit of a day, each with that day. One that all share is
+// met by each Agent that did something on that day.
+export function limitsMetIn(uses: readonly Use[]): { memberId: Id<"members">; day: number }[] {
+  const bytesOn = (day: number) => uses.reduce((sum, row) => sum + (row.day === day ? row.bytes : 0), 0);
+  return uses.filter(({ calls, day }) => calls >= MAX_CALLS || bytesOn(day) >= MAX_BYTES_A_DAY).map(({ memberId, day }) => ({ memberId, day }));
 }
 
 const useOf = async (ctx: QueryCtx, memberId: Id<"members">) =>

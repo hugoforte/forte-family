@@ -7,12 +7,10 @@ import { internal } from "./_generated/api";
 import { agentFor, levelFor } from "./lib/access";
 import { ACCESS_LEVEL_NAMES, AREA_NAMES, AREAS, PROPOSAL_STATUS_NAMES, type Area } from "./lib/accessRules";
 import { AgentTokenError, AuthkitUnavailableError, authkitKeys, verifyAgentToken } from "./lib/agentToken";
-import { DATA, handleMcpMessage, type McpTool } from "./lib/mcp";
+import { calledTool, DATA, handleMcpMessage } from "./lib/mcp";
 import { allSeen } from "./lib/seen";
 import { allMembers } from "./members";
-import { choresAndRewardsTools } from "./mcpChores";
-import { foodTools } from "./mcpFood";
-import { trainingTools } from "./mcpTraining";
+import { callTool, TOOLS } from "./mcpDoor";
 import { roleValidator } from "./schema";
 
 const MAX_MESSAGE_BYTES = 64 * 1024;
@@ -195,15 +193,6 @@ export const endpoint = httpAction(async (ctx, request) => {
     }
     throw err;
   }
-  if (!(await ctx.runQuery(internal.mcp.isMember, { workosUserId }))) {
-    return json(
-      {
-        error:
-          "This sign-in is not linked to a Member of this Family. A Member signs in to the Family's app once, then tries again; anyone else asks a Parent",
-      },
-      403,
-    );
-  }
 
   const declared = Number(request.headers.get("Content-Length") ?? 0);
   if (declared > MAX_MESSAGE_BYTES) return json({ error: "Message too large" }, 413);
@@ -216,28 +205,19 @@ export const endpoint = httpAction(async (ctx, request) => {
     return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Not JSON" } }, 400);
   }
 
-  const tools: McpTool[] = [
-    {
-      name: "who_am_i",
-      description: "Whose Agent you are, and your Access in every Area of the Family (Off, See, Suggest or Act).",
-      run: () => ctx.runQuery(internal.mcp.whoAmI, { workosUserId }),
-    },
-    {
-      name: "list_members",
-      description: "The Family's Members: their names and whether each is a Parent or a Child.",
-      run: () => ctx.runQuery(internal.mcp.members, { workosUserId }),
-    },
-    {
-      name: "my_proposals",
-      description:
-        "Your newest Proposals: changes you asked for that wait for a Parent, or that a Parent approved or declined.",
-      run: () => ctx.runQuery(internal.mcp.myProposals, { workosUserId }),
-    },
-    ...foodTools(ctx, workosUserId),
-    ...choresAndRewardsTools(ctx, workosUserId),
-    ...trainingTools(ctx, workosUserId),
-  ];
-  const reply = await handleMcpMessage(message, tools);
+  // One question for both, so that a call which is refused then asks for nothing else.
+  const tool = calledTool(message, TOOLS);
+  const first = tool ? await ctx.runQuery(internal.mcpDoor.look, { workosUserId, area: tool.area }) : null;
+  if (tool ? first === null : !(await ctx.runQuery(internal.mcp.isMember, { workosUserId }))) {
+    return json(
+      {
+        error:
+          "This sign-in is not linked to a Member of this Family. A Member signs in to the Family's app once, then tries again; anyone else asks a Parent",
+      },
+      403,
+    );
+  }
+  const reply = await handleMcpMessage(message, TOOLS, async (args) => await callTool(ctx, workosUserId, first, tool!, args));
   return reply.body === undefined
     ? new Response(null, { status: reply.status, headers: { "Cache-Control": "no-store" } })
     : json(reply.body, reply.status);

@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { levelFor, requireParent, storedLevel, storeLevel } from "./lib/access";
 import { recordActivity } from "./lib/activity";
+import { allUses, limitsMetIn } from "./lib/agentUse";
 import { AREAS, accessLevelValidator, areaValidator, type AccessLevel, type Area } from "./lib/accessRules";
 import { allMembers } from "./members";
 
@@ -74,6 +75,17 @@ export const forFamily = query({
       levels: await levels((area) => levelFor(ctx, { kind: "familyAgent" }, area)),
     };
     return [...(await Promise.all(memberRows)), ...(await Promise.all(agentRows)), familyAgentRow];
+  },
+});
+
+// The Members whose Agent met a limit of a day, each with that day (UTC, by its number). Apart
+// from forFamily, because this is read again at each call of an Agent while the page is open.
+export const limitsMet = query({
+  args: {},
+  returns: v.array(v.object({ memberId: v.id("members"), day: v.number() })),
+  handler: async (ctx) => {
+    await requireParent(ctx);
+    return limitsMetIn(await allUses(ctx));
   },
 });
 

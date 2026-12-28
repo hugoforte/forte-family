@@ -7,12 +7,12 @@
 // JSON shapes as function arguments (a key starting with $) with an error
 // that is not a refusal, and the Area's own parsing checks each field anyway.
 import { ConvexError, v } from "convex/values";
-import { internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { agentFor, requireAccess } from "./lib/access";
 import { MAX_OPEN_CHORES, MAX_POINTS } from "./lib/chores";
-import type { McpTool } from "./lib/mcp";
+import type { AgentTool } from "./lib/mcp";
 import { parseArguments, parseIsoTime } from "./lib/mcpArgs";
 import { formatMoney, toMinorUnits } from "./lib/money";
 import { applyOrPropose } from "./lib/proposals";
@@ -229,89 +229,94 @@ const allowanceSchema = {
 };
 const PROPOSAL_NOTE = "It waits for a Parent as a Proposal, whatever your Access.";
 
-export function choresAndRewardsTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
-  const call = (args: Record<string, unknown>) => ({ workosUserId, arguments: JSON.stringify(args) });
-  return [
-    {
-      name: "list_chores",
-      description: "The Chores to do and those waiting for a Parent to confirm: who each is for, its Points, and when it is due in which time zone.",
-      run: () => ctx.runQuery(internal.mcpChores.listChores, { workosUserId }),
-    },
-    {
-      name: "add_chore",
-      description: "Add a Chore. It waits for a Parent as a Proposal if your Access is Suggest, if you give it to a Child, and always for a Child's Agent.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          title: str("What to do, such as Empty the dishwasher."),
-          points: int("The Points it earns once a Parent confirms it.", MAX_POINTS),
-          for: str("The Child's name, from list_members. Leave it out for a Chore any Child may do."),
-          due: str("When it is due: ISO 8601 with its offset, such as 2026-12-24T18:00:00-05:00."),
-          repeats: { type: "string", enum: [...REPEATS], description: "How often it comes back once confirmed." },
-          timeZone: str("The IANA time zone it repeats in, such as America/New_York. Needed with due."),
-        },
-        required: ["title", "points"],
-        additionalProperties: false,
+export const CHORES_AND_REWARDS_TOOLS: readonly AgentTool[] = [
+  {
+    name: "list_chores",
+    description: "The Chores to do and those waiting for a Parent to confirm: who each is for, its Points, and when it is due in which time zone.",
+    area: "choresAndRewards",
+    reads: internal.mcpChores.listChores,
+  },
+  {
+    name: "add_chore",
+    description: "Add a Chore. It waits for a Parent as a Proposal if your Access is Suggest, if you give it to a Child, and always for a Child's Agent.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: str("What to do, such as Empty the dishwasher."),
+        points: int("The Points it earns once a Parent confirms it.", MAX_POINTS),
+        for: str("The Child's name, from list_members. Leave it out for a Chore any Child may do."),
+        due: str("When it is due: ISO 8601 with its offset, such as 2026-12-24T18:00:00-05:00."),
+        repeats: { type: "string", enum: [...REPEATS], description: "How often it comes back once confirmed." },
+        timeZone: str("The IANA time zone it repeats in, such as America/New_York. Needed with due."),
       },
-      run: (args) => ctx.runMutation(internal.mcpChores.addChore, call(args)),
+      required: ["title", "points"],
+      additionalProperties: false,
     },
-    {
-      name: "mark_chore_done",
-      description: "Mark a Chore done for the Child you are the Agent of. A Parent then confirms it and the Child earns its Points.",
-      inputSchema: { type: "object", properties: { choreId: str("The Chore's id, from list_chores.") }, required: ["choreId"], additionalProperties: false },
-      run: (args) => ctx.runMutation(internal.mcpChores.markChoreDone, call(args)),
+    area: "choresAndRewards",
+    changes: internal.mcpChores.addChore,
+  },
+  {
+    name: "mark_chore_done",
+    description: "Mark a Chore done for the Child you are the Agent of. A Parent then confirms it and the Child earns its Points.",
+    inputSchema: { type: "object", properties: { choreId: str("The Chore's id, from list_chores.") }, required: ["choreId"], additionalProperties: false },
+    area: "choresAndRewards",
+    changes: internal.mcpChores.markChoreDone,
+  },
+  {
+    name: "list_rewards",
+    description: "The Rewards a Child can buy with Points, cheapest first; one with money is an Allowance.",
+    area: "choresAndRewards",
+    reads: internal.mcpChores.listRewards,
+  },
+  {
+    name: "add_reward",
+    description: `Ask for a new Reward. ${PROPOSAL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: { title: str("What the Child gets, such as Movie night."), points: int("What it costs in Points.", MAX_COST), allowance: allowanceSchema },
+      required: ["title", "points"],
+      additionalProperties: false,
     },
-    {
-      name: "list_rewards",
-      description: "The Rewards a Child can buy with Points, cheapest first; one with money is an Allowance.",
-      run: () => ctx.runQuery(internal.mcpChores.listRewards, { workosUserId }),
-    },
-    {
-      name: "add_reward",
-      description: `Ask for a new Reward. ${PROPOSAL_NOTE}`,
-      inputSchema: {
-        type: "object",
-        properties: { title: str("What the Child gets, such as Movie night."), points: int("What it costs in Points.", MAX_COST), allowance: allowanceSchema },
-        required: ["title", "points"],
-        additionalProperties: false,
+    area: "choresAndRewards",
+    changes: internal.mcpChores.addReward,
+  },
+  {
+    name: "change_reward",
+    description: `Ask for a change to a Reward: only the fields you give change. ${PROPOSAL_NOTE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        rewardId: str("The Reward's id, from list_rewards."),
+        title: str("Its new name."),
+        points: int("Its new cost in Points.", MAX_COST),
+        allowance: { ...allowanceSchema, description: `${allowanceSchema.description} null takes the money off.` },
       },
-      run: (args) => ctx.runMutation(internal.mcpChores.addReward, call(args)),
+      required: ["rewardId"],
+      additionalProperties: false,
     },
-    {
-      name: "change_reward",
-      description: `Ask for a change to a Reward: only the fields you give change. ${PROPOSAL_NOTE}`,
-      inputSchema: {
-        type: "object",
-        properties: {
-          rewardId: str("The Reward's id, from list_rewards."),
-          title: str("Its new name."),
-          points: int("Its new cost in Points.", MAX_COST),
-          allowance: { ...allowanceSchema, description: `${allowanceSchema.description} null takes the money off.` },
-        },
-        required: ["rewardId"],
-        additionalProperties: false,
+    area: "choresAndRewards",
+    changes: internal.mcpChores.changeReward,
+  },
+  {
+    name: "buy_reward",
+    description: "Buy a Reward with the Points of the Child you are the Agent of. A Parent then gives it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        rewardId: str("The Reward's id, from list_rewards."),
+        version: { type: "integer", description: "Its version, from list_rewards, so a Reward changed since is not bought." },
       },
-      run: (args) => ctx.runMutation(internal.mcpChores.changeReward, call(args)),
+      required: ["rewardId", "version"],
+      additionalProperties: false,
     },
-    {
-      name: "buy_reward",
-      description: "Buy a Reward with the Points of the Child you are the Agent of. A Parent then gives it.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          rewardId: str("The Reward's id, from list_rewards."),
-          version: { type: "integer", description: "Its version, from list_rewards, so a Reward changed since is not bought." },
-        },
-        required: ["rewardId", "version"],
-        additionalProperties: false,
-      },
-      run: (args) => ctx.runMutation(internal.mcpChores.buyReward, call(args)),
-    },
-    {
-      name: "points",
-      description: "Every Child's Points, and with child, that Child's newest Points history.",
-      inputSchema: { type: "object", properties: { child: str("A Child's name, from list_members, for their history.") }, additionalProperties: false },
-      run: (args) => ctx.runQuery(internal.mcpChores.points, call(args)),
-    },
-  ];
-}
+    area: "choresAndRewards",
+    changes: internal.mcpChores.buyReward,
+  },
+  {
+    name: "points",
+    description: "Every Child's Points, and with child, that Child's newest Points history.",
+    inputSchema: { type: "object", properties: { child: str("A Child's name, from list_members, for their history.") }, additionalProperties: false },
+    area: "choresAndRewards",
+    reads: internal.mcpChores.points,
+  },
+];

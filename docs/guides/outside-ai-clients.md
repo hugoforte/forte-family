@@ -43,13 +43,20 @@ How an AI client outside ForteFamily (a chat app or a coding agent that speaks M
 
 Every tool that takes arguments describes them in its input schema. Each later slice adds the tools of its Area, behind the same Access checks. No tool reaches Health, and the backend refuses an Agent there even at Act ([ADR-0012](../adr/0012-health-is-checked-by-record.md)). No tool reaches the Family Meeting or its agenda either.
 
+### How much an Agent may do
+
+- **All tools of an Agent share one daily budget:** 30 calls in a minute and 400 on a day, for the Agent of each Member.
+- **All Agents of the Family share one more:** how much they look up on a day, which is far more than a day of talking takes. What a call looks up counts, so a question about a year of Workouts takes more of it than one about milk.
+- A day ends at midnight UTC. An Agent that meets a limit says that nothing was done and when it works again, and the pages work on for everybody. The Access page tells a Parent whose Agent met one, until the day is over.
+- Ask that Agent what it was doing: it may have gone in circles. To stop it for longer than the day, set it to Off on the Access page.
+
 ### Food for an Agent
 
 - **A Parent turns it on:** on the Access page, set the Agent to See, Suggest or Act in Food. An Agent that had a level there before Agents had tools for Food says "Chosen before Agents had tools for Food, so it counts as Off", with a button to let it have that level now. Until then each tool answers "No Access to Food".
 - **A client that was connected before may not show the tools.** Many read the list of tools once: start a new conversation, or have the client refresh its connector.
 - **Then say it:** "Put milk and two lemons on the list", "What is for dinner this week?", "Plan tacos for Thursday", "Save this as a Recipe". The Agent says what it did, and what waits for a Parent or was there already.
 - **What it put there says so**, "Sam's Agent", on the list, on the plan and in the Activity. When 10 Items or more of the same Agent came there with no gap of more than 10 minutes, in one call or in several, the Shopping List offers to take them all off again, for a day. That also takes those that somebody changed since, or that Meals on the plan need. Fewer than 10 a person takes off one by one.
-- **It has a limit** for the Agent of each Member: 30 calls in a minute and 400 on a day, with 150 Items, 42 Meals and 20 Recipes. All Agents of the Family share one more: how much they look up in Food on a day, which is far more than a day of talking takes. A day ends at midnight UTC. An Agent that meets a limit says what was not done and when it works again, and the pages work on for everybody.
+- **It puts at most** 150 Items, 42 Meals and 20 Recipes there on one day (UTC), for the Agent of each Member. The limits of all tools come on top.
 - **A Recipe from a web page can hold sentences that are meant for the AI and not for the cook.** The tools tell the Agent that they are data, but no such label is certain ([ADR-0022](../adr/0022-an-agent-puts-things-on-the-list-and-reads-words-as-data.md)). Suggest is the level where a Parent looks at each change first.
 - **Forte Family does not check for allergies.** Read the package, also when an Agent says that something is free from it.
 

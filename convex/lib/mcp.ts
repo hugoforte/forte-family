@@ -2,7 +2,9 @@
 // of MCP's Streamable HTTP transport (one POST, one JSON answer, no sessions,
 // no server-sent events). Kept to what outside AI clients need to list and
 // call tools.
+import type { FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
+import type { Area } from "./accessRules";
 
 // Newest first.
 // Not 2025-03-26: it requires taking JSON-RPC batches, which this server
@@ -19,10 +21,19 @@ export type McpTool = {
   // A JSON Schema for the arguments; none means the tool takes none. The
   // tool still checks what it is given, since a client may ignore it.
   inputSchema?: Record<string, unknown>;
-  // Returns an object. A ConvexError is a refusal the Agent reads; any other
-  // error is a bug and surfaces.
-  run: (args: Record<string, unknown>) => Promise<unknown>;
 };
+
+// One of the tools of the Family, with the function that does it and returns an object. Only
+// mcpDoor.ts calls that one, within the budget that all tools share. It gets its arguments
+// as one text of JSON, and none when the tool takes none.
+type ToolArgs = { workosUserId: string; arguments?: string };
+export type AgentTool = McpTool & {
+  // Without the right to see this Area a call is refused before it counts.
+  area?: Area;
+  // An argument that the input schema has not is refused and not dropped: an Agent that sent
+  // it must not say that it is kept.
+  isStrict?: true;
+} & ({ reads: FunctionReference<"query", "internal", ToolArgs> } | { changes: FunctionReference<"mutation", "internal", ToolArgs> });
 
 type Reply = { status: 200 | 202 | 400; body?: unknown };
 type Id = string | number;
@@ -37,7 +48,16 @@ function isObject(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null && !Array.isArray(x);
 }
 
-export async function handleMcpMessage(message: unknown, tools: McpTool[]): Promise<Reply> {
+// The tool that a message calls, or none.
+export function calledTool<T extends McpTool>(message: unknown, tools: readonly T[]): T | undefined {
+  if (!isObject(message) || message.method !== "tools/call" || message.id === undefined || !isObject(message.params)) return undefined;
+  const { name } = message.params;
+  return tools.find((tool) => tool.name === name);
+}
+
+// `run` does the tool that the message calls, and returns an object. A ConvexError is a
+// refusal that the Agent reads; any other error is a bug and surfaces.
+export async function handleMcpMessage(message: unknown, tools: readonly McpTool[], run: (args: Record<string, unknown>) => Promise<unknown>): Promise<Reply> {
   if (Array.isArray(message)) return fail(null, -32600, "Batches are not supported", 400);
   if (!isObject(message) || message.jsonrpc !== "2.0") return fail(null, -32600, "Not a JSON-RPC 2.0 message", 400);
   const { id, method } = message;
@@ -72,11 +92,11 @@ export async function handleMcpMessage(message: unknown, tools: McpTool[]): Prom
         })),
       });
     case "tools/call": {
-      const tool = tools.find((t) => t.name === params.name);
+      const tool = calledTool(message, tools);
       if (!tool) return fail(id, -32602, `No tool ${String(params.name)}`);
       let result: unknown;
       try {
-        result = await tool.run(isObject(params.arguments) ? params.arguments : {});
+        result = await run(isObject(params.arguments) ? params.arguments : {});
       } catch (err) {
         if (!(err instanceof ConvexError)) throw err;
         const text = typeof err.data === "string" ? err.data : JSON.stringify(err.data);

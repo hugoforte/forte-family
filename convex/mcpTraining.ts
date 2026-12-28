@@ -4,12 +4,12 @@
 // applyOrPropose. Weights are in kilograms, times in seconds, distances in
 // meters, whatever unit the Member sees in the app.
 import { ConvexError, v } from "convex/values";
-import { internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { agentFor, requireAccess } from "./lib/access";
 import { customExercises, EXERCISE_TYPES, LIBRARY } from "./lib/exercises";
-import type { McpTool } from "./lib/mcp";
+import type { AgentTool } from "./lib/mcp";
 import { parseArguments, parseIsoTime } from "./lib/mcpArgs";
 import { parseVersion } from "./lib/parse";
 import { PROGRAM_IDS } from "./lib/programRules";
@@ -279,86 +279,90 @@ const workoutProperties = {
   },
 };
 
-export function trainingTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
-  const call = (args: Record<string, unknown>) => ({ workosUserId, arguments: JSON.stringify(args) });
-  return [
-    {
-      name: "list_workouts",
-      description: `The newest Workouts, ${PAGE} at a time, of one Member or the whole Family, with their Exercises and Sets. Weights are in kilograms. A cursor in the answer means there are more.`,
-      inputSchema: {
-        type: "object",
-        properties: {
-          member: str("A Member's name, from list_members. Leave it out for the whole Family."),
-          cursor: str("For the next page: the cursor the page before gave."),
-        },
-        additionalProperties: false,
+export const TRAINING_TOOLS: readonly AgentTool[] = [
+  {
+    name: "list_workouts",
+    description: `The newest Workouts, ${PAGE} at a time, of one Member or the whole Family, with their Exercises and Sets. Weights are in kilograms. A cursor in the answer means there are more.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        member: str("A Member's name, from list_members. Leave it out for the whole Family."),
+        cursor: str("For the next page: the cursor the page before gave."),
       },
-      run: (args) => ctx.runQuery(internal.mcpTraining.listWorkouts, call(args)),
+      additionalProperties: false,
     },
-    {
-      name: "get_program",
-      description:
-        "The Program a Member follows, such as StrongLifts 5×5, and its next workout: each Exercise's Sets, reps and weight in kilograms, with warm-ups. Log it with log_workout, its program included, each warm-up Set with kind warmup so it does not count as a missed work Set.",
-      inputSchema: { type: "object", properties: { member: str("Whose, from list_members. Leave it out for your own Member's.") }, additionalProperties: false },
-      run: (args) => ctx.runQuery(internal.mcpTraining.getProgram, call(args)),
+    area: "training",
+    reads: internal.mcpTraining.listWorkouts,
+  },
+  {
+    name: "get_program",
+    description:
+      "The Program a Member follows, such as StrongLifts 5×5, and its next workout: each Exercise's Sets, reps and weight in kilograms, with warm-ups. Log it with log_workout, its program included, each warm-up Set with kind warmup so it does not count as a missed work Set.",
+    inputSchema: { type: "object", properties: { member: str("Whose, from list_members. Leave it out for your own Member's.") }, additionalProperties: false },
+    area: "training",
+    reads: internal.mcpTraining.getProgram,
+  },
+  {
+    name: "find_exercises",
+    description: "Exercises whose name holds every word of the query, the Family's own first, with the id log_workout needs and what a Set of each records.",
+    inputSchema: { type: "object", properties: { query: str("Words of the name, such as bench press.") }, required: ["query"], additionalProperties: false },
+    area: "training",
+    reads: internal.mcpTraining.findExercises,
+  },
+  {
+    name: "log_workout",
+    description: "Log a Workout for the Member you are the Agent of, or for another Member. Logging someone else's waits as a Proposal for a Child's Agent and at Suggest.",
+    inputSchema: {
+      type: "object",
+      properties: { member: str("Whose Workout, from list_members. Leave it out for your own Member's."), ...workoutProperties },
+      required: ["at", "title", "exercises"],
+      additionalProperties: false,
     },
-    {
-      name: "find_exercises",
-      description: "Exercises whose name holds every word of the query, the Family's own first, with the id log_workout needs and what a Set of each records.",
-      inputSchema: { type: "object", properties: { query: str("Words of the name, such as bench press.") }, required: ["query"], additionalProperties: false },
-      run: (args) => ctx.runQuery(internal.mcpTraining.findExercises, call(args)),
-    },
-    {
-      name: "log_workout",
-      description: "Log a Workout for the Member you are the Agent of, or for another Member. Logging someone else's waits as a Proposal for a Child's Agent and at Suggest.",
-      inputSchema: {
-        type: "object",
-        properties: { member: str("Whose Workout, from list_members. Leave it out for your own Member's."), ...workoutProperties },
-        required: ["at", "title", "exercises"],
-        additionalProperties: false,
+    area: "training",
+    changes: internal.mcpTraining.logWorkout,
+  },
+  {
+    name: "change_workout",
+    description: "Change a Workout: only the fields you give change, and exercises replaces all of them.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workoutId: str("The Workout's id, from list_workouts."),
+        version: { type: "integer", description: "Its version, from list_workouts, so a Workout changed since is not overwritten." },
+        ...workoutProperties,
       },
-      run: (args) => ctx.runMutation(internal.mcpTraining.logWorkout, call(args)),
+      required: ["workoutId", "version"],
+      additionalProperties: false,
     },
-    {
-      name: "change_workout",
-      description: "Change a Workout: only the fields you give change, and exercises replaces all of them.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          workoutId: str("The Workout's id, from list_workouts."),
-          version: { type: "integer", description: "Its version, from list_workouts, so a Workout changed since is not overwritten." },
-          ...workoutProperties,
-        },
-        required: ["workoutId", "version"],
-        additionalProperties: false,
+    area: "training",
+    changes: internal.mcpTraining.changeWorkout,
+  },
+  {
+    name: "delete_workout",
+    description: "Ask to delete a Workout. It waits for a Parent as a Proposal, whatever your Access.",
+    inputSchema: {
+      type: "object",
+      properties: { workoutId: str("The Workout's id, from list_workouts."), version: { type: "integer", description: "Its version, from list_workouts." } },
+      required: ["workoutId", "version"],
+      additionalProperties: false,
+    },
+    area: "training",
+    changes: internal.mcpTraining.deleteWorkout,
+  },
+  {
+    name: "add_exercise",
+    description: "Add an Exercise the catalog lacks, for the whole Family.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: str("Its name, such as Sled push."),
+        type: { type: "string", enum: [...EXERCISE_TYPES], description: "What a Set of it records." },
+        equipment: str("What it is done on, such as sled."),
       },
-      run: (args) => ctx.runMutation(internal.mcpTraining.changeWorkout, call(args)),
+      required: ["name", "type"],
+      additionalProperties: false,
     },
-    {
-      name: "delete_workout",
-      description: "Ask to delete a Workout. It waits for a Parent as a Proposal, whatever your Access.",
-      inputSchema: {
-        type: "object",
-        properties: { workoutId: str("The Workout's id, from list_workouts."), version: { type: "integer", description: "Its version, from list_workouts." } },
-        required: ["workoutId", "version"],
-        additionalProperties: false,
-      },
-      run: (args) => ctx.runMutation(internal.mcpTraining.deleteWorkout, call(args)),
-    },
-    {
-      name: "add_exercise",
-      description: "Add an Exercise the catalog lacks, for the whole Family.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          name: str("Its name, such as Sled push."),
-          type: { type: "string", enum: [...EXERCISE_TYPES], description: "What a Set of it records." },
-          equipment: str("What it is done on, such as sled."),
-        },
-        required: ["name", "type"],
-        additionalProperties: false,
-      },
-      run: (args) => ctx.runMutation(internal.mcpTraining.addExercise, call(args)),
-    },
-  ];
-}
+    area: "training",
+    changes: internal.mcpTraining.addExercise,
+  },
+];

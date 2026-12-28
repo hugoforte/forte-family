@@ -57,6 +57,12 @@ async function rpc(t: ReturnType<typeof newTest>, token: string | null, body: un
 
 const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
 
+// As if the Agents did nothing yet, for a test that calls more tools than one minute allows.
+const forgetCalls = async (t: ReturnType<typeof newTest>) =>
+  await t.run(async (ctx) => {
+    for (const { _id } of await ctx.db.query("agentUse").collect()) await ctx.db.delete("agentUse", _id);
+  });
+
 async function callTool(t: ReturnType<typeof newTest>, sub: string, name: string) {
   const res = await rpc(t, await tokenFor(sub), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name } });
   expect(res.status).toBe(200);
@@ -356,6 +362,7 @@ describe("Health over MCP", () => {
       expect(tools.length).toBeGreaterThan(10);
       expect(JSON.stringify(tools)).not.toMatch(/health|observation|medication|\bdoses?\b|\bvisits?\b/i);
       for (const { name } of tools) {
+        await forgetCalls(t);
         for (const args of [{}, { member: "Sam" }, { member: "Pat" }]) {
           const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
           expect([name, res.status]).toEqual([name, 200]);
@@ -411,6 +418,7 @@ describe("the Family Meeting over MCP", () => {
       expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(["get_shopping_list", "find_recipes", "my_proposals"]));
       expect(JSON.stringify(tools)).not.toMatch(/meeting|agenda|\bdecisions?\b/i);
       for (const { name } of tools) {
+        await forgetCalls(t);
         for (const args of [{}, { member: "Sam" }, { member: "Pat" }, { words: "Secret", recipeId: meetingId }]) {
           const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
           expect([name, res.status]).toEqual([name, 200]);
@@ -446,6 +454,7 @@ describe("the Calendar over MCP", () => {
       expect(tools.length).toBeGreaterThan(10);
       expect(JSON.stringify(tools)).not.toMatch(/calendar|\bevents?\b/i);
       for (const { name } of tools) {
+        await forgetCalls(t);
         for (const args of [{}, { member: "Sam" }, { member: "Pat" }, { eventId }]) {
           const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
           expect([name, res.status]).toEqual([name, 200]);
