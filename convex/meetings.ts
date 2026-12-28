@@ -19,6 +19,7 @@ import {
   readAgenda,
   readAsked,
   readTalked,
+  sawTakenOff as sawItTakenOff,
   setDay as setTheDay,
   takeBackAsk as takeBackOneAsk,
   takeOffAgendaItem,
@@ -68,6 +69,12 @@ export const takeOff = mutation({
 export const move = mutation({
   args: unchecked<MoveItem>(),
   handler: async (ctx, args: unknown) => await moveAgendaItem(ctx, await getCaller(ctx), args),
+});
+
+// Somebody read that a Parent deleted something of theirs.
+export const sawTakenOff = mutation({
+  args: {},
+  handler: async (ctx) => await sawItTakenOff(ctx, await getCaller(ctx)),
 });
 
 // What a waiting Proposal would write. Parents only.

@@ -30,12 +30,14 @@ import {
   parseKeyAndVersion,
   parseMeetingTime,
   parseMove,
+  SAY_TAKEN_OFF_MS,
   type AgendaFields,
   type AgendaMove,
   type Deed,
   type MeetingTime,
   type Viewer,
 } from "./meetingRules";
+import { isFamilyAtTheTable } from "./meetingUnderWay";
 import { parentIds, sendTo } from "./notify";
 import { asObject } from "./parse";
 import { applyOrPropose, MAX_WAITING_PER_PROPOSER, type ProposalKind } from "./proposals";
@@ -69,7 +71,7 @@ function memberOf(caller: Caller): Member {
   return caller.member;
 }
 
-async function viewerWith(ctx: QueryCtx, caller: Caller, operation: "read" | "doOwn"): Promise<Viewer & { member: Member; memberId: Id<"members"> }> {
+export async function viewerWith(ctx: QueryCtx, caller: Caller, operation: "read" | "doOwn"): Promise<Viewer & { member: Member; memberId: Id<"members"> }> {
   const member = memberOf(caller);
   await requireAccess(ctx, caller, "meetings", operation);
   return { member, memberId: member._id, role: member.role, level: await levelFor(ctx, caller, "meetings") };
@@ -113,7 +115,7 @@ function shown(viewer: Viewer, row: Row, nameOf?: ReadonlyMap<Id<"members">, str
 // The key of an Item is made by chance, so this order says nothing of who came first.
 const byKey = (a: Row, b: Row) => (a.key < b.key ? -1 : 1);
 
-const ofEveryone = async (ctx: QueryCtx): Promise<Row[]> =>
+export const openForEveryone = async (ctx: QueryCtx): Promise<Row[]> =>
   await ctx.db
     .query("agendaItems")
     .withIndex("by_shownTo_status", (q) => q.eq("shownTo", "everyone").eq("status", "open"))
@@ -149,10 +151,42 @@ export async function readAgenda(ctx: QueryCtx, caller: Caller) {
     ...(days && { days: { weekday: days.weekday, minutes: days.minutes, timeZone: days.timeZone, leftOut: days.leftOut, version: days.version } }),
     maySetDay: isParent,
     add,
-    open: (await ofEveryone(ctx)).sort(byKey).map((row) => shown(viewer, row)),
+    open: (await openForEveryone(ctx)).sort(byKey).map((row) => shown(viewer, row)),
     first: (await ofParents(ctx, viewer)).sort(byKey).map((row) => shown(viewer, row, names)),
     asks: isParent ? [] : await asksOf(ctx, viewer),
+    // For whoever wrote it alone, and not how many or when.
+    ...((await isToldTakenOff(ctx, viewer.memberId)) && { takenOff: true as const }),
   };
+}
+
+// --- What a Parent deleted of somebody else. ---------------------------------------------
+
+// Whoever wrote it reads that it was taken off, so that nobody has to wonder.
+const takenOffRow = async (ctx: QueryCtx, memberId: Id<"members">): Promise<Doc<"agendaTakenOff"> | null> =>
+  await ctx.db
+    .query("agendaTakenOff")
+    .withIndex("by_member", (q) => q.eq("memberId", memberId))
+    .unique();
+
+async function isToldTakenOff(ctx: QueryCtx, memberId: Id<"members">): Promise<boolean> {
+  const row = await takenOffRow(ctx, memberId);
+  return row !== null && Date.now() - row.at < SAY_TAKEN_OFF_MS;
+}
+
+async function tellTakenOff(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const row = await takenOffRow(ctx, memberId);
+  if (row) await ctx.db.patch("agendaTakenOff", row._id, { at: Date.now() });
+  else await ctx.db.insert("agendaTakenOff", { memberId, at: Date.now() });
+}
+
+async function forgetTakenOff(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const row = await takenOffRow(ctx, memberId);
+  if (row) await ctx.db.delete("agendaTakenOff", row._id);
+}
+
+export async function sawTakenOff(ctx: MutationCtx, caller: Caller): Promise<{ status: "applied" }> {
+  await forgetTakenOff(ctx, (await viewerWith(ctx, caller, "read")).memberId);
+  return { status: "applied" };
 }
 
 // What was talked about, the newest first: whoever was there knows when that was.
@@ -244,17 +278,24 @@ async function openedItem(ctx: QueryCtx, caller: Caller, { key, version }: TakeO
   throw new ConvexError(viewer.level === "suggest" ? ASK_A_PARENT : NOT_NOW);
 }
 
+export const hasRoom = async (ctx: QueryCtx, memberId: Id<"members">): Promise<boolean> => (await ofMember(ctx, memberId, "open")).length < MAX_OPEN_OF_ONE;
+
 async function requireRoom(ctx: QueryCtx, _args: unknown, caller: Caller): Promise<void> {
-  if ((await ofMember(ctx, memberOf(caller)._id, "open")).length >= MAX_OPEN_OF_ONE) {
+  if (!(await hasRoom(ctx, memberOf(caller)._id))) {
     throw new ConvexError(`${MAX_OPEN_OF_ONE} things of yours wait to be talked about, which is the most. Take one off first`);
   }
 }
+
+// While the Family sits at the table a Parent's phone may lie on it, for all to see. So a
+// notice waits for so long.
+export const AFTER_THE_MEETING_MS = 2 * 60 * 60_000;
 
 // Tells the Parents that somebody wrote something for them. It names nobody and says no
 // word of it, because a phone shows it while it is locked.
 async function tellParents(ctx: MutationCtx, from: Id<"members">): Promise<void> {
   const others = (await parentIds(ctx)).filter((id) => id !== from);
-  await sendTo(ctx, others, { title: "Meetings", body: "Something is waiting in Meetings.", url: "/meetings", tag: "meetings" });
+  const message = { title: "Meetings", body: "Something is waiting in Meetings.", url: "/meetings", tag: "meetings" };
+  await sendTo(ctx, others, message, (await isFamilyAtTheTable(ctx)) ? AFTER_THE_MEETING_MS : 0);
 }
 
 export async function insertAgendaItem(ctx: MutationCtx, caller: Caller, fields: AgendaFields): Promise<void> {
@@ -340,7 +381,10 @@ export async function moveAgendaItem(ctx: MutationCtx, caller: Caller, raw: unkn
   // Only for their own: to a Parent it would say how many of what is open are of one Member.
   if (next?.status === "open" && row.addedBy === memberOf(caller)._id) await requireRoom(ctx, args, caller);
   if (next) await ctx.db.patch("agendaItems", row._id, { shownTo: next.shownTo, status: next.status, talkedAt: next.status === "talked" ? Date.now() : undefined, version: row.version + 1 });
-  else await ctx.db.delete("agendaItems", row._id);
+  else {
+    await ctx.db.delete("agendaItems", row._id);
+    if (row.addedBy) await tellTakenOff(ctx, row.addedBy);
+  }
   const line = deed === "settle" && row.status !== "apart" ? undefined : LINES[deed];
   if (line) await recordChangeIn(ctx, "meetings", "meeting.changed", caller, undefined, line);
   return { status: "applied" };
@@ -395,11 +439,40 @@ export async function leaveOut(ctx: MutationCtx, caller: Caller, raw: unknown): 
   return { status: "applied" };
 }
 
+// --- For the Meeting (familyMeeting.ts). ------------------------------------------------
+
+// One that is for everyone and waits goes from the agenda into the Meeting. Whatever else
+// has this key is not looked at: a phone may still have that of one that its author gave to
+// the Parents since.
+export async function takeFromAgenda(ctx: MutationCtx, key: string): Promise<Row> {
+  const row = (await openForEveryone(ctx)).find((one) => one.key === key);
+  if (!row) throw new ConvexError(NO_SUCH_AGENDA_ITEM);
+  await ctx.db.delete("agendaItems", row._id);
+  return row;
+}
+
+// It goes back as it was, also to whoever brought it.
+export async function putOnAgenda(ctx: MutationCtx, { key, text, addedBy, version }: Pick<Row, "key" | "text" | "addedBy" | "version">): Promise<void> {
+  await ctx.db.insert("agendaItems", { key, text, addedBy, version, shownTo: "everyone", status: "open" });
+}
+
+// What waits for a Parent about this one holds words of it, and can no longer be done.
+export async function forgetAsksAbout(ctx: MutationCtx, key: string): Promise<void> {
+  const waiting = await ctx.db
+    .query("proposals")
+    .withIndex("by_status", (q) => q.eq("status", "pending"))
+    .collect();
+  for (const { _id, kind, args } of waiting) {
+    if ((kind === "agenda.change" || kind === "agenda.takeOff") && parseKeyAndVersion(JSON.parse(args)).key === key) await ctx.db.delete("proposals", _id);
+  }
+}
+
 // --- The rest. ---------------------------------------------------------------------------
 
 // A Member leaves the Family. What they wrote for the Parents goes. What everyone sees
 // stays and is nobody's: were it to go with them, everyone would know that it was theirs.
 export async function releaseAgendaOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  await forgetTakenOff(ctx, memberId);
   const rows = await ctx.db
     .query("agendaItems")
     .withIndex("by_addedBy_status", (q) => q.eq("addedBy", memberId))

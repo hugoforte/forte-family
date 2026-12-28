@@ -7,7 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS, PROPOSAL_ANSWERED, type AccessLevel } from "./lib/accessRules";
-import { daysAhead, MAX_OPEN_OF_ONE, MAX_TALKED, type AgendaFields, type AgendaMove } from "./lib/meetingRules";
+import { daysAhead, MAX_OPEN_OF_ONE, MAX_TALKED, SAY_TAKEN_OFF_MS, type AgendaFields, type AgendaMove } from "./lib/meetingRules";
 import {
   addAgendaItem,
   AGENDA_ITEM_CHANGED,
@@ -28,6 +28,7 @@ import {
   readAgenda,
   readAsked,
   readTalked,
+  sawTakenOff,
   setDay,
   takeBackAsk,
   takeOffAgendaItem,
@@ -46,8 +47,8 @@ const setAccess = async (f: Family, subject: { kind: "member" | "agent"; memberI
 const levelOf = async (f: Family, who: "sam" | "robin", level: AccessLevel) => await setAccess(f, { kind: "member", memberId: f.ids[who] }, level);
 
 // Sam and Pat each brought one for everyone and one for the Parents first, a Parent took
-// one of Sam's out, one of Sam's was talked about, and Robin asked for one while they
-// could only suggest.
+// one of Sam's out and deleted another, one of Sam's was talked about, and Robin asked for
+// one while they could only suggest.
 async function family() {
   const f = await everybody();
   const [sam, pat] = [{ addedBy: f.ids.sam }, { addedBy: f.ids.pat }];
@@ -61,6 +62,7 @@ async function family() {
   await add(f, "robin", "robin-ask-word", "parents");
   await levelOf(f, "robin", "act");
   await f.as.pat.mutation(api.meetings.setDay, { ...DAY, version: 0 });
+  await f.t.run(async (ctx) => await ctx.db.insert("agendaTakenOff", { memberId: f.ids.sam, at: NOW - 1000 }));
   const proposalId = (await waiting(f))[0]._id as string;
   return { ...f, proposalId };
 }
@@ -75,7 +77,7 @@ const rows = async ({ t }: Pick<Family, "t">) => await t.run(async (ctx) => (awa
 const rowOf = async (f: Pick<Family, "t">, key: string) => (await rows(f)).find((row) => row.key === key);
 const activity = async (f: Family) => (await f.as.alex.query(api.activity.recent, {})).filter((e) => e.area === "meetings").map((e) => describeActivity(e));
 const everything = async ({ t }: Pick<Family, "t">) =>
-  JSON.stringify(await t.run(async (ctx) => [await ctx.db.query("agendaItems").collect(), await ctx.db.query("meetingSettings").collect(), await ctx.db.query("proposals").collect(), await ctx.db.query("activity").collect()]));
+  JSON.stringify(await t.run(async (ctx) => [await ctx.db.query("agendaItems").collect(), await ctx.db.query("agendaTakenOff").collect(), await ctx.db.query("meetingSettings").collect(), await ctx.db.query("proposals").collect(), await ctx.db.query("activity").collect()]));
 
 // --- Every function, for every caller. ------------------------------------------------
 
@@ -145,6 +147,7 @@ const CALLS: Record<string, Call> = {
     core: (ctx, caller, proposalId) => takeBackAsk(ctx, caller, proposalId),
     ...{ parent: no(NOT_ASKED), child: no(NOT_ASKED), sibling: "takenBack", suggest: no(NOT_ASKED), see: no(NOT_ASKED) },
   },
+  "sawTakenOff": { call: (as) => as.mutation(api.meetings.sawTakenOff, {}), core: (ctx, caller) => sawTakenOff(ctx, caller), parent: "applied", child: "applied", sibling: "applied", suggest: "applied", see: "applied" },
   "setDay": { call: (as) => as.mutation(api.meetings.setDay, { ...DAY, minutes: 600, version: 1 }), core: (ctx, caller) => setDay(ctx, caller, { ...DAY, minutes: 600, version: 1 }), ...DAYS },
   "clearDay": { call: (as) => as.mutation(api.meetings.clearDay, { version: 1 }), core: (ctx, caller) => clearDay(ctx, caller, { version: 1 }), ...DAYS },
   "leaveOut": { call: (as) => as.mutation(api.meetings.leaveOut, { day: AHEAD[0], isLeftOut: true }), core: (ctx, caller) => leaveOut(ctx, caller, { day: AHEAD[0], isLeftOut: true }), ...DAYS },
@@ -187,6 +190,7 @@ async function expectNothingOfOthers(f: Family, who: "sam" | "robin", answer: un
     if (row.shownTo !== "everyone" && row.addedBy !== f.ids[who]) expect([row.key, all.includes(row.key)]).toEqual([row.key, false]);
   }
   if (who === "sam") expect(all).not.toContain("robin-ask");
+  else expect(all).not.toContain("takenOff");
 }
 
 describe("every function of the Family Meeting", () => {
@@ -224,7 +228,7 @@ describe("every function of the Family Meeting", () => {
           const before = await everything(f);
           const { said, answer } = await outcome(fn.call(f.as.sam, f.proposalId));
           expect([level, said]).toEqual([level, expected]);
-          if (expected !== "proposed") expect(await everything(f)).toBe(before);
+          if (expected !== "proposed" && expected !== "applied") expect(await everything(f)).toBe(before);
           await expectNothingOfOthers(f, "sam", answer);
         }
       });
@@ -304,6 +308,7 @@ describe("the agenda", () => {
         { key: "c-sam-apart", text: "c-sam-apart-word", isYours: true, may: ["takeOff"], version: 2, isApart: true },
       ],
       asks: [],
+      takenOff: true,
     });
   });
 
@@ -631,6 +636,57 @@ describe("the phones of the Parents", () => {
     const before = (await pushes(f)).filter(({ message }) => JSON.stringify(message).includes('"meetings"'));
     await decide(f);
     expect((await pushes(f)).filter(({ message }) => JSON.stringify(message).includes('"meetings"'))).toEqual(before);
+  });
+});
+
+describe("what a Parent deletes of somebody else", () => {
+  const kept = async ({ t }: Family) => await t.run(async (ctx) => (await ctx.db.query("agendaTakenOff").collect()).map(({ _id, _creationTime, ...row }) => row));
+  const isTold = async (f: Family, who: Person) => "takenOff" in (await agenda(f, who));
+
+  it("is said to whoever wrote it, once and without a word of it, and to nobody else", async () => {
+    const f = await everybody();
+    for (const key of ["one", "two"]) await put(f, key, { addedBy: f.ids.robin, shownTo: "parents" });
+    await put(f, "three", { addedBy: f.ids.robin, shownTo: "parents", status: "apart" });
+    await put(f, "four", { addedBy: f.ids.alex, shownTo: "parents" });
+    const others = async () => JSON.stringify([await agenda(f, "sam"), await activity(f)]);
+    const before = await others();
+    await move(f, "pat", "one", "settle");
+    await move(f, "pat", "two", "settle");
+    expect(await kept(f)).toEqual([{ memberId: f.ids.robin, at: expect.any(Number) }]);
+    expect(await agenda(f, "robin")).toMatchObject({ takenOff: true, first: [{ key: "three" }] });
+    for (const who of ["sam", "pat", "alex"] as const) expect([who, await isTold(f, who)]).toEqual([who, false]);
+    expect(await others()).toBe(before);
+    await f.as.robin.mutation(api.meetings.sawTakenOff, {});
+    expect(await kept(f)).toEqual([]);
+    expect(await isTold(f, "robin")).toBe(false);
+    // Also of one that a Parent had taken out, and of one of the other Parent.
+    await move(f, "pat", "three", "settle");
+    await move(f, "pat", "four", "settle");
+    for (const who of ["robin", "alex"] as const) expect([who, await isTold(f, who)]).toEqual([who, true]);
+  });
+
+  it("is said to nobody when whoever wrote it takes it off, or left", async () => {
+    const f = await family();
+    await f.as.sam.mutation(api.meetings.sawTakenOff, {});
+    await f.as.sam.mutation(api.meetings.takeOff, { key: "b-sam-first", version: 1 });
+    expect(await kept(f)).toEqual([]);
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
+    await move(f, "pat", "c-sam-apart", "settle", 2);
+    expect(await kept(f)).toEqual([]);
+  });
+
+  it("is not said any more after two weeks, and goes with its Member", async () => {
+    const f = await family();
+    vi.setSystemTime(NOW - 1000 + SAY_TAKEN_OFF_MS - 60_000);
+    expect(await isTold(f, "sam")).toBe(true);
+    vi.setSystemTime(NOW - 1000 + SAY_TAKEN_OFF_MS + 60_000);
+    expect(await isTold(f, "sam")).toBe(false);
+    // The next one is said again.
+    await move(f, "pat", "b-sam-first", "settle");
+    expect(await isTold(f, "sam")).toBe(true);
+    expect(await kept(f)).toHaveLength(1);
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
+    expect(await kept(f)).toEqual([]);
   });
 });
 

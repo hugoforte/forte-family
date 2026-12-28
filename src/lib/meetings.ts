@@ -1,8 +1,28 @@
+import { END, IMPROVE } from "../../convex/lib/familyMeetingRules";
 import { nextMeeting, type MeetingDays } from "../../convex/lib/meetingRules";
 import { dayOf } from "../../convex/lib/repeat";
 import { deviceTimeZone, formatWhen, minutesText, sameClock, zoneName } from "./time";
 
-// When the Family Meeting is, in words.
+// When the Family Meeting is, and what it is at, in words.
+
+export const WORDLESS = "Something we talked about";
+// The name of a place of a Meeting. Undefined for an Agenda Item that is not there.
+export function placeName(place: string, items: readonly { key: string; text: string; isWordless?: true }[]): string | undefined {
+  if (place === IMPROVE) return "How we improve as a family";
+  if (place === END) return "The end";
+  const item = items.find(({ key }) => key === place);
+  return item?.isWordless ? WORDLESS : item?.text;
+}
+
+// "24 minutes", of whole minutes.
+export function minutesSoFar(startedAt: number, now: number): string {
+  const minutes = Math.max(0, Math.floor((now - startedAt) / 60_000));
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
+// "Sunday, January 10", or with its year when that is another one.
+export const meetingDay = (at: number, now: number): string =>
+  new Date(at).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", ...(new Date(at).getFullYear() !== new Date(now).getFullYear() && { year: "numeric" }) });
 
 const DAY_MS = 24 * 60 * 60_000;
 const inWords = (day: number, how: Intl.DateTimeFormatOptions): string => new Date(day * DAY_MS).toLocaleDateString(undefined, { ...how, timeZone: "UTC" });

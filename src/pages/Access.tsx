@@ -16,7 +16,7 @@ const LEVEL_HELP: Record<AccessLevel, string> = {
   off: "nothing",
   see: "read only",
   suggest: "read, and every change waits as a Proposal",
-  act: "read and make changes; an Agent's deletes and the other big changes still wait as a Proposal, in Chores and Rewards a Child only marks their own Chores done and spends their own Points, in Food a Child adds and ticks Items but only changes and takes off those they added, in Meetings a Child writes for the agenda and only changes and takes off what they wrote, and in Training a Child only logs, changes and deletes their own Workouts and starts, changes and stops their own Program, with every other change a Proposal",
+  act: "read and make changes; an Agent's deletes and the other big changes still wait as a Proposal, in Chores and Rewards a Child only marks their own Chores done and spends their own Points, in Food a Child adds and ticks Items but only changes and takes off those they added, in Meetings a Child writes for the agenda and only changes and takes off what they wrote, and starts, leads and writes in a Family Meeting, and in Training a Child only logs, changes and deletes their own Workouts and starts, changes and stops their own Program, with every other change a Proposal",
 };
 
 type Subject = { kind: "member" | "agent"; memberId: string } | { kind: "familyAgent" };
