@@ -63,7 +63,7 @@ const SENDS: Record<string, (f: World, role: Role) => Record<string, unknown>> =
   "Read me one of our Recipes, step by step.": (f) => ({ recipeId: f.recipeId }),
   "Save the text that I paste here as a Recipe.": () => ({ name: "Soup", ingredients: ["1 leek"] }),
   "Plan tacos for tonight instead of what is planned.": () => ({ date: "2027-01-04", food: "Tacos", insteadOf: "Stew" }),
-  "What did I train in the last two weeks?": () => ({}),
+  "What did I train in the last two weeks?": (_, role) => ({ member: { parent: "Pat", child: "Sam" }[role] }),
   "Log my Workout of this morning: squats, 5 sets of 5 with 40 kilograms.": () => squats,
   "What is the next workout of my Program?": () => ({}),
   "Change my last Workout: it took 45 minutes.": (f, role) => ({ workoutId: f.workouts[NAME[role]], version: 1, durationMin: 45 }),
@@ -230,6 +230,12 @@ describe("yourAgent.mine", () => {
 });
 
 describe("yourAgent.address", () => {
+  it("goes to no Child, whose page has no step to connect one", async () => {
+    const f = await everybody();
+    vi.stubEnv("WORKOS_AUTHKIT_DOMAIN", "example-family.authkit.app");
+    await expect(f.as.sam.query(api.yourAgent.address, {})).rejects.toThrow("Only a Parent");
+  });
+
   it("is where the endpoint says that it is, and nothing where no AI client can sign in", async () => {
     const f = await everybody();
     vi.stubEnv("CONVEX_SITE_URL", "https://example-family.convex.site");

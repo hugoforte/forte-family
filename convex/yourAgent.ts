@@ -2,7 +2,7 @@
 // rules that its tools go by. Nobody asks here about the Agent of somebody else.
 import { v } from "convex/values";
 import { query } from "./_generated/server";
-import { levelFor, requireMember, storedLevel } from "./lib/access";
+import { levelFor, requireMember, requireParent, storedLevel } from "./lib/access";
 import { accessLevelValidator, AREAS, areaValidator } from "./lib/accessRules";
 import { IN_AREAS, offersAnywhere, offersIn, readsIn } from "./lib/agentTalk";
 import { lastUseOf } from "./lib/agentUse";
@@ -41,13 +41,14 @@ export const mine = query({
   },
 });
 
-// Where an outside AI client finds this Family, or null where none can sign in. Apart from
-// the rest: it breaks when the deployment has a wrong setting.
+// Where an outside AI client finds this Family, or null where none can sign in. For a Parent
+// alone: nothing tells a Child how to connect one. Apart from the rest, because it breaks when
+// the deployment has a wrong setting.
 export const address = query({
   args: {},
   returns: v.union(v.string(), v.null()),
   handler: async (ctx) => {
-    await requireMember(ctx);
+    await requireParent(ctx);
     return addressForClients();
   },
 });
