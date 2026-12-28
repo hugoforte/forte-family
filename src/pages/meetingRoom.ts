@@ -40,8 +40,9 @@ const Context = createContext<Room>(ROOMS.family);
 export const RoomProvider = Context.Provider;
 export const useRoom = (): Room => useContext(Context);
 export const useCalls = (): Room["calls"] => useRoom().calls;
-// What a Link takes to lead there.
-export const linkTo = ({ pathname, state }: Place) => ({ to: pathname, state });
+// What a Link takes to lead there. To the address that is open already a Link else puts the
+// new page in the place of the one before it, and a step back would leave the room.
+export const linkTo = ({ pathname, state }: Place) => ({ to: pathname, state, replace: false });
 
 // "now", the id of a Meeting that is over, and nothing for the first page.
 export function parentsPageOf(state: unknown): string | undefined {

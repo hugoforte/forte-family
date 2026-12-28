@@ -311,7 +311,8 @@ describe("a Task that came of a Parents' Meeting", () => {
     expect(await refusal(give(f.ids.sam))).not.toBe("no refusal");
     expect(await rowsOf(f, "tasks")).toHaveLength(1);
     expect(await give(f.ids.alex)).toMatchObject({ status: "applied" });
-    // The Parents have no day of their own, so none is named.
+    // The Parents have no day of their own, so none is named, also not that of the Family.
+    await f.as.pat.mutation(api.meetings.setDay, { weekday: 0, minutes: 17 * 60, timeZone: "UTC", version: 0 });
     expect(await f.as.alex.query(own.tasks, { meeting })).toEqual({ add: "allow", tasks: [{ id: task, line: "line-key-1", place: IMPROVE, title: "Ask the teacher", dueDay: TODAY + 7 }, { id: expect.any(String), line: "line-key-2", place: IMPROVE, title: "Buy a gift", who: "Alex" }], asked: [] });
   });
 
@@ -450,6 +451,7 @@ describe("the Parents themselves", () => {
     expect(await now(f)).not.toHaveProperty("leader");
     expect(await f.as.sam.query(api.familyMeeting.now, {})).toMatchObject({ leader: "Sam" });
     expect(JSON.stringify([await now(f), await record(f, meeting, "pat"), await f.as.pat.query(own.tasks, { meeting })])).not.toMatch(/Alex/);
+    expect((await rowsOf(f, "meetings")).filter(({ leaderId }) => leaderId === f.ids.alex)).toEqual([]);
     expect([...(await rowsOf(f, "meetingItems")), ...(await rowsOf(f, "meetingLines"))].filter(({ addedBy }) => addedBy === f.ids.alex)).toEqual([]);
     expect(await f.as.pat.mutation(own.lead, { meeting })).toEqual({ status: "applied" });
   });
@@ -503,7 +505,8 @@ describe("a Meeting that starts with all that it can have", () => {
     });
     expect((await rowsOf(f, "meetings")).at(-1)).toMatchObject({ kind, current: "=back" });
     expect(asked).toBeGreaterThan(1000);
-    expect(asked).toBeLessThan(1800);
+    // One question more for each of the 250 Tasks, or each of the 1,350 Items, is too much.
+    expect(asked).toBeLessThan(1400);
   });
 });
 

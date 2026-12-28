@@ -176,7 +176,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         <header className="topbar">
           {back ? (
             // Back to the same Member's Health, whose id the pages of Health hand on.
-            <Link to={`${back.to}${OF_WEEKS.includes(back.to) ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : back.state} className="back">
+            <Link to={`${back.to}${OF_WEEKS.includes(back.to) ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : back.state} replace={false} className="back">
               <span aria-hidden="true">‹</span>
               <span>
                 <span className="sr-only">Back to</span> {back.label}

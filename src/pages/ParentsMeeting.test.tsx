@@ -178,6 +178,9 @@ describe("the page is closed", () => {
 
   it("after ten minutes without a touch, and each touch begins them anew", async () => {
     await open("now");
+    await later(10 * MINUTE);
+    expect(isCovered()).toBe(true);
+    await press("Show it");
     await later(9 * MINUTE);
     for (const touch of ["pointerdown", "keydown", "scroll"]) {
       fireEvent(document.querySelector("main")!, new Event(touch));
@@ -253,7 +256,24 @@ describe("the first page", () => {
     await follow("Go to the Meeting");
     expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
     await act(async () => void (await router.navigate(-1)));
+    expect(screen.getByRole("heading", { level: 2, name: "What waits for it" })).toBeInTheDocument();
     expect(window.scrollTo).toHaveBeenCalledOnce();
+  });
+
+  // All of them have one address, and the browser's own step back still goes through them.
+  it("is where a step back leads from each page of it", async () => {
+    const router = await open();
+    const back = () => act(async () => void (await router.navigate(-1)));
+    await press("Show: Past Meetings");
+    await follow("Sunday, January 3");
+    expect(text()).toContain("What we decided");
+    await follow("Back to Meetings");
+    expect(text()).toContain("What waits for it");
+    await back();
+    expect(text()).toContain("What we decided");
+    await back();
+    expect(text()).toContain("What waits for it");
+    expect(router.state.location.pathname).toBe(PAGE);
   });
 });
 
@@ -342,6 +362,23 @@ describe("what is typed", () => {
     expect(document.body.innerHTML).not.toContain("For all of us");
   });
 
+  it.each([
+    ["in the form of a line", async () => (await press("Change a line"), await press("Change", row("Half an hour later"))), "The line"],
+    ["in the form of a Task", async () => await press("Make a Task", row("Half an hour later")), "What is to do?"],
+  ])("%s is not on the page of the Family Meeting either, and waits here", async (_, openForm, name) => {
+    set({ meetings: [meeting({ id: "m1", current: "a" })] });
+    const router = await open("now");
+    await openForm();
+    fireEvent.change(field(name), { target: { value: "Only for us" } });
+    await act(async () => void (await router.navigate("/meetings/now")));
+    expect(at()).toBe("Movie on Friday");
+    expect(document.body.textContent).not.toMatch(/Only for us|Half an hour later/);
+    expect(screen.getAllByRole("textbox").map((one) => (one as HTMLTextAreaElement).value)).toEqual([""]);
+    await act(async () => void (await router.navigate(PAGE, { state: { at: "now" } })));
+    await press("Show it");
+    expect(field(name).value).toBe("Only for us");
+  });
+
   it("is asked about at a sign-out, which says nothing of a Parents' Meeting", async () => {
     const router = await open("now");
     holdLine(true);
@@ -358,6 +395,17 @@ describe("what is typed", () => {
     await press("Sign out and lose it");
     expect(signOut).toHaveBeenCalled();
     expect(document.body.textContent).not.toMatch(/Only for us/);
+  });
+
+  it("and so is a change that is on its way, to which the way back leads", async () => {
+    const router = await open("now");
+    holdLine(true);
+    await press("We talked about it");
+    await act(async () => void (await router.navigate("/more")));
+    await press("Sign out");
+    expect(screen.getByText(/A change in Meetings is not saved\./)).toBeInTheDocument();
+    await press("Go back to it");
+    expect(router.state.location.pathname).toBe(PAGE);
   });
 
   it("for one that is over waits for whoever wrote it", async () => {
