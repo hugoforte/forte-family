@@ -32,7 +32,7 @@ describe("the way to the Family Meeting", () => {
     expect(files(/"meetingReminders"/)).toEqual(["lib/meetingReminders.ts"]);
     expect(importers("meetingReminders")).toEqual(["meetingReminders.ts", "members.ts", "push.ts", "taskReminders.ts"]);
     const code = sources["lib/meetingReminders.ts"];
-    expect([...code.matchAll(/import \{ ([^}]*) \} from "\.\/(meetings|familyMeeting|meetingUnderWay)"/g)].map(([, names]) => names)).toEqual(["readMeetingDays, viewerWith", "newestMeeting"]);
+    expect([...code.matchAll(/import \{ ([^}]*) \} from "\.\/(meetings|familyMeeting|meetingUnderWay)"/g)].map(([, names]) => names)).toEqual(["readMeetingDays, viewerWith", "newestMeeting", "isEmpty"]);
     expect(code).not.toMatch(/\bconsole\b|\bError\(/);
   });
 
@@ -40,7 +40,7 @@ describe("the way to the Family Meeting", () => {
   // file here is looked at.
   it("is asked for by these files only", () => {
     expect(importers("meetings")).toEqual(["lib/familyMeeting.ts", "lib/meetingReminders.ts", "lib/proposals.ts", "meetings.ts", "members.ts", "seed.ts"]);
-    expect(importers("familyMeeting")).toEqual(["familyMeeting.ts", "members.ts", "seed.ts", "seedData.ts"]);
+    expect(importers("familyMeeting")).toEqual(["familyMeeting.ts", "lib/meetingReminders.ts", "members.ts", "seed.ts", "seedData.ts"]);
     expect(importers("meetingUnderWay")).toEqual(["lib/familyMeeting.ts", "lib/meetingReminders.ts", "lib/meetings.ts"]);
     expect(files(/\b(api|internal)\s*\.\s*(meetings|familyMeeting)\b/)).toEqual([]);
   });

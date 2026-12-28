@@ -17,6 +17,7 @@ import { levelFor, type Caller } from "./access";
 import { nextMeeting } from "./meetingRules";
 import { readMeetingDays, viewerWith } from "./meetings";
 import { newestMeeting } from "./meetingUnderWay";
+import { isEmpty } from "./familyMeeting";
 import { isUnderWay } from "./familyMeetingRules";
 import { hasDevice } from "./notify";
 import { sendsByItself, type MeetingNotice, type PushMessage } from "./pushConfig";
@@ -64,25 +65,25 @@ export async function forgetMeetingReminderOf(ctx: MutationCtx, memberId: Member
 type Next = { day: number; at: number; timeZone: string };
 
 // The next Meeting, as long as it is still to come: not once its time is there, not when it
-// is under way, and not when the Family held one on that day already.
-async function stillToCome(ctx: QueryCtx): Promise<Next | null> {
+// is under way, and not when the Family held one on that day already. One that somebody only
+// started, and nobody ended, was not held. Beyond `within` it is not asked for more than the
+// day: each look of the week comes by here.
+async function stillToCome(ctx: QueryCtx, within = Infinity): Promise<Next | null> {
   const now = Date.now();
   const days = await readMeetingDays(ctx);
   const next = days && nextMeeting(days, now).next;
-  if (!next || next.at <= now) return null;
+  if (!next || next.at <= now || next.at - now > within) return null;
   const newest = await newestMeeting(ctx);
-  if (newest && (isUnderWay(newest, now) || dayOf(newest.startedAt, days.timeZone) === next.day)) return null;
+  if (newest && isUnderWay(newest, now)) return null;
+  if (newest && dayOf(newest.startedAt, days.timeZone) === next.day && (newest.endedAt !== undefined || !(await isEmpty(ctx, newest._id)))) return null;
   return { ...next, timeZone: days.timeZone };
 }
-
-const isNear = ({ at }: Next): boolean => at - Date.now() <= REMINDS_BEFORE;
 
 // At each quarter of an hour (taskReminders.ts). A job of its own tells the Members, so that
 // neither Tasks nor the Meeting holds up the other.
 export async function lookForMeeting(ctx: MutationCtx): Promise<void> {
   if (!sendsByItself()) return;
-  const next = await stillToCome(ctx);
-  if (next && isNear(next)) await ctx.scheduler.runAfter(0, internal.meetingReminders.tell, {});
+  if (await stillToCome(ctx, REMINDS_BEFORE)) await ctx.scheduler.runAfter(0, internal.meetingReminders.tell, {});
 }
 
 async function mayHear(ctx: QueryCtx, memberId: MemberId): Promise<boolean> {
@@ -91,8 +92,8 @@ async function mayHear(ctx: QueryCtx, memberId: MemberId): Promise<boolean> {
 }
 
 export async function tellOfMeeting(ctx: MutationCtx): Promise<void> {
-  const next = await stillToCome(ctx);
-  if (!next || !isNear(next) || !sendsByItself()) return;
+  const next = await stillToCome(ctx, REMINDS_BEFORE);
+  if (!next || !sendsByItself()) return;
   const { day } = next;
   for (const { _id, memberId, isOn, toldDay } of await allRows(ctx)) {
     // Whoever turns on a device before the Meeting begins is told then.
@@ -104,10 +105,11 @@ export async function tellOfMeeting(ctx: MutationCtx): Promise<void> {
 
 // --- Before each try to send it. ---------------------------------------------------------
 
-// It says the time by the Family's clock, on which it was set.
+// It says the time by the Family's clock, on which it was set. It asks nothing, for nobody
+// has to talk, and does not say how long there is: it can come a minute before the Meeting.
 export const noticeOf = ({ day, at, timeZone }: Next): PushMessage => ({
   title: `Family Meeting at ${new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone })}`,
-  body: "Is there something you would like to talk about? There is still time.",
+  body: "If you would like to talk about something, you can put it on the agenda.",
   url: "/meetings/today",
   // Two of one day are one on the device.
   tag: `meeting-${day}`,
@@ -126,7 +128,7 @@ export async function toSend(ctx: QueryCtx, memberId: MemberId, { day }: Meeting
 // A Backup says of a time ago whom the app told. Whoever could have been told of the Meeting
 // that is near now is not told a second time.
 export async function beginMeetingRemindersAgain(ctx: MutationCtx): Promise<void> {
-  const next = await stillToCome(ctx);
-  if (!next || !isNear(next)) return;
+  const next = await stillToCome(ctx, REMINDS_BEFORE);
+  if (!next) return;
   for (const { _id } of await allRows(ctx)) await ctx.db.patch("meetingReminders", _id, { toldDay: next.day });
 }

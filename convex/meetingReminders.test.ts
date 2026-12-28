@@ -170,7 +170,7 @@ describe("the Reminder of the Family Meeting", () => {
     const f = await reminded();
     await clockTo(f, at(20));
     const [plain] = messages();
-    expect(plain).toEqual({ title: AT_FIVE, body: "Is there something you would like to talk about? There is still time.", url: "/meetings/today", tag: `meeting-${TODAY}` });
+    expect(plain).toEqual({ title: AT_FIVE, body: "If you would like to talk about something, you can put it on the agenda.", url: "/meetings/today", tag: `meeting-${TODAY}` });
     for (const shownTo of ["everyone", "parents"] as const) await f.as.sam.mutation(api.meetings.add, { text: "sam-word", shownTo });
     // What is for the Parents first has a notice of its own (meetings.test.ts).
     await clockTo(f, at(21));
@@ -204,6 +204,15 @@ describe("the Reminder of the Family Meeting", () => {
       expect([zone, got()]).toEqual([zone, [`Sun 16:00 on 1: ${AT_FIVE}`]]);
       expect(service.got[0].options.TTL).toBe(3599);
     }
+  });
+
+  it("comes once in the night when an hour comes twice, before the first of the two", async () => {
+    // The clocks go back from two to one. Half past one in the first hour is 5:30 UTC.
+    const sunday = Date.UTC(2027, 10, 7, 4);
+    vi.setSystemTime(sunday - DAY);
+    const f = await reminded({ minutes: 60 + 30 });
+    await clockTo(f, sunday + 12 * HOUR);
+    expect(service.got.map(({ at: time }) => Math.floor((time - Date.UTC(2027, 10, 7, 4, 30)) / 1000))).toEqual([0]);
   });
 
   it("comes an hour of real time before a Meeting in the night of the change", async () => {
@@ -272,7 +281,6 @@ describe("when the Family meets by itself", () => {
   it.each([
     ["it runs already", { startedAt: at(15, 40) }],
     ["it was held early that day", { startedAt: at(12, 1), endedAt: at(12, 50) }],
-    ["somebody began it that day, and nobody ended it", { startedAt: at(0, 5) }],
   ])("there is no Reminder: %s", async (_name, { startedAt, ...over }) => {
     const f = await reminded();
     await clockTo(f, at(15, 45));
@@ -298,6 +306,22 @@ describe("when the Family meets by itself", () => {
       await clockTo(f, at(23));
       expect(got()).toEqual([`Sun 16:00 on 1: ${AT_FIVE}`]);
     }
+  });
+
+  it("one that somebody only started, and left, keeps nobody from the Reminder once it is over", async () => {
+    const f = await reminded();
+    await skipTo(f, at(9, 0, 7));
+    await f.as.sam.mutation(api.familyMeeting.start, {});
+    await clockTo(f, at(23, 0, 7));
+    expect(got()).toEqual([`Sun 16:00 on 1: ${AT_FIVE}`]);
+    // With one line in it, it was held.
+    service.got = [];
+    await skipTo(f, at(9, 0, 14));
+    await f.as.sam.mutation(api.familyMeeting.start, {});
+    const { last } = await f.as.sam.query(api.familyMeeting.last, {});
+    await f.as.sam.mutation(api.familyMeeting.addLine, { meeting: last!.id, place: "=improve", key: "line-0001", kind: "minute", text: "sam-word" });
+    await clockTo(f, at(23, 0, 14));
+    expect(got()).toEqual([]);
   });
 
   it("nothing comes after a Meeting that nobody held", async () => {
@@ -625,6 +649,8 @@ describe("what it costs", () => {
     const readsOf = async (time: number, isSet: boolean) => {
       vi.setSystemTime(at(12));
       const f = isSet ? await reminded() : await family(null);
+      // From the second week on there is a past Meeting too.
+      await held(f, at(17, 0, -7), { endedAt: at(18, 0, -7) });
       vi.setSystemTime(time);
       return await f.t.run(async (ctx) => {
         const { lookForMeeting } = await import("./lib/meetingReminders");
@@ -632,6 +658,7 @@ describe("what it costs", () => {
         return (await ctx.meta.getTransactionMetrics()).documentsRead.used;
       });
     };
-    expect([await readsOf(at(12), false), await readsOf(at(12), true), await readsOf(at(16), true)]).toEqual([0, 1, 1]);
+    // Within the hour, that of the newest Meeting too.
+    expect([await readsOf(at(12), false), await readsOf(at(12), true), await readsOf(at(16), true)]).toEqual([0, 1, 2]);
   });
 });
