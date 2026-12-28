@@ -2,8 +2,8 @@ import type { Browser, Page } from "@playwright/test";
 import { decodeJwt } from "jose";
 import { expect, test } from "./test";
 import { TEST_ACCOUNTS } from "../convex/seedData";
-import { emailedCode, offersCode, signInAs, withMembersAccount, withNewcomer, withOwnAccount, workosClientId } from "./auth";
-import { codeField, passwordField, reachField } from "./authkit";
+import { codeRefusal, emailedCode, signInAs, withMembersAccount, withNewcomer, withOwnAccount, workosClientId } from "./auth";
+import { codeField, isAuthKits, orUnknownPage, passwordField, reachField, UnknownPage } from "./authkit";
 
 // A sign-out that WorkOS does not hear of, against the real WorkOS: that a
 // token says when someone signed in and a renewal keeps it, whom AuthKit asks
@@ -87,11 +87,18 @@ async function signInOnce(page: Page, who: Who): Promise<{ signedInAt: number; a
   const { askedWho } = await fillInForm(page, who);
   let askedProof = false;
   if (who.password) {
-    await expect(codeField(page).or(signedIn(page)).first()).toBeVisible({ timeout: 15_000 });
+    try {
+      await expect(codeField(page).or(signedIn(page)).first(), "AuthKit should let them in, or have them prove the address").toBeVisible({ timeout: 15_000 });
+    } catch (err) {
+      throw await orUnknownPage(page, err);
+    }
     askedProof = await codeField(page).isVisible();
     if (askedProof) await codeField(page).fill(await emailedCode(who.email, "email_verification"));
   }
-  const { access_token: accessToken } = (await (await traded).json()) as { access_token: string };
+  const answer = await traded.catch(async (err: unknown) => {
+    throw await orUnknownPage(page, err);
+  });
+  const { access_token: accessToken } = (await answer.json()) as { access_token: string };
   await expect(page.getByText(who.email)).toBeVisible();
   return { signedInAt: decodeJwt<{ auth_time: number }>(accessToken).auth_time, askedWho, askedProof };
 }
@@ -106,38 +113,41 @@ function skipLoudly(why: string): void {
   test.skip(true, why);
 }
 
-// Whether AuthKit lets a new account in on a device that knows nobody, with a
-// password and the code that proves the address. What goes wrong before AuthKit or
-// after it is the app's doing, and an error.
-async function letsIn(browser: Browser): Promise<boolean> {
+// Whether AuthKit's pages are the ones that the tests know, seen while a new account
+// signs in on a device that knows nobody, with a password and the code that proves the
+// address. Whatever else goes wrong there is an error, also in what is asked of WorkOS.
+async function arePagesKnown(browser: Browser): Promise<boolean> {
   const context = await browser.newContext();
   const page = await context.newPage();
-  const went = new Set<string>();
-  page.on("request", (request) => void (request.isNavigationRequest() && went.add(new URL(request.url()).pathname)));
+  let areKnown = true;
   try {
-    await withNewcomer("added", async (account) => void (await signInOnce(page, account)));
-    return true;
-  } catch (err) {
-    if (!went.has("/user_management/authorize") || went.has("/callback")) throw err;
-    return false;
+    await withNewcomer("added", async (account) => {
+      try {
+        await signInOnce(page, account);
+      } catch (err) {
+        if (!(err instanceof UnknownPage)) throw err;
+        areKnown = false;
+      }
+    });
   } finally {
     await context.close();
   }
+  return areKnown;
 }
 
 // For a test that goes through AuthKit's pages. They are not ours, and a change of
-// theirs has to stop no pull request that has nothing to do with it: the test is
-// then skipped, and says so. While a new account gets in, a failure is the app's
-// doing, or what WorkOS makes of a sign-out.
-let isAsKnown: Promise<boolean> | null = null;
+// theirs has to stop no pull request that has nothing to do with it: when AuthKit
+// shows an unknown page, twice, the test is skipped, and says so. Nothing else skips
+// it: a fault of WorkOS or of the app fails it.
+let pagesAreKnown: Promise<boolean> | null = null;
 const formTest = test.extend<{ authKit: void }>({
   authKit: [
     async ({ browser }, use) => {
-      isAsKnown ??= letsIn(browser).then((isIn) => isIn || letsIn(browser));
-      if (!(await isAsKnown)) skipLoudly("skipped: AuthKit let no new account in, twice. Its pages changed, or are not well");
+      pagesAreKnown ??= arePagesKnown(browser).then((areKnown) => areKnown || arePagesKnown(browser));
+      if (!(await pagesAreKnown)) skipLoudly("skipped, not passed: AuthKit's pages changed. It showed one that the tests do not know, twice");
       await use();
     },
-    { auto: true, timeout: 180_000 },
+    { auto: true, timeout: 240_000 },
   ],
 });
 
@@ -224,7 +234,7 @@ formTest("after a sign-out without a connection AuthKit asks for a new sign-in",
     await page.goto("/");
     await signInButton(page).click();
     const { askedWho } = await reachField(page, "password", account.email);
-    expect(new URL(page.url()).hostname).toMatch(/authkit\.app$/);
+    expect(isAuthKits(page.url())).toBe(true);
     expect.soft(askedWho).toBe(false);
 
     // It does know it: a sign-in from before the sign-out, which does not ask
@@ -407,7 +417,8 @@ formTest("a mark of a Dose that is on its way at a sign-out holds nobody up, and
 test.describe("with a code by email", () => {
   test.beforeEach(async () => {
     test.setTimeout(180_000);
-    if (!(await offersCode())) skipLoudly("skipped: Magic Auth is off in the test environment");
+    const refusal = await codeRefusal();
+    if (refusal !== null) skipLoudly(`skipped, not passed: Magic Auth is off in the test environment. WorkOS says: ${refusal}`);
   });
 
   formTest("one tap is enough after a sign-out with a connection, and while WorkOS holds the old session open", async ({ page }) => {

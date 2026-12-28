@@ -20,6 +20,35 @@ const WAYS = {
 };
 const OTHER_WAYS = /\b(change|choose|other|another|different|more)\b.*\b(methods?|ways?|options?)\b/i;
 
+// AuthKit shows a page of its own that no test here knows: its pages changed.
+export class UnknownPage extends Error {}
+
+export const isAuthKits = (url: string) => /\.authkit\.app$/.test(new URL(url).hostname);
+
+const CONTROLS = 'input:not([type="hidden"]), select, textarea, button, [role="button"], [role="textbox"]';
+const FAULT = /wrong|error|problem|invalid|expired|try again|too many|unavailable|not (found|allowed|available|authorized)|denied|blocked|human|robot/i;
+
+async function isUnknown(page: Page): Promise<boolean> {
+  if (!isAuthKits(page.url())) return false;
+  const known = [emailField(page), passwordField(page), codeField(page), pressable(page, WAYS.password.offer), pressable(page, WAYS.code.offer), pressable(page, OTHER_WAYS)];
+  for (const one of known) if (await one.isVisible()) return false;
+  if (!(await visible(page.locator(CONTROLS)).isVisible())) return false;
+  const { status, isLoaded, words } = await page.evaluate(() => {
+    const [opened] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+    return { status: opened?.responseStatus, isLoaded: document.readyState === "complete", words: `${document.title}\n${document.body.innerText}` };
+  });
+  return status === 200 && isLoaded && !FAULT.test(words);
+}
+
+// What to throw when AuthKit does not go on as a test expects. Only a page that
+// AuthKit opened well, that asks for something, and for nothing known here, is an
+// UnknownPage. Whatever else went wrong, a fault of WorkOS or of the app, stays the
+// error it is.
+export async function orUnknownPage(page: Page, err: unknown): Promise<unknown> {
+  const isNew = await isUnknown(page).catch(() => false);
+  return isNew ? new UnknownPage("AuthKit shows a page that the tests do not know", { cause: err }) : err;
+}
+
 // Goes through AuthKit's pages to where the password or the code is typed.
 // Answers whether AuthKit asked for the email address, or knew whom to ask.
 export async function reachField(page: Page, way: Way, email: string): Promise<{ askedWho: boolean }> {
@@ -40,7 +69,11 @@ export async function reachField(page: Page, way: Way, email: string): Promise<{
   for (let pages = 0; pages < 6; pages++) {
     const who = emailField(page);
     const next = typedWho ? field.or(toWay).or(toOthers) : field.or(toWay).or(toOthers).or(who);
-    await expect(next.first(), `AuthKit should ask for a ${way}, or offer to`).toBeVisible({ timeout: 15_000 });
+    try {
+      await expect(next.first(), `AuthKit should ask for a ${way}, or offer to`).toBeVisible({ timeout: 15_000 });
+    } catch (err) {
+      throw await orUnknownPage(page, err);
+    }
     if (await field.isVisible()) return { askedWho };
     if (!typedWho && (await who.isVisible())) {
       askedWho = (await who.inputValue()) === "";

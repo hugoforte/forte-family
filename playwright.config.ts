@@ -19,7 +19,8 @@ if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 //
 // guest: signed out, plus a sign-in that matches no Member. The merge gate.
 // sign-out: signs out and in again through AuthKit's own pages, with accounts that
-//   it makes in the staging environment and deletes. Never on production.
+//   it makes in the staging environment and deletes. Never on production. Also what
+//   makes those tests skip, shown on made-up pages and answers (authkit.spec.ts).
 // parent, child: signed in by e2e/test.ts, once for each worker. They change
 //   the made-up Family's data, so they never run on production.
 // family: the Parent and the Child at once, for what one does and the other
@@ -54,7 +55,7 @@ export default defineConfig<Fixtures>({
   },
   projects: [
     { name: "guest", testMatch: /\/(signed-out|not-a-member)\.spec\.ts$/, use: phone },
-    { name: "sign-out", testMatch: /\/sign-out\.spec\.ts$/, use: phone },
+    { name: "sign-out", testMatch: /\/(sign-out|authkit)\.spec\.ts$/, use: phone },
     { name: "parent", testMatch: /\/parent\.spec\.ts$/, use: { ...phone, signedInAs: "parent" } },
     { name: "child", testMatch: /\/child\.spec\.ts$/, use: { ...phone, signedInAs: "child" } },
     { name: "family", testMatch: /\/(family|lost-line)\.spec\.ts$/, use: phone },

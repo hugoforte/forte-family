@@ -122,13 +122,27 @@ export async function withNewcomer(how: "added" | "invited", run: (account: Acco
 // The code AuthKit emailed to an address, to have it proven or to sign in with.
 // WorkOS drops every email to example.org, and tells of each code it made for
 // one. A code works once, so each is given once.
+//
+// All pull requests share the environment, so its last minutes may fill more than
+// one page. WorkOS gives the oldest first, and takes `after` without range_start.
+type CodeEvent = { data: { id: string; email: string } };
+type CodeEvents = { data: CodeEvent[]; list_metadata: { after: string | null } };
+async function codeEvents(to: string, from: string): Promise<CodeEvent[]> {
+  const all: CodeEvent[] = [];
+  for (let where = `range_start=${from}`; ; ) {
+    const { data, list_metadata } = await askWorkos<CodeEvents>("GET", `/events?limit=100&events=${to}.created&${where}`);
+    all.push(...data);
+    if (!list_metadata.after || data.length === 0) return all;
+    where = `after=${list_metadata.after}`;
+  }
+}
+
 const given = new Set<string>();
 export async function emailedCode(email: string, to: "email_verification" | "magic_auth"): Promise<string> {
   const from = new Date(Date.now() - 10 * 60_000).toISOString();
   const until = Date.now() + 30_000;
   while (Date.now() < until) {
-    const { data } = await askWorkos<{ data: { data: { id: string; email: string } }[] }>("GET", `/events?limit=100&range_start=${from}&events=${to}.created`);
-    const newest = data.filter((event) => event.data.email === email && !given.has(event.data.id)).at(-1);
+    const newest = (await codeEvents(to, from)).filter(({ data }) => data.email === email && !given.has(data.id)).at(-1);
     if (newest) {
       given.add(newest.data.id);
       return (await askWorkos<{ code: string }>("GET", `/user_management/${to}/${newest.data.id}`)).code;
@@ -138,23 +152,23 @@ export async function emailedCode(email: string, to: "email_verification" | "mag
   throw new Error(`AuthKit emailed no code (${to}) within 30 seconds`);
 }
 
-// Whether staging lets people sign in with a code by email (Magic Auth). Any
-// other reason to refuse one is an error, or it would pass for "off".
-async function askForCode(): Promise<boolean> {
-  let isOn = false;
+// Null while staging lets people sign in with a code by email (Magic Auth), and
+// WorkOS's words when that is off. Any other reason to refuse one is an error, or
+// it would pass for "off".
+export async function askForCode(): Promise<string | null> {
+  let refusal: string | null = null;
   await withMembersAccount(async (account) => {
     const res = await callWorkos("POST", "/user_management/magic_auth", account);
-    isOn = res.ok;
-    if (isOn) return;
+    if (res.ok) return;
     // Only a made-up address was asked about, so these words can be shown.
-    const words = (await res.text()).replaceAll(account.email, "…").slice(0, 500);
-    const isOff = /magic.?auth/i.test(words) && /disabled|not (enabled|allowed|available)/i.test(words);
-    if (!isOff) throw new Error(`WorkOS answered ${res.status} to a request for a code to sign in with: ${words}`);
+    refusal = (await res.text()).replaceAll(account.email, "…").slice(0, 500);
+    const isOff = res.status === 400 && /magic.?auth/i.test(refusal) && /disabled|not (enabled|allowed|available)/i.test(refusal);
+    if (!isOff) throw new Error(`WorkOS answered ${res.status} to a request for a code to sign in with: ${refusal}`);
   });
-  return isOn;
+  return refusal;
 }
-let offers: Promise<boolean> | null = null;
-export const offersCode = () => (offers ??= askForCode());
+let asked: Promise<string | null> | null = null;
+export const codeRefusal = () => (asked ??= askForCode());
 
 // Signs in without the AuthKit pages: trades the test account's password for
 // a session through the WorkOS API, then hands the app the refresh token the
