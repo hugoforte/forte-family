@@ -143,6 +143,8 @@ function readAmount(text: string): Read | null {
   const range = some !== undefined ? rangeOf(some) : unit && isPack(unit) ? { low: 1, high: 1 } : null;
   if (!unit || !range) return null;
   if (size === undefined) return of(range, unit);
+  // A scant liter is no thousand scant milliliters, and a good dozen no twelve good ones.
+  if (unit.size !== 1 && (unit.kind in METRIC || unit.kind === "count")) return null;
   const words = size.toLowerCase();
   const name = (one: string) => (one === "" ? words : `${words} ${one}`);
   return of(range, { ...unit, kind: `${words} ${unit.one}`, size: 1, one: name(unit.one), many: name(unit.many), parts: unit.kind === "count" || isPack(unit) ? WHOLE : QUARTERS });
@@ -174,9 +176,12 @@ function written(low: string, high: string, { one, many }: { one: string; many: 
 const METRIC: Record<string, string> = { weight: "kg", volume: "l" };
 function inMetric({ low, high }: Range, { kind, one }: Unit): string {
   const step = (value: number) => (value >= 1000 || (value >= 100 && Math.abs(value - Math.round(value)) > NEARLY) ? 10 : value < 10 ? 0.5 : 1);
-  const [least, most] = [upTo(low, step(low)), upTo(high, step(high))];
+  const most = upTo(high, step(high));
+  // Its step can be the bigger one: 200.5 to 202 g is no 210 to 202 g.
+  const least = Math.min(upTo(low, step(low)), most);
   const isBig = most >= 1000;
-  const said = (value: number) => String(Number((isBig ? value / 1000 : value).toFixed(3)));
+  // To half a gram, which is the smallest step.
+  const said = (value: number) => String(Number((isBig ? value / 1000 : value).toFixed(4)));
   return written(said(least), said(most), same(isBig ? METRIC[kind] : one), false);
 }
 
@@ -204,7 +209,8 @@ export function timesInWords(times: number): string {
 export type Needed = { amount?: string; times: number };
 type Sum = Range & { unit: Unit | null; text: string; isAsTyped: boolean };
 
-export function sumOf(needed: readonly Needed[]): string | undefined {
+// Of each kind by itself, and not of the lines without an amount.
+function sumsOf(needed: readonly Needed[]): Map<string, Sum> {
   const sums = new Map<string, Sum>();
   for (const { amount, times } of needed) {
     if (amount === undefined) continue;
@@ -215,6 +221,19 @@ export function sumOf(needed: readonly Needed[]): string | undefined {
     const biggest = was?.unit && unit && was.unit.size > unit.size ? was.unit : unit;
     sums.set(key, { low: (was?.low ?? 0) + low * times, high: (was?.high ?? 0) + high * times, unit: biggest, text: was?.text ?? amount, isAsTyped: !was && times === 1 });
   }
+  return sums;
+}
+
+// Whether as much as the one is no less than the other. Of kinds that cannot be added up
+// nobody can tell, so each has to be there. A line without an amount counts as a time.
+export function isEnough(had: readonly Needed[], needed: readonly Needed[]): boolean {
+  const bare = (lines: readonly Needed[]) => lines.reduce((all, { amount, times }) => (amount === undefined ? all + times : all), 0);
+  const there = sumsOf(had);
+  return bare(needed) <= bare(had) + NEARLY && [...sumsOf(needed)].every(([kind, { high }]) => high <= (there.get(kind)?.high ?? 0) + NEARLY);
+}
+
+export function sumOf(needed: readonly Needed[]): string | undefined {
+  const sums = sumsOf(needed);
   if (sums.size === 0) return undefined;
   const all = [...sums.values()].map((sum) => {
     if (sum.isAsTyped) return sum.text;

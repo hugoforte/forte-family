@@ -1,6 +1,6 @@
 // How much of one thing several lines need together (amounts.ts). All lines are made up.
 import { describe, expect, it } from "vitest";
-import { sumOf } from "./amounts";
+import { isEnough, sumOf, type Needed } from "./amounts";
 
 const sum = (...amounts: (string | undefined)[]) => sumOf(amounts.map((amount) => ({ amount, times: 1 })));
 const times = (amount: string | undefined, factor: number) => sumOf([{ amount, times: factor }]);
@@ -40,6 +40,10 @@ describe("amounts of the same kind are added up", () => {
     [["1 to 2 lb", "1 to 2 lb"], "2-4 lb"],
     [["1/2 to 3/4 cup", "1 cup"], "1 1/2 to 1 3/4 cups"],
     [["1 liter", "1 litre"], "2 l"],
+    // Of a range, the less is never said as more than the most.
+    [["100.25-101 g", "100.25-101 g"], "202 g"],
+    // Half a gram counts in kg too.
+    [["0.00225-0.75 kg", "0.00225-0.75 kg"], "0.0045-1.5 kg"],
     // tsp, tbsp and cup.
     [["1/2 cup", "4 tbsp"], "3/4 cup"],
     [["1/2 cup", "1/2 cup"], "1 cup"],
@@ -115,6 +119,15 @@ describe("what cannot be added up", () => {
     // How many slices is anybody's guess, and so is how many large ones.
     expect(sum("200 g slices", "200 g slices")).toBe("200 g slices × 2");
     expect(sum("large", "large")).toBe("large × 2");
+    // A scant liter is no thousand scant milliliters, nor a good dozen twelve good ones.
+    expect(sum("1 scant liter", "1 scant liter")).toBe("1 scant liter × 2");
+    expect(sum("1 scant litre", "1 scant litre")).toBe("1 scant litre × 2");
+    expect(sum("1 good dl", "1 good dl")).toBe("1 good dl × 2");
+    expect(sum("1 scant cl", "1 scant cl")).toBe("1 scant cl × 2");
+    expect(sum("1 scant kg", "1 scant kg")).toBe("1 scant kg × 2");
+    expect(sum("1 generous kilo", "1 generous kilo")).toBe("1 generous kilo × 2");
+    expect(sum("1 good dozen", "1 good dozen")).toBe("1 good dozen × 2");
+    expect(sum("1 scant cup", "1 scant cup")).toBe("2 scant cups");
   });
 
   it("says that there is more where one line has no amount", () => {
@@ -193,6 +206,30 @@ describe("for more people or for fewer", () => {
             expect(gets, said).toBeLessThanOrEqual(needs * 1.34);
           }
   });
+});
+
+describe("what is at home", () => {
+  const line = (text: string): Needed => {
+    const [, factor = "1", amount] = /^(?:(\d+) \* )?(.*)$/.exec(text)!;
+    return { times: Number(factor), ...(amount !== "-" && { amount }) };
+  };
+  it.each([
+    [["2"], ["1"], true],
+    [["2"], ["1", "1"], true],
+    [["2"], ["3"], false],
+    [["1", "1"], ["2"], true],
+    [["1 kg"], ["500 g", "2 * 250 g"], true],
+    [["1 kg"], ["500 g", "2 * 260 g"], false],
+    [["2-3"], ["3"], true],
+    [["2-3"], ["2-4"], false],
+    // Of another kind, nobody can tell.
+    [["2 cans"], ["200 g"], false],
+    [["2 cans", "200 g"], ["1 can"], true],
+    [["2 * about 1 kg"], ["About 1 kg"], true],
+    [["about 1 kg"], ["2 * about 1 kg"], false],
+    [["1", "-"], ["1", "-"], true],
+    [["1"], ["1", "-"], false],
+  ])("%j is enough for %j: %s", (had, needed, isIt) => expect(isEnough(had.map(line), needed.map(line))).toBe(isIt));
 });
 
 // Lines by chance, always the same ones, of which this knows by itself how much each is.

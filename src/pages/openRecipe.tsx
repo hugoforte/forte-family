@@ -8,6 +8,7 @@ import { inTime } from "../../convex/lib/inTime";
 import { siteOf } from "../../convex/lib/pageLink";
 import { NOT_READ } from "../../convex/lib/recipeRules";
 import type { Message } from "../design/changedSince";
+import { isEnough } from "../lib/amounts";
 import { userMessage } from "../lib/errors";
 import type { Thing } from "../lib/recipeLines";
 import { openForm } from "./openForm";
@@ -99,11 +100,9 @@ export const wasAtHome = (state: State, whose: string, name: string): boolean =>
 
 // Four onions at home are not the six that it takes once another Meal wants some. A thing
 // without any amount is at home however many want it.
-const timesOf = ({ wants }: Ticked, of: string | undefined) => wants.reduce((all, { amount, times }) => (amount === of ? all + times : all), 0);
-const isEnough = (had: Ticked, thing: Ticked) => thing.amount === undefined || thing.wants.every(({ amount }) => timesOf(thing, amount) <= timesOf(had, amount) + 1e-6);
 export function isAtHome(state: State, whose: string, thing: Ticked): boolean {
   const had = tickedOf(state, whose, thing.name);
-  return had !== undefined && isEnough(had, thing);
+  return had !== undefined && (thing.amount === undefined || isEnough(had.wants, thing.wants));
 }
 export const pickedOf = (state: State, whose: string): Readonly<Record<string, boolean>> => homeOf(state, whose).picked;
 
