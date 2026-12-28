@@ -11,8 +11,11 @@ export function PlanSaid({ onUndo, isAtTable = false }: { onUndo?: (place: MealP
   const line = useRef<HTMLParagraphElement>(null);
   // What was pressed went with the change, or with the page it was on.
   useEffect(() => {
-    if (news && (document.activeElement === null || document.activeElement === document.body)) line.current?.focus();
-  }, [news]);
+    if (!news || (document.activeElement !== null && document.activeElement !== document.body)) return;
+    line.current?.focus();
+    // At the top, with the days under it: at the bottom the bar of a Meeting would cover it.
+    if (isAtTable) line.current?.scrollIntoView?.({ block: "start" });
+  }, [news, isAtTable]);
 
   return (
     <>

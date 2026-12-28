@@ -144,7 +144,8 @@ describe("the days", () => {
   it("lead to the list only when a Meal that is still ahead has a Recipe", () => {
     show();
     expect(link("Add what we need to the list")).toHaveAttribute("href", "/food/plan/list");
-    planElsewhere(() => [recipeMeal("a", "2027-01-10", "soup", { slot: "lunch" })]);
+    // Lunch is over, and nobody knows what words need.
+    planElsewhere(() => [recipeMeal("a", "2027-01-10", "soup", { slot: "lunch" }), meal("b", TUE, "Pancakes")]);
     expect(screen.queryByRole("link", { name: "Add what we need to the list" })).toBeNull();
   });
 });
@@ -153,6 +154,12 @@ describe("the Wishes", () => {
   it("have no owner, and stay until there is a day for them", () => {
     show(mia);
     expect(part()!.textContent).toContain("Somebody would like to eat:SushiA Wish stays until there is a day for it.");
+  });
+
+  it("say when there are more of them, and not how many", () => {
+    set({ week: { meals: { ...atTable(), moreWishes: true } } });
+    show();
+    expect(part()!.textContent).toContain("There are more on the Meal Plan. A Wish stays until there is a day for it.");
   });
 
   it("are not there when nobody has one", () => {
@@ -173,8 +180,15 @@ describe("the Wishes", () => {
 
 describe("a dinner planned at the table", () => {
   it("is two presses, comes back to the Meeting, and stands there with a way to take it back", async () => {
+    // Which jsdom does not have.
+    const scrolled: unknown[] = [];
+    Element.prototype.scrollIntoView = function (how) {
+      scrolled.push(this.textContent, how);
+    };
     const router = show();
     await plan(/^Plan dinner on Tuesday/, "Waffles");
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+    expect(scrolled).toEqual(["Dinner on Tuesday, January 12: Waffles.", { block: "start" }]);
     expect(router.state.location.pathname).toBe("/meetings/now");
     expect(row("Tuesday")).toBe("Tuesday, January 12: Waffles");
     expect(said()).toBe("Dinner on Tuesday, January 12: Waffles.Undo");
@@ -192,6 +206,7 @@ describe("a dinner planned at the table", () => {
     const go = food.holdLine();
     await plan(/^Plan dinner on Tuesday/, "Leftovers");
     expect(row("Tuesday")).toBe("Tuesday, January 12: Leftovers");
+    expect(said()).toBe("Dinner on Tuesday, January 12: Leftovers.");
     await wait(10_000);
     expect(row("Tuesday")).toBe("Tuesday, January 12: Leftovers · Not saved yet");
     await go();
@@ -337,6 +352,19 @@ describe("on the page of the agenda", () => {
     await act(async () => void (await router.navigate("/meetings")));
     expect(part()).toBeNull();
     expect(said()).toBeUndefined();
+  });
+});
+
+describe("without a connection, on the page of the agenda", () => {
+  it("it says once that a dinner is not sent yet", async () => {
+    startAgenda([], { week: WEEK_NOW });
+    show(dana, "/meetings");
+    await press("Show: The week ahead");
+    const go = food.holdLine(true);
+    set({ connection: { isWebSocketConnected: false, connectionRetries: 2 } });
+    await plan(/^Plan dinner on Tuesday/, "Waffles");
+    expect([...document.querySelectorAll(".lost-msg")].map((one) => one.textContent)).toEqual(["Not sent yet: there is no connection. It is sent as soon as there is one: keep this page open."]);
+    await go();
   });
 });
 
