@@ -213,6 +213,23 @@ describe("a dinner planned at the table", () => {
     expect(row("Tuesday")).toBe("Tuesday, January 12: Leftovers");
   });
 
+  it.each([["/meetings/now", "familyMeeting:now"], ["/meetings", "meetings:agenda"]])("says on %s that it is not saved, also when a dead line leaves that page without an answer", async (path, query) => {
+    show(dana, path);
+    if (path === "/meetings") await press("Show: The week ahead");
+    const go = food.holdLine();
+    await follow(/^Plan dinner on Tuesday/);
+    set({ answers: { [query]: "loading" } });
+    await press("Leftovers");
+    expect(text()).toContain("Loading…");
+    expect(text()).not.toContain("not saved yet");
+    await wait(10_000);
+    expect(text()).toContain("Loading… What you did on the Meal Plan is not saved yet: keep this page open.");
+    set({ answers: {} });
+    await go();
+    expect(text()).not.toContain("not saved yet");
+    expect(row("Tuesday")).toBe("Tuesday, January 12: Leftovers");
+  });
+
   it("takes a Wish off those that wait", async () => {
     show();
     await plan(/^Plan dinner on Tuesday/, "Sushi");

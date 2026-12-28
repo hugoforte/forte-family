@@ -20,6 +20,7 @@ import { LookBack } from "./MeetingTasks";
 import { PlanSaidAbove, useWeek, WeekAhead } from "./WeekAhead";
 import { askedText, MEETING_DAY_PATH, useAgenda, useOpenAgendaItem, type Agenda, type AgendaItem, type Ask, type Days, type ListedItem } from "./openAgenda";
 import { usePlanChanges } from "./planChanges";
+import { LoadingAtTable } from "./PlanSaid";
 
 // The agenda of the Family Meeting: when the next one is, a field to write what one wants
 // to talk about, and what everyone wrote. What is for the Parents first is behind a button
@@ -89,7 +90,7 @@ function Content({ isParent }: { isParent: boolean }) {
         </div>
         {/* All at once, so that no row goes away from under a thumb. */}
         {!agenda || back === undefined ? (
-          <p role="status" className="meta">Loading…</p>
+          <LoadingAtTable />
         ) : (
           <div ref={lists} className="col">
             {back && (

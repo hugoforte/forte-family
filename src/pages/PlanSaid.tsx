@@ -3,6 +3,17 @@ import type { MealPlace } from "../../convex/lib/mealRules";
 import { NoConnection } from "../design/healthUi";
 import { usePlanChanges } from "./planChanges";
 
+// For a page of the Family Meeting that has no answer yet. It asks anew when somebody comes
+// back from the day that they planned, and on a bad line that takes as long as saving it.
+export function LoadingAtTable() {
+  const { running } = usePlanChanges();
+  return (
+    <p role="status" className="meta">
+      {running.some(({ isLate }) => isLate) ? "Loading… What you did on the Meal Plan is not saved yet: keep this page open." : "Loading…"}
+    </p>
+  );
+}
+
 // What came of the last change of the Meal Plan, with the way to take it back, and each
 // change that did not come off. `isAtTable` is for a Meeting, whose page says itself that
 // there is no connection, and stays open: there a press puts away what was read.

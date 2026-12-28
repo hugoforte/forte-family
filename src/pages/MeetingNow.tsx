@@ -13,7 +13,7 @@ import { useAgenda } from "./openAgenda";
 import { linkTo, useCalls, useMeetingPage, useRoom } from "./meetingRoom";
 import { goesWith, ONE_FORM, useMeeting, useMeetingForms, useOpenAction, type Goes, type LookedBack, type MeetingItem, type MeetingNow as Now, type MeetingTasks } from "./openMeeting";
 import { usePlanChanges } from "./planChanges";
-import { PlanSaid } from "./PlanSaid";
+import { LoadingAtTable, PlanSaid } from "./PlanSaid";
 import { ScreenOn } from "./ScreenOn";
 import { PlanSaidAbove, useWeek, WeekAhead, type Week } from "./WeekAhead";
 
@@ -56,7 +56,7 @@ function Content({ isParent }: { isParent: boolean }) {
       <NoConnection saving={(unsent.some(({ error }) => error === null) || isSaving || isPlanning) && "There is no connection. What you wrote is sent as soon as there is one: keep this page open."} />
       <LeftOver now={id} />
       <LeftTask now={id} />
-      {now === undefined ? <p role="status" className="meta">Loading…</p> : now === null ? <Over /> : <UnderWay now={now} isParent={isParent} time={time} />}
+      {now === undefined ? <LoadingAtTable /> : now === null ? <Over /> : <UnderWay now={now} isParent={isParent} time={time} />}
     </>
   );
 }
