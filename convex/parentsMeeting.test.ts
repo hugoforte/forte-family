@@ -119,7 +119,7 @@ describe("the door", () => {
     last: (ctx, caller) => readLast(ctx, caller, PARENTS_KIND),
     past: (ctx, caller) => readPast(ctx, caller, PARENTS_KIND),
     lookBack: (ctx, caller) => readLookBack(ctx, caller, PARENTS_KIND),
-    start: (ctx, caller) => startMeeting(ctx, caller, PARENTS_KIND),
+    start: (ctx, caller) => startMeeting(ctx, caller, {}, PARENTS_KIND),
     ...Object.fromEntries(
       Object.entries({ lines: readLines, record: readRecord, tasks: readTasks, lead: leadMeeting, goOn, end: endMeeting, addLine, changeLine, deleteLine, keepNoWords, bringBack, makeTask, takeBackTask, remove: deleteMeeting }).map(([name, core]) => [
         name,
@@ -670,7 +670,7 @@ describe("a Meeting that starts with all that it can have", () => {
     });
     const asked = await f.t.run(async (ctx) => {
       const { db, count } = counted(ctx);
-      await startMeeting({ ...ctx, db } as unknown as MutationCtx, { kind: "member", member: (await ctx.db.get("members", f.ids.pat))! }, kind);
+      await startMeeting({ ...ctx, db } as unknown as MutationCtx, { kind: "member", member: (await ctx.db.get("members", f.ids.pat))! }, {}, kind);
       return count();
     });
     expect((await rowsOf(f, "meetings")).at(-1)).toMatchObject({ kind, current: "=back" });

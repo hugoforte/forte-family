@@ -70,9 +70,10 @@ export const past = query({
   handler: async (ctx) => await readPast(ctx, await getCaller(ctx), PARENTS_KIND),
 });
 
+// `week` is for the Family Meeting alone, and changes nothing here.
 export const start = mutation({
-  args: {},
-  handler: async (ctx) => await startMeeting(ctx, await getCaller(ctx), PARENTS_KIND),
+  args: { week: v.optional(v.object({ day: v.number(), timeZone: v.string() })) },
+  handler: async (ctx, args) => await startMeeting(ctx, await getCaller(ctx), args, PARENTS_KIND),
 });
 
 export const lead = mutation({

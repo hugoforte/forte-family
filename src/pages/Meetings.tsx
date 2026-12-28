@@ -10,12 +10,14 @@ import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
-import { longDay, nextMeetingText } from "../lib/meetings";
+import { longDay, nextMeetingText, WEEK_NAME } from "../lib/meetings";
 import { AgendaForm } from "./AgendaForm";
 import { Fold } from "./Fold";
 import { PastMeetings, StartMeeting, UnderWay, useNewestMeeting, type Held } from "./HoldMeeting";
 import { linkTo, ROOMS } from "./meetingRoom";
+import { MEETING_PARTS_PATH } from "./MeetingParts";
 import { LookBack } from "./MeetingTasks";
+import { useWeek, WeekAhead } from "./WeekAhead";
 import { askedText, MEETING_DAY_PATH, useAgenda, useOpenAgendaItem, type Agenda, type AgendaItem, type Ask, type Days, type ListedItem } from "./openAgenda";
 
 // The agenda of the Family Meeting: when the next one is, a field to write what one wants
@@ -49,6 +51,8 @@ function Content({ isParent }: { isParent: boolean }) {
   const [isTalkedShown, setIsTalkedShown] = useState(false);
   const talked = useQuery(api.meetings.talked, isTalkedShown ? {} : "skip");
   const [isPastShown, setIsPastShown] = useState(false);
+  const [isWeekShown, setIsWeekShown] = useState(false);
+  const week = useWeek(isWeekShown, back);
   const held = useNewestMeeting();
 
   const inList = (shownTo: ShownTo, items: AgendaItem[] = []): ListedItem[] => items.map((item) => ({ ...item, shownTo }));
@@ -102,6 +106,14 @@ function Content({ isParent }: { isParent: boolean }) {
                 </ul>
               )}
             </div>
+            <Fold name={WEEK_NAME} isOpen={isWeekShown} onToggle={setIsWeekShown}>
+              <WeekAhead week={week} />
+              {isParent && (
+                <Link to={MEETING_PARTS_PATH} className="btn btn-secondary btn-block">
+                  Choose what is shown
+                </Link>
+              )}
+            </Fold>
             {/* The same for everyone who does not open it, whatever is there. */}
             <Fold name={isParent ? "For the Parents first" : "Between you and the Parents"} isOpen={isFirstShown} onToggle={setIsFirstShown}>
               <First agenda={agenda} isParent={isParent}>

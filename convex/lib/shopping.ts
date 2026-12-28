@@ -78,6 +78,14 @@ const openItems = async (ctx: QueryCtx, most: number) =>
     .withIndex("by_status_gotAt", (q) => q.eq("status", "open"))
     .take(most);
 
+// How many Items are to buy, counted up to `most`, for the Family Meeting, and null while
+// the caller's Access is Off. No name of one.
+export async function countToBuy(ctx: QueryCtx, caller: Caller, most: number): Promise<{ count: number; more: boolean } | null> {
+  if (!(await hasFood(ctx, caller))) return null;
+  const { length } = await openItems(ctx, most + 1);
+  return { count: Math.min(length, most), more: length > most };
+}
+
 // The whole list: what is to buy in the order it was put on, and what was got in
 // the last day, the newest first. With what the caller may do with each.
 export async function readList(ctx: QueryCtx, caller: Caller) {

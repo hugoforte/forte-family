@@ -58,7 +58,9 @@ describe("the way to the Shopping List", () => {
   // What an Agent, the Worker or the Activity would import to get at an Item. A new
   // file here is looked at.
   it("is asked for by these files only", () => {
-    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?shopping"/)).toEqual(["lib/proposals.ts", "mcpFood.ts", "members.ts", "seed.ts", "shopping.ts"]);
+    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?shopping"/)).toEqual(["lib/meetingParts.ts", "lib/proposals.ts", "mcpFood.ts", "members.ts", "seed.ts", "shopping.ts"]);
+    // The Family Meeting says how many there are, and no name of one.
+    expect(sources["lib/meetingParts.ts"]).toContain('import { countToBuy } from "./shopping";');
     expect(files(/\b(api|internal)\s*\.\s*shopping\b/)).toEqual([]);
   });
 

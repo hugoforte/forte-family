@@ -8,7 +8,7 @@
 import { ConvexError, type Infer } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { Caller } from "./access";
+import { levelFor, type Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { dropEarlierVersions, keepEarlierVersion } from "./earlierVersions";
 import { notify, parentIds, syncReminder } from "./notify";
@@ -70,6 +70,17 @@ export async function choreFor(ctx: MutationCtx, raw: string, version?: number):
     throw new ConvexError(`The Chore ${chore.title} changed since; look at it again`);
   }
   return chore;
+}
+
+// Whether some Chore waits for a Parent, for the Family Meeting. Not how many: a Child would
+// take off their own, and know the number of the others. No, while their Access is Off.
+export async function waitsToConfirm(ctx: QueryCtx, caller: Caller): Promise<boolean> {
+  if ((await levelFor(ctx, caller, "choresAndRewards")) === "off") return false;
+  const one = await ctx.db
+    .query("chores")
+    .withIndex("by_status", (q) => q.eq("status", "done"))
+    .first();
+  return one !== null;
 }
 
 function requireNotConfirmed(chore: Doc<"chores">) {

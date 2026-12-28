@@ -241,6 +241,8 @@ describe("the first page", () => {
     set({ parents: NOTHING });
     const router = await open();
     await press("Start the Meeting");
+    // It has no week ahead, so nothing is said of the day.
+    expect(calls("start")).toEqual([{}]);
     expect(router.state.location).toMatchObject({ pathname: PAGE, state: { at: "now" } });
     expect(list("The agenda")).toEqual(["About bedtimeFrom Mia Marlowe · We are here", "Money for the trip", "How we improve as a family", "The end"]);
     await press("We talked about it");

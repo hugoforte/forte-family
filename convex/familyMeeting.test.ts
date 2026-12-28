@@ -250,7 +250,8 @@ describe("every function of the Family Meeting itself", () => {
     for (const [name, f] of functions) {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
-      if (args.type !== "any") expect([name, Object.keys(args.value!)]).toEqual([name, []]);
+      // Which day it is where the phone is, which nobody said.
+      if (args.type !== "any") expect([name, Object.keys(args.value!)]).toEqual([name, name === "start" ? ["week"] : []]);
     }
   });
 

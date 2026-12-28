@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
+import { firstName as first, namesMember } from "../../convex/lib/namesInWords";
 import { dayOf } from "../../convex/lib/repeat";
 import { MAX_TASK_TITLE } from "../../convex/lib/taskRules";
 import { PageMessage } from "../design/changedSince";
@@ -73,10 +74,6 @@ export function MakeTask({ tasks, meeting, place, line: { key, text } }: OfLine)
 }
 
 const TITLE = "What is to do?";
-const first = (name: string) => name.split(" ")[0];
-const wordsOf = (text: string) => ` ${(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
-// Also one of two parts, as "Anna-Lena" is, when they are side by side.
-const hasName = (text: string, name: string): boolean => wordsOf(name).trim() !== "" && wordsOf(text).includes(wordsOf(name));
 
 // For whom, by when, and what, with an answer to each before anybody presses. The phone can
 // lie on the table, so it says a name where another form says "Me". `isGone` once the line
@@ -102,7 +99,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
   const dueDay = { next: next.day, tomorrow: today + 1, none: undefined, other: fromDateInput(typed.day) }[typed.by];
   const who = members?.find(({ _id }) => _id === typed.assigneeId);
   const asks = tasks?.add === "propose" || (viewer?.role === "child" && who !== undefined && who._id !== viewer._id);
-  const isNamed = everyone?.some(({ name }) => hasName(typed.title, first(name))) === true;
+  const isNamed = namesMember(typed.title, everyone?.map(({ name }) => name) ?? []);
   const isKnown = Boolean(viewer && members && tasks);
   // While it is on its way that is this one.
   const isMade = !saving && cameOf(tasks, line);
@@ -298,7 +295,7 @@ export function WhoDoesWhat({ tasks, level }: { tasks: Tasks; level: "h2" | "h3"
 }
 
 // The way back from there is to this page (AppShell.tsx): the Meeting goes on meanwhile.
-function TaskLink({ id, title }: { id: string; title: string }) {
+export function TaskLink({ id, title }: { id: string; title: string }) {
   const back = useWayBack();
   return (
     <Link to={pathOf(id)} state={back} dir="auto" className="action-link">

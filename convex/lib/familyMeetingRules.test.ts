@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { END, endOf, following, GO_ON_MS, goesOn, IMPROVE, isUnderWay, LOOK_BACK, lookBackSince, MAX_LINE_TEXT, mayChangeLine, parseLine, parseLineKey, SILENT_MS, START, type LineViewer, type Stop } from "./familyMeetingRules";
+import { END, endOf, following, GO_ON_MS, goesOn, IMPROVE, isFixedPlace, isUnderWay, LOOK_BACK, lookBackSince, MAX_LINE_TEXT, mayChangeLine, parseLine, parseLineKey, SILENT_MS, START, WEEK, type LineViewer, type Stop } from "./familyMeetingRules";
 
 const NOW = Date.UTC(2027, 0, 3, 23);
 
@@ -57,6 +57,21 @@ describe("what comes next", () => {
     expect(following(stops, LOOK_BACK)).toBe(following(stops, START));
     expect(following([{ key: "0", isTalked: false }], LOOK_BACK)).toBe("0");
     expect(following([{ key: "a", isTalked: true }], START)).toBe(IMPROVE);
+  });
+
+  it("is the week ahead after all that somebody brought, when there is something in it", () => {
+    const way = [START];
+    while (way.at(-1) !== END) way.push(following(stops, way.at(-1)!, true));
+    expect(way).toEqual(["", "a", "c", "d", WEEK, IMPROVE, END]);
+    expect(following([], LOOK_BACK, true)).toBe(WEEK);
+    expect(following([], START, true)).toBe(WEEK);
+    // Also from there when nothing is left in it.
+    expect(following(stops, WEEK)).toBe(IMPROVE);
+    expect(following([], IMPROVE, true)).toBe(END);
+  });
+
+  it("is written under at three places besides the Agenda Items", () => {
+    expect([LOOK_BACK, WEEK, IMPROVE, END, START, "a"].filter(isFixedPlace)).toEqual([LOOK_BACK, WEEK, IMPROVE]);
   });
 });
 

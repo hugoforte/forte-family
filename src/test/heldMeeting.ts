@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import type { AccessLevel, Decision } from "../../convex/lib/accessRules";
-import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, lookBackSince, mayChangeLine, parseLine, START, type LineKind } from "../../convex/lib/familyMeetingRules";
+import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, lookBackSince, mayChangeLine, parseLine, START, WEEK, type LineKind } from "../../convex/lib/familyMeetingRules";
 import { isForEveryone, type MeetingDays, type Viewer } from "../../convex/lib/meetingRules";
 import { parseTask } from "../../convex/lib/taskRules";
 import type { Stored } from "./meetingBackend";
@@ -16,8 +16,9 @@ export type StoredLine = { meeting: string; place: string; key: string; kind: Li
 // for it, and `isTouched` once somebody did something with it.
 export type StoredAction = { id: string; meeting: string; line: string; place?: string; title: string; ownerId: string; assigneeId?: string; dueDay?: number; shownTo?: "owner"; stands?: "done" | "chore"; isAsked?: true; isTouched?: true };
 export type OfMeetings = { meetings: StoredMeeting[]; dealt: StoredItem[]; lines: StoredLine[]; actions: StoredAction[] };
-// `childOf` is there for those of the Parents, and gives the name of a Child.
-export type Held = OfMeetings & { items: Stored[]; tasksLevel: AccessLevel; days?: MeetingDays; childOf?: Names };
+// `childOf` is there for those of the Parents, and gives the name of a Child. `hasWeek` when
+// a Standing Item has something.
+export type Held = OfMeetings & { items: Stored[]; tasksLevel: AccessLevel; days?: MeetingDays; childOf?: Names; hasWeek?: boolean };
 type Names = (id: string | undefined) => string | undefined;
 
 const isOn = (meeting: StoredMeeting) => isUnderWay(meeting, Date.now());
@@ -74,7 +75,7 @@ export function answerOfHeld(held: Held, viewer: Viewer, nameOf: Names, what: st
     if (!last || !isOn(last)) return null;
     const items = agendaOf(held, last.id);
     const leader = nameOf(last.leaderId);
-    const isThere = [LOOK_BACK, IMPROVE, END, ...items.map(({ key }) => key)].includes(last.current);
+    const isThere = [LOOK_BACK, ...(held.childOf ? [] : [WEEK]), IMPROVE, END, ...items.map(({ key }) => key)].includes(last.current);
     const { id, startedAt, lastChangeAt, step } = last;
     return { id, startedAt, lastChangeAt, step, ...(leader && { leader }), youLead: last.leaderId === viewer.memberId, mayWrite, ...(isThere && { at: last.current }), items };
   }
@@ -105,7 +106,7 @@ export function answerOfHeld(held: Held, viewer: Viewer, nameOf: Names, what: st
   };
 }
 
-type Sent = { meeting: string; key: string; place: string; item: string; to?: string; step: number; isTalked: boolean; version: number; keepsItems: boolean; line: string; task: string; tasks: string[]; asks: string[]; keepsTasks: boolean };
+type Sent = { week?: unknown; hasWeek?: boolean; meeting: string; key: string; place: string; item: string; to?: string; step: number; isTalked: boolean; version: number; keepsItems: boolean; line: string; task: string; tasks: string[]; asks: string[]; keepsTasks: boolean };
 let started = 0;
 let tasksMade = 0;
 
@@ -119,7 +120,7 @@ export function changeHeld(held: Held, viewer: Viewer, what: string, args: Sent)
     const last = newest(held);
     if (last && isOn(last)) return ALREADY;
     if (last && goesOn(last, now)) change(last.id, { endedAt: undefined, leaderId: viewer.memberId, lastChangeAt: now, step: last.step + 1 });
-    else held.meetings = [...held.meetings, { id: `meeting${++started}`, startedAt: now, lastChangeAt: now, leaderId: viewer.memberId, current: lookedBackAt(held).length > 0 ? LOOK_BACK : following(agendaOf(held, ""), START), step: 1 }];
+    else held.meetings = [...held.meetings, { id: `meeting${++started}`, startedAt: now, lastChangeAt: now, leaderId: viewer.memberId, current: lookedBackAt(held).length > 0 ? LOOK_BACK : following(agendaOf(held, ""), START, args.week !== undefined && held.hasWeek === true), step: 1 }];
     return DONE;
   }
   const meeting = meetingOf(held, args.meeting);
@@ -156,7 +157,7 @@ export function changeHeld(held: Held, viewer: Viewer, what: string, args: Sent)
     if (args.step !== meeting.step) return ALREADY;
     const stops = agendaOf(held, id);
     if (args.isTalked && stops.some(({ key }) => key === meeting.current)) dealWith(meeting.current);
-    change(id, { current: args.to ?? following(stops, meeting.current), step: meeting.step + 1, lastChangeAt: now });
+    change(id, { current: args.to ?? following(stops, meeting.current, args.hasWeek === true && !held.childOf), step: meeting.step + 1, lastChangeAt: now });
     return DONE;
   }
   if (what === "addLine") {
