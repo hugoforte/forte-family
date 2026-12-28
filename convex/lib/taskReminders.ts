@@ -16,11 +16,11 @@
 // list says the same.
 import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
-import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { hasDevice } from "./notify";
-import { vapid, type PushMessage, type TaskNotice } from "./pushConfig";
+import { sendsByItself, vapid, type PushMessage, type TaskNotice } from "./pushConfig";
 import { atMinutes, dayOf, isTimeZone } from "./repeat";
 import { dueBetween, dueOnDay, lateOnDay, membersOnce, momentOf, requireViewer, stillGivenTo } from "./taskAccess";
 import { LOOKS_EVERY, MORNINGS, noticeOf } from "./taskNotices";
@@ -101,7 +101,7 @@ export async function changeReminders(ctx: MutationCtx, asking: Caller, asked: P
   if (row) await ctx.db.patch("taskReminders", row._id, what);
   else await ctx.db.insert("taskReminders", { memberId: member._id, ...UNSET, ...what });
   // What is due before the next look is told on time too.
-  if (what.toldUntil !== undefined && sendsAny()) await tellDue(ctx, (await rowOf(ctx, member._id))!, LOOKS_EVERY);
+  if (what.toldUntil !== undefined && sendsByItself()) await tellDue(ctx, (await rowOf(ctx, member._id))!, LOOKS_EVERY);
   return await readReminders(ctx, asking);
 }
 
@@ -115,13 +115,9 @@ export async function forgetRemindersOf(ctx: MutationCtx, memberId: MemberId): P
 const send = async (ctx: MutationCtx, memberId: MemberId, tasks: TaskNotice) =>
   await ctx.scheduler.runAfter(0, internal.pushNode.send, { memberIds: [memberId], tasks });
 
-// Not where made-up data is allowed: a restore drill puts the Family's data there
-// for a while, and none of it may send a push.
-const sendsAny = (): boolean => env.ALLOW_DEMO_SEED !== "true" && vapid() !== null;
-
 // Every quarter of an hour.
 export async function lookForDue(ctx: MutationCtx): Promise<void> {
-  if (!sendsAny()) return;
+  if (!sendsByItself()) return;
   const members = membersOnce(ctx);
   for (const row of await allRows(ctx)) {
     await tellMorning(ctx, row, members);
@@ -166,7 +162,7 @@ export async function tellNow(ctx: MutationCtx, memberId: MemberId): Promise<voi
 // nothing to tell. One job does for all of a Member's that are due at one minute, so
 // whoever changes many hands them over together.
 export async function noteDue(ctx: MutationCtx, ...tasks: readonly Doc<"tasks">[]): Promise<void> {
-  if (!sendsAny()) return;
+  if (!sendsByItself()) return;
   const now = Date.now();
   const minutes = new Map<MemberId, Set<number>>();
   for (const task of tasks) {

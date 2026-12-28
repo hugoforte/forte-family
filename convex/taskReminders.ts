@@ -5,6 +5,7 @@
 import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
+import { lookForMeeting } from "./lib/meetingReminders";
 import { taskNoticeValidator } from "./lib/pushConfig";
 import { changeReminders, forgetTaken as forget, lookForDue, readReminders, tellGiven, tellNow, toSend as whatToSend } from "./lib/taskReminders";
 
@@ -26,10 +27,14 @@ export const change = mutation({
   handler: async (ctx, args) => await changeReminders(ctx, await getCaller(ctx), args),
 });
 
-// Every quarter of an hour (crons.ts).
+// Every quarter of an hour (crons.ts). It is the one look for all that has its time then: of
+// the Family Meeting it sees only whether one is near.
 export const look = internalMutation({
   args: {},
-  handler: async (ctx) => await lookForDue(ctx),
+  handler: async (ctx) => {
+    await lookForDue(ctx);
+    await lookForMeeting(ctx);
+  },
 });
 
 // At a minute at which something is due, between two looks.

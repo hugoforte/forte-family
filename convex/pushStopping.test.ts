@@ -11,6 +11,9 @@ import { createServer as createPlainServer, type AddressInfo, type Server as Pla
 import webpush from "web-push";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import type { MeetingNotice, PushMessage } from "./lib/pushConfig";
+import { dayOf, minutesOfDay, weekdayOf } from "./lib/repeat";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
 // How the service answers a device, by the path of its address:
@@ -125,8 +128,21 @@ async function soon(look: () => void) {
 // For whole tests: on a busy PC it takes seconds alone to load web-push for the first.
 const LIMIT = { timeout: 120_000 };
 
+// There is a Family Meeting in half an hour, and the Child wants its Reminder.
+async function meetingSoon(t: ReturnType<typeof newTest>, memberId: Id<"members">) {
+  const at = Date.now() + 30 * 60_000;
+  const [day, minutes] = [dayOf(at, "UTC"), minutesOfDay(at, "UTC")];
+  await t.run(async (ctx) => {
+    await ctx.db.insert("meetingSettings", { weekday: weekdayOf(day), minutes, timeZone: "UTC", leftOut: [], version: 1 });
+    await ctx.db.insert("meetingReminders", { memberId, isOn: true });
+  });
+  return { meeting: { day } };
+}
+
 // Sends the message to a Child's devices, one for each answer.
-async function sending(...given: Answer[]) {
+const sending = async (...given: Answer[]) => await sendingWhat(async () => ({ message }), given);
+
+async function sendingWhat(what: (t: ReturnType<typeof newTest>, childId: Id<"members">) => Promise<{ message: PushMessage } | { meeting: MeetingNotice }>, given: Answer[]) {
   const t = newTest();
   const { asChild, childId } = await familyWithParentAndChild(t);
   for (const [i, answer] of given.entries()) {
@@ -135,7 +151,7 @@ async function sending(...given: Answer[]) {
   }
   const devices = await t.query(internal.push.subscriptionsFor, { memberIds: [childId] });
   let end: string | undefined;
-  void t.action(internal.pushNode.send, { memberIds: [childId], message }).then(
+  void t.action(internal.pushNode.send, { memberIds: [childId], ...(await what(t, childId)) }).then(
     () => (end = "done"),
     (err: Error) => (end = err.message),
   );
@@ -151,6 +167,19 @@ async function sending(...given: Answer[]) {
     },
   };
 }
+
+describe("the Reminder of the Family Meeting", LIMIT, () => {
+  it("is sent again only to a service that cannot have it: two of one Meeting are one too many", async () => {
+    const push = await sendingWhat(meetingSoon, ["nothing", "no way in", 201]);
+    await soon(() => expect(got.map(({ path }) => path).sort()).toEqual([pathOf(1), pathOf(3)]));
+    await soon(() => expect(read).toEqual({ [pathOf(3)]: "all of it" }));
+    // The one that answered is over, and the other two still wait.
+    await soon(() => expect(got.find(({ path }) => path === pathOf(3))!.closed && sockets.size).toBe(2));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await soon(() => expect(push.end()).toContain("A push failed for 1 of 3 devices on try 1: no answer"));
+    expect(await push.again()).toEqual([{ attempt: 2, devices: [2] }]);
+  });
+});
 
 describe("a push of Chores", LIMIT, () => {
   it.each(["nothing", "drips", "breaks off"] as const)("ends after 10 seconds when the push service answers so: %s, and is not sent again, for the service may have it", async (answer) => {

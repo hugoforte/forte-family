@@ -9,6 +9,7 @@ import { requireMember } from "./lib/access";
 import { MAX_OPEN_CHORES } from "./lib/chores";
 import { resyncDoseReminders } from "./lib/doseReminders";
 import { choreRecipients, MAX_DEVICES, MAX_REMINDERS_PER_CHORE, notify, sendTo, syncReminder } from "./lib/notify";
+import { beginMeetingRemindersAgain } from "./lib/meetingReminders";
 import { isPushEndpoint, vapid } from "./lib/pushConfig";
 import { beginAgain } from "./lib/taskReminders";
 
@@ -183,7 +184,8 @@ export const forget = internalMutation({
 
 // Sets every open Chore's Reminder again, and every Dose's: after a restore,
 // whose Backup has the Reminders but not their scheduled jobs. Those of Tasks
-// need no job, and begin again from now. Says how many open Chores there were.
+// and of the Family Meeting need no job, and begin again from now. Says how many
+// open Chores there were.
 export const resyncReminders = internalMutation({
   args: {},
   returns: v.number(),
@@ -195,6 +197,7 @@ export const resyncReminders = internalMutation({
     for (const chore of open) await syncReminder(ctx, chore._id);
     await resyncDoseReminders(ctx);
     await beginAgain(ctx);
+    await beginMeetingRemindersAgain(ctx);
     return open.length;
   },
 });
