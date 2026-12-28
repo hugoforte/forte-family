@@ -119,6 +119,13 @@ describe("a Child", () => {
     expect(agenda.asked.filter((name) => name.startsWith("parentsMeeting"))).toEqual([]);
   });
 
+  it("goes from the Reminder of the Family Meeting to the agenda, as a Parent does", () => {
+    for (const viewer of [theo, dana]) {
+      expect(show(viewer, "/meetings/today").state.location.pathname).toBe("/meetings");
+      cleanup();
+    }
+  });
+
   it("who opens a past one by its ID reads that there is none", () => {
     show(theo, "/meetings/past/p1");
     expect(text()).toContain("There is no such Meeting");

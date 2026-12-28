@@ -27,7 +27,7 @@ It is the same thing as a Family Meeting in every other way: an agenda, one who 
 - **The way in is behind "For the Parents first"** on the page of the agenda, which is closed too, and looks the same whether or not a Meeting is under way. Neither Home nor the page of the Family Meeting says a word of it.
 - **What is typed in one Meeting is never on a page of the other.** Each kind has its own memory above the pages. The question at a sign-out says "a Meeting".
 - **Every Parent reads all of it, also who becomes a Parent later**, and the page says that where the Parents write. A Member is a Parent or not, and a second rule about who was one when would be one to forget. Who is no Parent any more has nothing of it from then on. A Parent alone can hold one: it is a place to think, and the other one reads it later.
-- **No line in the Activity, and no notice.** The Activity is for Parents alone, but a notice shows on a locked phone. Whoever starts one tells the other.
+- **No line in the Activity, and no notice.** The Activity is for Parents alone, but a notice shows on a locked phone. Whoever starts one tells the other. The Reminder is that of the Family Meeting alone. A Parents' Meeting that is under way, or was held that day, neither stops it nor moves it: a Reminder that did not come would tell a Child why.
 - **No numbers and no list about a child.** The page has the same parts and words as that of the Family Meeting, and one sentence more: "Write it so that your child could read it one day."
 - **No Agent, that of a Parent included**, and no tool of the MCP server.
 - **The Backup has it**, as it has everything, and whoever has the key to it can read it. The test deployment and previews have one made-up Parents' Meeting.
