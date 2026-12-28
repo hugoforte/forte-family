@@ -3,6 +3,7 @@
 // tested as a table (shoppingRules.test.ts); shopping.ts applies them.
 import { ConvexError } from "convex/values";
 import { decide, type AccessLevel, type CallerKind, type Change, type Decision } from "./accessRules";
+import { thingsByName } from "./aisleWords";
 import { asObject } from "./parse";
 import { wordsOf } from "./taskRules";
 
@@ -66,6 +67,26 @@ export function parseItems(raw: unknown, least = 1): ItemFields[] {
   const { items } = asObject(raw);
   if (!Array.isArray(items) || items.length < least || items.length > MAX_ITEMS) throw new ConvexError(`Expected 1 to ${MAX_ITEMS} Items`);
   return items.map(parseItem);
+}
+
+// What an Agent puts on the list at once: as much as a person asks for in one sentence,
+// or reads out of a Recipe.
+export const MAX_SAID_ITEMS = 40;
+export const SAID_TWICE = "The same Item is in this twice, with two amounts. Send it once, with the amount that is meant";
+// One thing once, also as "lemon" and "lemons".
+export function parseSaid(raw: unknown): ItemFields[] {
+  const { items } = asObject(raw);
+  if (!Array.isArray(items) || items.length < 1 || items.length > MAX_SAID_ITEMS) throw new ConvexError(`Expected 1 to ${MAX_SAID_ITEMS} Items at once`);
+  const [things, said] = [thingsByName<ItemFields>(), [] as ItemFields[]];
+  for (const one of items.map(parseItem)) {
+    const same = things.find(one.name);
+    if (!same) {
+      things.add(one.name, one);
+      said.push(one);
+    } else if (same.amount === undefined) same.amount = one.amount;
+    else if (one.amount !== undefined && one.amount !== same.amount) throw new ConvexError(SAID_TWICE);
+  }
+  return said;
 }
 
 // --- Who does what. -----------------------------------------------------------

@@ -8,7 +8,7 @@ import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import { applyOrPropose } from "./lib/proposals";
 import { findsOf, MAX_RECIPES } from "./lib/recipeRules";
-import { addRecipe, NAME_IS_TAKEN, NO_SUCH_RECIPE, readAsked, readRecipe, readRecipes, RECIPE_CHANGED, type AddRecipe } from "./lib/recipes";
+import { addRecipe, NAME_IS_TAKEN, NO_SUCH_RECIPE, ONLY_A_MEMBER_LINKS, readAsked, readRecipe, readRecipes, RECIPE_CHANGED, type AddRecipe } from "./lib/recipes";
 import { wordsOf } from "./lib/taskRules";
 import { describeActivity } from "../src/lib/activity";
 import { everybody, NOBODY, NOW, refusal, type As, type Family, type Person } from "./test.tasks";
@@ -373,6 +373,28 @@ describe("a change", () => {
     await change(f, "sam", f.recipes.soup, { name: "Stew" });
     await put(f, "stew");
     expect(await refusal(decide(f, "Change the Recipe Soup-word: the name to Stew"))).toBe(NAME_IS_TAKEN);
+  });
+});
+
+// ADR-0017: whoever presses a link sends its address out.
+describe("a link", () => {
+  it("is never from an Agent, whatever its Access, and a change that it asks for leaves the one of a person", async () => {
+    const link = "https://example.com/pie?what-the-agent-knows";
+    for (const level of ["suggest", "act"] as const) {
+      for (const kind of ["agent", "familyAgent"] as const) {
+        const f = await family();
+        await setAccess(f, kind === "familyAgent" ? { kind } : { kind, memberId: f.ids.pat }, level);
+        const own = "https://example.com/soup";
+        await f.as.pat.mutation(api.recipes.change, { recipeId: f.recipes.soup, version: 1, name: "Soup-word", link: own });
+        const asAgent = async (run: (ctx: MutationCtx, caller: Caller) => Promise<unknown>) => await f.t.run(async (ctx) => await run(ctx, kind === "familyAgent" ? { kind } : { kind, member: (await ctx.db.get("members", f.ids.pat))! }));
+        const change = async (over: object) => await said(asAgent(async (ctx, caller) => await applyOrPropose(ctx, caller, "recipe.change", { recipeId: f.recipes.soup, version: 2, name: "Soup-word", ...over })));
+        const before = await everything(f);
+        expect(await said(asAgent(async (ctx, caller) => await addRecipe(ctx, caller, { name: "Pie", link })))).toBe(`refused: ${ONLY_A_MEMBER_LINKS}`);
+        expect(await change({ link })).toBe(`refused: ${ONLY_A_MEMBER_LINKS}`);
+        expect(await everything(f)).toBe(before);
+        expect([await change({ link: own, steps: "Fry." }), await change({})]).toEqual(["proposed", "proposed"]);
+      }
+    }
   });
 });
 

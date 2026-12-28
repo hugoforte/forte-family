@@ -98,8 +98,16 @@ export function Access({ viewer }: { viewer: Doc<"members"> }) {
                   <label htmlFor={`access-${area}`} className="row-title">
                     {AREA_NAMES[area]}
                   </label>
-                  {row.actsAs && row.actsAs[area] !== row.levels[area] && (
-                    <p className="meta-minor">acts as {ACCESS_LEVEL_NAMES[row.actsAs[area]]}</p>
+                  {row.asksAgain?.includes(area) ? (
+                    <>
+                      <p className="meta-minor">Chosen before Agents had tools for {AREA_NAMES[area]}, so it counts as Off.</p>
+                      <button type="button" disabled={saving !== null} onClick={() => void change(area, row.levels[area])} className="btn btn-quiet">
+                        Let it have {ACCESS_LEVEL_NAMES[row.levels[area]]} in {AREA_NAMES[area]}
+                      </button>
+                    </>
+                  ) : (
+                    row.actsAs &&
+                    row.actsAs[area] !== row.levels[area] && <p className="meta-minor">acts as {ACCESS_LEVEL_NAMES[row.actsAs[area]]}</p>
                   )}
                 </div>
                 <select

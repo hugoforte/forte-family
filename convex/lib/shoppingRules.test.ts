@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import { ACCESS_LEVELS } from "./accessRules";
-import { again, AGAIN_MS, askAs, decideItem, GOT_SHOWN_MS, isGotLately, mayTick, MAX_AGAIN, MAX_ITEM_AMOUNT, MAX_ITEM_NAME, MAX_ITEMS, OFTEN, parseGotIds, parseItem, parseItems, putOn, takenOff, ticked, toForget, type Asker, type Item } from "./shoppingRules";
+import { again, AGAIN_MS, askAs, decideItem, GOT_SHOWN_MS, isGotLately, mayTick, MAX_AGAIN, MAX_ITEM_AMOUNT, MAX_ITEM_NAME, MAX_ITEMS, MAX_SAID_ITEMS, OFTEN, parseGotIds, parseItem, parseItems, parseSaid, putOn, SAID_TWICE, takenOff, ticked, toForget, type Asker, type Item } from "./shoppingRules";
 
 const NOW = Date.UTC(2027, 0, 4, 12);
 const DAY = 24 * 60 * 60_000;
@@ -57,6 +57,24 @@ describe("what an Item may say", () => {
   it("takes the ids of Got Items and nothing else", () => {
     expect(parseGotIds(["a", "b", "a"])).toEqual(["a", "b"]);
     for (const raw of [undefined, "a", [7], [""], Array.from({ length: MAX_ITEMS + 1 }, (_, i) => `i${i}`)]) expect(refusal(() => parseGotIds(raw))).toBe("Expected the ids of Items");
+  });
+});
+
+describe("what an Agent sends of one sentence", () => {
+  const said = (...items: unknown[]) => parseSaid({ items });
+  it("has one thing once, as one or as many of it, with the amount that one of them has", () => {
+    expect(said({ name: "Lemon" }, { name: "Milk", amount: "1 l" }, { name: "lemons", amount: "2" }, { name: "MILK" }, { name: "milk", amount: "1 l" })).toEqual([{ name: "Lemon", amount: "2" }, { name: "Milk", amount: "1 l" }]);
+    // Two things, for all that the list of words knows.
+    expect(said({ name: "Pepper" }, { name: "Peppers" })).toHaveLength(2);
+  });
+
+  it("is refused whole with two amounts of one thing, when an Item is wrong, and with none or too many", () => {
+    expect(refusal(() => said({ name: "Lemon", amount: "2" }, { name: "Lemons", amount: "3" }))).toBe(SAID_TWICE);
+    expect(refusal(() => said({ name: "Milk" }, { name: "" }))).toBe("An Item needs a name");
+    const count = `Expected 1 to ${MAX_SAID_ITEMS} Items at once`;
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `Item ${i}` }));
+    expect(said(...many(MAX_SAID_ITEMS))).toHaveLength(MAX_SAID_ITEMS);
+    for (const items of [[], many(MAX_SAID_ITEMS + 1), "Milk", undefined]) expect(refusal(() => parseSaid({ items }))).toBe(count);
   });
 });
 

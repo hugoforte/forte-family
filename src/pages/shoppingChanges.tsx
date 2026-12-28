@@ -8,6 +8,7 @@ import type { ToList } from "../../convex/lib/mealRules";
 import type { BringIn, Kept } from "../../convex/lib/shopping";
 import { parseItem, takesAmount, type ItemFields } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
+import type { Go } from "../lib/agentsGo";
 import { userMessage } from "../lib/errors";
 import { PLAN_LIST_PATH } from "../lib/mealPlan";
 import type { Unsaved } from "./openForm";
@@ -69,6 +70,8 @@ type State = {
   // and what came of the last one.
   bringing: string | null;
   arrived: (Came & { from: string }) | null;
+  // The Agent (Go in agentsGo.ts) whose Items are on their way off the list.
+  taking: string | null;
   // What came of the last thing done, and what did not come of it.
   news: string | null;
   problem: string | null;
@@ -76,7 +79,7 @@ type State = {
   said: string;
 };
 const NOTHING: Typed = { name: "", amount: "" };
-const NONE: State = { held: new Map(), added: [], typed: NOTHING, isAdding: false, isFinishing: false, pasted: "", bringing: null, arrived: null, news: null, problem: null, said: "" };
+const NONE: State = { held: new Map(), added: [], typed: NOTHING, isAdding: false, isFinishing: false, pasted: "", bringing: null, arrived: null, taking: null, news: null, problem: null, said: "" };
 
 type Ways = {
   // With hasMoved, the row came under the finger that moment, and the tap does not
@@ -96,6 +99,8 @@ type Ways = {
   // `over` is for how many lines the page saw no room, and `from` is its address.
   bringIn: (items: ItemFields[], over: number, from: string, about?: About) => void;
   takeBack: () => void;
+  // Off the list with what an Agent put there in one go. `whose` is for what is said of it.
+  takeOff: (go: Go<OpenItem>, whose: string) => void;
   say: (said: { news: string } | { problem: string } | null) => void;
 };
 // `isSending` while a change waits to be saved, which what is only typed does not.
@@ -108,7 +113,7 @@ export function useShoppingChanges(): Changes {
   if (!changes) throw new Error("Changes of the Shopping List need their provider above them");
   return changes;
 }
-export const useUnsavedShopping = (): Pick<Changes, "unsaved" | "close" | "hasNew" | "hasTicks" | "hasPasted" | "bringing"> | null => useContext(Context);
+export const useUnsavedShopping = (): Pick<Changes, "unsaved" | "close" | "hasNew" | "hasTicks" | "hasPasted" | "bringing" | "taking"> | null => useContext(Context);
 
 // Whether the keyboard is on the row of an Item, which must not go from under it.
 const isInUse = (itemId: string) => {
@@ -357,6 +362,14 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
           (err: unknown) => put({ bringing: null, problem: `${isPasted(from) ? "Your list is" : "The Ingredients are"} not taken back. ${userMessage(err)}` }),
         );
       },
+      takeOff: ({ key, items }, whose) => {
+        if (now.current.taking !== null) return;
+        put({ taking: key, news: null, problem: null });
+        send.current.takeBack({ came: items.map(({ _id, version }) => ({ itemId: _id, version })) }).then(
+          ({ gone, stays }) => put({ taking: null, news: `${itemsText(gone)} of ${whose} left the list.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since.` : ""}` }),
+          (err: unknown) => put({ taking: null, problem: `The Items of ${whose} are still on the list. ${userMessage(err)}` }),
+        );
+      },
       say: (said) => put({ news: null, problem: null, ...said }),
       close: () => put(NONE),
     };
@@ -367,8 +380,9 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
     const hasNew = state.added.length > 0 || state.typed.name.trim() !== "";
     const isBringing = state.bringing !== null;
     const hasPasted = state.pasted.trim() !== "";
-    const isSending = hasTicks || isBringing || state.added.some(({ error }) => error === null);
-    return { ...state, ...ways, hasTicks, hasNew, hasPasted, isBringing, isSending, unsaved: hasTicks || hasNew || hasPasted || isBringing };
+    const isTaking = state.taking !== null;
+    const isSending = hasTicks || isBringing || isTaking || state.added.some(({ error }) => error === null);
+    return { ...state, ...ways, hasTicks, hasNew, hasPasted, isBringing, isSending, unsaved: hasTicks || hasNew || hasPasted || isBringing || isTaking };
   }, [state, ways]);
   const { unsaved } = value;
   useEffect(() => {

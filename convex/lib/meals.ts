@@ -179,6 +179,16 @@ export async function readPlan(ctx: QueryCtx, caller: Caller, first: number) {
   } satisfies { plan: Decision; change: Decision; takeOff: Decision } & Record<string, unknown>;
 }
 
+// The one Meal of a slot, for whoever wants to plan something there.
+export async function readMeal(ctx: QueryCtx, caller: Caller, place: MealPlace): Promise<{ seen: SeenMeal; food: Food; name: string; who: Eating } | null> {
+  await requireAccess(ctx, caller, "food", "read");
+  const row = await mealAt(ctx, place);
+  if (!row) return null;
+  const { kind, recipeId, words, name } = (await named(ctx, [row]))[0];
+  const food: Food = isFixed(kind) ? { kind } : recipeId ? { kind: "recipe", recipeId } : { kind: "words", words: words ?? name };
+  return { seen: { mealId: row._id, version: row.version }, food, name, who: { eaters: row.eaters, servings: row.servings } };
+}
+
 // --- What the Meals need, and which of them are on the Shopping List. ------------
 
 type Mark = Doc<"mealsListed">;
@@ -190,7 +200,7 @@ const isOfNow = (mark: Pick<Mark, "recipeId"> | undefined, { recipeId }: Pick<Me
 // When Meals went on the list last. What was at home before is used up by them, until that
 // is taken back: only that makes this an earlier one. So it goes by each mark there is,
 // also of a Meal that is over, off the plan or another one by now, and a mark is cleared
-// away only when there is a later one.
+// away only when there are two later presses.
 const lastOf = (marks: Iterable<Mark>): number | undefined => [...marks].reduce<number | undefined>((last, { at }) => Math.max(last ?? at, at), undefined);
 export const lastListed = async (ctx: QueryCtx) => lastOf((await allMarks(ctx)).values());
 
@@ -265,13 +275,14 @@ const idsOf = (mark: Mark | null) => (mark?.listedAs ? { listedAs: mark.listedAs
 // They are on the Shopping List now. No two presses have the same time, which tells them
 // apart.
 export async function markListed(ctx: MutationCtx, seen: readonly Seen[], now: number): Promise<ListedMeal[]> {
-  const at = Math.max(now, ((await lastListed(ctx)) ?? 0) + 1);
+  const before = (await lastListed(ctx)) ?? 0;
+  const at = Math.max(now, before + 1);
   for (const { meal, needs, mark } of seen) {
     const row = { ...idsOf(mark), mealId: meal._id, recipeId: needs.recipeId, print: needs.print, at };
     if (mark) await ctx.db.replace("mealsListed", mark._id, { ...row, was: { recipeId: mark.recipeId, print: mark.print, at: mark.at } });
     else await ctx.db.insert("mealsListed", row);
   }
-  await clearMarks(ctx, now);
+  await clearMarks(ctx, now, before);
   return seen.map(({ meal }) => ({ mealId: meal._id, at }));
 }
 
@@ -285,8 +296,11 @@ async function keepListed(ctx: MutationCtx, was: string, mealId: Id<"meals">): P
 // Of Meals that are over, and of those off the plan that would be: until then somebody can
 // bring one back. The page puts Meals of the next PLAN_DAYS on the list.
 const COMES_BACK_MS = (PLAN_DAYS + 2) * 24 * 60 * 60_000;
-async function clearMarks(ctx: MutationCtx, now: number): Promise<void> {
+// Those of the press before this one stay (`before`): it is the last one again when this one
+// is taken back.
+async function clearMarks(ctx: MutationCtx, now: number, before: number): Promise<void> {
   for (const { _id, mealId, at } of (await allMarks(ctx)).values()) {
+    if (at >= before) continue;
     const meal = await ctx.db.get("meals", mealId);
     if (meal ? isOver(meal.day, now) : at < now - COMES_BACK_MS) await ctx.db.delete("mealsListed", _id);
   }
@@ -389,6 +403,13 @@ async function openedMeal(ctx: QueryCtx, seen: SeenMeal): Promise<Meal> {
   if (row.version !== seen.version) throw new ConvexError(MEAL_CHANGED);
   return row;
 }
+// To change what there is to eat, or who eats, while that is still ahead. A Proposal can be
+// older than the day.
+async function mealAhead(ctx: QueryCtx, seen: SeenMeal): Promise<Meal> {
+  const row = await openedMeal(ctx, seen);
+  requirePlanDay(row.day, Date.now());
+  return row;
+}
 const asPlace = ({ day, slot }: Meal): MealPlace => ({ day, slot: slot as MealPlace["slot"] });
 const parseSeen = (raw: unknown): SeenMeal => {
   const { mealId, version } = asObject(raw);
@@ -451,10 +472,11 @@ const change: ProposalKind<ChangeMeal> = {
     if (food === undefined && who === undefined) throw new ConvexError("Say what changes: the food, or who eats");
     return { ...parseSeen(raw), ...(food !== undefined && { food: parseFood(food) }), ...(who !== undefined && { who: parseEating(who) }) };
   },
+  check: async (ctx, args) => void (await mealAhead(ctx, args)),
   summarize: async (args, ctx) => await changeInWords(ctx, args, "Change"),
   // No line in the Activity: that of an Agent always has the one of its Proposal.
   apply: async (ctx, args, caller) => {
-    const row = await openedMeal(ctx, args);
+    const row = await mealAhead(ctx, args);
     const eaters = args.who === undefined ? { eaters: row.eaters, servings: row.servings } : await eatersOf(ctx, args.who);
     const dish = args.food && (await dishOf(ctx, args.food));
     const isOther = dish !== undefined && !isSameFood(row, dish);

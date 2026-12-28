@@ -7,6 +7,7 @@
 // It gives what the app keeps, and nothing else that a page says: no picture, no
 // description, no review, and no claim of what somebody can eat (ADR-0017).
 import { MAX_INGREDIENTS, MAX_RECIPE_NAME, MAX_SERVINGS, MAX_STEPS, type RecipeFields } from "./recipeRules";
+import { seen } from "./seen";
 
 export type FoundRecipe = Pick<RecipeFields, "name" | "servings" | "time" | "ingredients" | "steps">;
 
@@ -30,10 +31,8 @@ function signOf(whole: string, name: string): string {
   return (Object.hasOwn(SIGNS, name) ? SIGNS[name] : undefined) ?? (letter ? (letter + ACCENTS[accent]).normalize("NFC") : whole);
 }
 
-// Signs that nobody sees, which could hide words from whoever reads: those of no width,
-// those that turn the text after them around, of control, of private use, and half ones.
-const UNSEEN = /(?![\n\t])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Co}\p{Cs}\p{Cn}]/gu;
-const seen = (text: string): string => text.replace(/\r\n?/g, "\n").replace(UNSEEN, "").replaceAll("\u2044", "/");
+// With the slash of a fraction as a plain one.
+const seenText = (text: string): string => seen(text).replaceAll("\u2044", "/");
 
 const withoutTags = (text: string): string =>
   text
@@ -46,8 +45,8 @@ const withoutTags = (text: string): string =>
 // twice. What still looks like the beginning of a tag after that loses its "<".
 function plain(raw: unknown): string {
   let text = typeof raw === "string" ? raw : typeof raw === "number" ? String(raw) : "";
-  for (let i = 0; i < 2; i++) text = withoutTags(seen(text)).replace(/&(#\d{1,7}|#x[\da-f]{1,6}|[a-z][a-z\d]{1,9});/gi, signOf);
-  return withoutTags(seen(text)).replace(/<(?=[a-z/!?])/gi, "");
+  for (let i = 0; i < 2; i++) text = withoutTags(seenText(text)).replace(/&(#\d{1,7}|#x[\da-f]{1,6}|[a-z][a-z\d]{1,9});/gi, signOf);
+  return withoutTags(seenText(text)).replace(/<(?=[a-z/!?])/gi, "");
 }
 
 const oneLine = (raw: unknown): string => plain(raw).replace(/\s+/g, " ").trim();
