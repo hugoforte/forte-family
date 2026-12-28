@@ -298,11 +298,12 @@ describe("when the Family meets by itself", () => {
   });
 
   it("one of the day before that is over does not count, nor one that nobody ended", async () => {
-    for (const over of [{ endedAt: at(18, 0, -1) }, {}]) {
+    // At eight in the evening it is the next day already by UTC.
+    for (const over of [{ endedAt: at(21, 0, -1) }, {}]) {
       service.got = [];
       vi.setSystemTime(at(12));
       const f = await reminded();
-      await held(f, at(17, 0, -1), over);
+      await held(f, at(20, 0, -1), over);
       await clockTo(f, at(23));
       expect(got()).toEqual([`Sun 16:00 on 1: ${AT_FIVE}`]);
     }
