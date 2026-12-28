@@ -114,14 +114,22 @@ describe("decide for a Child", () => {
     }
   });
 
+  it("lets a Child at Act only do their own part in Notes, and a Parent anything", () => {
+    const notes = { area: "notes", child: true } as const;
+    expect(decide("member", "act", "doOwn", notes)).toBe("allow");
+    for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
+      expect(decide("member", "act", change, notes)).toBe("propose");
+      expect(decide("member", "act", change, plain)).toBe("allow");
+    }
+  });
+
   it("still refuses at See and proposes everything at Suggest", () => {
     expect(decide("member", "see", "doOwn", child)).toBe("refuse");
     expect(decide("member", "suggest", "doOwn", child)).toBe("propose");
     expect(decide("member", "act", "read", child)).toBe("allow");
   });
 
-  it("changes nothing in other Areas, or for a Parent", () => {
-    expect(decide("member", "act", "add", { area: "notes", child: true })).toBe("allow");
+  it("changes nothing for a Parent", () => {
     expect(decide("member", "act", "add", { area: "choresAndRewards", child: false })).toBe("allow");
     expect(decide("agent", "act", "add", { area: "choresAndRewards", child: false })).toBe("allow");
   });

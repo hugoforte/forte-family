@@ -45,7 +45,9 @@ describe("the way to a table of Tasks", () => {
     expect(importers("meetingTasks").sort()).toEqual(["lib/familyMeeting.ts", "lib/tasks.ts"]);
     expect(sources["lib/meetingTasks.ts"].match(/import \{([^}]*)\} from "\.\/taskAccess"/)?.[1].trim()).toBe("isTaskThere, taskForEveryone, taskForParents, type TaskForEveryone");
     expect(sources["lib/familyMeeting.ts"].match(/import \{([^}]*)\} from "\.\/taskAccess"/)?.[1].trim()).toBe("mayAddTasks, NO_SUCH_TASK, type AtTable, type TaskForEveryone");
-    expect(importers("taskAccess").sort()).toEqual(["lib/familyMeeting.ts", "lib/meetingParts.ts", "lib/meetingTasks.ts", "lib/projectTemplates.ts", "lib/projects.ts", "lib/taskImports.ts", "lib/taskReminders.ts", "lib/tasks.ts", "projectTemplates.ts", "projects.ts", "tasks.ts"]);
+    // Of a Member who leaves, the Notes go or stay by the rule of the Tasks.
+    expect(sources["lib/notes.ts"].match(/import \{([^}]*)\} from "\.\/taskAccess"/)?.[1].trim()).toBe("goesWithItsOwner");
+    expect(importers("taskAccess").sort()).toEqual(["lib/familyMeeting.ts", "lib/meetingParts.ts", "lib/meetingTasks.ts", "lib/notes.ts", "lib/projectTemplates.ts", "lib/projects.ts", "lib/taskImports.ts", "lib/taskReminders.ts", "lib/tasks.ts", "projectTemplates.ts", "projects.ts", "tasks.ts"]);
     expect(importers("projectTemplates").sort()).toEqual(["lib/proposals.ts", "members.ts", "projectTemplates.ts"]);
     expect(importers("taskReminders").sort()).toEqual(["lib/projects.ts", "lib/tasks.ts", "members.ts", "push.ts", "taskReminders.ts"]);
     expect(importers("taskImports").sort()).toEqual(["lib/tasks.ts", "members.ts", "taskImports.ts"]);

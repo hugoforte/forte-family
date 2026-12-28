@@ -214,12 +214,12 @@ describe("requireAccess", () => {
     const { asParent, asChild, childId } = await familyWithParentAndChild(t);
     await asChild.run(async (ctx) => {
       const caller = await getCaller(ctx);
-      expect(await requireAccess(ctx, caller, "notes", "add")).toBe("allow");
+      expect(await requireAccess(ctx, caller, "notes", "doOwn")).toBe("allow");
     });
     await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "notes", level: "suggest" });
     await asChild.run(async (ctx) => {
       const caller = await getCaller(ctx);
-      expect(await requireAccess(ctx, caller, "notes", "add")).toBe("propose");
+      expect(await requireAccess(ctx, caller, "notes", "doOwn")).toBe("propose");
       expect(await requireAccess(ctx, caller, "notes", "read")).toBe("allow");
     });
   });
@@ -242,7 +242,7 @@ describe("requireAccess", () => {
       const child = (await ctx.db.get("members", childId))!;
       const agent = { kind: "agent" as const, member: child };
       expect(await levelFor(ctx, agent, "notes")).toBe("act");
-      expect(await requireAccess(ctx, agent, "notes", "add")).toBe("allow");
+      expect(await requireAccess(ctx, agent, "notes", "doOwn")).toBe("allow");
       expect(await requireAccess(ctx, agent, "notes", "delete")).toBe("propose");
       await expect(requireAccess(ctx, agent, "health", "read")).rejects.toMatchObject({ data: "No Access to Health" });
     });

@@ -12,7 +12,7 @@ import { MAX_PENDING_SHOWN } from "./proposals";
 // come with each Area's slice.
 const renameFamily = {
   area: "notes",
-  operation: "edit",
+  operation: "doOwn",
   parse: (args: unknown) => {
     const name = (args as { name?: unknown }).name;
     if (typeof name !== "string") throw new Error("name must be a string");

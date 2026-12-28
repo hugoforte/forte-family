@@ -112,6 +112,8 @@ export function describeActivity(
       return `${actor(e)} ${e.summary ?? "changed the Shopping List"}`;
     case "meeting.changed":
       return `${actor(e)} ${e.summary ?? "changed the Family Meeting"}`;
+    case "note.changed":
+      return `${actor(e)} ${e.summary ?? "changed a Note"}`;
   }
 }
 

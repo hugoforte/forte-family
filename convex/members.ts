@@ -19,6 +19,7 @@ import { releaseMealsOf } from "./lib/meals";
 import { releaseMeetingsOf } from "./lib/familyMeeting";
 import { forgetMeetingReminderOf } from "./lib/meetingReminders";
 import { releaseAgendaOf } from "./lib/meetings";
+import { releaseNotesOf } from "./lib/notes";
 import { forgetDevicesOf } from "./lib/notify";
 import { dropEnrollmentOf } from "./lib/programs";
 import { releaseAllOf } from "./lib/projects";
@@ -187,6 +188,7 @@ export const remove = mutation({
     await releaseMealsOf(ctx, member._id);
     await releaseAgendaOf(ctx, member._id);
     await releaseMeetingsOf(ctx, member._id);
+    await releaseNotesOf(ctx, member._id, parent._id);
     await releaseTemplatesOf(ctx, member, parent);
     await releaseAllOf(ctx, member, parent);
     await forgetSomeKeys(ctx, memberId);

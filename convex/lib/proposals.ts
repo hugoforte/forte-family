@@ -14,6 +14,7 @@ import { EXERCISE_KINDS } from "./exercises";
 import { MEAL_KINDS } from "./meals";
 import { MEDICATION_CHANGES } from "./medications";
 import { AGENDA_KINDS } from "./meetings";
+import { NOTE_KINDS } from "./notes";
 import { OBSERVATION_CHANGES } from "./observations";
 import { PROGRAM_KINDS } from "./programs";
 import { PROJECT_KINDS } from "./projects";
@@ -36,9 +37,10 @@ export const MAX_WAITING_IN_ALL = MAX_WAITING_PER_PROPOSER + MAX_MAKING_ROOM;
 // What a Health Proposal's arguments become once it is decided, or once the
 // record it is about changed or went (healthAccess.ts): they may hold a health
 // value, which stays in Health only (ADR-0012). Those of a Proposal in Meetings go
-// too, once it is decided: they say who wrote an Agenda Item (ADR-0019).
+// too, once it is decided: they say who wrote an Agenda Item (ADR-0019). And those of a
+// Proposal in Notes: they hold a whole Note (ADR-0025).
 export const EMPTIED_ARGS = "{}";
-const EMPTIED_AREAS: readonly Area[] = ["health", "meetings"];
+const EMPTIED_AREAS: readonly Area[] = ["health", "meetings", "notes"];
 
 // One kind of change: the Area it belongs to, the operation Access judges it
 // as, how to check its arguments, how to say it in words, and how to apply it.
@@ -91,7 +93,7 @@ export function proposerLabel(kind: Doc<"proposals">["proposerKind"], name: stri
 // modules that import this one, so at load time their kinds may not exist yet.
 export type ProposalKinds = Record<string, ProposalKind<any>>;
 export function proposalKinds(): ProposalKinds {
-  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES, ...VISIT_CHANGES, ...MEDICATION_CHANGES, ...DOCUMENT_CHANGES, ...VALUE_CHANGES, ...SHARE_CHANGES, ...TASK_KINDS, ...PROJECT_KINDS, ...TEMPLATE_KINDS, ...FOOD_KINDS, ...RECIPE_KINDS, ...MEAL_KINDS, ...AGENDA_KINDS };
+  return { ...CHORE_KINDS, ...REWARD_KINDS, ...EXERCISE_KINDS, ...WORKOUT_KINDS, ...PROGRAM_KINDS, ...OBSERVATION_CHANGES, ...VISIT_CHANGES, ...MEDICATION_CHANGES, ...DOCUMENT_CHANGES, ...VALUE_CHANGES, ...SHARE_CHANGES, ...TASK_KINDS, ...PROJECT_KINDS, ...TEMPLATE_KINDS, ...FOOD_KINDS, ...RECIPE_KINDS, ...MEAL_KINDS, ...AGENDA_KINDS, ...NOTE_KINDS };
 }
 
 function kindOf(kinds: ProposalKinds, kind: string) {

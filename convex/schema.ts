@@ -72,6 +72,8 @@ export const activityActionValidator = v.union(
   v.literal("food.changed"),
   // What a Parent took out of the Family Meeting or let back, without a word of it.
   v.literal("meeting.changed"),
+  // A Parent deleted the Note of somebody else or brought it back, without its title.
+  v.literal("note.changed"),
 );
 
 export const weightUnitValidator = v.union(v.literal("kg"), v.literal("lb"));
@@ -1228,6 +1230,34 @@ export default defineSchema({
   // of the Meeting. In a table of its own, so that a version from before it can be deployed
   // again.
   tasksOfParents: defineTable({ taskId: v.id("tasks") }).index("by_task", ["taskId"]),
+
+  // A Note as the list of them shows and finds it (ADR-0025). Only lib/notes.ts reads or
+  // writes these two tables, and asks who may see one. What a Note says is in noteTexts,
+  // which only a look at that Note reads.
+  notes: defineTable({
+    title: v.string(),
+    // The words of the text, for the search.
+    finds: v.string(),
+    ownerId: v.id("members"),
+    // "owner", "parents" or "everyone". Any other word shows it to its Owner alone.
+    shownTo: v.string(),
+    // Of the press that made it: the same press sent again makes no second one.
+    key: v.string(),
+    changedAt: v.number(),
+    changedBy: v.id("members"),
+    // One more each time that it is changed.
+    version: v.number(),
+    // Once it is deleted: since when, and by whom, who can bring it back for ten minutes.
+    // Then the row goes. No index below gives such a row to a list.
+    takenOffAt: v.optional(v.number()),
+    takenOffBy: v.optional(v.id("members")),
+  })
+    .index("by_shownTo", ["takenOffAt", "shownTo"])
+    .index("by_owner_shownTo", ["ownerId", "takenOffAt", "shownTo"])
+    .index("by_owner_key", ["ownerId", "key"])
+    .index("by_takenOffBy", ["takenOffBy", "takenOffAt"]),
+  // One row for each Note: the text as somebody typed it.
+  noteTexts: defineTable({ noteId: v.id("notes"), text: v.string() }).index("by_note", ["noteId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

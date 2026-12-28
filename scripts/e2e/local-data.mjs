@@ -25,6 +25,7 @@ const LOOKS = [
 export const KEPT = [
   ...["agendaByAgents", "agendaItems", "agendaTakenOff", "meetingItems", "meetingLines", "meetingParts", "meetingSettings", "meetingTasks", "meetings"],
   ...["agentAreas", "agentUse"],
+  ...["noteTexts", "notes"],
   ...["access", "activity", "aiWork", "calendarReads", "calendars", "chores", "doseCorrections", "doseReminders", "doses", "earlierVersions", "enrollments", "events"],
   ...["exercises", "family", "foodSettings", "healthDocuments", "healthShares", "mealWishes", "meals", "mealsListed", "medications", "meetingReminders", "members", "observations", "pointEntries", "projectTemplateTasks"],
   ...["projectTemplateUses", "projectTemplates", "projects", "proposals", "purchases", "recipeReads", "recipeSources", "recipeTexts", "recipes", "refusedWorkouts", "reminders", "rewards", "shoppingItems"],

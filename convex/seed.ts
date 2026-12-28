@@ -28,6 +28,7 @@ import { addWish, isPlanned, planMeal } from "./lib/meals";
 import { parseMedication, startedAt } from "./lib/medicationRules";
 import { insertAgendaItem, isAgendaEmpty, isDaySet, setDay } from "./lib/meetings";
 import { PARENTS_KIND } from "./lib/meetingUnderWay";
+import { areThereNotes, insertNote } from "./lib/notes";
 import { parseObservation } from "./lib/observationRules";
 import { areThereProjects, insertProject } from "./lib/projects";
 import { areThereRecipes, insertRecipe } from "./lib/recipes";
@@ -36,12 +37,12 @@ import { finishShopping, insertItem, isItemKnown, readList, tickItem } from "./l
 import { type AddTask, areThereTasks, insertTask } from "./lib/tasks";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_AGENDA, DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEALS, DEMO_MEETING, DEMO_MEMBERS, DEMO_PAST_MEETING, DEMO_PAST_PARENTS_MEETING, DEMO_PROJECTS, DEMO_RECIPES, DEMO_SHARES, DEMO_WISHES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
+import { DEMO_AGENDA, DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEALS, DEMO_MEETING, DEMO_MEMBERS, DEMO_NOTES, DEMO_PAST_MEETING, DEMO_PAST_PARENTS_MEETING, DEMO_PROJECTS, DEMO_RECIPES, DEMO_SHARES, DEMO_WISHES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
 // Observations, Visits, Medications, reports, calendars, Tasks, Projects,
-// Shopping List, Recipes, Meal Plan, Agenda Items and a past Meeting, whose test accounts the end-to-end
+// Shopping List, Recipes, Meal Plan, Notes, Agenda Items and a past Meeting, whose test accounts the end-to-end
 // tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is "true", which
 // only previews and dev have. On a deployment whose Family has started it only gives the made-up
 // Members what they lack of these.
@@ -75,6 +76,7 @@ export const preview = internalMutation({
     await seedRecipes(ctx);
     await seedMeals(ctx);
     await seedMeetings(ctx);
+    await seedNotes(ctx);
     return null;
   },
 });
@@ -197,6 +199,16 @@ async function seedMeetings(ctx: MutationCtx): Promise<void> {
   const times = { startedAt: aWeekAgo, endedAt: aWeekAgo + 30 * minute };
   await insertPastMeeting(ctx, parent._id, { ...DEMO_PAST_MEETING, ...times });
   await insertPastMeeting(ctx, parent._id, { ...DEMO_PAST_PARENTS_MEETING, ...times }, PARENTS_KIND);
+}
+
+// The made-up Notes, when there is none, of the Members who are there and may write one.
+async function seedNotes(ctx: MutationCtx): Promise<void> {
+  if (await areThereNotes(ctx)) return;
+  for (const [i, { owner, ...fields }] of DEMO_NOTES.entries()) {
+    const member = await memberOf(ctx, owner);
+    if (!member || (await levelFor(ctx, { kind: "member", member }, "notes")) !== "act") continue;
+    await insertNote(ctx, member, { ...fields, key: `seed-${i}` });
+  }
 }
 
 async function userOfTasks(ctx: MutationCtx, email: string) {
