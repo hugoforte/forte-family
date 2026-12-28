@@ -13,11 +13,13 @@ const row = (label: string, subject: object, editable = true, extra: object = {}
   ...extra,
 });
 
-const state = vi.hoisted(() => ({ rows: [] as unknown[], set: vi.fn(async () => null) }));
+const state = vi.hoisted(() => ({ rows: [] as unknown[], limitsMet: [] as unknown[] | undefined, set: vi.fn(async () => null) }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
+  useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    if (args === "skip") return undefined;
     if (getFunctionName(query) === "access:forFamily") return state.rows;
+    if (getFunctionName(query) === "access:limitsMet") return state.limitsMet;
     throw new Error(`Unexpected query ${getFunctionName(query)}`);
   },
   useMutation: () => state.set,
@@ -56,6 +58,22 @@ describe("Access", () => {
     render(<Access viewer={parent} />);
     expect(screen.getByText("acts as See")).toBeInTheDocument();
     expect(screen.getAllByText(/acts as/)).toHaveLength(1);
+  });
+
+  it("says whose Agent met a limit today and when it works again, whoever is chosen", () => {
+    const today = Math.floor(Date.now() / 86_400_000);
+    state.rows = [row("Sam", { kind: "member", memberId: "sam" }), row("Sam's Agent", sam), row("Pat's Agent", { kind: "agent", memberId: "pat" }), row("The Family Agent", { kind: "familyAgent" })];
+    const { rerender } = render(<Access viewer={parent} />);
+    const says = (limitsMet: typeof state.limitsMet) => {
+      state.limitsMet = limitsMet;
+      rerender(<Access viewer={{ ...parent }} />);
+      return screen.queryByRole("status")?.textContent;
+    };
+    const midnight = new Date((today + 1) * 86_400_000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    expect(says([{ memberId: "sam", day: today }, { memberId: "pat", day: today - 1 }])).toBe(`Sam's Agent met the daily limit, and can do something again at ${midnight}. The app works on for everybody.`);
+    expect(says([{ memberId: "pat", day: today }, { memberId: "sam", day: today }])).toMatch(/^Sam's Agent and Pat's Agent met/);
+    for (const none of [[{ memberId: "sam", day: today - 1 }], [], undefined]) expect(says(none)).toBeUndefined();
+    state.limitsMet = [];
   });
 
   it("asks a Parent again for a level from before an Agent had tools in the Area", () => {
