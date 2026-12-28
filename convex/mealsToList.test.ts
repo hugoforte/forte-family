@@ -275,7 +275,7 @@ describe("one press", () => {
 
   it.each([
     ["got it", async (f: Kitchen, itemId: string) => await f.as.alex.mutation(api.shopping.tick, { itemId, version: 1, got: true })],
-    ["took it off", async (f: Kitchen, itemId: string) => await f.as.alex.mutation(api.shopping.takeOff, { itemId, version: 1 })],
+    ["took it off", async (f: Kitchen, itemId: string, listedAt: number) => await f.as.alex.mutation(api.shopping.takeOff, { itemId, version: 1, listedAt })],
     ["wants less of it", async (f: Kitchen, itemId: string) => await f.as.alex.mutation(api.shopping.change, { itemId, version: 1, name: "Lentils-word", amount: "1 spoon" })],
   ])("puts nothing there when an Item that the Meals count on was there, and somebody %s by then", async (_name, elsewhere) => {
     const f = await family();
@@ -283,7 +283,7 @@ describe("one press", () => {
     const [lentils] = (await f.as.pat.query(api.shopping.list, {})).open;
     const counted = [{ itemId: lentils._id as string, version: lentils.version }];
     const meals = await shown(f, f.soup);
-    await elsewhere(f, lentils._id);
+    await elsewhere(f, lentils._id, lentils.listedAt);
     expect(await refusal(f.as.pat.mutation(api.shopping.bringIn, { items: [{ name: "Onions-word" }], meals, onList: counted }))).toBe(LIST_CHANGED);
     expect(await onList(f)).not.toContain("Onions-word");
     expect(await listedOf(f)).toEqual(["new", "new"]);

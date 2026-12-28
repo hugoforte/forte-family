@@ -9,7 +9,7 @@ import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import { applyOrPropose } from "./lib/proposals";
 import { FIRST_ORDER } from "./lib/aisles";
-import { addItem, addItems, ASKED_SINCE, bringIn, CHANGED_SINCE, finishShopping, hasFood, leaveOut, NOT_ON_THE_LIST, ON_IT_ALREADY, readAgain, readAisles, readList, releaseItemsOf, takeBack, tickItem } from "./lib/shopping";
+import { addItem, addItems, ASKED_SINCE, bringIn, CHANGED_SINCE, finishShopping, hasFood, leaveOut, NOT_ON_THE_LIST, OLD_PAGE, OLD_PROPOSAL, ON_IT_ALREADY, readAgain, readAisles, readList, releaseItemsOf, takeBack, tickItem } from "./lib/shopping";
 import { GOT_SHOWN_MS, MAX_ITEMS, MAX_OPEN_ITEMS } from "./lib/shoppingRules";
 import { wordsOf } from "./lib/taskRules";
 import { describeActivity } from "../src/lib/activity";
@@ -96,13 +96,13 @@ const CALLS: Record<string, Call> = {
     ...{ parent: "applied", child: "applied", parentsAgent: "applied", childsAgent: "applied", familyAgent: "applied", suggest: "proposed", see: NO_CHANGES },
   },
   "takeOff, Pat's": {
-    call: (as, { plums }) => as.mutation(api.shopping.takeOff, { itemId: plums, version: 1 }),
-    core: (ctx, caller, { plums }) => applyOrPropose(ctx, caller, "item.takeOff", { itemId: plums, version: 1 }),
+    call: (as, { plums }) => as.mutation(api.shopping.takeOff, { itemId: plums, version: 1, listedAt: NOW - 3000 }),
+    core: (ctx, caller, { plums }) => applyOrPropose(ctx, caller, "item.takeOff", { itemId: plums, version: 1, listedAt: NOW - 3000 }),
     ...{ parent: "applied", child: "proposed", parentsAgent: "proposed", childsAgent: "proposed", familyAgent: "proposed", suggest: "proposed", see: NO_CHANGES },
   },
   "takeOff, Sam's": {
-    call: (as, { sultanas }) => as.mutation(api.shopping.takeOff, { itemId: sultanas, version: 1 }),
-    core: (ctx, caller, { sultanas }) => applyOrPropose(ctx, caller, "item.takeOff", { itemId: sultanas, version: 1 }),
+    call: (as, { sultanas }) => as.mutation(api.shopping.takeOff, { itemId: sultanas, version: 1, listedAt: NOW - 2000 }),
+    core: (ctx, caller, { sultanas }) => applyOrPropose(ctx, caller, "item.takeOff", { itemId: sultanas, version: 1, listedAt: NOW - 2000 }),
     ...{ parent: "applied", child: "applied", parentsAgent: "proposed", childsAgent: "proposed", familyAgent: "proposed", suggest: "proposed", see: NO_CHANGES },
   },
   "tick": { call: (as, { plums }) => as.mutation(api.shopping.tick, { itemId: plums, version: 1, got: true }), core: (ctx, caller, { plums }) => tickItem(ctx, caller, { itemId: plums, version: 1, got: true }), ...TICK },
@@ -124,7 +124,7 @@ const CALLS: Record<string, Call> = {
   "leaveOut, Sam's": { call: (as, { sultanas }) => as.mutation(api.shopping.leaveOut, { itemId: sultanas, isLeftOut: true }), core: (ctx, caller, { sultanas }) => leaveOut(ctx, caller, { itemId: sultanas, isLeftOut: true }), ...TICK },
   "bringIn": { call: (as) => as.mutation(api.shopping.bringIn, { items: [{ name: "Radish-word" }] }), core: (ctx, caller) => bringIn(ctx, caller, { items: [{ name: "Radish-word" }] }), ...TICK, parent: "1 came", child: "1 came" },
   // Of what each brought in themselves; here that is nobody's but Sam's.
-  "takeBack": { call: (as, { sultanas }) => as.mutation(api.shopping.takeBack, { came: [{ itemId: sultanas, version: 1 }] }), core: (ctx, caller, { sultanas }) => takeBack(ctx, caller, [{ itemId: sultanas, version: 1 }]), ...TICK, parent: "0 gone", child: "1 gone" },
+  "takeBack": { call: (as, { sultanas }) => as.mutation(api.shopping.takeBack, { came: [{ itemId: sultanas, version: 1, listedAt: NOW - 2000 }] }), core: (ctx, caller, { sultanas }) => takeBack(ctx, caller, [{ itemId: sultanas, version: 1, listedAt: NOW - 2000 }]), ...TICK, parent: "0 gone", child: "1 gone" },
 };
 const READS = ["isShown", "list", "aisles", "again"];
 
@@ -510,7 +510,7 @@ describe("a Proposal", () => {
     expect(await decide(f)).toBeNull();
     await add(f, "sam", "Rice");
     expect(await decide(f, false)).toBeNull();
-    await f.as.sam.mutation(api.shopping.takeOff, { itemId: f.items.plums, version: 1 });
+    await f.as.sam.mutation(api.shopping.takeOff, { itemId: f.items.plums, version: 1, listedAt: NOW - 3000 });
     expect(await decide(f)).toBeNull();
   });
 
@@ -520,7 +520,7 @@ describe("a Proposal", () => {
     expect((await waiting(f))[0].summary).toBe("Change Plums-word on the Shopping List to Plums-word (a bag)");
     await decide(f);
     expect((await rows(f))[0]).toMatchObject({ amount: "a bag", addedBy: f.ids.pat });
-    await f.as.sam.mutation(api.shopping.takeOff, { itemId: f.items.plums, version: 2 });
+    await f.as.sam.mutation(api.shopping.takeOff, { itemId: f.items.plums, version: 2, listedAt: NOW - 3000 });
     expect((await waiting(f))[0].summary).toBe("Take Plums-word (a bag) off the Shopping List");
     await f.as.pat.mutation(api.shopping.change, { itemId: f.items.plums, version: 2, name: "Plums-word" });
     expect(await refusal(decide(f))).toBe(CHANGED_SINCE);
@@ -555,7 +555,7 @@ describe("an Aisle", () => {
     await f.as.alex.mutation(api.shopping.done, { itemIds: [cakes._id] });
     expect(await add(f, "sam", "oat CAKES")).toEqual({ status: "applied", aisle: "frozen" });
     // Milk was never bought.
-    await f.as.pat.mutation(api.shopping.takeOff, { itemId: milk._id, version: 1 });
+    await f.as.pat.mutation(api.shopping.takeOff, { itemId: milk._id, version: 1, listedAt: milk.listedAt });
     expect(await add(f, "sam", "Milk")).toEqual({ status: "applied", aisle: "other" });
   });
 
@@ -809,10 +809,29 @@ describe("an Item that somebody asked for again since it came", () => {
     for (const name of ["Milk", "Bread"]) await put(f, name, { addedBy: f.ids.sam, byAgent: true });
     const shown = (await list(f)).open.filter(({ byAgent }) => byAgent).map(({ _id, version, listedAt }) => ({ itemId: _id as string, version, listedAt }));
     await add(f, "alex", "milk");
-    // A page from before knows nothing of when, and takes off what has its version.
     expect(await back(f, "pat", shown)).toMatchObject({ gone: 1, stays: 1 });
     expect(await names(f)).toEqual(["Plums-word", "Sultanas-word", "Milk"]);
-    expect(await back(f, "pat", shown.map(({ itemId, version }) => ({ itemId, version })))).toMatchObject({ gone: 1, stays: 1 });
+  });
+
+  // They do not say when they saw it, so nobody can tell whether somebody asked since.
+  it("stays when a page from before that takes it off, or a Parent says yes to a Proposal from then", async () => {
+    const f = await family();
+    const { came } = await f.as.pat.mutation(api.shopping.bringIn, { items: [{ name: "Milk" }, { name: "Bread" }] });
+    const before = came.map(({ itemId, version }) => ({ itemId, version }));
+    await setAccess(f, { kind: "member", memberId: f.ids.sam }, "suggest");
+    await f.as.sam.mutation(api.shopping.takeOff, came[0]);
+    await f.t.run(async (ctx) => {
+      const [{ _id }] = await ctx.db.query("proposals").collect();
+      await ctx.db.patch("proposals", _id, { args: JSON.stringify(before[0]) });
+    });
+    for (const who of ["pat", "sam"] as const) expect(await refusal(f.as[who].mutation(api.shopping.takeOff, before[0]))).toBe(OLD_PAGE);
+    // Nothing of a list, also when the page knows it of one of them.
+    expect(await refusal(back(f, "pat", [came[0], before[1]]))).toBe(OLD_PAGE);
+    expect(await refusal(decide(f))).toBe(OLD_PROPOSAL);
+    expect(await names(f)).toEqual(["Plums-word", "Sultanas-word", "Milk", "Bread"]);
+    await decide(f, false);
+    expect(await waiting(f)).toEqual([]);
+    expect(await back(f, "pat", came)).toMatchObject({ gone: 2, stays: 0 });
   });
 
   it("stays too when a Parent said yes to the one that was asked for", async () => {
@@ -847,7 +866,9 @@ describe("what an Agent put on the list", () => {
       await put(f, "Rice", { addedBy: f.ids.pat, byAgent: true }),
     ];
     const back = async (who: Person, ...ids: string[]) => {
-      const { gone, stays } = await f.as[who].mutation(api.shopping.takeBack, { came: ids.map((itemId) => ({ itemId, version: 1 })) });
+      const all = await rows(f);
+      const came = ids.map((itemId) => ({ itemId, version: 1, listedAt: all.find(({ _id }) => _id === itemId)!.listedAt }));
+      const { gone, stays } = await f.as[who].mutation(api.shopping.takeBack, { came });
       return { gone, stays };
     };
     // Sam's own Item is not of an Agent, and Robin, a Child, takes off nothing of Sam's.
@@ -897,7 +918,7 @@ describe("the Activity", () => {
     await tick(f, "sam", f.items.plums);
     await f.as.sam.mutation(api.shopping.done, { itemIds: [f.items.plums] });
     expect(await lines(f)).toEqual([]);
-    await f.as.sam.mutation(api.shopping.takeOff, { itemId: f.items.sultanas, version: 2 });
+    await f.as.sam.mutation(api.shopping.takeOff, { itemId: f.items.sultanas, version: 2, listedAt: NOW - 2000 });
     expect(await lines(f)).toEqual(["Sam took Bread off the Shopping List"]);
   });
 
@@ -908,7 +929,7 @@ describe("the Activity", () => {
       const caller: Caller = { kind: "agent", member: (await ctx.db.get("members", f.ids.pat))! };
       await addItem(ctx, caller, { name: "Milk", amount: "2 liters" });
       await applyOrPropose(ctx, caller, "item.change", { itemId: f.items.sultanas, version: 1, name: "Bread" });
-      await applyOrPropose(ctx, caller, "item.takeOff", { itemId: f.items.plums, version: 1 });
+      await applyOrPropose(ctx, caller, "item.takeOff", { itemId: f.items.plums, version: 1, listedAt: NOW - 3000 });
       await applyOrPropose(ctx, caller, "item.change", { itemId: f.items.sultanas, version: 2, name: "Bread", aisle: "frozen" });
       await applyOrPropose(ctx, caller, "aisles.order", { aisle: "frozen" });
     });

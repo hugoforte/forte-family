@@ -52,7 +52,7 @@ export type AddItem = ItemFields;
 export type ChangeItem = ItemFields & { itemId: string; version: number; aisle?: Aisle };
 export type TakeOffItem = { itemId: string; version: number };
 // An Item as it was when it came, or as the caller saw it. Without `listedAt` from a page
-// that does not know of it yet.
+// that does not know of it yet, which is refused with a sentence.
 export type CameItem = TakeOffItem & { listedAt?: number };
 export type TickItem = { itemId: string } & Tick;
 // With the Meals of the Meal Plan that need these Items, and `onList`: the Items there
@@ -69,6 +69,9 @@ export const HOME_CHANGED = "Somebody put other Meals on the list just now, whic
 export const NOT_ON_THE_LIST = "This Item is not on the Shopping List any more";
 export const CHANGED_SINCE = "This Item changed since. Look at it again";
 export const ASKED_SINCE = "Somebody asked for this Item since, so it stays on the list. Look at it again";
+// From before the Item said when it was put there (CameItem).
+export const OLD_PAGE = "This page is from before an update, so nothing left the list. Load the page again, then take off what should not be there";
+export const OLD_PROPOSAL = "This is from before an update, and somebody may have asked for the Item since; decline it instead, and take the Item off the list yourself";
 export const ON_IT_ALREADY = "Another Item has that name already";
 
 // --- Reading. ----------------------------------------------------------------
@@ -307,10 +310,12 @@ async function otherOf(ctx: QueryCtx, args: ChangeItem): Promise<{ row: Row; oth
 }
 
 // The Item to take off, which nobody asked for since the caller saw it: they read that it
-// is there, and count on it.
-async function unaskedItem(ctx: QueryCtx, args: CameItem): Promise<Row> {
+// is there, and count on it. Without the time that they saw, nobody can tell.
+async function unaskedItem(ctx: QueryCtx, args: CameItem, askedBy: "page" | "proposal"): Promise<Row> {
   const row = await openedItem(ctx, args);
-  if (args.listedAt !== undefined && row.listedAt !== args.listedAt) throw new ConvexError(ASKED_SINCE);
+  if (args.listedAt === undefined && askedBy === "proposal") throw new ConvexError(OLD_PROPOSAL);
+  if (args.listedAt === undefined) throw new ConvexError(OLD_PAGE);
+  if (row.listedAt !== args.listedAt) throw new ConvexError(ASKED_SINCE);
   return row;
 }
 
@@ -318,15 +323,15 @@ const takeOff: ProposalKind<CameItem> = {
   area: "food",
   operation: async (args, caller, ctx) => {
     await requireAccess(ctx, caller, "food", "read");
-    return askAs(askerOf(caller), "takeOff", await unaskedItem(ctx, args));
+    return askAs(askerOf(caller), "takeOff", await unaskedItem(ctx, args, "page"));
   },
   parse: (raw) => {
     const { itemId, version, listedAt } = asObject(raw);
     return { itemId: parseId(itemId, "itemId"), version: parseVersion(version), ...(typeof listedAt === "number" && { listedAt }) };
   },
-  summarize: async (args, ctx) => `Take ${inWords(await unaskedItem(ctx, args))} off the Shopping List`,
+  summarize: async (args, ctx) => `Take ${inWords(await unaskedItem(ctx, args, "page"))} off the Shopping List`,
   apply: async (ctx, args, caller, proposalId) => {
-    const row = await unaskedItem(ctx, args);
+    const row = await unaskedItem(ctx, args, "proposal");
     await leave(ctx, row);
     await record(ctx, caller, `took ${inWords(row)} off the Shopping List`, proposalId);
   },
@@ -608,13 +613,14 @@ const isAsked = (asked: readonly ItemFields[], { name, amount }: ItemFields) => 
 export async function takeBack(ctx: MutationCtx, asking: Caller, came: readonly CameItem[], meals: readonly ListedMeal[] = []): Promise<{ gone: number; stays: number; mealsStay: number }> {
   const caller = await requireActor(ctx, asking);
   if (came.length > MAX_OPEN_ITEMS) throw new ConvexError("Expected the ids of Items");
+  if (came.some(({ listedAt }) => listedAt === undefined)) throw new ConvexError(OLD_PAGE);
   const mealsStay = await takeBackListed(ctx, meals);
   const [viewer, who] = [await viewerOf(ctx, caller), await membersByName(ctx)];
   const whose = new Set<string>();
   let gone = 0;
   for (const { itemId, version, listedAt } of came) {
     const row = await rowOf(ctx, itemId);
-    if (row?.status !== "open" || row.version !== version || (listedAt !== undefined && row.listedAt !== listedAt)) continue;
+    if (row?.status !== "open" || row.version !== version || row.listedAt !== listedAt) continue;
     if (row.addedBy !== caller.member._id && !(row.byAgent && decideItem(viewer, "takeOff", row) === "allow")) continue;
     await leave(ctx, row);
     whose.add(!row.byAgent ? "a list" : row.addedBy ? `${who(row.addedBy)?.name}'s Agent` : "the Family Agent");
