@@ -30,7 +30,7 @@ describe("the way to the Family Meeting", () => {
   // file here is looked at.
   it("is asked for by these files only", () => {
     expect(importers("meetings")).toEqual(["lib/familyMeeting.ts", "lib/proposals.ts", "meetings.ts", "members.ts", "seed.ts"]);
-    expect(importers("familyMeeting")).toEqual(["familyMeeting.ts", "members.ts"]);
+    expect(importers("familyMeeting")).toEqual(["familyMeeting.ts", "members.ts", "seed.ts", "seedData.ts"]);
     expect(importers("meetingUnderWay")).toEqual(["lib/familyMeeting.ts", "lib/meetings.ts"]);
     expect(files(/\b(api|internal)\s*\.\s*(meetings|familyMeeting)\b/)).toEqual([]);
   });

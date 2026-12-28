@@ -111,6 +111,24 @@ for (const who of ["parent", "child"] as const) {
       await expect(page.getByRole("button", { name: "New Recipe" })).toBeVisible();
     });
 
+    test("opens a past Meeting and what was said in it, also with text twice as large, and it does not scroll sideways", async ({ page }) => {
+      await page.goto("/meetings");
+      await page.getByRole("button", { name: "Show: Past Meetings" }).tap();
+      // The made-up one of the seed, which no test changes: others come and go before it.
+      await page.locator("a[href^='/meetings/past/']").last().tap();
+      await page.getByRole("button", { name: "Show: What we talked about" }).tap();
+      await expect(page.getByText("We keep no words of this.")).toBeVisible();
+      await expectPage(page, "Family Meeting");
+      // What a Parent alone can do there, and the form of a line.
+      if (who === "parent") {
+        await page.getByRole("button", { name: "Change a line" }).first().tap();
+        await page.getByRole("button", { name: "Change", exact: true }).first().tap();
+        await expect(page.getByRole("textbox", { name: "The line" })).toBeVisible();
+        await expectPage(page, "Family Meeting");
+        await page.getByRole("button", { name: "Cancel" }).tap();
+      }
+    });
+
     test.describe("on the Meal Plan", () => {
       // The made-up Meals are by the days of UTC.
       test.use({ timezoneId: "UTC" });

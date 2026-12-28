@@ -303,6 +303,28 @@ describe("seed.preview", () => {
     expect(await days()).toEqual([[0, 1020]]);
   });
 
+  it("seeds a made-up Meeting that is over once, also where a later one is under way", async () => {
+    const t = newTest();
+    vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    const kept = async () =>
+      await t.run(async (ctx) => {
+        const [meetings, items, lines] = [await ctx.db.query("meetings").collect(), await ctx.db.query("meetingItems").collect(), await ctx.db.query("meetingLines").collect()];
+        return [meetings.map(({ endedAt }) => endedAt !== undefined), items.map(({ isWordless }) => isWordless === true), lines.map(({ kind }) => kind)];
+      });
+    await t.mutation(internal.seed.preview, {});
+    const once = [[true], [false, true, false], ["minute", "decision", "decision", "minute"]];
+    expect(await kept()).toEqual(once);
+    await t.mutation(internal.seed.preview, {});
+    expect(await kept()).toEqual(once);
+    // As a preview is where a test left a Meeting under way.
+    await t.run(async (ctx) => {
+      for (const table of ["meetings", "meetingItems", "meetingLines"] as const) for (const { _id } of await ctx.db.query(table).collect()) await ctx.db.delete(_id);
+      await ctx.db.insert("meetings", { kind: "family", startedAt: Date.now(), lastChangeAt: Date.now(), current: "=end", step: 1 });
+    });
+    await t.mutation(internal.seed.preview, {});
+    expect(await kept()).toEqual([[false, true], ...once.slice(1)]);
+  });
+
   it("leaves a started Family alone", async () => {
     const t = newTest();
     vi.stubEnv("ALLOW_DEMO_SEED", "true");

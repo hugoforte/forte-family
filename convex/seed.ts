@@ -7,6 +7,7 @@ import { recordActivity } from "./lib/activity";
 import { addCalendar, hasCalendars } from "./lib/calendarCopy";
 import { keptFile, parseDocument } from "./lib/documentRules";
 import { syncDoseReminder } from "./lib/doseReminders";
+import { insertPastMeeting } from "./lib/familyMeeting";
 import {
   healthPeople,
   insertMedication,
@@ -34,12 +35,12 @@ import { finishShopping, insertItem, isItemKnown, readList, tickItem } from "./l
 import { type AddTask, areThereTasks, insertTask } from "./lib/tasks";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_AGENDA, DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEALS, DEMO_MEETING, DEMO_MEMBERS, DEMO_PROJECTS, DEMO_RECIPES, DEMO_SHARES, DEMO_WISHES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
+import { DEMO_AGENDA, DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEALS, DEMO_MEETING, DEMO_MEMBERS, DEMO_PAST_MEETING, DEMO_PROJECTS, DEMO_RECIPES, DEMO_SHARES, DEMO_WISHES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
 // Observations, Visits, Medications, reports, calendars, Tasks, Projects,
-// Shopping List, Recipes, Meal Plan and Agenda Items, whose test accounts the end-to-end
+// Shopping List, Recipes, Meal Plan, Agenda Items and a past Meeting, whose test accounts the end-to-end
 // tests sign in as. Refuses to run unless the deployment's ALLOW_DEMO_SEED is "true", which
 // only previews and dev have. On a deployment whose Family has started it only gives the made-up
 // Members what they lack of these.
@@ -177,8 +178,8 @@ async function seedMeals(ctx: MutationCtx): Promise<void> {
   }
 }
 
-// The made-up agenda, when nothing is on it, and the day of the Meeting, when there is
-// none, by the Members who are there and may put something on it.
+// The made-up agenda, when nothing is on it, by the Members who are there and may put
+// something on it, the day of the Meeting, when there is none, and a Meeting that is over.
 async function seedMeetings(ctx: MutationCtx): Promise<void> {
   if (await isAgendaEmpty(ctx)) {
     for (const { addedBy, ...fields } of DEMO_AGENDA) {
@@ -188,7 +189,11 @@ async function seedMeetings(ctx: MutationCtx): Promise<void> {
     }
   }
   const parent = await memberOf(ctx, DEMO_MEMBERS[0].email);
-  if (parent?.role === "parent" && !(await isDaySet(ctx))) await setDay(ctx, { kind: "member", member: parent }, { ...DEMO_MEETING, version: 0 });
+  if (parent?.role !== "parent") return;
+  if (!(await isDaySet(ctx))) await setDay(ctx, { kind: "member", member: parent }, { ...DEMO_MEETING, version: 0 });
+  const minute = 60_000;
+  const aWeekAgo = Date.now() - 7 * 24 * 60 * minute;
+  await insertPastMeeting(ctx, parent._id, { ...DEMO_PAST_MEETING, startedAt: aWeekAgo, endedAt: aWeekAgo + 30 * minute });
 }
 
 async function userOfTasks(ctx: MutationCtx, email: string) {

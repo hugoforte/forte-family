@@ -256,6 +256,23 @@ export async function startMeeting(ctx: MutationCtx, caller: Caller): Promise<Do
   return DONE;
 }
 
+// For the made-up Family (seed.ts): one that was over at `endedAt`. There is none yet that
+// is as old.
+export type PastItem = { text: string; isWordless?: true; lines: LineFields[] };
+export async function insertPastMeeting(ctx: MutationCtx, memberId: Id<"members">, { items, improve, ...times }: { startedAt: number; endedAt: number; items: PastItem[]; improve: LineFields[] }): Promise<void> {
+  const oldest = await ctx.db
+    .query("meetings")
+    .withIndex("by_kind_startedAt", (q) => q.eq("kind", FAMILY_KIND))
+    .first();
+  if (oldest && oldest.startedAt <= times.startedAt) return;
+  const meetingId = await ctx.db.insert("meetings", { kind: FAMILY_KIND, ...times, lastChangeAt: times.endedAt, current: END, step: 1 });
+  const places = [...items.map(({ lines }, i) => ({ place: `made-up-${i}`, lines })), { place: IMPROVE, lines: improve }];
+  for (const [i, { lines: _, ...item }] of items.entries()) await ctx.db.insert("meetingItems", { meetingId, key: places[i].place, ...item, addedBy: memberId, version: 1 });
+  for (const [i, line] of places.flatMap(({ place, lines }) => lines.map((one) => ({ place, ...one }))).entries()) {
+    await ctx.db.insert("meetingLines", { meetingId, ...line, addedBy: memberId, key: `made-up-line-${i}`, version: 1 });
+  }
+}
+
 export async function leadMeeting(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<Done> {
   const { memberId } = await writerOf(ctx, caller);
   const meeting = await meetingOf(ctx, raw);
