@@ -7,7 +7,7 @@ import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { themeFor } from "../../convex/lib/themes";
 import { showThemeFromNowOn } from "../lib/look";
-import { PLAN_PATH } from "../lib/mealPlan";
+import { PLAN_LIST_PATH, PLAN_PATH } from "../lib/mealPlan";
 import { forgetDeviceOnSignOut } from "../lib/push";
 import { leaveUnasked, loadAnew, rememberSignOut } from "../lib/signedOut";
 import { weekSearch } from "../lib/week";
@@ -21,7 +21,7 @@ import { SignInSetupWarning } from "./SignInSetupWarning";
 import { ThemeSync } from "./ThemeSync";
 import { WorkerWarning } from "./WorkerWarning";
 import type { Place } from "../pages/doseChanges";
-import { PARENTS_PATH, parentsPageOf } from "../pages/meetingRoom";
+import { meetingOf, PARENTS_PATH, parentsPageOf } from "../pages/meetingRoom";
 import { useUnsavedForms } from "../pages/openForms";
 import { UnsavedForms } from "../pages/UnsavedForms";
 
@@ -73,7 +73,7 @@ const whoseOf = (state: unknown): unknown => (state as { whose?: string } | null
 const OF_WEEKS = ["/calendar", PLAN_PATH];
 
 // What a Family Meeting leads to, and back from: a Task, and where its Standing Items are.
-const FROM_A_MEETING = ["/tasks/task/:id", "/tasks", "/chores", "/chores/rewards", "/food/shopping"];
+const FROM_A_MEETING = ["/tasks/task/:id", "/tasks", "/chores", "/chores/rewards", "/food/shopping", PLAN_PATH, PLAN_LIST_PATH, `${PLAN_PATH}/:day/:slot`];
 
 // A Task that was opened from the page of its Project or of a Meeting goes back to that
 // one. The state has its id alone, and no name. The Ingredients on their way to the
@@ -91,8 +91,8 @@ function backFrom(pathname: string, state: unknown, isParent: boolean): Back | u
     if (isParent && meeting === PARENTS_PATH) return toParents(parentsPageOf(state));
   }
   if (FROM_A_MEETING.some((page) => matchPath(page, pathname))) {
-    const meeting = (state as { meeting?: unknown } | null | undefined)?.meeting;
-    if (typeof meeting === "string" && /^\/meetings(\/now|\/past\/\w+)?$/.test(meeting)) return { to: meeting, label: meeting === "/meetings" ? "Meetings" : "Family Meeting" };
+    const meeting = meetingOf(state);
+    if (meeting) return { to: meeting, label: meeting === "/meetings" ? "Meetings" : "Family Meeting" };
   }
   if (isParent && matchPath(PARENTS_PATH, pathname)) return parentsPageOf(state) ? toParents() : { to: "/meetings", label: "Meetings" };
   return BACK.find((page) => matchPath(page.from, pathname));

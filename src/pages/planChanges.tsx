@@ -10,6 +10,7 @@ import { userMessage } from "../lib/errors";
 import { foodOf, PLAN_PATH, type OnItsWay, type ShownMeal, type Wishes } from "../lib/mealPlan";
 import { deviceTimeZone } from "../lib/time";
 import { fullDayName } from "../lib/week";
+import { MEETING_NOW_PATH, ROOMS } from "./meetingRoom";
 import type { Unsaved } from "./openForm";
 import { LATE_MS } from "./shoppingChanges";
 
@@ -55,6 +56,8 @@ type Ways = {
   takeBackWish: (wish: Wishes[number], isOwn: boolean) => void;
   undo: () => void;
   type: (at: string, text: string) => void;
+  // A Meeting goes on to the next thing. What did not come off stays until somebody read it.
+  goOn: () => void;
   tidy: () => void;
 };
 type Changes = State & Ways & Unsaved & { onItsWay: (OnItsWay & { isLate: boolean })[]; writtenAt: string[] };
@@ -75,6 +78,8 @@ const whoOf = ({ eaters, servings }: ShownMeal): Eating => ({ ...(eaters.length 
 const atText = ({ day, slot }: MealPlace) => `${slot} on ${fullDayName(day)}`;
 const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
 const ASKED = "waits for a Parent's yes, as a Proposal.";
+// The pages of the Family Meeting that have the Meals of the next days.
+const AT_A_MEETING = [ROOMS.family.home.pathname, MEETING_NOW_PATH];
 // Nothing takes that off the list by itself: another Meal can need it too. Whether it is
 // there still, bought by now, or was at home all the time, this does not know.
 const listText = ({ isListed }: ShownMeal) => (isListed ? " This changes nothing on the Shopping List: look whether that still fits." : "");
@@ -234,20 +239,25 @@ export function PlanChangesProvider({ children }: { children: ReactNode }) {
         void run({ change, text: "Taking it back…", lost: "That is not taken back.", call: back, done: () => ({ text: "Taken back." }) });
       },
       type,
+      goOn: () => put({ news: null }),
       tidy: () => put({ news: null, failures: [] }),
       close: () => put(NONE),
     };
   }, []);
 
   // Whoever leaves the pages that say what came of a change has read it. So has whoever
-  // leaves the plan for a day of it: each change of a day is told on the plan. What comes
-  // later waits for them on the next one.
+  // leaves the plan for a day of it: each change of a day is told on the plan, or on the
+  // page of the Meeting that the day was opened from. What comes later waits for them on
+  // the next one.
   const { pathname } = useLocation();
   const wasAt = useRef(pathname);
   useEffect(() => {
-    const [from, isOnPlan] = [wasAt.current, pathname.startsWith(PLAN_PATH)];
+    const from = wasAt.current;
     wasAt.current = pathname;
-    if (from !== pathname && (from === PLAN_PATH || (!isOnPlan && (from.startsWith(PLAN_PATH) || matchPath("/food/recipe/:id", from))))) ways.tidy();
+    if (from === pathname) return;
+    const isTold = from === PLAN_PATH || AT_A_MEETING.includes(from);
+    const isLeft = (from.startsWith(PLAN_PATH) || matchPath("/food/recipe/:id", from)) && !pathname.startsWith(PLAN_PATH) && !AT_A_MEETING.includes(pathname);
+    if (isTold || isLeft) ways.tidy();
   }, [pathname, ways]);
 
   const value = useMemo((): Changes => {

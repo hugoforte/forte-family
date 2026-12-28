@@ -15,13 +15,15 @@ import { mealIn, pathOfMeal, PLAN_PATH, SLOT_NAMES, withOnItsWay, type Plan, typ
 import { deviceTimeZone, fromDateInput } from "../lib/time";
 import { fullDayName, weekSearch, weekStart } from "../lib/week";
 import { ChooseFood } from "./ChooseFood";
+import { meetingOf, SHOWS_WEEK } from "./meetingRoom";
 import { NotFound } from "./NotFound";
 import { pathOfRecipe } from "./openRecipe";
 import { isSaved, usePlanChanges } from "./planChanges";
 import { PlanSaid } from "./PlanSaid";
 
 // One Meal of a day: what it is and what can be done with it, or what it could be. Each
-// change goes back to the plan, which shows it and takes it back.
+// change goes back to the plan, or to the Meeting that the day was opened from, which shows
+// it and takes it back.
 export function MealPage({ viewer }: { viewer: Doc<"members"> }) {
   const { day: date = "", slot = "" } = useParams();
   const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? fromDateInput(date) : undefined;
@@ -64,7 +66,8 @@ function Content({ place, viewer }: { place: MealPlace; viewer: Doc<"members"> }
   if (!plan) return <p role="status" className="meta">Loading…</p>;
   const meals = withOnItsWay(plan.meals, onItsWay);
   const meal = mealIn(meals, place);
-  const done = () => void navigate(`${PLAN_PATH}${weekSearch(state)}`, { replace: true });
+  const meeting = meetingOf(state);
+  const done = () => void navigate(meeting ?? `${PLAN_PATH}${weekSearch(state)}`, { replace: true, state: meeting && SHOWS_WEEK });
   const name = SLOT_NAMES[place.slot];
   if (meal) return <Planned key={meal._id ?? "new"} meal={meal} place={place} plan={plan} today={today} viewer={viewer} onDone={done} />;
   return (
@@ -84,6 +87,7 @@ function Content({ place, viewer }: { place: MealPlace; viewer: Doc<"members"> }
             at={pathOfMeal(place)}
             label={`${name} on ${fullDayName(place.day)}`}
             meals={meals}
+            isAtTable={meeting !== undefined}
             onChoose={(dish) => {
               send(place, dish, plan.plan);
               done();

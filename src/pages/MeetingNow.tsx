@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -12,8 +12,10 @@ import { LeftTask, LookBack, MakeTask, NoWords, TaskForm, TaskMark, TaskNews, us
 import { useAgenda } from "./openAgenda";
 import { linkTo, useCalls, useMeetingPage, useRoom } from "./meetingRoom";
 import { goesWith, ONE_FORM, useMeeting, useMeetingForms, useOpenAction, type Goes, type LookedBack, type MeetingItem, type MeetingNow as Now, type MeetingTasks } from "./openMeeting";
+import { usePlanChanges } from "./planChanges";
+import { PlanSaid } from "./PlanSaid";
 import { ScreenOn } from "./ScreenOn";
-import { useWeek, WeekAhead, type Week } from "./WeekAhead";
+import { PlanSaidAbove, useWeek, WeekAhead, type Week } from "./WeekAhead";
 
 // The Family Meeting that is under way. Whoever leads moves it on with one thumb, and every
 // other phone follows by itself. This page can lie on the table for all to see, also when it
@@ -41,6 +43,7 @@ function Content({ isParent }: { isParent: boolean }) {
   const answer = useQuery(useCalls().now, {});
   const { saw, unsent } = useMeeting();
   const { isSaving } = useMeetingForms();
+  const isPlanning = usePlanChanges().running.length > 0;
   const time = useNow(String(answer?.lastChangeAt ?? ""));
   // The server says nothing new when six silent hours are over: that is seen here.
   const now = answer && !isUnderWay(answer, time) ? null : answer;
@@ -50,7 +53,7 @@ function Content({ isParent }: { isParent: boolean }) {
   }, [id, saw]);
   return (
     <>
-      <NoConnection saving={(unsent.some(({ error }) => error === null) || isSaving) && "There is no connection. What you wrote is sent as soon as there is one: keep this page open."} />
+      <NoConnection saving={(unsent.some(({ error }) => error === null) || isSaving || isPlanning) && "There is no connection. What you wrote is sent as soon as there is one: keep this page open."} />
       <LeftOver now={id} />
       <LeftTask now={id} />
       {now === undefined ? <p role="status" className="meta">Loading…</p> : now === null ? <Over /> : <UnderWay now={now} isParent={isParent} time={time} />}
@@ -61,13 +64,14 @@ function Content({ isParent }: { isParent: boolean }) {
 // --- When none is under way. --------------------------------------------------------------
 
 function Over() {
-  const { past, home } = useRoom();
+  const { isParents, past, home } = useRoom();
   const { last: seen, news } = useMeeting();
   const newest = useQuery(useCalls().last, {})?.last;
   // One with nothing in it is not kept.
   const isKept = seen !== null && newest?.id === seen;
   return (
     <div className="section">
+      {!isParents && <PlanSaid isAtTable />}
       <p role="status" className="lede">{news?.at === "end" ? news.text : seen ? "The Meeting is over." : "No Meeting is under way."}</p>
       {isKept && (
         <Link {...linkTo(past(seen))} className="btn btn-primary btn-block">
@@ -118,6 +122,13 @@ function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: 
   useEffect(() => {
     if (lookAt !== null && (now.youLead || lookAt === now.at)) setLookAt(null);
   }, [lookAt, now.at, now.youLead]);
+  // What one of them planned does not stay on this page while all go on.
+  const { goOn } = usePlanChanges();
+  const wasAt = useRef(now.at);
+  useEffect(() => {
+    if (wasAt.current !== now.at) goOn();
+    wasAt.current = now.at;
+  }, [now.at, goOn]);
 
   function goAlong() {
     // It can still be refused, and then what was typed is there.
@@ -133,6 +144,7 @@ function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: 
   return (
     <>
       <Leader now={now} time={time} />
+      {!isParents && <PlanSaidAbove week={week} isShown={place === WEEK} />}
       <div className="columns">
         <div className="col">
           {isElsewhere && (

@@ -49,7 +49,7 @@ export const isFixedPlace = (place: string): boolean => place === LOOK_BACK || p
 
 // The Standing Items, in their order. What each is called, and what it shows, is in
 // src/lib/meetings.ts. A Parent turns each one off for the Family.
-export const PARTS = ["coming", "late", "chores", "shopping"] as const;
+export const PARTS = ["coming", "late", "chores", "meals", "shopping"] as const;
 export type Part = (typeof PARTS)[number];
 
 // `isTalked` once this Meeting has dealt with it.

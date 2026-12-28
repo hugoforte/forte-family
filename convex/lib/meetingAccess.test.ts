@@ -45,10 +45,11 @@ describe("the way to the Family Meeting", () => {
     expect([...code.matchAll(/^import (?!type)\{ ([^}]*) \} from "\.\/(\w+)";$/gm)].map(([, names, from]) => [from, names])).toEqual([
       ["chores", "waitsToConfirm"],
       ["familyMeetingRules", "PARTS, type Part"],
+      ["meals", "mealsForEveryone"],
       ["meetings", "viewerWith"],
       ["rewards", "waitsToGive"],
       ["shopping", "countToBuy"],
-      ["taskAccess", "comingForEveryone, lateForEveryone, type AtTable, type TasksAtTable"],
+      ["taskAccess", "comingForEveryone, DAYS_AHEAD, lateForEveryone, type AtTable, type TasksAtTable"],
       ["taskRules", "parseTimeZone"],
     ]);
     expect([...code.matchAll(/\bdb\.\w+\("(\w+)"/g)].map(([, table]) => table)).toEqual(Array(3).fill("meetingParts"));
