@@ -340,7 +340,8 @@ test("a Parent adds an Observation of their own, changes it and deletes it, and 
   await history.getByRole("button", { name: /^Edit Pulse/ }).first().click();
   page.once("dialog", (dialog) => void dialog.accept());
   await edit.getByRole("button", { name: "Delete" }).click();
-  await expect(said("Pulse deleted.")).toBeVisible();
+  // In the place of the row, where the focus was.
+  await expect(history.getByRole("status").filter({ hasText: "Pulse deleted." })).toBeFocused();
 
   await page.getByRole("group", { name: "Whose Health" }).getByRole("button", { name: "Robin" }).click();
   await expect(page.getByRole("list", { name: "Latest for Robin" }).getByText("Height")).toBeVisible();

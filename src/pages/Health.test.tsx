@@ -471,6 +471,32 @@ describe("changing an Observation", () => {
     expect(screen.queryByText(/while you were editing/)).toBeNull();
   });
 
+  it("says what came of a delete where the row was, with the focus there, also when it was the last one", async () => {
+    const older = obs("w0", "weight", 60.4, { at: NOW - 50 * H });
+    const words = () => screen.getAllByRole("list", { name: "History" }).flatMap((list) => within(list).getAllByRole("listitem")).map((row) => row.textContent!.replace(/(Wed|Thu|Fri),.*/, ""));
+    const deleteOne = async (name: RegExp, left: unknown[]) => {
+      fireEvent.click(button(name));
+      fireEvent.click(button("Delete"));
+      state.history = { dana: left };
+      refresh();
+      await act(async () => {});
+      expect(screen.getAllByRole("status").filter((one) => one.textContent !== "")).toEqual([document.activeElement]);
+    };
+    state.history = { dana: [weight, pressure, older] };
+    show(dana, { pathname: "/health", state: { message: "Sleep added." } });
+    expect(screen.getByText("Sleep added.")).toBeInTheDocument();
+    await deleteOne(/^Edit Blood pressure/, [weight, older]);
+    expect(words()).toEqual(["Weight 61.2 kg", "Blood pressure deleted.", "Weight 60.4 kg"]);
+    await deleteOne(/^Edit Weight, .*23/, [weight]);
+    expect(words()).toEqual(["Weight 61.2 kg", "Weight deleted."]);
+    await deleteOne(/^Edit Weight/, []);
+    expect(words()).toEqual(["Weight deleted."]);
+    expect(screen.getByText(/What you add is listed here/)).toBeInTheDocument();
+    fireEvent.click(button("Theo"));
+    fireEvent.click(button("Mine"));
+    expect(screen.queryByText("Weight deleted.")).toBeNull();
+  });
+
   it("says on the row when a delete is refused", async () => {
     state.failure = new ConvexError("This was changed since. Look at it again first.");
     show(dana);

@@ -13,6 +13,7 @@ import { Empty } from "../design/Empty";
 import { Alerts, HealthNav, NoConnection, ObservationValue, useRecent, type Person, type Recent, type ToTrends } from "../design/healthUi";
 import { useLastAnswer } from "../design/lastAnswer";
 import { PagePart, ShowErrorMessage, useNow } from "../design/notices";
+import { useOutcome, withOutcome } from "../design/outcome";
 import { userMessage } from "../lib/errors";
 import { fromTyped, kindName, KINDS, toTyped, valueText, type Typed } from "../lib/health";
 import { agoText, formatWhenInYears, noonOf, toLocalInput } from "../lib/time";
@@ -143,7 +144,7 @@ function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
               </select>
             </div>
             <PagePart key={person._id} what="The history" failed={(text) => text}>
-              <History viewer={viewer} person={person} unit={unit} notify={setMessage} during={during} />
+              <History viewer={viewer} person={person} unit={unit} onSaid={() => setMessage(null)} during={during} />
             </PagePart>
           </div>
         </div>
@@ -219,20 +220,26 @@ function TrendSpark({ kind, days, unit }: { kind: string; days: DayValue[]; unit
   return <Spark lines={lines} span={{ from: lines[0][0].at, to: lines[0][days.length - 1].at }} steps={stepsOf(kind, unit)} />;
 }
 
-// Every Observation, newest first, a page more each time the Member asks.
-function History({ viewer, person, unit, notify, during }: { viewer: Doc<"members">; person: Person; unit: WeightUnit; notify: Notify; during: During }) {
+// Every Observation, newest first, a page more each time the Member asks, with what came of
+// the last change at its row. That takes the place of the message at the top (`onSaid`).
+function History({ viewer, person, unit, onSaid, during }: { viewer: Doc<"members">; person: Person; unit: WeightUnit; onSaid: () => void; during: During }) {
   const now = useNow();
   const { results, status, loadMore } = usePaginatedQuery(api.health.observations, { memberId: person._id }, { initialNumItems: PAGE });
-  const notifyWhileShown = useNotifyWhileShown(notify, status !== "LoadingFirstPage");
+  const { outcome, say } = useOutcome();
+  const sayWhileShown = useNotifyWhileShown((message, at: number) => {
+    onSaid();
+    say({ list: "History", at }, message);
+  }, status !== "LoadingFirstPage");
   if (status === "LoadingFirstPage") return <p role="status" className="meta">Loading…</p>;
-  if (results.length === 0) return <Empty icon="health">What you add is listed here, to look at again, change or delete.</Empty>;
+  const rows = results.map((o, at) => <ObservationRow key={o._id} o={o} viewer={viewer} unit={unit} now={now} notify={(message) => sayWhileShown(message, at)} during={during} />);
   return (
     <>
-      <ul aria-label="History" className="list">
-        {results.map((o) => (
-          <ObservationRow key={o._id} o={o} viewer={viewer} unit={unit} now={now} notify={notifyWhileShown} during={during} />
-        ))}
-      </ul>
+      {rows.length === 0 && <Empty icon="health">What you add is listed here, to look at again, change or delete.</Empty>}
+      {(rows.length > 0 || outcome) && (
+        <ul aria-label="History" className="list">
+          {withOutcome("History", rows, outcome)}
+        </ul>
+      )}
       {(status === "CanLoadMore" || status === "LoadingMore") && (
         <button type="button" aria-disabled={status === "LoadingMore"} className="btn btn-secondary btn-block" onClick={() => loadMore(PAGE)}>
           {status === "LoadingMore" ? "Loading…" : "Show older Observations"}
