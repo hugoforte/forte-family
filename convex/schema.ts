@@ -1095,9 +1095,10 @@ export default defineSchema({
     .index("by_member", ["memberId"])
     .index("by_recipe", ["recipeId"]),
   // What somebody wants to talk about in the Family Meeting (ADR-0019). Only
-  // lib/meetings.ts reads and writes these two, as it knows what is nobody's business.
+  // lib/meetings.ts reads and writes these three, as it knows what is nobody's business.
   agendaItems: defineTable({
     // What the app calls it by, made by chance: the ID of a row holds the day it was made.
+    // Its end says whether an Agent put it there (lib/meetingRules.ts).
     key: v.string(),
     text: v.string(),
     // Strings and not a list of literals, because Convex logs a value that it refuses.
@@ -1120,6 +1121,12 @@ export default defineSchema({
   agendaTakenOff: defineTable({
     memberId: v.id("members"),
     at: v.number(),
+  }).index("by_member", ["memberId"]),
+  // When the Agent of this Member last put something on the agenda or asked to, for its limit
+  // (ADR-0024), and nothing of what. At most one row of each Member.
+  agendaByAgents: defineTable({
+    memberId: v.id("members"),
+    times: v.array(v.number()),
   }).index("by_member", ["memberId"]),
   // At most one row: when the Family Meeting is, once a Parent set it.
   meetingSettings: defineTable({

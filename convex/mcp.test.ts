@@ -377,7 +377,9 @@ describe("Health over MCP", () => {
 });
 
 describe("the Family Meeting over MCP", () => {
-  it("is in no tool, whatever an Agent's Access: nothing any tool answers holds a word of it, and no tool changes it", { timeout: 30_000 }, async () => {
+  // What the one tool for Meetings puts there, and that it says nothing either, is in
+  // mcpMeetings.test.ts.
+  it("is read by no tool, whatever an Agent's Access: nothing any tool answers holds a word of it, and none changes what is there", { timeout: 30_000 }, async () => {
     const t = newTest();
     const { asParent, asChild, parentId, childId } = await familyWithParentAndChild(t);
     for (const memberId of [parentId, childId]) for (const area of AREAS) await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId }, area, level: "act" });
@@ -418,13 +420,13 @@ describe("the Family Meeting over MCP", () => {
       const list = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/list" });
       const { tools } = ((await list.json()) as { result: { tools: { name: string; description: string }[] } }).result;
       expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(["get_shopping_list", "find_recipes", "my_proposals"]));
-      expect(JSON.stringify(tools)).not.toMatch(/meeting|agenda|\bdecisions?\b/i);
+      expect(tools.filter((tool) => /meeting|agenda|\bdecisions?\b/i.test(JSON.stringify(tool))).map(({ name }) => name)).toEqual(["add_agenda_item"]);
       for (const { name } of tools) {
         await forgetCalls(t);
         for (const args of [{}, { member: "Sam" }, { member: "Pat" }, { words: "Secret", recipeId: meetingId }]) {
           const res = await rpc(t, token, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
           expect([name, res.status]).toEqual([name, 200]);
-          expect([name, await res.text()]).toEqual([name, expect.not.stringMatching(/secret|agenda|times in a minute/i)]);
+          expect([name, await res.text()]).toEqual([name, expect.not.stringMatching(name === "add_agenda_item" ? /secret|times in a minute/i : /secret|agenda|times in a minute/i)]);
         }
       }
       for (const name of ["get_agenda", "get_meeting", "meetings:agenda", "familyMeeting:now"]) {

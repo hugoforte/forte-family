@@ -19,6 +19,7 @@ describe("the way to the Family Meeting", () => {
     expect(Object.keys(sources)).toEqual(expect.arrayContaining(["meetings.ts", "familyMeeting.ts", "mcp.ts", "worker.ts", "seed.ts", "lib/meetingRules.ts"]));
     expect(files(/"agendaItems"/)).toEqual(["lib/meetings.ts"]);
     expect(files(/"agendaTakenOff"/)).toEqual(["lib/meetings.ts"]);
+    expect(files(/"agendaByAgents"/)).toEqual(["lib/meetings.ts"]);
     expect(files(/"meetingSettings"/)).toEqual(["lib/meetings.ts"]);
     expect(files(/"meetingItems"/)).toEqual(["lib/familyMeeting.ts"]);
     expect(files(/"meetingLines"/)).toEqual(["lib/familyMeeting.ts"]);
@@ -59,7 +60,10 @@ describe("the way to the Family Meeting", () => {
   // What an Agent, the Worker or the Activity would import to get at what was said. A new
   // file here is looked at.
   it("is asked for by these files only", () => {
-    expect(importers("meetings")).toEqual(["lib/familyMeeting.ts", "lib/meetingParts.ts", "lib/meetingReminders.ts", "lib/proposals.ts", "meetings.ts", "members.ts", "seed.ts"]);
+    expect(importers("meetings")).toEqual(["lib/familyMeeting.ts", "lib/meetingParts.ts", "lib/meetingReminders.ts", "lib/proposals.ts", "mcpMeetings.ts", "meetings.ts", "members.ts", "seed.ts"]);
+    // The tool of an Agent gets the one function that reads nothing out, and no other.
+    expect([...sources["mcpMeetings.ts"].matchAll(/^import (?!type)\{ ([^}]*) \} from "\.\/lib\/(meetings|familyMeeting\w*|meetingUnderWay)";$/gm)].map(([, names]) => names)).toEqual(["addForAgent"]);
+    expect(sources["mcpMeetings.ts"]).not.toMatch(/\bctx\.(db|run\w+)\b/);
     expect(importers("familyMeeting")).toEqual(["familyMeeting.ts", "lib/meetingReminders.ts", "members.ts", "parentsMeeting.ts", "seed.ts", "seedData.ts"]);
     expect(importers("meetingUnderWay")).toEqual(["lib/familyMeeting.ts", "lib/meetingReminders.ts", "lib/meetingTasks.ts", "lib/meetings.ts", "parentsMeeting.ts", "seed.ts"]);
     expect(files(/\b(api|internal)\s*(\.\s*|\[\s*["'`])(meetings|familyMeeting|meetingParts|parentsMeeting)\b/)).toEqual([]);
@@ -76,7 +80,7 @@ describe("the way to the Family Meeting", () => {
   });
 
   it("writes nothing into a log, and no word of what was said into a refusal", () => {
-    for (const path of ["meetings.ts", "lib/meetings.ts", "lib/meetingRules.ts", "familyMeeting.ts", "parentsMeeting.ts", "lib/familyMeeting.ts", "lib/familyMeetingRules.ts", "lib/meetingUnderWay.ts", "lib/meetingTasks.ts", "meetingParts.ts", "lib/meetingParts.ts", "lib/namesInWords.ts"]) {
+    for (const path of ["mcpMeetings.ts", "meetings.ts", "lib/meetings.ts", "lib/meetingRules.ts", "familyMeeting.ts", "parentsMeeting.ts", "lib/familyMeeting.ts", "lib/familyMeetingRules.ts", "lib/meetingUnderWay.ts", "lib/meetingTasks.ts", "meetingParts.ts", "lib/meetingParts.ts", "lib/namesInWords.ts"]) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text, or the name of one in these files, with nothing in it but a limit.
       const texts = `${sources["lib/meetings.ts"]}\n${sources[path]}`;

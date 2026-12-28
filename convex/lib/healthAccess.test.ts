@@ -14,6 +14,7 @@ const sources = Object.fromEntries(
 const OTHER_TABLES = [
   "access",
   "activity",
+  "agendaByAgents",
   "agendaItems",
   "agendaTakenOff",
   "agentAreas",

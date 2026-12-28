@@ -31,8 +31,10 @@ export type AgentTool = McpTool & {
   // Without the right to see this Area a call is refused before it counts.
   area?: Area;
   // An argument that the input schema has not is refused and not dropped: an Agent that sent
-  // it must not say that it is kept.
+  // it must not say that it is kept. `notKnown` tells it so, where the door's own words do not
+  // fit.
   isStrict?: true;
+  notKnown?: string;
 } & ({ reads: FunctionReference<"query", "internal", ToolArgs> } | { changes: FunctionReference<"mutation", "internal", ToolArgs> });
 
 type Reply = { status: 200 | 202 | 400; body?: unknown };

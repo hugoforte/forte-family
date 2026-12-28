@@ -13,6 +13,7 @@ import {
   AGENDA_ITEM_CHANGED,
   ASK_A_PARENT,
   changeAgendaItem,
+  clearAgents,
   clearDay,
   DAY_CHANGED,
   hasMeetings,
@@ -137,6 +138,12 @@ const CALLS: Record<string, Call> = {
   "move, letBack": { ...moving("c-sam-apart", "letBack", 2), ...PARENTS, ...HIDDEN },
   "move, settle": { ...moving("b-sam-first", "settle"), ...PARENTS, ...HIDDEN },
   "move, settle one that everyone sees": { ...moving("z-sam-all", "settle"), ...PARENTS, parent: no(NOT_NOW), sibling: no(NOT_THEIRS) },
+  // What it takes off is in mcpMeetings.test.ts. Of these none is an Agent's.
+  "clearAgents": {
+    call: (as) => as.mutation(api.meetings.clearAgents, { items: [{ key: "z-sam-all", version: 1 }, { key: "f-pat-first", version: 1 }] }),
+    core: (ctx, caller) => clearAgents(ctx, caller, { items: [] }),
+    ...{ parent: "applied", child: "applied", sibling: "applied", suggest: no(ASK_A_PARENT), see: NO_CHANGES },
+  },
   "asked": {
     call: (as, proposalId) => as.query(api.meetings.asked, { proposalId }),
     core: (ctx, caller, proposalId) => readAsked(ctx, caller, proposalId),

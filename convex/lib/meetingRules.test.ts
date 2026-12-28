@@ -3,11 +3,14 @@ import { ACCESS_LEVELS, type AccessLevel } from "./accessRules";
 import {
   daysAhead,
   DEEDS,
+  isOfAgent,
   LEFT_OUT_WEEKS,
   MAX_AGENDA_TEXT,
+  mayClear,
   mayDo,
   maySee,
   movedBy,
+  newKey,
   nextMeeting,
   parseAgendaItem,
   parseMeetingTime,
@@ -92,6 +95,24 @@ describe("what somebody does with an Agenda Item", () => {
   it("never lets a Parent delete what a Child brought for everyone", () => {
     expect(mayDo(pat, FOR_ALL)).not.toContain("takeOff");
     expect(mayDo(pat, FOR_ALL)).not.toContain("settle");
+  });
+});
+
+describe("what an Agent put on the agenda", () => {
+  it("is known by its key, which says nothing else and which no Member's has by chance", () => {
+    for (let i = 0; i < 200; i++) expect([newKey(), newKey(true)].map((key) => isOfAgent({ key }))).toEqual([false, true]);
+    expect(newKey(true)).toMatch(/^[0-9a-z]{1,10}-agent$/);
+    // As the database and the app have made them until now.
+    for (const key of ["k3j9x0q2ab", "made-up-item-1", "agent", ""]) expect(isOfAgent({ key })).toBe(false);
+  });
+
+  it("is taken off with all others by a Parent and by its Member, as long as it is open to everyone", () => {
+    const clears = (who: Viewer, item: AgendaItem) => mayClear({ key: "a-agent" }, mayDo(who, item));
+    expect([pat, sam, robin].map((who) => clears(who, FOR_ALL))).toEqual([true, true, false]);
+    for (const item of [FOR_PARENTS, APART, TALKED]) for (const who of [pat, sam, robin]) expect(clears(who, item)).toBe(false);
+    for (const level of ["suggest", "see", "off"] as const) expect(clears({ ...sam, level }, FOR_ALL)).toBe(false);
+    // What a person wrote is never among them.
+    for (const who of [pat, sam]) expect(mayClear({ key: "a" }, mayDo(who, FOR_ALL))).toBe(false);
   });
 });
 

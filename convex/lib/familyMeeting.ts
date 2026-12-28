@@ -20,6 +20,7 @@ import type { Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, lookBackSince, MAX_ACTION_ITEMS, MAX_ITEMS, MAX_LINES, mayChangeLine, parseLine, parseLineKey, START, WEEK, type LineFields, type LineViewer } from "./familyMeetingRules";
 import { hasWeek } from "./meetingParts";
+import { isOfAgent } from "./meetingRules";
 import { forgetAsksAbout, hasRoom, NO_AGENT, NO_SUCH_AGENDA_ITEM, openForEveryone, openForParents, putOnAgenda, readMeetingDays, takeForParents, takeFromAgenda, viewerWith, wordsForParents, type OfParents } from "./meetings";
 import { forgetCame, forgetTasksOfMeeting, hasTaskOf, isTaskOf, makeRoomForTask, noteTaskOf, tasksAt, tasksOfMeeting } from "./meetingTasks";
 import { FAMILY_KIND, newestMeeting, PARENTS_KIND, type MeetingKind } from "./meetingUnderWay";
@@ -587,7 +588,7 @@ export async function bringBack(ctx: MutationCtx, caller: Caller, raw: unknown, 
   if (item.isWordless) throw new ConvexError(NO_WORDS_KEPT);
   if ((await linesUnder(ctx, meeting._id, key)).length > 0) throw new ConvexError(SOMETHING_IS_WRITTEN);
   // Only for their own: to a Parent it would say how many of what is open are of one Member.
-  if (item.addedBy === seat.memberId && !(await hasRoom(ctx, seat.memberId))) throw new ConvexError(NO_ROOM_ON_AGENDA);
+  if (item.addedBy === seat.memberId && !isOfAgent(item) && !(await hasRoom(ctx, seat.memberId))) throw new ConvexError(NO_ROOM_ON_AGENDA);
   await putBack(ctx, meeting, item);
   await deleteItem(ctx, item);
   await touch(ctx, meeting);

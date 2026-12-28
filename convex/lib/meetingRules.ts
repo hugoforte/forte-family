@@ -37,6 +37,22 @@ export function parseAgendaItem(raw: unknown): AgendaFields {
   return { text: line, shownTo };
 }
 
+// --- What an Agent put there (ADR-0024). ---------------------------------------------
+
+// The end of its key says that an Agent did, so it is known on the agenda, in a Meeting, in
+// one that is over and on its way back, and nothing in the database is new for older code.
+// Whatever a key is made of by chance has no "-". It says no more: whose Agent it was is
+// with whoever wrote it, with the server.
+const OF_AGENT = "-agent";
+export const newKey = (isAgent = false): string => Math.random().toString(36).slice(2, 12) + (isAgent ? OF_AGENT : "");
+export const isOfAgent = ({ key }: { key: string }): boolean => key.endsWith(OF_AGENT);
+
+// How much the Agent of one Member puts there in so long: more than a Family talks about.
+export const MAX_OF_AGENT = 20;
+export const OF_AGENT_MS = 7 * 24 * 60 * 60_000;
+// So many are taken off in one go. Fewer go one by one.
+export const LEAST_TO_CLEAR = 5;
+
 // --- Who does what. ----------------------------------------------------------------
 
 export type Viewer = { memberId: string; role: "parent" | "child"; level: AccessLevel };
@@ -73,6 +89,11 @@ export function mayDo(viewer: Viewer, item: AgendaItem): Deed[] {
   const all = DEEDS.filter((deed) => may[deed]);
   return viewer.level === "suggest" ? all.filter((deed) => deed === "change" || deed === "takeOff") : all;
 }
+
+// Whether somebody takes this one off together with all that Agents put there: a Parent, and
+// the Member whose Agent it was. `may` is what mayDo says, and only those two may say of one
+// that is open to everyone that it was talked about.
+export const mayClear = (item: { key: string }, may: readonly Deed[]): boolean => isOfAgent(item) && may.includes("talked");
 
 export type AgendaMove = Exclude<Deed, "change" | "takeOff">;
 export type MoveItem = { key: string; version: number; deed: AgendaMove };
