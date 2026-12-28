@@ -8,7 +8,7 @@ import type { MutationCtx } from "./_generated/server";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import { MAX_NOTES, noteFinds, UNDO_FOR, type NoteFields } from "./lib/noteRules";
-import { addNote, bringNoteBack, changeNote, deleteNote, hasNotes, NO_AGENT, NO_NOTE_ASKED, NO_SUCH_NOTE, NOT_UNDONE, NOT_YOURS, NOT_YOURS_TO_SHOW, NOTE_CHANGED, readAskedNote, readNote, readNotes } from "./lib/notes";
+import { ADDED_BEFORE, addNote, bringNoteBack, changeNote, deleteNote, hasNotes, NO_AGENT, NO_NOTE_ASKED, NO_SUCH_NOTE, NOT_UNDONE, NOT_YOURS, NOT_YOURS_TO_SHOW, NOTE_CHANGED, readAskedNote, readNote, readNotes } from "./lib/notes";
 import { EMPTIED_ARGS } from "./lib/proposals";
 import { describeActivity } from "../src/lib/activity";
 import { everybody, NOBODY, NOW, refusal, type As, type Family, type Person } from "./test.tasks";
@@ -341,14 +341,20 @@ describe("a Note", () => {
     expect(await lines(f)).toEqual([]);
   });
 
-  it("is made once, however often the same press arrives, also after it was changed or deleted", async () => {
+  it("is made once, however often the same press arrives", async () => {
     const f = await everybody();
     const noteId = await add(f, "sam", "Sizes");
     expect(await add(f, "sam", "Sizes")).toBe(noteId);
+    expect(await titles(f, "sam")).toEqual(["Sizes"]);
+    // "Added" would be untrue once it says something else, and would lose what was typed.
+    expect(await refusal(add(f, "sam", "Sizes", { text: "Sam 36" }))).toBe(ADDED_BEFORE);
+    expect(await refusal(add(f, "sam", "Sizes", { shownTo: "owner" }))).toBe(ADDED_BEFORE);
     await change(f, "pat", noteId, { title: "Shoes" });
-    expect(await add(f, "sam", "Sizes")).toBe(noteId);
+    expect(await refusal(add(f, "sam", "Sizes"))).toBe(ADDED_BEFORE);
+    expect(await titles(f, "sam")).toEqual(["Shoes"]);
+    await change(f, "pat", noteId, { title: "Sizes" });
     await remove(f, "sam", noteId);
-    expect(await add(f, "sam", "Sizes")).toBe(noteId);
+    expect(await refusal(add(f, "sam", "Sizes"))).toBe(ADDED_BEFORE);
     expect(await titles(f, "sam")).toEqual([]);
     // Somebody else's press with the same key is another one.
     expect(await add(f, "robin", "Sizes")).not.toBe(noteId);
@@ -519,7 +525,10 @@ describe("what a Child at Suggest asks for", () => {
     await f.as.sam.mutation(api.notes.change, { ...NEW, noteId: f.noteId, version: 1 });
     await decide(f, approve);
     await decide(f, approve);
-    expect(await f.t.run(async (ctx) => (await ctx.db.query("proposals").collect()).map(({ args }) => args))).toEqual([EMPTIED_ARGS, EMPTIED_ARGS]);
+    const decided = await f.t.run(async (ctx) => await ctx.db.query("proposals").collect());
+    expect(decided.map(({ args }) => args)).toEqual([EMPTIED_ARGS, EMPTIED_ARGS]);
+    // It says that it was decided, also on a page that was open meanwhile.
+    for (const as of [f.as.sam, f.as.pat]) for (const { _id } of decided) expect(await refusal(as.query(api.notes.asked, { proposalId: _id }))).toBe(NO_NOTE_ASKED);
     expect(await titles(f, "sam")).toEqual(approve ? ["Books-word", "Books-word"] : ["Sizes-word"]);
   });
 
@@ -535,6 +544,15 @@ describe("what a Child at Suggest asks for", () => {
     for (let i = 0; i < 3; i++) if ((await waiting(f))[0]) await answerOf(decide(f, (await waiting(f))[0].summary === "Add a Note"));
     expect(await f.as.sam.mutation(api.notes.add, NEW)).toMatchObject({ status: "applied" });
     expect(await waiting(f)).toEqual([]);
+  });
+
+  it("waits on rather than lose other words that came with the same key", async () => {
+    const f = await asking();
+    await f.as.sam.mutation(api.notes.add, NEW);
+    await f.as.sam.mutation(api.notes.add, { ...NEW, text: "longer" });
+    await decide(f);
+    expect(await refusal(decide(f))).toBe(ADDED_BEFORE);
+    expect(await waiting(f)).toHaveLength(1);
   });
 
   it("shows a Parent the Note that would go, and is Undone by the Child who asked", async () => {

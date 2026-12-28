@@ -29,6 +29,7 @@ export const NOTE_CHANGED = "This Note changed since. Look at it again";
 export const NOT_YOURS = "Only its Owner or a Parent changes this Note";
 export const NOT_YOURS_TO_SHOW = "Only its Owner chooses who sees this Note";
 export const NOT_UNDONE = "This can no longer be brought back";
+export const ADDED_BEFORE = "This Note was added before, and was changed or deleted since. Look at your Notes before you add it again";
 export const NO_NOTE_ASKED = "This Proposal is not about a Note, or was decided already";
 export const NO_AGENT = "No Agent has Access to Notes yet";
 
@@ -189,9 +190,17 @@ async function requireRoom(ctx: QueryCtx, ownerId: Id<"members">): Promise<void>
   if (own.length >= MAX_NOTES) throw new ConvexError(`You have ${MAX_NOTES} Notes, which is the most. Delete one first`);
 }
 
+// The Note that a press made whose answer got lost. When it says something else by now, or
+// is deleted, "added" would be untrue, and what was typed would be lost by it.
+async function sameNote(ctx: QueryCtx, row: Row, fields: NoteFields): Promise<Id<"notes">> {
+  const isSame = row.takenOffAt === undefined && isSameNote({ title: row.title, text: (await textOf(ctx, row._id)).text, shownTo: shownToOf(row) }, fields);
+  if (!isSame) throw new ConvexError(ADDED_BEFORE);
+  return row._id;
+}
+
 export async function insertNote(ctx: MutationCtx, owner: Pick<Member, "_id">, { title, text, shownTo, key }: AddNote): Promise<Id<"notes">> {
   const there = await byKey(ctx, owner._id, key);
-  if (there) return there._id;
+  if (there) return await sameNote(ctx, there, { title, text, shownTo });
   await requireRoom(ctx, owner._id);
   const noteId = await ctx.db.insert("notes", { title, finds: noteFinds(text), ownerId: owner._id, shownTo, key, changedAt: Date.now(), changedBy: owner._id, version: 1 });
   await ctx.db.insert("noteTexts", { noteId, text });
@@ -269,11 +278,11 @@ type Answer = { status: "applied" | "proposed" };
 // Each of these may come a second time, because its answer got lost on the way: then it
 // has happened, and is neither made nor asked for once more.
 export async function addNote(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<Answer & { noteId?: Id<"notes"> }> {
-  const { key } = parseAddNote(raw);
+  const { key, ...fields } = parseAddNote(raw);
   const { member } = await requireViewer(ctx, caller);
   await requireAccess(ctx, caller, "notes", "doOwn");
   const there = await byKey(ctx, member._id, key);
-  if (there) return { status: "applied", noteId: there._id };
+  if (there) return { status: "applied", noteId: await sameNote(ctx, there, fields) };
   if (await isAskedAlready(ctx, caller, "note.add", raw)) return { status: "proposed" };
   const { status } = await applyOrPropose(ctx, caller, "note.add", raw);
   return status === "applied" ? { status, noteId: (await byKey(ctx, member._id, key))!._id } : { status };

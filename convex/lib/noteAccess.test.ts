@@ -32,8 +32,10 @@ describe("the way to the Notes", () => {
       const refusals = [...sources[path].matchAll(/new (?:Convex)?Error\((.*?)\);?$/gm)].map(([, said]) => said.replace(/\$\{MAX_\w+\}/g, ""));
       if (path !== "notes.ts") expect(refusals.length).toBeGreaterThan(4);
       // Each is the name of a text in this file, or a text with nothing in it but a limit.
-      for (const said of refusals) expect([path, said]).toEqual([path, expect.stringMatching(/^(N[OT_A-Z]+|"[^"]*"|`[^`$]*`)$/)]);
+      for (const said of refusals) expect([path, said]).toEqual([path, expect.stringMatching(/^(N[OT_A-Z]+|ADDED_BEFORE|"[^"]*"|`[^`$]*`)$/)]);
     }
-    for (const [, text] of sources["lib/notes.ts"].matchAll(/^export const N[A-Z_]+ = (.*);$/gm)) expect(text).toMatch(/^"[^"]*"$/);
+    const texts = [...sources["lib/notes.ts"].matchAll(/^export const (?:N[A-Z_]+|ADDED_BEFORE) = (.*);$/gm)];
+    expect(texts).toHaveLength(8);
+    for (const [, text] of texts) expect(text).toMatch(/^"[^"]*"$/);
   });
 });
