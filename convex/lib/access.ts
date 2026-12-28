@@ -71,43 +71,53 @@ const DEFAULT_LEVEL = { member: "act", agent: "off", familyAgent: "off" } as con
   AccessLevel
 >;
 
-export async function storedLevel(
-  ctx: QueryCtx | MutationCtx,
-  subjectKind: CallerKind,
-  memberId: Id<"members"> | undefined,
-  area: Area,
-): Promise<AccessLevel> {
-  const row = await ctx.db
+type Ctx = QueryCtx | MutationCtx;
+const accessRow = async (ctx: Ctx, subjectKind: CallerKind, memberId: Id<"members"> | undefined, area: Area) =>
+  await ctx.db
     .query("access")
     .withIndex("by_subject", (q) => q.eq("subjectKind", subjectKind).eq("memberId", memberId).eq("area", area))
     .unique();
-  return row?.level ?? DEFAULT_LEVEL[subjectKind];
-}
 
 // The Areas where a Parent could choose a level for an Agent long before Agents had a
-// tool there. A level from that time lets no Agent in: it counts once a Parent sets it
-// again, to the same one too.
+// tool there. A level that lets an Agent in is in a table of its own, which older code does
+// not know. So one in `access` is from before the tools, or from older code that ran again
+// after a revert, whose page says nothing of tools: it lets no Agent in until a Parent sets
+// it here.
 const SET_BEFORE_TOOLS: readonly Area[] = ["food"];
-const letIn = async (ctx: QueryCtx | MutationCtx, memberId: Id<"members">, area: Area) =>
+const agentAreaRow = async (ctx: Ctx, memberId: Id<"members">, area: Area) =>
   await ctx.db
     .query("agentAreas")
     .withIndex("by_member_area", (q) => q.eq("memberId", memberId).eq("area", area))
-    .first();
-export const doesCount = async (ctx: QueryCtx | MutationCtx, memberId: Id<"members">, area: Area): Promise<boolean> => !SET_BEFORE_TOOLS.includes(area) || (await letIn(ctx, memberId, area)) !== null;
-export async function letCount(ctx: MutationCtx, memberId: Id<"members">, area: Area): Promise<void> {
-  if (!(await doesCount(ctx, memberId, area))) await ctx.db.insert("agentAreas", { memberId, area });
+    .unique();
+
+// The level that a Parent set, and whether it counts.
+export async function storedLevel(ctx: Ctx, subjectKind: CallerKind, memberId: Id<"members"> | undefined, area: Area): Promise<{ level: AccessLevel; counts: boolean }> {
+  const row = await accessRow(ctx, subjectKind, memberId, area);
+  if (subjectKind !== "agent" || !memberId || !SET_BEFORE_TOOLS.includes(area)) return { level: row?.level ?? DEFAULT_LEVEL[subjectKind], counts: true };
+  if (row) return { level: row.level, counts: row.level === "off" };
+  return { level: (await agentAreaRow(ctx, memberId, area))?.level ?? DEFAULT_LEVEL.agent, counts: true };
+}
+
+export async function storeLevel(ctx: MutationCtx, subjectKind: CallerKind, memberId: Id<"members"> | undefined, area: Area, level: AccessLevel): Promise<void> {
+  const row = await accessRow(ctx, subjectKind, memberId, area);
+  if (subjectKind === "agent" && memberId && SET_BEFORE_TOOLS.includes(area)) {
+    if (row) await ctx.db.delete("access", row._id);
+    const own = await agentAreaRow(ctx, memberId, area);
+    if (own) await ctx.db.patch("agentAreas", own._id, { level });
+    else await ctx.db.insert("agentAreas", { memberId, area, level });
+  } else if (row) await ctx.db.patch("access", row._id, { level });
+  else await ctx.db.insert("access", { subjectKind, memberId, area, level });
 }
 
 // The Access a caller has in an Area. A Parent always has Act; an Agent never
 // has more than its Member.
 export async function levelFor(ctx: QueryCtx | MutationCtx, caller: Caller, area: Area): Promise<AccessLevel> {
-  if (caller.kind === "familyAgent") return await storedLevel(ctx, "familyAgent", undefined, area);
+  if (caller.kind === "familyAgent") return (await storedLevel(ctx, "familyAgent", undefined, area)).level;
   const memberLevel =
-    caller.member.role === "parent" ? "act" : await storedLevel(ctx, "member", caller.member._id, area);
+    caller.member.role === "parent" ? "act" : (await storedLevel(ctx, "member", caller.member._id, area)).level;
   if (caller.kind === "member") return memberLevel;
   const own = await storedLevel(ctx, "agent", caller.member._id, area);
-  if (own === "off" || !(await doesCount(ctx, caller.member._id, area))) return "off";
-  return effectiveLevel(own, memberLevel);
+  return own.counts ? effectiveLevel(own.level, memberLevel) : "off";
 }
 
 // Throws when the caller's Access in the Area does not allow the operation;

@@ -304,7 +304,7 @@ describe("Food over MCP", () => {
     const t = newTest();
     const { asParent, childId } = await familyWithParentAndChild(t);
     await asParent.mutation(api.shopping.add, { name: "Plums" });
-    // Chosen while there was no tool for Food, so without the mark that it counts.
+    // Chosen while there was no tool for Food, so where such a level was stored.
     await t.run(async (ctx) => await ctx.db.insert("access", { subjectKind: "agent", memberId: childId, area: "food", level: "act" }));
     const { tools } = (await send(t, "tools/list")) as { tools: { name: string }[] };
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(TOOLS));

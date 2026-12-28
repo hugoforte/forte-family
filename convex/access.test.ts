@@ -66,7 +66,7 @@ describe("access.set", () => {
     await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level: "see" });
     await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level: "see" });
     expect(await t.run(async (ctx) => ctx.db.query("activity").collect())).toHaveLength(1);
-    expect(await t.run(async (ctx) => ctx.db.query("access").collect())).toHaveLength(1);
+    expect(await t.run(async (ctx) => [...(await ctx.db.query("access").collect()), ...(await ctx.db.query("agentAreas").collect())])).toHaveLength(1);
   });
 
   it("sets a Parent's Agent, which acts at what it is set to", async () => {
@@ -152,6 +152,32 @@ describe("an Agent's Access to Food from before it had tools there", () => {
     expect(await levelOf(childId)).toBe("off");
     await set("see");
     expect(await levelOf(childId)).toBe("see");
+  });
+
+  // What the code before the tools does, which is there again after a revert: it finds the
+  // row of a level, or makes one.
+  it("is that of a Parent who says yes to the tools, until older code sets another one", async () => {
+    const { t, asParent, childId, levelOf, rowOf } = await setBefore();
+    const set = async (level: "off" | "see" | "act") => await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level });
+    const older = async (level: "off" | "see" | "act") =>
+      await t.run(async (ctx) => {
+        const row = await ctx.db.query("access").withIndex("by_subject", (q) => q.eq("subjectKind", "agent").eq("memberId", childId).eq("area", "food")).unique();
+        if ((row?.level ?? "off") === level) return;
+        if (row) await ctx.db.patch("access", row._id, { level });
+        else await ctx.db.insert("access", { subjectKind: "agent", memberId: childId, area: "food", level });
+      });
+    await set("act");
+    // It shows Off there, where an Agent has no tools, and so it is when nobody chose a level.
+    await older("off");
+    expect(await levelOf(childId)).toBe("act");
+    for (const levels of [["act"], ["see"], ["see", "act"], ["see", "off", "act"], ["act", "off"]] as const) {
+      await set("act");
+      for (const level of levels) await older(level);
+      const last = levels.at(-1);
+      expect([levels, await levelOf(childId), (await rowOf("Sam's Agent")).levels.food, (await rowOf("Sam's Agent")).asksAgain]).toEqual([levels, "off", last, last === "off" ? [] : ["food"]]);
+    }
+    await set("see");
+    expect([await levelOf(childId), (await rowOf("Sam's Agent")).levels.food]).toEqual(["see", "see"]);
   });
 
   it("is no change to write down where it is Off, and a Parent sets it Off", async () => {

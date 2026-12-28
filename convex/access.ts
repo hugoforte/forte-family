@@ -1,7 +1,7 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { doesCount, letCount, levelFor, requireParent, storedLevel } from "./lib/access";
+import { levelFor, requireParent, storedLevel, storeLevel } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { AREAS, accessLevelValidator, areaValidator, type AccessLevel, type Area } from "./lib/accessRules";
 import { allMembers } from "./members";
@@ -52,9 +52,12 @@ export const forFamily = query({
     // An Agent's own setting, not capped by its Member: the cap applies when
     // the Agent acts, so changing the Member's Access later takes effect.
     const agentRows = members.map(async (member) => {
-      const own = await levels((area) => storedLevel(ctx, "agent", member._id, area));
       const asksAgain: Area[] = [];
-      for (const area of AREAS) if (own[area] !== "off" && !(await doesCount(ctx, member._id, area))) asksAgain.push(area);
+      const own = await levels(async (area) => {
+        const { level, counts } = await storedLevel(ctx, "agent", member._id, area);
+        if (!counts) asksAgain.push(area);
+        return level;
+      });
       return {
         subject: { kind: "agent" as const, memberId: member._id },
         label: `${member.name}'s Agent`,
@@ -92,18 +95,9 @@ export const set = mutation({
       memberId = member._id;
     }
     // An Agent's level can be from before it had tools in the Area. It counts from now on.
-    const isNew = subject.kind === "agent" && level !== "off" && !(await doesCount(ctx, subject.memberId, area));
-    if (isNew) await letCount(ctx, subject.memberId, area);
-    if (!isNew && (await storedLevel(ctx, subject.kind, memberId, area)) === level) return null;
-    const existing = await ctx.db
-      .query("access")
-      .withIndex("by_subject", (q) => q.eq("subjectKind", subject.kind).eq("memberId", memberId).eq("area", area))
-      .unique();
-    if (existing) {
-      await ctx.db.patch("access", existing._id, { level });
-    } else {
-      await ctx.db.insert("access", { subjectKind: subject.kind, memberId, area, level });
-    }
+    const was = await storedLevel(ctx, subject.kind, memberId, area);
+    if (was.counts && was.level === level) return null;
+    await storeLevel(ctx, subject.kind, memberId, area, level);
     await recordActivity(ctx, "access.changed", parent._id, member, { accessSubject: subject.kind, area, level });
     return null;
   },

@@ -1218,10 +1218,10 @@ export default defineSchema({
     area: areaValidator,
     level: accessLevelValidator,
   }).index("by_subject", ["subjectKind", "memberId", "area"]),
-  // A Parent set this Member's Agent's Access to this Area since Agents have tools there
-  // (SET_BEFORE_TOOLS in lib/access.ts). Apart from the level, so that older code finds
-  // each row above as it knows it.
-  agentAreas: defineTable({ memberId: v.id("members"), area: areaValidator }).index("by_member_area", ["memberId", "area"]),
+  // The Access of this Member's Agent to this Area, set by a Parent since Agents have tools
+  // there (SET_BEFORE_TOOLS in lib/access.ts). A row above for the same Agent and Area is
+  // from older code, and goes when a Parent sets this one.
+  agentAreas: defineTable({ memberId: v.id("members"), area: areaValidator, level: accessLevelValidator }).index("by_member_area", ["memberId", "area"]),
   // How often the Agent of a Member used the tools for Food in one minute and on one day
   // (UTC, each by its number), how many bytes that read and wrote on the day, until when a
   // call of it has its turn, or 0, and nothing of what for (lib/agentUse.ts). One row for

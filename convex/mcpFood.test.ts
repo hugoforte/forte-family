@@ -127,7 +127,7 @@ describe("each tool for Food", () => {
   it("is refused to an Agent whose level was chosen before there were tools, until a Parent chooses again", async () => {
     const f = await family("act");
     await f.t.run(async (ctx) => {
-      for (const { _id } of await ctx.db.query("agentAreas").collect()) await ctx.db.delete("agentAreas", _id);
+      for (const memberId of [f.ids.pat, f.ids.sam]) await ctx.db.insert("access", { subjectKind: "agent", memberId, area: "food", level: "act" });
     });
     for (const [tool, { args }] of Object.entries(TOOLS)) expect(await refusal(use(f, PARENT, tool.split(" ")[0], args(f)))).toBe("No Access to Food");
     await setAgent(f, "act");
