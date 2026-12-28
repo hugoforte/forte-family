@@ -8,8 +8,8 @@ import { asObject, parseId, parseVersion } from "./parse";
 import { atMinutes, dayOf, isTimeZone, weekdayOf } from "./repeat";
 
 export const MAX_AGENDA_TEXT = 500;
-// Of one Member, on the agenda and with the Parents together. It says nothing of what
-// others brought.
+// Of one Member, on the agenda and with the Parents together, and as many of their Agent. It
+// says nothing of what others brought.
 export const MAX_OPEN_OF_ONE = 30;
 // Of those that were talked about, how many the page shows.
 export const MAX_TALKED = 100;
@@ -47,8 +47,16 @@ const OF_AGENT = "-agent";
 export const newKey = (isAgent = false): string => Math.random().toString(36).slice(2, 12) + (isAgent ? OF_AGENT : "");
 export const isOfAgent = ({ key }: { key: string }): boolean => key.endsWith(OF_AGENT);
 // Whether it still says what the Agent sent. Once its Member wrote over it, the words are those
-// of a person, and nobody else deletes them.
-export const isAsSent = (item: { key: string; version?: number }): boolean => isOfAgent(item) && item.version === 1;
+// of a person, and nobody else deletes them. The version says so: whatever is done with an Item
+// adds one, and to write over the words of an Agent adds so much more. It goes along with the
+// key, and is nothing new for older code either.
+const WRITTEN_OVER = 1_000_000;
+type Kept = { key: string; version?: number };
+export const isAsSent = (item: Kept): boolean => isOfAgent(item) && item.version !== undefined && item.version < WRITTEN_OVER;
+export const versionAfter = (item: { key: string; version: number }, areOtherWords = false): number => item.version + (areOtherWords && isAsSent(item) ? WRITTEN_OVER : 1);
+// Whether it takes a place of the Agent. Every other one takes one of its Member: also what
+// they wrote over, or gave to the Parents.
+export const takesPlaceOfAgent = (item: Kept & Pick<AgendaItem, "shownTo">): boolean => isAsSent(item) && isForEveryone(item);
 
 // How much the Agent of one Member puts there in so long: more than a Family talks about.
 export const MAX_OF_AGENT = 20;
@@ -96,7 +104,7 @@ export function mayDo(viewer: Viewer, item: AgendaItem): Deed[] {
 // Whether somebody takes this one off together with all that Agents put there: a Parent, and
 // the Member whose Agent it was. `may` is what mayDo says, and only those two may say of one
 // that is open to everyone that it was talked about.
-export const mayClear = (item: { key: string; version?: number }, may: readonly Deed[]): boolean => isAsSent(item) && may.includes("talked");
+export const mayClear = (item: Kept, may: readonly Deed[]): boolean => isAsSent(item) && may.includes("talked");
 
 export type AgendaMove = Exclude<Deed, "change" | "takeOff">;
 export type MoveItem = { key: string; version: number; deed: AgendaMove };

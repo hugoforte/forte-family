@@ -37,6 +37,8 @@ import {
   parseMeetingTime,
   parseMove,
   SAY_TAKEN_OFF_MS,
+  takesPlaceOfAgent,
+  versionAfter,
   type AgendaFields,
   type AgendaMove,
   type Deed,
@@ -130,11 +132,15 @@ function shown(viewer: Viewer, row: Row, nameOf?: ReadonlyMap<Id<"members">, str
 // The key of an Item is made by chance, so this order says nothing of who came first.
 const byKey = (a: Row, b: Row) => (a.key < b.key ? -1 : 1);
 
+// All that may wait: the places of each Member and of the Agent of each. Were it less, the
+// newest would not be shown, and that may be what a person wrote. Worked out when asked:
+// members.ts imports this file too, so while it loads there may be no MAX_MEMBERS yet.
+const mostOnAgenda = () => 2 * MAX_MEMBERS * MAX_OPEN_OF_ONE;
 export const openForEveryone = async (ctx: QueryCtx): Promise<Row[]> =>
   await ctx.db
     .query("agendaItems")
     .withIndex("by_shownTo_status", (q) => q.eq("shownTo", "everyone").eq("status", "open"))
-    .take(MAX_MEMBERS * MAX_OPEN_OF_ONE);
+    .take(mostOnAgenda());
 
 const ofMember = async (ctx: QueryCtx, memberId: Id<"members">, status: string): Promise<Row[]> =>
   await ctx.db
@@ -147,7 +153,7 @@ const allOfParents = async (ctx: QueryCtx): Promise<Row[]> =>
   await ctx.db
     .query("agendaItems")
     .withIndex("by_shownTo_status", (q) => q.eq("shownTo", "parents"))
-    .take(MAX_MEMBERS * MAX_OPEN_OF_ONE);
+    .take(mostOnAgenda());
 
 // What is for the Parents first: all of it for a Parent, and for a Child what they brought.
 async function ofParents(ctx: QueryCtx, viewer: Viewer & { memberId: Id<"members"> }): Promise<Row[]> {
@@ -300,7 +306,7 @@ async function openedItem(ctx: QueryCtx, caller: Caller, { key, version }: TakeO
 }
 
 // Whether a Member may bring one more. What their Agent put there takes no place of theirs.
-export const hasRoom = async (ctx: QueryCtx, memberId: Id<"members">): Promise<boolean> => (await ofMember(ctx, memberId, "open")).filter((row) => !isOfAgent(row)).length < MAX_OPEN_OF_ONE;
+export const hasRoom = async (ctx: QueryCtx, memberId: Id<"members">): Promise<boolean> => (await ofMember(ctx, memberId, "open")).filter((row) => !takesPlaceOfAgent(row)).length < MAX_OPEN_OF_ONE;
 
 async function requireRoom(ctx: QueryCtx, _args: unknown, caller: Caller): Promise<void> {
   if (!(await hasRoom(ctx, memberOf(caller)._id))) {
@@ -353,15 +359,24 @@ const ownPart =
     return "doOwn";
   };
 
+// What was in a place of the Agent's needs one of the Member's own, once it is theirs.
+async function requireRoomToChange(ctx: QueryCtx, { key, text, shownTo }: ChangeAgendaItem, caller: Caller): Promise<void> {
+  const row = await rowOf(ctx, key);
+  if (row && takesPlaceOfAgent(row) && !takesPlaceOfAgent({ key, shownTo, version: versionAfter(row, row.text !== text) })) await requireRoom(ctx, null, caller);
+}
+
 const change: ProposalKind<ChangeAgendaItem> = {
   area: "meetings",
   operation: ownPart("change"),
   parse: (raw) => ({ ...parseKeyAndVersion(raw), ...parseAgendaItem(raw) }),
+  check: requireRoomToChange,
   summarize: () => "Change something that they put on the agenda of the Family Meeting",
-  apply: async (ctx, { text, shownTo, ...args }, caller, proposalId) => {
+  apply: async (ctx, args, caller, proposalId) => {
     const row = await openedItem(ctx, caller, args, "change");
+    const { text, shownTo } = args;
     if (row.text === text && row.shownTo === shownTo) return;
-    await ctx.db.patch("agendaItems", row._id, { text, shownTo, version: row.version + 1 });
+    await requireRoomToChange(ctx, args, caller);
+    await ctx.db.patch("agendaItems", row._id, { text, shownTo, version: versionAfter(row, row.text !== text) });
     const isNewToParents = isForEveryone(row) && shownTo === "parents";
     if (isNewToParents && proposalId === undefined) await tellParents(ctx, memberOf(caller)._id);
   },
@@ -400,6 +415,8 @@ const agentAdd: ProposalKind<AgentAdd> = {
     for (const { _id } of asSent.slice(0, Math.max(0, asSent.length + 1 - MAX_OPEN_OF_ONE))) await ctx.db.delete("agendaItems", _id);
     await insertItem(ctx, member, { text, shownTo: "everyone" }, true);
   },
+  // At Suggest too it is not told how many are left.
+  makesRoom: true,
 };
 
 export const AGENDA_KINDS = {
@@ -452,7 +469,7 @@ export async function clearAgents(ctx: MutationCtx, caller: Caller, raw: unknown
   const viewer = await viewerWith(ctx, caller, "doOwn");
   if (viewer.level !== "act") throw new ConvexError(ASK_A_PARENT);
   const { items } = asObject(raw);
-  if (!Array.isArray(items) || items.length > MAX_MEMBERS * MAX_OPEN_OF_ONE) throw new ConvexError("Expected a list of Agenda Items");
+  if (!Array.isArray(items) || items.length > mostOnAgenda()) throw new ConvexError("Expected a list of Agenda Items");
   const seen = new Map(items.map(parseKeyAndVersion).map(({ key, version }) => [key, version]));
   const gone = (await openForEveryone(ctx)).filter((row) => seen.get(row.key) === row.version && mayClear(row, mayDo(viewer, row)));
   for (const { _id } of gone) await ctx.db.delete("agendaItems", _id);
@@ -477,8 +494,8 @@ export async function moveAgendaItem(ctx: MutationCtx, caller: Caller, raw: unkn
   const row = await openedItem(ctx, caller, args, deed);
   const next = movedBy(row, deed);
   // Only for their own: to a Parent it would say how many of what is open are of one Member.
-  if (next?.status === "open" && row.addedBy === memberOf(caller)._id && !isOfAgent(row)) await requireRoom(ctx, args, caller);
-  if (next) await ctx.db.patch("agendaItems", row._id, { shownTo: next.shownTo, status: next.status, talkedAt: next.status === "talked" ? Date.now() : undefined, version: row.version + 1 });
+  if (next?.status === "open" && row.addedBy === memberOf(caller)._id && !takesPlaceOfAgent({ ...row, shownTo: next.shownTo })) await requireRoom(ctx, args, caller);
+  if (next) await ctx.db.patch("agendaItems", row._id, { shownTo: next.shownTo, status: next.status, talkedAt: next.status === "talked" ? Date.now() : undefined, version: versionAfter(row) });
   else {
     await ctx.db.delete("agendaItems", row._id);
     if (row.addedBy) await tellTakenOff(ctx, row.addedBy);

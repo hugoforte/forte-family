@@ -557,6 +557,10 @@ describe("what Agents put on the agenda", () => {
     show(dana);
     await press(`Show: ${FIRST_OF.parent}`);
     expect(rows("The Parents first")).toEqual([`Pick a movie: ${MARK} · Taken out of the Meeting, to talk about it first`, `Bed: ${MARK} · From Theo Marlowe`]);
+    cleanup();
+    show(theo);
+    await press(`Show: ${FIRST_OF.child}`);
+    expect(rows("The Parents first")[1]).toBe("Bed: Yours: your Agent put it here first. The Parents see that, and that it is from you");
   });
 
   it("goes in one go after a yes, for a Parent, who does not read whose it is", async () => {

@@ -8,7 +8,7 @@ import { recordActivity } from "./lib/activity";
 import { forgetUseOf } from "./lib/agentUse";
 import { normalizeEmail, requireName, requireValidEmail } from "./lib/email";
 import { AREAS } from "./lib/accessRules";
-import { markDecided, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
+import { markDecided, MAX_WAITING_IN_ALL } from "./lib/proposals";
 import { themeIdValidator } from "./lib/themes";
 import { dropAiWorkOf } from "./aiWork";
 import { dropConnectionsOf } from "./connections";
@@ -162,7 +162,7 @@ export const remove = mutation({
         .withIndex("by_proposer_status", (q) =>
           q.eq("proposerKind", subjectKind).eq("proposerId", memberId).eq("status", "pending"),
         )
-        .take(MAX_WAITING_PER_PROPOSER);
+        .take(MAX_WAITING_IN_ALL);
       for (const proposal of waiting) await markDecided(ctx, proposal, false, parent);
     }
     const areas = await ctx.db

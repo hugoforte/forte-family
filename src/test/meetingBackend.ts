@@ -4,7 +4,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
 import { PARTS, type Part } from "../../convex/lib/familyMeetingRules";
-import { isForEveryone, isTheirs, mayClear, mayDo, maySee, movedBy, parseAgendaItem, parseMeetingTime, type AgendaMove, type Deed, type MeetingTime, type ShownTo, type Viewer } from "../../convex/lib/meetingRules";
+import { isForEveryone, isTheirs, mayClear, mayDo, maySee, movedBy, parseAgendaItem, parseMeetingTime, versionAfter, type AgendaMove, type Deed, type MeetingTime, type ShownTo, type Viewer } from "../../convex/lib/meetingRules";
 import type { Agenda, Ask, Days } from "../pages/openAgenda";
 import { answerOfHeld, changeHeld, type Held, type OfMeetings, type StoredAction, type StoredItem, type StoredLine, type StoredMeeting } from "./heldMeeting";
 import { dana, kim, mia, theo } from "./taskBackend";
@@ -207,7 +207,7 @@ function apply(name: string, args: Sent): unknown {
   if (viewer.level === "suggest") return deed === "change" ? ask({ kind: "change", key: was.key, ...parseAgendaItem(args), was: was.text }) : ask({ kind: "takeOff", key: was.key, text: was.text, shownTo: was.shownTo });
   if (deed === "settle") agenda.takenOff = [...agenda.takenOff, was.addedBy];
   const next = deed === "takeOff" ? null : deed === "change" ? { ...was, ...parseAgendaItem(args) } : movedBy(was, deed as AgendaMove);
-  agenda.items = agenda.items.flatMap((one) => (one !== was ? [one] : next ? [{ ...next, version: was.version + 1 }] : []));
+  agenda.items = agenda.items.flatMap((one) => (one !== was ? [one] : next ? [{ ...next, version: versionAfter(was, next.text !== was.text) }] : []));
   return { status: "applied" };
 }
 

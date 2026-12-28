@@ -6,9 +6,12 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { NO_ACCESS_YET } from "./lib/access";
 import { ACCESS_LEVELS, AREAS, type AccessLevel } from "./lib/accessRules";
+import { NO_ROOM_ON_AGENDA } from "./lib/familyMeeting";
 import { isOfAgent, MAX_AGENDA_TEXT, MAX_OF_AGENT, MAX_OPEN_OF_ONE, OF_AGENT_MS } from "./lib/meetingRules";
 import { describeActivity } from "../src/lib/activity";
 import { addForAgent, ONLY_AN_AGENT } from "./lib/meetings";
+import { changePoints } from "./lib/points";
+import { MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
 import { MAX_MEMBERS } from "./members";
 import { TOOLS } from "./mcpDoor";
 import { MEETING_TOOLS } from "./mcpMeetings";
@@ -172,7 +175,7 @@ describe("what an Agent put on the agenda", () => {
     await f.as.sam.mutation(api.meetings.change, { key, version: version!, text: "Pick two movies", shownTo: "parents" });
     expect(await open(f)).toEqual([]);
     expect((await agenda(f, "pat")).first).toMatchObject([{ key, text: "Pick two movies", from: "Sam" }]);
-    await f.as.sam.mutation(api.meetings.takeOff, { key, version: 2 });
+    await f.as.sam.mutation(api.meetings.takeOff, { key, version: (await rows(f))[0].version });
     expect(await rows(f)).toEqual([]);
   });
 
@@ -225,6 +228,54 @@ describe("how much an Agent puts there", () => {
     for (let i = 0; i < MAX_OF_AGENT; i++) await use(f, CHILD);
     expect(await waiting(f)).toHaveLength(1);
     expect(await said(use(f, CHILD))).toBe(`refused: ${TOO_MANY}`);
+  });
+});
+
+// A limit of what waits would be lifted when a Parent decides, and so say that one did.
+describe("how much of an Agent waits for a Parent", () => {
+  const texts = async (f: Family) => await f.t.run(async (ctx) => (await ctx.db.query("proposals").collect()).filter(({ status, area }) => status === "pending" && area === "meetings").map(({ args }) => JSON.parse(args).text as string));
+  const chore = async (f: Family, i: number) => await said(use(f, CHILD, { title: `Chore ${i}`, points: 1 }, "add_chore"));
+  const askFor = async (f: Family, count: number, from = 0) => {
+    for (let i = from; i < from + count; i++) {
+      vi.setSystemTime(Date.now() + OF_AGENT_MS / 10);
+      expect(await use(f, CHILD, { text: `thing ${i}` })).toEqual(PROPOSED);
+    }
+  };
+
+  it("has an end that it does not hear of, whatever a Parent decided: the oldest makes room", async () => {
+    const f = await family("suggest");
+    await askFor(f, MAX_OPEN_OF_ONE + 25);
+    const latest = Array.from({ length: MAX_OPEN_OF_ONE }, (_, i) => `thing ${i + 25}`);
+    expect(await texts(f)).toEqual(latest);
+    // The same words again ask once, also where they are the oldest.
+    expect(await use(f, CHILD, { text: latest[0] })).toEqual(PROPOSED);
+    expect(await texts(f)).toEqual(latest);
+    await decide(f, false);
+    await askFor(f, 1, 100);
+    expect(await texts(f)).toEqual([...latest.slice(1), "thing 100"]);
+  });
+
+  it("is apart from what it asked for in another Area, so that neither says what a Parent decided in the other", async () => {
+    const f = await family("suggest");
+    await f.as.pat.mutation(api.access.set, { subject: { kind: "agent", memberId: f.ids.sam }, area: "choresAndRewards", level: "suggest" });
+    await askFor(f, MAX_OPEN_OF_ONE);
+    for (let i = 0; i < MAX_WAITING_PER_PROPOSER; i++) {
+      vi.setSystemTime(Date.now() + 60_000);
+      expect(await chore(f, i)).toMatchObject({ status: "proposed" });
+    }
+    const full = `refused: ${MAX_WAITING_PER_PROPOSER} Proposals of Sam's Agent already wait for a Parent; wait until a Parent decides them`;
+    expect(await chore(f, 50)).toBe(full);
+    await askFor(f, 1, 100);
+    // The oldest of them is one of Meetings.
+    expect((await waiting(f))[0].area).toBe("meetings");
+    await decide(f, false);
+    expect(await chore(f, 50)).toBe(full);
+    // The words that it sent last are found behind all the others, and ask once.
+    await askFor(f, 1, 100);
+    expect(await texts(f)).toHaveLength(MAX_OPEN_OF_ONE - 1);
+    // All of it goes when the Member does.
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
+    expect(await waiting(f)).toEqual([]);
   });
 });
 
@@ -360,6 +411,41 @@ describe("an Agent that ran wild", () => {
     expect(await open(f)).toEqual(["By hand"]);
   });
 
+  it("takes along what somebody only moved, there and back: nobody wrote a word of it", async () => {
+    const f = await family();
+    for (const text of ["talked", "apart", "given", "met"]) await use(f, CHILD, { text });
+    const find = async (text: string, who: Person) => {
+      const { open, first } = await agenda(f, who);
+      const { key, version } = [...open, ...first].find((item) => item.text === text)!;
+      return { key, version: version! };
+    };
+    const talked = await find("talked", "sam");
+    await f.as.sam.mutation(api.meetings.move, { ...talked, deed: "talked" });
+    await f.as.sam.mutation(api.meetings.move, { key: talked.key, version: talked.version + 1, deed: "notYet" });
+    await f.as.pat.mutation(api.meetings.move, { ...(await find("apart", "pat")), deed: "takeOut" });
+    await f.as.pat.mutation(api.meetings.move, { ...(await find("apart", "pat")), deed: "letBack" });
+    for (const shownTo of ["parents", "everyone"] as const) await f.as.sam.mutation(api.meetings.change, { ...(await find("given", "sam")), text: "given", shownTo });
+    await f.as.pat.mutation(api.familyMeeting.start, {});
+    const { id, step } = (await f.as.pat.query(api.familyMeeting.now, {}))!;
+    const { key } = await find("met", "pat");
+    await f.as.pat.mutation(api.familyMeeting.goOn, { meeting: id, step, to: key, isTalked: false });
+    await f.as.pat.mutation(api.familyMeeting.goOn, { meeting: id, step: step + 1, isTalked: true });
+    await f.as.pat.mutation(api.familyMeeting.bringBack, { meeting: id, item: key });
+    expect(await open(f)).toEqual(["apart", "given", "met", "talked"]);
+    await clear(f, "pat", (await agenda(f, "pat")).open);
+    expect(await rows(f)).toEqual([]);
+  });
+
+  it("leaves the words of the Member, whatever was done with them since", async () => {
+    const f = await family();
+    await use(f, CHILD);
+    const [{ key, version }] = (await agenda(f, "sam")).open;
+    await f.as.sam.mutation(api.meetings.change, { key, version: version!, text: "By hand", shownTo: "everyone" });
+    for (const deed of ["talked", "notYet"] as const) await f.as.sam.mutation(api.meetings.move, { key, version: (await rows(f))[0].version, deed });
+    await clear(f, "pat", (await agenda(f, "pat")).open);
+    expect(await open(f)).toEqual(["By hand"]);
+  });
+
   it("has at most as many there as a Member, for months: the oldest goes, and nothing that a person wrote", async () => {
     const f = await family();
     await f.as.sam.mutation(api.meetings.add, { text: "By hand", shownTo: "everyone" });
@@ -380,6 +466,72 @@ describe("an Agent that ran wild", () => {
     expect([(await agenda(f, "sam")).takenOff, await lines(f)]).toEqual([undefined, []]);
   });
 
+  it("hides nothing that a person wrote, in the biggest Family, where every place is taken", async () => {
+    const f = await family();
+    await f.t.run(async (ctx) => {
+      const put = async (addedBy: Id<"members">, end: string) => {
+        for (let i = 0; i < MAX_OPEN_OF_ONE; i++) await ctx.db.insert("agendaItems", { key: `${addedBy}x${i}${end}`, text: `${i}`, shownTo: "everyone", status: "open", addedBy, version: 1 });
+      };
+      const others = [f.ids.pat, f.ids.alex, f.ids.robin];
+      for (let i = 4; i < MAX_MEMBERS; i++) others.push(await ctx.db.insert("members", { name: `M${i}`, email: `m${i}@example.org`, role: "child" }));
+      for (const end of ["-agent", ""]) for (const who of others) await put(who, end);
+      await put(f.ids.sam, "-agent");
+    });
+    await f.as.sam.mutation(api.meetings.add, { text: "By hand", shownTo: "everyone" });
+    expect(await open(f, "sam")).toContain("By hand");
+    await f.as.pat.mutation(api.familyMeeting.start, {});
+    expect((await f.as.robin.query(api.familyMeeting.now, {}))!.items.map(({ text }) => text)).toContain("By hand");
+    // All that Agents put there goes in one go.
+    await clear(f, "pat", (await agenda(f, "pat")).open.filter(isOfAgent));
+    expect((await rows(f)).filter(isOfAgent)).toEqual([]);
+  });
+
+  it.each(["everyone", "parents"] as const)("takes a place of its Member once they wrote over it or gave it to the Parents, so that nothing there is without an end: %s", async (shownTo) => {
+    const f = await family();
+    for (const text of ["wild", "wild too"]) await use(f, CHILD, { text });
+    const [one, other] = (await agenda(f, "sam")).open.map(({ key, version, text }) => ({ key, version: version!, text: shownTo === "parents" ? text : `${text}, by hand`, shownTo }));
+    for (let i = 1; i < MAX_OPEN_OF_ONE; i++) await f.as.sam.mutation(api.meetings.add, { text: `hand ${i}`, shownTo: "everyone" });
+    await f.as.sam.mutation(api.meetings.change, one);
+    const full = "30 things of yours wait to be talked about, which is the most. Take one off first";
+    expect(await refusal(f.as.sam.mutation(api.meetings.add, { text: "one more", shownTo: "everyone" }))).toBe(full);
+    expect(await refusal(f.as.sam.mutation(api.meetings.change, other))).toBe(full);
+    // What is theirs already they change as before.
+    await f.as.sam.mutation(api.meetings.change, { ...one, version: (await rows(f)).find(({ key }) => key === one.key)!.version, text: "again" });
+    // And at Suggest a Parent is not asked for what cannot be.
+    await setMember(f, "sam", "suggest");
+    expect(await refusal(f.as.sam.mutation(api.meetings.change, other))).toBe(full);
+  });
+
+  it("needs such a place too when it comes back, or when a Parent says yes later", async () => {
+    const f = await family();
+    for (const text of ["moved", "met"]) await use(f, PARENT, { text });
+    const find = async (text: string, who: Person = "pat") => {
+      const { key, version } = (await agenda(f, who)).open.find((item) => item.text === text)!;
+      return { key, version: version! };
+    };
+    for (const text of ["moved", "met"]) await f.as.pat.mutation(api.meetings.change, { ...(await find(text)), text: `${text} by hand`, shownTo: "everyone" });
+    const moved = await find("moved by hand");
+    await f.as.pat.mutation(api.meetings.move, { ...moved, deed: "talked" });
+    await f.as.pat.mutation(api.familyMeeting.start, {});
+    const { id, step } = (await f.as.pat.query(api.familyMeeting.now, {}))!;
+    const { key } = await find("met by hand");
+    await f.as.pat.mutation(api.familyMeeting.goOn, { meeting: id, step, to: key, isTalked: false });
+    await f.as.pat.mutation(api.familyMeeting.goOn, { meeting: id, step: step + 1, isTalked: true });
+    const fill = async (who: "pat" | "sam") => {
+      for (let i = 0; i < MAX_OPEN_OF_ONE; i++) await f.as[who].mutation(api.meetings.add, { text: `hand ${i}`, shownTo: "everyone" });
+    };
+    await fill("pat");
+    expect(await refusal(f.as.pat.mutation(api.meetings.move, { key: moved.key, version: moved.version + 1, deed: "notYet" }))).toMatch(/^30 things of yours wait/);
+    expect(await refusal(f.as.pat.mutation(api.familyMeeting.bringBack, { meeting: id, item: key }))).toBe(NO_ROOM_ON_AGENDA);
+    await use(f, CHILD, { text: "asked" });
+    await setMember(f, "sam", "suggest");
+    await f.as.sam.mutation(api.meetings.change, { ...(await find("asked", "sam")), text: "asked by hand", shownTo: "everyone" });
+    await setMember(f, "sam", "act");
+    await fill("sam");
+    expect(await refusal(decide(f))).toMatch(/^30 things of yours wait/);
+    expect(await waiting(f)).toHaveLength(1);
+  });
+
   it("is not cleaned up after by who may only suggest", async () => {
     const f = await family();
     await use(f, CHILD);
@@ -393,8 +545,8 @@ describe("an Agent that ran wild", () => {
   it("is a list of no more than an agenda has", async () => {
     const f = await family();
     const list = (length: number) => Array.from({ length }, (_, i) => ({ key: `k${i}`, version: 1 }));
-    expect(await clear(f, "pat", list(MAX_MEMBERS * MAX_OPEN_OF_ONE))).toEqual({ status: "applied" });
-    expect(await refusal(clear(f, "pat", list(MAX_MEMBERS * MAX_OPEN_OF_ONE + 1)))).toBe("Expected a list of Agenda Items");
+    expect(await clear(f, "pat", list(2 * MAX_MEMBERS * MAX_OPEN_OF_ONE))).toEqual({ status: "applied" });
+    expect(await refusal(clear(f, "pat", list(2 * MAX_MEMBERS * MAX_OPEN_OF_ONE + 1)))).toBe("Expected a list of Agenda Items");
   });
 });
 
@@ -462,16 +614,62 @@ describe("an Agent learns nothing of the agenda or of a Meeting", () => {
     { member: "Sam", child: "Sam", query: "secret", words: "secret", from: "2027-01-04", date: "2027-01-05", food: "Soup", name: "Soup", title: "Read", points: 1, ingredients: ["1 leek"], items: [{ name: "Milk" }] },
     { member: "Robin", child: "Robin", recipeId: "secret", choreId: "secret", workoutId: "secret", rewardId: "secret" },
   ];
+  // What lets each tool do its work. It is written here by hand for a new one, or the test
+  // below would call it with nothing that it takes, and see nothing.
+  const exercises = [{ exerciseId: "lib:Barbell_Squat", sets: [{ reps: 5, weightKg: 60 }] }];
+  type Things = Record<"choreId" | "rewardId" | "recipeId" | "workoutId", string>;
+  const WORKS: Record<string, (things: Things) => Record<string, unknown>> = {
+    who_am_i: () => ({}),
+    list_members: () => ({}),
+    my_proposals: () => ({}),
+    list_chores: () => ({}),
+    add_chore: () => ({ title: "Dishes", points: 3 }),
+    mark_chore_done: ({ choreId }) => ({ choreId }),
+    list_rewards: () => ({}),
+    add_reward: () => ({ title: "Movie night", points: 5 }),
+    change_reward: ({ rewardId }) => ({ rewardId, points: 2 }),
+    buy_reward: ({ rewardId }) => ({ rewardId, version: 1 }),
+    points: () => ({ child: "Sam" }),
+    get_shopping_list: () => ({}),
+    add_to_shopping_list: () => ({ items: [{ name: "Lemons" }] }),
+    get_meal_plan: () => ({ from: "2027-01-04" }),
+    plan_meal: () => ({ date: "2027-01-06", food: "Stew" }),
+    find_recipes: () => ({ words: "stew" }),
+    get_recipe: ({ recipeId }) => ({ recipeId }),
+    add_recipe: () => ({ name: "Leek soup", ingredients: ["1 leek"] }),
+    add_agenda_item: () => ({ text: "Who walks the dog" }),
+    list_workouts: () => ({ member: "Sam" }),
+    get_program: () => ({ member: "Sam" }),
+    find_exercises: () => ({ query: "squat" }),
+    log_workout: () => ({ at: "2027-01-03T10:00:00Z", title: "Leg day", exercises }),
+    change_workout: ({ workoutId }) => ({ workoutId, version: 1, title: "Legs" }),
+    delete_workout: ({ workoutId }) => ({ workoutId, version: 2 }),
+    add_exercise: () => ({ name: "Sled push", type: "weightReps" }),
+  };
+  // One of each thing that a tool asks for by its ID, and enough Points to buy the Reward.
+  async function things(f: Family): Promise<Things> {
+    await f.as.pat.mutation(api.chores.add, { title: "Feed the cat", points: 3, repeats: "never", timeZone: "UTC", assigneeId: f.ids.sam });
+    await f.as.pat.mutation(api.rewards.add, { title: "Ice cream", points: 1 });
+    await f.as.pat.mutation(api.recipes.add, { name: "Stew", ingredients: "1 carrot" });
+    await f.as.sam.mutation(api.workouts.add, { memberId: f.ids.sam, title: "Leg day", at: NOW - 86_400_000, exercises: exercises.map(({ exerciseId }) => ({ exerciseId, sets: [{ kind: "normal" as const, reps: 5, weightKg: 60, done: true }] })) });
+    return await f.t.run(async (ctx) => {
+      await changePoints(ctx, f.ids.sam, 3, "Start");
+      const [chore, reward, recipe, workout] = [await ctx.db.query("chores").first(), await ctx.db.query("rewards").first(), await ctx.db.query("recipes").first(), await ctx.db.query("workouts").first()];
+      return { choreId: chore!._id, rewardId: reward!._id, recipeId: recipe!._id, workoutId: workout!._id };
+    });
+  }
+
   // Only what the input schema has, so that a strict tool does its work.
   const fitting = (tool: (typeof TOOLS)[number], args: Record<string, unknown>) => Object.fromEntries(Object.entries(args).filter(([key]) => key in ((tool.inputSchema?.properties as object | undefined) ?? {})));
   const answersOf = async (f: Family) => {
     const all: [string, string, unknown][] = [];
+    const made = await things(f);
     for (const who of [PARENT, CHILD]) {
       for (const tool of TOOLS) {
         const tries = tool.name === TOOL ? [{}, { text: "Pick a movie" }, { text: "Secret matter" }, { text: "Secret matter", shownTo: "parents" }, { text: "x".repeat(501) }] : TRIES.map((args) => fitting(tool, args));
         // One minute for each, as an Agent does not call more often.
         vi.setSystemTime(Date.now() + 60_000);
-        for (const args of tries) all.push([who, tool.name, await said(use(f, who, args, tool.name))]);
+        for (const args of [WORKS[tool.name]?.(made) ?? {}, ...tries]) all.push([who, tool.name, await said(use(f, who, args, tool.name))]);
       }
     }
     // The ID of what a tool made counts the rows of the whole database here.
@@ -507,6 +705,13 @@ describe("an Agent learns nothing of the agenda or of a Meeting", () => {
     await inEach(f, level);
     return f;
   }
+
+  it("is asked with every tool, and each does its work for one of the two", async () => {
+    expect(Object.keys(WORKS).sort()).toEqual(TOOLS.map(({ name }) => name).sort());
+    const f = await quiet("act");
+    const worked = (await answersOf(f)).filter(([, , answer]) => !String(answer).startsWith("refused")).map(([, name]) => name);
+    expect(Object.keys(WORKS).filter((name) => !worked.includes(name))).toEqual([]);
+  });
 
   it.each(["act", "suggest", "see", "off"] as const)("at %s: every tool answers and refuses the same as in a Family that never met", { timeout: 60_000 }, async (level) => {
     const [with_, without] = [await busy(level), await quiet(level)];
