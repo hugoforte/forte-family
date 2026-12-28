@@ -19,7 +19,7 @@ import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { recordChangeIn, rewordSummary } from "./activity";
 import { addChore, parseFields } from "./chores";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
-import { forgetTask, isWanted, noteAsk, noteSaid, noteTaskOfAsk, noteWantedOf, type CameAt, type Made } from "./meetingTasks";
+import { copyOfParents, forgetOfParents, forgetTask, isWanted, noteAsk, noteSaid, noteTaskOfAsk, noteWantedOf, requireTold, type CameAt, type Made } from "./meetingTasks";
 import { applyOrPropose, markDecided, type ProposalKind } from "./proposals";
 import { detailsOf, NO_SUCH_TASK, openProject, openTask, openWhereItGoes, readNext, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, untouchedOf, whyNotAChore } from "./taskAccess";
 import { forgetMade, isChoreNow, noteMade } from "./taskChores";
@@ -31,6 +31,7 @@ import { noteSeries } from "./taskSeries";
 import {
   askAs,
   decideTask,
+  isNewToAChild,
   isOwnersAlone,
   MAX_IN_PROJECT,
   MAX_OPEN_IN_PROJECT,
@@ -57,8 +58,9 @@ import {
 // to more people than they were told.
 export type AddTask = TaskFields & { shownTo: TaskShownTo; projectId?: string; sectionId?: string; repeats?: TaskRepeats };
 // Without a projectId the Task stays where it is; null takes it out of its
-// Project. Without repeats it repeats as it did, or not; null ends that.
-export type ChangeTask = TaskFields & { taskId: string; version: number; shownTo?: TaskShownTo; projectId?: string | null; sectionId?: string; repeats?: TaskRepeats | null };
+// Project. Without repeats it repeats as it did, or not; null ends that. With isTold the
+// caller knows that it came of a Parents' Meeting (requireToldOf below).
+export type ChangeTask = TaskFields & { taskId: string; version: number; shownTo?: TaskShownTo; projectId?: string | null; sectionId?: string; repeats?: TaskRepeats | null; isTold?: boolean };
 // With a subtaskId, the tick of that one. dueDay is the day on which the caller
 // saw the Task due: once somebody skipped one that repeats, it is the next one.
 // doneAt names the tick to take back, and no other one is taken back then.
@@ -286,6 +288,7 @@ async function addNext(ctx: MutationCtx, done: Doc<"tasks">, doneAt: number, by:
   if (dueDay === undefined) return await touch(ctx, repeat);
   const details = await detailsOf(ctx, done._id);
   const next = await insertOpen(ctx, { title, ownerId, projectId, sectionId, shownTo, assigneeId, dueDay, dueMinutes, timeZone }, details?.notes, details?.subtasks ?? []);
+  await copyOfParents(ctx, done._id, next._id);
   await followInPlace(ctx, done, next._id, repeat.done.map(({ taskId }) => taskId));
   const all = [...repeat.done, { taskId: done._id, doneAt }];
   await ctx.db.patch("taskRepeats", repeat._id, { taskId: next._id, done: await dropOldest(ctx, all, done, by), lastDoneId: done._id, isTouched: undefined });
@@ -387,6 +390,7 @@ async function deleteTask(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
   const repeat = await repeatOf(ctx, task._id);
   if (repeat) await ctx.db.delete("taskRepeats", repeat._id);
   await forgetMade(ctx, task);
+  await forgetOfParents(ctx, task._id);
   await ctx.db.delete("tasks", task._id);
   if (repeat) await noteDone(ctx, task, repeat);
   await recount(ctx, task, undefined);
@@ -545,6 +549,18 @@ export async function takeBackAdded(ctx: MutationCtx, caller: Caller, taskId: st
   if (status === "proposed") throw new ConvexError(ASK_FIRST);
 }
 
+// These Tasks become ones that a Child sees who did not. One that came of a Parents' Meeting
+// has words that were written for the Parents, and so has the next one of it when it repeats:
+// a Parent who shows it is told so first (meetingTasks.ts). A Child who shows what they see
+// already hears nothing of it, and neither does the Parent who says yes to that.
+//
+// A Project has up to MAX_IN_PROJECT Tasks, and one change may ask the database 4,096 times
+// at most: so each is asked about once.
+export async function requireToldOf(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, tasks: readonly Pick<Doc<"tasks">, "_id">[], was: ShownTask, shown: ShownTask, isTold = false): Promise<void> {
+  if (isTold || caller.member.role !== "parent" || !isNewToAChild(await allMembers(ctx), was, shown)) return;
+  await requireTold(ctx, tasks.map(({ _id }) => _id));
+}
+
 const CHANGED = "This Task changed since; look at it again";
 const NOT_YOURS_TO_SHOW = "Only the Owner says who sees this Task";
 
@@ -605,7 +621,7 @@ const change: ProposalKind<ChangeTask> = {
     const shownTo = o.shownTo === undefined || o.shownTo === null ? undefined : parseShownTo(o.shownTo);
     const place = o.projectId === null ? { projectId: null } : parsePlace(o);
     const repeats = o.repeats === undefined ? {} : { repeats: o.repeats === null ? null : parseRepeats(o.repeats) };
-    return { ...parseTask(o), taskId: parseId(o.taskId, "taskId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...place, ...repeats };
+    return { ...parseTask(o), taskId: parseId(o.taskId, "taskId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...place, ...repeats, ...(o.isTold === true && { isTold: true }) };
   },
   check: async (ctx, args, caller) => void (await openToChange(ctx, args, caller)),
   // It says each thing that changes, because the Parent reads nothing else.
@@ -630,6 +646,7 @@ const change: ProposalKind<ChangeTask> = {
     const caller = memberOf(proposer);
     const { task, shown: was, place, assignee, repeats } = await openToChange(ctx, args, caller);
     const { project, sectionId, shown } = place;
+    await requireToldOf(ctx, caller, [task], was, shown, args.isTold);
     const due = dueFields(args);
     await ctx.db.patch("tasks", task._id, {
       title: args.title,
@@ -833,7 +850,7 @@ const withoutWords = (summary: string): string => FORMS.reduce((said, [form, pla
 // "task.delete", and so does whatever has its title: each Proposal for it or about it, and
 // its name in the Activity. Of one that was deleted before, or that is Private now and stays,
 // the same goes but for a question that still waits for a Parent.
-export async function forgetForMeeting(ctx: MutationCtx, caller: Caller, made: readonly Pick<CameAt, "taskId" | "proposalId" | "said" | "asks">[]): Promise<void> {
+export async function forgetForMeeting(ctx: MutationCtx, caller: Caller, made: readonly Partial<Pick<CameAt, "taskId" | "proposalId" | "said" | "asks">>[]): Promise<void> {
   const quietly: ProposalKind<DeleteTask> = {
     ...remove,
     apply: async (ctx, args, proposer) => {

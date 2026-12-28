@@ -34,12 +34,14 @@ const PAGES = {
     ["/tasks/projects", "Projects"],
     ["/food/plan/week", "Plan the week"],
     ["/meetings/day", "Day of the Meeting"],
+    // It is closed until somebody opens it.
+    ["/meetings/parents", "Meetings"],
     ["/family", "Family"],
     ["/access", "Access"],
     ["/activity", "Activity"],
     ["/notifications", "Notifications"],
   ],
-  child: [["/", "Hi, Sam"], ...FOR_BOTH],
+  child: [["/", "Hi, Sam"], ...FOR_BOTH, ["/meetings/parents", "Page not found"]],
 } as const;
 
 // Goes to a page as the app's own links do. A page load asks the backend for
@@ -129,6 +131,22 @@ for (const who of ["parent", "child"] as const) {
         await page.getByRole("button", { name: "Cancel" }).tap();
       }
     });
+
+    if (who === "parent")
+      test("opens the Parents' Meeting and what was said in the last one, also with text twice as large, and it does not scroll sideways", async ({ page }) => {
+        await page.goto("/meetings");
+        await page.getByRole("button", { name: "Show: For the Parents first" }).tap();
+        await page.getByRole("link", { name: "Parents' Meeting" }).tap();
+        await page.getByRole("button", { name: "Show it" }).tap();
+        await expect(page.getByRole("heading", { level: 2, name: "What waits for it" })).toBeVisible();
+        await expectPage(page, "Parents' Meeting");
+        await page.getByRole("button", { name: "Show: Past Meetings" }).tap();
+        // The made-up one of the seed, which no test changes: others come and go before it.
+        await page.getByRole("list", { name: "Past Meetings" }).getByRole("link").last().tap();
+        await page.getByRole("button", { name: "Show: What we talked about" }).tap();
+        await expect(page.getByText("Pocket money from the new year on").first()).toBeVisible();
+        await expectPage(page, "Parents' Meeting");
+      });
 
     test.describe("on the Meal Plan", () => {
       // The made-up Meals are by the days of UTC.

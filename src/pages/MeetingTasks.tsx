@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type FormEvent } from "react";
 import { flushSync } from "react-dom";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
@@ -12,13 +12,15 @@ import { userMessage } from "../lib/errors";
 import { longDay, meetingDay, nextTime } from "../lib/meetings";
 import { dueInSentence, isLate, type Due } from "../lib/tasks";
 import { deviceTimeZone, fromDateInput } from "../lib/time";
+import { useCalls, useMeetingPage, useRoom, useWayBack } from "./meetingRoom";
 import { OnItsWay } from "./OnItsWay";
-import { keepNoWordsAsk, MEETING_NOW_PATH, ONE_FORM, useMeeting, useMeetingForms, useOpenAction, type By, type Goes, type LookedBack, type MeetingTasks } from "./openMeeting";
+import { keepNoWordsAsk, ONE_FORM, useMeeting, useMeetingForms, useOpenAction, type By, type Goes, type LookedBack, type MeetingTasks } from "./openMeeting";
 
 // The Action Items of a Family Meeting: a line that becomes a Task of somebody by some day,
 // what came of the lines, and how those of the last Meetings stand. What everyone at the
 // table reads never says of a Member that something is not done: where a name is, there is
-// no word of how it stands, and where that is, there is no name (ADR-0021).
+// no word of how it stands, and where that is, there is no name (ADR-0021). Those of a
+// Parents' Meeting are Tasks of the Parents, which no Child sees (ADR-0023).
 
 const pathOf = (id: string) => `/tasks/task/${id}`;
 const byDay = (task: Due, now: number): string => {
@@ -54,7 +56,7 @@ export function MakeTask({ tasks, meeting, place, line: { key, text } }: OfLine)
   const { open } = useOpenAction();
   const { isUnsaved, close } = useMeetingForms();
   const { say } = useMeeting();
-  const { pathname: page } = useLocation();
+  const page = useMeetingPage();
   if (useActionHere(meeting, place) === key) return <TaskForm tasks={tasks} />;
   if (!tasks || tasks.add === "refuse" || cameOf(tasks, key)) return null;
   function press() {
@@ -82,9 +84,11 @@ const hasName = (text: string, name: string): boolean => wordsOf(name).trim() !=
 export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boolean }) {
   const { form, change, settle, close } = useOpenAction();
   const { say } = useMeeting();
+  const { isParents } = useRoom();
   const viewer = useQuery(api.members.viewer, {});
-  const members = useQuery(api.members.list, {});
-  const make = useMutation(api.familyMeeting.makeTask);
+  const everyone = useQuery(api.members.list, {});
+  const members = isParents ? everyone?.filter(({ role }) => role === "parent") : everyone;
+  const make = useMutation(useCalls().makeTask);
   const frame = useRef<HTMLFormElement>(null);
   const [whoId, whenId] = [useId(), useId()];
   const now = useNow();
@@ -98,7 +102,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
   const dueDay = { next: next.day, tomorrow: today + 1, none: undefined, other: fromDateInput(typed.day) }[typed.by];
   const who = members?.find(({ _id }) => _id === typed.assigneeId);
   const asks = tasks?.add === "propose" || (viewer?.role === "child" && who !== undefined && who._id !== viewer._id);
-  const isNamed = members?.some(({ name }) => hasName(typed.title, first(name))) === true;
+  const isNamed = everyone?.some(({ name }) => hasName(typed.title, first(name))) === true;
   const isKnown = Boolean(viewer && members && tasks);
   // While it is on its way that is this one.
   const isMade = !saving && cameOf(tasks, line);
@@ -120,7 +124,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
       if (made.status === "applied") say({ news: { at: "task", text: `It is a Task for ${whom}.`, made: { meeting, task: made.task } } });
       else say({ news: { at: "task", text: made.status === "proposed" ? `A Parent is asked: it waits under Proposals. After a yes it is a Task for ${whom}.` : "Somebody made a Task of this line a moment before, so there is one." } });
     } catch (err) {
-      if (!(err instanceof ConvexError)) console.error("A Task could not be made in a Family Meeting");
+      if (!(err instanceof ConvexError)) console.error("A Task could not be made in a Meeting");
       settle(opened!, userMessage(err));
     }
   }
@@ -184,7 +188,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
         </p>
       ) : (
         <p className="meta">
-          {asks ? "A Parent looks at it first. Then everyone" : "Everyone"} sees the Task. It says that {viewer ? first(viewer.name) : "you"} added it, and nothing of who wrote the line.
+          {isParents ? "Every Parent sees the Task, and no Child." : asks ? "A Parent looks at it first. Then everyone sees the Task." : "Everyone sees the Task."} It says that {viewer ? first(viewer.name) : "you"} added it, and nothing of who wrote the line.
         </p>
       )}
       {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
@@ -209,8 +213,8 @@ export function LeftTask({ now }: { now: string | undefined }) {
   const { form, unsaved } = useOpenAction();
   const { news } = useMeeting();
   const opened = form?.opened;
-  const isLeft = opened != null && opened.page === MEETING_NOW_PATH && opened.meeting !== now && (unsaved || form!.saving);
-  const tasks = useQuery(api.familyMeeting.tasks, isLeft ? { meeting: opened.meeting } : "skip");
+  const isLeft = opened != null && opened.page === "now" && opened.meeting !== now && unsaved;
+  const tasks = useQuery(useCalls().tasks, isLeft ? { meeting: opened.meeting } : "skip");
   if (isLeft) {
     return (
       <div className="card warn">
@@ -225,7 +229,7 @@ export function LeftTask({ now }: { now: string | undefined }) {
 // What came of it, and for as long as that is said the way back.
 export function TaskNews() {
   const { news, problem, run, running } = useMeeting();
-  const takeBack = useMutation(api.familyMeeting.takeBackTask);
+  const takeBack = useMutation(useCalls().takeBackTask);
   const isRunning = running?.what === "takeBack";
   const made = news?.at === "task" ? news.made : undefined;
   return (
@@ -245,16 +249,17 @@ export function TaskNews() {
 
 // For a Parent, in the Meeting and later. The Tasks that came of it go only when this Parent
 // says so, because somebody may need one.
-export function NoWords({ at, meeting, item, goes, help }: { at: string; meeting: string; item: string; goes: Goes | undefined; help?: string }) {
+export function NoWords({ at, meeting, item, goes, stays = false, help }: { at: string; meeting: string; item: string; goes: Goes | undefined; stays?: boolean; help?: string }) {
   const { run, running } = useMeeting();
-  const keepNoWords = useMutation(api.familyMeeting.keepNoWords);
+  const { isParents } = useRoom();
+  const keepNoWords = useMutation(useCalls().keepNoWords);
   const came = goes !== undefined && goes.tasks.length + goes.asks.length > 0;
   const button = (what: string, text: string, keepsTasks: boolean) => (
     <button
       type="button"
       aria-disabled={running !== null || !goes}
       aria-describedby={help}
-      onClick={() => goes && window.confirm(keepNoWordsAsk(goes, keepsTasks)) && void run({ at, what }, () => keepNoWords({ meeting, item, tasks: goes.tasks.map(({ id }) => id), asks: goes.asks, keepsTasks }))}
+      onClick={() => goes && window.confirm(keepNoWordsAsk(goes, keepsTasks, { isParents, stays })) && void run({ at, what }, () => keepNoWords({ meeting, item, tasks: goes.tasks.map(({ id }) => id), asks: goes.asks, keepsTasks }))}
       className="btn btn-danger btn-inline"
     >
       {running?.at === at && running.what === what ? "Saving…" : goes ? text : "Loading…"}
@@ -294,9 +299,9 @@ export function WhoDoesWhat({ tasks, level }: { tasks: Tasks; level: "h2" | "h3"
 
 // The way back from there is to this page (AppShell.tsx): the Meeting goes on meanwhile.
 function TaskLink({ id, title }: { id: string; title: string }) {
-  const { pathname } = useLocation();
+  const back = useWayBack();
   return (
-    <Link to={pathOf(id)} state={{ meeting: pathname }} dir="auto" className="action-link">
+    <Link to={pathOf(id)} state={back} dir="auto" className="action-link">
       {title}
     </Link>
   );

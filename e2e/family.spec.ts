@@ -558,6 +558,115 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await takeOffAgenda(child, hidden, "The Parents first");
 });
 
+// One of these at a time too, so all of it is in this test.
+test("a Parent holds a Parents' Meeting about what a Child wrote, and the Child gets no sign of it", async ({ signedIn }) => {
+  test.slow();
+  const [parent, child] = [await signedIn("parent"), await signedIn("child")];
+  const toChild = heard(child);
+  const run = Date.now();
+  const [item, line, task] = [`More time with friends ${run}`, `We ask what it is about ${run}`, `Call the school ${run}`];
+  await child.goto("/meetings");
+  await putOnAgenda(child, item, "for the Parents first");
+  await child.getByRole("button", { name: "Show: Between you and the Parents" }).click();
+  const wrote = agendaRow(child, item, "The Parents first");
+  const before = await wrote.innerText();
+
+  await parent.goto("/meetings");
+  await parent.getByRole("button", { name: "Show: For the Parents first" }).click();
+  await parent.getByRole("link", { name: "Parents' Meeting" }).click();
+  // Closed until somebody opens it.
+  await expect(parent.getByRole("heading", { level: 1, name: "Meetings", exact: true })).toBeVisible();
+  await expect(parent.getByText(item)).toHaveCount(0);
+  const open = () => parent.getByRole("button", { name: "Show it" }).click();
+  await open();
+  await expect(parent.getByRole("list", { name: "What waits for it" })).toContainText(item);
+  await expectPhoneLayout(parent);
+
+  // A run before this one may have left one under way, or one that ended just now.
+  await parent
+    .getByRole("button", { name: /^(Start|Go on with) the Meeting$/ })
+    .or(parent.getByRole("link", { name: "Go to the Meeting" }))
+    .click();
+  const [leads, lead] = [parent.getByRole("group", { name: "Lead the Meeting" }), parent.getByRole("button", { name: "I lead now" })];
+  await expect(leads.or(lead)).toBeVisible();
+  if (await lead.isVisible()) await lead.click();
+  await expect(leads).toBeVisible();
+  const at = parent.locator(".meeting-item");
+  if ((await at.textContent()) !== item) await parent.getByRole("list", { name: "The agenda" }).getByRole("button", { name: item }).click();
+  await expect(at).toHaveText(item);
+  await expect(parent.getByText(/^From Sam Example\. It stays under “For the Parents first”/)).toBeVisible();
+  const written = parent.getByRole("list", { name: "What we wrote down" }).getByRole("listitem");
+  for (const text of [line, task]) {
+    await parent.getByRole("textbox", { name: "Write it down" }).fill(text);
+    await parent.getByRole("button", { name: "Add it", exact: true }).click();
+    await expect(written.filter({ hasText: text })).toHaveCount(1);
+  }
+  await written.filter({ hasText: task }).getByRole("button", { name: "Make a Task" }).click();
+  const makes = parent.getByRole("form", { name: "Make a Task" });
+  await expect(makes.getByText(/^Every Parent sees the Task, and no Child\./)).toBeVisible();
+  await expect(makes.getByRole("button", { name: /^Sam/ })).toHaveCount(0);
+  await expectPhoneLayout(parent);
+  await makes.getByRole("button", { name: "Add the Task" }).click();
+  await expect(parent.getByText(/^It is a Task for Anyone, by /)).toBeVisible();
+
+  // The Child, whose Item it is, has it as it was, and the address is like any other that is
+  // not there. What is asked for by hand is refused like a Meeting that never was.
+  expect(await wrote.innerText()).toBe(before);
+  await child.goto("/meetings/nothing");
+  const never = await child.getByRole("main").innerHTML();
+  await child.goto("/meetings/parents");
+  await expect(child.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  expect(await child.getByRole("main").innerHTML()).toBe(never);
+  await child.goto("/tasks");
+  await expect(child.getByRole("heading", { level: 1, name: "Tasks" })).toBeVisible();
+  await expect(child.getByText("Loading…")).toHaveCount(0);
+  await expect(child.getByText(task)).toHaveCount(0);
+
+  // A reload and a page that is out of sight close it, and it is there again behind the button.
+  await parent.reload();
+  await expect(parent.getByRole("button", { name: "Show it" })).toBeVisible();
+  await expect(parent).toHaveURL(/\/meetings\/parents$/);
+  await expect(parent).toHaveTitle("ForteFamily");
+  await open();
+  await expect(written.filter({ hasText: line })).toHaveCount(1);
+  await parent.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await expect(parent.getByText(line)).toHaveCount(0);
+  await open();
+
+  await parent.getByRole("button", { name: "We talked about it" }).or(parent.getByRole("button", { name: "Next", exact: true })).click();
+  await expect(at).not.toHaveText(item);
+  await parent.getByRole("list", { name: "The agenda" }).getByRole("button", { name: "The end" }).click();
+  await expect(parent.getByRole("list", { name: "Who does what" })).toContainText(task);
+  await parent.getByRole("button", { name: "End the Meeting" }).click();
+  await expect(parent.getByText("The Meeting is over.")).toBeVisible();
+  await parent.getByRole("link", { name: "What we wrote down" }).click();
+  await parent.getByRole("button", { name: "Show: What we talked about" }).click();
+  await expect(parent.getByRole("heading", { level: 3, name: item })).toBeVisible();
+  await expectPhoneLayout(parent);
+
+  // The Task is an ordinary one of the Parents, which a Parent deletes, and then the Meeting.
+  await parent.getByRole("link", { name: task }).click();
+  parent.on("dialog", (dialog) => void dialog.accept());
+  // The page of the Meeting has buttons that begin with this word too, until this one is there.
+  await parent.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(parent.getByRole("heading", { level: 1, name: "Tasks", exact: true })).toBeVisible();
+  await parent.goto("/meetings/parents");
+  await open();
+  await parent.getByRole("button", { name: "Show: Past Meetings" }).click();
+  await parent.getByRole("list", { name: "Past Meetings" }).getByRole("link").first().click();
+  await parent.getByRole("button", { name: "Put everything back on the agenda" }).click();
+  await expect(parent.getByRole("status").filter({ hasText: "The Meeting is deleted" })).toBeVisible();
+
+  await child.goto("/meetings");
+  await child.getByRole("button", { name: "Show: Between you and the Parents" }).click();
+  await expect(wrote).toBeVisible();
+  expect(await wrote.innerText()).toBe(before);
+  await takeOffAgenda(child, item, "The Parents first");
+  // Nothing of it was ever sent to the Child.
+  expect(toChild.length).toBeGreaterThan(0);
+  expect(toChild.filter((frame) => [line, task].some((text) => frame.includes(text)))).toEqual([]);
+});
+
 test("two Members tick the same Task, which is done once for both", async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const child = await signedIn("child");

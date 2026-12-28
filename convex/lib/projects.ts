@@ -17,9 +17,9 @@ import type { ProposalKind } from "./proposals";
 import { goesWithItsOwner, goneOwners, holdsOthers, leavingFrom, openProject, requireViewer } from "./taskAccess";
 import { forgetOrders, leavePlaces } from "./taskOrders";
 import { noteDue } from "./taskReminders";
-import { askAsProject, decideProject, isOwnersAlone, markOf, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
+import { askAsProject, decideProject, isOwnersAlone, markOf, markOfWords, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
 import { forgetSeries } from "./taskSeries";
-import { declineAsksOn, deleteSome, memberOf, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, shownToWords, type Leaver } from "./tasks";
+import { declineAsksOn, deleteSome, memberOf, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, requireToldOf, shownToWords, type Leaver } from "./tasks";
 
 // The caller's part of each change. shownTo is absent in a change by someone who
 // does not say who sees the Project.
@@ -28,8 +28,10 @@ export type AddProject = ProjectFields & { shownTo: TaskShownTo };
 // (markOf). One that came in since is in no version of the Project, and when
 // another one went meanwhile, the number is still the same.
 type Told = { tasks: number; which?: string };
-// With another shownTo, those that others see from then on, or no longer.
-export type ChangeProject = ProjectFields & { projectId: string; version: number; shownTo?: TaskShownTo } & Partial<Told>;
+// With another shownTo, those that others see from then on, or no longer. With isTold the
+// caller knows that some came of a Parents' Meeting (requireToldOf in tasks.ts), and read
+// them when `words` was the mark of what they all said (markOfWords).
+export type ChangeProject = ProjectFields & { projectId: string; version: number; shownTo?: TaskShownTo; isTold?: boolean; words?: string } & Partial<Told>;
 export type FinishProject = { projectId: string; finished: boolean };
 // Those that go with it.
 export type DeleteProject = { projectId: string; version: number } & Told;
@@ -42,6 +44,12 @@ function parseTold({ tasks, which }: Record<string, unknown>): Told {
   return { tasks: tasks as number, ...(typeof which === "string" && { which }) };
 }
 
+const tasksIn = async (ctx: MutationCtx, { _id }: Doc<"projects">): Promise<Doc<"tasks">[]> =>
+  await ctx.db
+    .query("tasks")
+    .withIndex("by_project_status_sort", (q) => q.eq("projectId", _id))
+    .collect();
+
 // Refuses a change that was agreed to for other Tasks than those that are there.
 // The Parent who is `deciding` a Proposal cannot make it right by a second look:
 // it says for good which Tasks it was asked for.
@@ -49,10 +57,7 @@ async function requireSameTasks(ctx: MutationCtx, project: Doc<"projects">, { ta
   const isCount = countOf(project) === tasks;
   if (isCount && tasks === 0) return;
   if (isCount && which !== undefined) {
-    const there = await ctx.db
-      .query("tasks")
-      .withIndex("by_project_status_sort", (q) => q.eq("projectId", project._id))
-      .collect();
+    const there = await tasksIn(ctx, project);
     if (which === markOf(there.map((task) => task._id))) return;
   }
   if (deciding) throw new ConvexError("There are other Tasks in this Project than when this was asked; decline it instead, and it can be asked again");
@@ -148,7 +153,7 @@ async function openToChange(ctx: MutationCtx, args: ChangeProject, caller: Calle
     await requireSameTasks(ctx, project, args, deciding);
   }
   const seenBy = whoSees(await allMembers(ctx), shown).map((m) => m._id);
-  return { ...opened, shown, seenBy, leaving: shown.shownTo === project.shownTo ? [] : await leavingFrom(ctx, project, was.ownerRole, seenBy) };
+  return { ...opened, was, shown, seenBy, leaving: shown.shownTo === project.shownTo ? [] : await leavingFrom(ctx, project, was.ownerRole, seenBy) };
 }
 
 type Leaving = Awaited<ReturnType<typeof leavingFrom>>;
@@ -203,7 +208,7 @@ const change: ProposalKind<ChangeProject> = {
     const o = asObject(raw);
     const shownTo = o.shownTo === undefined || o.shownTo === null ? undefined : parseShownTo(o.shownTo);
     const told = o.tasks === undefined || o.tasks === null ? {} : parseTold(o);
-    return { ...parseProject(o), projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...told };
+    return { ...parseProject(o), projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...told, ...(o.isTold === true && { isTold: true }), ...(typeof o.words === "string" && { words: o.words }) };
   },
   check: async (ctx, args, caller) => void (await openToChange(ctx, args, caller)),
   // It says each thing that changes, because the Parent reads nothing else.
@@ -221,11 +226,17 @@ const change: ProposalKind<ChangeProject> = {
     return `Change the Project ${project.name}: ${parts.join(", ") || "nothing new"}`;
   },
   apply: async (ctx, args, proposer, deciding) => {
-    const { project, shown, seenBy, leaving } = await openToChange(ctx, args, proposer, deciding);
+    const { project, was, shown, seenBy, leaving } = await openToChange(ctx, args, proposer, deciding);
     const caller = memberOf(proposer);
     const sections = sectionsFrom(args.sections, project.sections);
-    await ctx.db.patch("projects", project._id, { name: args.name, color: args.color, sections, shownTo: shown.shownTo, version: project.version + 1 });
     const isShownAnew = shown.shownTo !== project.shownTo;
+    if (isShownAnew) {
+      const tasks = await tasksIn(ctx, project);
+      // A yes to other words than those that are there is none: a change to a Task makes no
+      // version of its Project.
+      await requireToldOf(ctx, caller, tasks, was, shown, args.isTold && args.words === markOfWords(tasks));
+    }
+    await ctx.db.patch("projects", project._id, { name: args.name, color: args.color, sections, shownTo: shown.shownTo, version: project.version + 1 });
     const left = await takeOut(ctx, caller, project, leaving);
     const isGone = (sectionId: string) => sectionId !== "" && !sections.some(({ id }) => id === sectionId);
     if (isShownAnew || project.sections.some(({ id }) => isGone(id))) {
@@ -241,11 +252,7 @@ const change: ProposalKind<ChangeProject> = {
 // the Project any more is Anyone's. The version of a Task counts only the second:
 // a form that is open on one of a section that went is told so when it is saved.
 async function settleTasksIn(ctx: MutationCtx, project: Doc<"projects">, sections: Doc<"projects">["sections"], seenBy: readonly Id<"members">[]): Promise<void> {
-  const tasks = await ctx.db
-    .query("tasks")
-    .withIndex("by_project_status_sort", (q) => q.eq("projectId", project._id))
-    .collect();
-  for (const task of tasks) {
+  for (const task of await tasksIn(ctx, project)) {
     const isTaken = task.assigneeId !== undefined && !seenBy.includes(task.assigneeId);
     const isOutOfSection = task.sectionId !== undefined && !sections.some((s) => s.id === task.sectionId);
     if (!isTaken && !isOutOfSection) continue;

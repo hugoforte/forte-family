@@ -307,7 +307,7 @@ The weekly Meeting of every Member. A Parent sets its day of the week and its ti
 _Avoid_: Family council, chair, host
 
 **Parents' Meeting**:
-A Meeting of the Parents only, prepared and recorded by a Parent's Agent. Everything in it is Shared with the Parents only.
+A Meeting of the Parents only, about what is for the Parents first. It goes as a Family Meeting does, and everything in it is seen by every Parent, also by who becomes one later. A Child is not told that there is one. What a Child wrote for the Parents stays on the agenda as it was while the Parents talk about it, and what the Parents mean to do is a Task that only they see. A Parent's Agent will prepare and record it; until then no Agent opens it.
 _Avoid_: Adults' meeting
 
 **Agenda Item**:

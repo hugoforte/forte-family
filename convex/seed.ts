@@ -27,6 +27,7 @@ import {
 import { addWish, isPlanned, planMeal } from "./lib/meals";
 import { parseMedication, startedAt } from "./lib/medicationRules";
 import { insertAgendaItem, isAgendaEmpty, isDaySet, setDay } from "./lib/meetings";
+import { PARENTS_KIND } from "./lib/meetingUnderWay";
 import { parseObservation } from "./lib/observationRules";
 import { areThereProjects, insertProject } from "./lib/projects";
 import { areThereRecipes, insertRecipe } from "./lib/recipes";
@@ -35,7 +36,7 @@ import { finishShopping, insertItem, isItemKnown, readList, tickItem } from "./l
 import { type AddTask, areThereTasks, insertTask } from "./lib/tasks";
 import { parseVisit } from "./lib/visitRules";
 import { insertMember } from "./members";
-import { DEMO_AGENDA, DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEALS, DEMO_MEETING, DEMO_MEMBERS, DEMO_PAST_MEETING, DEMO_PROJECTS, DEMO_RECIPES, DEMO_SHARES, DEMO_WISHES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
+import { DEMO_AGENDA, DEMO_CALENDAR_ZONE, DEMO_CALENDARS, DEMO_FAMILY_NAME, DEMO_ITEMS, DEMO_MEALS, DEMO_MEETING, DEMO_MEMBERS, DEMO_PAST_MEETING, DEMO_PAST_PARENTS_MEETING, DEMO_PROJECTS, DEMO_RECIPES, DEMO_SHARES, DEMO_WISHES, demoDocuments, demoMedications, demoObservations, demoTasks, demoVisits } from "./seedData";
 
 // Run by `convex deploy --preview-run seed:preview` whenever Vercel builds a
 // branch's preview (scripts/ci/deploy.mjs): a made-up Family, with made-up
@@ -179,7 +180,7 @@ async function seedMeals(ctx: MutationCtx): Promise<void> {
 }
 
 // The made-up agenda, when nothing is on it, by the Members who are there and may put
-// something on it, the day of the Meeting, when there is none, and a Meeting that is over.
+// something on it, the day of the Meeting, when there is none, and a Meeting of each kind that is over.
 async function seedMeetings(ctx: MutationCtx): Promise<void> {
   if (await isAgendaEmpty(ctx)) {
     for (const { addedBy, ...fields } of DEMO_AGENDA) {
@@ -193,7 +194,9 @@ async function seedMeetings(ctx: MutationCtx): Promise<void> {
   if (!(await isDaySet(ctx))) await setDay(ctx, { kind: "member", member: parent }, { ...DEMO_MEETING, version: 0 });
   const minute = 60_000;
   const aWeekAgo = Date.now() - 7 * 24 * 60 * minute;
-  await insertPastMeeting(ctx, parent._id, { ...DEMO_PAST_MEETING, startedAt: aWeekAgo, endedAt: aWeekAgo + 30 * minute });
+  const times = { startedAt: aWeekAgo, endedAt: aWeekAgo + 30 * minute };
+  await insertPastMeeting(ctx, parent._id, { ...DEMO_PAST_MEETING, ...times });
+  await insertPastMeeting(ctx, parent._id, { ...DEMO_PAST_PARENTS_MEETING, ...times }, PARENTS_KIND);
 }
 
 async function userOfTasks(ctx: MutationCtx, email: string) {

@@ -7,6 +7,7 @@ import {
   decideProject,
   decideTask,
   isOwnersAlone,
+  isNewToAChild,
   isSeenByNoMore,
   markOf,
   MAX_NAME,
@@ -106,6 +107,19 @@ describe("who sees a Task", () => {
     const parents = family.filter((m) => m.role === "parent");
     expect(same(pats("everyone"), pats("parents"), parents)).toBe(false);
     expect(same(pats("owner"), pats("parents"), parents.slice(0, 1))).toBe(false);
+  });
+
+  it("is new to a Child when one sees it who did not, by a Project of their own too", () => {
+    const family = everybody.map((_id) => ({ _id, role: PEOPLE[_id].role }));
+    const of = (ownerId: Person, shownTo: string) => ({ ownerId, ownerRole: PEOPLE[ownerId].role, shownTo });
+    const isNew = (was: ShownTask, now: ShownTask, members = family) => isNewToAChild(members, was, now);
+    for (const now of [of("pat", "everyone"), of("sam", "owner"), of("sam", "parents"), of("sam", "everyone")]) expect([now, isNew(of("pat", "parents"), now)]).toEqual([now, true]);
+    // To a sibling.
+    expect(isNew(of("sam", "owner"), of("robin", "owner"))).toBe(true);
+    expect(isNew(of("sam", "owner"), of("sam", "everyone"))).toBe(true);
+    for (const [was, now] of [[of("pat", "owner"), of("pat", "parents")], [of("pat", "parents"), of("alex", "parents")], [of("pat", "everyone"), of("sam", "owner")], [of("sam", "everyone"), of("sam", "parents")]] as const) expect([was, now, isNew(was, now)]).toEqual([was, now, false]);
+    // Also while there is no Child yet.
+    expect(isNew(of("pat", "parents"), of("pat", "everyone"), family.slice(0, 2))).toBe(true);
   });
 
   it("is no more people than before only when that stays so for whoever joins the Family", () => {

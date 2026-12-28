@@ -29,8 +29,8 @@ describe("the way to a table of Tasks", () => {
       for (const table of own) expect(Object.keys(sources).filter((path) => tables(path).has(table))).toEqual([`lib/${own[0]}.ts`]);
     }
     // What came of a Meeting: with whether a Proposal still waits, and never a Task itself.
-    expect([...tables("lib/meetingTasks.ts")].sort()).toEqual(["meetingTasks", "proposals"]);
-    expect(Object.keys(sources).filter((path) => tables(path).has("meetingTasks"))).toEqual(["lib/meetingTasks.ts"]);
+    expect([...tables("lib/meetingTasks.ts")].sort()).toEqual(["meetingTasks", "proposals", "tasksOfParents"]);
+    for (const table of ["meetingTasks", "tasksOfParents"]) expect(Object.keys(sources).filter((path) => tables(path).has(table))).toEqual(["lib/meetingTasks.ts"]);
   });
 
   it("changes nothing where it reads", () => {
@@ -41,9 +41,9 @@ describe("the way to a table of Tasks", () => {
   // new file here is looked at.
   it("is asked for by these files only", () => {
     const importers = (name: string) => Object.keys(sources).filter((path) => new RegExp(`from "(\\./|\\.\\./)*(lib/)?${name}"`).test(sources[path]));
-    // The Family Meeting asks for what everyone sees, and adds by the rules of Tasks.
+    // A Meeting asks for what all see who see the Meeting, and adds by the rules of Tasks.
     expect(importers("meetingTasks").sort()).toEqual(["lib/familyMeeting.ts", "lib/tasks.ts"]);
-    expect(sources["lib/meetingTasks.ts"].match(/import \{([^}]*)\} from "\.\/taskAccess"/)?.[1].trim()).toBe("taskForEveryone, type TaskForEveryone");
+    expect(sources["lib/meetingTasks.ts"].match(/import \{([^}]*)\} from "\.\/taskAccess"/)?.[1].trim()).toBe("isTaskThere, taskForEveryone, taskForParents, type TaskForEveryone");
     expect(sources["lib/familyMeeting.ts"].match(/import \{([^}]*)\} from "\.\/taskAccess"/)?.[1].trim()).toBe("mayAddTasks, NO_SUCH_TASK, type TaskForEveryone");
     expect(importers("taskAccess").sort()).toEqual(["lib/familyMeeting.ts", "lib/meetingTasks.ts", "lib/projectTemplates.ts", "lib/projects.ts", "lib/taskImports.ts", "lib/taskReminders.ts", "lib/tasks.ts", "projectTemplates.ts", "projects.ts", "tasks.ts"]);
     expect(importers("projectTemplates").sort()).toEqual(["lib/proposals.ts", "members.ts", "projectTemplates.ts"]);

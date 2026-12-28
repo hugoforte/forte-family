@@ -2,8 +2,8 @@
 // the Area is half the question: every function here also asks whether this
 // Member may see this Task. lib/tasks.ts, lib/projects.ts and
 // lib/projectTemplates.ts write them, and open each through here first.
-// taskAccess.test.ts fails when any other file names one of the tables, but for the
-// six that hold no word of a Task: the settings of a Member's Reminders, the lists
+// taskAccess.test.ts fails when any other file names one of the tables, but for those
+// that hold no word of a Task: the settings of a Member's Reminders, the lists
 // that came in, the order in a section, which done ones were one that repeated, which
 // became a Chore, and which came of a Meeting, each in a file of its own
 // (lib/taskReminders.ts, lib/taskImports.ts, lib/taskOrders.ts, lib/taskSeries.ts,
@@ -31,6 +31,7 @@ import {
   decideProject,
   decideTask,
   inPlace,
+  markOfWords,
   MAX_FINISHED_SHOWN,
   MAX_IN_PROJECT,
   MAX_IN_TEMPLATE,
@@ -49,7 +50,7 @@ import {
 } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskTaken", "taskImports", "taskImportKeys", "taskOrders", "taskSeries", "taskChores", "meetingTasks", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskTaken", "taskImports", "taskImportKeys", "taskOrders", "taskSeries", "taskChores", "meetingTasks", "tasksOfParents", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
@@ -130,8 +131,14 @@ const ANYBODY: Viewer = { kind: "member", memberId: "anybody", role: "child", le
 // of them the same (ADR-0021), and null for any other one. Whether the caller has Tasks at
 // all is asked there (mayAddTasks). Without the name of who added it.
 export type TaskForEveryone = Pick<Doc<"tasks">, "_id" | "title" | "assigneeId" | "dueDay" | "dueMinutes" | "timeZone"> & { who?: string; stands: "open" | "done" | "chore" };
-export async function taskForEveryone(ctx: QueryCtx, id: Doc<"tasks">["_id"]): Promise<TaskForEveryone | null> {
-  const found = await findTask(ctx, ANYBODY, id);
+export const taskForEveryone = async (ctx: QueryCtx, id: Doc<"tasks">["_id"]): Promise<TaskForEveryone | null> => await taskFor(ctx, ANYBODY, id);
+
+// The same for the Parents' Meeting: one that every Parent sees.
+const ANY_PARENT: Viewer = { ...ANYBODY, role: "parent" };
+export const taskForParents = async (ctx: QueryCtx, id: Doc<"tasks">["_id"]): Promise<TaskForEveryone | null> => await taskFor(ctx, ANY_PARENT, id);
+
+async function taskFor(ctx: QueryCtx, viewer: Viewer, id: Doc<"tasks">["_id"]): Promise<TaskForEveryone | null> {
+  const found = await findTask(ctx, viewer, id);
   if (!found) return null;
   const { _id, title, assigneeId, dueDay, dueMinutes, timeZone, status } = found.task;
   const who = assigneeId && (await ctx.db.get("members", assigneeId))?.name;
@@ -140,6 +147,9 @@ export async function taskForEveryone(ctx: QueryCtx, id: Doc<"tasks">["_id"]): P
   const stands = status !== "done" ? "open" : (await isChoreNow(ctx, found.task)) ? "chore" : "done";
   return { _id, title, assigneeId, dueDay, dueMinutes, timeZone, ...(who && { who }), stands };
 }
+
+// Whether there is one, whoever sees it. For what a Meeting keeps of it, and in no answer.
+export const isTaskThere = async (ctx: QueryCtx, id: Doc<"tasks">["_id"]): Promise<boolean> => (await ctx.db.get("tasks", id)) !== null;
 
 // What Access says to a Task that the caller adds, and null while their Access is Off.
 export async function mayAddTasks(ctx: QueryCtx, asking: Caller): Promise<Decision | null> {
@@ -770,12 +780,15 @@ export async function readProject(ctx: QueryCtx, asking: Caller, projectId: stri
   const rows = async (tasks: Doc<"tasks">[]) => await Promise.all(tasks.map(async (task) => await rowOf(ctx, viewer, members, task, project)));
   const others = await holdsOthers(ctx, viewer, project);
   const { ownerId } = project;
-  const [tasks, done] = [await rows(await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS)), await rows(await inProject(ctx, project._id, "done").take(doneLimit))];
+  const [openOnes, doneOnes] = [await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS), await inProject(ctx, project._id, "done").take(doneLimit)];
+  const [tasks, done] = [await rows(openOnes), await rows(doneOnes)];
   return {
     ...projectOf(members, project),
     version: project.version,
     tasks,
     done,
+    // For a Parent who says that they read them (requireToldOf in tasks.ts).
+    ...(viewer.role === "parent" && mayChooseWhoSees(viewer, shown) && { words: markOfWords([...openOnes, ...doneOnes]) }),
     orders: await ordersOf(ctx, project._id, [...tasks, ...done].map(({ _id }) => _id)),
     add: decideTask(viewer, { ask: "add" }),
     change: decideProject(viewer, { ask: "change", ownerId }),

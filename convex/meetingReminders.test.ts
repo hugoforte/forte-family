@@ -335,6 +335,55 @@ describe("when the Family meets by itself", () => {
   });
 });
 
+// A Reminder that did not come, or came at another time, would tell a Child of it (ADR-0023).
+describe("when the Parents meet by themselves", () => {
+  const all = async (f: Family) => [got(), service.got.map(({ options: { TTL, urgency }, payload }) => [TTL, urgency, payload]), (await rows(f)).map(({ isOn, toldDay }) => [isOn, toldDay]), await names(f)];
+  // Pat and Sam want it. The Parents do what they do, and the clock goes on to the evening.
+  const evening = async (parents: (f: Family) => Promise<unknown> = async () => {}) => {
+    service.got = [];
+    vi.setSystemTime(at(12));
+    const f = await reminded();
+    await turn(f, "sam", true);
+    await parents(f);
+    await clockTo(f, at(23));
+    return await all(f);
+  };
+  const meets = async (f: Family, from: number, until: number) => {
+    await clockTo(f, from);
+    await f.as.pat.mutation(api.parentsMeeting.start, {});
+    const { id: meeting } = (await f.as.pat.query(api.parentsMeeting.now, {}))!;
+    await f.as.pat.mutation(api.parentsMeeting.addLine, { meeting, place: "=improve", key: "line-0001", kind: "minute", text: "pat-word" });
+    await clockTo(f, until);
+    await f.as.pat.mutation(api.parentsMeeting.end, { meeting });
+  };
+
+  it.each([
+    ["that day, before the Reminder", at(13), at(13, 50)],
+    ["while it goes out", at(15, 40), at(16, 40)],
+    ["when the Family Meeting begins", at(16, 50), at(17, 40)],
+  ])("the Reminder is the same: %s", { timeout: 60_000 }, async (_name, from, until) => {
+    const without = await evening();
+    expect(without[0]).toEqual([`Sun 16:00 on 1: ${AT_FIVE}`, `Sun 16:00 on 2: ${AT_FIVE}`]);
+    expect(await evening(async (f) => await meets(f, from, until))).toEqual(without);
+  });
+
+  it("it does not bring back the Reminder of a day on which the Family met", async () => {
+    const family = async (f: Family) => await held(f, at(12, 1), { endedAt: at(12, 50) });
+    const without = await evening(family);
+    expect(without[0]).toEqual([]);
+    expect(await evening(async (f) => (await family(f), await meets(f, at(14), at(14, 30))))).toEqual(without);
+  });
+
+  it("there is no Reminder of it, neither with nor without a day for the Family Meeting", async () => {
+    const f = await family(null);
+    for (const who of ["pat", "sam", "alex"] as const) await turn(f, who, true);
+    await meets(f, at(15, 40), at(16, 40));
+    await clockTo(f, at(23));
+    expect(got()).toEqual([]);
+    for (const who of ["pat", "sam"] as const) expect(await f.as[who].query(api.meetingReminders.settings, {})).toEqual({ isOn: true, hasDevice: true, hasDay: false });
+  });
+});
+
 describe("a job that is late, or runs twice", () => {
   it("tells at the first look after an hour without service, as long as the Meeting is still to come", async () => {
     for (const [back, notices] of [[at(16, 40), [`Sun 16:45 on 1: ${AT_FIVE}`]], [at(16, 50), []], [at(18), []]] as const) {

@@ -125,6 +125,7 @@ import type * as meals from "../meals.js";
 import type * as meetingReminders from "../meetingReminders.js";
 import type * as meetings from "../meetings.js";
 import type * as members from "../members.js";
+import type * as parentsMeeting from "../parentsMeeting.js";
 import type * as programs from "../programs.js";
 import type * as projectTemplates from "../projectTemplates.js";
 import type * as projects from "../projects.js";
@@ -269,6 +270,7 @@ declare const fullApi: ApiFromModules<{
   meetingReminders: typeof meetingReminders;
   meetings: typeof meetings;
   members: typeof members;
+  parentsMeeting: typeof parentsMeeting;
   programs: typeof programs;
   projectTemplates: typeof projectTemplates;
   projects: typeof projects;

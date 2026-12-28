@@ -6,7 +6,8 @@ import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
 import type { Unsaved } from "./openForm";
 import { OpenItemProvider, useUnsavedItem } from "./openItem";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
-import { MEETING_NOW_PATH, MeetingProvider, OpenActionProvider, OpenLineProvider, useUnsavedAction, useUnsavedLine, useUnsavedMeeting } from "./openMeeting";
+import { ROOMS } from "./meetingRoom";
+import { MeetingProvider, OpenActionProvider, OpenLineProvider, useUnsavedMeeting } from "./openMeeting";
 import { OpenPasteProvider, PASTE_PATH, useUnsavedPaste } from "./openPaste";
 import { OpenProjectProvider, useUnsavedProject } from "./openProject";
 import { OpenRecipeProvider, pathOfRecipeForm, RecipePagesProvider, useUnsavedRecipe } from "./openRecipe";
@@ -91,12 +92,10 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const plan = useUnsavedPlan();
   const isPlanning = plan !== null && plan.running.length > 0;
   const agenda = useUnsavedAgenda();
-  const meeting = useUnsavedMeeting();
-  const line = useUnsavedLine();
-  const action = useUnsavedAction();
+  const [family, parents] = [useUnsavedMeeting("family"), useUnsavedMeeting("parents")];
   // The page whose Ingredients are on their way to the Shopping List, or back.
   const fromRecipe = shopping?.bringing === SHOPPING_PASTE_PATH ? null : (shopping?.bringing ?? null);
-  const forms: { form: Unsaved | null; what: string; pathname: string }[] = [
+  const forms: ({ form: Unsaved | null; what: string } & Place)[] = [
     { form: useUnsavedVisit(), what: "a Visit", pathname: "/health/visits" },
     { form: useUnsavedMedication(), what: "a Medication", pathname: "/health/medications" },
     { form: useUnsavedDocument(), what: "a report", pathname: "/health/reports" },
@@ -115,10 +114,9 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     { form: agenda?.hasNew ? agenda : null, what: "the Family Meeting", pathname: MEETINGS_PATH },
     { form: useUnsavedAgendaItem(), what: "the Family Meeting", pathname: MEETINGS_PATH },
     { form: useUnsavedDay(), what: "the day of the Family Meeting", pathname: MEETING_DAY_PATH },
-    { form: meeting?.hasLines ? meeting : null, what: "the Family Meeting", pathname: MEETING_NOW_PATH },
-    { form: line, what: "the Family Meeting", pathname: line?.form?.opened?.page ?? MEETING_NOW_PATH },
-    // One that is on its way holds something, also when nothing was typed in it.
-    { form: action && { ...action, unsaved: action.unsaved || action.form?.saving === true }, what: "the Family Meeting", pathname: action?.form?.opened?.page ?? MEETING_NOW_PATH },
+    ...family.unsaved.map(({ form, place }) => ({ form: { ...form, unsaved: true }, what: "the Family Meeting", ...place })),
+    // Whoever stands beside a Parent who signs out reads no word of a Parents' Meeting.
+    ...parents.unsaved.map(({ form, place }) => ({ form: { ...form, unsaved: true }, what: "a Meeting", ...place })),
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
   const ticks = useUnsavedTicks();
@@ -130,19 +128,19 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const isTaking = shopping !== null && shopping.taking !== null;
   if (isTaking) what.push("What an Agent put on the Shopping List is not off it yet.");
   const isAgendaChanging = agenda !== null && agenda.running !== null && !agenda.hasNew;
-  const isMeetingChanging = isAgendaChanging || (meeting !== null && meeting.running !== null);
-  if (isMeetingChanging) what.push("A change in Meetings is not saved.");
+  const changing: Place[] = [...(isAgendaChanging ? [{ pathname: MEETINGS_PATH }] : []), ...(family.isChanging ? [ROOMS.family.now] : []), ...(parents.isChanging ? [ROOMS.parents.home] : [])];
+  if (changing.length > 0) what.push("A change in Meetings is not saved.");
   if (fromRecipe) what.push(`The Ingredients of ${fromRecipe === PLAN_LIST_PATH ? "your Meals" : "a Recipe"} are still on their way to the Shopping List or back.`);
   if (isPlanning) what.push("A change of the Meal Plan or of a Wish is not saved.");
   return {
     unsaved: what.length > 0,
     what: what.join(" "),
     places: [
-      ...forms.map(({ pathname }) => ({ pathname })),
+      ...forms.map(({ pathname, state }) => ({ pathname, ...(state !== undefined && { state }) })),
       ...[...doses.changes.values()].map(({ place }) => place),
       ...(ticks?.pathnames ?? []).map((pathname) => ({ pathname })),
       ...(shopping?.hasTicks || isTaking ? [{ pathname: SHOPPING_PATH }] : []),
-      ...(isMeetingChanging ? [{ pathname: isAgendaChanging ? MEETINGS_PATH : MEETING_NOW_PATH }] : []),
+      ...changing,
       ...(fromRecipe ? [{ pathname: fromRecipe }] : []),
       ...(isPlanning ? [{ pathname: PLAN_PATH }] : []),
     ],
@@ -153,7 +151,8 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
       shopping?.close();
       plan?.close();
       agenda?.close();
-      meeting?.close();
+      family.close();
+      parents.close();
     },
   };
 }

@@ -8,7 +8,7 @@ import { MAX_TASK_NOTES, sameAudience, whoSees, type ShownTask, type TaskShownTo
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
-import { askBeforeShowing, dueOf, seenChoices, seenText } from "../lib/tasks";
+import { askBeforeShowing, dueOf, seenChoices, seenText, sendTold } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
 import { LineFields } from "./LineFields";
 import { SubmitButton } from "./openForm";
@@ -114,11 +114,12 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
       change({ saving: true, error: null });
       // The version the form opened with, so a change made while it is open is
       // refused rather than overwritten.
-      const { status } = opened
-        ? await edit({ taskId: opened._id, version: opened.version, ...(opened.project && !project && { projectId: null }), ...fields, ...((project || mayChoose) && { shownTo }), ...(!isAsBefore && { repeats }) })
+      const saved = opened
+        ? await sendTold(heading, (told) => edit({ taskId: opened._id, version: opened.version, ...(opened.project && !project && { projectId: null }), ...fields, ...((project || mayChoose) && { shownTo }), ...(!isAsBefore && { repeats }), ...told }))
         : await add({ ...fields, shownTo, ...(repeats && { repeats }) });
+      if (!saved) return change({ saving: false });
       close();
-      onDone(status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : "Added as a new Task.");
+      onDone(saved.status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : "Added as a new Task.");
     } catch (err) {
       if (!(err instanceof ConvexError)) console.error("A Task could not be saved");
       change({ saving: false, error: userMessage(err) });

@@ -3,6 +3,7 @@
 // same on every device. One with a time is due at one moment, which another
 // clock may show on another day. The time zone is the device's, handed in.
 import { ConvexError } from "convex/values";
+import { CAME_OF_PARENTS } from "../../convex/lib/familyMeetingRules";
 import { dayOf, minutesOfDay } from "../../convex/lib/repeat";
 import { EVERY_NAMES, nextDay, type TaskRule } from "../../convex/lib/taskRepeats";
 import { dueIn, inPlace, putBeside, soonestFirst, whoSees, type Due, type MoveTask, type ProjectColor, type ShownTask, type TaskShownTo } from "../../convex/lib/taskRules";
@@ -216,6 +217,21 @@ export function askBeforeShowing(members: readonly (Named & { role: Role })[], w
     ...(fewer.length > 0 ? [`${names(fewer)} will no longer see ${what}.${after}`] : []),
     "Go on?",
   ].join(" ");
+}
+
+const OF_PARENTS =
+  "Some of this came of a Parents' Meeting, so its words were written for the Parents. A Child will read the title, the notes and each part of it from now on. Nothing says where it came from. Did you read it once more, and is it right that a Child sees it?";
+// Sends a change of who sees something. When any of it came of a Parents' Meeting the server
+// says so and saves nothing, and then this asks. Null after a no, and when `page` is not
+// shown any more by then: whoever signed out may have given the phone to a Child.
+export async function sendTold<T>(page: { readonly current: Element | null }, send: (told: { isTold?: true }) => Promise<T>): Promise<T | null> {
+  try {
+    return await send({});
+  } catch (err) {
+    if (!(err instanceof ConvexError) || err.data !== CAME_OF_PARENTS) throw err;
+    const isShown = page.current !== null && page.current.closest("[hidden]") === null;
+    return isShown && window.confirm(OF_PARENTS) ? await send({ isTold: true }) : null;
+  }
 }
 
 // What comes of the Tasks in a Project for those who will no longer see it: what

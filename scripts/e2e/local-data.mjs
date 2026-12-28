@@ -28,7 +28,7 @@ export const KEPT = [
   ...["access", "activity", "aiWork", "calendarReads", "calendars", "chores", "doseCorrections", "doseReminders", "doses", "earlierVersions", "enrollments", "events"],
   ...["exercises", "family", "foodSettings", "healthDocuments", "healthShares", "mealWishes", "meals", "mealsListed", "medications", "meetingReminders", "members", "observations", "pointEntries", "projectTemplateTasks"],
   ...["projectTemplateUses", "projectTemplates", "projects", "proposals", "purchases", "recipeReads", "recipeSources", "recipeTexts", "recipes", "refusedWorkouts", "reminders", "rewards", "shoppingItems"],
-  ...["taskChores", "taskDetails", "taskImportKeys", "taskImports", "taskOrders", "taskReminders", "taskRepeats", "taskSeries", "taskTaken", "tasks", "visits", "workouts"],
+  ...["taskChores", "taskDetails", "taskImportKeys", "taskImports", "taskOrders", "taskReminders", "taskRepeats", "taskSeries", "taskTaken", "tasks", "tasksOfParents", "visits", "workouts"],
 ];
 /** Those that hold the sign-in to a service, or the keys of a device. A row in one is a reason to keep nothing. */
 export const NEVER_KEPT = ["connections", "pushSubscriptions"];

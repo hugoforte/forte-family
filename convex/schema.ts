@@ -1143,7 +1143,8 @@ export default defineSchema({
   // A Family Meeting that was started (ADR-0021). Only lib/familyMeeting.ts reads and
   // writes these three.
   meetings: defineTable({
-    // "family", and a string for the reason that agendaItems gives.
+    // "family", or "parents" for one that is there for the Parents alone (ADR-0023). A
+    // string for the reason that agendaItems gives.
     kind: v.string(),
     startedAt: v.number(),
     // Up to a few minutes old, so that not each line sends the Meeting to every phone.
@@ -1161,7 +1162,8 @@ export default defineSchema({
   meetingItems: defineTable({
     meetingId: v.id("meetings"),
     key: v.string(),
-    // Empty once the Family keeps no words of it.
+    // Empty once the Family keeps no words of it, and of one that stayed on the agenda
+    // while the Parents talked about it: its words are there.
     text: v.string(),
     isWordless: v.optional(v.boolean()),
     // For when it goes back on the agenda. No answer says it.
@@ -1207,6 +1209,11 @@ export default defineSchema({
     .index("by_meeting_line", ["meetingId", "line"])
     .index("by_proposal", ["proposalId"])
     .index("by_task", ["taskId"]),
+  // The Tasks whose words were written for the Parents: each that came of a Parents' Meeting,
+  // and each next one of it. A row goes with its Task and with nothing else, whatever becomes
+  // of the Meeting. In a table of its own, so that a version from before it can be deployed
+  // again.
+  tasksOfParents: defineTable({ taskId: v.id("tasks") }).index("by_task", ["taskId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

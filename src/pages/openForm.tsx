@@ -110,9 +110,12 @@ export function OtherForm({ what, to }: { what: "Task" | "Project" | "template" 
   );
 }
 
-export function openForm<Opened extends { _id: string }, Typed>({ typedOf, isSame }: { typedOf: (opened: Opened | null) => Typed; isSame: (a: Typed, b: Typed) => boolean }) {
+// `sendsAsItIs` for a form that makes something with nothing typed in it: once somebody sent
+// it, it holds that until the answer is there, and what was wrong with it from then on.
+type Kind<Opened, Typed> = { typedOf: (opened: Opened | null) => Typed; isSame: (a: Typed, b: Typed) => boolean; sendsAsItIs?: boolean };
+export function openForm<Opened extends { _id: string }, Typed>({ typedOf, isSame, sendsAsItIs = false }: Kind<Opened, Typed>) {
   type Shown = Form<Opened, Typed>;
-  const isUnsaved = ({ start, typed }: Shown) => !isSame(start, typed);
+  const isUnsaved = ({ start, typed, saving, error }: Shown) => !isSame(start, typed) || (sendsAsItIs && (saving || error !== null));
   const Context = createContext<OpenForm<Opened, Typed> | null>(null);
 
   function useOpen(): OpenForm<Opened, Typed> {

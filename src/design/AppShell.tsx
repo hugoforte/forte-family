@@ -21,6 +21,7 @@ import { SignInSetupWarning } from "./SignInSetupWarning";
 import { ThemeSync } from "./ThemeSync";
 import { WorkerWarning } from "./WorkerWarning";
 import type { Place } from "../pages/doseChanges";
+import { PARENTS_PATH, parentsPageOf } from "../pages/meetingRoom";
 import { useUnsavedForms } from "../pages/openForms";
 import { UnsavedForms } from "../pages/UnsavedForms";
 
@@ -73,16 +74,23 @@ const OF_WEEKS = ["/calendar", PLAN_PATH];
 // A Task that was opened from the page of its Project or of a Meeting goes back to that
 // one. The state has its id alone, and no name. The Ingredients on their way to the
 // Shopping List go back to their Recipe.
-function backFrom(pathname: string, state: unknown): Pick<(typeof BACK)[number], "to" | "label"> | undefined {
+//
+// The pages of the Parents' Meeting have one address, and its state says which one it is
+// (meetingRoom.ts). For a Child this address is like any other that is not there.
+type Back = Pick<(typeof BACK)[number], "to" | "label"> & { state?: { at: string } };
+function backFrom(pathname: string, state: unknown, isParent: boolean): Back | undefined {
   const recipe = matchPath("/food/recipe/:id/list", pathname)?.params.id;
   if (recipe) return { to: `/food/recipe/${recipe}`, label: "Recipe" };
   if (matchPath("/tasks/task/:id", pathname)) {
     const { project, meeting } = (state ?? {}) as { project?: unknown; meeting?: unknown };
     if (typeof project === "string" && /^\w+$/.test(project)) return { to: `/tasks/project/${project}`, label: "Project" };
+    if (isParent && meeting === PARENTS_PATH) return toParents(parentsPageOf(state));
     if (typeof meeting === "string" && /^\/meetings(\/now|\/past\/\w+)?$/.test(meeting)) return { to: meeting, label: meeting === "/meetings" ? "Meetings" : "Family Meeting" };
   }
+  if (isParent && matchPath(PARENTS_PATH, pathname)) return parentsPageOf(state) ? toParents() : { to: "/meetings", label: "Meetings" };
   return BACK.find((page) => matchPath(page.from, pathname));
 }
+const toParents = (at?: string): Back => ({ to: PARENTS_PATH, label: "Meetings", ...(at && { state: { at } }) });
 
 // Phone first: one column, with the navigation as a tab bar at the bottom.
 // From 1024px the navigation is a rail beside the page (MainNav). It comes
@@ -93,7 +101,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   const { signOut } = useAuth();
   const forgetDevice = useMutation(api.push.unsubscribe);
   const { pathname, state } = useLocation();
-  const back = backFrom(pathname, state);
+  const back = backFrom(pathname, state, viewer.role === "parent");
   const main = useRef<HTMLElement>(null);
 
   // A page opens at its top, not as far down as the one before it was. A step
@@ -135,8 +143,10 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
   function goBack() {
     flushSync(() => setAsking(false));
     signOutButton.current?.focus();
-    // A form waits on its page whoever that shows, and a Dose on that of its Member.
-    const isHere = (place: Place) => matchPath(place.pathname, pathname) !== null && (!("state" in place) || whoseOf(place.state) === whoseOf(state));
+    // A form waits on its page whoever that shows, a Dose on that of its Member, and what is
+    // of a Parents' Meeting on the page of that one.
+    const isSame = (at: unknown) => whoseOf(at) === whoseOf(state) && parentsPageOf(at) === parentsPageOf(state);
+    const isHere = (place: Place) => matchPath(place.pathname, pathname) !== null && (!("state" in place) || isSame(place.state));
     const [{ pathname: to, state: at }] = places;
     if (!places.some(isHere)) void navigate(to, { state: at });
   }
@@ -166,7 +176,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         <header className="topbar">
           {back ? (
             // Back to the same Member's Health, whose id the pages of Health hand on.
-            <Link to={`${back.to}${OF_WEEKS.includes(back.to) ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : undefined} className="back">
+            <Link to={`${back.to}${OF_WEEKS.includes(back.to) ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : back.state} replace={false} className="back">
               <span aria-hidden="true">‹</span>
               <span>
                 <span className="sr-only">Back to</span> {back.label}

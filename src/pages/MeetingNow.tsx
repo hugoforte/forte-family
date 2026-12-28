@@ -1,31 +1,33 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
-import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { END, IMPROVE, LOOK_BACK, following, isUnderWay } from "../../convex/lib/familyMeetingRules";
 import { PageMessage } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { minutesSoFar, placeName } from "../lib/meetings";
-import { LeftOver, Lines } from "./MeetingLines";
+import { LeftOver, Lines, StaysThere } from "./MeetingLines";
 import { LeftTask, LookBack, MakeTask, NoWords, TaskForm, TaskMark, TaskNews, useActionHere, WhoDoesWhat } from "./MeetingTasks";
-import { MEETINGS_PATH, useAgenda } from "./openAgenda";
-import { goesWith, ONE_FORM, pastPath, useMeeting, useMeetingForms, useOpenAction, type Goes, type LookedBack, type MeetingNow as Now, type MeetingTasks } from "./openMeeting";
+import { useAgenda } from "./openAgenda";
+import { linkTo, useCalls, useMeetingPage, useRoom } from "./meetingRoom";
+import { goesWith, ONE_FORM, useMeeting, useMeetingForms, useOpenAction, type Goes, type LookedBack, type MeetingItem, type MeetingNow as Now, type MeetingTasks } from "./openMeeting";
 import { ScreenOn } from "./ScreenOn";
 
 // The Family Meeting that is under way. Whoever leads moves it on with one thumb, and every
 // other phone follows by itself. This page can lie on the table for all to see, also when it
 // is a Parent's: so it asks for nothing that not every Member may see (ADR-0021), and the
-// tab for Proposals has no number here (MainNav).
+// tab for Proposals has no number here (MainNav). It is the page of the Parents' Meeting too,
+// which ParentsMeeting.tsx opens for a Parent.
 export function MeetingNow({ viewer }: { viewer: Doc<"members"> }) {
+  const { name } = useRoom();
   const { say } = useAgenda();
   // What somebody took off the agenda on this phone, and its way back, is theirs.
   useEffect(() => say(null), [say]);
   return (
     <section className="page page-columns meeting-now">
       <div className="page-head">
-        <h1 tabIndex={-1}>Family Meeting</h1>
+        <h1 tabIndex={-1}>{name}</h1>
       </div>
       <ShowErrorMessage>
         <Content isParent={viewer.role === "parent"} />
@@ -35,7 +37,7 @@ export function MeetingNow({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 function Content({ isParent }: { isParent: boolean }) {
-  const answer = useQuery(api.familyMeeting.now, {});
+  const answer = useQuery(useCalls().now, {});
   const { saw, unsent } = useMeeting();
   const { isSaving } = useMeetingForms();
   const time = useNow(String(answer?.lastChangeAt ?? ""));
@@ -58,19 +60,20 @@ function Content({ isParent }: { isParent: boolean }) {
 // --- When none is under way. --------------------------------------------------------------
 
 function Over() {
+  const { past, home } = useRoom();
   const { last: seen, news } = useMeeting();
-  const newest = useQuery(api.familyMeeting.last, {})?.last;
+  const newest = useQuery(useCalls().last, {})?.last;
   // One with nothing in it is not kept.
   const isKept = seen !== null && newest?.id === seen;
   return (
     <div className="section">
       <p role="status" className="lede">{news?.at === "end" ? news.text : seen ? "The Meeting is over." : "No Meeting is under way."}</p>
       {isKept && (
-        <Link to={pastPath(seen)} className="btn btn-primary btn-block">
+        <Link {...linkTo(past(seen))} className="btn btn-primary btn-block">
           What we wrote down
         </Link>
       )}
-      <Link to={MEETINGS_PATH} className="btn btn-secondary btn-block">
+      <Link {...linkTo(home)} className="btn btn-secondary btn-block">
         To the agenda
       </Link>
     </div>
@@ -99,7 +102,7 @@ const ON_ITS_WAY = "Something you wrote is still on its way. Wait a moment.";
 function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: number }) {
   const { draft, hasDraft, letGo } = useMeeting();
   const { formAt, isTyped, isSaving, closeForm } = useTyped(now.id);
-  const back = useQuery(api.familyMeeting.lookBack, {});
+  const back = useQuery(useCalls().lookBack, {});
   const [lookAt, setLookAt] = useState<string | null>(null);
   const name = (place: string | undefined) => (place === undefined ? undefined : placeName(place, now.items));
 
@@ -155,7 +158,7 @@ function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: 
 
 function Leader({ now, time }: { now: Now; time: number }) {
   const { run, running, problem } = useMeeting();
-  const lead = useMutation(api.familyMeeting.lead);
+  const lead = useMutation(useCalls().lead);
   return (
     <>
       <div className="section-head">
@@ -181,8 +184,8 @@ function Leader({ now, time }: { now: Now; time: number }) {
 type PlaceProps = { now: Now; isParent: boolean; place: string | undefined; back: LookedBack | null | undefined };
 
 function Place({ now, isParent, place, back }: PlaceProps) {
-  const lines = useQuery(api.familyMeeting.lines, place === undefined || place === END ? "skip" : { meeting: now.id, place });
-  const tasks = useQuery(api.familyMeeting.tasks, { meeting: now.id });
+  const lines = useQuery(useCalls().lines, place === undefined || place === END ? "skip" : { meeting: now.id, place });
+  const tasks = useQuery(useCalls().tasks, { meeting: now.id });
   const { unsent, news, leave } = useMeeting();
   useEffect(() => leave, [leave]);
   if (place === undefined) {
@@ -199,6 +202,7 @@ function Place({ now, isParent, place, back }: PlaceProps) {
   return (
     <div className="card" data-at={place}>
       <h2 dir="auto" className="meeting-item">{placeName(place, now.items)}</h2>
+      <StaysThere item={item} />
       {place === LOOK_BACK && <WhatWeSaid back={back} mayRead={tasks !== null} />}
       {place === IMPROVE && <p className="lede">What went well? What do we want to change?</p>}
       {isWordless && <p className="meta">We keep no words of this.</p>}
@@ -208,7 +212,7 @@ function Place({ now, isParent, place, back }: PlaceProps) {
       <TaskNews />
       {now.mayWrite ? <AddLine meeting={now.id} place={place} isWordless={isWordless} mayMake={tasks ? tasks.add !== "refuse" : false} /> : <p className="meta">You can follow here, and not write: a Parent sets that under Access.</p>}
       {item && now.mayWrite && (
-        <Options now={now} isParent={isParent} place={place} isTalked={item.isTalked} isWordless={isWordless} hasLines={lines === undefined || lines.length > 0} goes={goesWith(tasks, place, lines)} />
+        <Options now={now} isParent={isParent} place={place} item={item} hasLines={lines === undefined || lines.length > 0} goes={goesWith(tasks, place, lines)} />
       )}
     </div>
   );
@@ -226,7 +230,8 @@ function AddLine({ meeting, place, isWordless, mayMake }: { meeting: string; pla
   const { draft, type, add, say, problem } = useMeeting();
   const { open } = useOpenAction();
   const { isUnsaved, close } = useMeetingForms();
-  const { pathname: page } = useLocation();
+  const { isParents } = useRoom();
+  const page = useMeetingPage();
   const typed = draft?.meeting === meeting && draft.place === place ? draft.text : "";
   // The line is written down, and the form for its Task is open.
   function addAsTask() {
@@ -273,19 +278,21 @@ function AddLine({ meeting, place, isWordless, mayMake }: { meeting: string; pla
           </button>
         )}
       </div>
-      <p id="line-help" className="meta">Everyone reads it, now and later, with no name. Whoever wrote it and the Parents can change it.</p>
+      <p id="line-help" className="meta">
+        {isParents ? "Every Parent reads it, now and later, with no name. Write it so that your child could read it one day." : "Everyone reads it, now and later, with no name. Whoever wrote it and the Parents can change it."}
+      </p>
     </form>
   );
 }
 
-type OptionsProps = { now: Now; isParent: boolean; place: string; isTalked: boolean; isWordless: boolean; hasLines: boolean; goes: Goes | undefined };
+type OptionsProps = { now: Now; isParent: boolean; place: string; item: MeetingItem; hasLines: boolean; goes: Goes | undefined };
 
 // For whoever leads. The words of others go by a Parent alone, who has these also once the
 // Meeting is over.
-function Options({ now, isParent, place, isTalked, isWordless, hasLines, goes }: OptionsProps) {
+function Options({ now, isParent, place, item: { isTalked, isWordless, stays }, hasLines, goes }: OptionsProps) {
   const { run, running, problem } = useMeeting();
   const [isOpen, setIsOpen] = useState(false);
-  const bringBack = useMutation(api.familyMeeting.bringBack);
+  const bringBack = useMutation(useCalls().bringBack);
   if (!now.youLead || isWordless) return null;
   return (
     <>
@@ -296,8 +303,8 @@ function Options({ now, isParent, place, isTalked, isWordless, hasLines, goes }:
         <div role="group" aria-label="Options" className="section">
           {isParent ? (
             <>
-              <NoWords at="item" meeting={now.id} item={place} goes={goes} help="no-words" />
-              <p id="no-words" className="meta">What it says and its lines are deleted. Decisions stay, with their Tasks.</p>
+              <NoWords at="item" meeting={now.id} item={place} goes={goes} stays={stays} help="no-words" />
+              <p id="no-words" className="meta">{stays ? "Its lines are deleted, and" : "What it says and its lines are deleted."} Decisions stay, with their Tasks.</p>
             </>
           ) : (
             <p className="meta">Should no words of this stay? Ask a Parent: a Parent who leads can delete them, and any Parent once the Meeting is over.</p>
@@ -316,7 +323,7 @@ function Options({ now, isParent, place, isTalked, isWordless, hasLines, goes }:
 
 // To read out what was decided, and to see what still waits.
 function TheEnd({ now, tasks }: { now: Now; tasks: MeetingTasks | null | undefined }) {
-  const record = useQuery(api.familyMeeting.record, { meeting: now.id });
+  const record = useQuery(useCalls().record, { meeting: now.id });
   const { unsent, problem } = useMeeting();
   const makes = useActionHere(now.id, END);
   const waits = now.items.filter(({ isTalked }) => !isTalked);
@@ -337,7 +344,7 @@ function TheEnd({ now, tasks }: { now: Now; tasks: MeetingTasks | null | undefin
                 <span dir="auto" className="meta subline">{placeName(place, record.items)}</span>
                 <TaskMark tasks={tasks} line={key} />
               </span>
-              {now.mayWrite && <MakeTask tasks={tasks} meeting={now.id} place={END} line={{ key, text }} />}
+              {(makes === key || now.mayWrite) && <MakeTask tasks={tasks} meeting={now.id} place={END} line={{ key, text }} />}
               {problem?.at === key && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
             </li>
           ))}
@@ -366,8 +373,8 @@ function TheEnd({ now, tasks }: { now: Now; tasks: MeetingTasks | null | undefin
 // Under the thumb, above the tabs, wherever the page is scrolled to.
 function LeadBar({ now }: { now: Now }) {
   const { run, running, problem, say } = useMeeting();
-  const goOn = useMutation(api.familyMeeting.goOn);
-  const end = useMutation(api.familyMeeting.end);
+  const goOn = useMutation(useCalls().goOn);
+  const end = useMutation(useCalls().end);
   const { isTyped, isSaving, closeForm } = useTyped(now.id);
   const at = now.items.find(({ key }) => key === now.at);
   const waits = at?.isTalked === false;
@@ -419,7 +426,7 @@ function LeadBar({ now }: { now: Now }) {
 function Agenda({ now, place, looksBack, onLook }: { now: Now; place: string | undefined; looksBack: boolean; onLook: (place: string) => void }) {
   const { run, running, problem, say } = useMeeting();
   const { isTyped, isSaving, closeForm } = useTyped(now.id);
-  const goOn = useMutation(api.familyMeeting.goOn);
+  const goOn = useMutation(useCalls().goOn);
   const fixed = (key: string) => ({ key, isTalked: false });
   const stops = [...(looksBack ? [fixed(LOOK_BACK)] : []), ...now.items, fixed(IMPROVE), fixed(END)];
 
@@ -442,7 +449,8 @@ function Agenda({ now, place, looksBack, onLook }: { now: Now; place: string | u
       {problem?.at === "agenda" && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
       <ul aria-label="The agenda" className="list">
         {stops.map(({ key, isTalked }) => {
-          const about = running?.what === key ? "Saving…" : key === now.at ? "We are here" : isTalked ? "Talked about" : undefined;
+          const from = now.items.find((item) => item.key === key)?.from;
+          const about = running?.what === key ? "Saving…" : [from && `From ${from}`, key === now.at ? "We are here" : isTalked && "Talked about"].filter(Boolean).join(" · ");
           return (
             <li key={key} className="item-row">
               <button type="button" aria-current={key === place ? "true" : undefined} aria-disabled={running !== null || key === place} onClick={() => key !== place && press(key)} className="agenda-stop">

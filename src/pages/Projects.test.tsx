@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CAME_OF_PARENTS } from "../../convex/lib/familyMeetingRules";
 import { markOf, MAX_FINISHED_SHOWN } from "../../convex/lib/taskRules";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
@@ -557,6 +558,27 @@ describe("the form of a Project", () => {
     confirmed.mockReturnValue(true);
     await press("Save");
     expect(sent("projects:change")).toMatchObject([{ projectId: "party", shownTo: "everyone", tasks: 2 }]);
+  });
+
+  it("asks once more when a Task in it came of a Parents' Meeting, and stays open on a no", async () => {
+    await change("/tasks/project/party");
+    type("Who sees it", "everyone");
+    confirmed.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    backend.failure = new ConvexError(CAME_OF_PARENTS);
+    await press("Save");
+    expect(confirmed).toHaveBeenLastCalledWith(expect.stringMatching(/^Some of this came of a Parents' Meeting, /));
+    expect(sent("projects:change")).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(field("Who sees it").value).toBe("everyone");
+    confirmed.mockImplementationOnce(() => true).mockImplementationOnce(() => {
+      backend.failure = null;
+      return true;
+    });
+    await press("Save");
+    await act(async () => {});
+    // With what the page showed, so that the yes is to no other words.
+    expect(sent("projects:change").at(-1)).toMatchObject({ projectId: "party", shownTo: "everyone", tasks: 2, isTold: true, words: expect.stringMatching(/^\w+-\w+$/) });
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
   });
 
   it("asks again, with the new count, when a Task came in while the question was open", async () => {

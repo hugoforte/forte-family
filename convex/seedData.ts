@@ -268,6 +268,19 @@ export const DEMO_PAST_MEETING: { items: PastItem[]; improve: LineFields[] } = {
   ],
   improve: [{ kind: "minute", text: "Nobody looks at a phone during dinner" }],
 };
+// And one of the Parents, which the tests look for as a Child.
+export const DEMO_PAST_PARENTS_MEETING: typeof DEMO_PAST_MEETING = {
+  items: [
+    {
+      text: "Pocket money from the new year on",
+      lines: [
+        { kind: "minute", text: "Both of us want to keep it the same for everybody" },
+        { kind: "decision", text: "We bring it to the next Family Meeting" },
+      ],
+    },
+  ],
+  improve: [{ kind: "minute", text: "One of us reads aloud, the other one writes" }],
+};
 
 const DEMO_POINTS = 10;
 const DEMO_DAYS = 45;

@@ -14,6 +14,7 @@ import { longDay, nextMeetingText } from "../lib/meetings";
 import { AgendaForm } from "./AgendaForm";
 import { Fold } from "./Fold";
 import { PastMeetings, StartMeeting, UnderWay, useNewestMeeting, type Held } from "./HoldMeeting";
+import { linkTo, ROOMS } from "./meetingRoom";
 import { LookBack } from "./MeetingTasks";
 import { askedText, MEETING_DAY_PATH, useAgenda, useOpenAgendaItem, type Agenda, type AgendaItem, type Ask, type Days, type ListedItem } from "./openAgenda";
 
@@ -332,6 +333,11 @@ function First({ agenda, isParent, children }: { agenda: Agenda; isParent: boole
   return (
     <>
       <p className="meta">{isParent ? "What somebody wrote for the Parents, and what a Parent took out of the Meeting. The other Children do not see it." : "Only you and the Parents see what is here."}</p>
+      {isParent && (
+        <Link {...linkTo(ROOMS.parents.home)} className="btn btn-secondary btn-block">
+          Parents&apos; Meeting
+        </Link>
+      )}
       {agenda.takenOff && <TakenOff />}
       {isEmpty && <Empty icon="meetings">Nothing is here.</Empty>}
       {agenda.first.length > 0 && (

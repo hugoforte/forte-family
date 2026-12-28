@@ -5,7 +5,7 @@ import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
 import { isForEveryone, isTheirs, mayDo, maySee, movedBy, parseAgendaItem, parseMeetingTime, type AgendaMove, type Deed, type MeetingTime, type ShownTo, type Viewer } from "../../convex/lib/meetingRules";
 import type { Agenda, Ask, Days } from "../pages/openAgenda";
-import { answerOfHeld, changeHeld, type StoredAction, type StoredItem, type StoredLine, type StoredMeeting } from "./heldMeeting";
+import { answerOfHeld, changeHeld, type Held, type OfMeetings, type StoredAction, type StoredItem, type StoredLine, type StoredMeeting } from "./heldMeeting";
 import { dana, kim, mia, theo } from "./taskBackend";
 
 // The agenda of a made-up Family in memory, for the tests of its pages: who sees what and
@@ -32,6 +32,8 @@ const START = {
   lines: [] as StoredLine[],
   // The Tasks that came of them, and the Access of the viewer to Tasks.
   actions: [] as StoredAction[],
+  // The same of the Parents' Meetings.
+  parents: { meetings: [], dealt: [], lines: [], actions: [] } as OfMeetings,
   tasksLevel: "act" as AccessLevel,
   calls: [] as [string, unknown][],
   // The queries that a page asked, by their names.
@@ -113,16 +115,30 @@ function agendaNow(): Agenda {
   } as Agenda;
 }
 
+// A Child reads that there is no such Meeting, whatever they ask.
+const ofParents = (): Held => {
+  if (agenda.viewer.role !== "parent") throw new ConvexError("There is no such Meeting");
+  return { ...agenda.parents, items: agenda.items, tasksLevel: agenda.tasksLevel, childOf: (id) => FAMILY.find(({ _id, role }) => _id === id && role === "child")?.name };
+};
+function changeOfParents(what: string, args: Sent): unknown {
+  const held = ofParents();
+  const answer = changeHeld(held, viewerNow(), what, args as never);
+  const { meetings, dealt, lines, actions, items } = held;
+  Object.assign(agenda, { items, parents: { meetings, dealt, lines, actions } });
+  return answer;
+}
+
 function answerOf(name: string, args: Record<string, unknown> = {}): unknown {
   if (name in agenda.answers) return agenda.answers[name] === "loading" ? undefined : agenda.answers[name];
   if (name === "members:viewer") return agenda.viewer;
   if (name === "members:list") return FAMILY;
   if (name === "meetings:isShown") return viewerNow().level !== "off";
-  if (!/^(meetings|familyMeeting):/.test(name)) return undefined;
+  if (!/^(meetings|familyMeeting|parentsMeeting):/.test(name)) return undefined;
   if (viewerNow().level === "off") return new ConvexError("No Access to Meetings");
-  if (name.startsWith("familyMeeting:")) {
+  const [module, what] = name.split(":");
+  if (module !== "meetings") {
     try {
-      return answerOfHeld(agenda, viewerNow(), (id) => FAMILY.find(({ _id }) => _id === id)?.name, name.slice("familyMeeting:".length), args);
+      return answerOfHeld(module === "parentsMeeting" ? ofParents() : agenda, viewerNow(), (id) => FAMILY.find(({ _id }) => _id === id)?.name, what, args);
     } catch (err) {
       return err;
     }
@@ -190,7 +206,8 @@ function send(mutation: Query, args: Sent): Promise<unknown> {
     const { failure } = agenda;
     agenda.failure = null;
     if (failure) throw failure;
-    const answer = name.startsWith("meetings:") ? apply(name, args) : name.startsWith("familyMeeting:") ? changeHeld(agenda, viewerNow(), name.slice("familyMeeting:".length), args as never) : null;
+    const [module, what] = name.split(":");
+    const answer = module === "meetings" ? apply(name, args) : module === "familyMeeting" ? changeHeld(agenda, viewerNow(), what, args as never) : module === "parentsMeeting" ? changeOfParents(what, args) : null;
     // The page has what changed before the change is answered.
     refresh();
     return answer;
