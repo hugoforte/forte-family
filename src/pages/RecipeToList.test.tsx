@@ -77,7 +77,7 @@ describe("the Ingredients of a Recipe", () => {
           { name: "red lentils", amount: "200 g" },
           { name: "Lemons", amount: "1" },
           // There already, and whoever put it there no longer takes it back alone.
-          { name: "Milk" },
+          { name: "Milk", amount: "1 l" },
         ],
       },
     ]);
@@ -92,7 +92,19 @@ describe("the Ingredients of a Recipe", () => {
     await act(async () => elsewhere((items) => [...items, item("onions", "Onions", { amount: "1" }), item("lentils", "Red lentils", { amount: "200 g" })]));
     await answer();
     // Not of the lentils, which have as much as this Recipe needs.
-    expect(statuses().join()).toContain("3 were there already. Not added to what the list has already: Milk (2 l there, 1 l here), Onions (1 there, 2 here). Change it there if that is too little.");
+    expect(statuses().join()).toContain("3 were there already. Not added to what the list has already: Onions (1 there, 2 here), Milk (2 l there, 1 l here). Change it there if that is too little.");
+  });
+
+  it("come with their amount when somebody got what was there while they were on their way", async () => {
+    show();
+    const answer = holdLine();
+    await send();
+    await act(async () => edited("milk", { status: "got", gotAt: Date.now(), gotBy: "kim" }));
+    await answer();
+    expect(onIt()).toContain("Milk: 1 l");
+    // It has the amount now, so nothing is left out.
+    expect(statuses().join()).toContain("4 Items came on the list. 1 that was there got its amount.");
+    expect(statuses().join()).not.toMatch(/Not added/);
   });
 
   it("pressed once more add nothing, and are taken back by one press", async () => {

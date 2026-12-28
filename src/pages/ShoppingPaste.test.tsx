@@ -96,7 +96,7 @@ describe("a pasted list", () => {
     expect(statuses()).toContain("1 Item, and an amount for 1 that is there already");
     expect(texts("Left out")).toEqual(["2 lines that are on the list already, or above: line 2 “Milk, 4”, line 3 “Tea, 5”. What is there stays as it is."]);
     await send();
-    expect(calls("bringIn")).toEqual([{ items: [{ name: "Eggs", amount: "12" }, { name: "Milk", amount: "3" }, { name: "Tea" }] }]);
+    expect(calls("bringIn")).toEqual([{ items: [{ name: "Eggs", amount: "12" }, { name: "Milk", amount: "3" }, { name: "Tea", amount: "5" }] }]);
     expect(onIt().sort()).toEqual(["Eggs: 12", "Milk: 3", "Rice", "Tea: a tin"]);
     expect(statuses()).toContain("1 Item came on the list. 1 that was there got its amount. 1 was there already.");
     // What was there before stays, with it.
@@ -107,6 +107,21 @@ describe("a pasted list", () => {
     await press("Put the amount on the list");
     expect(onIt()).toContain("Rice: 2 bags");
     expect(statuses()).toContain("No Item came on the list. 1 that was there got its amount.");
+  });
+
+  it("brings its amount too for what somebody got while it was on its way", async () => {
+    startShop([item("tea", "Tea", { amount: "a tin" }), item("milk", "Milk", { amount: "2 l" })]);
+    show();
+    paste("Eggs", "tea", "Tea, 5", "Tea, 6", "Milk");
+    const answer = holdLine();
+    await send();
+    act(() => ["tea", "milk"].forEach((id) => edited(id, { status: "got", gotAt: Date.now(), gotBy: "kim" })));
+    await answer();
+    // As it is written there, and no amount for what has none there.
+    expect(onIt().sort()).toEqual(["Eggs", "Milk", "Tea: 5"]);
+    expect(statuses()).toContain("3 Items came on the list.");
+    await press("Take them back");
+    expect(onIt()).toEqual([]);
   });
 
   it("brings no amount to what a Child may not change", () => {

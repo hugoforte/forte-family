@@ -53,9 +53,10 @@ type Came = Pick<FunctionReturnType<typeof api.shopping.bringIn>, "came" | "meal
 // Of the Ingredients of a Recipe or of Meals. `meals` are those of the Meal Plan that they
 // are for, `onList` the Items there that these count on, and `listedLast` is there when they
 // count on something at home (BringIn). `notAdded` has the amounts that the page saw the
-// list would not take, and `cut` the things whose amount an Item does not hold all of.
-// `asked` are the names of what is there already (askedOf), where these are for no Meals.
-type About = { asked?: readonly string[]; meals?: readonly ToList[]; onList?: BringIn["onList"]; listedLast?: number; notAdded?: readonly Kept[]; cut?: readonly string[] };
+// list would not take, where it does not send them, and `cut` the things whose amount an
+// Item does not hold all of. `asked` is what is there already (askedOf), where these are
+// for no Meals: the answer says which of its amounts the list did not take.
+type About = { asked?: readonly ItemFields[]; meals?: readonly ToList[]; onList?: BringIn["onList"]; listedLast?: number; notAdded?: readonly Kept[]; cut?: readonly string[] };
 
 type State = {
   held: ReadonlyMap<string, Held>;
@@ -167,12 +168,21 @@ export const withoutTicked = (open: readonly OpenItem[], held: State["held"]) =>
   });
 
 // What is on the list already of what somebody brings to it, but for what gets its amount.
-// It is sent by its name, as from the field to add with, or whoever put it there could take
-// it back from under them.
-export const askedOf = (open: readonly OpenItem[], { same, gets }: { same: readonly ItemFields[]; gets: readonly ItemFields[] }): string[] => {
-  const [asked, given] = [same, gets].map((lines) => new Set(lines.map(({ name }) => wordsOf(name))));
-  return open.map(({ name }) => name).filter((name) => asked.has(wordsOf(name)) && !given.has(wordsOf(name)));
-};
+// It is sent all the same, as from the field to add with: whoever put it there could take
+// it back from under them, or somebody has got it by now, and then it comes on the list
+// anew. So it goes with the amount that they bring, the first where they bring two.
+export function askedOf(open: readonly OpenItem[], { same, gets }: { same: readonly ItemFields[]; gets: readonly ItemFields[] }): ItemFields[] {
+  const given = new Set(gets.map(({ name }) => wordsOf(name)));
+  const asked = new Map<string, ItemFields>();
+  for (const { name, amount } of same) {
+    const words = wordsOf(name);
+    if (!given.has(words) && asked.get(words)?.amount === undefined) asked.set(words, { name, amount });
+  }
+  return open.flatMap(({ name }) => {
+    const line = asked.get(wordsOf(name));
+    return line ? [{ name, ...(line.amount !== undefined && { amount: line.amount }) }] : [];
+  });
+}
 
 export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(NONE);
@@ -352,7 +362,7 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         // Sent twice it would put nothing there twice: the server knows an Item by its
         // words, and takes all of the list at once.
         const { asked = [], meals, onList, listedLast } = about;
-        send.current.bringIn({ items: [...items, ...asked.map((name) => ({ name }))], ...(meals && { meals: [...meals] }), ...(onList && { onList }), ...(listedLast !== undefined && { listedLast }) }).then(
+        send.current.bringIn({ items: [...items, ...asked], ...(meals && { meals: [...meals] }), ...(onList && { onList }), ...(listedLast !== undefined && { listedLast }) }).then(
           (answer) => put({ bringing: null, arrived: { came: answer.came, meals: answer.meals, from }, news: arrivedText({ ...answer, over: over + answer.over }, from, about), ...(isPasted(from) && over + answer.over === 0 && { pasted: "" }) }),
           (err: unknown) => put({ bringing: null, problem: `${isPasted(from) ? "Your list is" : "The Ingredients are"} not on the Shopping List. ${userMessage(err)}` }),
         );

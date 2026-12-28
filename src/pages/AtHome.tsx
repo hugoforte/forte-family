@@ -121,7 +121,7 @@ export function AtHome({ whose, from, sources, list, meals = [], batch, wantsOf,
     const onList = same.flatMap((line) => itemThere(line) ?? []).map(({ _id, version }) => ({ itemId: _id, version }));
     // Somebody else may use up what is at home while this is on its way.
     const countsOnHome = things.some((line) => !has(same, line) && isHome(line));
-    bringIn(sent.map(({ name, amount }): ItemFields => ({ name, ...(amount !== undefined && { amount }) })), over.length, from, { notAdded, cut, ...(isAll ? { meals, onList, ...(countsOnHome && { listedLast: batch }) } : { asked: askedOf(open, { same, gets }) }) });
+    bringIn(sent.map(({ name, amount }): ItemFields => ({ name, ...(amount !== undefined && { amount }) })), over.length, from, { cut, ...(isAll ? { notAdded, meals, onList, ...(countsOnHome && { listedLast: batch }) } : { asked: askedOf(open, { same, gets }) }) });
   }
 
   function noteOf(line: Line): string {
