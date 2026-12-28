@@ -42,7 +42,7 @@ describe("the way to the Family Meeting", () => {
     expect(importers("meetings")).toEqual(["lib/familyMeeting.ts", "lib/meetingReminders.ts", "lib/proposals.ts", "meetings.ts", "members.ts", "seed.ts"]);
     expect(importers("familyMeeting")).toEqual(["familyMeeting.ts", "lib/meetingReminders.ts", "members.ts", "parentsMeeting.ts", "seed.ts", "seedData.ts"]);
     expect(importers("meetingUnderWay")).toEqual(["lib/familyMeeting.ts", "lib/meetingReminders.ts", "lib/meetingTasks.ts", "lib/meetings.ts", "parentsMeeting.ts", "seed.ts"]);
-    expect(files(/\b(api|internal)\s*\.\s*(meetings|familyMeeting|parentsMeeting)\b/)).toEqual([]);
+    expect(files(/\b(api|internal)\s*(\.\s*|\[\s*["'`])(meetings|familyMeeting|parentsMeeting)\b/)).toEqual([]);
   });
 
   // Whoever names no kind gets the Family Meeting, so these are all that can show another one.

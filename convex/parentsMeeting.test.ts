@@ -307,6 +307,17 @@ describe("a Parents' Meeting", () => {
     expect((await f.as.pat.query(api.familyMeeting.past, {})).meetings).toEqual([]);
     expect((await f.as.pat.query(own.past, {})).meetings.map(({ id }) => id)).toEqual([meeting]);
   });
+
+  // In a Family Meeting it waits for two hours, because the phone of a Parent may lie there
+  // for all to see.
+  it("holds back no notice to the Parents about what a Child writes for them meanwhile", async () => {
+    for (const [name, value] of [["VAPID_PUBLIC_KEY", "public-key"], ["VAPID_PRIVATE_KEY", "private-key"], ["VAPID_SUBJECT", "mailto:parents@example.org"]]) vi.stubEnv(name, value);
+    const f = await atHome();
+    await start(f);
+    await f.as.sam.mutation(api.meetings.add, { text: "sam-word", shownTo: "parents" });
+    const jobs = (await f.t.run(async (ctx) => await ctx.db.system.query("_scheduled_functions").collect())).filter(({ name }) => name.startsWith("pushNode"));
+    expect(jobs.map(({ scheduledTime }) => scheduledTime - Date.now() < MINUTE)).toEqual([true]);
+  });
 });
 
 describe("a Task that came of a Parents' Meeting", () => {
