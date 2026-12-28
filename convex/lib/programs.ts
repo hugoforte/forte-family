@@ -171,12 +171,14 @@ async function carryForward(ctx: MutationCtx, enrollment: Doc<"enrollments">): P
 // A Program Workout of the Member was logged, changed or deleted: their
 // Enrollment's version moves, so a change asked for before (a Proposal
 // waiting, a form left open) is refused rather than applied over it, and the
-// baseline is carried forward when Workouts pile up. programIds are the
-// Programs the Workout was, before and after the change.
-export async function programWorkoutMoved(ctx: MutationCtx, memberId: Id<"members">, programIds: (string | undefined)[]): Promise<void> {
+// baseline is carried forward when Workouts pile up. was and is are the
+// Programs the Workout was in before the change and after it, if any. Only one
+// more Workout in the Program makes them pile up, so any other change reads none.
+export async function programWorkoutMoved(ctx: MutationCtx, memberId: Id<"members">, was: string | undefined, is: string | undefined): Promise<void> {
   const enrollment = await enrollmentOf(ctx, memberId);
-  if (!enrollment || !programIds.includes(enrollment.programId)) return;
-  await ctx.db.patch("enrollments", enrollment._id, { ...(await carryForward(ctx, enrollment)), version: enrollment.version + 1 });
+  if (!enrollment || ![was, is].includes(enrollment.programId)) return;
+  const isOneMore = is === enrollment.programId && was !== is;
+  await ctx.db.patch("enrollments", enrollment._id, { ...(isOneMore && (await carryForward(ctx, enrollment))), version: enrollment.version + 1 });
 }
 
 export type NextWorkout = { workoutKey: string; title: string; exercises: PlannedExercise[] };

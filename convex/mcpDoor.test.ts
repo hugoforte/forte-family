@@ -198,6 +198,22 @@ describe("the budget of a day", () => {
   });
 });
 
+describe("a Workout that somebody has logged Set by Set", () => {
+  const program = { id: "stronglifts", workoutKey: "A" };
+  it("fits into the day twice, however long the Program is followed", async () => {
+    const f = await family();
+    await trained(f, 100);
+    await use(f, CHILD, "log_workout", { at: new Date(NOW + 60_000).toISOString(), title: "Today", exercises: [{ exerciseId: SQUAT, sets: reps(60).slice(0, 1) }], program });
+    for (let sets = 2; sets <= 25; sets++) {
+      vi.setSystemTime(NOW + sets * 120_000);
+      const { workouts } = (await use(f, CHILD, "list_workouts", { member: "Sam" })) as { workouts: { workoutId: string; version: number; title: string }[] };
+      const { workoutId, version } = workouts.find(({ title }) => title === "Today")!;
+      expect(await use(f, CHILD, "change_workout", { workoutId, version, exercises: [{ exerciseId: SQUAT, sets: Array.from({ length: sets }, () => ({ reps: 5, weightKg: 60 })) }] })).toEqual({ status: "done" });
+    }
+    expect(await bytes(f)).toBeLessThan(MAX_BYTES_A_DAY / 2);
+  });
+});
+
 describe("a Parent on the Access page", () => {
   it("sees whose Agent met a limit of a day, and on which day", async () => {
     const f = await family();
