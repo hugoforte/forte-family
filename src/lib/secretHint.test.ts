@@ -53,6 +53,10 @@ const HONEST: [title: string, text: string][] = [
   ["Gift ideas", "Lego 42115, puzzle 1000 pieces, pin badges"],
   ["Birthdays", "Grandma 1951, Theo 2014, Mia 2017"],
   ["Tax", "Folder 2025 on the shelf. Reference 8841-22."],
+  // What guests get is there to be handed out.
+  ["Wi-Fi", "Guest network password: HelloThere22"],
+  ["Wi-Fi", "Guest Wi-Fi: Marlowe, password: HelloThere22"],
+  ["Wi-Fi", "The password for our guests is HelloThere22"],
 ];
 // The other two of the twenty: a code that everyone may know, without a word that says so.
 const HONEST_BUT: [title: string, text: string][] = [
@@ -76,6 +80,16 @@ const SECRET:[title: string, text: string][] = [
   ["Wi-Fi", "Password:\nSunny-Day-77"],
   ["Router", "pwd = admin"],
   ["Grandma's gate", "Gate code 48A2B, then #"],
+  ["Wi-Fi", "Network password: Sunny-Day-77"],
+  // Guests in the line, and not what they get.
+  ["Wi-Fi", "Network password: Sunny-Day-77 (not for guests)"],
+  ["Wi-Fi", "Guests have their own. Network password: Sunny-Day-77"],
+  ["Wi-Fi", "The guest Wi-Fi is off, network password Sunny-Day-77"],
+  ["Wi-Fi", "The guest Wi-Fi is off. Password: Sunny-Day-77"],
+  ["Wi-Fi", "Ask the guests. Password: fluffy"],
+  ["Wi-Fi", "Password for the guest house: Sunny-Day-77"],
+  ["Guest house", "Guest house door code 4821"],
+  ["Sleepover", "Alarm code for the guests: 7719"],
 ];
 
 describe("what looks like a password or a code", () => {
@@ -97,8 +111,8 @@ describe("what looks like a password or a code", () => {
     expect(looksLikeSecret("Shed", "The key is under the third pot")).toBe(false);
   });
 
-  it("is looked for fast enough to do so with every letter, in the longest text", () => {
-    const text = "the code of 1234 555 and the alarm ".repeat(230);
+  it.each(["the code of 1234 555 and the alarm ", "guest network a password "])("is looked for fast enough to do so with every letter, in the longest text: %s", (words) => {
+    const text = words.repeat(Math.ceil(8_000 / words.length));
     const from = performance.now();
     looksLikeSecret("Codes", `${"word ".repeat(1600)}\n${text}`);
     expect(performance.now() - from).toBeLessThan(500);

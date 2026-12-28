@@ -49,11 +49,26 @@ function isSecret(line: Line, at: number, keyword: number): boolean {
   return !isYear(word) || (!isLock && at > keyword && between.length === 0);
 }
 
+// The password that guests get, which is there to be handed out: "guest password", "guest
+// Wi-Fi: Marlowe, password" and "password for our guests". With guests elsewhere in the
+// line it is that of the house, and what opens a door for them is as secret as any other.
+const NETWORKS = "network wi-fi wifi wlan internet".split(" ");
+function isForGuests({ raw, words }: Line, keyword: number): boolean {
+  if (!/^passwords?$/.test(words[keyword])) return false;
+  const isNetworkAt = (guest: number) => NETWORKS.includes(words[guest + 1]);
+  const guest = Math.max(words.lastIndexOf("guest", keyword), words.lastIndexOf("guests", keyword));
+  const isNearGuest = guest >= 0 && (guest === keyword - 1 || (isNetworkAt(guest) && keyword - guest <= 4));
+  // In one sentence.
+  if (isNearGuest && !raw.slice(guest, keyword).some((word) => /[.!?;]$/.test(word))) return true;
+  return words[keyword + 1] === "for" && [keyword + 2, keyword + 3].some((i) => words[i] === "guests" || (words[i] === "guest" && isNetworkAt(i)));
+}
+
 // Where the line has a word for something secret, but for the codes that are not.
-const keywordsOf = ({ words }: Line): number[] =>
-  words.includes("guest") || words.includes("guests")
-    ? []
-    : words.flatMap((word, i) => (PASSWORDS.includes(word) || LOCKS.includes(word) || (CODES.includes(word) && !OPEN_CODES.includes(words[i - 1] ?? "")) ? [i] : []));
+const isKeyword = (line: Line, i: number): boolean => {
+  const word = line.words[i];
+  return (PASSWORDS.includes(word) && !isForGuests(line, i)) || LOCKS.includes(word) || (CODES.includes(word) && !OPEN_CODES.includes(line.words[i - 1] ?? ""));
+};
+const keywordsOf = (line: Line): number[] => line.words.flatMap((_, i) => (isKeyword(line, i) ? [i] : []));
 
 // "Password: fluffy", with that one word at the end of the line.
 function isGiven({ raw, words }: Line, keyword: number): boolean {
