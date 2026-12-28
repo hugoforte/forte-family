@@ -407,9 +407,24 @@ describe("a Task that is a Chore now", () => {
     expect(button("Make it a Chore")).toBeInTheDocument();
   });
 
-  it("stays done on a list, which says why", async () => {
+  it("says so on a list of done ones, where it has no box either until the Chore is over", async () => {
     show("/tasks", kim);
     await press("Everyone's");
+    const row = () => screen.getByRole("link", { name: /^Take out the bins/ }).closest("li")!;
+    expect(row()).toHaveTextContent(/^Take out the bins .* · A Chore now/);
+    expect(within(row()).queryByRole("checkbox")).toBeNull();
+    backend.chores = [];
+    refresh();
+    expect(row()).not.toHaveTextContent("Chore");
+    expect(within(row()).getByRole("checkbox", { name: "Done: Take out the bins" })).toBeInTheDocument();
+  });
+
+  it("stays done on a list that did not know it yet, which says why", async () => {
+    const { chores } = backend;
+    backend.chores = [];
+    show("/tasks", kim);
+    await press("Everyone's");
+    backend.chores = chores;
     const done = screen.getByRole("checkbox", { name: "Done: Take out the bins" });
     await act(async () => void fireEvent.click(done));
     expect(stored("bins").doneAt).toBe(NOW);

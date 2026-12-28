@@ -263,6 +263,10 @@ describe("the way back", () => {
       expect((await read(f, taskId, who)).isChore).toBe(true);
       await expectRefusal(f, () => tick(f, taskId, false, who), expect.stringMatching(who === "robin" ? /./ : /^This Task is a Chore now/));
     }
+    // The list of done ones says it too, and of no other one.
+    const other = await sams(f, { status: "done", doneAt: NOW });
+    const done = (await f.as.sam.query(api.tasks.list, { whose: "mine", limit: 50 })).done;
+    expect(done.map(({ _id, isChore }) => [_id, isChore]).sort()).toEqual([[taskId, true], [other, false]].sort());
     // To tick it again, or a subtask of it, is no harm.
     expect(await tick(f, taskId, true)).toEqual({ status: "applied" });
     expect(await f.as.sam.mutation(api.tasks.tick, { taskId, subtaskId: "one", done: true })).toEqual({ status: "applied" });
