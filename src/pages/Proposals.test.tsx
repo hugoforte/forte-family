@@ -74,13 +74,76 @@ describe("Proposals", () => {
     state.pending = [entry("a", "pending"), entry("b", "pending")];
     render(<Proposals viewer={parent} />);
     const waiting = within(screen.getByRole("list", { name: "Waiting for a Parent" }));
-    const decline = waiting.getAllByRole("button", { name: "Decline" })[1] as HTMLButtonElement;
+    const decline = waiting.getAllByRole("button", { name: "Decline" })[1];
     fireEvent.click(waiting.getAllByRole("button", { name: "Approve" })[0]);
     expect(state.decide).toHaveBeenCalledWith({ proposalId: "a", approve: true });
-    expect(decline.disabled).toBe(true);
-    await waitFor(() => expect(decline.disabled).toBe(false));
+    expect(decline).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(decline);
-    expect(state.decide).toHaveBeenCalledWith({ proposalId: "b", approve: false });
+    expect(state.decide).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(decline).toHaveAttribute("aria-disabled", "false"));
+    fireEvent.click(decline);
+    expect(state.decide).toHaveBeenLastCalledWith({ proposalId: "b", approve: false });
+  });
+
+  describe("once it is decided", () => {
+    // As the backend does it: the Proposal leaves the list, and then the answer is there.
+    const decides = (id: string) =>
+      state.decide.mockImplementationOnce(async () => {
+        state.pending = state.pending.filter((one) => (one as { _id: string })._id !== id);
+        return null;
+      });
+    const waiting = () => within(screen.getByRole("list", { name: "Waiting for a Parent" }));
+    const decide = async (name: string, at: number) => {
+      const button = waiting().getAllByRole("button", { name })[at];
+      button.focus();
+      await act(async () => void fireEvent.click(button));
+    };
+    beforeEach(() => {
+      state.pending = ["a", "b", "c"].map((id) => entry(id, "pending"));
+    });
+
+    it("says so in its place, with the focus there, so that the next one is one key away", async () => {
+      render(<Proposals viewer={parent} />);
+      decides("b");
+      await decide("Approve", 1);
+      expect(screen.getByText("Approved.")).toHaveFocus();
+      expect(waiting().getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringMatching(/^Change a/), "Approved.", expect.stringMatching(/^Change c/)]);
+      decides("c");
+      await decide("Decline", 1);
+      expect(screen.getByText("Declined.")).toHaveFocus();
+      // The same words twice are news both times, and the last one leaves them alone there.
+      decides("a");
+      await decide("Decline", 0);
+      expect(screen.getByText("Declined.")).toHaveFocus();
+      expect(screen.getByText("Nothing is waiting.")).toBeInTheDocument();
+    });
+
+    it("keeps the focus on the button when it was refused, and says why beside it", async () => {
+      render(<Proposals viewer={parent} />);
+      state.decide.mockImplementationOnce(async () => Promise.reject(new ConvexError("The Shopping List is full")));
+      await decide("Approve", 2);
+      expect(waiting().getAllByRole("button", { name: "Approve" })[2]).toHaveFocus();
+      expect(waiting().getAllByRole("listitem")[2]).toHaveTextContent("The Shopping List is full");
+      expect(waiting().getAllByRole("button", { name: "Approve" })).toHaveLength(3);
+    });
+
+    it("has the focus on why, when somebody else decided it meanwhile", async () => {
+      render(<Proposals viewer={parent} />);
+      state.decide.mockImplementationOnce(async () => {
+        state.pending = [entry("a", "pending")];
+        throw new ConvexError("That Proposal was already decided");
+      });
+      await decide("Approve", 2);
+      expect(screen.getByText("That Proposal was already decided")).toHaveFocus();
+    });
+
+    it("does the same for a Proposal about Health", async () => {
+      state.pending = [entry("h", "pending", { area: "health", kind: "observation.delete" })];
+      render(<Proposals viewer={parent} />);
+      decides("h");
+      await decide("Decline", 0);
+      expect(screen.getByText("Declined.")).toHaveFocus();
+    });
   });
 
   it("shows a Parent the whole of a Recipe that waits, once they ask for it", () => {

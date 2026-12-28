@@ -47,6 +47,8 @@ export function HealthProposal({
   // The kind of change, such as "visit.edit".
   kind: string;
   unit: WeightUnit;
+  // While a decision is on its way. Whoever gives the two functions ignores them then:
+  // a button that is only aria-disabled keeps the focus.
   disabled: boolean;
   onApproveSeen: () => void;
   onDecline: () => void;
@@ -112,15 +114,15 @@ export function HealthProposal({
       )}
       <div className="btn-row">
         {open ? (
-          <button type="button" disabled={disabled || !ready} onClick={onApproveSeen} className="btn btn-primary">
+          <button type="button" disabled={!ready} aria-disabled={disabled} onClick={onApproveSeen} className="btn btn-primary">
             Approve
           </button>
         ) : (
-          <button type="button" disabled={disabled} onClick={() => setOpen(true)} className="btn btn-primary">
+          <button type="button" aria-disabled={disabled} onClick={() => !disabled && setOpen(true)} className="btn btn-primary">
             See the record
           </button>
         )}
-        <button type="button" disabled={disabled} onClick={onDecline} className="btn btn-secondary">
+        <button type="button" aria-disabled={disabled} onClick={onDecline} className="btn btn-secondary">
           Decline
         </button>
       </div>

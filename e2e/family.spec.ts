@@ -193,8 +193,10 @@ test("a Child's new Chore waits as a Proposal for a Parent", async ({ signedIn }
   const text = (await proposal.getByRole("paragraph").last().boundingBox())!;
   const decide = (await proposal.getByRole("button", { name: "Decline" }).boundingBox())!;
   expect(decide.y - (text.y + text.height)).toBeLessThanOrEqual(16);
-  await proposal.getByRole("button", { name: "Decline" }).click();
+  await proposal.getByRole("button", { name: "Decline" }).press("Enter");
   await expect(proposal).toHaveCount(0);
+  // The keyboard goes on from where the Proposal stood.
+  await expect(parent.getByRole("status").filter({ hasText: "Declined." })).toBeFocused();
 });
 
 test("the address of an Event on the Parents' calendar opens nothing for a Child", async ({ signedIn }) => {

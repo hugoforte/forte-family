@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { AREA_NAMES, PROPOSAL_STATUS_NAMES } from "../../convex/lib/accessRules";
-import { PageMessage } from "../design/changedSince";
+import { PageMessage, type Message } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { userMessage } from "../lib/errors";
 import { AgendaProposal } from "./AgendaProposal";
@@ -22,28 +22,72 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
   const pending = useQuery(api.proposals.pending, isParent ? {} : "skip");
   const mine = useQuery(api.proposals.mine, {});
   const decide = useMutation(api.proposals.decide);
-  const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [deciding, setDeciding] = useState<Id<"proposals"> | null>(null);
+  const [isDeciding, setDeciding] = useState(false);
+  // What came of the last decision, and how many Proposals stood before that one. It is
+  // said in the place of the one that is gone, and has the focus that went with it, so the
+  // next one is one key away and a long page does not jump.
+  const [outcome, setOutcome] = useState<{ message: Message; at: number } | null>(null);
+  const waiting = pending?.entries ?? [];
 
   async function run(proposalId: Id<"proposals">, approve: boolean, recordSeen?: true) {
-    setError(null);
-    setDeciding(proposalId);
+    if (isDeciding) return;
+    const at = waiting.findIndex((p) => p._id === proposalId);
+    setOutcome(null);
+    setDeciding(true);
     try {
       await decide({ proposalId, approve, ...(recordSeen && { recordSeen }) });
+      setOutcome({ message: approve ? "Approved." : "Declined.", at });
     } catch (err) {
-      setError(userMessage(err));
+      setOutcome({ message: { lost: userMessage(err) }, at });
     } finally {
-      setDeciding(null);
+      setDeciding(false);
     }
   }
+  const cards = waiting.map((p) => (
+    <li key={p._id} className="card">
+      <ProposalText p={p} />
+      {writesRecipe(p.kind) && <RecipeProposal proposalId={p._id} />}
+      {p.area === "meetings" && <AgendaProposal proposalId={p._id} />}
+      {p.area === "notes" && <NoteProposal proposalId={p._id} />}
+      {p.area === "health" ? (
+        <OnlyDeclineOnError disabled={isDeciding} onDecline={() => void run(p._id, false)}>
+          <HealthProposal
+            proposalId={p._id}
+            kind={p.kind}
+            unit={viewer.weightUnit ?? "kg"}
+            disabled={isDeciding}
+            onApproveSeen={() => void run(p._id, true, true)}
+            onDecline={() => void run(p._id, false)}
+          />
+        </OnlyDeclineOnError>
+      ) : (
+        <div className="btn-row">
+          <button type="button" aria-disabled={isDeciding} onClick={() => void run(p._id, true)} className="btn btn-primary">
+            Approve
+          </button>
+          <button type="button" aria-disabled={isDeciding} onClick={() => void run(p._id, false)} className="btn btn-secondary">
+            Decline
+          </button>
+        </div>
+      )}
+    </li>
+  ));
+  // In the one list, by its key: a card that went to another one would lose what is open in it.
+  if (outcome)
+    cards.splice(
+      outcome.at,
+      0,
+      <li key="outcome">
+        <PageMessage message={outcome.message} takesFocus />
+      </li>,
+    );
 
   return (
     <section className={`page ${isParent ? "page-columns" : ""}`}>
       <div className="page-head">
         <h1>Proposals</h1>
       </div>
-      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       <PageMessage message={message} takesFocus />
       <div className="columns">
         {isParent && (
@@ -52,35 +96,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
               <h2>Waiting for a Parent</h2>
               {pending?.entries.length === 0 && <Empty icon="proposals">Nothing is waiting.</Empty>}
               <ul aria-label="Waiting for a Parent" className="cards">
-                {pending?.entries.map((p) => (
-                  <li key={p._id} className="card">
-                    <ProposalText p={p} />
-                    {writesRecipe(p.kind) && <RecipeProposal proposalId={p._id} />}
-                    {p.area === "meetings" && <AgendaProposal proposalId={p._id} />}
-                    {p.area === "notes" && <NoteProposal proposalId={p._id} />}
-                    {p.area === "health" ? (
-                      <OnlyDeclineOnError disabled={deciding !== null} onDecline={() => void run(p._id, false)}>
-                        <HealthProposal
-                          proposalId={p._id}
-                          kind={p.kind}
-                          unit={viewer.weightUnit ?? "kg"}
-                          disabled={deciding !== null}
-                          onApproveSeen={() => void run(p._id, true, true)}
-                          onDecline={() => void run(p._id, false)}
-                        />
-                      </OnlyDeclineOnError>
-                    ) : (
-                      <div className="btn-row">
-                        <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, true)} className="btn btn-primary">
-                          Approve
-                        </button>
-                        <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, false)} className="btn btn-secondary">
-                          Decline
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                ))}
+                {cards}
               </ul>
               {pending?.more && <p className="meta">More are waiting: decide these, and the next ones show here.</p>}
             </div>
@@ -131,7 +147,7 @@ class OnlyDeclineOnError extends Component<{ disabled: boolean; onDecline: () =>
       <>
         <p role="alert" className="refusal">The record could not be shown. This can only be declined.</p>
         <div className="btn-row">
-          <button type="button" disabled={disabled} onClick={onDecline} className="btn btn-secondary">
+          <button type="button" aria-disabled={disabled} onClick={onDecline} className="btn btn-secondary">
             Decline
           </button>
         </div>
