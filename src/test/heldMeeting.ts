@@ -83,13 +83,15 @@ export function answerOfHeld(held: Held, viewer: Viewer, nameOf: Names, what: st
   if (what === "lines") return lines.filter(({ place }) => place === args.place).map((one) => line(meeting, one));
   return {
     ...{ id: meeting.id, startedAt: meeting.startedAt, isOn: isOn(meeting), mayChange: viewer.role === "parent" && !isOn(meeting) },
+    ...(mayWrite && viewer.role === "child" && !isOn(meeting) && Date.now() - endOf(meeting) < LATE_LINE_MS && { mayMakeUntil: endOf(meeting) + LATE_LINE_MS }),
     items: agendaOf(held, meeting.id).filter(({ isTalked }) => isTalked),
     lines: lines.map((one) => ({ ...line(meeting, one), place: one.place })),
   };
 }
 
-type Sent = { meeting: string; key: string; place: string; item: string; to?: string; step: number; isTalked: boolean; version: number; keepsItems: boolean; line: string; task: string; tasks: string[]; keepsTasks: boolean };
+type Sent = { meeting: string; key: string; place: string; item: string; to?: string; step: number; isTalked: boolean; version: number; keepsItems: boolean; line: string; task: string; tasks: string[]; asks: string[]; keepsTasks: boolean };
 let started = 0;
+let tasksMade = 0;
 
 // Changes `held` in its place, and gives back what the server would answer.
 export function changeHeld(held: Held, viewer: Viewer, what: string, args: Sent): { status: string; task?: string } {
@@ -158,7 +160,8 @@ export function changeHeld(held: Held, viewer: Viewer, what: string, args: Sent)
     if (actionsOf(held, id).some(({ line }) => line === args.line)) return ALREADY;
     const { title, assigneeId, dueDay } = parseTask({ ...args, subtasks: [] });
     const asks = held.tasksLevel === "suggest" || (!isParent && assigneeId !== undefined && assigneeId !== viewer.memberId);
-    const made: StoredAction = { id: `task${held.actions.length + 1}`, meeting: id, line: args.line, title, ownerId: viewer.memberId, ...(assigneeId && { assigneeId }), ...(dueDay !== undefined && { dueDay }), ...(asks && { isAsked: true }) };
+    // One that was taken back made a number free, which is not given again.
+    const made: StoredAction = { id: `task${++tasksMade}`, meeting: id, line: args.line, title, ownerId: viewer.memberId, ...(assigneeId && { assigneeId }), ...(dueDay !== undefined && { dueDay }), ...(asks && { isAsked: true }) };
     held.actions = [...held.actions, made];
     return asks ? { status: "proposed" } : { ...DONE, task: made.id };
   }
@@ -174,7 +177,8 @@ export function changeHeld(held: Held, viewer: Viewer, what: string, args: Sent)
     dealWith(args.item);
     const goes = actionsOf(held, id).filter((one) => placeOf(held, one) === args.item && !held.lines.some(({ key, kind }) => key === one.line && kind === "decision"));
     const named = goes.filter(({ isAsked }) => !isAsked).map((one) => one.id);
-    if (JSON.stringify(named) !== JSON.stringify(args.tasks)) throw new ConvexError("The Tasks that came of this changed since. Look at it again");
+    const asks = goes.filter(({ isAsked }) => isAsked).map(({ line }) => line);
+    if (JSON.stringify(named) !== JSON.stringify(args.tasks) || (!args.keepsTasks && JSON.stringify(asks) !== JSON.stringify(args.asks))) throw new ConvexError("The Tasks that came of this changed since. Look at it again");
     if (!args.keepsTasks) held.actions = held.actions.filter((one) => !goes.includes(one));
     // Where it stood, once its line is gone.
     else held.actions = held.actions.map((one) => (goes.includes(one) ? { ...one, place: args.item } : one));

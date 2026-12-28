@@ -288,6 +288,30 @@ describe("a line that becomes a Task", () => {
     expect(calls("makeTask")).toMatchObject([{ title: "Ask Dana, please" }]);
   });
 
+  it("says so of a first name of two parts too, and only when both are there", async () => {
+    set({ answers: { "members:list": [dana, { ...mia, name: "Anna-Lena Marlowe" }] } });
+    show(dana);
+    await press("Make a Task", row("Theo starts"));
+    for (const [words, isNamed] of [["Ask Anna-Lena", true], ["anna lena's turn", true], ["Ask Anna", false], ["Lena, then Anna", false], ["Hanna-Lena", false]] as const) {
+      type(words, "What is to do?");
+      expect([words, form().textContent!.includes("There is a name in it.")]).toEqual([words, isNamed]);
+    }
+  });
+
+  it("is for nobody else when whoever was chosen is not in the Family any more", async () => {
+    show(dana);
+    await press("Make a Task", row("Buy cat food"));
+    await press("Mia");
+    set({ answers: { "members:list": [dana, kim, theo] } });
+    await press("Add the Task");
+    expect(calls("makeTask")).toEqual([]);
+    expect(alerts()).toEqual(["Whoever you chose is not in the Family any more. Say again who does it"]);
+    expect(picked("By when?")).toEqual(["The next Meeting"]);
+    await press("Anyone");
+    await press("Add the Task");
+    expect(calls("makeTask")).toMatchObject([{ title: "Buy cat food" }]);
+  });
+
   it("gives the focus back to its button after Cancel", async () => {
     show(dana);
     await press("Make a Task", row("Buy cat food"));
@@ -382,6 +406,17 @@ describe("while others go on", () => {
     expect(field("The line").value).toBe("Buy dog food");
   });
 
+  it("its form is there also while somebody picks a line to change, or may write no more", async () => {
+    show(mia);
+    await press("Change a line");
+    type("Call the dentist");
+    await press("Add it as a Task");
+    expect(field("What is to do?").value).toBe("Call the dentist");
+    await press("Mia");
+    set({ level: "suggest" });
+    expect(picked("Who does it?")).toEqual(["Mia"]);
+  });
+
   it("stays, and says so, when the line is deleted or the words are kept nowhere", async () => {
     show(mia);
     await press("Make a Task", row("Buy cat food"));
@@ -449,11 +484,12 @@ describe("the way back", () => {
 
   it("takes back what was just made, and the line can become one again", async () => {
     await make();
+    const [{ id }] = agenda.actions;
     const answer = holdLine();
     await press("Take it back");
     expect(button("Saving…")).toHaveAttribute("aria-disabled", "true");
     await answer();
-    expect(calls("takeBackTask")).toEqual([{ meeting: "m2", task: "task1" }]);
+    expect(calls("takeBackTask")).toEqual([{ meeting: "m2", task: id }]);
     expect(agenda.actions).toEqual([]);
     expect(document.activeElement).toBe(screen.getByText("The Task is taken back."));
     expect(has("Take it back")).toBe(false);
@@ -544,7 +580,7 @@ describe("what the Meeting says of its Tasks", () => {
   const ELSEWHERE = action("t7", "Something else", { meeting: "m2", line: "line-else", place: "c" });
 
   const [KEEP, DELETE] = ["Keep no words, but keep its Tasks", "Keep no words, and delete its Tasks"];
-  const ALWAYS = "Decisions under it stay, with their Tasks. Other things can still have its words: a Task that not everyone sees, a Chore, the next Task of one that repeats, and an old title in the Activity. The Backups of the app still have it for up to 30 nights.";
+  const ALWAYS = "Decisions under it stay, with their Tasks. Other things can still have its words: a Task that not everyone sees, or that was for somebody who left, a Chore, and the next Task of one that repeats. The Backups of the app still have it for up to 30 nights.";
 
   it("goes with the words that it came of when the Parent says so, once it was named, and that of a Decision stays", async () => {
     set({ actions: [MADE[0], OF_THE_DECISION, ELSEWHERE], meetings: [meeting({ leaderId: "dana" })] });
@@ -560,7 +596,7 @@ describe("what the Meeting says of its Tasks", () => {
     expect(calls("keepNoWords")).toEqual([]);
     confirm.mockReturnValue(true);
     await press(DELETE);
-    expect(calls("keepNoWords")).toEqual([{ meeting: "m2", item: "b", tasks: [MADE[0].id, "t6"], keepsTasks: false }]);
+    expect(calls("keepNoWords")).toEqual([{ meeting: "m2", item: "b", tasks: [MADE[0].id, "t6"], asks: [], keepsTasks: false }]);
     expect(at()).toBe("Something we talked about");
     expect(text()).not.toMatch(/cat food|vet/);
     expect(text()).toContain("Theo starts");
@@ -574,7 +610,7 @@ describe("what the Meeting says of its Tasks", () => {
     expect(screen.getAllByRole("button", { name: /^Keep no words/ }).map((one) => one.textContent)).toEqual([KEEP, DELETE]);
     await press(KEEP);
     expect(confirm).toHaveBeenLastCalledWith(`Delete for good what this says, and its lines? The Task that came of it stays, with its own words: “Buy cat food”. You can change or delete it under Tasks. The question to a Parent for a Task stays too. ${ALWAYS}`);
-    expect(calls("keepNoWords")).toEqual([{ meeting: "m2", item: "b", tasks: [MADE[0].id], keepsTasks: true }]);
+    expect(calls("keepNoWords")).toEqual([{ meeting: "m2", item: "b", tasks: [MADE[0].id], asks: ["line-gone"], keepsTasks: true }]);
     expect(at()).toBe("Something we talked about");
     expect(list("What we wrote down").join()).not.toContain("cat food");
     await press("The end");
@@ -589,7 +625,7 @@ describe("what the Meeting says of its Tasks", () => {
     await press("Keep no words of this");
     expect(confirm).toHaveBeenLastCalledWith(`Delete for good what this says, and its lines? ${ALWAYS}`);
     // One that somebody made meanwhile stays: nobody was asked about it.
-    expect(calls("keepNoWords")).toEqual([{ meeting: "m2", item: "b", tasks: [], keepsTasks: true }]);
+    expect(calls("keepNoWords")).toEqual([{ meeting: "m2", item: "b", tasks: [], asks: [], keepsTasks: true }]);
   });
 
   it("goes also once the Meeting is over, and so does the question to a Parent for one", async () => {
@@ -599,7 +635,19 @@ describe("what the Meeting says of its Tasks", () => {
     await press(DELETE);
     expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/“Ask the vet”\. The question to a Parent for a Task goes too\. Decisions under it stay, with their Tasks\./));
     expect(confirm.mock.lastCall![0]).not.toContain("Mia");
-    expect(calls("keepNoWords")).toEqual([{ meeting: "m1", item: "b", tasks: ["t6"], keepsTasks: false }]);
+    expect(calls("keepNoWords")).toEqual([{ meeting: "m1", item: "b", tasks: ["t6"], asks: ["line-one"], keepsTasks: false }]);
+  });
+
+  it("says how many questions to a Parent go, when that is all that came of it", async () => {
+    const asked = (id: string, of: string) => action(id, "Ask Mia for food", { meeting: "m2", line: of, place: "b", isAsked: true });
+    set({ actions: [asked("t1", "line-one"), asked("t2", "line-gone")], meetings: [meeting({ leaderId: "dana" })] });
+    show(dana);
+    await press("Options");
+    confirm.mockReturnValue(false);
+    await press(DELETE);
+    expect(confirm).toHaveBeenLastCalledWith(`Delete for good what this says, and its lines? The 2 questions to a Parent for a Task go too. ${ALWAYS}`);
+    await press(KEEP);
+    expect(confirm).toHaveBeenLastCalledWith(`Delete for good what this says, and its lines? The 2 questions to a Parent for a Task stay too. ${ALWAYS}`);
   });
 
   it("is waited for before anybody is asked what goes with the words", async () => {
@@ -758,6 +806,69 @@ describe("on the page of a past Meeting", () => {
     await press("Add the Task");
     expect(list("Who does what")).toHaveLength(2);
     expect(has("Take it back")).toBe(true);
+  });
+
+  it("whoever writes in a Meeting makes one for an hour after the end, and changes no line", async () => {
+    set({ actions: [], meetings: [over({ startedAt: NOW - 90 * MINUTE, lastChangeAt: NOW - 50 * MINUTE, endedAt: NOW - 50 * MINUTE })] });
+    show(mia, "/meetings/past/m1");
+    await press("Show: What we talked about");
+    expect(has("Change a line")).toBe(false);
+    await press("Make a Task", row("We ask Grandma"));
+    await press("Add the Task");
+    expect(list("Who does what")).toHaveLength(1);
+    expect(has("Take it back")).toBe(true);
+    await press("Make a Task", row("Cat food"));
+    await press("Mia");
+    // The form stays, and what comes of it is said by the server.
+    await later(11 * MINUTE);
+    expect(picked("Who does it?")).toEqual(["Mia"]);
+    await press("Cancel");
+    expect(has("Make a Task")).toBe(false);
+    cleanup();
+    set({ level: "suggest", meetings: [over({ endedAt: NOW })] });
+    show(theo, "/meetings/past/m1");
+    await press("Show: What we talked about");
+    expect(has("Make a Task")).toBe(false);
+  });
+
+  // Nothing changes in the Meeting then, so no new answer comes.
+  it("that hour ends on a page that stays open", async () => {
+    const record = { id: "m1", startedAt: NOW - 90 * MINUTE, isOn: false, mayChange: false, mayMakeUntil: NOW + 10 * MINUTE, items: [], lines: [{ key: "line-t2", kind: "minute", text: "We ask Grandma", place: LOOK_BACK }] };
+    set({ answers: { "familyMeeting:record": record } });
+    show(mia, "/meetings/past/m1");
+    await press("Show: What we talked about");
+    expect(has("Make a Task")).toBe(true);
+    await later(11 * MINUTE);
+    expect(has("Make a Task")).toBe(false);
+  });
+
+  it.each([
+    ["What we said we would do", "We ask Grandma"],
+    ["How we improve as a family", "Cat food"],
+  ])("a form under “%s” stays when its line goes, which was the last one there", async (heading, said) => {
+    set({ actions: [] });
+    show(dana, "/meetings/past/m1");
+    await press("Show: What we talked about");
+    await press("Make a Task", row(said));
+    await press("Kim");
+    set({ lines: agenda.lines.filter(({ text }) => text !== said) });
+    expect(picked("Who does it?")).toEqual(["Kim"]);
+    expect(alerts()).toEqual(["This line cannot become a Task here any more. You can still add the Task under Tasks."]);
+    expect(screen.getByRole("heading", { level: 3, name: heading })).toBeInTheDocument();
+    await press("Cancel");
+    expect(screen.queryByRole("heading", { level: 3, name: heading })).toBeNull();
+  });
+
+  it("a form stays also when what it was about is back on the agenda", async () => {
+    set({ actions: [], items: [], dealt: [{ meeting: "m1", key: "b", text: "Who feeds the cat" }], lines: [line("line-one", "Buy cat food", { meeting: "m1" })] });
+    show(dana, "/meetings/past/m1");
+    await press("Show: What we talked about");
+    await press("Change a line");
+    await press("Change", row("Buy cat food"));
+    type("Buy dog food", "The line");
+    set({ dealt: [], lines: [] });
+    expect(field("The line").value).toBe("Buy dog food");
+    expect(screen.getAllByRole("heading", { level: 3 }).map((one) => one.textContent)).toEqual(["What you were writing"]);
   });
 
   it("the question before it is deleted says that the Tasks stay", async () => {

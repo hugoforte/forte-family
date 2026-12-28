@@ -17,28 +17,30 @@ import { openForm, type Unsaved } from "./openForm";
 export const MEETING_NOW_PATH = "/meetings/now";
 export const pastPath = (id: string): string => `/meetings/past/${id}`;
 
-// What came of the lines at a place whose words can go: each Task, and whether a Parent is
-// asked for one. That of a Decision stays with it. Undefined until both answers are here.
-export type Goes = { tasks: { id: string; title: string }[]; isAsked: boolean };
+// What came of the lines at a place whose words can go: each Task, and the lines for which a
+// Parent is asked for one. That of a Decision stays with it. Undefined until both answers are
+// here.
+export type Goes = { tasks: { id: string; title: string }[]; asks: string[] };
 export function goesWith(tasks: MeetingTasks | null | undefined, place: string, lines: readonly Pick<ShownLine, "key" | "kind">[] | undefined): Goes | undefined {
   if (tasks === undefined || lines === undefined) return undefined;
   const goes = (came: { line: string; place: string }) => came.place === place && !lines.some(({ key, kind }) => key === came.line && kind === "decision");
-  return { tasks: tasks?.tasks.filter(goes) ?? [], isAsked: tasks?.asked.some(goes) === true };
+  return { tasks: tasks?.tasks.filter(goes) ?? [], asks: tasks?.asked.filter(goes).map(({ line }) => line) ?? [] };
 }
 
 // Asked before the words of an Agenda Item go, with the title of each Task that came of it.
 // What else can still have them is always said, also when nothing does: that there is a Task
-// which not everyone sees is told to nobody.
-export function keepNoWordsAsk({ tasks, isAsked }: Goes, keepsTasks: boolean): string {
+// of which the Meeting is silent is told to nobody.
+export function keepNoWordsAsk({ tasks, asks }: Goes, keepsTasks: boolean): string {
   const [those, it] = tasks.length === 1 ? ["The Task that came of it", "it"] : ["The Tasks that came of it", "them"];
   const what = keepsTasks ? (tasks.length === 1 ? "stays, with its own words" : "stay, with their own words") : `${tasks.length === 1 ? "goes" : "go"} too, whatever somebody did with ${it}`;
   const said = [
     "Delete for good what this says, and its lines?",
     ...(tasks.length === 0 ? [] : [`${those} ${what}: ${inWords(tasks.map(({ title }) => `“${title}”`))}.`]),
     ...(tasks.length > 0 && keepsTasks ? [`You can change or delete ${it} under Tasks.`] : []),
-    ...(isAsked ? [`The question to a Parent for a Task ${keepsTasks ? "stays" : "goes"} too.`] : []),
+    ...(asks.length === 1 ? [`The question to a Parent for a Task ${keepsTasks ? "stays" : "goes"} too.`] : []),
+    ...(asks.length > 1 ? [`The ${asks.length} questions to a Parent for a Task ${keepsTasks ? "stay" : "go"} too.`] : []),
     "Decisions under it stay, with their Tasks.",
-    "Other things can still have its words: a Task that not everyone sees, a Chore, the next Task of one that repeats, and an old title in the Activity.",
+    "Other things can still have its words: a Task that not everyone sees, or that was for somebody who left, a Chore, and the next Task of one that repeats.",
     "The Backups of the app still have it for up to 30 nights.",
   ];
   return said.join(" ");

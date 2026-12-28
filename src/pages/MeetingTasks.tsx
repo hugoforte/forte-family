@@ -72,7 +72,9 @@ export function MakeTask({ tasks, meeting, place, line: { key, text } }: OfLine)
 
 const TITLE = "What is to do?";
 const first = (name: string) => name.split(" ")[0];
-const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+const wordsOf = (text: string) => ` ${(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
+// Also one of two parts, as "Anna-Lena" is, when they are side by side.
+const hasName = (text: string, name: string): boolean => wordsOf(name).trim() !== "" && wordsOf(text).includes(wordsOf(name));
 
 // For whom, by when, and what, with an answer to each before anybody presses. The phone can
 // lie on the table, so it says a name where another form says "Me". `isGone` once the line
@@ -96,7 +98,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
   const dueDay = { next: next.day, tomorrow: today + 1, none: undefined, other: fromDateInput(typed.day) }[typed.by];
   const who = members?.find(({ _id }) => _id === typed.assigneeId);
   const asks = tasks?.add === "propose" || (viewer?.role === "child" && who !== undefined && who._id !== viewer._id);
-  const isNamed = members?.some(({ name }) => wordsOf(typed.title).includes(first(name).toLowerCase())) === true;
+  const isNamed = members?.some(({ name }) => hasName(typed.title, first(name))) === true;
   const isKnown = Boolean(viewer && members && tasks);
   // While it is on its way that is this one.
   const isMade = !saving && cameOf(tasks, line);
@@ -109,6 +111,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
     const title = typed.title.trim();
     if (title === "") return change({ error: "Write what is to do" });
     if (typed.by === "other" && dueDay === undefined) return change({ error: "Say by which day" });
+    if (typed.assigneeId !== "" && !who) return change({ error: "Whoever you chose is not in the Family any more. Say again who does it" });
     const whom = `${who?.name ?? "Anyone"}${byDay({ dueDay }, now)}`;
     change({ saving: true, error: null });
     try {
@@ -245,13 +248,13 @@ export function TaskNews() {
 export function NoWords({ at, meeting, item, goes, help }: { at: string; meeting: string; item: string; goes: Goes | undefined; help?: string }) {
   const { run, running } = useMeeting();
   const keepNoWords = useMutation(api.familyMeeting.keepNoWords);
-  const came = goes !== undefined && (goes.tasks.length > 0 || goes.isAsked);
+  const came = goes !== undefined && goes.tasks.length + goes.asks.length > 0;
   const button = (what: string, text: string, keepsTasks: boolean) => (
     <button
       type="button"
       aria-disabled={running !== null || !goes}
       aria-describedby={help}
-      onClick={() => goes && window.confirm(keepNoWordsAsk(goes, keepsTasks)) && void run({ at, what }, () => keepNoWords({ meeting, item, tasks: goes.tasks.map(({ id }) => id), keepsTasks }))}
+      onClick={() => goes && window.confirm(keepNoWordsAsk(goes, keepsTasks)) && void run({ at, what }, () => keepNoWords({ meeting, item, tasks: goes.tasks.map(({ id }) => id), asks: goes.asks, keepsTasks }))}
       className="btn btn-danger btn-inline"
     >
       {running?.at === at && running.what === what ? "Saving…" : goes ? text : "Loading…"}

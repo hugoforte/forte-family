@@ -203,7 +203,7 @@ function Place({ now, isParent, place, back }: PlaceProps) {
       {place === IMPROVE && <p className="lede">What went well? What do we want to change?</p>}
       {isWordless && <p className="meta">We keep no words of this.</p>}
       {lines === undefined && <p role="status" className="meta">Loading…</p>}
-      {(lines !== undefined || waits.length > 0) && <Lines label="What we wrote down" meeting={now.id} place={place} lines={lines ?? []} mayAny={now.mayWrite} tasks={tasks} unsent={waits} isWordless={isWordless} />}
+      {(lines !== undefined || waits.length > 0) && <Lines label="What we wrote down" meeting={now.id} place={place} lines={lines ?? []} mayAny={now.mayWrite} mayMake={now.mayWrite} tasks={tasks} unsent={waits} isWordless={isWordless} />}
       {news?.at === "line" && <PageMessage message={news.text} takesFocus />}
       <TaskNews />
       {now.mayWrite ? <AddLine meeting={now.id} place={place} isWordless={isWordless} mayMake={tasks ? tasks.add !== "refuse" : false} /> : <p className="meta">You can follow here, and not write: a Parent sets that under Access.</p>}

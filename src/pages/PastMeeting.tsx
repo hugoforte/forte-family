@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { IMPROVE, LOOK_BACK } from "../../convex/lib/familyMeetingRules";
+import { IMPROVE, isFixedPlace, LOOK_BACK } from "../../convex/lib/familyMeetingRules";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { meetingDay, placeName } from "../lib/meetings";
@@ -92,8 +92,15 @@ function Content({ id }: { id: string }) {
 type Tasks = MeetingTasks | null | undefined;
 
 function Said({ record, tasks }: { record: MeetingRecord; tasks: Tasks }) {
-  const written = (at: string) => (record.lines.some(({ place }) => place === at) ? [at] : []);
-  const places = [...written(LOOK_BACK), ...record.items.map(({ key }) => key), ...written(IMPROVE)];
+  const { opened } = useMeetingForms();
+  const now = useNow();
+  const mayMake = record.mayChange || (record.mayMakeUntil !== undefined && now < record.mayMakeUntil);
+  // Where a form is open stays too, when its line and what that was about are gone by now.
+  const formAt = opened?.meeting === record.id ? opened.place : undefined;
+  const written = (at: string) => (formAt === at || record.lines.some(({ place }) => place === at) ? [at] : []);
+  const items = record.items.map(({ key }) => key);
+  const isGone = formAt !== undefined && !isFixedPlace(formAt) && !items.includes(formAt);
+  const places = [...written(LOOK_BACK), ...items, ...(isGone ? [formAt] : []), ...written(IMPROVE)];
   if (places.length === 0) return <p className="meta">Nothing.</p>;
   return places.map((place) => {
     const item = record.items.find(({ key }) => key === place);
@@ -101,9 +108,9 @@ function Said({ record, tasks }: { record: MeetingRecord; tasks: Tasks }) {
     const lines = record.lines.filter((line) => line.place === place);
     return (
       <div key={place} data-at={place} className="card">
-        <h3 dir="auto" className="row-title event-text">{placeName(place, record.items)}</h3>
+        <h3 dir="auto" className="row-title event-text">{placeName(place, record.items) ?? "What you were writing"}</h3>
         {isWordless && <p className="meta">We keep no words of this.</p>}
-        <Lines label="What we wrote down" meeting={record.id} place={place} lines={lines} mayAny={record.mayChange} tasks={tasks} isWordless={isWordless} />
+        <Lines label="What we wrote down" meeting={record.id} place={place} lines={lines} mayAny={record.mayChange} mayMake={mayMake} tasks={tasks} isWordless={isWordless} />
         {record.mayChange && item && !isWordless && <ItemOptions meeting={record.id} item={place} hasLines={lines.length > 0} goes={goesWith(tasks, place, lines)} />}
       </div>
     );

@@ -20,10 +20,11 @@ const Line = ({ kind, text }: Pick<ShownLine, "kind" | "text">) => (
 );
 
 // `mayAny` for whoever may change some lines, whether or not one of these is among them, and
-// make a Task of each. `tasks` is what came of the lines of this Meeting.
-type LinesProps = { label: string; meeting: string; place: string; lines: readonly ShownLine[]; mayAny: boolean; tasks: MeetingTasks | null | undefined; unsent?: readonly Unsent[]; isWordless?: boolean };
+// `mayMake` for whoever may make a Task of each. `tasks` is what came of the lines of this
+// Meeting.
+type LinesProps = { label: string; meeting: string; place: string; lines: readonly ShownLine[]; mayAny: boolean; mayMake: boolean; tasks: MeetingTasks | null | undefined; unsent?: readonly Unsent[]; isWordless?: boolean };
 
-export function Lines({ label, meeting, place, lines, mayAny, tasks, unsent = [], isWordless = false }: LinesProps) {
+export function Lines({ label, meeting, place, lines, mayAny, mayMake, tasks, unsent = [], isWordless = false }: LinesProps) {
   const { form, open } = useOpenLine();
   const { isUnsaved, close } = useMeetingForms();
   const { say, problem } = useMeeting();
@@ -74,7 +75,7 @@ export function Lines({ label, meeting, place, lines, mayAny, tasks, unsent = []
                   Change
                 </button>
               )}
-              {mayAny && !isChanging && <MakeTask tasks={tasks} meeting={meeting} place={place} line={line} />}
+              {(makes === line.key || (mayMake && !isChanging)) && <MakeTask tasks={tasks} meeting={meeting} place={place} line={line} />}
               {problem?.at === line.key && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
             </li>
           ),
