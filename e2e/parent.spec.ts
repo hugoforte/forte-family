@@ -946,11 +946,13 @@ test("a Parent makes a Child's Task a Chore, cannot open the Task until the Chor
   await expectPhoneLayout(page);
 
   await main.getByRole("link", { name: "Open the Chores" }).click();
-  const chore = page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: title });
+  // What came of a press on it stands in the list too, and names it.
+  const chore = page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: title, has: page.getByRole("button") });
   await expect(chore).toContainText("5 Points");
   await expect(chore).toContainText("Sam Example");
   page.once("dialog", (dialog) => void dialog.accept());
   await chore.getByRole("button", { name: "Delete" }).click();
+  await expect(status(`${title} was deleted.`)).toBeFocused();
   await expect(chore).toHaveCount(0);
 
   await page.goto(address);

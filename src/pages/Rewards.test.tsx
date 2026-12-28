@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { MemoryRouter } from "react-router-dom";
 import { ConvexError } from "convex/values";
@@ -77,7 +77,7 @@ describe("Rewards", () => {
     const row = (title: string) => within(list).getByText(title).closest("li")!;
     expect(within(row("Weekly money")).getByText("50 Points · $5.00 Allowance")).toBeInTheDocument();
     expect(within(row("Weekly money")).getByText("20 Points to go.")).toBeInTheDocument();
-    expect(within(row("Weekly money")).getByRole("button", { name: "Buy" })).toBeDisabled();
+    expect(within(row("Weekly money")).getByRole("button", { name: "Buy" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(within(row("Movie night")).getByRole("button", { name: "Buy" }));
     expect(state.mutation).toHaveBeenCalledWith({ rewardId: "r1", version: 1 });
     expect(await screen.findByRole("status")).toHaveTextContent("You bought Movie night. A Parent gives it to you.");
@@ -98,6 +98,73 @@ describe("Rewards", () => {
     fireEvent.click(within(waiting).getByRole("button", { name: "Refund" }));
     expect(window.confirm).toHaveBeenCalledWith("Give Sam back 20 Points instead of Movie night?");
     expect(await screen.findByText("20 Points went back to Sam.")).toBeInTheDocument();
+  });
+
+  describe("once a row is decided", () => {
+    const titles = ["Movie night", "Ice cream", "Zoo"];
+    const purchases = titles.map((title) => ({ _id: title, at: 0, memberId: "sam", memberName: "Sam", title, points: 20, status: "waiting" }));
+    const rows = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem");
+    const press = async (list: string, name: string, at: number) => {
+      const button = within(rows(list)[at]).getByRole("button", { name });
+      button.focus();
+      await act(async () => void fireEvent.click(button));
+      return button;
+    };
+    const takesAway = (of: "waiting" | "rewards", id: string) =>
+      state.mutation.mockImplementationOnce(async () => {
+        const all = state.rewards as Record<string, { _id: string }[]>;
+        state.rewards = { ...all, [of]: all[of].filter(({ _id }) => _id !== id) };
+        return { status: "applied" };
+      });
+
+    it.each([
+      ["Waiting for a Parent", "waiting", "Give", "Ice cream was given."],
+      ["Waiting for a Parent", "waiting", "Refund", "20 Points went back to Sam."],
+      ["Rewards", "rewards", "Delete", "Ice cream was deleted."],
+    ] as const)("says so in its place in “%s” (%s) after “%s”, with the focus there", async (list, of, name, said) => {
+      state.rewards = { rewards: titles.map((title) => reward({ _id: title, title })), waiting: purchases, recent: [] };
+      show(parent);
+      takesAway(of, "Ice cream");
+      await press(list, name, 1);
+      expect(screen.getByText(said)).toHaveFocus();
+      expect(rows(list).map((li) => li.textContent)).toEqual([expect.stringMatching(/^Movie night/), said, expect.stringMatching(/^Zoo/)]);
+    });
+
+    it("keeps the focus on Buy, also when no Points are left for another one", async () => {
+      state.rewards = { rewards: titles.map((title) => reward({ _id: title, title })), waiting: [], recent: [] };
+      state.points = [{ memberId: "sam", name: "Sam", points: 30 }];
+      show(sam);
+      state.mutation.mockImplementationOnce(async () => {
+        state.points = [{ memberId: "sam", name: "Sam", points: 10 }];
+        return { status: "applied" };
+      });
+      const buy = await press("Rewards", "Buy", 1);
+      expect(rows("Rewards")[1]).toHaveTextContent("You bought Ice cream. A Parent gives it to you.");
+      expect(buy).toHaveFocus();
+      expect(buy).toBeEnabled();
+      expect(buy).toHaveAttribute("aria-disabled", "true");
+      expect(buy).toHaveAccessibleDescription("10 Points to go.");
+      vi.mocked(window.confirm).mockClear();
+      await act(async () => void fireEvent.click(buy));
+      expect([state.mutation.mock.calls.length, vi.mocked(window.confirm).mock.calls.length]).toEqual([1, 0]);
+    });
+
+    it.each([
+      [parent, "Give", [["Waiting for a Parent", "Refund"], ["Rewards", "Edit"], ["Rewards", "Delete"]]],
+      [sam, "Buy", [["Rewards", "Buy"], ["Rewards", "Edit"], ["Rewards", "Delete"]]],
+    ] as const)("asks and opens nothing while a press of $name is on its way (%#)", async (viewer, first, others) => {
+      const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
+      state.rewards = { rewards: titles.map((title) => reward({ _id: title, title })), waiting: purchases, recent: [] };
+      state.points = [{ memberId: "sam", name: "Sam", points: 90 }];
+      show(viewer);
+      state.mutation.mockImplementationOnce(() => new Promise(() => {}));
+      await press(first === "Give" ? "Waiting for a Parent" : "Rewards", first, 0);
+      ask.mockClear();
+      for (const [list, name] of others) await press(list, name, 1);
+      expect(ask).not.toHaveBeenCalled();
+      expect(screen.queryByRole("form", { name: "Change Ice cream" })).not.toBeInTheDocument();
+      expect(state.mutation).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("offers the currency the Family's Allowances use, and keeps it while the form is open", async () => {
@@ -244,7 +311,7 @@ describe("Rewards", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     state.mutation.mockRejectedValueOnce(new ConvexError("The Reward Ice cream changed since; look at it again"));
     fireEvent.click(within(screen.getByText("Ice cream").closest("li")!).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ice cream changed since");
+    expect(await screen.findByRole("status")).toHaveTextContent("Ice cream changed since");
     fireEvent.click(within(screen.getByText("Movie night").closest("li")!).getByRole("button", { name: "Edit" }));
     state.rewards = { rewards: [reward({ _id: "r2", title: "Ice cream" })], waiting: [], recent: [] };
     rerender(
@@ -253,7 +320,7 @@ describe("Rewards", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByRole("status")).toHaveTextContent("The Reward Movie night left the list while you were editing it. Your changes are not saved.");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/changed since/)).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveFocus();
   });
 

@@ -40,8 +40,12 @@ test("a Child marks a Chore done, a Parent confirms it, and the Child earns its 
   await expectPhoneLayout(child);
 
   const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: title });
-  await waiting.getByRole("button", { name: "Confirm" }).click();
-  await expect(parent.getByRole("status").filter({ hasText: "earned" })).toHaveText("Sam Example earned 3 Points.");
+  await waiting.getByRole("button", { name: "Confirm" }).press("Enter");
+  const earned = parent.getByRole("status").filter({ hasText: "earned" });
+  await expect(earned).toHaveText("Sam Example earned 3 Points.");
+  // The keyboard goes on from where the Chore stood.
+  await expect(earned).toBeFocused();
+  await expect(waiting).toHaveCount(0);
 
   await expect.poll(() => pointsOf(child)).toBe(before + 3);
   await expect(child.getByRole("list", { name: "Confirmed lately" }).getByText(title).first()).toBeVisible();
@@ -67,14 +71,16 @@ test("a Child buys a Reward with Points they earned, and a Parent gives it", asy
   const stamp = Date.now();
   const chore = `Tidy the shoes ${stamp}`;
   const reward = `Ice cream ${stamp}`;
+  // What came of a press on it stands in the list too, and names it.
+  const rowOf = (page: Page, list: string) => page.getByRole("list", { name: list }).getByRole("listitem").filter({ hasText: reward, has: page.getByRole("button") });
   cleanUps.push(async () => {
     await parent.goto("/chores/rewards");
     // The lists have loaded once the form below them shows.
     await expect(parent.getByRole("form", { name: "Add a Reward" })).toBeVisible();
-    const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: reward });
+    const waiting = rowOf(parent, "Waiting for a Parent");
     if (await waiting.count()) await waiting.getByRole("button", { name: "Refund" }).click();
     await expect(waiting).toHaveCount(0);
-    const left = parent.getByRole("list", { name: "Rewards" }).getByRole("listitem").filter({ hasText: reward });
+    const left = rowOf(parent, "Rewards");
     if (await left.count()) await left.getByRole("button", { name: "Delete" }).click();
     await expect(left).toHaveCount(0);
   });
@@ -104,7 +110,7 @@ test("a Child buys a Reward with Points they earned, and a Parent gives it", asy
 
   await child.goto("/chores/rewards");
   const before = await pointsOf(child);
-  const row = child.getByRole("list", { name: "Rewards" }).getByRole("listitem").filter({ hasText: reward });
+  const row = rowOf(child, "Rewards");
   await expect(row).toContainText("1 Point · SEK 0.50 Allowance");
   await row.getByRole("button", { name: "Buy" }).click();
   await expect(child.getByRole("status").filter({ hasText: "bought" })).toHaveText(`You bought ${reward}. A Parent gives it to you.`);
@@ -112,9 +118,11 @@ test("a Child buys a Reward with Points they earned, and a Parent gives it", asy
   await expect(child.getByRole("list", { name: "Points history" }).getByText(`Bought ${reward}`)).toBeVisible();
   await expectPhoneLayout(child);
 
-  const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: reward });
-  await waiting.getByRole("button", { name: "Give" }).click();
-  await expect(parent.getByRole("status").filter({ hasText: "was given" })).toHaveText(`${reward} was given.`);
+  await rowOf(parent, "Waiting for a Parent").getByRole("button", { name: "Give" }).press("Enter");
+  const given = parent.getByRole("status").filter({ hasText: "was given" });
+  await expect(given).toHaveText(`${reward} was given.`);
+  await expect(given).toBeFocused();
+  await expectPhoneLayout(parent);
   await expect(child.getByRole("list", { name: "Given or refunded lately" }).getByText(reward)).toBeVisible();
 });
 
@@ -123,7 +131,8 @@ test("a Chore changed in another browser is not overwritten, and its form loads 
   const other = await signedIn("parent");
   const stamp = String(Date.now());
   const title = `Water the plants ${stamp}`;
-  const choreOn = (page: Page) => page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: stamp });
+  // The row, and not what came of a press on it, which names it too.
+  const choreOn = (page: Page) => page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: stamp, has: page.getByRole("button") });
   cleanUps.push(async () => {
     await parent.goto("/chores");
     // The list has loaded once the form below it shows.

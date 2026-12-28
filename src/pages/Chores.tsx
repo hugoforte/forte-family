@@ -3,9 +3,10 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { REPEATS, REPEATS_NAMES, type Repeats } from "../../convex/lib/repeat";
-import { LoadedCurrent, PageMessage, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
-import { ChoresNav, ChoreText, Group, pointsText, YourPoints, type Chore } from "../design/choresUi";
+import { LoadedCurrent, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
+import { ChoresNav, ChoreText, Group, pointsText, saidOf, YourPoints, type Chore } from "../design/choresUi";
 import { ShowErrorMessage } from "../design/notices";
+import { useOutcome } from "../design/outcome";
 import { userMessage } from "../lib/errors";
 import { deviceTimeZone, fromLocalInput, toLocalInput } from "../lib/time";
 
@@ -33,33 +34,7 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
   const confirm = useMutation(api.chores.confirm);
   const sendBack = useMutation(api.chores.sendBack);
   const isParent = viewer.role === "parent";
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<Message | null>(null);
-
-  async function run(action: () => Promise<unknown>, done?: string) {
-    setError(null);
-    setMessage(null);
-    setBusy(true);
-    try {
-      const result = await action();
-      if (result && typeof result === "object" && "status" in result && result.status === "proposed") {
-        setMessage("Sent to a Parent as a Proposal.");
-      } else if (done) {
-        setMessage(done);
-      }
-    } catch (err) {
-      setError(userMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // An older error must not hide what came of a form that has closed.
-  const notify: Notify = (message) => {
-    setError(null);
-    setMessage(message);
-  };
+  const { outcome, isBusy, say, run } = useOutcome();
 
   if (!list || !members) return null;
   const kids = members.filter((m) => m.role === "child");
@@ -70,21 +45,19 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <>
       {mine && <YourPoints points={mine.points} />}
-      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
-      {!error && <PageMessage message={message} />}
 
       <div className="columns">
         <div className="col">
-          <Group title="Waiting for a Parent" empty={isParent ? "Nothing to confirm." : "Nothing is waiting."} items={waiting}>
-            {(c) => (
+          <Group title="Waiting for a Parent" empty={isParent ? "Nothing to confirm." : "Nothing is waiting."} items={waiting} outcome={outcome}>
+            {(c, place) => (
               <>
                 <ChoreText c={c} who={c.doneByName} />
                 {isParent && (
                   <div className="btn-row">
-                    <button type="button" disabled={busy} className="btn btn-primary" onClick={() => void run(() => confirm({ choreId: c._id }), `${c.doneByName ?? "The Child"} earned ${pointsText(c.points)}.`)}>
+                    <button type="button" aria-disabled={isBusy} className="btn btn-primary" onClick={() => void run(place, () => confirm({ choreId: c._id }).then(() => `${c.doneByName ?? "The Child"} earned ${pointsText(c.points)}.`))}>
                       Confirm
                     </button>
-                    <button type="button" disabled={busy} className="btn btn-secondary" onClick={() => void run(() => sendBack({ choreId: c._id }))}>
+                    <button type="button" aria-disabled={isBusy} className="btn btn-secondary" onClick={() => void run(place, () => sendBack({ choreId: c._id }).then(() => `${c.title} was sent back.`))}>
                       Send back
                     </button>
                   </div>
@@ -93,8 +66,8 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
             )}
           </Group>
 
-          <Group title="To do" empty="No Chores to do." items={toDo}>
-            {(c) => <OpenChore c={c} viewer={viewer} busy={busy} kids={kids} run={run} notify={notify} />}
+          <Group title="To do" empty="No Chores to do." items={toDo} outcome={outcome}>
+            {(c, place) => <OpenChore c={c} viewer={viewer} isBusy={isBusy} kids={kids} run={(press) => void run(place, press)} notify={(message) => say(place, message)} />}
           </Group>
         </div>
 
@@ -142,16 +115,16 @@ type Kid = { _id: Id<"members">; name: string };
 function OpenChore({
   c,
   viewer,
-  busy,
+  isBusy,
   kids,
   run,
   notify,
 }: {
   c: Chore;
   viewer: Doc<"members">;
-  busy: boolean;
+  isBusy: boolean;
   kids: Kid[];
-  run: (action: () => Promise<unknown>, done?: string) => Promise<void>;
+  run: (press: () => Promise<Message>) => void;
   notify: Notify;
 }) {
   const m = {
@@ -178,11 +151,11 @@ function OpenChore({
           // The version and assignee the form opened with, so a change made
           // while it is open is refused rather than overwritten.
           const result = await m.edit({ ...values, choreId: opened._id, version: opened.version, openedAssigneeId: opened.assigneeId ?? null });
-          const proposed = result.edit?.status === "proposed" || result.assign?.status === "proposed";
+          const status = result.edit?.status === "proposed" || result.assign?.status === "proposed" ? "proposed" : "applied";
           // The form closes, so the page says what came of it.
-          notify(proposed ? "Sent to a Parent as a Proposal." : `${values.title.trim()} was saved.`);
+          notify(saidOf({ status }, `${values.title.trim()} was saved.`));
           stop();
-          return proposed ? { status: "proposed" } : { status: "applied" };
+          return { status };
         }}
       />
     );
@@ -192,24 +165,24 @@ function OpenChore({
       <ChoreText c={c} />
       <div className="btn-row">
         {mineToDo && (
-          <button type="button" disabled={busy} className="btn btn-primary" onClick={() => void run(() => m.markDone({ choreId: c._id }), "Marked done. A Parent confirms it.")}>
+          <button type="button" aria-disabled={isBusy} className="btn btn-primary" onClick={() => run(async () => saidOf(await m.markDone({ choreId: c._id }), "Marked done. A Parent confirms it."))}>
             Done
           </button>
         )}
         {isParent && c.assigneeId && (
-          <button type="button" disabled={busy} className="btn btn-primary" onClick={() => void run(() => m.confirm({ choreId: c._id }), `${c.assigneeName ?? "The Child"} earned ${pointsText(c.points)}.`)}>
+          <button type="button" aria-disabled={isBusy} className="btn btn-primary" onClick={() => run(() => m.confirm({ choreId: c._id }).then(() => `${c.assigneeName ?? "The Child"} earned ${pointsText(c.points)}.`))}>
             Confirm
           </button>
         )}
-        <button type="button" disabled={busy} className="btn btn-secondary" onClick={edit}>
+        <button type="button" aria-disabled={isBusy} className="btn btn-secondary" onClick={() => !isBusy && edit()}>
           Edit
         </button>
         <button
           type="button"
-          disabled={busy}
+          aria-disabled={isBusy}
           className="btn btn-secondary"
           onClick={() => {
-            if (window.confirm(`Delete the Chore ${c.title}?`)) void run(() => m.remove({ choreId: c._id, version: c.version }));
+            if (!isBusy && window.confirm(`Delete the Chore ${c.title}?`)) run(async () => saidOf(await m.remove({ choreId: c._id, version: c.version }), `${c.title} was deleted.`));
           }}
         >
           Delete
@@ -282,7 +255,7 @@ function ChoreForm({
         repeats,
         timeZone: keepsZone ? initial.timeZone : deviceTimeZone(),
       });
-      setDone(result.status === "proposed" ? "Sent to a Parent as a Proposal." : `${title.trim()} was saved.`);
+      setDone(saidOf(result, `${title.trim()} was saved.`));
       if (resetOnSuccess) {
         setTitle("");
         setPoints("1");

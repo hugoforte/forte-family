@@ -4,9 +4,9 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { AREA_NAMES, PROPOSAL_STATUS_NAMES } from "../../convex/lib/accessRules";
-import { PageMessage, type Message } from "../design/changedSince";
+import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
-import { userMessage } from "../lib/errors";
+import { useOutcome, withOutcome } from "../design/outcome";
 import { AgendaProposal } from "./AgendaProposal";
 import { HealthProposal } from "./HealthProposal";
 import { NoteProposal } from "./NoteProposal";
@@ -14,6 +14,7 @@ import { RecipeProposal, writesRecipe } from "./RecipeProposal";
 import { TakeBackAsk } from "./TakeBackAsk";
 
 type Entry = FunctionReturnType<typeof api.proposals.mine>[number];
+const WAITING = "Waiting for a Parent";
 
 // Parents decide the Proposals waiting for them; every Member sees their own
 // and their Agent's.
@@ -23,27 +24,14 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
   const mine = useQuery(api.proposals.mine, {});
   const decide = useMutation(api.proposals.decide);
   const [message, setMessage] = useState<string | null>(null);
-  const [isDeciding, setDeciding] = useState(false);
-  // What came of the last decision, and how many Proposals stood before that one. It is
-  // said in the place of the one that is gone, and has the focus that went with it, so the
-  // next one is one key away and a long page does not jump.
-  const [outcome, setOutcome] = useState<{ message: Message; at: number } | null>(null);
+  const { outcome, isBusy: isDeciding, run: press } = useOutcome();
   const waiting = pending?.entries ?? [];
 
-  async function run(proposalId: Id<"proposals">, approve: boolean, recordSeen?: true) {
-    if (isDeciding) return;
-    const at = waiting.findIndex((p) => p._id === proposalId);
-    setOutcome(null);
-    setDeciding(true);
-    try {
+  const run = (proposalId: Id<"proposals">, approve: boolean, recordSeen?: true) =>
+    press({ list: WAITING, at: waiting.findIndex((p) => p._id === proposalId) }, async () => {
       const cameOut = await decide({ proposalId, approve, ...(recordSeen && { recordSeen }) });
-      setOutcome({ message: [approve ? "Approved." : "Declined.", cameOut].filter(Boolean).join(" "), at });
-    } catch (err) {
-      setOutcome({ message: { lost: userMessage(err) }, at });
-    } finally {
-      setDeciding(false);
-    }
-  }
+      return [approve ? "Approved." : "Declined.", cameOut].filter(Boolean).join(" ");
+    });
   const cards = waiting.map((p) => (
     <li key={p._id} className="card">
       <ProposalText p={p} />
@@ -73,15 +61,6 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
       )}
     </li>
   ));
-  // In the one list, by its key: a card that went to another one would lose what is open in it.
-  if (outcome)
-    cards.splice(
-      outcome.at,
-      0,
-      <li key="outcome">
-        <PageMessage message={outcome.message} takesFocus />
-      </li>,
-    );
 
   return (
     <section className={`page ${isParent ? "page-columns" : ""}`}>
@@ -93,10 +72,10 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
         {isParent && (
           <div className="col">
             <div className="section">
-              <h2>Waiting for a Parent</h2>
+              <h2>{WAITING}</h2>
               {pending?.entries.length === 0 && <Empty icon="proposals">Nothing is waiting.</Empty>}
-              <ul aria-label="Waiting for a Parent" className="cards">
-                {cards}
+              <ul aria-label={WAITING} className="cards">
+                {withOutcome(WAITING, cards, outcome)}
               </ul>
               {pending?.more && <p className="meta">More are waiting: decide these, and the next ones show here.</p>}
             </div>
