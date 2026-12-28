@@ -16,11 +16,12 @@ import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, requireParent, type Caller } from "./access";
-import { recordChangeIn } from "./activity";
+import { recordChangeIn, rewordSummary } from "./activity";
 import { addChore, parseFields } from "./chores";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
+import { forgetTask, isWanted, noteAsk, noteSaid, noteTaskOfAsk, noteWantedOf, type CameAt, type Made } from "./meetingTasks";
 import { applyOrPropose, markDecided, type ProposalKind } from "./proposals";
-import { detailsOf, openProject, openTask, openWhereItGoes, readNext, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, whyNotAChore } from "./taskAccess";
+import { detailsOf, NO_SUCH_TASK, openProject, openTask, openWhereItGoes, readNext, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, untouchedOf, whyNotAChore } from "./taskAccess";
 import { forgetMade, isChoreNow, noteMade } from "./taskChores";
 import { noteWanted } from "./taskImports";
 import { followInPlace, giveOrder, leavePlace } from "./taskOrders";
@@ -401,18 +402,23 @@ async function noteDone(ctx: MutationCtx, { _id, projectId }: Doc<"tasks">, repe
 }
 
 // A line in the Activity, which both Parents read, so there is none about a Task
-// that its Owner alone sees.
-async function record(ctx: MutationCtx, caller: Caller, task: ShownTask, subjectId: Id<"members"> | undefined, summary: string): Promise<void> {
-  if (!isOwnersAlone(task)) await recordChangeIn(ctx, "tasks", "task.changed", caller, subjectId, summary);
+// that its Owner alone sees. Each summary with the title of a Task has its form in
+// withoutWords below. Gives back the line.
+async function record(ctx: MutationCtx, caller: Caller, { _id }: Pick<Doc<"tasks">, "_id">, shown: ShownTask, subjectId: Id<"members"> | undefined, summary: string): Promise<Id<"activity">[]> {
+  if (isOwnersAlone(shown)) return [];
+  const said = await recordChangeIn(ctx, "tasks", "task.changed", caller, subjectId, summary);
+  await noteSaid(ctx, _id, said);
+  return [said];
 }
 
 // The Task was just given to someone, who hears of it on their devices. With
 // `deciding`, a Parent said yes to it now.
-async function recordGiven(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, task: Doc<"tasks">, shown: ShownTask, deciding?: Id<"proposals">): Promise<void> {
-  if (task.assigneeId === undefined || task.assigneeId === caller.member._id) return;
+async function recordGiven(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, task: Doc<"tasks">, shown: ShownTask, deciding?: Id<"proposals">): Promise<Id<"activity">[]> {
+  if (task.assigneeId === undefined || task.assigneeId === caller.member._id) return [];
   const assignee = await ctx.db.get("members", task.assigneeId);
-  await record(ctx, caller, shown, task.assigneeId, `gave ${assignee?.name ?? "someone"} the Task ${task.title}`);
+  const said = await record(ctx, caller, task, shown, task.assigneeId, `gave ${assignee?.name ?? "someone"} the Task ${task.title}`);
   await noteGiven(ctx, task, [caller.member._id, deciding && (await requireParent(ctx))._id]);
+  return said;
 }
 
 type About = { taskId: Id<"tasks"> } | { templateId: Id<"projectTemplates"> } | { projectId: Id<"projects">; left?: ReadonlySet<string> };
@@ -470,8 +476,16 @@ function parsePlace(o: Record<string, unknown>): { projectId?: string; sectionId
   return { ...(projectId && { projectId }), ...(sectionId && { sectionId }) };
 }
 
+// Each kind below has it: what the Activity says of a Proposal is noted for the Family
+// Meeting that the Task came of.
+const noted: NonNullable<ProposalKind["noted"]> = async (ctx, { _id, args }, activityId) => {
+  const { taskId } = asObject(JSON.parse(args));
+  await noteAsk(ctx, _id, typeof taskId === "string" ? ctx.db.normalizeId("tasks", taskId) : null, activityId);
+};
+
 const add: ProposalKind<AddTask> = {
   area: "tasks",
+  noted,
   operation: async (args, caller, ctx) => askAs(await requireViewer(ctx, caller), { ask: "add", assigneeId: args.assigneeId }),
   parse: (raw) => {
     const o = asObject(raw);
@@ -492,12 +506,44 @@ const add: ProposalKind<AddTask> = {
     ];
     return `Add the Task ${args.title} (${parts.join(", ")})`;
   },
-  apply: async (ctx, args, proposer, deciding) => {
-    const caller = memberOf(proposer);
-    const { task, shown } = await insertTask(ctx, caller.member, args);
-    await recordGiven(ctx, caller, task, shown, deciding);
-  },
+  apply: async (ctx, args, proposer, deciding) => void (await addTask(ctx, args, proposer, deciding)),
 };
+
+async function addTask(ctx: MutationCtx, args: AddTask, proposer: Caller, deciding?: Id<"proposals">): Promise<Made> {
+  const caller = memberOf(proposer);
+  const { task, shown } = await insertTask(ctx, caller.member, args);
+  // First, so that what is said of it next is noted there.
+  if (deciding) await noteTaskOfAsk(ctx, deciding, task._id);
+  return { taskId: task._id, said: await recordGiven(ctx, caller, task, shown, deciding) };
+}
+
+// The change "task.add", for the Family Meeting, which keeps what came of a line there: the
+// Task, or the Proposal that waits for a Parent. No rule of it is another one.
+export async function addForMeeting(ctx: MutationCtx, caller: Caller, args: unknown): Promise<Made> {
+  let made: Made | undefined;
+  const kept: ProposalKind<AddTask> = {
+    ...add,
+    apply: async (ctx, args, proposer) => void (made = await addTask(ctx, args, proposer)),
+    noted: async (_, { _id }, activityId) => void (made = { proposalId: _id, said: [activityId] }),
+  };
+  await applyOrPropose(ctx, caller, "task.add", args, { "task.add": kept });
+  return made!;
+}
+
+export const TOUCHED = "Somebody did something with this Task since, so it stays. You find it under Tasks";
+export const ASK_FIRST = "A Parent has to say yes to this, so the Task stays. You can ask for it under Tasks";
+
+// The Undo of whoever just added a Task: it goes if nobody did anything with it, a tick or
+// a question to a Parent too, which make no version.
+export async function takeBackAdded(ctx: MutationCtx, caller: Caller, taskId: string): Promise<void> {
+  const { viewer, task } = await openTask(ctx, caller, taskId);
+  if (task.ownerId !== viewer.memberId) throw new ConvexError(NO_SUCH_TASK);
+  const openedAgain = (await isWanted(ctx, task._id)) ? [task._id] : [];
+  if ((await untouchedOf(ctx, { taskIds: [task._id], openedAgain })).untouched.length === 0) throw new ConvexError(TOUCHED);
+  const { status } = await applyOrPropose(ctx, caller, "task.delete", { taskId, version: task.version }, TASK_KINDS);
+  // Whoever pressed reads that it is gone. With this nobody is asked either.
+  if (status === "proposed") throw new ConvexError(ASK_FIRST);
+}
 
 const CHANGED = "This Task changed since; look at it again";
 const NOT_YOURS_TO_SHOW = "Only the Owner says who sees this Task";
@@ -549,6 +595,7 @@ async function openToChange(ctx: MutationCtx, args: ChangeTask, caller: Caller) 
 
 const change: ProposalKind<ChangeTask> = {
   area: "tasks",
+  noted,
   operation: async (args, caller, ctx) => {
     const { viewer, task } = await openTask(ctx, caller, args.taskId);
     return askAs(viewer, { ask: "change", ownerId: task.ownerId, assigneeId: task.assigneeId, newAssigneeId: args.assigneeId });
@@ -614,6 +661,7 @@ const change: ProposalKind<ChangeTask> = {
 // it is, because an open form says nothing about ticks.
 const tick: ProposalKind<TickTask> = {
   area: "tasks",
+  noted,
   operation: async (args, caller, ctx) => {
     const { viewer, task } = await openTask(ctx, caller, args.taskId);
     return askAs(viewer, { ask: "tick", ownerId: task.ownerId, assigneeId: task.assigneeId });
@@ -648,6 +696,7 @@ const tick: ProposalKind<TickTask> = {
     await recount(ctx, task, { projectId: task.projectId, status: "open" });
     await takeNextBack(ctx, task);
     await noteWanted(ctx, task);
+    await noteWantedOf(ctx, task._id);
     await noteDue(ctx, { ...task, status: "open" });
   },
 };
@@ -701,6 +750,7 @@ async function openToSkip(ctx: MutationCtx, args: SkipTask, caller: Caller) {
 // ticked, and nothing counts as done. To delete only this one is the same.
 const skip: ProposalKind<SkipTask> = {
   area: "tasks",
+  noted,
   // Whoever may change it. One who only has to do it does not say that it is not
   // to be done this time.
   operation: async (args, caller, ctx) => {
@@ -742,6 +792,7 @@ async function openToDelete(ctx: MutationCtx, args: DeleteTask, caller: Caller) 
 
 const remove: ProposalKind<DeleteTask> = {
   area: "tasks",
+  noted,
   operation: async (args, caller, ctx) => {
     const { viewer, task } = await openTask(ctx, caller, args.taskId);
     return askAs(viewer, { ask: "delete", ownerId: task.ownerId, assigneeId: task.assigneeId });
@@ -756,7 +807,7 @@ const remove: ProposalKind<DeleteTask> = {
     const { task, shown, what } = await openToDelete(ctx, args, proposer);
     await deleteTask(ctx, task);
     await declineAsksOn(ctx, { taskId: task._id }, "gone", memberOf(proposer).member, deciding);
-    await record(ctx, proposer, shown, task.assigneeId, `deleted ${what}`);
+    await record(ctx, proposer, task, shown, task.assigneeId, `deleted ${what}`);
   },
 };
 
@@ -767,6 +818,43 @@ export const TASK_KINDS = {
   "task.skip": skip,
   "task.delete": remove,
 } satisfies Record<string, ProposalKind<any>>;
+
+// What the Activity says of a Task, without its title and without any other word that
+// somebody wrote about it: each form that a change above is summed up in.
+const FORMS: [RegExp, string][] = [
+  [/^(gave .+?|Add|Change|Finish|Delete|deleted) the Task .*$/s, "$1 a Task"],
+  [/^Open the Task .*$/s, "Open a Task again"],
+  [/^Skip the Task .*$/s, "Skip a Task this time"],
+  [/^(Tick|Untick) “.*$/s, "$1 a part of a Task"],
+];
+const withoutWords = (summary: string): string => FORMS.reduce((said, [form, plain]) => said.replace(form, plain), summary);
+
+// The Family keeps no words of what these came of. So each Task goes, by the rule of
+// "task.delete", and so does whatever has its title: each Proposal for it or about it, and
+// its name in the Activity. Of one that was deleted before, or that is Private now and stays,
+// the same goes but for a question that still waits for a Parent.
+export async function forgetForMeeting(ctx: MutationCtx, caller: Caller, made: readonly Pick<CameAt, "taskId" | "proposalId" | "said" | "asks">[]): Promise<void> {
+  const quietly: ProposalKind<DeleteTask> = {
+    ...remove,
+    apply: async (ctx, args, proposer) => {
+      const { task, shown } = await openToDelete(ctx, args, proposer);
+      for (const { proposal } of await asksOn(ctx, { taskId: task._id })) await ctx.db.delete("proposals", proposal._id);
+      await deleteTask(ctx, task);
+      await record(ctx, proposer, task, shown, undefined, "deleted a Task of which the Family keeps no words");
+    },
+  };
+  for (const { taskId, proposalId, said = [], asks = [] } of made) {
+    const task = taskId && (await ctx.db.get("tasks", taskId));
+    const repeat = task && task.status === "open" ? await repeatOf(ctx, task._id) : null;
+    if (task) await applyOrPropose(ctx, caller, "task.delete", { taskId, version: task.version, ...(repeat && ruleOf(repeat) && { andAllToCome: true }) }, { "task.delete": quietly });
+    if (proposalId && (await ctx.db.get("proposals", proposalId))) await ctx.db.delete("proposals", proposalId);
+    for (const id of asks) {
+      const ask = await ctx.db.get("proposals", id);
+      if (ask && ask.status !== "pending") await ctx.db.delete("proposals", id);
+    }
+    for (const id of said) await rewordSummary(ctx, id, withoutWords);
+  }
+}
 
 // --- A move on the board. -----------------------------------------------------
 //
@@ -861,12 +949,14 @@ export const PROJECT_AS_TASKS = 10;
 // in projects.ts): what is left of one that went is deleted there. Gives back
 // what is left of the room: with none there may be more to do, in another run.
 export async function releaseTasksOf(ctx: MutationCtx, member: Leaver, parent: Doc<"members">, room = RELEASED_AT_ONCE): Promise<number> {
-  const some = async (tasks: { take: (n: number) => Promise<Doc<"tasks">[]> }, what: Partial<Doc<"tasks">>) => {
-    if (room <= 0) return;
-    const found = await tasks.take(room);
+  // `each` counts for how much one of them asks the database.
+  const some = async (tasks: { take: (n: number) => Promise<Doc<"tasks">[]> }, what: Partial<Doc<"tasks">>, each = 1) => {
+    if (room <= 0) return [];
+    const found = await tasks.take(Math.ceil(room / each));
     for (const task of found) await ctx.db.patch("tasks", task._id, { ...what, version: task.version + 1 });
     await noteDue(ctx, ...found.map((task) => ({ ...task, ...what })));
-    room -= found.length;
+    room -= found.length * each;
+    return found;
   };
   const toParent = { ownerId: parent._id };
   const owned = () => ctx.db.query("tasks");
@@ -896,10 +986,12 @@ export async function releaseTasksOf(ctx: MutationCtx, member: Leaver, parent: D
   }
   // Their own that are left here are Private, and go. They are for nobody too, so
   // that none of them is found here again.
-  await some(
+  const given = await some(
     owned().withIndex("by_assignee_status_sort", (q) => q.eq("assigneeId", member._id)),
     { assigneeId: undefined },
+    2,
   );
+  for (const { _id } of given) await forgetTask(ctx, _id);
   if (room > 0) await forgetSomeTasks(ctx, member._id);
   return room;
 }

@@ -70,14 +70,17 @@ const whoseOf = (state: unknown): unknown => (state as { whose?: string } | null
 // The pages that show a week: back to the one that an Event or a Meal was opened from.
 const OF_WEEKS = ["/calendar", PLAN_PATH];
 
-// A Task that was opened from the page of its Project goes back to that one. The
-// state has its id alone, and no name. The Ingredients on their way to the Shopping
-// List go back to their Recipe.
+// A Task that was opened from the page of its Project or of a Meeting goes back to that
+// one. The state has its id alone, and no name. The Ingredients on their way to the
+// Shopping List go back to their Recipe.
 function backFrom(pathname: string, state: unknown): Pick<(typeof BACK)[number], "to" | "label"> | undefined {
   const recipe = matchPath("/food/recipe/:id/list", pathname)?.params.id;
   if (recipe) return { to: `/food/recipe/${recipe}`, label: "Recipe" };
-  const project = (state as { project?: unknown } | null | undefined)?.project;
-  if (matchPath("/tasks/task/:id", pathname) && typeof project === "string" && /^\w+$/.test(project)) return { to: `/tasks/project/${project}`, label: "Project" };
+  if (matchPath("/tasks/task/:id", pathname)) {
+    const { project, meeting } = (state ?? {}) as { project?: unknown; meeting?: unknown };
+    if (typeof project === "string" && /^\w+$/.test(project)) return { to: `/tasks/project/${project}`, label: "Project" };
+    if (typeof meeting === "string" && /^\/meetings(\/now|\/past\/\w+)?$/.test(meeting)) return { to: meeting, label: meeting === "/meetings" ? "Meetings" : "Family Meeting" };
+  }
   return BACK.find((page) => matchPath(page.from, pathname));
 }
 

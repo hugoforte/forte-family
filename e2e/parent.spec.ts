@@ -76,31 +76,45 @@ test("a page in two columns on a laptop is read and tabbed through down the left
   await page.goto("/family");
   const members = page.getByRole("list", { name: "Members" });
   const add = page.getByRole("form", { name: "Add a Member" });
+  await expect(members).toBeVisible();
   await expect(add).toBeVisible();
+  // Another test adds a Member and removes them meanwhile, which moves what is below: so
+  // whatever is compared is measured in one look.
+  const both = async () =>
+    await members.or(add).evaluateAll((blocks) =>
+      blocks.map((block) => {
+        const { left, right, top, bottom } = block.getBoundingClientRect();
+        return { left, right, top, bottom };
+      }),
+    );
   // On a phone the same blocks are one under the other.
-  const [listOnPhone, formOnPhone] = [(await members.boundingBox())!, (await add.boundingBox())!];
-  expect(formOnPhone.y).toBeGreaterThanOrEqual(listOnPhone.y + listOnPhone.height);
-  expect(formOnPhone.x).toBe(listOnPhone.x);
+  const [listOnPhone, formOnPhone] = await both();
+  expect(formOnPhone.top).toBeGreaterThanOrEqual(listOnPhone.bottom);
+  expect(formOnPhone.left).toBe(listOnPhone.left);
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  const [list, form] = [(await members.boundingBox())!, (await add.boundingBox())!];
-  expect(form.x).toBeGreaterThanOrEqual(list.x + list.width);
-  expect(form.y).toBe(list.y);
+  const [list, form] = await both();
+  expect(form.left).toBeGreaterThanOrEqual(list.right);
+  expect(form.top).toBe(list.top);
   await expectPhoneLayout(page);
 
   const submit = add.getByRole("button", { name: "Add" });
   await page.getByRole("main").focus();
-  const stops: { right: boolean; top: number }[] = [];
+  const reached = await page.evaluateHandle(() => [] as Element[]);
   for (let i = 0; i < 40 && !(await submit.evaluate((el) => el === document.activeElement)); i++) {
     await page.keyboard.press("Tab");
-    stops.push(
-      await page.evaluate((middle) => {
-        const { left, top } = document.activeElement!.getBoundingClientRect();
-        return { right: left >= middle, top: top + window.scrollY };
-      }, form.x),
-    );
+    await reached.evaluate((all) => void all.push(document.activeElement!));
   }
   await expect(submit).toBeFocused();
+  // Without what went with that Member.
+  const stops = await reached.evaluate(
+    (all, middle) =>
+      all
+        .filter((one) => one.isConnected && one !== document.body)
+        .map((one) => one.getBoundingClientRect())
+        .map(({ left, top }) => ({ right: left >= middle, top })),
+    form.left,
+  );
   expect(stops[0].right).toBe(false);
   for (let i = 1; i < stops.length; i++) {
     const [before, now] = [stops[i - 1], stops[i]];

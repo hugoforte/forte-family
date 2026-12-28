@@ -17,19 +17,26 @@ import {
   goOn as goOnTo,
   keepNoWords as keepNoWordsOf,
   leadMeeting,
+  makeTask as makeTaskOf,
   readLast,
   readLines,
+  readLookBack,
   readNow,
   readPast,
   readRecord,
+  readTasks,
   startMeeting,
+  takeBackTask as takeTaskBack,
   type AddLine,
   type ChangeLine,
   type DeleteMeeting,
   type Go,
+  type MakeTask,
+  type KeepNoWords,
   type OfItem,
   type OfLine,
   type OfMeeting,
+  type OfTask,
 } from "./lib/familyMeeting";
 
 // Arguments that the app's code sees as T and Convex does not check.
@@ -97,13 +104,35 @@ export const deleteLine = mutation({
 });
 
 export const keepNoWords = mutation({
-  args: unchecked<OfItem>(),
+  args: unchecked<KeepNoWords>(),
   handler: async (ctx, args: unknown) => await keepNoWordsOf(ctx, await getCaller(ctx), args),
 });
 
 export const bringBack = mutation({
   args: unchecked<OfItem>(),
   handler: async (ctx, args: unknown) => await bringItemBack(ctx, await getCaller(ctx), args),
+});
+
+// Which Tasks came of a Meeting, and for whom each one is.
+export const tasks = query({
+  args: unchecked<OfMeeting>(),
+  handler: async (ctx, args: unknown) => await readTasks(ctx, await getCaller(ctx), args),
+});
+
+// Those of the Meetings since last week that are over, and how each one stands.
+export const lookBack = query({
+  args: {},
+  handler: async (ctx) => await readLookBack(ctx, await getCaller(ctx)),
+});
+
+export const makeTask = mutation({
+  args: unchecked<MakeTask>(),
+  handler: async (ctx, args: unknown) => await makeTaskOf(ctx, await getCaller(ctx), args),
+});
+
+export const takeBackTask = mutation({
+  args: unchecked<OfTask>(),
+  handler: async (ctx, args: unknown) => await takeTaskBack(ctx, await getCaller(ctx), args),
 });
 
 // All of a past Meeting, for good. Parents only.

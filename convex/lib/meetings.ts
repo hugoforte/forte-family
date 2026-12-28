@@ -34,6 +34,7 @@ import {
   type AgendaFields,
   type AgendaMove,
   type Deed,
+  type MeetingDays,
   type MeetingTime,
   type Viewer,
 } from "./meetingRules";
@@ -140,6 +141,12 @@ async function ofParents(ctx: QueryCtx, viewer: Viewer & { memberId: Id<"members
 }
 
 const daysRow = async (ctx: QueryCtx): Promise<Doc<"meetingSettings"> | null> => await ctx.db.query("meetingSettings").first();
+// When the Meeting is, for the pages of the Meeting itself, which do not ask for the agenda:
+// that holds what is for the Parents first.
+export async function readMeetingDays(ctx: QueryCtx): Promise<MeetingDays | null> {
+  const days = await daysRow(ctx);
+  return days && { weekday: days.weekday, minutes: days.minutes, timeZone: days.timeZone, leftOut: days.leftOut };
+}
 
 export async function readAgenda(ctx: QueryCtx, caller: Caller) {
   const viewer = await viewerWith(ctx, caller, "read");

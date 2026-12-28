@@ -67,6 +67,7 @@ import type * as lib_meals from "../lib/meals.js";
 import type * as lib_medicationRules from "../lib/medicationRules.js";
 import type * as lib_medications from "../lib/medications.js";
 import type * as lib_meetingRules from "../lib/meetingRules.js";
+import type * as lib_meetingTasks from "../lib/meetingTasks.js";
 import type * as lib_meetingUnderWay from "../lib/meetingUnderWay.js";
 import type * as lib_meetings from "../lib/meetings.js";
 import type * as lib_money from "../lib/money.js";
@@ -205,6 +206,7 @@ declare const fullApi: ApiFromModules<{
   "lib/medicationRules": typeof lib_medicationRules;
   "lib/medications": typeof lib_medications;
   "lib/meetingRules": typeof lib_meetingRules;
+  "lib/meetingTasks": typeof lib_meetingTasks;
   "lib/meetingUnderWay": typeof lib_meetingUnderWay;
   "lib/meetings": typeof lib_meetings;
   "lib/money": typeof lib_money;

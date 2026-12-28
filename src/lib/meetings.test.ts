@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { END, IMPROVE } from "../../convex/lib/familyMeetingRules";
+import { END, IMPROVE, LOOK_BACK } from "../../convex/lib/familyMeetingRules";
 import { dayOf } from "../../convex/lib/repeat";
-import { fromTimeInput, longDay, meetingDay, minutesSoFar, nextMeetingText, placeName, toTimeInput, weekdayName, WORDLESS } from "./meetings";
+import { fromTimeInput, longDay, meetingDay, minutesSoFar, nextMeetingText, nextTime, placeName, toTimeInput, weekdayName, WORDLESS } from "./meetings";
 
 const zone = (timeZone: string) =>
   vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(() => ({ timeZone }) as Intl.ResolvedDateTimeFormatOptions);
@@ -26,7 +26,7 @@ describe("the words for the Family Meeting", () => {
 
   it("name each place of a Meeting, and one without words", () => {
     const items = [{ key: "a", text: "A later bedtime" }, { key: "b", text: "", isWordless: true as const }];
-    expect(["a", "b", IMPROVE, END, "gone"].map((place) => placeName(place, items))).toEqual(["A later bedtime", WORDLESS, "How we improve as a family", "The end", undefined]);
+    expect([LOOK_BACK, "a", "b", IMPROVE, END, "gone"].map((place) => placeName(place, items))).toEqual(["What we said we would do", "A later bedtime", WORDLESS, "How we improve as a family", "The end", undefined]);
   });
 
   it("say how long a Meeting goes on, in whole minutes, and never less than none", () => {
@@ -69,6 +69,18 @@ describe("when the next Family Meeting is", () => {
     zone("America/Chicago");
     const first = nextMeetingText(days, saturday).next!.day;
     expect(nextMeetingText({ ...days, leftOut: Array.from({ length: 12 }, (_, week) => first + week * 7) }, saturday).next).toBeUndefined();
+  });
+
+  it("gives the day by which a Task is done: that of the next one after today, or a week from today when none is known", () => {
+    zone("America/Chicago");
+    const sunday = nextMeetingText(days, saturday).next!.day;
+    expect(nextTime(days, saturday)).toEqual({ day: sunday, isMeeting: true });
+    // At the table on that Sunday the next one is a week later.
+    expect(nextTime(days, saturday + DAY)).toEqual({ day: sunday + 7, isMeeting: true });
+    expect(nextTime({ ...days, leftOut: [sunday + 7] }, saturday + DAY)).toEqual({ day: sunday + 14, isMeeting: true });
+    const none = { day: sunday - 1 + 7, isMeeting: false };
+    expect(nextTime(undefined, saturday)).toEqual(none);
+    expect(nextTime({ ...days, leftOut: Array.from({ length: 12 }, (_, week) => sunday + week * 7) }, saturday)).toEqual(none);
   });
 
   it("is said by the Family's clock to whoever is elsewhere, with what theirs says then", () => {
