@@ -2,6 +2,7 @@ import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode
 import { useLocation } from "react-router-dom";
 import { ConvexError } from "convex/values";
 import { userMessage, whatFailed } from "../lib/errors";
+import { OldState } from "./lastAnswer";
 
 // The time, read again every minute and whenever the tab comes back into
 // view, so a tab left open for days shows a notice once it is due. Read again
@@ -34,7 +35,7 @@ export class ShowErrorMessage extends Component<{ children: ReactNode }, { error
   }
 
   render() {
-    return this.state.error ? <p role="alert" className="refusal">{userMessage(this.state.error)}</p> : this.props.children;
+    return this.state.error ? <p role="alert" className="refusal">{userMessage(this.state.error)}</p> : <OldState>{this.props.children}</OldState>;
   }
 }
 
@@ -141,6 +142,16 @@ export class PagePart extends Component<{ what: string; failed: (message: ReactN
     return this.props.failed(<p role="alert" className="refusal">{this.props.what} could not load.</p>, () => this.setState({ error: null }));
   }
 }
+
+// What a section of a page says in the place of its list, under its own heading.
+export const orAgain = (message: ReactNode, again: () => void) => (
+  <>
+    {message}
+    <button type="button" onClick={again} className="btn btn-secondary">
+      Try again
+    </button>
+  </>
+);
 
 // A notice that cannot load, such as when production's Convex functions are
 // older than this page, shows nothing rather than taking every page down.

@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
+import { queriesFrom } from "../test/queriesFrom";
 
 const reward = (over: object) => ({ _id: "r1", title: "Movie night", points: 20, version: 1, ...over });
 
@@ -16,7 +17,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) => {
+  useQueries: queriesFrom((query, args) => {
     const name = getFunctionName(query);
     if (name === "rewards:list") return state.rewards;
     if (name === "chores:list") return { chores: [], confirmed: [], points: state.points };
@@ -25,7 +26,7 @@ vi.mock("convex/react", () => ({
       return state.history;
     }
     throw new Error(`Unexpected query ${name}`);
-  },
+  }),
   useMutation: () => state.mutation,
 }));
 

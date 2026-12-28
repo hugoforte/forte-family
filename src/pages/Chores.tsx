@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { REPEATS, REPEATS_NAMES, type Repeats } from "../../convex/lib/repeat";
 import { LoadedCurrent, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
 import { ChoresNav, ChoreText, Group, pointsText, saidOf, YourPoints, type Chore } from "../design/choresUi";
 import { UnnamedOption } from "../design/familyNames";
+import { useLastAnswer } from "../design/lastAnswer";
 import { ShowErrorMessage } from "../design/notices";
 import { useOutcome } from "../design/outcome";
 import { userMessage } from "../lib/errors";
@@ -30,7 +31,7 @@ export function Chores({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
-  const list = useQuery(api.chores.list, {});
+  const list = useLastAnswer(api.chores.list, {});
   const confirm = useMutation(api.chores.confirm);
   const sendBack = useMutation(api.chores.sendBack);
   const isParent = viewer.role === "parent";

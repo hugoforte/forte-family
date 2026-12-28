@@ -41,7 +41,6 @@ const refresh = () => act(() => listeners.forEach((again) => again()));
 vi.mock("convex/react", () => ({
   useQuery: (query: Parameters<typeof getFunctionName>[0], args: { memberId?: string }) => {
     const name = getFunctionName(query);
-    if (name === "health:people") return answer(state.people);
     if (name === "health:latest") return answer(state.latest[args.memberId!]);
     // HealthVisits.test.tsx has the Visits on this page.
     if (name === "health:visitsSince") return { visits: [], more: false };
@@ -52,9 +51,11 @@ vi.mock("convex/react", () => ({
     throw new Error(`Unexpected query ${name}`);
   },
   // It hands an Error over rather than throwing it.
-  useQueries: ({ recent: { args } }: { recent: { args: { memberId: string } } }) => {
+  useQueries: ({ recent, answer }: { recent?: { args: { memberId: string } }; answer?: { query: Parameters<typeof getFunctionName>[0] } }) => {
     useLive();
-    return { recent: state.recent[args.memberId] };
+    if (recent) return { recent: state.recent[recent.args.memberId] };
+    if (getFunctionName(answer!.query) === "health:people") return { answer: state.people };
+    throw new Error(`Unexpected query ${getFunctionName(answer!.query)}`);
   },
   usePaginatedQuery: (_: unknown, args: { memberId: string }) => {
     const all = answer(state.history[args.memberId]) as unknown[] | undefined;

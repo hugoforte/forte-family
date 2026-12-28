@@ -11,6 +11,7 @@ import { LoadedCurrent, PageMessage, SaveProblem, useEditing, useNotifyWhileShow
 import { Spark } from "../design/Chart";
 import { Empty } from "../design/Empty";
 import { Alerts, HealthNav, NoConnection, ObservationValue, useRecent, type Person, type Recent, type ToTrends } from "../design/healthUi";
+import { useLastAnswer } from "../design/lastAnswer";
 import { PagePart, ShowErrorMessage, useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { fromTyped, kindName, KINDS, toTyped, valueText, type Typed } from "../lib/health";
@@ -45,7 +46,7 @@ export function Health({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 function HealthContent({ viewer }: { viewer: Doc<"members"> }) {
-  const people = useQuery(api.health.people, {});
+  const people = useLastAnswer(api.health.people, {});
   const setUnit = useMutation(api.workouts.setWeightUnit);
   const carried = useLocation().state as Partial<FromAdd> | null;
   const [whose, setWhose] = useWhose();

@@ -1,10 +1,11 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { Empty } from "../design/Empty";
+import { useLastAnswer } from "../design/lastAnswer";
 import { ShowErrorMessage } from "../design/notices";
 import { TrainingNav } from "../design/trainingUi";
 import { userMessage } from "../lib/errors";
@@ -32,9 +33,9 @@ export function Connections({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 function ConnectionsContent({ isParent }: { isParent: boolean }) {
-  const available = useQuery(api.connections.available, {});
-  const mine = useQuery(api.connections.mine, {});
-  const children = useQuery(api.connections.children, isParent ? {} : "skip");
+  const available = useLastAnswer(api.connections.available, {});
+  const mine = useLastAnswer(api.connections.mine, {});
+  const children = useLastAnswer(api.connections.children, isParent ? {} : "skip");
   const resume = useMutation(api.connections.resume);
   const retry = useMutation(api.connections.retryRefused);
   const dismiss = useMutation(api.connections.dismissRefused);

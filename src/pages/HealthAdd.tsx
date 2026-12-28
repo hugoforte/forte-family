@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import type { ObservationKind } from "../../convex/lib/observationRules";
 import { NoConnection, type Person } from "../design/healthUi";
+import { useLastAnswer } from "../design/lastAnswer";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { fromTyped, kindName, KINDS, type Typed } from "../lib/health";
@@ -26,7 +27,7 @@ export function HealthAdd({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 function HealthAddContent({ viewer }: { viewer: Doc<"members"> }) {
-  const people = useQuery(api.health.people, {});
+  const people = useLastAnswer(api.health.people, {});
   if (!people) {
     return (
       <>

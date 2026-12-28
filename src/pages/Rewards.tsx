@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
@@ -7,7 +7,8 @@ import { formatMoney, toMajorUnits, toMinorUnits, type Money } from "../../conve
 import { LoadedCurrent, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
 import { ChoresNav, Group, pointsText, saidOf, YourPoints } from "../design/choresUi";
 import { Empty } from "../design/Empty";
-import { ShowErrorMessage } from "../design/notices";
+import { useLastAnswer } from "../design/lastAnswer";
+import { orAgain, PagePart, ShowErrorMessage } from "../design/notices";
 import { useOutcome } from "../design/outcome";
 import { userMessage } from "../lib/errors";
 import { formatWhen } from "../lib/time";
@@ -39,8 +40,8 @@ function rewardText(r: { title: string; points: number; allowance?: Money }) {
 }
 
 function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
-  const list = useQuery(api.rewards.list, {});
-  const chores = useQuery(api.chores.list, {});
+  const list = useLastAnswer(api.rewards.list, {});
+  const chores = useLastAnswer(api.chores.list, {});
   const m = {
     give: useMutation(api.rewards.give),
     refund: useMutation(api.rewards.refund),
@@ -368,7 +369,6 @@ function PointsHistory({ viewer, kids }: { viewer: Doc<"members">; kids: Kid[] }
   // change while the page is open.
   const shown = kids.some((k) => k.memberId === picked) ? picked : (kids[0]?.memberId ?? "");
   const memberId = (isChild ? viewer._id : shown) as Id<"members">;
-  const history = useQuery(api.chores.pointsHistory, memberId ? { memberId } : "skip");
   if (!isChild && kids.length === 0) return null;
 
   return (
@@ -386,29 +386,37 @@ function PointsHistory({ viewer, kids }: { viewer: Doc<"members">; kids: Kid[] }
           </select>
         </label>
       )}
-      {history && history.length === 0 && <Empty icon="chores">No Points yet.</Empty>}
-      {history && history.length > 0 && (
-        <ul aria-label="Points history" className="list">
-          {history.map((h) => (
-            <li key={h._id}>
-              <span className="row-main">
-                <span className="subline">{h.note}</span>
-                <span className="meta subline">
-                  {formatWhen(h.at)}
-                  {h.byName ? ` · ${h.byName}` : ""}
-                </span>
-              </span>
-              <span className="shrink-0 text-right">
-                <span className={`number subline ${h.amount < 0 ? "points-minus" : "points-plus"}`}>
-                  {h.amount > 0 ? "+" : ""}
-                  {h.amount}
-                </span>
-                <span className="meta subline">{pointsText(h.balanceAfter)}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <PagePart key={memberId} what="The Points history" failed={orAgain}>
+        <PointsOf memberId={memberId} />
+      </PagePart>
     </div>
+  );
+}
+
+function PointsOf({ memberId }: { memberId: Id<"members"> }) {
+  const history = useLastAnswer(api.chores.pointsHistory, { memberId });
+  if (!history) return null;
+  if (history.length === 0) return <Empty icon="chores">No Points yet.</Empty>;
+  return (
+    <ul aria-label="Points history" className="list">
+      {history.map((h) => (
+        <li key={h._id}>
+          <span className="row-main">
+            <span className="subline">{h.note}</span>
+            <span className="meta subline">
+              {formatWhen(h.at)}
+              {h.byName ? ` · ${h.byName}` : ""}
+            </span>
+          </span>
+          <span className="shrink-0 text-right">
+            <span className={`number subline ${h.amount < 0 ? "points-minus" : "points-plus"}`}>
+              {h.amount > 0 ? "+" : ""}
+              {h.amount}
+            </span>
+            <span className="meta subline">{pointsText(h.balanceAfter)}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -41,14 +41,11 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
+  useQueries: queriesFrom((query) => {
     const name = getFunctionName(query);
     if (name === "programs:get") return state.program;
     if (name === "exercises:catalog") return { exercises: [...state.extra, squat, plank] };
-    throw new Error(`Unexpected query ${name}`);
-  },
-  useQueries: queriesFrom((query) => {
-    if (getFunctionName(query) !== "members:list") throw new Error(`Unexpected query ${getFunctionName(query)}`);
+    if (name !== "members:list") throw new Error(`Unexpected query ${name}`);
     if (state.members instanceof Error) throw state.members;
     return state.members;
   }),

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
@@ -7,6 +7,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { exerciseByKey, PROGRAMS, programTitle, STRONGLIFTS } from "../../convex/lib/programRules";
 import type { WeightUnit } from "../../convex/lib/trainingRules";
 import { LoadedCurrent, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Notify } from "../design/changedSince";
+import { useLastAnswer } from "../design/lastAnswer";
 import { userMessage } from "../lib/errors";
 import { toKg } from "../lib/training";
 import type { Prefill } from "./Training";
@@ -31,7 +32,7 @@ export function ProgramCard({
   notify: Notify;
   onLog: (prefill: Prefill) => void;
 }) {
-  const enrollment = useQuery(api.programs.get, { memberId });
+  const enrollment = useLastAnswer(api.programs.get, { memberId });
   // The card goes when the Member logs a Workout or picks another Member's.
   const notifyWhileShown = useNotifyWhileShown(notify);
   if (enrollment === undefined) return null;
