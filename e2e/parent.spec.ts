@@ -243,6 +243,24 @@ test("a Parent sets an Agent's Access and sees it in Activity", async ({ page })
   await page.getByRole("list", { name: "Access of Robin Example's Agent" }).getByLabel("Health").selectOption("off");
 });
 
+// A level that is older than the tools of its Area counts as Off, and the page says so.
+test("a Parent lets an Agent into Food, and that level counts", async ({ page }) => {
+  await page.goto("/access");
+  await page.getByLabel("Whose Access").selectOption({ label: "Robin Example's Agent" });
+  const row = page.getByRole("list", { name: "Access of Robin Example's Agent" }).getByRole("listitem").filter({ has: page.getByLabel("Food") });
+  const food = row.getByLabel("Food");
+  for (const level of ["act", "off"]) {
+    await food.selectOption(level);
+    await expect(food).toBeEnabled();
+    await expect(food).toHaveValue(level);
+    await expect(row.getByText("counts as Off")).toHaveCount(0);
+    await expect(row.getByRole("button")).toHaveCount(0);
+  }
+  await expectPhoneLayout(page);
+  await openFromMore(page, "Activity");
+  await expect(page.getByRole("list", { name: "Activity" }).getByText("Pat Example set the Access of Robin Example's Agent in Food to Act").first()).toBeVisible();
+});
+
 test("a Parent adds an Observation of their own, changes it and deletes it, and sees a Child's", async ({ page }) => {
   // Each part of the page that still loads is a status too.
   const said = (what: string) => page.getByRole("status").filter({ hasText: what });
