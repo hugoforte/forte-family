@@ -138,9 +138,12 @@ export const SIGN_OUT_WAIT_MS = 3000;
 // Before a Member signs out: this device stops getting their notifications,
 // so the next Member to sign in on it sees none of them. `forget` tells the
 // server and says whether the device was the Member's. Rejects if the server
-// does not answer in time, so signing out never waits on it for long.
-export async function forgetDeviceOnSignOut(forget: (args: { endpoint: string }) => Promise<boolean>): Promise<void> {
+// does not answer in time, so signing out never waits on it for long. The
+// server then goes on sending, so the browser stops taking what it sends, if
+// the device says that this Member turned it on.
+export async function forgetDeviceOnSignOut(memberId: string, forget: (args: { endpoint: string }) => Promise<boolean>): Promise<void> {
   if (pushUnsupported()) return;
+  const isTheirs = deviceOwner() === memberId;
   forgetDeviceOwner();
   const existing = await existingSubscription();
   if (!existing) return;
@@ -150,6 +153,10 @@ export async function forgetDeviceOnSignOut(forget: (args: { endpoint: string })
   });
   try {
     if (await Promise.race([forget({ endpoint: existing.endpoint }), timeout])) await existing.unsubscribe();
+  } catch (err) {
+    // Not waited for: without a connection a browser may take its time.
+    if (isTheirs) existing.unsubscribe().catch((why: unknown) => console.error("The browser may still take notifications of the Member who left", why));
+    throw err;
   } finally {
     clearTimeout(timer);
   }

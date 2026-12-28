@@ -48,7 +48,7 @@ vi.mock("@workos-inc/authkit-react", () => ({
 }));
 vi.mock("../lib/signedOut", async (original) => ({ ...(await original<object>()), loadAnew: () => state.order.push("loadAnew") }));
 vi.mock("../lib/push", () => ({
-  forgetDeviceOnSignOut: async (forget: (args: { endpoint: string }) => Promise<boolean>) => {
+  forgetDeviceOnSignOut: async (_: string, forget: (args: { endpoint: string }) => Promise<boolean>) => {
     state.order.push("forget");
     await forget({ endpoint: "https://push.example.org/1" });
   },
