@@ -39,11 +39,14 @@ describe("the way to a page of the open web", () => {
 
 describe("the way to the Meal Plan", () => {
   it("is lib/meals.ts: no other file names its tables", () => {
-    expect(files(/["'`]meals["'`]|mealWishes|mealsListed/)).toEqual(["lib/meals.ts", "schema.ts"]);
+    // A part of the Family Meeting has the same name. meetingAccess.test.ts says which tables
+    // its file reads, and the rules read none.
+    expect(files(/["'`]meals["'`]/)).toEqual(["lib/familyMeetingRules.ts", "lib/meals.ts", "lib/meetingParts.ts", "schema.ts"]);
+    expect(files(/mealWishes|mealsListed/)).toEqual(["lib/meals.ts", "schema.ts"]);
   });
 
   it("is asked for by these files only", () => {
-    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?meals"/)).toEqual(["lib/proposals.ts", "lib/recipes.ts", "lib/shopping.ts", "mcpFood.ts", "meals.ts", "members.ts", "seed.ts"]);
+    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?meals"/)).toEqual(["lib/meetingParts.ts", "lib/proposals.ts", "lib/recipes.ts", "lib/shopping.ts", "mcpFood.ts", "meals.ts", "members.ts", "seed.ts"]);
     expect(files(/\b(api|internal)\s*\.\s*meals\b/)).toEqual([]);
   });
 });
@@ -58,7 +61,9 @@ describe("the way to the Shopping List", () => {
   // What an Agent, the Worker or the Activity would import to get at an Item. A new
   // file here is looked at.
   it("is asked for by these files only", () => {
-    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?shopping"/)).toEqual(["lib/proposals.ts", "mcpFood.ts", "members.ts", "seed.ts", "shopping.ts"]);
+    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?shopping"/)).toEqual(["lib/meetingParts.ts", "lib/proposals.ts", "mcpFood.ts", "members.ts", "seed.ts", "shopping.ts"]);
+    // The Family Meeting says how many there are, and no name of one.
+    expect(sources["lib/meetingParts.ts"]).toContain('import { countToBuy } from "./shopping";');
     expect(files(/\b(api|internal)\s*\.\s*shopping\b/)).toEqual([]);
   });
 

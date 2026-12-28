@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -13,6 +13,7 @@ import { DayLabel, WeekHead } from "../design/weekUi";
 import { isStillAhead, mealsOn, nextDinner, openDinners, pathOfMeal, PLAN_LIST_PATH, PLAN_PATH, RUN_PATH, SLOT_NAMES, withOnItsWay, type ShownMeal } from "../lib/mealPlan";
 import { deviceTimeZone, toDateInput } from "../lib/time";
 import { fullDayName, WEEK_DAYS, weekFrom, weekName, weekStart } from "../lib/week";
+import { throughPlan } from "./meetingRoom";
 import { usePlanChanges } from "./planChanges";
 import { PlanSaid } from "./PlanSaid";
 import { Wishes } from "./Wishes";
@@ -48,19 +49,21 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
   const last = next + WEEK_DAYS - 1;
   const start = Math.max(first, nextDinner(now, zone).day);
   const isChild = viewer.role === "child";
-  const weeks = { meals, today, may: plan?.plan, backTo: isThisWeek ? undefined : toDateInput(first) };
+  // What a page that is opened from here hands back.
+  const back = { week: isThisWeek ? undefined : toDateInput(first), ...throughPlan(useLocation().state) };
+  const weeks = { meals, today, may: plan?.plan, back };
   return (
     <>
       <PlanSaid />
       {/* What a Child does here is to wish. */}
       {isChild && <Wishes viewer={viewer} />}
       {meals && plan.plan === "allow" && openDinners(meals, start, last, []).some((day) => mayPlanOn(day, today)) && (
-        <Link to={`${RUN_PATH}?from=${toDateInput(start)}`} state={{ week: weeks.backTo }} className="btn btn-primary btn-lg">
+        <Link to={`${RUN_PATH}?from=${toDateInput(start)}`} state={back} className="btn btn-primary btn-lg">
           Plan the week
         </Link>
       )}
       {meals && isThisWeek && plan.mayList && meals.some((meal) => meal.recipeId !== undefined && isStillAhead(meal, now, zone)) && (
-        <Link to={PLAN_LIST_PATH} className="btn btn-secondary btn-lg">
+        <Link to={PLAN_LIST_PATH} state={back} className="btn btn-secondary btn-lg">
           Add what we need to the list
         </Link>
       )}
@@ -76,8 +79,8 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
   );
 }
 
-type WeekProps = { first: number; today: number; meals: ShownMeal[] | undefined; may: Decision | undefined; backTo?: string };
-function Week({ first, today, meals, may, backTo }: WeekProps) {
+type WeekProps = { first: number; today: number; meals: ShownMeal[] | undefined; may: Decision | undefined; back: object };
+function Week({ first, today, meals, may, back }: WeekProps) {
   const [showsPast, setShowsPast] = useState(false);
   const days = Array.from({ length: WEEK_DAYS }, (_, i) => first + i);
   // The days that are over take no room on a phone, in the week that is running.
@@ -94,7 +97,7 @@ function Week({ first, today, meals, may, backTo }: WeekProps) {
           <li key={day} aria-current={day === today ? "date" : undefined} className={day < today ? "day day-past" : "day"}>
             <DayLabel day={day} today={today} />
             <div className="day-items">
-              {meals ? <DayMeals day={day} today={today} meals={mealsOn(meals, day)} may={may} backTo={backTo} /> : <p className="meta-minor">Loading…</p>}
+              {meals ? <DayMeals day={day} today={today} meals={mealsOn(meals, day)} may={may} back={back} /> : <p className="meta-minor">Loading…</p>}
             </div>
           </li>
         ))}
@@ -103,15 +106,14 @@ function Week({ first, today, meals, may, backTo }: WeekProps) {
   );
 }
 
-function DayMeals({ day, today, meals, may, backTo }: { day: number; today: number; meals: ShownMeal[]; may: Decision | undefined; backTo?: string }) {
-  const state = { week: backTo };
+function DayMeals({ day, today, meals, may, back }: { day: number; today: number; meals: ShownMeal[]; may: Decision | undefined; back: object }) {
   return (
     <>
       {meals.length > 0 && (
         <ul className="day-list">
           {meals.map((meal) => (
             <li key={meal.slot}>
-              <Link to={pathOfMeal({ day, slot: meal.slot as keyof typeof SLOT_NAMES })} state={state} className="ev meal">
+              <Link to={pathOfMeal({ day, slot: meal.slot as keyof typeof SLOT_NAMES })} state={back} className="ev meal">
                 <span dir="auto" className="ev-title">
                   {meal.name}
                 </span>
@@ -123,7 +125,7 @@ function DayMeals({ day, today, meals, may, backTo }: { day: number; today: numb
       )}
       {!meals.some(({ slot }) => slot === "dinner") &&
         (may !== "refuse" && mayPlanOn(day, today) ? (
-          <Link to={pathOfMeal({ day, slot: "dinner" })} state={state} aria-label={`${may === "propose" ? "Ask for a dinner" : "Plan dinner"} on ${fullDayName(day)}`} className="btn btn-quiet btn-accent">
+          <Link to={pathOfMeal({ day, slot: "dinner" })} state={back} aria-label={`${may === "propose" ? "Ask for a dinner" : "Plan dinner"} on ${fullDayName(day)}`} className="btn btn-quiet btn-accent">
             {may === "propose" ? "Ask for a dinner" : "Plan dinner"}
           </Link>
         ) : (

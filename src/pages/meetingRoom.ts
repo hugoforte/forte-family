@@ -54,7 +54,25 @@ export function useMeetingPage(): MeetingPage {
   const { pathname, state } = useLocation();
   return (isParents ? parentsPageOf(state) === "now" : matchPath(MEETING_NOW_PATH, pathname) !== null) ? "now" : "past";
 }
-// What a page hands on to a Task that is opened from it, for the way back (AppShell.tsx).
+// The page of the Family Meeting that another page was opened from, by the state of its address.
+export function meetingOf(state: unknown): string | undefined {
+  const meeting = (state as { meeting?: unknown } | null | undefined)?.meeting;
+  return typeof meeting === "string" && /^\/meetings(\/now|\/past\/\w+)?$/.test(meeting) ? meeting : undefined;
+}
+// The Meal Plan that was opened from a Meeting hands that on to a page of its own, and gets it
+// back from there: the way from a day is to the plan, and from the plan to the Meeting.
+export function throughPlan(state: unknown): { throughPlan?: string } {
+  const meeting = meetingOf(state);
+  return meeting === undefined ? {} : { throughPlan: meeting };
+}
+export function backToPlan(state: unknown): { meeting: string } | undefined {
+  const meeting = meetingOf({ meeting: (state as { throughPlan?: unknown } | null | undefined)?.throughPlan });
+  return meeting === undefined ? undefined : { meeting };
+}
+// Whoever planned a dinner from the page of the agenda finds the days open there again.
+export const SHOWS_WEEK = { showsWeek: true };
+export const showsWeek = (state: unknown): boolean => (state as { showsWeek?: unknown } | null | undefined)?.showsWeek === true;
+// What a page hands on to one that is opened from it, for the way back (AppShell.tsx).
 export function useWayBack(): { meeting: string; at?: string } {
   const { isParents } = useRoom();
   const { pathname, state } = useLocation();

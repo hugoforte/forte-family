@@ -294,7 +294,7 @@ function heard(page: Page): string[] {
   return frames;
 }
 // Each thing with these words in what was sent.
-const sentOf = (frames: string[], text: string, field: "text" | "title" = "text"): Record<string, unknown>[] => {
+const sentOf = (frames: string[], text: string, field: "text" | "title" | "name" = "text"): Record<string, unknown>[] => {
   const found: Record<string, unknown>[] = [];
   for (const frame of frames.filter((one) => one.includes(text))) {
     JSON.parse(frame, (_, value: unknown) => {
@@ -415,6 +415,9 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
     await page.getByRole("button", { name: how, exact: true }).click();
   };
 
+  // A run that broke off may have left a part of the week ahead off.
+  await parent.goto("/meetings/parts");
+  await parent.getByRole("checkbox", { name: "The next 7 days" }).setChecked(true);
   for (const page of [parent, child]) await page.goto("/meetings");
   await putOnAgenda(child, one, "for everyone");
   await putOnAgenda(parent, two, "for everyone");
@@ -461,6 +464,7 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await written(child, fromParent).getByRole("button", { name: "Make a Task" }).click();
   const makes = child.getByRole("form", { name: "Make a Task" });
   await makes.getByRole("button", { name: /^Sam( Example)?$/ }).click();
+  await makes.getByRole("button", { name: "Tomorrow" }).click();
   await expectPhoneLayout(child);
   await makes.getByRole("button", { name: "Add the Task" }).click();
   await expect(child.getByText(/^It is a Task for Sam Example, by /)).toBeVisible();
@@ -487,6 +491,81 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await expect(child.getByText("You are looking at something else.")).toBeVisible();
   await expect(written(child, late)).toHaveCount(1);
   await expect(at(parent)).toHaveText(two);
+
+  // The week ahead: the Parent's phone shows what the Child's does, and nothing sent for it
+  // says whose a Task is.
+  await go(parent, "The week ahead");
+  await child.getByRole("button", { name: "Back to where we are" }).click();
+  const coming = (page: Page) => page.getByRole("list", { name: "The next 7 days" });
+  for (const page of [parent, child]) {
+    await expect(at(page)).toHaveText("The week ahead");
+    await expect(coming(page).getByRole("listitem").filter({ hasText: fromParent })).toHaveText(`${fromParent}For tomorrow`);
+    await expect(page.locator("[data-part]").filter({ hasText: "Is something missing?" })).toBeVisible();
+    await expectPhoneLayout(page);
+  }
+  // Other tests change the Tasks and the list meanwhile. Of a day without a dinner the
+  // Parent reads "Plan dinner" and the Child "Ask for a dinner".
+  await expect(async () => {
+    const [ofParent, ofChild] = await Promise.all([parent, child].map((page) => page.locator("[data-part]:not([data-part='meals'])").allInnerTexts()));
+    expect(ofParent).toEqual(ofChild);
+  }).toPass();
+  for (const frames of [toParent, toChild]) expect(sentOf(frames, fromParent, "title").map((task) => Object.keys(task).sort().join())).toContain("dueDay,id,title");
+  // What the Child asks for waits, and is not on the table. What the Parent plans is, on both
+  // phones, and is sent to the Child's without who planned it.
+  const [cake, noodles] = [`Cake for dinner ${run}`, `Noodles ${run}`];
+  const free = parent.getByRole("link", { name: /^Plan dinner on / }).last();
+  const day = (await free.getAttribute("aria-label"))!.replace("Plan dinner on ", "");
+  const dinner = (page: Page) => page.getByRole("list", { name: "Meals" }).getByRole("listitem").filter({ hasText: day });
+  const chooses = async (page: Page, words: string) => {
+    await page.getByRole("textbox", { name: "A Recipe, or your own words" }).fill(words);
+    await page.keyboard.press("Enter");
+  };
+  await child.getByRole("link", { name: `Ask for a dinner on ${day}` }).click();
+  await chooses(child, cake);
+  await expect(child.getByRole("status").filter({ hasText: `“${cake}” for dinner on ${day} waits for a Parent's yes` })).toBeVisible();
+  await expect(at(child)).toHaveText("The week ahead");
+  await free.click();
+  await chooses(parent, noodles);
+  await expect(parent.getByRole("status").filter({ hasText: `Dinner on ${day}: ${noodles}.` })).toBeVisible();
+  for (const page of [parent, child]) {
+    await expect(dinner(page)).toContainText(noodles);
+    await expect(page.getByText(/^(Wish of|Planned by)/)).toHaveCount(0);
+    await expectPhoneLayout(page);
+  }
+  await expect(parent.locator("main")).not.toContainText(cake);
+  const sentMeals = sentOf(toChild, noodles, "name");
+  expect(sentMeals.length).toBeGreaterThan(0);
+  for (const meal of sentMeals) expect(Object.keys(meal).sort().join()).toBe("_id,day,hasRecipe,name,slot,version");
+  await parent.getByRole("button", { name: "Undo" }).click();
+  for (const page of [parent, child]) await expect(dinner(page)).not.toContainText(noodles);
+  // The way through the Meal Plan and a day of it leads back too.
+  await parent.getByRole("link", { name: "Open the Meal Plan" }).click();
+  await parent.getByRole("link", { name: /^Plan dinner on / }).last().click();
+  await parent.getByRole("link", { name: "Back to Meal Plan" }).click();
+  await expect(parent.getByRole("heading", { level: 1, name: "Meal Plan" })).toBeVisible();
+  await parent.getByRole("link", { name: "Back to Family Meeting" }).click();
+  await expect(at(parent)).toHaveText("The week ahead");
+  // Its links lead back to the Meeting.
+  await child.getByRole("link", { name: "Go to the Shopping List" }).click();
+  await expect(child.getByRole("heading", { level: 1, name: "Shopping List" })).toBeVisible();
+  await child.getByRole("link", { name: "Back to Family Meeting" }).click();
+  // A Parent turns a part off, and it goes from the other phone.
+  await parent.goto("/meetings/parts");
+  const part = parent.getByRole("checkbox", { name: "The next 7 days" });
+  await part.setChecked(false);
+  await expect(parent.getByText("Saved.")).toBeVisible();
+  await expect(child.locator("[data-part]").filter({ hasText: "Is something missing?" })).toBeVisible();
+  await expect(coming(child)).toHaveCount(0);
+  await part.setChecked(true);
+  await expect(coming(child)).toContainText(fromParent);
+  // What the Child asked for is where a Parent decides it.
+  await parent.goto("/proposals");
+  const proposal = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: cake });
+  await proposal.getByRole("button", { name: "Decline" }).click();
+  await expect(proposal).toHaveCount(0);
+  await parent.goto("/meetings/now");
+  await go(parent, two);
+  await expect(at(child)).toHaveText(two);
 
   // The Child takes the lead, and ends it.
   await child.getByRole("button", { name: "I lead now" }).click();

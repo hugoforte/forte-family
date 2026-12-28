@@ -18,13 +18,14 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { recordChangeIn } from "./activity";
-import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, lookBackSince, MAX_ACTION_ITEMS, MAX_ITEMS, MAX_LINES, mayChangeLine, parseLine, parseLineKey, START, type LineFields, type LineViewer } from "./familyMeetingRules";
+import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, lookBackSince, MAX_ACTION_ITEMS, MAX_ITEMS, MAX_LINES, mayChangeLine, parseLine, parseLineKey, START, WEEK, type LineFields, type LineViewer } from "./familyMeetingRules";
+import { hasWeek } from "./meetingParts";
 import { forgetAsksAbout, hasRoom, NO_AGENT, NO_SUCH_AGENDA_ITEM, openForEveryone, openForParents, putOnAgenda, readMeetingDays, takeForParents, takeFromAgenda, viewerWith, wordsForParents, type OfParents } from "./meetings";
 import { forgetCame, forgetTasksOfMeeting, hasTaskOf, isTaskOf, makeRoomForTask, noteTaskOf, tasksAt, tasksOfMeeting } from "./meetingTasks";
 import { FAMILY_KIND, newestMeeting, PARENTS_KIND, type MeetingKind } from "./meetingUnderWay";
 import { asObject, parseId, parseVersion } from "./parse";
-import { mayAddTasks, NO_SUCH_TASK, type TaskForEveryone } from "./taskAccess";
-import { addForMeeting, forgetForMeeting, takeBackAdded, type AddTask } from "./tasks";
+import { mayAddTasks, NO_SUCH_TASK, type AtTable, type TaskForEveryone } from "./taskAccess";
+import { addForMeeting, forgetForMeeting, forgetWordsOf, takeBackAdded, type AddTask } from "./tasks";
 
 type Meeting = Doc<"meetings">;
 type Item = Doc<"meetingItems">;
@@ -32,7 +33,7 @@ type Line = Doc<"meetingLines">;
 
 // What each change is sent with. `step` is that of the Meeting as the page shows it.
 export type OfMeeting = { meeting: string };
-export type Go = OfMeeting & { step: number; to?: string; isTalked: boolean };
+export type Go = OfMeeting & { step: number; to?: string; isTalked: boolean; hasWeek?: boolean };
 export type AddLine = OfMeeting & LineFields & { place: string; key: string };
 export type OfLine = OfMeeting & { key: string; version: number };
 export type ChangeLine = OfLine & LineFields;
@@ -95,6 +96,8 @@ async function meetingOf(ctx: QueryCtx, seat: Seat, raw: unknown): Promise<Meeti
 const isParents = ({ kind }: Pick<Meeting, "kind">): boolean => kind === PARENTS_KIND;
 // Who sees what comes out of a Meeting: a Task, or an Agenda Item that goes back.
 const shownToOf = (meeting: Pick<Meeting, "kind">) => (isParents(meeting) ? "parents" : "everyone");
+// The Parents' Meeting has no Standing Items.
+const isFixedIn = (meeting: Pick<Meeting, "kind">, place: string): boolean => isFixedPlace(place) && !(place === WEEK && isParents(meeting));
 const isOn = (meeting: Meeting): boolean => isUnderWay(meeting, Date.now());
 // What was sent while there was no connection still comes in for a while after the end.
 const isLongOver = (meeting: Meeting): boolean => !isOn(meeting) && Date.now() - endOf(meeting) >= LATE_LINE_MS;
@@ -194,7 +197,7 @@ export async function readNow(ctx: QueryCtx, caller: Caller, kind: MeetingKind =
   if (!meeting || !isOn(meeting)) return null;
   const items = await agendaOf(ctx, meeting);
   const leader = await leaderName(ctx, meeting);
-  const isThere = isFixedPlace(meeting.current) || meeting.current === END || items.some(({ key }) => key === meeting.current);
+  const isThere = isFixedIn(meeting, meeting.current) || meeting.current === END || items.some(({ key }) => key === meeting.current);
   return {
     id: meeting._id as string,
     startedAt: meeting.startedAt,
@@ -338,7 +341,7 @@ export async function makeTask(ctx: MutationCtx, caller: Caller, raw: unknown, k
   if (!line) throw new ConvexError(NO_SUCH_LINE);
   // Somebody else made it one a moment before: theirs is the one.
   if (await hasTaskOf(ctx, meeting._id, key)) return ALREADY;
-  await forgetForMeeting(ctx, caller, await makeRoomForTask(ctx, meeting._id));
+  await forgetWordsOf(ctx, await makeRoomForTask(ctx, meeting._id));
   const made = await addForMeeting(ctx, caller, { title, assigneeId, dueDay, shownTo: shownToOf(meeting), subtasks: [] });
   await noteTaskOf(ctx, line, made);
   await touch(ctx, meeting);
@@ -386,8 +389,10 @@ async function touch(ctx: MutationCtx, meeting: Meeting): Promise<void> {
 }
 
 // One Meeting of a kind at a time: Convex runs one change after the other, so whoever
-// presses a moment later is in the same one. Whoever starts it leads.
-export async function startMeeting(ctx: MutationCtx, caller: Caller, asked: MeetingKind = FAMILY_KIND): Promise<Done> {
+// presses a moment later is in the same one. Whoever starts it leads. A page that knows the
+// week ahead says which day it is where it is.
+export type Start = { week?: AtTable };
+export async function startMeeting(ctx: MutationCtx, caller: Caller, { week }: Start = {}, asked: MeetingKind = FAMILY_KIND): Promise<Done> {
   const seat = await writerOf(ctx, caller, asked);
   const { memberId, kind } = seat;
   const now = Date.now();
@@ -400,7 +405,10 @@ export async function startMeeting(ctx: MutationCtx, caller: Caller, asked: Meet
   if (newest && newest.endedAt === undefined) await close(ctx, newest, endOf(newest));
   const waits = (await waitsFor(ctx, seat)).map(({ key }) => ({ key, isTalked: false }));
   const looksBack = (await lookedBackAt(ctx, seat)).length > 0;
-  await ctx.db.insert("meetings", { kind, startedAt: now, lastChangeAt: now, leaderId: memberId, current: looksBack ? LOOK_BACK : following(waits, START), step: 1 });
+  const isAllThereIs = !looksBack && waits.length === 0 && !isParents(seat);
+  // A Standing Item that fails says so on the page, and holds up no Meeting.
+  const beginsWithWeek = isAllThereIs && week !== undefined && (await hasWeek(ctx, caller, week).catch(() => false));
+  await ctx.db.insert("meetings", { kind, startedAt: now, lastChangeAt: now, leaderId: memberId, current: looksBack ? LOOK_BACK : following(waits, START, beginsWithWeek), step: 1 });
   return DONE;
 }
 
@@ -444,17 +452,19 @@ async function dealWith(ctx: MutationCtx, meeting: Meeting, key: string): Promis
 }
 
 // To the next place, or to `to`. `isTalked` says whether the one that it leaves was talked
-// about, or waits for the next Meeting.
+// about, or waits for the next Meeting. A page that knows the week ahead says with `hasWeek`
+// that something is in it, and it comes next once no Agenda Item does, also none that somebody
+// added just now. A page from before it goes past it.
 export async function goOn(ctx: MutationCtx, caller: Caller, raw: unknown, kind: MeetingKind = FAMILY_KIND): Promise<Done> {
   const meeting = await ledBy(ctx, caller, raw, kind);
-  const { step, to, isTalked } = asObject(raw);
+  const { step, to, isTalked, hasWeek: isWeekNext } = asObject(raw);
   if (typeof step !== "number" || typeof isTalked !== "boolean") throw new ConvexError("Say from where, and whether it was talked about");
   if (step !== meeting.step) return ALREADY;
   const stops = await agendaOf(ctx, meeting);
-  const isPlace = (place: unknown): place is string => typeof place === "string" && (isFixedPlace(place) || place === END || stops.some(({ key }) => key === place));
+  const isPlace = (place: unknown): place is string => typeof place === "string" && (isFixedIn(meeting, place) || place === END || stops.some(({ key }) => key === place));
   if (to !== undefined && !isPlace(to)) throw new ConvexError(NO_SUCH_AGENDA_ITEM);
   if (isTalked && stops.some(({ key }) => key === meeting.current)) await dealWith(ctx, meeting, meeting.current);
-  await ctx.db.patch("meetings", meeting._id, { current: to ?? following(stops, meeting.current), step: meeting.step + 1, lastChangeAt: Date.now() });
+  await ctx.db.patch("meetings", meeting._id, { current: to ?? following(stops, meeting.current, isWeekNext === true && !isParents(meeting)), step: meeting.step + 1, lastChangeAt: Date.now() });
   return DONE;
 }
 
@@ -478,7 +488,7 @@ export async function addLine(ctx: MutationCtx, caller: Caller, raw: unknown, ki
   const isLate = isLongOver(meeting);
   if (isLate && !isParent) throw new ConvexError(IT_IS_OVER);
   if ((await linesOf(ctx, meeting._id)).length >= MAX_LINES) throw new ConvexError(`A Meeting has at most ${MAX_LINES} lines. Delete one first`);
-  if (!isFixedPlace(place)) {
+  if (!isFixedIn(meeting, place)) {
     const { isWordless } = isLate ? await dealtItem(ctx, meeting, place) : await dealWith(ctx, meeting, place);
     if (isWordless && fields.kind === "minute") throw new ConvexError(NO_WORDS_KEPT);
   }

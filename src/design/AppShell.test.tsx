@@ -401,6 +401,25 @@ describe("the way back", () => {
     expect(screen.getByRole("link", { name: `Back to ${label}` })).toHaveAttribute("href", to);
   });
 
+  it.each(["/tasks", "/chores", "/chores/rewards", "/food/shopping"])("from %s is to the Family Meeting that led there, and to no other place", (path) => {
+    const back = (carried: object | null) => {
+      cleanup();
+      render(
+        <MemoryRouter initialEntries={[{ pathname: path, state: carried }]}>
+          <AppShell viewer={dana}>
+            <p>Page</p>
+          </AppShell>
+        </MemoryRouter>,
+      );
+      return screen.queryByRole("link", { name: /^Back to/ })?.getAttribute("href");
+    };
+    const without = back(null);
+    expect(back({ meeting: "/meetings/now" })).toBe("/meetings/now");
+    expect(back({ meeting: "/meetings" })).toBe("/meetings");
+    expect(back({ meeting: "/meetings/parents" })).toBe(without);
+    expect(back({ meeting: "//example.com" })).toBe(without);
+  });
+
   // The state says which of the pages of the Parents' Meeting it is.
   it.each([
     ["/meetings/parents", null, "/meetings", null],

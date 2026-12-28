@@ -34,6 +34,7 @@ const OTHER_TABLES = [
   "meals",
   "meetingItems",
   "meetingLines",
+  "meetingParts",
   "meetingReminders",
   "meetingSettings",
   "meetingTasks",

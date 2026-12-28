@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
@@ -10,13 +10,17 @@ import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
-import { longDay, nextMeetingText } from "../lib/meetings";
+import { longDay, nextMeetingText, WEEK_NAME } from "../lib/meetings";
 import { AgendaForm } from "./AgendaForm";
 import { Fold } from "./Fold";
 import { PastMeetings, StartMeeting, UnderWay, useNewestMeeting, type Held } from "./HoldMeeting";
-import { linkTo, ROOMS } from "./meetingRoom";
+import { linkTo, ROOMS, showsWeek } from "./meetingRoom";
+import { MEETING_PARTS_PATH } from "./MeetingParts";
 import { LookBack } from "./MeetingTasks";
+import { PlanSaidAbove, useWeek, WeekAhead } from "./WeekAhead";
 import { askedText, MEETING_DAY_PATH, useAgenda, useOpenAgendaItem, type Agenda, type AgendaItem, type Ask, type Days, type ListedItem } from "./openAgenda";
+import { usePlanChanges } from "./planChanges";
+import { LoadingAtTable } from "./PlanSaid";
 
 // The agenda of the Family Meeting: when the next one is, a field to write what one wants
 // to talk about, and what everyone wrote. What is for the Parents first is behind a button
@@ -40,6 +44,7 @@ function Content({ isParent }: { isParent: boolean }) {
   const agenda = useQuery(api.meetings.agenda, {});
   const back = useQuery(api.familyMeeting.lookBack, {});
   const { running } = useAgenda();
+  const isPlanning = usePlanChanges().running.length > 0;
   const { form } = useOpenAgendaItem();
   const lists = useRef<HTMLDivElement>(null);
   useFocusAfterForm(lists, form?.whose);
@@ -49,6 +54,8 @@ function Content({ isParent }: { isParent: boolean }) {
   const [isTalkedShown, setIsTalkedShown] = useState(false);
   const talked = useQuery(api.meetings.talked, isTalkedShown ? {} : "skip");
   const [isPastShown, setIsPastShown] = useState(false);
+  const [isWeekShown, setIsWeekShown] = useState(showsWeek(useLocation().state));
+  const week = useWeek(isWeekShown, back);
   const held = useNewestMeeting();
 
   const inList = (shownTo: ShownTo, items: AgendaItem[] = []): ListedItem[] => items.map((item) => ({ ...item, shownTo }));
@@ -73,7 +80,8 @@ function Content({ isParent }: { isParent: boolean }) {
   return (
     <>
       <Said items={all} isSaidThere={isSaidThere} />
-      <NoConnection saving={(running !== null || form?.saving === true) && "Not sent yet: there is no connection. It is sent as soon as there is one: keep this page open."} />
+      <PlanSaidAbove week={week} isShown={isWeekShown} />
+      <NoConnection saving={(running !== null || form?.saving === true || isPlanning) && "Not sent yet: there is no connection. It is sent as soon as there is one: keep this page open."} />
       <div className="columns">
         <div className="col">
           <UnderWay held={held} />
@@ -82,7 +90,7 @@ function Content({ isParent }: { isParent: boolean }) {
         </div>
         {/* All at once, so that no row goes away from under a thumb. */}
         {!agenda || back === undefined ? (
-          <p role="status" className="meta">Loading…</p>
+          <LoadingAtTable />
         ) : (
           <div ref={lists} className="col">
             {back && (
@@ -102,6 +110,14 @@ function Content({ isParent }: { isParent: boolean }) {
                 </ul>
               )}
             </div>
+            <Fold name={WEEK_NAME} isOpen={isWeekShown} onToggle={setIsWeekShown}>
+              <WeekAhead week={week} />
+              {isParent && (
+                <Link to={MEETING_PARTS_PATH} className="btn btn-secondary btn-block">
+                  Choose what is shown
+                </Link>
+              )}
+            </Fold>
             {/* The same for everyone who does not open it, whatever is there. */}
             <Fold name={isParent ? "For the Parents first" : "Between you and the Parents"} isOpen={isFirstShown} onToggle={setIsFirstShown}>
               <First agenda={agenda} isParent={isParent}>

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { END, IMPROVE, LOOK_BACK, following, isUnderWay } from "../../convex/lib/familyMeetingRules";
+import { END, IMPROVE, LOOK_BACK, START, WEEK, following, isUnderWay } from "../../convex/lib/familyMeetingRules";
 import { PageMessage } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
@@ -12,7 +12,10 @@ import { LeftTask, LookBack, MakeTask, NoWords, TaskForm, TaskMark, TaskNews, us
 import { useAgenda } from "./openAgenda";
 import { linkTo, useCalls, useMeetingPage, useRoom } from "./meetingRoom";
 import { goesWith, ONE_FORM, useMeeting, useMeetingForms, useOpenAction, type Goes, type LookedBack, type MeetingItem, type MeetingNow as Now, type MeetingTasks } from "./openMeeting";
+import { usePlanChanges } from "./planChanges";
+import { LoadingAtTable, PlanSaid } from "./PlanSaid";
 import { ScreenOn } from "./ScreenOn";
+import { PlanSaidAbove, useWeek, WeekAhead, type Week } from "./WeekAhead";
 
 // The Family Meeting that is under way. Whoever leads moves it on with one thumb, and every
 // other phone follows by itself. This page can lie on the table for all to see, also when it
@@ -40,6 +43,7 @@ function Content({ isParent }: { isParent: boolean }) {
   const answer = useQuery(useCalls().now, {});
   const { saw, unsent } = useMeeting();
   const { isSaving } = useMeetingForms();
+  const isPlanning = usePlanChanges().running.length > 0;
   const time = useNow(String(answer?.lastChangeAt ?? ""));
   // The server says nothing new when six silent hours are over: that is seen here.
   const now = answer && !isUnderWay(answer, time) ? null : answer;
@@ -49,10 +53,10 @@ function Content({ isParent }: { isParent: boolean }) {
   }, [id, saw]);
   return (
     <>
-      <NoConnection saving={(unsent.some(({ error }) => error === null) || isSaving) && "There is no connection. What you wrote is sent as soon as there is one: keep this page open."} />
+      <NoConnection saving={(unsent.some(({ error }) => error === null) || isSaving || isPlanning) && "There is no connection. What you wrote is sent as soon as there is one: keep this page open."} />
       <LeftOver now={id} />
       <LeftTask now={id} />
-      {now === undefined ? <p role="status" className="meta">Loading…</p> : now === null ? <Over /> : <UnderWay now={now} isParent={isParent} time={time} />}
+      {now === undefined ? <LoadingAtTable /> : now === null ? <Over /> : <UnderWay now={now} isParent={isParent} time={time} />}
     </>
   );
 }
@@ -60,13 +64,14 @@ function Content({ isParent }: { isParent: boolean }) {
 // --- When none is under way. --------------------------------------------------------------
 
 function Over() {
-  const { past, home } = useRoom();
+  const { isParents, past, home } = useRoom();
   const { last: seen, news } = useMeeting();
   const newest = useQuery(useCalls().last, {})?.last;
   // One with nothing in it is not kept.
   const isKept = seen !== null && newest?.id === seen;
   return (
     <div className="section">
+      {!isParents && <PlanSaid isAtTable />}
       <p role="status" className="lede">{news?.at === "end" ? news.text : seen ? "The Meeting is over." : "No Meeting is under way."}</p>
       {isKept && (
         <Link {...linkTo(past(seen))} className="btn btn-primary btn-block">
@@ -103,6 +108,8 @@ function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: 
   const { draft, hasDraft, letGo } = useMeeting();
   const { formAt, isTyped, isSaving, closeForm } = useTyped(now.id);
   const back = useQuery(useCalls().lookBack, {});
+  const { isParents } = useRoom();
+  const week = useWeek(!isParents, back);
   const [lookAt, setLookAt] = useState<string | null>(null);
   const name = (place: string | undefined) => (place === undefined ? undefined : placeName(place, now.items));
 
@@ -115,6 +122,13 @@ function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: 
   useEffect(() => {
     if (lookAt !== null && (now.youLead || lookAt === now.at)) setLookAt(null);
   }, [lookAt, now.at, now.youLead]);
+  // What one of them planned does not stay on this page while all go on.
+  const { goOn } = usePlanChanges();
+  const wasAt = useRef(now.at);
+  useEffect(() => {
+    if (wasAt.current !== now.at) goOn();
+    wasAt.current = now.at;
+  }, [now.at, goOn]);
 
   function goAlong() {
     // It can still be refused, and then what was typed is there.
@@ -130,6 +144,7 @@ function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: 
   return (
     <>
       <Leader now={now} time={time} />
+      {!isParents && <PlanSaidAbove week={week} isShown={place === WEEK} />}
       <div className="columns">
         <div className="col">
           {isElsewhere && (
@@ -144,11 +159,17 @@ function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: 
           )}
           {/* Said to whoever hears the page, as the others see it change. */}
           {!isElsewhere && <p role="status" className="sr-only">The Meeting is at: {name(now.at) ?? "something that is off the agenda"}</p>}
-          <Place key={place ?? "gone"} now={now} isParent={isParent} place={place} back={back} />
-          {now.youLead && <LeadBar now={now} />}
+          <Place key={place ?? "gone"} now={now} isParent={isParent} place={place} back={back} week={week} />
+          {now.youLead && <LeadBar now={now} week={week.state} />}
         </div>
         <div className="col">
-          <Agenda now={now} place={place} looksBack={Boolean(back) || now.at === LOOK_BACK || place === LOOK_BACK} onLook={setLookAt} />
+          <Agenda
+            now={now}
+            place={place}
+            looksBack={Boolean(back) || now.at === LOOK_BACK || place === LOOK_BACK}
+            hasWeek={week.state === "some" || now.at === WEEK || place === WEEK}
+            onLook={setLookAt}
+          />
           <ScreenOn />
         </div>
       </div>
@@ -181,9 +202,9 @@ function Leader({ now, time }: { now: Now; time: number }) {
 
 // --- What the Meeting is at. -----------------------------------------------------------------
 
-type PlaceProps = { now: Now; isParent: boolean; place: string | undefined; back: LookedBack | null | undefined };
+type PlaceProps = { now: Now; isParent: boolean; place: string | undefined; back: LookedBack | null | undefined; week: Week };
 
-function Place({ now, isParent, place, back }: PlaceProps) {
+function Place({ now, isParent, place, back, week }: PlaceProps) {
   const lines = useQuery(useCalls().lines, place === undefined || place === END ? "skip" : { meeting: now.id, place });
   const tasks = useQuery(useCalls().tasks, { meeting: now.id });
   const { unsent, news, leave } = useMeeting();
@@ -204,6 +225,7 @@ function Place({ now, isParent, place, back }: PlaceProps) {
       <h2 dir="auto" className="meeting-item">{placeName(place, now.items)}</h2>
       <StaysThere item={item} />
       {place === LOOK_BACK && <WhatWeSaid back={back} mayRead={tasks !== null} />}
+      {place === WEEK && <WeekAhead week={week} />}
       {place === IMPROVE && <p className="lede">What went well? What do we want to change?</p>}
       {isWordless && <p className="meta">We keep no words of this.</p>}
       {lines === undefined && <p role="status" className="meta">Loading…</p>}
@@ -371,14 +393,21 @@ function TheEnd({ now, tasks }: { now: Now; tasks: MeetingTasks | null | undefin
 // --- To move it on. ------------------------------------------------------------------------------
 
 // Under the thumb, above the tabs, wherever the page is scrolled to.
-function LeadBar({ now }: { now: Now }) {
+function LeadBar({ now, week }: { now: Now; week: Week["state"] }) {
   const { run, running, problem, say } = useMeeting();
   const goOn = useMutation(useCalls().goOn);
   const end = useMutation(useCalls().end);
   const { isTyped, isSaving, closeForm } = useTyped(now.id);
   const at = now.items.find(({ key }) => key === now.at);
   const waits = at?.isTalked === false;
-  const next = now.at === undefined || now.at === END ? undefined : placeName(following(now.items, now.at), now.items);
+  // Whether something is in the week ahead is said from here: the server does not know that.
+  // Of an Agenda Item that is gone, only the server knows what comes after it, but for when
+  // no other one waits.
+  const hasWeek = week === "some";
+  const isLast = following(now.items, now.at ?? START, true) === WEEK;
+  const isWaiting = week === "loading" && (isLast || now.at === undefined);
+  const isKnown = now.at === undefined ? isLast && !isWaiting : now.at !== END && !isWaiting;
+  const next = isKnown ? placeName(following(now.items, now.at ?? START, hasWeek), now.items) : undefined;
 
   function press(what: string, send: () => Promise<{ status: string }>) {
     if (isSaving) return say({ problem: { at: "bar", text: ON_ITS_WAY } });
@@ -386,7 +415,9 @@ function LeadBar({ now }: { now: Now }) {
     closeForm();
     return run({ at: what === "end" ? "end" : "bar", what }, send);
   }
-  const go = (what: string, isTalked: boolean) => void press(what, () => goOn({ meeting: now.id, step: now.step, isTalked }));
+  const go = (what: string, isTalked: boolean) => {
+    if (!isWaiting) void press(what, () => goOn({ meeting: now.id, step: now.step, isTalked, ...(hasWeek && { hasWeek }) }));
+  };
   async function endIt() {
     const status = await press("end", () => end({ meeting: now.id }));
     if (status) say({ news: { at: "end", text: status === "nothing" ? "The Meeting is over. Nothing was talked about, so nothing is kept, and all of it still waits on the agenda." : "The Meeting is over." } });
@@ -398,8 +429,8 @@ function LeadBar({ now }: { now: Now }) {
       {(problem?.at === "bar" || problem?.at === "end") && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
       <div className="btn-row">
         {waits && (
-          <button type="button" aria-disabled={running !== null} onClick={() => go("later", false)} className="btn btn-secondary">
-            {label("later", "Not today")}
+          <button type="button" aria-disabled={running !== null || isWaiting} onClick={() => go("later", false)} className="btn btn-secondary">
+            {isWaiting ? "Loading…" : label("later", "Not today")}
           </button>
         )}
         {now.at === END ? (
@@ -407,8 +438,8 @@ function LeadBar({ now }: { now: Now }) {
             {label("end", "End the Meeting")}
           </button>
         ) : (
-          <button type="button" aria-disabled={running !== null} aria-describedby={next === undefined ? undefined : "comes-next"} onClick={() => go("next", true)} className="btn btn-primary">
-            {label("next", waits ? "We talked about it" : "Next")}
+          <button type="button" aria-disabled={running !== null || isWaiting} aria-describedby={next === undefined ? undefined : "comes-next"} onClick={() => go("next", true)} className="btn btn-primary">
+            {isWaiting ? "Loading…" : label("next", waits ? "We talked about it" : "Next")}
           </button>
         )}
       </div>
@@ -423,12 +454,14 @@ function LeadBar({ now }: { now: Now }) {
 
 // Every place of the Meeting. A press of whoever leads takes everyone there. Anybody else
 // looks alone.
-function Agenda({ now, place, looksBack, onLook }: { now: Now; place: string | undefined; looksBack: boolean; onLook: (place: string) => void }) {
+type AgendaProps = { now: Now; place: string | undefined; looksBack: boolean; hasWeek: boolean; onLook: (place: string) => void };
+
+function Agenda({ now, place, looksBack, hasWeek, onLook }: AgendaProps) {
   const { run, running, problem, say } = useMeeting();
   const { isTyped, isSaving, closeForm } = useTyped(now.id);
   const goOn = useMutation(useCalls().goOn);
   const fixed = (key: string) => ({ key, isTalked: false });
-  const stops = [...(looksBack ? [fixed(LOOK_BACK)] : []), ...now.items, fixed(IMPROVE), fixed(END)];
+  const stops = [...(looksBack ? [fixed(LOOK_BACK)] : []), ...now.items, ...(hasWeek ? [fixed(WEEK)] : []), fixed(IMPROVE), fixed(END)];
 
   function press(to: string) {
     if (isSaving) return say({ problem: { at: "agenda", text: ON_ITS_WAY } });

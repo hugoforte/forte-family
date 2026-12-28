@@ -20,7 +20,7 @@ import { recordChangeIn, rewordSummary } from "./activity";
 import { addChore, parseFields } from "./chores";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { copyOfParents, forgetOfParents, forgetTask, isWanted, noteAsk, noteSaid, noteTaskOfAsk, noteWantedOf, requireTold, type CameAt, type Made } from "./meetingTasks";
-import { applyOrPropose, markDecided, type ProposalKind } from "./proposals";
+import { applyOrPropose, EMPTIED_ARGS, markDecided, type ProposalKind } from "./proposals";
 import { detailsOf, NO_SUCH_TASK, openProject, openTask, openWhereItGoes, readNext, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, untouchedOf, whyNotAChore } from "./taskAccess";
 import { forgetMade, isChoreNow, noteMade } from "./taskChores";
 import { noteWanted } from "./taskImports";
@@ -868,6 +868,18 @@ export async function forgetForMeeting(ctx: MutationCtx, caller: Caller, made: r
     for (const id of asks) {
       const ask = await ctx.db.get("proposals", id);
       if (ask && ask.status !== "pending") await ctx.db.delete("proposals", id);
+    }
+    for (const id of said) await rewordSummary(ctx, id, withoutWords);
+  }
+}
+
+// What a full Meeting knows nothing of any more (makeRoomForTask): the words go, as nobody
+// could find them later. Whoever asked a Parent keeps the answer, as the Activity does.
+export async function forgetWordsOf(ctx: MutationCtx, made: readonly Partial<Pick<CameAt, "proposalId" | "said" | "asks">>[]): Promise<void> {
+  for (const { proposalId, said = [], asks = [] } of made) {
+    for (const id of new Set([...(proposalId ? [proposalId] : []), ...asks])) {
+      const ask = await ctx.db.get("proposals", id);
+      if (ask && ask.status !== "pending") await ctx.db.patch("proposals", id, { args: EMPTIED_ARGS, summary: withoutWords(ask.summary) });
     }
     for (const id of said) await rewordSummary(ctx, id, withoutWords);
   }

@@ -14,7 +14,7 @@ import { OpenRecipeProvider, pathOfRecipeForm, RecipePagesProvider, useUnsavedRe
 import { OpenTaskProvider, useUnsavedTask } from "./openTask";
 import { OpenTemplateProvider, pathOfTemplateForm, useUnsavedTemplate } from "./openTemplate";
 import { OpenVisitProvider, useUnsavedVisit } from "./openVisit";
-import { PlanChangesProvider, useUnsavedPlan } from "./planChanges";
+import { AT_A_MEETING, PlanChangesProvider, useUnsavedPlan } from "./planChanges";
 import { pathOfProjectForm } from "./ProjectForm";
 import { SHOPPING_PASTE_PATH, SHOPPING_PATH, ShoppingChangesProvider, useUnsavedShopping } from "./shoppingChanges";
 import { TaskListProvider, useUnsavedNewTask } from "./taskList";
@@ -142,7 +142,8 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
       ...(shopping?.hasTicks || isTaking ? [{ pathname: SHOPPING_PATH }] : []),
       ...changing,
       ...(fromRecipe ? [{ pathname: fromRecipe }] : []),
-      ...(isPlanning ? [{ pathname: PLAN_PATH }] : []),
+      // A page of the Family Meeting tells it too, and lies on the table: the plan has names.
+      ...(isPlanning ? [PLAN_PATH, ...AT_A_MEETING].map((pathname) => ({ pathname })) : []),
     ],
     close: () => {
       forms.forEach(({ form }) => form?.close());

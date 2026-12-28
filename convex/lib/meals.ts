@@ -20,6 +20,7 @@ import { addedBy, askerOf, membersByName, record, viewerOf } from "./foodCaller"
 import {
   askAsMeal,
   decideMeal,
+  inTurns,
   isForgotten,
   isOver,
   isSameEating,
@@ -50,6 +51,7 @@ import { applyOrPropose, type ProposalKind } from "./proposals";
 import { recipeCalled, recipeNames, recipeNeeds, requireRecipe, type RecipeNeeds } from "./recipes";
 import { sha256Hex } from "./sha256";
 import { askAs, decideItem, mayTick } from "./shoppingRules";
+import { wordsOf } from "./taskRules";
 
 type Meal = Doc<"meals">;
 type Wish = Doc<"mealWishes">;
@@ -335,12 +337,13 @@ export async function readDinner(ctx: QueryCtx, caller: Caller, day: number): Pr
   if (!isDay(day)) throw new ConvexError("Dinner is on a day, by its number");
   const dinner = await mealAt(ctx, { day, slot: "dinner" });
   if (dinner) return { name: await nameOf(ctx, dinner) };
-  const used = await ctx.db
+  return (await isUsedLately(ctx, day)) ? { name: null } : null;
+}
+const isUsedLately = async (ctx: QueryCtx, day: number): Promise<boolean> =>
+  (await ctx.db
     .query("meals")
     .withIndex("by_day_slot", (q) => q.gte("day", day - LATELY_DAYS))
-    .first();
-  return used && { name: null };
-}
+    .first()) !== null;
 
 const allWishes = async (ctx: QueryCtx) => await ctx.db.query("mealWishes").take(MAX_ALL_WISHES);
 const wishesOf = async (ctx: QueryCtx, memberId: Id<"members">) =>
@@ -361,6 +364,38 @@ export async function readWishes(ctx: QueryCtx, caller: Caller) {
   return {
     wishes: (await named(ctx, rows)).map(({ _id, memberId, kind, name, recipeId }) => ({ _id, kind, name, recipeId, by: who(memberId), takeBack: decideItem(viewer, "takeOff", { addedBy: memberId }) })),
     add: decideItem(viewer, "add"),
+  };
+}
+
+// --- At the table of the Family Meeting. ----------------------------------------
+
+export const MOST_WISHED = 5;
+
+// The Meals from one day to another and some of the Wishes, for a page that lies on a table:
+// what there is to eat, and nothing of who eats, who planned it, who wished for it, or how
+// many did. Two Wishes for the same are one, and their order says nothing. Null for a Member
+// without Access to Food, and for a Family that does not use the plan.
+//
+// `plan` and `mayList` are about the caller alone: whether they plan, ask, or neither.
+export async function mealsForEveryone(ctx: QueryCtx, caller: Caller, { first, last }: { first: number; last: number }) {
+  const viewer = await viewerOf(ctx, caller);
+  if (viewer.level === "off") return null;
+  if (!isDay(first) || !isDay(last)) throw new ConvexError("A plan starts on a day, by its number");
+  const rows = await ctx.db
+    .query("meals")
+    .withIndex("by_day_slot", (q) => q.gte("day", first).lte("day", last))
+    .take(MAX_MEALS);
+  const wished = (await allWishes(ctx)).sort((a, b) => a._creationTime - b._creationTime);
+  if (rows.length === 0 && wished.length === 0 && !(await isUsedLately(ctx, first))) return null;
+  const wishes = new Map<string, string>();
+  for (const { name } of inTurns(await named(ctx, wished), ({ memberId }) => memberId)) if (!wishes.has(wordsOf(name))) wishes.set(wordsOf(name), name);
+  return {
+    meals: (await named(ctx, rows)).map(({ _id, version, day, slot, name, recipeId }) => ({ _id, version, day, slot, name, hasRecipe: recipeId !== undefined })),
+    wishes: [...wishes.values()].slice(0, MOST_WISHED).sort((a, b) => a.localeCompare(b)),
+    moreWishes: wishes.size > MOST_WISHED,
+    last,
+    plan: decideMeal(viewer, "plan"),
+    mayList: mayTick(viewer),
   };
 }
 

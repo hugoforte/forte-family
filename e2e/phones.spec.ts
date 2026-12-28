@@ -23,6 +23,7 @@ const FOR_BOTH = [
   ["/food/plan/list", "What is at home?"],
   ["/meetings", "Meetings"],
   ["/meetings/now", "Family Meeting"],
+  ["/meetings/parts", "What the Meeting shows"],
   ["/proposals", "Proposals"],
   ["/theme", "Theme"],
 ] as const;
@@ -130,6 +131,16 @@ for (const who of ["parent", "child"] as const) {
         await expectPage(page, "Family Meeting");
         await page.getByRole("button", { name: "Cancel" }).tap();
       }
+    });
+
+    test("opens the week ahead on the agenda, also with text twice as large, and it does not scroll sideways", async ({ page }) => {
+      await page.goto("/meetings");
+      await page.getByRole("button", { name: "Show: The week ahead" }).tap();
+      // The made-up Shopping List always has something. Another test turns the Tasks off for a
+      // moment.
+      await expect(page.getByRole("heading", { level: 3, name: "Shopping List" })).toBeVisible();
+      await expect(page.getByRole("list", { name: "Meals" }).getByText(new RegExp(MADE_UP_DINNER)).first()).toBeVisible();
+      await expectPage(page, "Meetings");
     });
 
     if (who === "parent")

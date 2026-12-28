@@ -184,7 +184,7 @@ const functions: Fn[] = Object.entries(modules).flatMap(([path, exported]) =>
     .filter(([, f]) => f?.isPublic === true)
     .map(([name, f]) => ({ name, kind: f.isQuery ? ("query" as const) : f.isMutation ? ("mutation" as const) : ("action" as const), takes: JSON.parse(f.exportArgs()) as Type })),
 );
-const NEAR = /^(meetings|meetingReminders|familyMeeting|parentsMeeting|tasks|projects|projectTemplates|taskImports|proposals|members)\./;
+const NEAR = /^(meetings|meetingParts|meetingReminders|familyMeeting|parentsMeeting|tasks|projects|projectTemplates|taskImports|proposals|members)\./;
 // Where nothing of a Meeting is near, two of the Parents' IDs are enough.
 const argsOf = ({ name, takes }: Fn, w: World): Args[] => (takes.type === "any" ? SENDS[name](w) : setsOf(takes.value as Record<string, Field>, w).slice(0, NEAR.test(name) ? undefined : 2));
 

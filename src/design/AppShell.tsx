@@ -7,7 +7,7 @@ import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { themeFor } from "../../convex/lib/themes";
 import { showThemeFromNowOn } from "../lib/look";
-import { PLAN_PATH } from "../lib/mealPlan";
+import { PLAN_LIST_PATH, PLAN_PATH } from "../lib/mealPlan";
 import { forgetDeviceOnSignOut } from "../lib/push";
 import { leaveUnasked, loadAnew, rememberSignOut } from "../lib/signedOut";
 import { weekSearch } from "../lib/week";
@@ -21,7 +21,7 @@ import { SignInSetupWarning } from "./SignInSetupWarning";
 import { ThemeSync } from "./ThemeSync";
 import { WorkerWarning } from "./WorkerWarning";
 import type { Place } from "../pages/doseChanges";
-import { PARENTS_PATH, parentsPageOf } from "../pages/meetingRoom";
+import { backToPlan, meetingOf, PARENTS_PATH, parentsPageOf } from "../pages/meetingRoom";
 import { useUnsavedForms } from "../pages/openForms";
 import { UnsavedForms } from "../pages/UnsavedForms";
 
@@ -49,6 +49,7 @@ const BACK = [
   { from: "/food/recipe/:id", to: "/food/recipes", label: "Recipes" },
   { from: "/meetings", to: "/more", label: "More" },
   { from: "/meetings/day", to: "/meetings", label: "Meetings" },
+  { from: "/meetings/parts", to: "/meetings", label: "Meetings" },
   { from: "/meetings/now", to: "/meetings", label: "Meetings" },
   { from: "/meetings/past/:id", to: "/meetings", label: "Meetings" },
   { from: "/health/add", to: "/health", label: "Health" },
@@ -71,6 +72,9 @@ const whoseOf = (state: unknown): unknown => (state as { whose?: string } | null
 // The pages that show a week: back to the one that an Event or a Meal was opened from.
 const OF_WEEKS = ["/calendar", PLAN_PATH];
 
+// What a Family Meeting leads to, and back from: a Task, and where its Standing Items are.
+const FROM_A_MEETING = ["/tasks/task/:id", "/tasks", "/chores", "/chores/rewards", "/food/shopping", PLAN_PATH, PLAN_LIST_PATH, `${PLAN_PATH}/:day/:slot`];
+
 // A Task that was opened from the page of its Project or of a Meeting goes back to that
 // one. The state has its id alone, and no name. The Ingredients on their way to the
 // Shopping List go back to their Recipe.
@@ -85,7 +89,10 @@ function backFrom(pathname: string, state: unknown, isParent: boolean): Back | u
     const { project, meeting } = (state ?? {}) as { project?: unknown; meeting?: unknown };
     if (typeof project === "string" && /^\w+$/.test(project)) return { to: `/tasks/project/${project}`, label: "Project" };
     if (isParent && meeting === PARENTS_PATH) return toParents(parentsPageOf(state));
-    if (typeof meeting === "string" && /^\/meetings(\/now|\/past\/\w+)?$/.test(meeting)) return { to: meeting, label: meeting === "/meetings" ? "Meetings" : "Family Meeting" };
+  }
+  if (FROM_A_MEETING.some((page) => matchPath(page, pathname))) {
+    const meeting = meetingOf(state);
+    if (meeting) return { to: meeting, label: meeting === "/meetings" ? "Meetings" : "Family Meeting" };
   }
   if (isParent && matchPath(PARENTS_PATH, pathname)) return parentsPageOf(state) ? toParents() : { to: "/meetings", label: "Meetings" };
   return BACK.find((page) => matchPath(page.from, pathname));
@@ -175,8 +182,9 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
       <div className="shell-page">
         <header className="topbar">
           {back ? (
-            // Back to the same Member's Health, whose id the pages of Health hand on.
-            <Link to={`${back.to}${OF_WEEKS.includes(back.to) ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : back.state} replace={false} className="back">
+            // Back to the same Member's Health, whose id the pages of Health hand on, and to a
+            // Meal Plan that still leads to the Meeting it was opened from.
+            <Link to={`${back.to}${OF_WEEKS.includes(back.to) ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : back.to === PLAN_PATH ? backToPlan(state) : back.state} replace={false} className="back">
               <span aria-hidden="true">‹</span>
               <span>
                 <span className="sr-only">Back to</span> {back.label}

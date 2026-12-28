@@ -3,7 +3,7 @@ import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAME_OF_PARENTS } from "../../convex/lib/familyMeetingRules";
-import { markOf, MAX_FINISHED_SHOWN } from "../../convex/lib/taskRules";
+import { markOf, markOfWords, MAX_FINISHED_SHOWN } from "../../convex/lib/taskRules";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
 import { backend, dana, kim, project, refresh, startBackend, task, theo, type StoredProject } from "../test/taskBackend";
@@ -579,6 +579,16 @@ describe("the form of a Project", () => {
     // With what the page showed, so that the yes is to no other words.
     expect(sent("projects:change").at(-1)).toMatchObject({ projectId: "party", shownTo: "everyone", tasks: 2, isTold: true, words: expect.stringMatching(/^\w+-\w+$/) });
     expect(screen.getByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("says yes to the words of each Task in it, also of the finished ones that the page did not show before", async () => {
+    const finished = Array.from({ length: 30 }, (_, i) => task(`old-${i}`, `Finished ${i}`, { projectId: "party", doneAt: NOW - 60_000 * (i + 1), doneById: "dana" }));
+    backend.tasks = [...backend.tasks, ...finished];
+    await change("/tasks/project/party");
+    expect(backend.limits.at(-1)).toBeLessThan(finished.length);
+    type("Who sees it", "everyone");
+    await press("Save");
+    expect(sent("projects:change")).toMatchObject([{ tasks: 32, words: markOfWords(backend.tasks.filter(({ projectId }) => projectId === "party")) }]);
   });
 
   it("asks again, with the new count, when a Task came in while the question was open", async () => {
