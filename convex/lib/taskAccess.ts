@@ -147,6 +147,9 @@ async function taskFor(ctx: QueryCtx, viewer: Viewer, id: Doc<"tasks">["_id"]): 
   return { _id, title, assigneeId, dueDay, dueMinutes, timeZone, ...(who && { who }), stands };
 }
 
+// Whether there is one, whoever sees it. For what a Meeting keeps of it, and in no answer.
+export const isTaskThere = async (ctx: QueryCtx, id: Doc<"tasks">["_id"]): Promise<boolean> => (await ctx.db.get("tasks", id)) !== null;
+
 // What Access says to a Task that the caller adds, and null while their Access is Off.
 export async function mayAddTasks(ctx: QueryCtx, asking: Caller): Promise<Decision | null> {
   const viewer = await viewerOf(ctx, asking);

@@ -31,8 +31,9 @@ import {
   startMeeting,
   takeBackTask,
 } from "./lib/familyMeeting";
-import { CAME_OF_PARENTS, END, IMPROVE, type LineKind } from "./lib/familyMeetingRules";
+import { CAME_OF_PARENTS, END, IMPROVE, MAX_ACTION_ITEMS, type LineKind } from "./lib/familyMeetingRules";
 import { NO_AGENT } from "./lib/meetings";
+import { MAX_GONE } from "./lib/meetingTasks";
 import { PARENTS_KIND } from "./lib/meetingUnderWay";
 import { NO_SUCH_TASK } from "./lib/taskAccess";
 import * as parentsFunctions from "./parentsMeeting";
@@ -384,6 +385,20 @@ describe("a Task that came of a Parents' Meeting", () => {
     expect(await refusal(show())).toBe(CAME_OF_PARENTS);
     expect((await rowsOf(f, "projects"))[0].shownTo).toBe("parents");
     expect(await show(true)).toEqual({ status: "applied" });
+  });
+
+  it("is asked about also when it was Private meanwhile, however many of a full Meeting were so", async () => {
+    const { f, meeting, task } = await agreed();
+    const more = async (nth: number) => {
+      await write(f, meeting, IMPROVE, `line-many-${nth}`);
+      const made = await f.as.pat.mutation(own.makeTask, { meeting, line: `line-many-${nth}`, title: `T${nth}` });
+      return (made as { task: string }).task;
+    };
+    const hidden = [task as string];
+    for (let nth = 1; nth < MAX_ACTION_ITEMS; nth++) hidden.push(await more(nth));
+    for (const one of hidden.slice(0, MAX_GONE + 2)) await change(f, "pat", one, { shownTo: "owner" });
+    await more(MAX_ACTION_ITEMS);
+    expect(await refusal(change(f, "pat", task, { shownTo: "everyone" }))).toBe(CAME_OF_PARENTS);
   });
 
   it("goes into a Project that everyone sees only with the same word", async () => {

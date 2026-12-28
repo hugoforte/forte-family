@@ -11,7 +11,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { CAME_OF_PARENTS, MAX_ACTION_ITEMS } from "./familyMeetingRules";
 import { isOfParents } from "./meetingUnderWay";
-import { taskForEveryone, taskForParents, type TaskForEveryone } from "./taskAccess";
+import { isTaskThere, taskForEveryone, taskForParents, type TaskForEveryone } from "./taskAccess";
 
 type Row = Doc<"meetingTasks">;
 type Came = Pick<Row, "line" | "place"> & { task: TaskForEveryone | null };
@@ -61,8 +61,9 @@ export async function hasTaskOf(ctx: QueryCtx, meetingId: Id<"meetings">, line: 
 }
 
 // What is gone does not count, and what is Private does not either, so that nothing tells of
-// it. Their rows still say where the words of them are, for when the Family keeps none, and
-// each is read with every look at the Meeting: a full one has so many of them.
+// it. Their rows still say where the words of them are, for when the Family keeps none. That
+// of a Private one always stays: whoever shows it again may have to be asked (requireTold).
+// Each is read with every look at the Meeting, so a full one has so many of what is gone.
 export const MAX_GONE = 10;
 // Gives back what the Meeting knows nothing of from then on: its words have to go, because
 // nobody could find them later.
@@ -71,8 +72,12 @@ export async function makeRoomForTask(ctx: MutationCtx, meetingId: Id<"meetings"
   if (rows.length < MAX_ACTION_ITEMS) return [];
   const look = await lookOf(ctx, meetingId);
   const gone: Row[] = [];
-  for (const row of rows) if (!(await cameOf(ctx, look, row))) gone.push(row);
-  if (rows.length - gone.length >= MAX_ACTION_ITEMS) throw new ConvexError(`At most ${MAX_ACTION_ITEMS} Tasks come of one Meeting. Add this one under Tasks`);
+  let count = 0;
+  for (const row of rows) {
+    if (await cameOf(ctx, look, row)) count++;
+    else if (!row.taskId || !(await isTaskThere(ctx, row.taskId))) gone.push(row);
+  }
+  if (count >= MAX_ACTION_ITEMS) throw new ConvexError(`At most ${MAX_ACTION_ITEMS} Tasks come of one Meeting. Add this one under Tasks`);
   const oldest = gone.slice(0, -MAX_GONE);
   for (const { _id } of oldest) await ctx.db.delete("meetingTasks", _id);
   return oldest.map(({ proposalId, said, asks }) => ({ proposalId, said, asks }));
