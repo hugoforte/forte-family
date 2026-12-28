@@ -24,10 +24,10 @@ const DOUBLE_TAP_MS = 700;
 export type ListName = Whose | (string & {});
 
 // `row` is the Task as it was when it was ticked, on that list, and `stoodIn` the
-// part of it. `isOver` once its time to undo is up but it is not saved yet. `doneAt`
-// names the tick once it is saved, and only with it there is an Undo: without it
-// somebody else set the tick, and to take that back would undo what they did.
-export type Held = { row: TaskRow; list?: ListName; stoodIn: "open" | "done"; done: boolean; doneAt?: number; isRunning: boolean; at: number; isOver: boolean };
+// part of it. `doneAt` names the tick once it is saved, and only with it there is an
+// Undo: without it somebody else set the tick, and to take that back would undo what
+// they did.
+export type Held = { row: TaskRow; list?: ListName; stoodIn: "open" | "done"; done: boolean; doneAt?: number; isRunning: boolean; at: number };
 type HeldSubtask = { taskId: string; done: boolean; at: number };
 
 type Ticks = Unsaved & {
@@ -88,18 +88,21 @@ export function TicksProvider({ children }: { children: ReactNode }) {
       return next;
     };
     const hold = (taskId: string, held: Held | null) => put({ held: withOne(now.current.held, taskId, held) });
-    // Nothing leaves while the Member goes on ticking others.
+    // Nothing leaves while the Member goes on ticking others. The last tap, or the last
+    // tick that was saved: its time for Undo begins when there is one, however slow the
+    // line is.
     let lastTick = 0;
     // A later tap on the same Task took its place.
     const isPast = (taskId: string, { at }: { at: number }) => now.current.held.get(taskId)?.at !== at;
 
+    // What is not saved yet stays, and comes here again once it is.
     function lapse(taskId: string, change: Held) {
       const held = now.current.held.get(taskId);
       if (!held || isPast(taskId, change)) return;
       const rest = lastTick + (change.done ? UNDO_MS : DOUBLE_TAP_MS) - Date.now();
       if (rest > 0) setTimeout(() => lapse(taskId, change), rest);
       else if (isInUse(taskId)) setTimeout(() => lapse(taskId, change), 1000);
-      else hold(taskId, held.isRunning ? { ...held, isOver: true } : null);
+      else if (!held.isRunning) hold(taskId, null);
     }
 
     // What came of a change whose place a later one took is no news. `takesBack` names
@@ -128,7 +131,11 @@ export function TicksProvider({ children }: { children: ReactNode }) {
         if (status === "proposed") {
           put({ said: "", problem: `“${change.row.title}” waits for a Parent's yes, as a Proposal.` });
           hold(taskId, null);
-        } else hold(taskId, held.isOver ? null : { ...held, isRunning: false, doneAt });
+        } else {
+          hold(taskId, { ...held, isRunning: false, doneAt });
+          if (doneAt !== undefined) lastTick = Date.now();
+          lapse(taskId, change);
+        }
       } catch (err) {
         if (isPast(taskId, change)) return;
         put({ said: "", problem: `“${change.row.title}” is not saved as ${change.done ? "done" : "open"}. ${userMessage(err)}` });
@@ -148,11 +155,11 @@ export function TicksProvider({ children }: { children: ReactNode }) {
           return;
         }
         const done = !(was ? was.done : row.isDone);
-        void set({ row, list: was ? was.list : list, stoodIn: was?.stoodIn ?? (row.isDone ? "done" : "open"), done, isRunning: true, at: timeAfter(was), isOver: false });
+        void set({ row, list: was ? was.list : list, stoodIn: was?.stoodIn ?? (row.isDone ? "done" : "open"), done, isRunning: true, at: timeAfter(was) });
       },
       undo: (taskId) => {
         const was = now.current.held.get(taskId);
-        if (was?.doneAt !== undefined) void set({ ...was, done: false, doneAt: undefined, isRunning: true, at: timeAfter(was), isOver: false }, was.doneAt);
+        if (was?.doneAt !== undefined) void set({ ...was, done: false, doneAt: undefined, isRunning: true, at: timeAfter(was) }, was.doneAt);
       },
       tickSubtask: ({ _id: taskId, dueDay }, { id, title, done }) => {
         // A saved one is gone from here before the second tap comes.

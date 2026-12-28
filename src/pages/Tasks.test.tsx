@@ -630,7 +630,27 @@ describe("a tick", () => {
     expect(screen.getByText(/^A tick of a Task is not saved\./)).toBeInTheDocument();
     await press("Go back to it");
     await act(async () => connect());
+    await later(UNDO_MS);
     expect(lists().Today).toEqual(["Call the plumber Today, 4:00 PM · The Parents"]);
+  });
+
+  it.each([["just before the six seconds are up", UNDO_MS - 100], ["long after them", UNDO_MS * 3]])("that is saved %s has its six seconds for Undo from then on, and none when somebody else set it", async (_, wait) => {
+    for (const isKims of [false, true]) {
+      let answer = () => {};
+      backend.answer = new Promise((resolve) => (answer = resolve));
+      const title = isKims ? "Call the plumber" : "Buy bread";
+      show();
+      await tick(title);
+      if (isKims) elsewhere("plumber", { doneAt: Date.now(), doneById: "kim" });
+      await later(wait);
+      expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
+      await act(async () => answer());
+      await later(isKims ? 100 : UNDO_MS - 1);
+      expect(screen.queryByRole("button", { name: `Undo: ${title}` }) !== null).toBe(!isKims);
+      if (!isKims) await later(1);
+      expect(lists().Today?.some((row: string) => row.startsWith(title)) ?? false).toBe(false);
+      cleanup();
+    }
   });
 
   it("leads back to the page that it was made on, when a sign-out asks about it elsewhere", async () => {

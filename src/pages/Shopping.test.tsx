@@ -273,8 +273,10 @@ describe("a tick", () => {
     // Its time is up, but it is not saved: it stays in sight.
     expect(rows()[0]).toBe("✓ Milk: 2 liters · not sent yet");
     await answer();
-    expect(rows()).toEqual(["Bread", "Pears: Theo Marlowe", "Rice: Your Agent"]);
+    expect(rows()[0]).toBe("✓ Milk: 2 liters");
     expect(calls("tick")).toHaveLength(1);
+    await later(UNDO_MS);
+    expect(rows()).toEqual(["Bread", "Pears: Theo Marlowe", "Rice: Your Agent"]);
     const connect = holdLine(true);
     await tick("Bread");
     expect(rows()[0]).toBe("✓ Bread: not sent yet");
@@ -282,6 +284,37 @@ describe("a tick", () => {
     await connect();
     expect(rows()[0]).toBe("✓ Bread");
     expect(document.body.textContent).not.toMatch(/No connection/);
+  });
+
+  it.each([["just before the six seconds are up", UNDO_MS - 100], ["long after them", UNDO_MS * 3]])("that is saved %s has its six seconds for Undo from then on", async (_, wait) => {
+    show();
+    const connect = holdLine(true);
+    await tick("Bread");
+    await later(wait);
+    expect(has("Undo: Bread")).toBe(false);
+    await connect();
+    await later(UNDO_MS - 1);
+    expect(has("Undo: Bread")).toBe(true);
+    await later(1);
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("that is saved after its time leaves at once when somebody else set it, or once shopping is done", async () => {
+    show();
+    const connect = holdLine(true);
+    await tick("Bread");
+    edited("bread", { status: "got", gotAt: NOW, gotBy: "kim", timesBought: 1 });
+    await later(UNDO_MS * 3);
+    expect(rows()[1]).toBe("✓ Bread: not sent yet");
+    await connect();
+    expect(rows()).toHaveLength(3);
+    const answer = holdLine();
+    await tick("Milk");
+    await press("Show what is Got");
+    await press("Done shopping");
+    await answer();
+    expect(rows()).toEqual(["Pears: Theo Marlowe", "Rice: Your Agent"]);
+    expect(has(/Undo/)).toBe(false);
   });
 
   it("that comes late leaves what somebody wants again on the list, and says so", async () => {
