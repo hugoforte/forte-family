@@ -162,6 +162,14 @@ describe("each tool for Food", () => {
     expect(await list(f)).toHaveLength(2);
   });
 
+  it("plans a Recipe whose name has a keycap, by the name that another tool gave", async () => {
+    const f = await family();
+    const { recipeId } = await f.as.pat.mutation(api.recipes.add, { name: "1\uFE0F\u20E3 Soup", ingredients: "2 onions" });
+    const { recipes: found } = await use(f, PARENT, "find_recipes", { words: "soup" });
+    expect(await use(f, PARENT, "plan_meal", { date: TUE, food: found![0].name })).toMatchObject({ status: "done", note: expect.stringMatching(/Recipe of that name/) });
+    expect((await f.as.pat.query(api.meals.days, { first: TODAY })).meals[1]).toMatchObject({ recipeId });
+  });
+
   it("is refused to somebody who is no Member any more, or never was", async () => {
     const f = await family();
     for (const who of ["user_kim", "user_stranger"]) expect(await refusal(use(f, who, "get_shopping_list"))).toBe("This sign-in is no longer a Member of this Family");
