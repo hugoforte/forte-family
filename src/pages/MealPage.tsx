@@ -15,13 +15,15 @@ import { mealIn, pathOfMeal, PLAN_PATH, SLOT_NAMES, withOnItsWay, type Plan, typ
 import { deviceTimeZone, fromDateInput } from "../lib/time";
 import { fullDayName, weekSearch, weekStart } from "../lib/week";
 import { ChooseFood } from "./ChooseFood";
+import { backToPlan, meetingOf, SHOWS_WEEK } from "./meetingRoom";
 import { NotFound } from "./NotFound";
 import { pathOfRecipe } from "./openRecipe";
 import { isSaved, usePlanChanges } from "./planChanges";
 import { PlanSaid } from "./PlanSaid";
 
 // One Meal of a day: what it is and what can be done with it, or what it could be. Each
-// change goes back to the plan, which shows it and takes it back.
+// change goes back to the plan, or to the Meeting that the day was opened from, which shows
+// it and takes it back.
 export function MealPage({ viewer }: { viewer: Doc<"members"> }) {
   const { day: date = "", slot = "" } = useParams();
   const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? fromDateInput(date) : undefined;
@@ -64,9 +66,11 @@ function Content({ place, viewer }: { place: MealPlace; viewer: Doc<"members"> }
   if (!plan) return <p role="status" className="meta">Loading…</p>;
   const meals = withOnItsWay(plan.meals, onItsWay);
   const meal = mealIn(meals, place);
-  const done = () => void navigate(`${PLAN_PATH}${weekSearch(state)}`, { replace: true });
+  const meeting = meetingOf(state);
+  const done = () => void navigate(meeting ?? `${PLAN_PATH}${weekSearch(state)}`, { replace: true, state: meeting ? SHOWS_WEEK : backToPlan(state) });
   const name = SLOT_NAMES[place.slot];
-  if (meal) return <Planned key={meal._id ?? "new"} meal={meal} place={place} plan={plan} today={today} viewer={viewer} onDone={done} />;
+  const isAtTable = meeting !== undefined;
+  if (meal) return <Planned key={meal._id ?? "new"} meal={meal} place={place} plan={plan} today={today} viewer={viewer} isAtTable={isAtTable} onDone={done} />;
   return (
     <div className="section">
       <PlanSaid />
@@ -84,6 +88,7 @@ function Content({ place, viewer }: { place: MealPlace; viewer: Doc<"members"> }
             at={pathOfMeal(place)}
             label={`${name} on ${fullDayName(place.day)}`}
             meals={meals}
+            isAtTable={isAtTable}
             onChoose={(dish) => {
               send(place, dish, plan.plan);
               done();
@@ -105,8 +110,11 @@ function plannedText({ plannedBy, byAgent }: ShownMeal, viewer: Doc<"members">):
 }
 
 type Doing = "move" | "choose" | "eat";
-type PlannedProps = { meal: ShownMeal; place: MealPlace; plan: Plan; today: number; viewer: Doc<"members">; onDone: () => void };
-function Planned({ meal, place, plan, today, viewer, onDone }: PlannedProps) {
+type PlannedProps = { meal: ShownMeal; place: MealPlace; plan: Plan; today: number; viewer: Doc<"members">; isAtTable: boolean; onDone: () => void };
+// With `isAtTable`, for a day that was opened from the Family Meeting, it does not say who
+// eats, who planned it or whose Wish it was: somebody took that day meanwhile, or it is
+// another Meal of the same day.
+function Planned({ meal, place, plan, today, viewer, isAtTable, onDone }: PlannedProps) {
   const { takeOff, changeFood } = usePlanChanges();
   const [doing, setDoing] = useState<Doing | null>(null);
   const buttons = useRef<HTMLDivElement>(null);
@@ -135,10 +143,14 @@ function Planned({ meal, place, plan, today, viewer, onDone }: PlannedProps) {
   const isPast = place.day < today;
   const facts = [
     SLOT_NAMES[place.slot],
-    eaters.length > 0 ? `For ${firstNames(eaters)}` : "For everyone",
-    servings !== undefined && `${servings} ${servings === 1 ? "serving" : "servings"}`,
-    wishedBy.length > 0 && `Wish of ${firstNames(wishedBy)}`,
-    plannedText(meal, viewer),
+    ...(isAtTable
+      ? []
+      : [
+          eaters.length > 0 ? `For ${firstNames(eaters)}` : "For everyone",
+          servings !== undefined && `${servings} ${servings === 1 ? "serving" : "servings"}`,
+          wishedBy.length > 0 && `Wish of ${firstNames(wishedBy)}`,
+          plannedText(meal, viewer),
+        ]),
     // Whether it needs more since, or all of it was bought, this page does not know.
     !isPast && meal.isListed && "It was put on the Shopping List",
   ].filter(Boolean);
@@ -195,6 +207,7 @@ function Planned({ meal, place, plan, today, viewer, onDone }: PlannedProps) {
               at={pathOfMeal(place)}
               label={`${SLOT_NAMES[place.slot]} on ${fullDayName(place.day)}`}
               meals={plan.meals}
+              isAtTable={isAtTable}
               onChoose={(dish) => {
                 changeFood(meal, dish, plan.change);
                 onDone();

@@ -12,10 +12,11 @@ import type { Doc } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { waitsToConfirm } from "./chores";
 import { PARTS, type Part } from "./familyMeetingRules";
+import { mealsForEveryone } from "./meals";
 import { viewerWith } from "./meetings";
 import { waitsToGive } from "./rewards";
 import { countToBuy } from "./shopping";
-import { comingForEveryone, lateForEveryone, type AtTable, type TasksAtTable } from "./taskAccess";
+import { comingForEveryone, DAYS_AHEAD, lateForEveryone, type AtTable, type TasksAtTable } from "./taskAccess";
 import { parseTimeZone } from "./taskRules";
 
 export const ONLY_A_PARENT_CHOOSES = "Only a Parent chooses what the Family Meeting shows";
@@ -45,6 +46,10 @@ export const readChores = async (ctx: QueryCtx, caller: Caller) =>
     return toConfirm || toGive ? { toConfirm, toGive } : null;
   });
 
+// Of the same days as the Tasks that are coming. A day has no time zone on the Meal Plan.
+export const readMeals = async (ctx: QueryCtx, caller: Caller, { day }: Pick<AtTable, "day">) =>
+  await partFor(ctx, caller, "meals", async () => await mealsForEveryone(ctx, caller, { first: day, last: day + DAYS_AHEAD }));
+
 // Up to here the number is said. A Family that has more on its list needs none.
 export const MOST_COUNTED = 20;
 export const readShopping = async (ctx: QueryCtx, caller: Caller) =>
@@ -55,7 +60,7 @@ export const readShopping = async (ctx: QueryCtx, caller: Caller) =>
 
 // Whether there is something in any of them, for a Meeting that begins with nothing else.
 export async function hasWeek(ctx: QueryCtx, caller: Caller, at: AtTable): Promise<boolean> {
-  for (const read of [readComing, readLate, readChores, readShopping]) if ((await read(ctx, caller, at)) !== null) return true;
+  for (const read of [readComing, readLate, readChores, readMeals, readShopping]) if ((await read(ctx, caller, at)) !== null) return true;
   return false;
 }
 

@@ -4,7 +4,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
-import { readChores, readComing, readLate, readParts, readShopping, setPart } from "./lib/meetingParts";
+import { readChores, readComing, readLate, readMeals, readParts, readShopping, setPart } from "./lib/meetingParts";
 
 // The day where the phone is, by its number (lib/repeat.ts), and its time zone.
 const atTable = { day: v.number(), timeZone: v.string() };
@@ -22,6 +22,11 @@ export const late = query({
 export const chores = query({
   args: {},
   handler: async (ctx) => await readChores(ctx, await getCaller(ctx)),
+});
+
+export const meals = query({
+  args: { day: v.number() },
+  handler: async (ctx, args) => await readMeals(ctx, await getCaller(ctx), args),
 });
 
 export const shopping = query({

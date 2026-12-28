@@ -39,10 +39,11 @@ const meeting = (over: Partial<StoredMeeting> = {}): StoredMeeting => ({ id: "m1
 const task = (id: string, title: string, dueDay: number, over: object = {}) => ({ id, title, dueDay, ...over });
 const COMING = { tasks: [task("t1", "Take back the library books", TODAY + 1), task("t2", "Pack for the trip", TODAY + 3)], more: false };
 const LATE = { tasks: [task("t3", "Fix the garden gate", TODAY - 2), task("t4", "Call the dentist", TODAY - 4)], more: false };
-const ALL = { coming: COMING, late: LATE, chores: { toConfirm: true, toGive: true }, shopping: { count: 12, more: false } };
+const MEALS = { meals: [{ _id: "meal1", version: 1, day: TODAY + 1, slot: "dinner", name: "Lentil soup", hasRecipe: true }], wishes: ["Pizza"], moreWishes: false, last: TODAY + 7, plan: "allow", mayList: true };
+const ALL = { coming: COMING, late: LATE, chores: { toConfirm: true, toGive: true }, meals: MEALS, shopping: { count: 12, more: false } };
 const NO_ANSWER = new Error("The server did not answer");
 const failing = (...names: string[]) => Object.fromEntries(names.map((name) => [`meetingParts:${name}`, NO_ANSWER]));
-const PARTS_ASKED = ["meetingParts:chores", "meetingParts:coming", "meetingParts:late", "meetingParts:shopping"];
+const PARTS_ASKED = ["meetingParts:chores", "meetingParts:coming", "meetingParts:late", "meetingParts:meals", "meetingParts:shopping"];
 const loading = (...names: string[]) => Object.fromEntries(names.map((name) => [`meetingParts:${name}`, "loading"]));
 
 beforeEach(() => {
@@ -61,7 +62,7 @@ describe("the week ahead, in the Family Meeting", () => {
   it("shows what comes first, and then what is left, Chores and Rewards, and the Shopping List", () => {
     show();
     expect(at()).toBe("The week ahead");
-    expect(parts()).toEqual(["coming", "late", "chores", "shopping"]);
+    expect(parts()).toEqual(["coming", "late", "chores", "meals", "shopping"]);
     expect(rows("coming")).toEqual(["Take back the library booksFor tomorrow", "Pack for the tripFor Wed, Jan 13"]);
     expect(rows("late")).toEqual(["Fix the garden gateIt was for Fri, Jan 8", "Call the dentistIt was for Wed, Jan 6"]);
     expect(said("shopping")).toContain("12 things are on it. Is something missing?");
@@ -177,7 +178,7 @@ describe("the week ahead, in the Family Meeting", () => {
     set({ week: {} });
     expect(parts()).toEqual([]);
     expect(text()).toContain("Nothing waits here now. What is Off for you under Access is not here.");
-    set({ answers: failing("coming", "late", "chores", "shopping") });
+    set({ answers: failing("coming", "late", "chores", "meals", "shopping") });
     expect(text()).toContain("This could not be shown just now.");
     expect(text()).not.toContain("Nothing waits here now");
   });
@@ -187,6 +188,9 @@ describe("the week ahead, in the Family Meeting", () => {
     ["A Parent has something to confirm under Chores", "/chores"],
     ["A Parent has something to give under Rewards", "/chores/rewards"],
     ["Go to the Shopping List", "/food/shopping"],
+    ["Plan dinner on Tuesday, January 12", "/food/plan/2027-01-12/dinner"],
+    ["Add what we need to the list", "/food/plan/list"],
+    ["Open the Meal Plan", "/food/plan"],
   ])("“%s” leads there, and back to the Meeting", async (name, path) => {
     const router = show();
     await act(async () => void fireEvent.click(link(name)));
@@ -244,7 +248,7 @@ describe("the way through the Meeting", () => {
   });
 
   it("and so it does with a server that does not know the parts", async () => {
-    startAgenda(ITEM, { meetings: [meeting({ current: "a" })], answers: failing("coming", "late", "chores", "shopping") });
+    startAgenda(ITEM, { meetings: [meeting({ current: "a" })], answers: failing("coming", "late", "chores", "meals", "shopping") });
     show();
     expect(stops()).not.toContain("The week ahead");
     await press("We talked about it");
@@ -277,7 +281,7 @@ describe("the way through the Meeting", () => {
   });
 
   it("while it is not known whether something is there, both buttons say so and do nothing", async () => {
-    startAgenda(ITEM, { meetings: [meeting({ current: "a" })], answers: loading("coming", "late", "chores", "shopping") });
+    startAgenda(ITEM, { meetings: [meeting({ current: "a" })], answers: loading("coming", "late", "chores", "meals", "shopping") });
     show();
     const waiting = () => within(screen.getByRole("group", { name: "Lead the Meeting" })).getAllByRole("button");
     expect(waiting().map((one) => [one.textContent, one.getAttribute("aria-disabled")])).toEqual([["Loading…", "true"], ["Loading…", "true"]]);
@@ -289,7 +293,7 @@ describe("the way through the Meeting", () => {
   });
 
   it("before that, and after it, nobody waits for it", () => {
-    startAgenda([...ITEM, stored("b", "The trip in June")], { meetings: [meeting({ current: "a" })], answers: loading("coming", "late", "chores", "shopping") });
+    startAgenda([...ITEM, stored("b", "The trip in June")], { meetings: [meeting({ current: "a" })], answers: loading("coming", "late", "chores", "meals", "shopping") });
     show();
     expect(button("We talked about it")).toHaveAttribute("aria-disabled", "false");
     set({ meetings: [meeting({ current: IMPROVE })] });
@@ -328,7 +332,7 @@ describe("on the page of the agenda", () => {
     expect(text()).toBe(closed);
     set({ week: ALL });
     await press("Show: The week ahead");
-    expect(parts()).toEqual(["coming", "late", "chores", "shopping"]);
+    expect(parts()).toEqual(["coming", "late", "chores", "meals", "shopping"]);
     expect(screen.queryByRole("link", { name: "Choose what is shown" })).toBeNull();
   });
 
@@ -351,16 +355,16 @@ describe("on the page of the agenda", () => {
 
 describe("what a Parent chooses", () => {
   const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
-  const NAMES = ["The next 7 days", "Still open from before", "Chores and Rewards", "Shopping List"];
+  const NAMES = ["The next 7 days", "Still open from before", "Chores and Rewards", "What we eat", "Shopping List"];
   const tick = (name: string) => act(async () => void fireEvent.click(box(name)));
 
   it("has everything on, until a Parent turns something off", async () => {
     show(dana, "/meetings/parts");
-    expect(NAMES.map((name) => box(name).checked)).toEqual([true, true, true, true]);
+    expect(NAMES.map((name) => box(name).checked)).toEqual([true, true, true, true, true]);
     await tick("Still open from before");
     expect(calls("meetingParts:change")).toEqual([{ part: "late", isOn: false }]);
     expect(screen.getByText("Saved.")).toBeInTheDocument();
-    expect(NAMES.map((name) => box(name).checked)).toEqual([true, false, true, true]);
+    expect(NAMES.map((name) => box(name).checked)).toEqual([true, false, true, true, true]);
     await tick("Still open from before");
     expect(agenda.off).toEqual([]);
   });
@@ -369,6 +373,7 @@ describe("what a Parent chooses", () => {
     show(dana, "/meetings/parts");
     for (const name of NAMES) expect(box(name)).toHaveAccessibleDescription(/\w+/);
     expect(box("Chores and Rewards")).toHaveAccessibleDescription(/the others may guess who it is about/);
+    expect(box("What we eat")).toHaveAccessibleDescription(/the words of one may have a name\. In a small Family the others may guess whose Wish it is/);
   });
 
   it("says “Saving…” until it is, also of two at once, and what was refused goes back", async () => {

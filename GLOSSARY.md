@@ -315,7 +315,7 @@ One thing a Meeting means to discuss, including "how we improve as a family". A 
 _Avoid_: Topic, point, issue, conflict, complaint
 
 **Standing Item**:
-Something that a Family Meeting shows each time without anybody writing it, from another Area: the Tasks of the next 7 days, the Tasks still open from before, that something waits under Chores and Rewards, and the Shopping List. They are together in one place, **the week ahead**, after the Agenda Items. Everyone sees the same of them, without a name, but for what is Off under their Access. A Parent turns each one on or off for the Family. A Parents' Meeting has none.
+Something that a Family Meeting shows each time without anybody writing it, from another Area: the Tasks of the next 7 days, the Tasks still open from before, that something waits under Chores and Rewards, what we eat on those days with some of the Wishes, and the Shopping List. They are together in one place, **the week ahead**, after the Agenda Items. Everyone sees the same of them, without a name, but for what is Off under their Access. A Parent turns each one on or off for the Family. A Parents' Meeting has none.
 _Avoid_: Widget, report, overdue list
 
 **Transcript**:

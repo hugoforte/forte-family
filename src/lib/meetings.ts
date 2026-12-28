@@ -9,7 +9,7 @@ export const WORDLESS = "Something we talked about";
 // It was only on the agenda, and its words went with it.
 export const GONE = "Something that is off the agenda";
 export const WEEK_NAME = "The week ahead";
-export const PART_NAMES: Record<Part, string> = { coming: "The next 7 days", late: "Still open from before", chores: "Chores and Rewards", shopping: "Shopping List" };
+export const PART_NAMES: Record<Part, string> = { coming: "The next 7 days", late: "Still open from before", chores: "Chores and Rewards", meals: "What we eat", shopping: "Shopping List" };
 // The name of a place of a Meeting. Undefined for an Agenda Item that is not there.
 export function placeName(place: string, items: readonly { key: string; text: string; isWordless?: true; isGone?: true }[]): string | undefined {
   if (place === LOOK_BACK) return "What we said we would do";

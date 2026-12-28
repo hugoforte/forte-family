@@ -9,9 +9,12 @@ import { useNow } from "../design/notices";
 import { PART_NAMES } from "../lib/meetings";
 import { dueInSentence, type Due } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
+import { MealsAtTable } from "./MealsAtTable";
 import { useWayBack } from "./meetingRoom";
 import { TaskLink } from "./MeetingTasks";
 import type { LookedBack } from "./openMeeting";
+import { usePlanChanges } from "./planChanges";
+import { PlanSaid } from "./PlanSaid";
 
 // The Standing Items of the Family Meeting: what the other Areas have for a Family at a table.
 // The server gives each part for everyone, the same to a Parent as to a Child, so this page
@@ -39,6 +42,7 @@ export function useWeek(isAsked: boolean, back: LookedBack | null | undefined): 
       coming: { query: api.meetingParts.coming, args },
       late: { query: api.meetingParts.late, args },
       chores: { query: api.meetingParts.chores, args: {} },
+      meals: { query: api.meetingParts.meals, args: { day } },
       shopping: { query: api.meetingParts.shopping, args: {} },
     };
   }, [isAsked, day, timeZone]);
@@ -56,6 +60,16 @@ function withoutTalked(late: Shown["late"], back: LookedBack | null | undefined)
   if (back === undefined) return undefined;
   const tasks = late.tasks.filter(({ id }) => !back?.tasks.some((task) => task.id === id));
   return tasks.length > 0 || late.more ? { ...late, tasks } : null;
+}
+
+// What came of a change of the Meal Plan stands with the Meals, beside the day that is planned
+// next. Where the page has no Meals, or none any more, it is at the top. Not while they load:
+// it would jump.
+export function PlanSaidAbove({ week, isShown }: { week: Week; isShown: boolean }) {
+  const { news, failures } = usePlanChanges();
+  const { meals } = week.parts;
+  if ((news === null && failures.length === 0) || (isShown && !isError(meals) && meals !== null)) return null;
+  return <PlanSaid isAtTable />;
 }
 
 // A list of what is left would soon feel like a trial, so it is a short one.
@@ -78,6 +92,7 @@ export function WeekAhead({ week: { parts, state } }: { week: Week }) {
       {show("coming", Coming)}
       {show("late", Late)}
       {show("chores", ChoresAndRewards)}
+      {show("meals", MealsAtTable)}
       {show("shopping", Shopping)}
       {PARTS.some((part) => parts[part] === undefined) && <p role="status" className="meta">Loading…</p>}
     </>

@@ -1,12 +1,12 @@
 import { useDeferredValue, useMemo, useState, type FormEvent } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { parseFood, type Food } from "../../convex/lib/mealRules";
+import { inTurns, parseFood, type Food } from "../../convex/lib/mealRules";
 import { findRecipes } from "../../convex/lib/recipeRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { firstNames } from "../design/calendarUi";
 import { userMessage } from "../lib/errors";
-import { foodOf, type ShownMeal, type Wishes } from "../lib/mealPlan";
+import { foodOf, type ShownMeal } from "../lib/mealPlan";
 import { weekdayName } from "../lib/week";
 import { usePlanChanges, type NamedFood } from "./planChanges";
 
@@ -16,8 +16,8 @@ import { usePlanChanges, type NamedFood } from "./planChanges";
 // on the plan, so that nobody plans the same twice without knowing.
 //
 // With `isResting` a press does not count: the options have just changed under the
-// finger.
-type Props = { at: string; label: string; meals: readonly ShownMeal[]; isResting?: boolean; onChoose: (dish: NamedFood) => void };
+// finger. With `isAtTable`, for the Family Meeting, it does not say whose Wish one is.
+type Props = { at: string; label: string; meals: readonly ShownMeal[]; isResting?: boolean; isAtTable?: boolean; onChoose: (dish: NamedFood) => void };
 
 // The rows that a phone draws at once. Whoever has more Recipes finds one by its name.
 const MOST_RECIPES = 30;
@@ -25,19 +25,7 @@ const MOST_WISHES = 5;
 
 type Option = { key: string; name: string; note: string; food: Food };
 
-// The first Wish of each Member before the second one of anybody, so that a Child with many
-// does not keep those of the others away.
-function inTurns(wishes: Wishes): Wishes {
-  const turns = new Map<string | undefined, number>();
-  const turnOf = ({ by }: Wishes[number]) => {
-    const turn = turns.get(by?._id) ?? 0;
-    turns.set(by?._id, turn + 1);
-    return turn;
-  };
-  return wishes.map((wish) => ({ wish, turn: turnOf(wish) })).sort((a, b) => a.turn - b.turn).map(({ wish }) => wish);
-}
-
-export function ChooseFood({ at, label, meals, isResting = false, onChoose }: Props) {
+export function ChooseFood({ at, label, meals, isResting = false, isAtTable = false, onChoose }: Props) {
   const { typed, type } = usePlanChanges();
   const list = useQuery(api.recipes.list, {});
   const wishes = useQuery(api.meals.wishes, {});
@@ -55,13 +43,13 @@ export function ChooseFood({ at, label, meals, isResting = false, onChoose }: Pr
       const planned = days(_id);
       return { key: _id, name, note: [planned && `On the plan: ${planned}`, isSearch && !inName && "In the Ingredients"].filter(Boolean).join(" · "), food: { kind: "recipe", recipeId: _id } };
     });
-    const wished = isSearch ? [] : inTurns(wishes?.wishes ?? []).slice(0, MOST_WISHES).map((wish): Option => ({ key: wish._id, name: wish.name, note: wish.by ? `Wish of ${firstNames([wish.by])}` : "A Wish", food: foodOf(wish) }));
+    const wished = isSearch ? [] : inTurns(wishes?.wishes ?? [], ({ by }) => by?._id).slice(0, MOST_WISHES).map((wish): Option => ({ key: wish._id, name: wish.name, note: wish.by && !isAtTable ? `Wish of ${firstNames([wish.by])}` : "A Wish", food: foodOf(wish) }));
     const isRecipe = found.some(({ recipe }) => wordsOf(recipe.name) === wordsOf(wanted));
     const own: Option[] = isSearch && !isRecipe ? [{ key: "own", name: wanted.trim(), note: "In your own words", food: { kind: "words", words: wanted } }] : [];
     // One that is wished for stands there once.
     const isWished = ({ food }: Option) => wished.some((wish) => wish.food.kind === "recipe" && food.kind === "recipe" && wish.food.recipeId === food.recipeId);
     return { options: [...own, ...wished, ...recipes.filter((one) => !isWished(one))], more: found.length - recipes.length };
-  }, [list, wishes, meals, wanted]);
+  }, [list, wishes, meals, wanted, isAtTable]);
 
   function choose({ food, name }: NamedFood) {
     try {

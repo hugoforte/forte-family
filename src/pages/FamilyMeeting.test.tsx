@@ -400,8 +400,8 @@ describe("the phone on the table", () => {
     const router = show(dana);
     await press("Options");
     await press("The end");
-    const asked = [...new Set(agenda.asked)].filter((name) => /^(meeting|familyMeeting|proposals|activity|tasks|chores|rewards|shopping)/.test(name)).sort();
-    const parts = ["chores", "coming", "late", "shopping"].map((part) => `meetingParts:${part}`);
+    const asked = [...new Set(agenda.asked)].filter((name) => /^(meeting|familyMeeting|proposals|activity|tasks|chores|rewards|shopping|meals|recipes)/.test(name)).sort();
+    const parts = ["chores", "coming", "late", "meals", "shopping"].map((part) => `meetingParts:${part}`);
     expect(asked.filter((name) => name !== "meetings:isShown")).toEqual(["familyMeeting:lines", "familyMeeting:lookBack", "familyMeeting:now", "familyMeeting:record", "familyMeeting:tasks", ...parts]);
     expect(document.querySelector("nav")!.textContent).not.toMatch(/2/);
     await act(async () => void (await router.navigate("/meetings")));

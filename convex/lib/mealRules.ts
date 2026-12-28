@@ -139,6 +139,20 @@ export const isForgotten = (day: number, now: number): boolean => day < dayInUtc
 const dayFormat = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 export const placeInWords = ({ day, slot }: { day: number; slot: string }): string => `${slot} on ${dayFormat.format(new Date(day * DAY_MS))}`;
 
+// --- Where only some of the Wishes have room. ----------------------------------
+
+// The first Wish of each Member before the second one of anybody, so that a Child with many
+// does not keep those of the others away.
+export function inTurns<W>(wishes: readonly W[], whose: (wish: W) => string | undefined): W[] {
+  const turns = new Map<string | undefined, number>();
+  const turnOf = (wish: W) => {
+    const turn = turns.get(whose(wish)) ?? 0;
+    turns.set(whose(wish), turn + 1);
+    return turn;
+  };
+  return wishes.map((wish) => ({ wish, turn: turnOf(wish) })).sort((a, b) => a.turn - b.turn).map(({ wish }) => wish);
+}
+
 // --- Who does what. ------------------------------------------------------------
 
 // To fill an empty Meal can be undone, so an Agent at Act does it. A Meal that is

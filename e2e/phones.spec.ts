@@ -139,6 +139,7 @@ for (const who of ["parent", "child"] as const) {
       // The made-up Shopping List always has something. Another test turns the Tasks off for a
       // moment.
       await expect(page.getByRole("heading", { level: 3, name: "Shopping List" })).toBeVisible();
+      await expect(page.getByRole("list", { name: "Meals" }).getByText(new RegExp(MADE_UP_DINNER)).first()).toBeVisible();
       await expectPage(page, "Meetings");
     });
 

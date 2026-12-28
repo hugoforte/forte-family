@@ -3,11 +3,12 @@
 // the answer to a Parent is the one that each Child gets. All that is said here is made up.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS, type AccessLevel, type Area } from "./lib/accessRules";
 import { END, IMPROVE, LOOK_BACK, PARTS, WEEK, type Part } from "./lib/familyMeetingRules";
-import { MOST_COUNTED, NO_SUCH_PART, ONLY_A_PARENT_CHOOSES, readChores, readComing, readLate, readParts, readShopping, setPart } from "./lib/meetingParts";
+import { MOST_COUNTED, NO_SUCH_PART, ONLY_A_PARENT_CHOOSES, readChores, readComing, readLate, readMeals, readParts, readShopping, setPart } from "./lib/meetingParts";
 import { NO_AGENT, NO_SUCH_AGENDA_ITEM } from "./lib/meetings";
 import { DAYS_AHEAD, MOST_COMING, MOST_LATE } from "./lib/taskAccess";
 import { add, all, change, everybody, newest, NOBODY, NOW, PEOPLE, put, putProject, read, refusal, TODAY, type As, type Family, type Person } from "./test.tasks";
@@ -53,8 +54,20 @@ async function family(): Promise<Family> {
   await purchase(f, "robin", "waiting");
   await item(f, "Item-word");
   await item(f, "Got-word", "got");
+  // What a Meal says of people is on the page of the Meal Plan, and not here.
+  const people = { eaters: [f.ids.robin], servings: 77, wishedBy: [f.ids.sam], plannedBy: f.ids.pat, byAgent: true };
+  await meal(f, { day: TODAY, words: "Stew", ...people });
+  await meal(f, { day: TODAY + 2, slot: "lunch", kind: "recipe", words: undefined, recipeId: await recipe(f, "Tacos"), ...people });
+  await meal(f, { day: TODAY - 1, words: "hidden-over" });
+  await meal(f, { day: TODAY + 8, words: "hidden-later" });
+  await wish(f, "sam", "Pizza");
+  await wish(f, "robin", "pizza");
+  await wish(f, "robin", "Leek pie");
   return f;
 }
+const meal = async (f: Family, over: Partial<Doc<"meals">>) => await f.t.run(async (ctx) => await ctx.db.insert("meals", { day: TODAY, slot: "dinner", kind: "words", words: "Rice", version: 1, ...over }));
+const wish = async (f: Family, who: Person, words: string) => await f.t.run(async (ctx) => await ctx.db.insert("mealWishes", { memberId: f.ids[who], kind: "words", words }));
+const recipe = async (f: Family, name: string) => await f.t.run(async (ctx) => await ctx.db.insert("recipes", { name, words: name.toLowerCase(), finds: "", version: 1 }));
 
 const everything = async (f: Family) =>
   JSON.stringify(await f.t.run(async (ctx) => [await ctx.db.query("meetingParts").collect(), await ctx.db.query("tasks").collect(), await ctx.db.query("chores").collect(), await ctx.db.query("purchases").collect(), await ctx.db.query("shoppingItems").collect(), await ctx.db.query("activity").collect()]));
@@ -75,6 +88,7 @@ const CALLS: Record<string, Call> = {
   coming: { call: (as) => as.query(api.meetingParts.coming, HERE), core: (ctx, caller) => readComing(ctx, caller, HERE), area: "tasks" },
   late: { call: (as) => as.query(api.meetingParts.late, HERE), core: (ctx, caller) => readLate(ctx, caller, HERE), area: "tasks" },
   chores: { call: (as) => as.query(api.meetingParts.chores, {}), core: readChores, area: "choresAndRewards" },
+  meals: { call: (as) => as.query(api.meetingParts.meals, { day: TODAY }), core: (ctx, caller) => readMeals(ctx, caller, HERE), area: "food" },
   shopping: { call: (as) => as.query(api.meetingParts.shopping, {}), core: readShopping, area: "food" },
   settings: { call: (as) => as.query(api.meetingParts.settings, {}), core: readParts, isForParents: true },
   change: { call: (as) => as.mutation(api.meetingParts.change, { part: "late", isOn: false }), core: (ctx, caller) => setPart(ctx, caller, { part: "late", isOn: false }), isForParents: true },
@@ -95,9 +109,25 @@ const EXPECTED: Record<string, unknown> = {
     more: false,
   },
   chores: { toConfirm: true, toGive: true },
+  meals: {
+    meals: [
+      { _id: expect.any(String), version: 1, day: TODAY, slot: "dinner", name: "Stew", hasRecipe: false },
+      { _id: expect.any(String), version: 1, day: TODAY + 2, slot: "lunch", name: "Tacos", hasRecipe: true },
+    ],
+    wishes: ["Leek pie", "Pizza"],
+    moreWishes: false,
+    last: TODAY + 7,
+  },
   shopping: { count: 1, more: false },
   settings: { off: [] },
   change: { status: "applied" },
+};
+// With what one alone may do with a Meal: that is their Access to Food, and nothing of the
+// Family's.
+const expected = (name: string, who: Person, food: AccessLevel = "act") => {
+  const isParent = who === "pat" || who === "alex";
+  if (name !== "meals") return EXPECTED[name];
+  return { ...(EXPECTED.meals as object), plan: food === "see" ? "refuse" : isParent ? "allow" : "propose", mayList: food === "act" };
 };
 
 describe("every function of the Standing Items", () => {
@@ -123,7 +153,7 @@ describe("every function of the Standing Items", () => {
           continue;
         }
         const answer = await call(f.as[who]);
-        expect([who, answer]).toEqual([who, EXPECTED[name]]);
+        expect([who, answer]).toEqual([who, expected(name, who)]);
         const all = JSON.stringify(answer);
         expect(all).not.toMatch(/Pat|Alex|Sam|Robin|-word|hidden|_creationTime|owner|assignee|77|88/);
         for (const [person, id] of Object.entries(f.ids)) expect([person, all.includes(id)]).toEqual([person, false]);
@@ -137,14 +167,14 @@ describe("every function of the Standing Items", () => {
         const before = await everything(f);
         if (level === "off") expect(await refusal(call(f.as.sam))).toBe("No Access to Meetings");
         else if (isForParents) expect(await refusal(call(f.as.sam))).toBe(ONLY_A_PARENT_CHOOSES);
-        else expect([level, await call(f.as.sam)]).toEqual([level, EXPECTED[name]]);
+        else expect([level, await call(f.as.sam)]).toEqual([level, expected(name, "sam")]);
         expect(await everything(f)).toBe(before);
       }
       for (const level of area ? ACCESS_LEVELS : []) {
         const f = await family();
         await setLevel(f, "sam", area!, level);
-        expect([level, await call(f.as.sam)]).toEqual([level, level === "off" ? null : EXPECTED[name]]);
-        expect(await call(f.as.robin)).toEqual(EXPECTED[name]);
+        expect([level, await call(f.as.sam)]).toEqual([level, level === "off" ? null : expected(name, "sam", level)]);
+        expect(await call(f.as.robin)).toEqual(expected(name, "robin"));
       }
     });
 
@@ -359,6 +389,64 @@ describe("Chores and Rewards", () => {
   });
 });
 
+describe("what we eat", () => {
+  const ask = async (f: Family, who: Person = "robin", day = TODAY) => await f.as[who].query(api.meetingParts.meals, { day });
+  const names = async (f: Family, day = TODAY) => (await ask(f, "robin", day))?.meals.map((one) => `${one.day - TODAY} ${one.slot} ${one.name}`);
+
+  it("has the same days as the Tasks that are coming, by the number of the day alone", async () => {
+    const f = await everybody();
+    for (let day = -1; day <= DAYS_AHEAD + 1; day++) await meal(f, { day: TODAY + day, words: `Meal ${day}` });
+    expect(await names(f)).toEqual(Array.from({ length: DAYS_AHEAD + 1 }, (_, day) => `${day} dinner Meal ${day}`));
+    // A dinner on Friday is on Friday, wherever the phone is and over the new year.
+    expect((await names(f, TODAY - 1))?.[0]).toBe("-1 dinner Meal -1");
+    expect(await refusal(ask(f, "pat", 1.5))).toBe("A plan starts on a day, by its number");
+  });
+
+  it("is not there for a Family that does not use the Meal Plan, and is there to fill for one that does", async () => {
+    const f = await everybody();
+    for (const who of PEOPLE) expect(await ask(f, who)).toBeNull();
+    // From before the last two weeks: the Family stopped using it.
+    await meal(f, { day: TODAY - 15 });
+    expect(await ask(f)).toBeNull();
+    await meal(f, { day: TODAY - 14 });
+    expect(await ask(f)).toMatchObject({ meals: [], wishes: [] });
+    const wishing = await everybody();
+    await wish(wishing, "sam", "Pizza");
+    expect(await ask(wishing)).toMatchObject({ meals: [], wishes: ["Pizza"] });
+  });
+
+  it("has some of the Wishes of each, and says nothing of whose they are or how many wish for the same", async () => {
+    const f = await everybody();
+    // Sam wished first, and most.
+    for (const words of ["Waffles", "Ice cream", "Noodles", "Crepes", "Donuts", "Nachos"]) await wish(f, "sam", words);
+    await wish(f, "robin", "WAFFLES");
+    await wish(f, "robin", "Beans");
+    expect(await ask(f)).toMatchObject({ wishes: ["Beans", "Crepes", "Ice cream", "Noodles", "Waffles"], moreWishes: true });
+    // Of whoever wished, no other answer than of one who did not.
+    for (const who of PEOPLE) expect((await ask(f, who))!.wishes).toEqual((await ask(f))!.wishes);
+  });
+
+  it("has a Wish no more once it is on the plan, and again when that Meal goes", async () => {
+    const f = await everybody();
+    await wish(f, "sam", "Pizza");
+    const { meal: planned } = (await f.as.pat.mutation(api.meals.plan, { day: TODAY + 1, slot: "dinner", food: { kind: "words", words: "pizza" } })) as { meal: { mealId: string; version: number } };
+    expect(await ask(f)).toMatchObject({ meals: [{ name: "pizza" }], wishes: [] });
+    await f.as.pat.mutation(api.meals.takeOff, planned);
+    expect(await ask(f)).toMatchObject({ meals: [], wishes: ["pizza"] });
+  });
+
+  it("does not show what a Child asks for until a Parent says yes, on any phone", async () => {
+    const f = await everybody();
+    await meal(f, { day: TODAY });
+    const before = JSON.stringify(await ask(f, "sam"));
+    expect(await f.as.sam.mutation(api.meals.plan, { day: TODAY + 1, slot: "dinner", food: { kind: "words", words: "Pizza" } })).toEqual({ status: "proposed" });
+    for (const who of ["sam", "robin"] as const) expect(JSON.stringify(await ask(f, who))).toBe(before);
+    expect(await ask(f, "pat")).toMatchObject({ meals: [{ name: "Rice" }] });
+    await f.as.alex.mutation(api.proposals.decide, { proposalId: (await f.as.alex.query(api.proposals.pending, {})).entries[0]._id, approve: true });
+    expect(await names(f)).toEqual(["0 dinner Rice", "1 dinner Pizza"]);
+  });
+});
+
 describe("the Shopping List", () => {
   it(`says how many things are on it, up to ${MOST_COUNTED}, and none of what`, async () => {
     const f = await everybody();
@@ -381,10 +469,10 @@ describe("a Parent", () => {
       const f = await family();
       expect(await turn(f, part, false)).toEqual({ status: "applied" });
       expect(await f.as.alex.query(api.meetingParts.settings, {})).toEqual({ off: [part] });
-      for (const who of PEOPLE) for (const [name, { call }] of AREAS) expect([who, name, await call(f.as[who])]).toEqual([who, name, name === part ? null : EXPECTED[name]]);
+      for (const who of PEOPLE) for (const [name, { call }] of AREAS) expect([who, name, await call(f.as[who])]).toEqual([who, name, name === part ? null : expected(name, who)]);
       await turn(f, part, true, "alex");
       expect(await f.as.pat.query(api.meetingParts.settings, {})).toEqual({ off: [] });
-      expect(await CALLS[part].call(f.as.robin)).toEqual(EXPECTED[part]);
+      expect(await CALLS[part].call(f.as.robin)).toEqual(expected(part, "robin"));
     }
   });
 
@@ -408,11 +496,11 @@ describe("a Parent", () => {
 
   it("cannot turn off what this version does not know, and keeps what a later one turned off", async () => {
     const f = await family();
-    expect(await refusal(f.as.pat.mutation(api.meetingParts.change, { part: "meals", isOn: false }))).toBe(NO_SUCH_PART);
-    await f.t.run(async (ctx) => void (await ctx.db.insert("meetingParts", { off: ["meals", "late"] })));
+    expect(await refusal(f.as.pat.mutation(api.meetingParts.change, { part: "photos", isOn: false }))).toBe(NO_SUCH_PART);
+    await f.t.run(async (ctx) => void (await ctx.db.insert("meetingParts", { off: ["photos", "late"] })));
     expect(await f.as.pat.query(api.meetingParts.settings, {})).toEqual({ off: ["late"] });
     await turn(f, "late", true);
-    expect(await f.t.run(async (ctx) => (await ctx.db.query("meetingParts").collect()).map(({ off }) => off))).toEqual([["meals"]]);
+    expect(await f.t.run(async (ctx) => (await ctx.db.query("meetingParts").collect()).map(({ off }) => off))).toEqual([["photos"]]);
   });
 
   it("who leaves changes nothing of it", async () => {
@@ -447,6 +535,7 @@ describe("the week ahead", () => {
       coming: (f) => put(f, "x", { ...everyones(f), dueDay: TODAY }),
       late: (f) => put(f, "x", { ...everyones(f), dueDay: TODAY - 1 }),
       chores: (f) => chore(f, "sam", "done"),
+      meals: (f) => meal(f, { day: TODAY + 1 }),
       shopping: (f) => item(f, "Milk"),
     };
     for (const part of PARTS) {
@@ -570,6 +659,7 @@ describe("a part", () => {
     expect(await tables((ctx, caller) => readComing(ctx, caller, HERE))).toEqual(["meetingParts", "members", "projects", "tasks"]);
     expect(await tables((ctx, caller) => readLate(ctx, caller, HERE))).toEqual(["meetingParts", "members", "projects", "tasks"]);
     expect(await tables(readChores)).toEqual(["chores", "meetingParts", "purchases"]);
+    expect(await tables((ctx, caller) => readMeals(ctx, caller, HERE))).toEqual(["mealWishes", "meals", "meetingParts", "recipes"]);
     expect(await tables(readShopping)).toEqual(["meetingParts", "shoppingItems"]);
   });
 
@@ -582,5 +672,13 @@ describe("a part", () => {
     });
     expect((await callsOf(f, (ctx, caller) => readLate(ctx, caller, HERE))).length).toBeLessThan(60);
     expect((await callsOf(f, (ctx, caller) => readComing(ctx, caller, HERE))).length).toBeLessThan(60);
+  });
+
+  it("reads the Meals and the Recipes of its days alone, of a year of dinners", async () => {
+    const f = await everybody();
+    for (let day = -200; day < 60; day++) await meal(f, { day: TODAY + day, kind: "recipe", words: undefined, recipeId: await recipe(f, `Dish ${day}`) });
+    const calls = await callsOf(f, (ctx, caller) => readMeals(ctx, caller, HERE));
+    expect(calls.filter((table) => table === "recipes")).toHaveLength(DAYS_AHEAD + 1);
+    expect(calls.length).toBeLessThan(15);
   });
 });
