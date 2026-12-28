@@ -281,6 +281,24 @@ describe("seed.preview", () => {
     expect(await recipes()).toEqual(["Red lentil soup", "Sheet-pan chicken"]);
   });
 
+  it("seeds made-up Notes once, of the Members who are there and may write one", async () => {
+    const t = newTest();
+    vi.stubEnv("ALLOW_DEMO_SEED", "true");
+    await t.mutation(internal.seed.preview, {});
+    await t.mutation(internal.seed.preview, {});
+    const notes = async () => await t.run(async (ctx) => (await ctx.db.query("notes").collect()).map(({ title, shownTo }) => [title, shownTo]));
+    const parents = [["Sizes", "everyone"], ["For the sitter", "everyone"], ["What the plumber said", "parents"], ["Ideas for presents", "owner"]];
+    expect(await notes()).toEqual([...parents, ["Books I want to read", "owner"]]);
+    // As a preview from before the Notes is, where Sam may only see them.
+    await t.run(async (ctx) => {
+      for (const { _id } of await ctx.db.query("notes").collect()) await ctx.db.delete("notes", _id);
+      const sam = (await ctx.db.query("members").collect()).find((m) => m.email === "e2e-child@example.org")!;
+      await ctx.db.insert("access", { subjectKind: "member", memberId: sam._id, area: "notes", level: "see" });
+    });
+    await t.mutation(internal.seed.preview, {});
+    expect(await notes()).toEqual(parents);
+  });
+
   it("seeds a made-up agenda and the day of the Meeting once, by the Members who are there and may add to it", async () => {
     const t = newTest();
     vi.stubEnv("ALLOW_DEMO_SEED", "true");

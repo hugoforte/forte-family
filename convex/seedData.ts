@@ -246,6 +246,16 @@ export const DEMO_WISHES: { by: DemoEmail; words: string }[] = [
   { by: "robin@example.org", words: "Pizza with everything" },
 ];
 
+// The made-up Notes, of each way that one is shown. None holds anything like a code: it would
+// be what the page asks nobody to write, and an export with one in it is not kept.
+export const DEMO_NOTES: { owner: DemoEmail; title: string; text: string; shownTo: "owner" | "parents" | "everyone" }[] = [
+  { owner: "e2e-parent@example.org", title: "Sizes", text: "Sam:\n- Shoes 5, wide\n- Coat 12\n\nRobin:\n- Shoes 2\n- Helmet small", shownTo: "everyone" },
+  { owner: "alex@example.org", title: "For the sitter", text: "Bedtimes:\n- Robin at 8, with one story\n- Sam at 9\n\nThe spare blankets are in the hall closet.", shownTo: "everyone" },
+  { owner: "alex@example.org", title: "What the plumber said", text: "Let the water heater alone until spring. Then ask for an offer from two others.", shownTo: "parents" },
+  { owner: "e2e-parent@example.org", title: "Ideas for presents", text: "Robin: a kite\nAlex: the cookbook from the market", shownTo: "owner" },
+  { owner: "e2e-child@example.org", title: "Books I want to read", text: "The one with the lighthouse\nThe second one about the dragons", shownTo: "owner" },
+];
+
 // The made-up agenda of the Family Meeting, and when that is.
 export const DEMO_AGENDA: { addedBy: DemoEmail; text: string; shownTo: "everyone" | "parents" }[] = [
   { addedBy: "robin@example.org", text: "Whose turn is it to pick the movie?", shownTo: "everyone" },

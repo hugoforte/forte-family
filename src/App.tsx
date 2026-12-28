@@ -39,6 +39,8 @@ import { Meetings } from "./pages/Meetings";
 import { MeetingToday } from "./pages/MeetingToday";
 import { ParentsMeeting } from "./pages/ParentsMeeting";
 import { PastMeeting } from "./pages/PastMeeting";
+import { NotePage } from "./pages/Note";
+import { Notes } from "./pages/Notes";
 import { Notifications } from "./pages/Notifications";
 import { More } from "./pages/More";
 import { Activity } from "./pages/Activity";
@@ -170,6 +172,8 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/meetings/today" element={<MeetingToday />} />
           <Route path="/meetings/past/:id" element={<PastMeeting />} />
           <Route path="/meetings/parents" element={<ParentsMeeting viewer={viewer} />} />
+          <Route path="/notes" element={<Notes viewer={viewer} />} />
+          <Route path="/notes/:id" element={<NotePage viewer={viewer} />} />
           <Route path="/reminder" element={<Reminder />} />
           <Route path="/notifications" element={<Notifications viewer={viewer} />} />
           <Route path="/theme" element={<Theme viewer={viewer} />} />

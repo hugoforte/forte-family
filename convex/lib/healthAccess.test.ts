@@ -41,6 +41,8 @@ const OTHER_TABLES = [
   "meetingTasks",
   "meetings",
   "members",
+  "noteTexts",
+  "notes",
   "pointEntries",
   "projectTemplates",
   "projectTemplateTasks",

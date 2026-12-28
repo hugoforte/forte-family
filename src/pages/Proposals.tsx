@@ -9,6 +9,7 @@ import { Empty } from "../design/Empty";
 import { userMessage } from "../lib/errors";
 import { AgendaProposal } from "./AgendaProposal";
 import { HealthProposal } from "./HealthProposal";
+import { NoteProposal } from "./NoteProposal";
 import { RecipeProposal, writesRecipe } from "./RecipeProposal";
 import { TakeBackAsk } from "./TakeBackAsk";
 
@@ -56,6 +57,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                     <ProposalText p={p} />
                     {writesRecipe(p.kind) && <RecipeProposal proposalId={p._id} />}
                     {p.area === "meetings" && <AgendaProposal proposalId={p._id} />}
+                    {p.area === "notes" && <NoteProposal proposalId={p._id} />}
                     {p.area === "health" ? (
                       <OnlyDeclineOnError disabled={deciding !== null} onDecline={() => void run(p._id, false)}>
                         <HealthProposal
@@ -96,6 +98,7 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                     {PROPOSAL_STATUS_NAMES[p.status]}
                     {p.decidedByName ? ` by ${p.decidedByName}` : ""}
                   </p>
+                  {p.area === "notes" && p.status === "pending" && <NoteProposal proposalId={p._id} isMine />}
                   {/* Two alike are told apart by when they were asked. */}
                   {!isParent && p.area === "health" && p.status === "pending" && <TakeBackAsk proposalId={p._id} name={`${p.summary}, ${new Date(p.at).toLocaleString()}`} isReport={p.kind === "document.add"} onTakenBack={setMessage} />}
                 </li>

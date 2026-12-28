@@ -959,6 +959,104 @@ test("a Recipe that a Parent changes meanwhile keeps what a Child typed, and the
   await expect(parent.getByRole("status").filter({ hasText: `The Recipe “${name}” was deleted.` })).toBeVisible();
 });
 
+test("a Note for the Parents is nowhere in what a Child's browser gets until a Parent shows it to everyone, after a question with the Child's name", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const run = Date.now();
+  const [title, words, shown] = [`About school ${run}`, `Talk with the teacher ${run}`, `Snow days ${run}`];
+  const toChild = heard(child);
+  const row = (page: Page, name: string) => page.getByRole("link", { name: new RegExp(`^${name}`) });
+  await child.goto("/notes");
+  await expect(row(child, "For the sitter")).toBeVisible();
+  const add = async (name: string, text: string, seenBy: string) => {
+    await parent.goto("/notes");
+    await parent.getByRole("button", { name: "New Note" }).click();
+    const form = parent.getByRole("form", { name: "New Note" });
+    await form.getByLabel("Title").fill(name);
+    await form.getByLabel("Text").fill(text);
+    await form.getByLabel("Who sees it").selectOption({ label: seenBy });
+    await form.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(parent.getByRole("heading", { level: 1, name })).toBeVisible();
+    cleanUps.push(async () => {
+      await parent.goto("/notes");
+      await parent.getByRole("button", { name: "Show: Not for everyone" }).click();
+      await row(parent, name).click();
+      await parent.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(parent.getByRole("status").filter({ hasText: "Deleted. You can undo it here for 10 minutes." })).toBeVisible();
+    });
+  };
+  await add(title, words, "The Parents");
+  const address = new URL(parent.url()).pathname;
+  // The Child hears of the one that came after it, so of the first one nothing was sent.
+  await add(shown, "Look at the site of the school.", "Everyone");
+  await expect(row(child, shown)).toBeVisible();
+  await child.getByRole("button", { name: "Show: Not for everyone" }).click();
+  await expect(row(child, "Books I want to read")).toBeVisible();
+  await expect(row(child, title)).toHaveCount(0);
+  // By its address it is a Note that there is not.
+  await child.goto(address);
+  await expect(child.getByRole("alert").filter({ hasText: "There is no such Note, or you may not open it" })).toBeVisible();
+  await expectPhoneLayout(child);
+  for (const secret of [title, words]) expect(toChild.filter((frame) => frame.includes(secret))).toEqual([]);
+
+  await parent.goto(address);
+  await expect(parent.getByText("Seen by: The Parents")).toBeVisible();
+  await parent.getByRole("button", { name: "Change", exact: true }).click();
+  const form = parent.getByRole("form", { name: "Change a Note" });
+  await form.getByLabel("Who sees it").selectOption({ label: "Everyone" });
+  let question = "";
+  parent.once("dialog", (dialog) => {
+    question = dialog.message();
+    void dialog.accept();
+  });
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(parent.getByText("Seen by: Everyone")).toBeVisible();
+  expect(question).toMatch(/Sam Example.* will see this Note\. Go on\?$/);
+  await expect(child.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(child.getByText(words)).toBeVisible();
+  await expect(child.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
+});
+
+test("a Child reads who can read their Note before they write it, and what a Child and a Parent write in it at the same time is all kept", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const title = `Things for the trip ${Date.now()}`;
+  await child.goto("/notes");
+  await child.getByRole("button", { name: "New Note" }).click();
+  const add = child.getByRole("form", { name: "New Note" });
+  await expect(add.getByText("Your Parents can read every Note that you write, whatever you choose below.")).toBeVisible();
+  await add.getByLabel("Who sees it").selectOption({ index: 1 });
+  await expect(add.getByText(/Pat Example.* can read it, and nobody else\.$/)).toBeVisible();
+  await expectPhoneLayout(child);
+  await add.getByLabel("Title").fill(title);
+  await add.getByLabel("Text").fill("My headphones");
+  await add.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(child.getByRole("heading", { level: 1, name: title })).toBeVisible();
+
+  await parent.goto(new URL(child.url()).pathname);
+  await parent.getByRole("button", { name: "Change", exact: true }).click();
+  const parents = parent.getByRole("form", { name: "Change a Note" });
+  await parents.getByLabel("Text").fill("My headphones\nA warm sweater");
+  await child.getByRole("button", { name: "Change", exact: true }).click();
+  const childs = child.getByRole("form", { name: "Change a Note" });
+  await childs.getByLabel("Text").fill("My headphones\nThe blue game");
+  await childs.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(child.getByText("The blue game")).toBeVisible();
+
+  await expect(parents.getByLabel("Text")).toHaveValue("My headphones\nA warm sweater");
+  await expectPhoneLayout(parent);
+  await parents.getByRole("button", { name: "Load the current version" }).click();
+  await expect(parents.getByLabel("Text")).toHaveValue("My headphones\nThe blue game\n\nWhat you wrote:\nMy headphones\nA warm sweater");
+  await parents.getByLabel("Text").fill("My headphones\nThe blue game\nA warm sweater");
+  await parents.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(child.getByText("A warm sweater")).toBeVisible();
+
+  // A Parent deletes it, and only that Parent can undo it.
+  await parent.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(child.getByRole("alert").filter({ hasText: "There is no such Note, or you may not open it" })).toBeVisible();
+  await expect(parent.getByRole("status").filter({ hasText: "Deleted. You can undo it here for 10 minutes." })).toBeVisible();
+});
+
 test("a Child's Wish is the first thing a Parent can plan, and two who plan the same dinner overwrite nothing", async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const other = await signedIn("parent");

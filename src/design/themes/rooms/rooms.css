@@ -108,6 +108,8 @@ html[data-ff-theme="rooms"]:has(.shell[data-area="food"]),
 html[data-ff-theme="rooms"] [data-area="food"] { --tone: #4d7c0f; }
 html[data-ff-theme="rooms"]:has(.shell[data-area="meetings"]),
 html[data-ff-theme="rooms"] [data-area="meetings"] { --tone: #7e22ce; }
+html[data-ff-theme="rooms"]:has(.shell[data-area="notes"]),
+html[data-ff-theme="rooms"] [data-area="notes"] { --tone: #57534e; }
 html[data-ff-theme="rooms"]:has(.shell[data-area="proposals"]),
 html[data-ff-theme="rooms"] [data-area="proposals"] { --tone: #a16207; }
 /* The house's other rooms share one slate. */

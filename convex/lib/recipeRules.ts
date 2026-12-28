@@ -24,9 +24,9 @@ export const MAX_FINDS = 2_000;
 export type RecipeFields = { name: string; servings?: string; time?: string; link?: string; ingredients: string; steps: string };
 
 const LINE_ENDS = /\r\n|[\r\v\f\u0085\u2028\u2029]/g;
-const oneLine = (raw: string) => raw.normalize("NFC").replace(/\s+/g, " ").trim();
+export const oneLine = (raw: string) => raw.normalize("NFC").replace(/\s+/g, " ").trim();
 
-const textOf = (raw: string) => raw.normalize("NFC").replace(LINE_ENDS, "\n").replace(/^\s*\n/, "").trimEnd();
+export const typedText = (raw: string) => raw.normalize("NFC").replace(LINE_ENDS, "\n").replace(/^\s*\n/, "").trimEnd();
 
 export function parseRecipe(raw: unknown): RecipeFields {
   const args = asObject(raw);
@@ -45,7 +45,7 @@ export function parseRecipe(raw: unknown): RecipeFields {
   const [rawIngredients, rawSteps] = [args.ingredients ?? "", args.steps ?? ""];
   if (typeof rawIngredients !== "string") throw new ConvexError("The Ingredients must be text");
   if (typeof rawSteps !== "string") throw new ConvexError("The steps must be text");
-  const [ingredients, steps] = [textOf(rawIngredients), textOf(rawSteps)];
+  const [ingredients, steps] = [typedText(rawIngredients), typedText(rawSteps)];
   if (ingredients.length > MAX_INGREDIENTS) throw new ConvexError(`The Ingredients are at most ${MAX_INGREDIENTS} characters`);
   if (steps.length > MAX_STEPS) throw new ConvexError(`The steps are at most ${MAX_STEPS} characters`);
   return { name, ...(serves !== "" && { servings: serves }), ...(time !== "" && { time }), ...(link !== undefined && { link }), ingredients, steps };
@@ -79,11 +79,11 @@ const searchWords = (text: string): string[] => text.normalize("NFD").replace(AC
 
 // The words of the Ingredients, each once and without the numbers, as many as there is
 // room for. They are kept beside the name, so that a search reads no whole Recipe.
-export function findsOf(ingredients: string): string {
+export function findsOf(ingredients: string, max = MAX_FINDS): string {
   let finds = "";
   for (const word of new Set(searchWords(ingredients).filter((word) => /\p{L}/u.test(word)))) {
     const longer = finds === "" ? word : `${finds} ${word}`;
-    if (longer.length > MAX_FINDS) break;
+    if (longer.length > max) break;
     finds = longer;
   }
   return finds;

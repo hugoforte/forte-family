@@ -143,6 +143,9 @@ const SENDS: Record<string, (w: World) => Args[]> = {
   ),
   ...Object.fromEntries(["meals.plan", "meals.change", "meals.move", "meals.wish", "recipes.add", "recipes.change", "shopping.add", "shopping.change", "shopping.bringIn"].map((name) => [name, FOOD])),
   "recipePages.read": () => [{ link: "" }],
+  // What a Note gives away is in notes.test.ts.
+  "notes.add": () => [{ title: "x", shownTo: "everyone", key: "key-new-1" }],
+  "notes.change": ({ hidden }) => [{ noteId: hidden.task, version: 1, title: "x", shownTo: "everyone" }],
 };
 
 // The value of one argument, by what the function says that it takes: each of what the
@@ -229,7 +232,7 @@ afterEach(() => {
 
 describe("a Child, by any public function of the app", () => {
   it("each function is called with something", () => {
-    expect(functions.length).toBeGreaterThan(190);
+    expect(functions.length).toBeGreaterThan(198);
     expect(functions.map(({ name }) => name)).toEqual(expect.arrayContaining(["parentsMeeting.now", "familyMeeting.now", "tasks.list", "proposals.mine", "activity.recent", "health.latest", "members.linkCurrentMember"]));
     expect(functions.filter(({ takes }) => takes.type === "any").map(({ name }) => name).sort()).toEqual(Object.keys(SENDS).sort());
   });
