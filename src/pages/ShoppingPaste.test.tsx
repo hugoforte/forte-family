@@ -166,7 +166,7 @@ describe("a pasted list", () => {
     expect(calls("takeBack")).toHaveLength(1);
     expect(onIt()).toEqual(["Milk"]);
     expect(shop.items.find((one) => one._id === "tea")).toMatchObject({ status: "away", timesBought: 5 });
-    expect(statuses()).toContain("2 Items of your list are off the Shopping List again. Somebody got, changed or took off the other 1 since.");
+    expect(statuses()).toContain("2 Items of your list are off the Shopping List again. Somebody got, changed or took off the other 1 since, or needs it for other Meals.");
     expect(has("Take them back")).toBe(false);
   });
 

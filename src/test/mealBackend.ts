@@ -12,7 +12,7 @@ type Dish = { kind: string; recipeId?: string; words?: string };
 export type StoredMeal = MealPlace & Dish & Eating & { _id: string; version: number; plannedBy?: string; byAgent?: boolean; wishedBy?: string[] };
 export type StoredWish = Dish & { _id: string; memberId: string };
 // What was put on the Shopping List for a Meal, by the id of the Meal, with the time before.
-export type StoredMark = { recipeId: string; print: string; at: number; listedAs?: string; was?: StoredMark };
+export type StoredMark = { recipeId: string; print: string; at: number; listedAs?: string[]; was?: StoredMark };
 export const kitchen = { meals: [] as StoredMeal[], wishes: [] as StoredWish[], marks: {} as Record<string, StoredMark> };
 export const FAMILY = [dana, kim, theo, mia];
 
@@ -27,7 +27,7 @@ export function startKitchen({ meals = [], wishes = [], recipes = [], items = []
   made = 0;
   Object.assign(kitchen, { meals, wishes, marks: {} });
   shop.answers["members:list"] = FAMILY.map(({ _id, name, role }) => ({ _id, name, role }));
-  Object.assign(mealPart, { answer, apply, list, unlist });
+  Object.assign(mealPart, { answer, apply, list, unlist, last: lastListed });
 }
 
 // --- On the Shopping List. -------------------------------------------------------
@@ -48,8 +48,12 @@ const needsNow = (first: number) =>
       return { _id: one._id, day: one.day, slot: one.slot, name: nameOf(one), needs, listed: mark && { at: mark.at, isSame: mark.print === needs?.print } };
     });
 
+// The last press, also when its Meals are off the plan by now.
+const lastListed = () => Object.values(kitchen.marks).reduce<number | undefined>((last, { at }) => Math.max(last ?? at, at), undefined);
+
 // The Meals as the page saw them, or none of them; what this gives back marks them.
-function list(meals: readonly ToList[], at: number): () => ListedMeal[] {
+function list(meals: readonly ToList[], now: number): () => ListedMeal[] {
+  const at = Math.max(now, (lastListed() ?? 0) + 1);
   const seen = meals.map(({ mealId, print, listedAt }) => {
     const one = kitchen.meals.find(({ _id }) => _id === mealId);
     if (!one || needsOf(one)?.print !== print || markOf(one)?.at !== listedAt) throw new ConvexError(LOOK_AGAIN);
@@ -65,9 +69,14 @@ function list(meals: readonly ToList[], at: number): () => ListedMeal[] {
 const LOOK_AGAIN = "A Meal changed just now, or somebody else put it on the list. Look at it again, then press once more";
 // As they were before that press, but for those that a later one put there again.
 function unlist(meals: readonly ListedMeal[]): number {
-  const pressOf = ([id, { listedAs }]: [string, StoredMark]) => meals.find(({ mealId }) => mealId === id || mealId === listedAs)?.at;
+  const pressOf = ([id, { listedAs }]: [string, StoredMark]) => meals.find(({ mealId }) => mealId === id || listedAs?.includes(mealId))?.at;
   const marks = Object.entries(kitchen.marks);
-  kitchen.marks = Object.fromEntries(marks.flatMap(([id, mark]) => (pressOf([id, mark]) !== mark.at ? [[id, mark]] : mark.was ? [[id, mark.was]] : [])));
+  const left = ([id, mark]: [string, StoredMark]): [string, StoredMark][] => {
+    const at = pressOf([id, mark]);
+    if (at !== mark.at) return [[id, at !== undefined && mark.was?.at === at ? { ...mark, was: undefined } : mark]];
+    return mark.was ? [[id, mark.was]] : [];
+  };
+  kitchen.marks = Object.fromEntries(marks.flatMap(left));
   return marks.filter((mark) => mark[1].at > (pressOf(mark) ?? Infinity)).length;
 }
 
@@ -97,7 +106,7 @@ function answer(name: string, args: Record<string, unknown>, isOff: boolean): un
     return { wishes, add: decideItem(viewer, "add") };
   }
   const first = args.first as number;
-  if (name === "meals:needs") return { meals: needsNow(first), mayList: mayTick(viewer) };
+  if (name === "meals:needs") return { meals: needsNow(first), lastListed: lastListed(), mayList: mayTick(viewer) };
   const meals = kitchen.meals
     .filter((one) => one.day >= first && one.day < first + PLAN_DAYS)
     .map(({ eaters, wishedBy, plannedBy, byAgent = false, ...one }) => ({ ...one, words: undefined, name: nameOf(one), eaters: people(eaters), wishedBy: people(wishedBy), plannedBy: people(plannedBy ? [plannedBy] : [])[0], byAgent, isListed: markOf(one) !== undefined }));
@@ -154,7 +163,7 @@ function apply(name: string, raw: unknown): unknown {
     kitchen.meals = [...kitchen.meals, { ...place, ...dish, ...who, _id, version: 1, plannedBy: viewer.memberId, wishedBy: fulfill(dish) }];
     if (args.was && kitchen.marks[args.was] && !kitchen.meals.some((one) => one._id === args.was)) {
       const { [args.was]: mark, ...others } = kitchen.marks;
-      kitchen.marks = { ...others, [_id]: { ...mark, listedAs: mark.listedAs ?? args.was } };
+      kitchen.marks = { ...others, [_id]: { ...mark, listedAs: [...(mark.listedAs ?? []), args.was] } };
     }
     return { status: "applied", meal: { mealId: _id, version: 1 } };
   }

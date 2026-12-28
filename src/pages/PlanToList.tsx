@@ -44,9 +44,9 @@ function Meals() {
         </Link>
       </>
     );
-  // The last press of anyone. Taken back, it is the one before, whose ticks count again.
-  const batch = plan.meals.reduce<number | undefined>((last, { listed }) => (listed && listed.at > (last ?? 0) ? listed.at : last), undefined);
-  return <Chosen meals={meals} list={list} today={today} end={nextDinner(now, zone).day + WEEK_DAYS} batch={batch} />;
+  // The backend knows the last press, and not this page: the Meals of that one may be over
+  // by now, off the plan, or on a day that is not here.
+  return <Chosen meals={meals} list={list} today={today} end={nextDinner(now, zone).day + WEEK_DAYS} batch={plan.lastListed ?? 0} />;
 }
 
 // --- The words for a Meal. -------------------------------------------------------
@@ -79,7 +79,7 @@ const keyOf = ({ _id, listed }: MealNeeds) => `${_id} ${listed?.at ?? ""}`;
 
 // Without a word from somebody, the Meals before `end`: the days that "Plan the week"
 // goes through.
-function Chosen({ meals, list, today, end, batch }: { meals: MealNeeds[]; list: ShoppingList; today: number; end: number; batch: number | undefined }) {
+function Chosen({ meals, list, today, end, batch }: { meals: MealNeeds[]; list: ShoppingList; today: number; end: number; batch: number }) {
   const pages = useRecipePages();
   const { isBringing } = useShoppingChanges();
   const [isChoosing, setChoosing] = useState(false);

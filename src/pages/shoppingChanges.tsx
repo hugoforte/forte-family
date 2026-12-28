@@ -50,10 +50,10 @@ type Typed = { name: string; amount: string };
 // taken back.
 type Came = Pick<FunctionReturnType<typeof api.shopping.bringIn>, "came" | "meals">;
 // Of the Ingredients of a Recipe or of Meals. `meals` are those of the Meal Plan that they
-// are for, and `onList` the Items there that these count on. `notAdded` has the amounts
-// that the page saw the list would not take, and `cut` the things whose amount an Item does
-// not hold all of.
-type About = { meals?: readonly ToList[]; onList?: BringIn["onList"]; notAdded?: readonly Kept[]; cut?: readonly string[] };
+// are for, `onList` the Items there that these count on, and `listedLast` is there when they
+// count on something at home (BringIn). `notAdded` has the amounts that the page saw the
+// list would not take, and `cut` the things whose amount an Item does not hold all of.
+type About = { meals?: readonly ToList[]; onList?: BringIn["onList"]; listedLast?: number; notAdded?: readonly Kept[]; cut?: readonly string[] };
 
 type State = {
   held: ReadonlyMap<string, Held>;
@@ -136,9 +136,10 @@ const arrivedText = ({ came, there, amended, over, kept, meals }: FunctionReturn
     ...(amended > 0 ? [`${amended} that ${amended === 1 ? "was there got its amount" : "were there got their amounts"}.`] : []),
     ...(there > 0 ? [`${there} ${there === 1 ? "was" : "were"} there already.`] : []),
     // Whoever shops sees only what the list has, so this is the last time that it is said.
-    ...(stays !== "" ? [`Not added, because the list has an amount already: ${stays}. Change it there if that is too little.`] : []),
-    ...(cut.length > 0 ? [`Not all of the amount fits for ${cut.join(", ")}: add the rest there yourself.`] : []),
-    ...(over > 0 ? [`For ${over} there was no room.${isPasted(from) ? " Your list is still here." : from === PLAN_LIST_PATH ? " The Meals stay here until all of it is on the list." : ""}`] : []),
+    // Why not is one of two: it has an amount, or this Member may not give it one.
+    ...(stays !== "" ? [`Not added to what the list has already: ${stays}. Change it there if that is too little.`] : []),
+    ...(cut.length > 0 ? [`Not all of the amount fits for ${cut.join(", ")}: add the rest there yourself${from === PLAN_LIST_PATH ? ", then press once more. The Meals stay here until then" : ""}.`] : []),
+    ...(over > 0 ? [`For ${over} there was no room.${isPasted(from) ? " Your list is still here." : from === PLAN_LIST_PATH && cut.length === 0 ? " The Meals stay here until all of it is on the list." : ""}`] : []),
   ].join(" ");
 };
 // Of the Meals of a press that is taken back, those that somebody put on the list since.
@@ -333,8 +334,8 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         put({ bringing: from, arrived: null, news: null, problem: null });
         // Sent twice it would put nothing there twice: the server knows an Item by its
         // words, and takes all of the list at once.
-        const { meals, onList } = about;
-        send.current.bringIn({ items, ...(meals && { meals: [...meals] }), ...(onList && { onList }) }).then(
+        const { meals, onList, listedLast } = about;
+        send.current.bringIn({ items, ...(meals && { meals: [...meals] }), ...(onList && { onList }), ...(listedLast !== undefined && { listedLast }) }).then(
           (answer) => put({ bringing: null, arrived: { came: answer.came, meals: answer.meals, from }, news: arrivedText({ ...answer, over: over + answer.over }, from, about), ...(isPasted(from) && over + answer.over === 0 && { pasted: "" }) }),
           (err: unknown) => put({ bringing: null, problem: `${isPasted(from) ? "Your list is" : "The Ingredients are"} not on the Shopping List. ${userMessage(err)}` }),
         );
@@ -343,11 +344,12 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         const { arrived, bringing } = now.current;
         if (!arrived || bringing !== null) return;
         const { came, meals, from } = arrived;
-        const whose = isPasted(from) ? "your list" : meals.length > 1 ? "these Meals" : meals.length === 1 ? "that Meal" : "the Recipe";
+        // Without one, these are Meals of which not everything came on the list.
+        const whose = isPasted(from) ? "your list" : from !== PLAN_LIST_PATH ? "the Recipe" : meals.length === 1 ? "that Meal" : "these Meals";
         put({ bringing: from, news: null, problem: null });
         send.current.takeBack({ came, ...(meals.length > 0 && { meals }) }).then(
           ({ gone, stays, mealsStay }) => {
-            const items = `${itemsText(gone)} of ${whose} ${gone === 1 ? "is" : "are"} off the Shopping List again.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since.` : ""}`;
+            const items = `${itemsText(gone)} of ${whose} ${gone === 1 ? "is" : "are"} off the Shopping List again.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since, or needs ${stays === 1 ? "it" : "them"} for other Meals.` : ""}`;
             const isNothing = came.length === 0 && mealsStay > 0 && mealsStay === meals.length;
             const news = [came.length > 0 ? items : isNothing ? "" : "Taken back.", mealsStayText(mealsStay, meals.length)].filter(Boolean).join(" ");
             put({ bringing: null, arrived: null, news });

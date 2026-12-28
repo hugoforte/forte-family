@@ -70,7 +70,8 @@ type Props = {
   list: ShoppingList;
   // The Meals that these are for, which are on the list from then on.
   meals?: readonly ToList[];
-  // Another one for the Meals after these, for which other things are at home.
+  // When Meals went on the list last, whoever put them there. These used up what was at
+  // home, so a tick counts for as long as this is what it was then.
   batch?: number;
   // Which of them want a thing, once somebody asks.
   wantsOf?: (thing: Thing) => string;
@@ -113,11 +114,14 @@ export function AtHome({ whose, from, sources, list, meals = [], batch, wantsOf,
     const sent = [...coming, ...getting];
     const notAdded = same.filter(isNotAdded).map((line): Kept => ({ name: line.name, there: amountThere(line), amount: line.amount! }));
     const cut = sent.filter(({ isCut }) => isCut).map(({ name }) => name);
-    // Where something has no room, the Meals stay here, for the next time.
-    const isAll = over.length === 0 && meals.length > 0;
+    // Where something has no room, or not all of its amount, the Meals stay here until
+    // somebody presses once more.
+    const isAll = over.length + cut.length === 0 && meals.length > 0;
     // They count on what is there: once they are on the list, nobody looks again.
     const onList = same.flatMap((line) => itemThere(line) ?? []).map(({ _id, version }) => ({ itemId: _id, version }));
-    bringIn(sent.map(({ name, amount }): ItemFields => ({ name, ...(amount !== undefined && { amount }) })), over.length, from, { notAdded, cut, ...(isAll && { meals, onList }) });
+    // Somebody else may use up what is at home while this is on its way.
+    const countsOnHome = things.some((line) => !has(same, line) && isHome(line));
+    bringIn(sent.map(({ name, amount }): ItemFields => ({ name, ...(amount !== undefined && { amount }) })), over.length, from, { notAdded, cut, ...(isAll && { meals, onList, ...(countsOnHome && { listedLast: batch }) }) });
   }
 
   function noteOf(line: Line): string {

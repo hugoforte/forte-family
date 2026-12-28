@@ -101,6 +101,7 @@ export const mealPart: {
   apply?: (name: string, args: unknown) => unknown;
   list?: (meals: readonly ToList[], at: number) => () => ListedMeal[];
   unlist?: (meals: readonly ListedMeal[]) => number;
+  last?: () => number | undefined;
 } = {};
 
 export const viewerNow = (): Viewer => ({ kind: "member", memberId: shop.viewer._id, role: shop.viewer.role, level: shop.viewer.role === "parent" ? "act" : shop.level });
@@ -176,7 +177,7 @@ export function recipeElsewhere(_id: string, over: Partial<StoredRecipe> | null)
 }
 
 type Seen = { itemId: string; version: number };
-type Asked = Seen & { got: boolean; gotAt?: number; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: Seen[]; meals?: unknown[]; onList?: Seen[] };
+type Asked = Seen & { got: boolean; gotAt?: number; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: Seen[]; meals?: unknown[]; onList?: Seen[]; listedLast?: number };
 function apply(name: string, args: Asked): unknown {
   if (name.startsWith("recipes:")) return applyToRecipe(name, args);
   if (name.startsWith("meals:")) return mealPart.apply?.(name, args);
@@ -217,6 +218,8 @@ function apply(name: string, args: Asked): unknown {
     const mark = args.meals && mealPart.list!(args.meals as ToList[], Date.now());
     const isThere = ({ itemId, version }: Seen) => shop.items.some((one) => one._id === itemId && one.version === version && one.status === "open");
     if (!(args.onList ?? []).every(isThere)) throw new ConvexError("Something that these Meals need left the Shopping List or changed there just now. Look at it again, then press once more");
+    if ((mealPart.last?.() ?? 0) > (args.listedLast ?? Infinity)) throw new ConvexError("Somebody put other Meals on the list just now, which may need what is at home too. Look at it again, then press once more");
+    const needed = new Set((args.onList ?? []).map(({ itemId }) => itemId));
     for (const fields of parseItems(args, args.meals ? 0 : 1)) {
       const same = shop.items.find((one) => one.words === wordsOf(fields.name));
       if (same?.status === "open" && takesAmount(same, fields) && decideItem(viewerNow(), "change", same) === "allow") {
@@ -224,6 +227,7 @@ function apply(name: string, args: Asked): unknown {
         amended++;
       } else if (same?.status === "open") {
         there++;
+        needed.add(same._id);
         if (fields.amount !== undefined) kept.push({ name: same.name, there: same.amount, amount: fields.amount });
       } else if (shop.items.filter(({ status }) => status === "open").length >= MAX_OPEN_ITEMS) over++;
       else {
@@ -232,7 +236,10 @@ function apply(name: string, args: Asked): unknown {
         came.push({ itemId: shop.items.at(-1)!._id, version: item.version });
       }
     }
-    return { came, there, amended, over, kept, meals: over > 0 ? [] : (mark?.() ?? []) };
+    const meals = over > 0 ? [] : (mark?.() ?? []);
+    // As in the backend: these Meals need it too, so an earlier press does not take it back.
+    if (meals.length > 0) shop.items = shop.items.map((one) => (needed.has(one._id) ? { ...one, version: one.version + 1 } : one));
+    return { came, there, amended, over, kept, meals };
   }
   if (name === "shopping:takeBack") {
     const gone = args.came.flatMap(({ itemId, version }) => shop.items.filter((one) => one._id === itemId && one.version === version && one.status === "open" && one.addedBy === by));

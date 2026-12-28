@@ -187,6 +187,12 @@ const MAX_MARKS = 500;
 const allMarks = async (ctx: QueryCtx) => new Map((await ctx.db.query("mealsListed").take(MAX_MARKS)).map((mark) => [mark.mealId, mark]));
 // Of a Meal that has other food since, what was put on the list was for something else.
 const isOfNow = (mark: Pick<Mark, "recipeId"> | undefined, { recipeId }: Pick<Meal, "recipeId">) => mark !== undefined && mark.recipeId === recipeId;
+// When Meals went on the list last. What was at home before is used up by them, until that
+// is taken back: only that makes this an earlier one. So it goes by each mark there is,
+// also of a Meal that is over, off the plan or another one by now, and a mark is cleared
+// away only when there is a later one.
+const lastOf = (marks: Iterable<Mark>): number | undefined => [...marks].reduce<number | undefined>((last, { at }) => Math.max(last ?? at, at), undefined);
+export const lastListed = async (ctx: QueryCtx) => lastOf((await allMarks(ctx)).values());
 
 type MealNeeds = Scale & RecipeNeeds & { recipeId: Mark["recipeId"]; print: string };
 
@@ -220,6 +226,7 @@ export async function readNeeds(ctx: QueryCtx, caller: Caller, first: number) {
       const listed = mark && isOfNow(mark, rows[i]) ? { at: mark.at, isSame: mark.print === need?.print } : undefined;
       return { _id, day, slot, name, needs: need, listed };
     }),
+    lastListed: lastOf(marks.values()),
     mayList: mayTick(await viewerOf(ctx, caller)),
   };
 }
@@ -255,14 +262,16 @@ const markOf = async (ctx: QueryCtx, mealId: Id<"meals">): Promise<Mark | null> 
 
 const idsOf = (mark: Mark | null) => (mark?.listedAs ? { listedAs: mark.listedAs } : {});
 
-// They are on the Shopping List now.
-export async function markListed(ctx: MutationCtx, seen: readonly Seen[], at: number): Promise<ListedMeal[]> {
+// They are on the Shopping List now. No two presses have the same time, which tells them
+// apart.
+export async function markListed(ctx: MutationCtx, seen: readonly Seen[], now: number): Promise<ListedMeal[]> {
+  const at = Math.max(now, ((await lastListed(ctx)) ?? 0) + 1);
   for (const { meal, needs, mark } of seen) {
     const row = { ...idsOf(mark), mealId: meal._id, recipeId: needs.recipeId, print: needs.print, at };
     if (mark) await ctx.db.replace("mealsListed", mark._id, { ...row, was: { recipeId: mark.recipeId, print: mark.print, at: mark.at } });
     else await ctx.db.insert("mealsListed", row);
   }
-  await clearMarks(ctx, at);
+  await clearMarks(ctx, now);
   return seen.map(({ meal }) => ({ mealId: meal._id, at }));
 }
 
@@ -270,11 +279,12 @@ export async function markListed(ctx: MutationCtx, seen: readonly Seen[], at: nu
 async function keepListed(ctx: MutationCtx, was: string, mealId: Id<"meals">): Promise<void> {
   const id = ctx.db.normalizeId("meals", was);
   const mark = id && (await markOf(ctx, id));
-  if (mark && !(await ctx.db.get("meals", id))) await ctx.db.patch("mealsListed", mark._id, { mealId, listedAs: mark.listedAs ?? mark.mealId });
+  if (mark && !(await ctx.db.get("meals", id))) await ctx.db.patch("mealsListed", mark._id, { mealId, listedAs: [...(mark.listedAs ?? []), mark.mealId] });
 }
 
-// Of Meals that are over, and of those that went from the plan and did not come back.
-const COMES_BACK_MS = 24 * 60 * 60_000;
+// Of Meals that are over, and of those off the plan that would be: until then somebody can
+// bring one back. The page puts Meals of the next PLAN_DAYS on the list.
+const COMES_BACK_MS = (PLAN_DAYS + 2) * 24 * 60 * 60_000;
 async function clearMarks(ctx: MutationCtx, now: number): Promise<void> {
   for (const { _id, mealId, at } of (await allMarks(ctx)).values()) {
     const meal = await ctx.db.get("meals", mealId);
@@ -283,15 +293,17 @@ async function clearMarks(ctx: MutationCtx, now: number): Promise<void> {
 }
 
 // One press is taken back: its Meals are as they were before it, unless a later press put
-// them on the list again. How many that is, is what this gives back.
+// them on the list again. How many that is, is what this gives back. Once that one is taken
+// back too, such a Meal is new: the Items of both are off the list.
 export async function takeBackListed(ctx: MutationCtx, listed: readonly ListedMeal[]): Promise<number> {
   if (listed.length > MAX_TO_LIST) throw new ConvexError("Expected the ids of Meals");
   if (listed.length === 0) return 0;
   const marks = [...(await allMarks(ctx)).values()];
   let stay = 0;
   for (const { mealId, at } of listed) {
-    const mark = marks.find((one) => one.mealId === mealId || one.listedAs === mealId);
+    const mark = marks.find((one) => one.mealId === mealId || one.listedAs?.some((id) => id === mealId));
     if (mark && mark.at > at) stay++;
+    if (mark?.was?.at === at) await ctx.db.patch("mealsListed", mark._id, { was: undefined });
     if (mark?.at !== at) continue;
     if (mark.was) await ctx.db.replace("mealsListed", mark._id, { ...idsOf(mark), mealId: mark.mealId, ...mark.was });
     else await ctx.db.delete("mealsListed", mark._id);

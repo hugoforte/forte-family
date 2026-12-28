@@ -67,8 +67,10 @@ export function useOtherRecipe(whose: string): string | null {
 // `news` is what came of a change, and `at` the address of the page that says it.
 // `atHome` has the things of one Recipe, or of the Meals on their way to the Shopping List
 // (`whose`), as they were when somebody ticked them, and which of those Meals somebody
-// took in or left out. What was at home for some Meals is used up by them: `batch` tells
-// their ticks from those for the Meals of the next press.
+// took in or left out. What was at home is used up once Meals went on the list, these or
+// somebody else's: `batch` is the last such press that there was at the tick (lastListed in
+// convex/lib/meals.ts), and with another one the tick does not count. When that press is
+// taken back it is the one before again, and so the ticks of before count.
 type Ticked = Pick<Thing, "name" | "amount" | "wants"> & { batch?: number };
 type State = { search: string; atHome: { whose: string; things: readonly Ticked[]; picked: Readonly<Record<string, boolean>> } | null; news: { at: string; message: Message } | null };
 // What became of "Read it" in the form of a new Recipe: under way, the site that the

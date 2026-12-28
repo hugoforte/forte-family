@@ -10,7 +10,7 @@ import type { AccessLevel } from "./lib/accessRules";
 import { MAX_SERVED, MAX_TO_LIST, SLOTS, type Eating, type Food, type ToList } from "./lib/mealRules";
 import { LOOK_AGAIN, readNeeds, readPlan } from "./lib/meals";
 import { MAX_INGREDIENTS, MAX_STEPS } from "./lib/recipeRules";
-import { bringIn, LIST_CHANGED } from "./lib/shopping";
+import { bringIn, HOME_CHANGED, LIST_CHANGED } from "./lib/shopping";
 import { MAX_ITEMS, MAX_OPEN_ITEMS, type ItemFields } from "./lib/shoppingRules";
 import { everybody, NOW, refusal, TODAY, type Family, type Person } from "./test.tasks";
 
@@ -192,18 +192,20 @@ describe("a Meal on the Shopping List", () => {
     expect((await marks(f))[0].was).toBeUndefined();
   });
 
-  it("is forgotten once it is over, and once it did not come back to the plan for a day", async () => {
+  it("is forgotten once it is over, and off the plan once it would be", async () => {
     const f = await family();
-    await bring(f, await shown(f, f.soup, f.more));
-    await f.as.pat.mutation(api.meals.takeOff, { mealId: f.more, version: 1 });
-    vi.setSystemTime(NOW + DAY - 60_000);
-    const third = await plan(f, WED, { kind: "recipe", recipeId: f.recipeId });
+    const last = await plan(f, MON + 13, { kind: "recipe", recipeId: f.recipeId });
+    await bring(f, await shown(f, f.soup, last));
+    vi.setSystemTime(NOW + 11 * DAY);
+    await f.as.pat.mutation(api.meals.takeOff, { mealId: last, version: 1 });
+    const third = await plan(f, MON + 13, { kind: "recipe", recipeId: f.recipeId });
     await bring(f, await shown(f, third));
-    expect((await marks(f)).map(({ mealId }) => mealId)).toEqual([f.soup, f.more, third]);
-    vi.setSystemTime(NOW + 2 * DAY);
-    const fourth = await plan(f, WED + 1, { kind: "recipe", recipeId: f.recipeId });
-    await bring(f, await shown(f, fourth));
-    expect((await marks(f)).map(({ mealId }) => mealId)).toEqual([third, fourth]);
+    // It can come back: it was put on the list long ago, and is still ahead.
+    expect((await marks(f)).map(({ mealId }) => mealId)).toEqual([last, third]);
+    vi.setSystemTime(NOW + 17 * DAY);
+    const fourth = await plan(f, MON + 18, { kind: "recipe", recipeId: f.recipeId });
+    await bring(f, (await f.as.pat.query(api.meals.needs, { first: MON + 17 })).meals.map(({ _id, needs }) => ({ mealId: _id, print: needs!.print })));
+    expect((await marks(f)).map(({ mealId }) => mealId)).toEqual([fourth]);
   });
 
   it("says nothing of who put it there", async () => {
@@ -278,6 +280,39 @@ describe("one press", () => {
     expect(await refusal(press([{ itemId: "no such id", version: 1 }]))).toBe(LIST_CHANGED);
     await press([{ itemId: _id, version }]);
     expect(await listedOf(f)).toEqual(["listed", "new"]);
+  });
+
+  it("is the last one that anybody knows of until it is taken back, whatever becomes of its Meals", async () => {
+    const f = await family();
+    const last = async (first = MON) => (await f.as.pat.query(api.meals.needs, { first })).lastListed;
+    expect(await last()).toBeUndefined();
+    const [first] = (await bring(f, await shown(f, f.soup))).meals;
+    expect(await last()).toBe(first.at);
+    // In the same moment it is another one all the same.
+    const second = await bring(f, await shown(f, f.more), []);
+    expect(second.meals[0].at).toBeGreaterThan(first.at);
+    expect(await last()).toBe(second.meals[0].at);
+    expect(await last(MON + 2)).toBe(second.meals[0].at);
+    await f.as.pat.mutation(api.meals.change, { mealId: f.more, version: 1, food: { kind: "leftovers" } });
+    expect(await last()).toBe(second.meals[0].at);
+    await f.as.pat.mutation(api.meals.takeOff, { mealId: f.more, version: 2 });
+    expect(await last()).toBe(second.meals[0].at);
+    await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals: second.meals });
+    expect(await last()).toBe(first.at);
+  });
+
+  it("puts nothing there when it counts on what is at home, and other Meals went on the list since", async () => {
+    const f = await family();
+    const [soup, more] = await shown(f, f.soup, f.more);
+    const press = async (meals: ToList[], listedLast?: unknown) => await f.as.pat.mutation(api.shopping.bringIn, { items: [], meals, listedLast } as never);
+    const { lastListed } = await needsOf(f);
+    expect(lastListed).toBeUndefined();
+    await press([soup], 0);
+    expect(await refusal(press([more], 0))).toBe(HOME_CHANGED);
+    expect(await refusal(press([more], "Soup-word"))).not.toMatch(/soup|no refusal/i);
+    expect(await listedOf(f)).toEqual(["listed", "new"]);
+    await press([more], (await needsOf(f)).lastListed);
+    expect(await listedOf(f)).toEqual(["listed", "listed"]);
   });
 
   it("answers which amounts the list did not take, because it has its own", async () => {
@@ -373,11 +408,42 @@ describe("a press that is taken back", () => {
     const later = await bring(f, await shown(f, back), [], "alex");
     expect(await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals })).toMatchObject({ mealsStay: 1 });
     expect(await listedOf(f)).toEqual(["listed", "new"]);
-    // Once that is taken back, the first one can be too.
+    // Once that is taken back too, nothing is on the list for it.
     await f.as.alex.mutation(api.shopping.takeBack, { came: [], meals: later.meals });
-    expect(await listedOf(f)).toEqual(["changed", "new"]);
-    await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals });
     expect(await marks(f)).toEqual([]);
+  });
+
+  it("finds it by each id that it had, also when a press came between", async () => {
+    const f = await family();
+    const again = async (mealId: Id<"meals">) => {
+      await f.as.alex.mutation(api.meals.takeOff, { mealId, version: 1 });
+      return await plan(f, MON, { kind: "recipe", recipeId: f.recipeId }, undefined, mealId);
+    };
+    const first = await bring(f, await shown(f, f.soup), []);
+    const second = await again(f.soup);
+    const later = await bring(f, await shown(f, second), []);
+    await again(second);
+    expect(await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals: later.meals })).toMatchObject({ mealsStay: 0 });
+    expect((await marks(f)).map(({ at }) => at)).toEqual([first.meals[0].at]);
+    await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals: first.meals });
+    expect(await marks(f)).toEqual([]);
+  });
+
+  it("leaves the Items that the Meals of a later press count on, whether they were seen there or came meanwhile", async () => {
+    const f = await family();
+    const { came, meals } = await bring(f, await shown(f, f.soup), [{ name: "Onions-word", amount: "2" }, { name: "Lentils-word" }, { name: "Leeks-word" }]);
+    const onions = came[0];
+    await f.as.alex.mutation(api.shopping.bringIn, { items: [{ name: "Lentils-word" }], meals: await shown(f, f.more), onList: [onions] });
+    expect(await f.as.pat.mutation(api.shopping.takeBack, { came, meals })).toEqual({ gone: 1, stays: 2, mealsStay: 0 });
+    expect(await onList(f)).toEqual(["Onions-word: 2", "Lentils-word"]);
+    expect(await listedOf(f)).toEqual(["new", "listed"]);
+  });
+
+  it("takes off what nobody counts on: a list without Meals needs no Item to stay", async () => {
+    const f = await family();
+    const { came, meals } = await bring(f, await shown(f, f.soup));
+    await f.as.alex.mutation(api.shopping.bringIn, { items: [{ name: "Onions-word" }] });
+    expect(await f.as.pat.mutation(api.shopping.takeBack, { came, meals })).toMatchObject({ gone: 1, stays: 0 });
   });
 
   it("leaves a Meal alone that a later press put on the list", async () => {

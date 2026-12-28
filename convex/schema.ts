@@ -1073,8 +1073,9 @@ export default defineSchema({
   mealsListed: defineTable({
     // Gone when somebody took it off the plan, until they take that back.
     mealId: v.id("meals"),
-    // The id it had when it was put there, once it came back as another row.
-    listedAs: v.optional(v.id("meals")),
+    // The ids it had before, each time that it came back as another row: a press is taken
+    // back by the id of then.
+    listedAs: v.optional(v.array(v.id("meals"))),
     // The Recipe it was then, and what it needed of it (needsOf in lib/meals.ts).
     recipeId: v.id("recipes"),
     print: v.string(),
