@@ -1047,7 +1047,7 @@ describe("a Member who leaves", () => {
 
   // Convex stops a change at 4,096 reads, and a Member who cannot be removed
   // would stay. A done Task stays for good, and most have a title alone.
-  it("is removed with two reads more, for a rule and for a Chore it became, for each Private Task that has a title alone", async () => {
+  it("is removed with three reads more, for a rule, for a Chore it became and for a Parents' Meeting it came of, for each Private Task that has a title alone", async () => {
     const readsToRemove = async (count: number) => {
       const f = await everybody();
       return await f.t.run(async (ctx) => {
@@ -1061,7 +1061,7 @@ describe("a Member who leaves", () => {
         return (await ctx.meta.getTransactionMetrics()).databaseQueries.used - before;
       });
     };
-    expect(await readsToRemove(30)).toBe((await readsToRemove(0)) + 60);
+    expect(await readsToRemove(30)).toBe((await readsToRemove(0)) + 90);
   });
 
   it("is removed at once however many Private Tasks have notes: nobody sees one from then on, and the rows go some at a time", async () => {
@@ -1156,7 +1156,8 @@ describe("after a restore", () => {
       // Each Project opens with its Tasks in their sections.
       const pages = await Promise.all(PEOPLE.flatMap((person, i) => projects[i].map(async ({ _id }) => await f.as[person].query(api.projects.project, { projectId: _id, doneLimit: 5 }))));
       expect(pages.map((page) => page.tasks.length)).toEqual(pages.map((page) => page.openCount));
-      return JSON.parse(JSON.stringify([lists, projects, pages], (key, value: unknown) => (key === "_id" || key === "createdAt" ? undefined : value))) as unknown;
+      // `words` is made of the ids (markOfWords), which are new here.
+      return JSON.parse(JSON.stringify([lists, projects, pages], (key, value: unknown) => (["_id", "createdAt", "words"].includes(key) ? undefined : value))) as unknown;
     };
     const before = await shown();
     await restore(f.t);

@@ -29,8 +29,8 @@ describe("the way to a table of Tasks", () => {
       for (const table of own) expect(Object.keys(sources).filter((path) => tables(path).has(table))).toEqual([`lib/${own[0]}.ts`]);
     }
     // What came of a Meeting: with whether a Proposal still waits, and never a Task itself.
-    expect([...tables("lib/meetingTasks.ts")].sort()).toEqual(["meetingTasks", "proposals"]);
-    expect(Object.keys(sources).filter((path) => tables(path).has("meetingTasks"))).toEqual(["lib/meetingTasks.ts"]);
+    expect([...tables("lib/meetingTasks.ts")].sort()).toEqual(["meetingTasks", "proposals", "tasksOfParents"]);
+    for (const table of ["meetingTasks", "tasksOfParents"]) expect(Object.keys(sources).filter((path) => tables(path).has(table))).toEqual(["lib/meetingTasks.ts"]);
   });
 
   it("changes nothing where it reads", () => {

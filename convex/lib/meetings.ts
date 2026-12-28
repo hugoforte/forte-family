@@ -468,16 +468,18 @@ export async function putOnAgenda(ctx: MutationCtx, { key, text, addedBy, versio
 
 // What that Meeting says of one for the Parents first: its words, and who wrote it as the
 // agenda says it to a Parent. Nothing says who wrote one that was taken out of the Family
-// Meeting.
-export type OfParents = { key: string; text: string; from?: string };
+// Meeting, or that is for everyone by now. With `stays` it is on the agenda all the time
+// (takeForParents).
+export type OfParents = { key: string; text: string; from?: string; stays?: true };
 async function ofParentsFrom(ctx: QueryCtx, rows: readonly Row[]): Promise<OfParents[]> {
-  const authorOf = ({ status, addedBy }: Row) => (status === "open" ? addedBy : undefined);
+  const authorOf = (row: Row) => (row.status === "open" && !isForEveryone(row) ? row.addedBy : undefined);
   // Each Member once, however much they wrote: a Meeting that starts looks back at many
   // Tasks as well, and one change may ask the database only so often.
   const authors = await Promise.all([...new Set(rows.flatMap((row) => authorOf(row) ?? []))].map(async (id) => await ctx.db.get("members", id)));
   return rows.map((row) => {
     const author = authors.find((one) => one !== null && one._id === authorOf(row));
-    return { key: row.key, text: row.text, ...(author?.role === "child" && { from: author.name }) };
+    const isOfChild = author?.role === "child";
+    return { key: row.key, text: row.text, ...(isOfChild && { from: author.name }), ...((isOfChild || row.status !== "open") && { stays: true as const }) };
   });
 }
 export const openForParents = async (ctx: QueryCtx): Promise<OfParents[]> => await ofParentsFrom(ctx, await allOfParents(ctx));

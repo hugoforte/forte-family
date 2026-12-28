@@ -1209,6 +1209,11 @@ export default defineSchema({
     .index("by_meeting_line", ["meetingId", "line"])
     .index("by_proposal", ["proposalId"])
     .index("by_task", ["taskId"]),
+  // The Tasks whose words were written for the Parents: each that came of a Parents' Meeting,
+  // and each next one of it. A row goes with its Task and with nothing else, whatever becomes
+  // of the Meeting. In a table of its own, so that a version from before it can be deployed
+  // again.
+  tasksOfParents: defineTable({ taskId: v.id("tasks") }).index("by_task", ["taskId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

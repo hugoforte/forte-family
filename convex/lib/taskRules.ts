@@ -382,6 +382,8 @@ export function markOf(taskIds: readonly string[]): string {
   }
   return `${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
 }
+// The same of what these Tasks say: another one also when the words of one changed.
+export const markOfWords = (tasks: readonly { _id: string; version: number }[]): string => markOf(tasks.map(({ _id, version }) => `${_id}:${version}`));
 
 function parseSections(raw: unknown): SectionInput[] {
   if (!given(raw)) return [];

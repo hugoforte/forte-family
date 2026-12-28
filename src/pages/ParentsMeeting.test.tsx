@@ -295,6 +295,22 @@ describe("what a Child wrote for the Parents", () => {
     expect(text()).not.toContain(NOTE);
   });
 
+  it("says so also before it was talked about, where a Parent keeps no words of it", async () => {
+    startAgenda([...ITEMS, stored("d", "Loud music", { addedBy: "kim", shownTo: "parents", status: "apart" })], { parents: running });
+    await open("now");
+    for (const name of [/^About bedtime/, /^Loud music/]) {
+      await press(name);
+      await press("Options");
+      expect(text()).toContain("Its lines are deleted, and Decisions stay, with their Tasks.");
+      confirm.mockReturnValueOnce(false);
+      await press("Keep no words of this");
+      expect(confirm.mock.lastCall![0]).toMatch(/It stays under “For the Parents first”: take it off there\./);
+    }
+    await press(/^Money for the trip/);
+    await press("Options");
+    expect(text()).toContain("What it says and its lines are deleted. Decisions stay, with their Tasks.");
+  });
+
   it("keeps no words in the Meeting, once a Parent says so, and is told apart from what is deleted", async () => {
     await open("now");
     await press("We talked about it");

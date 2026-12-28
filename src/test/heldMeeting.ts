@@ -42,9 +42,10 @@ function meetingOf(held: Held, id: unknown): StoredMeeting {
 const isOfMeeting = ({ childOf }: Held, item: Stored) => (childOf ? !isForEveryone(item) : isForEveryone(item) && item.status === "open");
 // What a Parents' Meeting only has the key of, because it stays where it is.
 const isOnAgenda = ({ text, isWordless }: StoredItem) => text === "" && !isWordless;
-function wordsOf({ childOf }: Held, { key, text, addedBy, status }: Stored) {
-  const from = status === "open" ? childOf?.(addedBy) : undefined;
-  return { key, text, ...(from && { from }) };
+function wordsOf({ childOf }: Held, item: Stored) {
+  const { key, text, addedBy, status } = item;
+  const from = status === "open" && !isForEveryone(item) ? childOf?.(addedBy) : undefined;
+  return { key, text, ...(from && { from }), ...(childOf && (from || status !== "open") && { stays: true as const }) };
 }
 function dealtWith(held: Held, item: StoredItem) {
   const { key, text, isWordless } = item;

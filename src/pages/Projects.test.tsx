@@ -576,7 +576,8 @@ describe("the form of a Project", () => {
     });
     await press("Save");
     await act(async () => {});
-    expect(sent("projects:change").at(-1)).toMatchObject({ projectId: "party", shownTo: "everyone", tasks: 2, isTold: true });
+    // With what the page showed, so that the yes is to no other words.
+    expect(sent("projects:change").at(-1)).toMatchObject({ projectId: "party", shownTo: "everyone", tasks: 2, isTold: true, words: expect.stringMatching(/^\w+-\w+$/) });
     expect(screen.getByText("Saved.")).toBeInTheDocument();
   });
 

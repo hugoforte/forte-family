@@ -19,7 +19,7 @@ import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { recordChangeIn, rewordSummary } from "./activity";
 import { addChore, parseFields } from "./chores";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
-import { forgetTask, isWanted, noteAsk, noteSaid, noteTaskOfAsk, noteWantedOf, requireTold, type CameAt, type Made } from "./meetingTasks";
+import { copyOfParents, forgetOfParents, forgetTask, isWanted, noteAsk, noteSaid, noteTaskOfAsk, noteWantedOf, requireTold, type CameAt, type Made } from "./meetingTasks";
 import { applyOrPropose, markDecided, type ProposalKind } from "./proposals";
 import { detailsOf, NO_SUCH_TASK, openProject, openTask, openWhereItGoes, readNext, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, untouchedOf, whyNotAChore } from "./taskAccess";
 import { forgetMade, isChoreNow, noteMade } from "./taskChores";
@@ -288,6 +288,7 @@ async function addNext(ctx: MutationCtx, done: Doc<"tasks">, doneAt: number, by:
   if (dueDay === undefined) return await touch(ctx, repeat);
   const details = await detailsOf(ctx, done._id);
   const next = await insertOpen(ctx, { title, ownerId, projectId, sectionId, shownTo, assigneeId, dueDay, dueMinutes, timeZone }, details?.notes, details?.subtasks ?? []);
+  await copyOfParents(ctx, done._id, next._id);
   await followInPlace(ctx, done, next._id, repeat.done.map(({ taskId }) => taskId));
   const all = [...repeat.done, { taskId: done._id, doneAt }];
   await ctx.db.patch("taskRepeats", repeat._id, { taskId: next._id, done: await dropOldest(ctx, all, done, by), lastDoneId: done._id, isTouched: undefined });
@@ -389,6 +390,7 @@ async function deleteTask(ctx: MutationCtx, task: Doc<"tasks">): Promise<void> {
   const repeat = await repeatOf(ctx, task._id);
   if (repeat) await ctx.db.delete("taskRepeats", repeat._id);
   await forgetMade(ctx, task);
+  await forgetOfParents(ctx, task._id);
   await ctx.db.delete("tasks", task._id);
   if (repeat) await noteDone(ctx, task, repeat);
   await recount(ctx, task, undefined);
@@ -553,12 +555,10 @@ export async function takeBackAdded(ctx: MutationCtx, caller: Caller, taskId: st
 // already hears nothing of it, and neither does the Parent who says yes to that.
 //
 // A Project has up to MAX_IN_PROJECT Tasks, and one change may ask the database 4,096 times
-// at most: so each is asked about once, and only an open one is asked how it repeats.
-export async function requireToldOf(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, tasks: readonly Pick<Doc<"tasks">, "_id" | "status">[], was: ShownTask, shown: ShownTask, isTold = false): Promise<void> {
+// at most: so each is asked about once.
+export async function requireToldOf(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, tasks: readonly Pick<Doc<"tasks">, "_id">[], was: ShownTask, shown: ShownTask, isTold = false): Promise<void> {
   if (isTold || caller.member.role !== "parent" || !isNewToAChild(await allMembers(ctx), was, shown)) return;
-  const all = new Set(tasks.map(({ _id }) => _id));
-  for (const { _id, status } of tasks) if (status === "open") for (const { taskId } of (await repeatOf(ctx, _id))?.done ?? []) all.add(taskId);
-  await requireTold(ctx, all);
+  await requireTold(ctx, tasks.map(({ _id }) => _id));
 }
 
 const CHANGED = "This Task changed since; look at it again";

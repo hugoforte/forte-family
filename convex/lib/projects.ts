@@ -17,7 +17,7 @@ import type { ProposalKind } from "./proposals";
 import { goesWithItsOwner, goneOwners, holdsOthers, leavingFrom, openProject, requireViewer } from "./taskAccess";
 import { forgetOrders, leavePlaces } from "./taskOrders";
 import { noteDue } from "./taskReminders";
-import { askAsProject, decideProject, isOwnersAlone, markOf, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
+import { askAsProject, decideProject, isOwnersAlone, markOf, markOfWords, MAX_OPEN_PROJECTS, mayChooseWhoSees, parseProject, parseShownTo, whoSees, type ProjectFields, type SectionInput, type ShownTask, type TaskShownTo } from "./taskRules";
 import { forgetSeries } from "./taskSeries";
 import { declineAsksOn, deleteSome, memberOf, PROJECT_AS_TASKS, RELEASED_AT_ONCE, releaseTasksOf, requireToldOf, shownToWords, type Leaver } from "./tasks";
 
@@ -29,8 +29,9 @@ export type AddProject = ProjectFields & { shownTo: TaskShownTo };
 // another one went meanwhile, the number is still the same.
 type Told = { tasks: number; which?: string };
 // With another shownTo, those that others see from then on, or no longer. With isTold the
-// caller knows that some came of a Parents' Meeting (requireToldOf in tasks.ts).
-export type ChangeProject = ProjectFields & { projectId: string; version: number; shownTo?: TaskShownTo; isTold?: boolean } & Partial<Told>;
+// caller knows that some came of a Parents' Meeting (requireToldOf in tasks.ts), and read
+// them when `words` was the mark of what they all said (markOfWords).
+export type ChangeProject = ProjectFields & { projectId: string; version: number; shownTo?: TaskShownTo; isTold?: boolean; words?: string } & Partial<Told>;
 export type FinishProject = { projectId: string; finished: boolean };
 // Those that go with it.
 export type DeleteProject = { projectId: string; version: number } & Told;
@@ -207,7 +208,7 @@ const change: ProposalKind<ChangeProject> = {
     const o = asObject(raw);
     const shownTo = o.shownTo === undefined || o.shownTo === null ? undefined : parseShownTo(o.shownTo);
     const told = o.tasks === undefined || o.tasks === null ? {} : parseTold(o);
-    return { ...parseProject(o), projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...told, ...(o.isTold === true && { isTold: true }) };
+    return { ...parseProject(o), projectId: parseId(o.projectId, "projectId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...told, ...(o.isTold === true && { isTold: true }), ...(typeof o.words === "string" && { words: o.words }) };
   },
   check: async (ctx, args, caller) => void (await openToChange(ctx, args, caller)),
   // It says each thing that changes, because the Parent reads nothing else.
@@ -229,7 +230,12 @@ const change: ProposalKind<ChangeProject> = {
     const caller = memberOf(proposer);
     const sections = sectionsFrom(args.sections, project.sections);
     const isShownAnew = shown.shownTo !== project.shownTo;
-    if (isShownAnew) await requireToldOf(ctx, caller, await tasksIn(ctx, project), was, shown, args.isTold);
+    if (isShownAnew) {
+      const tasks = await tasksIn(ctx, project);
+      // A yes to other words than those that are there is none: a change to a Task makes no
+      // version of its Project.
+      await requireToldOf(ctx, caller, tasks, was, shown, args.isTold && args.words === markOfWords(tasks));
+    }
     await ctx.db.patch("projects", project._id, { name: args.name, color: args.color, sections, shownTo: shown.shownTo, version: project.version + 1 });
     const left = await takeOut(ctx, caller, project, leaving);
     const isGone = (sectionId: string) => sectionId !== "" && !sections.some(({ id }) => id === sectionId);

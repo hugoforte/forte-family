@@ -65,6 +65,7 @@ const OTHER_TABLES = [
   "taskSeries",
   "taskTaken",
   "tasks",
+  "tasksOfParents",
   "workouts",
 ];
 

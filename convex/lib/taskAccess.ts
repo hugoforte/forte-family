@@ -2,8 +2,8 @@
 // the Area is half the question: every function here also asks whether this
 // Member may see this Task. lib/tasks.ts, lib/projects.ts and
 // lib/projectTemplates.ts write them, and open each through here first.
-// taskAccess.test.ts fails when any other file names one of the tables, but for the
-// six that hold no word of a Task: the settings of a Member's Reminders, the lists
+// taskAccess.test.ts fails when any other file names one of the tables, but for those
+// that hold no word of a Task: the settings of a Member's Reminders, the lists
 // that came in, the order in a section, which done ones were one that repeated, which
 // became a Chore, and which came of a Meeting, each in a file of its own
 // (lib/taskReminders.ts, lib/taskImports.ts, lib/taskOrders.ts, lib/taskSeries.ts,
@@ -31,6 +31,7 @@ import {
   decideProject,
   decideTask,
   inPlace,
+  markOfWords,
   MAX_FINISHED_SHOWN,
   MAX_IN_PROJECT,
   MAX_IN_TEMPLATE,
@@ -49,7 +50,7 @@ import {
 } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskTaken", "taskImports", "taskImportKeys", "taskOrders", "taskSeries", "taskChores", "meetingTasks", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskTaken", "taskImports", "taskImportKeys", "taskOrders", "taskSeries", "taskChores", "meetingTasks", "tasksOfParents", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
@@ -779,12 +780,15 @@ export async function readProject(ctx: QueryCtx, asking: Caller, projectId: stri
   const rows = async (tasks: Doc<"tasks">[]) => await Promise.all(tasks.map(async (task) => await rowOf(ctx, viewer, members, task, project)));
   const others = await holdsOthers(ctx, viewer, project);
   const { ownerId } = project;
-  const [tasks, done] = [await rows(await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS)), await rows(await inProject(ctx, project._id, "done").take(doneLimit))];
+  const [openOnes, doneOnes] = [await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS), await inProject(ctx, project._id, "done").take(doneLimit)];
+  const [tasks, done] = [await rows(openOnes), await rows(doneOnes)];
   return {
     ...projectOf(members, project),
     version: project.version,
     tasks,
     done,
+    // For a Parent who says that they read them (requireToldOf in tasks.ts).
+    ...(viewer.role === "parent" && mayChooseWhoSees(viewer, shown) && { words: markOfWords([...openOnes, ...doneOnes]) }),
     orders: await ordersOf(ctx, project._id, [...tasks, ...done].map(({ _id }) => _id)),
     add: decideTask(viewer, { ask: "add" }),
     change: decideProject(viewer, { ask: "change", ownerId }),

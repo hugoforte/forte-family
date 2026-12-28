@@ -110,7 +110,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
       // The version the form opened with, so a change made while it is open is
       // refused rather than overwritten; and the Tasks that the question was about.
       const saved = opened
-        ? await sendTold((told) => edit({ projectId: opened._id, version: opened.version, ...fields, ...(isShownAnew && current && { shownTo: typed.shownTo, ...toldOf(current) }), ...told }))
+        ? await sendTold(heading, (told) => edit({ projectId: opened._id, version: opened.version, ...fields, ...(isShownAnew && current && { shownTo: typed.shownTo, ...toldOf(current), words: current.words }), ...told }))
         : isFrom
           ? await start({ templateId: typed.templateId, version: template?.version ?? 1, key, name: fields.name, color: fields.color, shownTo })
           : await add({ ...fields, shownTo });

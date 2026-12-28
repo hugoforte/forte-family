@@ -175,9 +175,10 @@ describe("a Parents' Meeting", () => {
     await start(f);
     expect((await now(f, "alex")).items).toEqual([
       { key: "a-pat", text: "a-pat-word", isTalked: false },
-      { key: "b-sam", text: "b-sam-word", from: "Sam", isTalked: false },
+      // What will stay on the agenda says so before it is talked about.
+      { key: "b-sam", text: "b-sam-word", from: "Sam", isTalked: false, stays: true },
       // Nothing says who wrote what was taken out of the Family Meeting.
-      { key: "c-sam", text: "c-sam-word", isTalked: false },
+      { key: "c-sam", text: "c-sam-word", isTalked: false, stays: true },
       { key: "d-alex", text: "d-alex-word", isTalked: false },
     ]);
   });
@@ -256,7 +257,9 @@ describe("a Parents' Meeting", () => {
     await f.as.sam.mutation(api.meetings.change, { key: "b-sam", version: 1, text: "better-word", shownTo: "parents" });
     expect((await items())[0]).toEqual({ key: "b-sam", text: "better-word", from: "Sam", isTalked: true, stays: true });
     await f.as.sam.mutation(api.meetings.change, { key: "b-sam", version: 2, text: "better-word", shownTo: "everyone" });
-    expect((await items())[0]).toMatchObject({ text: "better-word" });
+    // Nobody is told who wrote one for everyone (ADR-0019).
+    expect((await items())[0]).toEqual({ key: "b-sam", text: "better-word", isTalked: true, stays: true });
+    expect((await now(f)).items.find(({ key }) => key === "b-sam")).not.toHaveProperty("from");
     expect(await f.as.sam.mutation(api.meetings.takeOff, { key: "b-sam", version: 3 })).toMatchObject({ status: "applied" });
     expect((await items())[0]).toEqual({ key: "b-sam", text: "", isTalked: true, isGone: true });
     // What the Parents wrote under it is theirs, and stays.
@@ -409,7 +412,8 @@ describe("a Task that came of a Parents' Meeting", () => {
     expect(await refusal(change(f, "pat", again, { shownTo: "everyone" }))).toBe(CAME_OF_PARENTS);
     const project = await putProject(f, "winter", { ownerId: f.ids.pat, shownTo: "parents" });
     await change(f, "pat", again, { projectId: project, shownTo: "parents" });
-    const show = async (isTold?: boolean) => await f.as.pat.mutation(api.projects.change, { projectId: project, version: 1, name: "Winter", color: "teal", sections: [{ id: "buy", name: "Buy" }], shownTo: "everyone", ...(await toldOf(f, project)), ...(isTold && { isTold }) } as never);
+    const { words } = await f.as.pat.query(api.projects.project, { projectId: project, doneLimit: 2000 });
+    const show = async (isTold?: boolean) => await f.as.pat.mutation(api.projects.change, { projectId: project, version: 1, name: "Winter", color: "teal", sections: [{ id: "buy", name: "Buy" }], shownTo: "everyone", ...(await toldOf(f, project)), ...(isTold && { isTold, words }) } as never);
     expect(await refusal(show())).toBe(CAME_OF_PARENTS);
     expect((await rowsOf(f, "projects"))[0].shownTo).toBe("parents");
     expect(await show(true)).toEqual({ status: "applied" });
@@ -427,6 +431,87 @@ describe("a Task that came of a Parents' Meeting", () => {
     for (const one of hidden.slice(0, MAX_GONE + 2)) await change(f, "pat", one, { shownTo: "owner" });
     await more(MAX_ACTION_ITEMS);
     expect(await refusal(change(f, "pat", task, { shownTo: "everyone" }))).toBe(CAME_OF_PARENTS);
+  });
+
+  // Whatever takes the link to the Meeting away, the words are the same.
+  it("is asked about also when whoever had to do it left the Family", async () => {
+    const f = await atHome();
+    const { alex, pat } = f.ids;
+    const meeting = await start(f);
+    await write(f, meeting, IMPROVE, "line-key-1");
+    const { task } = (await f.as.alex.mutation(own.makeTask, { meeting, line: "line-key-1", title: "Ask the teacher", assigneeId: alex })) as { task: string };
+    await f.as.pat.mutation(api.members.remove, { memberId: alex });
+    expect(await rowsOf(f, "tasks")).toMatchObject([{ ownerId: pat, shownTo: "parents" }]);
+    expect(await refusal(change(f, "pat", task, { shownTo: "everyone" }))).toBe(CAME_OF_PARENTS);
+  });
+
+  it("is asked about also when it was Private to one Parent while the other kept no words of the Meeting", async () => {
+    const f = await atHome();
+    const meeting = await start(f);
+    await write(f, meeting, "a-pat", "line-key-1");
+    const { task } = (await f.as.pat.mutation(own.makeTask, { meeting, line: "line-key-1", title: "Ask the teacher" })) as { task: string };
+    await change(f, "pat", task, { shownTo: "owner" });
+    expect(await f.as.alex.mutation(own.keepNoWords, { meeting, item: "a-pat", tasks: [], asks: [], keepsTasks: false })).toEqual({ status: "applied" });
+    expect(await rowsOf(f, "meetingTasks")).toEqual([]);
+    expect(await refusal(change(f, "pat", task, { shownTo: "everyone" }))).toBe(CAME_OF_PARENTS);
+  });
+
+  it("is asked about also when the Meeting is deleted", async () => {
+    const { f, meeting, task } = await agreed();
+    await end(f);
+    await f.as.alex.mutation(own.remove, { meeting, keepsItems: false });
+    expect(await rowsOf(f, "meetings")).toEqual([]);
+    expect(await refusal(change(f, "pat", task, { shownTo: "everyone" }))).toBe(CAME_OF_PARENTS);
+  });
+
+  it("is asked about as each one of a Task that repeats, done or open, also once the repeat has ended", async () => {
+    const { f, task } = await agreed({ dueDay: TODAY });
+    await change(f, "pat", task, { repeats: { every: "week", from: "due", timeZone: "UTC" } as never });
+    const open = async () => (await rowsOf(f, "tasks")).find(({ status }) => status === "open")!._id;
+    for (let i = 0; i < 3; i++) await f.as.pat.mutation(api.tasks.tick, { taskId: await open(), done: true });
+    const all = (await rowsOf(f, "tasks")).map(({ _id }) => _id);
+    expect(all).toHaveLength(4);
+    for (const one of all) expect(await refusal(change(f, "pat", one, { shownTo: "everyone" }))).toBe(CAME_OF_PARENTS);
+    await change(f, "pat", await open(), { repeats: null });
+    for (const one of all) expect(await refusal(change(f, "pat", one, { shownTo: "everyone" }))).toBe(CAME_OF_PARENTS);
+  });
+
+  // The Task of a Parent and nothing else: no row is left of one that is gone, and none is made
+  // of one that everyone could read from the first.
+  it("is noted as long as it is there, and one of the Family Meeting never", async () => {
+    const { f, task } = await agreed({ dueDay: TODAY });
+    expect(await rowsOf(f, "tasksOfParents")).toMatchObject([{ taskId: task }]);
+    await change(f, "pat", task, { repeats: { every: "week", from: "due", timeZone: "UTC" } as never });
+    await f.as.pat.mutation(api.tasks.tick, { taskId: task, done: true });
+    expect(await rowsOf(f, "tasksOfParents")).toHaveLength(2);
+    // The next one goes with the tick.
+    await f.as.pat.mutation(api.tasks.tick, { taskId: task, done: false });
+    expect(await rowsOf(f, "tasksOfParents")).toMatchObject([{ taskId: task }]);
+    await f.as.pat.mutation(api.familyMeeting.start, {});
+    const { id } = (await f.as.pat.query(api.familyMeeting.now, {}))!;
+    await f.as.pat.mutation(api.familyMeeting.addLine, { meeting: id, place: IMPROVE, key: "line-key-9", kind: "minute", text: "x" });
+    await f.as.pat.mutation(api.familyMeeting.makeTask, { meeting: id, line: "line-key-9", title: "x", dueDay: TODAY });
+    expect(await rowsOf(f, "tasksOfParents")).toHaveLength(1);
+    const { version } = (await rowsOf(f, "tasks")).find(({ _id }) => _id === task)!;
+    await f.as.pat.mutation(api.tasks.remove, { taskId: task, version, andAllToCome: true });
+    expect(await rowsOf(f, "tasksOfParents")).toEqual([]);
+  });
+
+  // A yes is to the words that were there: the other Parent may write more meanwhile.
+  it("is shown with its Project only as it was when the Parent said that they read it", async () => {
+    const { f, task } = await agreed();
+    const project = await putProject(f, "winter", { ownerId: f.ids.pat, shownTo: "parents" });
+    await change(f, "pat", task, { projectId: project, shownTo: "parents" });
+    const wordsNow = async () => (await f.as.pat.query(api.projects.project, { projectId: project, doneLimit: 2000 })).words;
+    const show = async (words: string | undefined) =>
+      await f.as.pat.mutation(api.projects.change, { projectId: project, version: 1, name: "Winter", color: "teal", sections: [{ id: "buy", name: "Buy" }], shownTo: "everyone", ...(await toldOf(f, project)), isTold: true, ...(words && { words }) } as never);
+    const before = await wordsNow();
+    await change(f, "alex", task, { notes: "what the teacher said about Sam" });
+    for (const words of [before, undefined]) expect(await refusal(show(words))).toBe(CAME_OF_PARENTS);
+    expect((await rowsOf(f, "projects"))[0].shownTo).toBe("parents");
+    expect(await show(await wordsNow())).toEqual({ status: "applied" });
+    // Only who says who sees a Project is asked that.
+    expect(await f.as.sam.query(api.projects.project, { projectId: project, doneLimit: 2000 })).not.toHaveProperty("words");
   });
 
   it("goes into a Project that everyone sees only with the same word", async () => {

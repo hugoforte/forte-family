@@ -115,7 +115,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
       // The version the form opened with, so a change made while it is open is
       // refused rather than overwritten.
       const saved = opened
-        ? await sendTold((told) => edit({ taskId: opened._id, version: opened.version, ...(opened.project && !project && { projectId: null }), ...fields, ...((project || mayChoose) && { shownTo }), ...(!isAsBefore && { repeats }), ...told }))
+        ? await sendTold(heading, (told) => edit({ taskId: opened._id, version: opened.version, ...(opened.project && !project && { projectId: null }), ...fields, ...((project || mayChoose) && { shownTo }), ...(!isAsBefore && { repeats }), ...told }))
         : await add({ ...fields, shownTo, ...(repeats && { repeats }) });
       if (!saved) return change({ saving: false });
       close();

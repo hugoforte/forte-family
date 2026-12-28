@@ -18,7 +18,7 @@ const DAY = 24 * 60 * MINUTE;
 
 type World = Family & {
   // Of the Parents, by what a Child could have them from: a phone that they held.
-  hidden: { meeting: string; past: string; item: string; line: string; task: string; pastTask: string; inProject: string; project: string; proposal: string };
+  hidden: { meeting: string; past: string; item: string; line: string; task: string; pastTask: string; inProject: string; project: string; proposal: string; said: string };
   // What Sam sees.
   own: { task: string; project: string; ask: string; meeting: string };
 };
@@ -61,7 +61,9 @@ async function world(isThere: boolean, level: AccessLevel = "act"): Promise<Worl
   const rows = await f.t.run(async (ctx) => {
     const past = await ctx.db.insert("meetings", { kind: "parents", startedAt: NOW - 2 * DAY, lastChangeAt: NOW - 2 * DAY, endedAt: NOW - 2 * DAY + MINUTE, current: END, step: 9 });
     const on = await ctx.db.insert("meetings", { kind: "parents", startedAt: NOW - MINUTE, lastChangeAt: NOW, leaderId: f.ids.pat, current: "c-sam-first", step: 3 });
+    const said = await ctx.db.insert("activity", { action: "task.changed", actorId: f.ids.pat, area: "tasks", summary: "gave Alex the Task secret-now" });
     const others = [
+      ...(await Promise.all(tasks.map(async (taskId) => await ctx.db.insert("tasksOfParents", { taskId })))),
       await ctx.db.insert("agendaItems", { key: "g-pat-secret", text: "secret-word", shownTo: "parents", status: "open", ...pat, version: 1 }),
       await ctx.db.insert("meetingItems", { meetingId: past, key: "c-sam-first", text: "", version: 1 }),
       await ctx.db.insert("meetingItems", { meetingId: on, key: "h-pat-moved", text: "secret-moved-word", ...pat, version: 1 }),
@@ -70,9 +72,8 @@ async function world(isThere: boolean, level: AccessLevel = "act"): Promise<Worl
       await ctx.db.insert("meetingLines", { meetingId: on, place: "c-sam-first", kind: "minute", text: "secret-line-word", ...pat, key: "line-secret-2", version: 1 }),
       await ctx.db.insert("meetingTasks", { meetingId: on, line: "line-secret-2", place: "c-sam-first", taskId: tasks[0] }),
       await ctx.db.insert("meetingTasks", { meetingId: past, line: "line-secret-1", place: "c-sam-first", taskId: tasks[1] }),
-      await ctx.db.insert("activity", { action: "task.changed", actorId: f.ids.pat, area: "tasks", summary: "gave Alex the Task secret-now" }),
     ];
-    return { past, on, all: [past, on, ...others] };
+    return { past, on, said, all: [past, on, said, ...others] };
   });
   if (!isThere) {
     await f.t.run(async (ctx) => {
@@ -87,7 +88,7 @@ async function world(isThere: boolean, level: AccessLevel = "act"): Promise<Worl
       for (const id of [...rows.all, ...about.map(({ _id }) => _id), ...tasks, project]) await drop(id);
     });
   }
-  const hidden = { meeting: rows.on, past: rows.past, item: "g-pat-secret", line: "line-secret-2", task: tasks[0], pastTask: tasks[1], inProject: tasks[2], project, proposal: ask };
+  const hidden = { meeting: rows.on, past: rows.past, item: "g-pat-secret", line: "line-secret-2", task: tasks[0], pastTask: tasks[1], inProject: tasks[2], project, proposal: ask, said: rows.said };
   return { ...f, hidden, own: { ...own, ask, meeting } };
 }
 
@@ -155,6 +156,8 @@ function valuesOf(name: string, { type, tableName, value }: Type, w: World): unk
   if (name === "limit" || name === "doneLimit") return [100];
   if (name === "first" || name === "day" || name === "dueDay") return [TODAY];
   if (tableName === "proposals") return [w.own.ask];
+  // Convex refuses the ID of another table before the function begins.
+  if (tableName === "activity") return [w.hidden.said];
   if (type === "id" || type === "string") return [w.hidden.task, w.hidden.project, w.hidden.pastTask, w.hidden.inProject, w.hidden.meeting, w.own.ask, w.own.task, w.own.project];
   if (type === "number") return [1];
   if (type === "boolean") return [true, false];
@@ -228,6 +231,21 @@ describe("a Child, by any public function of the app", () => {
     expect(functions.length).toBeGreaterThan(190);
     expect(functions.map(({ name }) => name)).toEqual(expect.arrayContaining(["parentsMeeting.now", "familyMeeting.now", "tasks.list", "proposals.mine", "activity.recent", "health.latest", "members.linkCurrentMember"]));
     expect(functions.filter(({ takes }) => takes.type === "any").map(({ name }) => name).sort()).toEqual(Object.keys(SENDS).sort());
+  });
+
+  // Convex refuses an ID of another table before the function begins, and then both Families
+  // are alike whatever it does.
+  it("each function that takes an ID of what a Parents' Meeting makes is called with one of the Parents", async () => {
+    const w = await world(true);
+    const mine = new Set<string>(Object.values(w.hidden));
+    const ids = functions.flatMap(({ name, takes }) =>
+      (takes.type === "any" ? [] : Object.entries(takes.value as Record<string, Field>)).flatMap(([field, { fieldType }]) => (fieldType.type === "id" ? [{ name: `${name}.${field}`, of: fieldType.tableName as TableNames, values: valuesOf(field, fieldType, w) as string[] }] : [])),
+    );
+    const made = ids.filter(({ of }) => ["activity", "tasks", "projects", "meetings", "agendaItems"].includes(of));
+    expect(made.map(({ name }) => name)).toContain("activity.putBack.activityId");
+    await w.t.run(async (ctx) => {
+      for (const { name, of, values } of made) expect([name, values.some((id) => mine.has(id) && ctx.db.normalizeId(of, id) !== null)]).toEqual([name, true]);
+    });
   });
 
   it("the two Families differ, for a Parent", async () => {

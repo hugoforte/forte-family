@@ -690,6 +690,27 @@ describe("a Task and its Project", () => {
     expect(facts().Project).toBe(" Paint the shed");
   });
 
+  // Whoever stands beside a Parent who signs out reads nothing of a Parents' Meeting.
+  it.each([
+    ["Sign out", "What you wrote about a Task is not saved."],
+    [/Tasks$/, "Buy green paint"],
+  ])("asks nothing about a Parents' Meeting once its page is gone by “%s”, and saves nothing", async (leave, said) => {
+    startBackend([task("paint", "Buy green paint", { shownTo: "parents" })], PROJECTS);
+    await change();
+    type("Task", "Buy paint");
+    type("Who sees it", "everyone");
+    confirmed.mockClear();
+    backend.failure = new ConvexError(CAME_OF_PARENTS);
+    // The answer comes after the page went.
+    fireEvent.click(button("Save"));
+    fireEvent.click(typeof leave === "string" ? button(leave) : screen.getAllByRole("link", { name: leave })[0]);
+    await act(async () => {});
+    expect(document.body.textContent).toContain(said);
+    expect(confirmed.mock.calls.flat().join()).not.toMatch(/Parents' Meeting/);
+    expect(backend.calls).toHaveLength(1);
+    expect(stored("paint")).toMatchObject({ title: "Buy green paint", shownTo: "parents" });
+  });
+
   it("asks when its words came of a Parents' Meeting, and keeps what was typed on a no", async () => {
     startBackend([task("paint", "Buy green paint", { shownTo: "parents" })], PROJECTS);
     await change();

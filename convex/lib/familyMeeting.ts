@@ -19,7 +19,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, lookBackSince, MAX_ACTION_ITEMS, MAX_ITEMS, MAX_LINES, mayChangeLine, parseLine, parseLineKey, START, type LineFields, type LineViewer } from "./familyMeetingRules";
-import { forgetAsksAbout, hasRoom, NO_AGENT, NO_SUCH_AGENDA_ITEM, openForEveryone, openForParents, putOnAgenda, readMeetingDays, takeForParents, takeFromAgenda, viewerWith, wordsForParents } from "./meetings";
+import { forgetAsksAbout, hasRoom, NO_AGENT, NO_SUCH_AGENDA_ITEM, openForEveryone, openForParents, putOnAgenda, readMeetingDays, takeForParents, takeFromAgenda, viewerWith, wordsForParents, type OfParents } from "./meetings";
 import { forgetCame, forgetTasksOfMeeting, hasTaskOf, isTaskOf, makeRoomForTask, noteTaskOf, tasksAt, tasksOfMeeting } from "./meetingTasks";
 import { FAMILY_KIND, newestMeeting, PARENTS_KIND, type MeetingKind } from "./meetingUnderWay";
 import { asObject, parseId, parseVersion } from "./parse";
@@ -177,7 +177,7 @@ const itemsIn = async (ctx: QueryCtx, meetingId: Id<"meetings">): Promise<Meetin
   await Promise.all((await itemsOf(ctx, meetingId)).sort(byAge).map(async (item) => await dealtWith(ctx, item)));
 
 // What waits for a Meeting of this kind.
-const waitsFor = async (ctx: QueryCtx, meeting: Pick<Meeting, "kind">): Promise<{ key: string; text: string; from?: string }[]> =>
+const waitsFor = async (ctx: QueryCtx, meeting: Pick<Meeting, "kind">): Promise<OfParents[]> =>
   isParents(meeting) ? await openForParents(ctx) : (await openForEveryone(ctx)).map(({ key, text }) => ({ key, text }));
 
 // The whole agenda of a Meeting: what waits, and what it has dealt with.

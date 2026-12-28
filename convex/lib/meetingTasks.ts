@@ -1,6 +1,7 @@
-// Which Tasks came of a Family Meeting (glossary, Action Item), each of one line there.
-// This is the only file that reaches these rows, and they hold no word of either. The Task
-// knows nothing of the Meeting, and no answer says who made it.
+// Which Tasks came of a Family Meeting (glossary, Action Item), each of one line there, and
+// which have words that were written for the Parents. This is the only file that reaches
+// these rows, and they hold no word of either. The Task knows nothing of the Meeting, and no
+// answer says who made it.
 //
 // A Meeting shows what every Member may see (ADR-0021), so a Task counts here only while
 // everyone sees it. One that is Private now is as one that is gone: no answer, no refusal
@@ -62,7 +63,7 @@ export async function hasTaskOf(ctx: QueryCtx, meetingId: Id<"meetings">, line: 
 
 // What is gone does not count, and what is Private does not either, so that nothing tells of
 // it. Their rows still say where the words of them are, for when the Family keeps none. That
-// of a Private one always stays: whoever shows it again may have to be asked (requireTold).
+// of a Private one always stays: once it is shown again, the Meeting has it again.
 // Each is read with every look at the Meeting, so a full one has so many of what is gone.
 export const MAX_GONE = 10;
 // Gives back what the Meeting knows nothing of from then on: its words have to go, because
@@ -87,6 +88,8 @@ export async function makeRoomForTask(ctx: MutationCtx, meetingId: Id<"meetings"
 export type Made = ({ taskId: Id<"tasks"> } | { proposalId: Id<"proposals"> }) & { said: Id<"activity">[] };
 export async function noteTaskOf(ctx: MutationCtx, { meetingId, key, place }: { meetingId: Id<"meetings">; key: string; place: string }, made: Made): Promise<void> {
   await ctx.db.insert("meetingTasks", { meetingId, line: key, place, ...made });
+  // In a Parents' Meeting nobody asks a Parent for one, so the Task is there at once.
+  if ("taskId" in made && (await isOfParents(ctx, meetingId))) await ctx.db.insert("tasksOfParents", { taskId: made.taskId });
 }
 
 // --- What Tasks tells of one. ------------------------------------------------------------
@@ -164,16 +167,34 @@ export async function isTaskOf(ctx: QueryCtx, meetingId: Id<"meetings">, taskId:
   return (await rowsOf(ctx, meetingId)).some((row) => row.taskId === taskId);
 }
 
-// Before a Child sees one of these Tasks: whoever shows it said that they know where it came
-// from, because its words were written for the Parents.
-export async function requireTold(ctx: MutationCtx, taskIds: Iterable<Id<"tasks">>): Promise<void> {
-  for (const taskId of taskIds) {
-    const row = await rowOfTask(ctx, taskId);
-    if (row && (await isOfParents(ctx, row.meetingId))) throw new ConvexError(CAME_OF_PARENTS);
-  }
-}
-
 // The Meeting is deleted. The Tasks stay.
 export async function forgetTasksOfMeeting(ctx: MutationCtx, meetingId: Id<"meetings">): Promise<void> {
   for (const { _id } of await rowsOf(ctx, meetingId)) await ctx.db.delete("meetingTasks", _id);
+}
+
+// --- Whose words were written for the Parents. -------------------------------------------
+//
+// All of the above goes for good reasons while the Task stays. That its words were for the
+// Parents stays true, so it is noted apart, and goes with the Task alone.
+
+const noteOfParents = async (ctx: QueryCtx, taskId: Id<"tasks">) =>
+  await ctx.db
+    .query("tasksOfParents")
+    .withIndex("by_task", (q) => q.eq("taskId", taskId))
+    .unique();
+
+// The next one of a Task that repeats has its words.
+export async function copyOfParents(ctx: MutationCtx, from: Id<"tasks">, to: Id<"tasks">): Promise<void> {
+  if (await noteOfParents(ctx, from)) await ctx.db.insert("tasksOfParents", { taskId: to });
+}
+
+export async function forgetOfParents(ctx: MutationCtx, taskId: Id<"tasks">): Promise<void> {
+  const note = await noteOfParents(ctx, taskId);
+  if (note) await ctx.db.delete("tasksOfParents", note._id);
+}
+
+// Before a Child sees one of these Tasks: whoever shows it said that they know where it came
+// from.
+export async function requireTold(ctx: MutationCtx, taskIds: readonly Id<"tasks">[]): Promise<void> {
+  for (const taskId of taskIds) if (await noteOfParents(ctx, taskId)) throw new ConvexError(CAME_OF_PARENTS);
 }
