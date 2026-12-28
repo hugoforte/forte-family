@@ -47,7 +47,15 @@ export function PlanSaid({ onUndo, isAtTable = false }: { onUndo?: (place: MealP
         </div>
       )}
       {isAtTable && failures.length > 0 && (
-        <button type="button" onClick={tidy} className="btn btn-quiet btn-accent">
+        <button
+          type="button"
+          onClick={() => {
+            // This button goes, and the keyboard goes on with the days.
+            line.current?.focus({ preventScroll: true });
+            tidy();
+          }}
+          className="btn btn-quiet btn-accent"
+        >
           I have read it
         </button>
       )}

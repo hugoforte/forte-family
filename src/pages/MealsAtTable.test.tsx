@@ -255,6 +255,18 @@ describe("a dinner planned at the table", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("leaves the keyboard at the days when they have read what did not come off", async () => {
+    show();
+    const go = food.holdLine();
+    await plan(/^Plan dinner on Tuesday/, "Waffles");
+    planElsewhere((meals) => [...meals, meal("other", TUE, "Pea soup")]);
+    await go();
+    screen.getByRole("button", { name: "I have read it" }).focus();
+    await press("I have read it");
+    expect(document.activeElement).toBe(within(part()!).getByRole("status"));
+    expect(document.activeElement!.compareDocumentPosition(screen.getByRole("list", { name: "Meals" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("which somebody took meanwhile shows that on its page, before a press", async () => {
     show();
     await follow(/^Plan dinner on Tuesday/);
