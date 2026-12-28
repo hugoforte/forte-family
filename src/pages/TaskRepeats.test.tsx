@@ -109,7 +109,7 @@ describe("a Task that repeats, on its page", () => {
     await tick("Put the trash out");
     await later(1000);
     await press("Undo: Put the trash out");
-    expect(backend.calls.slice(1)).toEqual([["tasks:tick", { taskId: "trash", done: true, dueDay: TODAY + 7 }], ["tasks:tick", { taskId: "trash", done: false }]]);
+    expect(backend.calls.slice(1)).toEqual([["tasks:tick", { taskId: "trash", done: true, dueDay: TODAY + 7 }], ["tasks:tick", { taskId: "trash", done: false, doneAt: NOW + 1000 }]]);
   });
 
   it("is as it was when that is taken back", async () => {

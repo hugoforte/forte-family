@@ -40,6 +40,8 @@ afterEach(() => void vi.useRealTimers());
 
 const repeating = async (f: Family, as: Person, over: Partial<AddTask> = {}) => await add(f, as, { dueDay: TODAY, repeats: WEEKLY, ...over });
 const tick = async (f: Family, as: Person, taskId: string, done = true) => await f.as[as].mutation(api.tasks.tick, { taskId, done });
+// The answer to a tick that finished the Task, and all of it where no next one comes.
+const ticked = { status: "applied", doneAt: expect.any(Number) as number };
 const skip = async (f: Family, as: Person, taskId: string) => await f.as[as].mutation(api.tasks.skip, { taskId, version: (await read(f, taskId, as)).version });
 const open = async (f: Family) => (await all(f.t)).filter((task) => task.status === "open");
 // Each Task by its state and by how many days from today it is due.
@@ -57,7 +59,7 @@ describe("a tick of a Task that repeats", () => {
     const taskId = await repeating(f, "pat", { dueMinutes: 17 * 60, timeZone: "America/New_York" });
     const said = await tick(f, "sam", taskId);
     const next = await newest(f.t);
-    expect(said).toEqual({ status: "applied", next: { _id: next._id, dueDay: TODAY + 7, dueMinutes: 17 * 60, timeZone: "America/New_York" } });
+    expect(said).toEqual({ ...ticked, next: { _id: next._id, dueDay: TODAY + 7, dueMinutes: 17 * 60, timeZone: "America/New_York" } });
     expect(await days(f)).toEqual([["done", 0], ["open", 7]]);
     expect(next.sortAt).toBe(sortAtOf(next));
     expect(await read(f, next._id)).toMatchObject({ repeats: { every: "week", from: "due", firstDay: TODAY, timeZone: "America/New_York" } });
@@ -70,7 +72,7 @@ describe("a tick of a Task that repeats", () => {
   it("of one without a repeat makes none, and says of none", async () => {
     const f = await everybody();
     const taskId = await add(f, "pat", { dueDay: TODAY });
-    expect(await tick(f, "pat", taskId)).toEqual({ status: "applied" });
+    expect(await tick(f, "pat", taskId)).toEqual(ticked);
     expect(await tick(f, "pat", taskId, false)).toEqual({ status: "applied" });
     expect(await days(f)).toEqual([["open", 0]]);
   });
@@ -143,14 +145,14 @@ describe("a tick of a Task that repeats", () => {
     const f = await everybody();
     const taskId = await add(f, "pat", { dueDay: TODAY });
     await change(f, "alex", taskId, { dueDay: TODAY + 3 });
-    expect(await f.as.sam.mutation(api.tasks.tick, { taskId, done: true, dueDay: TODAY })).toEqual({ status: "applied" });
+    expect(await f.as.sam.mutation(api.tasks.tick, { taskId, done: true, dueDay: TODAY })).toEqual(ticked);
     expect(await days(f)).toEqual([["done", 3]]);
   });
 
   it("goes on when the next day is further away than a Task can be due: it is the last one", async () => {
     const f = await everybody();
     const taskId = await repeating(f, "pat", { dueDay: 100_000, repeats: { ...WEEKLY, every: "year" } });
-    expect(await tick(f, "pat", taskId)).toEqual({ status: "applied" });
+    expect(await tick(f, "pat", taskId)).toEqual(ticked);
     expect(await all(f.t)).toHaveLength(1);
     // Its tick can still be taken back.
     await tick(f, "pat", taskId, false);
@@ -235,7 +237,7 @@ describe("a tick taken back", () => {
       const last = (await tick(f, "pat", taskId)).next!._id;
       // Or it is the last one because this code does not know the rule.
       if (!isKnown) await f.t.run(async (ctx) => await ctx.db.patch("taskRepeats", (await ctx.db.query("taskRepeats").first())!._id, { every: "full moon" }));
-      expect(await tick(f, "sam", last)).toEqual({ status: "applied" });
+      expect(await tick(f, "sam", last)).toEqual(ticked);
       if (isOpen) await tick(f, "sam", last, false);
       expect((await tick(f, "pat", taskId, false)).next?._id).toBe(last);
       expect((await all(f.t)).map(({ status }) => status)).toEqual(["open", isOpen ? "open" : "done"]);

@@ -163,7 +163,8 @@ describe("what the Family buys often", () => {
 
 describe("a tick", () => {
   // The row that was there, what is sent, what the page is told, and what the row
-  // becomes; "as it was" where nothing is written.
+  // becomes; "as it was" where nothing is written. The page is told of a tick by its
+  // time, and only of the one that this set.
   it.each([
     ["an open one", open, { version: 1, got: true }, "applied", { ...open, status: "got", gotAt: NOW, gotBy: "theo", timesBought: 1 }],
     ["one that somebody else got first", got, { version: 1, got: true }, "applied", "as it was"],
@@ -178,9 +179,13 @@ describe("a tick", () => {
     ["one that was put on again since, taken back", { ...open, version: 2 }, { version: 1, got: false }, "applied", "as it was"],
     ["one that was put on again and got since, taken back", { ...got, version: 2 }, { version: 1, got: false }, "gone", "as it was"],
     ["one that is no more, taken back", null, { version: 1, got: false }, "gone", "as it was"],
+    ["the own tick, taken back by its time", got, { version: 1, got: false, gotAt: got.gotAt }, "applied", open],
+    ["the own tick of one that left the list, taken back by its time", away, { version: 1, got: false, gotAt: got.gotAt }, "applied", open],
+    ["one that somebody else got again since, taken back by its time", got, { version: 1, got: false, gotAt: NOW - 90_000 }, "changed", "as it was"],
+    ["one that is to buy again, taken back by its time", open, { version: 1, got: false, gotAt: NOW - 90_000 }, "applied", "as it was"],
   ] as const)("on %s", (_, was, tick, status, becomes) => {
     const { row, ...said } = ticked(was as Item | null, tick, "theo", NOW);
-    expect(said).toEqual({ status });
+    expect(said).toEqual({ status, ...(row?.status === "got" && { gotAt: NOW }) });
     expect(row ?? "as it was").toEqual(becomes);
   });
 

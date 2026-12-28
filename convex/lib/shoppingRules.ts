@@ -133,17 +133,22 @@ export const takesAmount = (item: Pick<Item, "amount">, { amount }: Pick<Item, "
 
 // `version` is that of the Item on the screen of whoever ticks. In doubt the Item
 // stays on the list: a late tick is not for one that was put on again since, or
-// that somebody wants another amount of.
-export type Tick = { version: number; got: boolean };
-// "changed": it is still to buy. "gone": it is not on the list any more.
-export type Ticked = { status: "applied" | "changed" | "gone" };
+// that somebody wants another amount of. `gotAt` names the tick to take back, and no
+// other one is taken back then.
+export type Tick = { version: number; got: boolean; gotAt?: number };
+// "changed": it is still to buy, or, of a tick to take back, somebody else got it
+// since. "gone": it is not on the list any more. With `gotAt` of the tick that this set,
+// by which the page takes it back. Without it nothing changed: the tick is somebody
+// else's.
+export type Ticked = { status: "applied" | "changed" | "gone"; gotAt?: number };
 
-export function ticked(was: Item | null, { version, got }: Tick, by: string | undefined, now: number): Ticked & { row?: Item } {
+export function ticked(was: Item | null, { version, got, gotAt }: Tick, by: string | undefined, now: number): Ticked & { row?: Item } {
   if (!was) return { status: "gone" };
   // It is so already.
   if (was.status === (got ? "got" : "open")) return { status: "applied" };
   if (was.version !== version) return { status: was.status === "open" ? "changed" : "gone" };
-  if (got) return was.status === "open" ? { status: "applied", row: { ...was, status: "got", gotAt: now, gotBy: by, timesBought: was.timesBought + 1 } } : { status: "applied" };
+  if (!got && gotAt !== undefined && gotAt !== was.gotAt) return { status: "changed" };
+  if (got) return was.status === "open" ? { status: "applied", gotAt: now, row: { ...was, status: "got", gotAt: now, gotBy: by, timesBought: was.timesBought + 1 } } : { status: "applied" };
   const { gotAt: _at, gotBy: _by, ...rest } = was;
   return { status: "applied", row: { ...rest, status: "open", timesBought: Math.max(0, was.timesBought - 1) } };
 }

@@ -11,9 +11,9 @@ import { v, type Validator } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import { applyOrPropose } from "./lib/proposals";
-import { hasTasks, listTasks, readNext, readTask, tasksThatGo } from "./lib/taskAccess";
+import { hasTasks, listTasks, readTask, tasksThatGo } from "./lib/taskAccess";
 import type { MakeChore } from "./lib/taskRules";
-import { makeChore as makeChoreOf, type AddTask, type ChangeTask } from "./lib/tasks";
+import { makeChore as makeChoreOf, tickTask, type AddTask, type ChangeTask } from "./lib/tasks";
 
 // Arguments that the app's code sees as T and Convex does not check. A handler
 // takes them as unknown, so the compiler lets it do nothing but parse them.
@@ -55,13 +55,11 @@ export const change = mutation({
 // Finishes a Task or opens it again, or one of its subtasks. With the next one of
 // a Task that repeats: after the tick, and after it is taken back when that one
 // is still there. With dueDay it is refused once such a Task is due on another day.
+// The answer has doneAt when this call finished the Task, and with it a take-back is
+// refused once somebody else finished it again.
 export const tick = mutation({
-  args: { taskId: v.string(), subtaskId: v.optional(v.string()), done: v.boolean(), dueDay: v.optional(v.number()) },
-  handler: async (ctx, args) => {
-    const caller = await getCaller(ctx);
-    const { status } = await applyOrPropose(ctx, caller, "task.tick", args);
-    return { status, next: await readNext(ctx, caller, args.taskId) };
-  },
+  args: { taskId: v.string(), subtaskId: v.optional(v.string()), done: v.boolean(), dueDay: v.optional(v.number()), doneAt: v.optional(v.number()) },
+  handler: async (ctx, args) => await tickTask(ctx, await getCaller(ctx), args),
 });
 
 // Moves a Task that repeats on to its next day, and counts nothing as done.

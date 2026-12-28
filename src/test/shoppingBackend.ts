@@ -36,6 +36,8 @@ const START = {
   page: { recipe: null, title: "" } as PageAnswer | Error,
   // What the next change fails with.
   failure: null as Error | null,
+  // It is of the version before, whose answer does not name a tick.
+  isBefore: false,
   connection: { isWebSocketConnected: true, connectionRetries: 0 },
   // A change waits for this.
   line: Promise.resolve() as Promise<void>,
@@ -166,7 +168,7 @@ export function recipeElsewhere(_id: string, over: Partial<StoredRecipe> | null)
   refresh();
 }
 
-type Asked = { itemId: string; version: number; got: boolean; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: { itemId: string; version: number }[] };
+type Asked = { itemId: string; version: number; got: boolean; gotAt?: number; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: { itemId: string; version: number }[] };
 function apply(name: string, args: Asked): unknown {
   if (name.startsWith("recipes:")) return applyToRecipe(name, args);
   if (name.startsWith("meals:")) return mealPart.apply?.(name, args);
@@ -178,9 +180,9 @@ function apply(name: string, args: Asked): unknown {
   };
   const withoutId = ({ _id, ...one }: StoredItem): Item => one;
   if (name === "shopping:tick") {
-    const { status, row } = ticked(was ? withoutId(was) : null, args, by, Date.now());
+    const { row, ...answer } = ticked(was ? withoutId(was) : null, args, by, Date.now());
     if (row) put(args.itemId, row);
-    return { status };
+    return shop.isBefore ? { status: answer.status } : answer;
   }
   if (name === "shopping:done") {
     const gone = shop.items.filter((one) => one.status === "got" && args.itemIds.includes(one._id));

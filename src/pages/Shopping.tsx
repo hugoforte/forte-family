@@ -13,6 +13,7 @@ import { FoodNav } from "../design/foodUi";
 import { NoConnection, useIsLost } from "../design/healthUi";
 import { Icon } from "../design/Icon";
 import { ShowErrorMessage, useNow } from "../design/notices";
+import { UndoPlace } from "../design/UndoPlace";
 import { agoText } from "../lib/time";
 import { AisleOrder } from "./AisleOrder";
 import { BoughtOften } from "./BoughtOften";
@@ -280,7 +281,7 @@ function ItemRow({ item, held, part, viewer, now, mayTick, hasMoved, onChange }:
       {held?.got ? (
         // None for what somebody else got: it would come under a finger on its way
         // to "Change". A tap on the row takes that back too.
-        mayTick && !held.gotBy && <UndoButton name={item.name} onUndo={() => undo(item._id)} />
+        mayTick && !held.gotBy && <UndoButton name={item.name} isReady={held.gotAt !== undefined} onUndo={() => undo(item._id)} />
       ) : part === "open" && "mayChange" in item && item.mayChange ? (
         <button type="button" data-opens="item" aria-label={`Change ${item.name}`} onClick={() => onChange(item)} className="btn btn-quiet btn-neutral">
           Change
@@ -311,7 +312,8 @@ function ItemText({ id, name, isGot, details }: { id?: string; name: string; isG
 }
 
 // It is gone once it is pressed: the focus goes to its Item.
-function UndoButton({ name, onUndo }: { name: string; onUndo: () => void }) {
+function UndoButton({ name, isReady, onUndo }: { name: string; isReady: boolean; onUndo: () => void }) {
+  if (!isReady) return <UndoPlace />;
   function press(button: HTMLElement) {
     button.closest("[data-item]")?.querySelector<HTMLElement>("[role=checkbox]")?.focus({ preventScroll: true });
     onUndo();

@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
-import { backend, dana, kim, mia, refresh, startBackend, task, theo } from "../test/taskBackend";
+import { backend, dana, kim, mia, refresh, startBackend, task, theo, type Stored } from "../test/taskBackend";
 import { UNDO_MS } from "./taskTicks";
 
 const signOut = vi.hoisted(() => vi.fn());
@@ -38,6 +38,11 @@ const lists = () =>
       .queryAllByRole("list")
       .map((list) => [list.getAttribute("aria-label"), within(list).getAllByRole("listitem").map((row) => row.textContent!.replaceAll("\u202f", " "))]),
   );
+// What another Member does meanwhile, on their own phone.
+const elsewhere = (id: string, over: Partial<Stored>) => {
+  backend.tasks = backend.tasks.map((t) => (t._id === id ? { ...t, ...over } : t));
+  refresh();
+};
 const leaves = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
 function show(at = "/tasks", viewer = dana) {
@@ -521,6 +526,58 @@ describe("a tick", () => {
     expect(lists().Today).toEqual(["Call the plumber Today, 4:00 PM · The Parents", "Buy bread "]);
   });
 
+  it("that somebody else set at the same moment shows as done, with no Undo of theirs and no word about it", async () => {
+    let answer = () => {};
+    backend.answer = new Promise((resolve) => (answer = resolve));
+    show();
+    await tick("Buy bread");
+    elsewhere("bread", { doneAt: NOW, doneById: "kim" });
+    await act(async () => answer());
+    expect(box("Buy bread")).toBeChecked();
+    expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(lists().Today).toHaveLength(2);
+    await later(UNDO_MS);
+    expect(lists()["Done lately"][0]).toMatch(/^Buy bread Done by Kim Marlowe, /);
+    expect(backend.calls).toHaveLength(1);
+  });
+
+  it("is named by its Undo, which leaves alone what somebody else did again since, and says so", async () => {
+    show();
+    await tick("Buy bread");
+    await later(1000);
+    elsewhere("bread", { doneAt: NOW + 900, doneById: "kim" });
+    await press("Undo: Buy bread");
+    expect(backend.calls[1]).toEqual(["tasks:tick", { taskId: "bread", done: false, doneAt: NOW }]);
+    expect(screen.getByRole("alert")).toHaveTextContent("“Buy bread” is not saved as open. This Task changed since; look at it again");
+    expect(box("Buy bread")).toBeChecked();
+  });
+
+  it("has its Undo once it is saved, in a place that is kept free for it", async () => {
+    let answer = () => {};
+    backend.answer = new Promise((resolve) => (answer = resolve));
+    show();
+    await tick("Buy bread");
+    const width = () => box("Buy bread").closest("li")!.querySelector(".btn")!.className.replace(" invisible", "");
+    expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
+    const kept = width();
+    await act(async () => answer());
+    expect(button("Undo: Buy bread")).toBeInTheDocument();
+    expect(width()).toBe(kept);
+  });
+
+  it("of a backend from before has no Undo, and a tap on its box still takes it back", async () => {
+    backend.isBefore = true;
+    show();
+    await tick("Buy bread");
+    expect(box("Buy bread")).toBeChecked();
+    expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
+    await later(1000);
+    await tick("Buy bread");
+    expect(backend.calls[1]).toEqual(["tasks:tick", { taskId: "bread", done: false }]);
+    expect(box("Buy bread")).not.toBeChecked();
+  });
+
   it("is one for two taps in a hurry, and a later tap takes it back", async () => {
     show();
     await tick("Buy bread");
@@ -597,7 +654,7 @@ describe("a tick", () => {
     await tick("Buy bread");
     await later(1000);
     backend.answer = new Promise((resolve) => answers.push(resolve));
-    await press("Undo: Buy bread");
+    await tick("Buy bread");
     await act(async () => answers[0]());
     await later(1000);
     expect(box("Buy bread")).not.toBeChecked();
@@ -612,8 +669,9 @@ describe("a tick", () => {
     show();
     backend.answer = new Promise((resolve) => answers.push(resolve));
     await tick("Buy bread");
+    await later(1000);
     backend.answer = new Promise((resolve) => answers.push(resolve));
-    await press("Undo: Buy bread");
+    await tick("Buy bread");
     backend.failure = new Error("Server Error");
     await act(async () => answers[0]());
     expect(screen.queryByRole("alert")).toBeNull();
