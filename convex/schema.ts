@@ -1194,8 +1194,9 @@ export default defineSchema({
   // each row above as it knows it.
   agentAreas: defineTable({ memberId: v.id("members"), area: areaValidator }).index("by_member_area", ["memberId", "area"]),
   // How often the Agent of a Member used the tools for Food in one minute and on one day
-  // (UTC, each by its number), and nothing of what for (lib/agentUse.ts). One row for each
-  // Agent that ever did.
+  // (UTC, each by its number), how many bytes that read and wrote on the day, until when a
+  // call of it has its turn, or 0, and nothing of what for (lib/agentUse.ts). One row for
+  // each Agent that ever did.
   agentUse: defineTable({
     memberId: v.id("members"),
     minute: v.number(),
@@ -1205,5 +1206,7 @@ export default defineSchema({
     itemsPut: v.number(),
     mealsPlanned: v.number(),
     recipesAdded: v.number(),
+    bytes: v.number(),
+    turn: v.number(),
   }).index("by_member", ["memberId"]),
 });

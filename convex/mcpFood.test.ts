@@ -3,10 +3,10 @@
 // call gets here is in mcp.test.ts. All of it is made up.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionCtx } from "./_generated/server";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
-import { MAX_CALLS, MAX_CALLS_A_MINUTE, MAX_ITEMS_A_DAY, MAX_MEALS_A_DAY, MAX_RECIPES_A_DAY } from "./lib/agentUse";
+import { CALL_BYTES, LOST_BYTES, MAX_BYTES_A_DAY, MAX_CALLS, MAX_CALLS_A_MINUTE, MAX_ITEMS_A_DAY, MAX_MEALS_A_DAY, MAX_RECIPES_A_DAY } from "./lib/agentUse";
 import { MAX_SAID_ITEMS } from "./lib/shoppingRules";
 import { describeActivity } from "../src/lib/activity";
 import { foodTools, NOT_KNOWN } from "./mcpFood";
@@ -444,11 +444,29 @@ describe("how much one Agent does", () => {
   const used = async (f: Family, who: keyof Family["ids"], over: Partial<Doc<"agentUse">>) =>
     await f.t.run(async (ctx) => {
       const row = await ctx.db.query("agentUse").withIndex("by_member", (q) => q.eq("memberId", f.ids[who])).unique();
-      const none = { memberId: f.ids[who], minute: 0, callsInMinute: 0, day: TODAY, calls: 0, itemsPut: 0, mealsPlanned: 0, recipesAdded: 0 };
-      if (row) await ctx.db.patch("agentUse", row._id, over);
+      const none = { memberId: f.ids[who], minute: 0, callsInMinute: 0, day: TODAY, calls: 0, itemsPut: 0, mealsPlanned: 0, recipesAdded: 0, bytes: 0, turn: 0 };
+      const { _id, _creationTime, ...was } = row ?? { ...none, _id: undefined, _creationTime: 0 };
+      if (_id) await ctx.db.replace("agentUse", _id, { ...was, ...over });
       else await ctx.db.insert("agentUse", { ...none, ...over });
     });
   const usedNow = async (f: Family) => await f.t.run(async (ctx) => await ctx.db.query("agentUse").collect());
+  const bytesNow = async (f: Family) => (await usedNow(f)).reduce((sum, { bytes }) => sum + bytes, 0);
+  // What a call took of the day's bytes.
+  const taken = async (f: Family, call: Promise<unknown>) => {
+    const before = await bytesNow(f);
+    await refusal(call);
+    return (await bytesNow(f)) - before;
+  };
+  const NOT_TODAY = /^The Agents of the Family looked up as much in Food as they may on one day \(UTC\)\. Nothing was done\. This works again after midnight UTC, in about \d+ hours?\. Until then a person can do it in the app$/;
+  const manyRecipes = async (f: Family, count: number, letters: number) =>
+    await f.t.run(async (ctx) => {
+      for (let i = 0; i < count; i++) await ctx.db.insert("recipes", { name: `Dish ${i}`, words: `dish ${i}`, finds: "rice ".repeat(letters / 5).trim(), version: 1 });
+    });
+  // Things that the Family bought before.
+  const boughtBefore = async (f: Family, count: number) =>
+    await f.t.run(async (ctx) => {
+      for (let i = 0; i < count; i++) await ctx.db.insert("shoppingItems", { name: `Thing ${i}`, words: `thing ${i}`, status: "away", listedAt: i, timesBought: 1, version: 2 });
+    });
 
   it(`is ${MAX_CALLS_A_MINUTE} calls in a minute, also those refused, for the Agent of each Member apart`, async () => {
     const f = await family();
@@ -486,6 +504,148 @@ describe("how much one Agent does", () => {
     expect(await refusal(use(f, PARENT, "add_recipe", { name: "Pie", ingredients: [] }))).toMatch(/at most 20 Recipes/);
     expect(await everything(f)).toBe(before);
     expect(await use(f, PARENT, "add_to_shopping_list", { items: [{ name: "Tea" }] })).toMatchObject({ status: "done" });
+  });
+
+  it("is as many bytes on a day as the free plan bears, for all Agents of the Family together", async () => {
+    const f = await family();
+    await manyRecipes(f, 500, 2_000);
+    let refused: unknown = "no refusal";
+    for (let i = 0; refused === "no refusal" && i < 100; i++) {
+      if (i % 20 === 0) vi.setSystemTime(NOW + i * 60_000);
+      // Alternately each Agent, and none asks the same twice.
+      refused = await refusal(use(f, [PARENT, CHILD][i % 2], "find_recipes", { words: `rice ${i}` }));
+    }
+    expect(refused).toMatch(NOT_TODAY);
+    expect(await bytesNow(f)).toBeGreaterThanOrEqual(MAX_BYTES_A_DAY);
+    // The last call may go over it, and no other one does.
+    expect(await bytesNow(f)).toBeLessThan(MAX_BYTES_A_DAY + 1_200_000);
+    // Nobody at a page is held up.
+    await f.as.sam.mutation(api.shopping.add, { name: "Milk" });
+    expect((await f.as.sam.query(api.recipes.list, {})).recipes).toHaveLength(500);
+    vi.setSystemTime(NOW + 24 * 60 * 60_000);
+    expect(await use(f, CHILD, "get_shopping_list")).toMatchObject({ toBuy: ["Plums", "Milk"] });
+  });
+
+  it("counts the bytes of a call that is refused too, and nothing of it is written", async () => {
+    const f = await family();
+    await manyRecipes(f, 100, 1_000);
+    const before = await everything(f);
+    await use(f, PARENT, "find_recipes", {});
+    expect(await taken(f, use(f, PARENT, "find_recipes", {}))).toBeGreaterThan(100_000);
+    await boughtBefore(f, 200);
+    await f.t.run(async (ctx) => {
+      for (const { _id, status } of await ctx.db.query("shoppingItems").collect()) if (status === "away") await ctx.db.patch("shoppingItems", _id, { status: "open" });
+    });
+    const full = await everything(f);
+    expect(before).not.toBe(full);
+    expect(await taken(f, use(f, PARENT, "add_to_shopping_list", { items: [{ name: "Milk" }] }))).toBeGreaterThan(20_000);
+    expect(await everything(f)).toBe(full);
+  });
+
+  it("counts what no tool can see: the counting itself, and a page that reads a change", async () => {
+    const f = await family();
+    for (const args of [{}, { recipeId: "none" }]) expect(await taken(f, use(f, PARENT, "get_recipe", args))).toBeGreaterThanOrEqual(CALL_BYTES);
+    const run = async (tool: string, args: object) => (await f.t.mutation(internal.mcpFood.run, { workosUserId: PARENT, tool, arguments: JSON.stringify(args) })).bytes;
+    await boughtBefore(f, 500);
+    await f.t.run(async (ctx) => {
+      for (const { _id, status } of await ctx.db.query("shoppingItems").collect()) if (status === "away") await ctx.db.patch("shoppingItems", _id, { status: "open" });
+    });
+    const looking = await run("get_shopping_list", {});
+    // There already, so nothing is written, and both read the same rows.
+    const adding = await run("add_to_shopping_list", { items: [{ name: "Thing 7" }] });
+    expect(adding / looking).toBeGreaterThan(1.9);
+  });
+
+  it("is for one call after another, so calls at once wait for each other", async () => {
+    const f = await family();
+    await used(f, "pat", { bytes: MAX_BYTES_A_DAY - 2 * CALL_BYTES });
+    const calls = [PARENT, CHILD, PARENT, CHILD, PARENT, CHILD].map(async (who) => await refusal(use(f, who, "get_shopping_list")));
+    await vi.advanceTimersByTimeAsync(20_000);
+    const said = await Promise.all(calls);
+    // Two find room, and the others are told that there is none.
+    expect(said.filter((one) => one === "no refusal")).toHaveLength(2);
+    for (const one of said.filter((one) => one !== "no refusal")) expect(one).toMatch(NOT_TODAY);
+    expect(new Set((await usedNow(f)).map(({ turn }) => turn))).toEqual(new Set([0]));
+  });
+
+  it("does nothing while another call has its turn for long", async () => {
+    const f = await family();
+    const before = await everything(f);
+    expect(await f.t.mutation(internal.mcpFood.begin, { workosUserId: CHILD })).toBeGreaterThan(NOW + 20_000);
+    expect(await f.t.mutation(internal.mcpFood.begin, { workosUserId: PARENT })).toBe(null);
+    const call = refusal(use(f, PARENT, "add_to_shopping_list", { items: [{ name: "Milk" }] }));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await call).toBe("Other calls of the Family's Agents are still running. Nothing was done. Call this again in a moment, one call after another");
+    expect(await everything(f)).toBe(before);
+  });
+
+  it("counts a call that broke off as a dear one, once", async () => {
+    const f = await family();
+    const turn = (await f.t.mutation(internal.mcpFood.begin, { workosUserId: CHILD }))!;
+    vi.setSystemTime(turn);
+    await use(f, PARENT, "get_shopping_list");
+    const after = await bytesNow(f);
+    expect(after).toBeGreaterThan(LOST_BYTES);
+    // Its end comes after all.
+    await f.t.mutation(internal.mcpFood.end, { memberId: f.ids.sam, turn, took: 1_000 });
+    expect(await bytesNow(f)).toBe(after);
+    // One that the backend stopped, and the next one does not wait for it.
+    const ctx = { runQuery: f.t.query, runMutation: async (what: never, args: { tool?: string }) => (args.tool ? await Promise.reject(new Error("Too many bytes read")) : await (f.t.mutation as ActionCtx["runMutation"])(what, args as never)) } as unknown as ActionCtx;
+    await expect(foodTools(ctx, PARENT)[0].run({})).rejects.toThrow("Too many bytes read");
+    expect(await bytesNow(f)).toBe(after + CALL_BYTES + LOST_BYTES);
+    expect(await use(f, CHILD, "get_shopping_list")).toMatchObject({ toBuy: ["Plums"] });
+  });
+
+  it("is not over for good after one very dear call", async () => {
+    const f = await family();
+    const turn = (await f.t.mutation(internal.mcpFood.begin, { workosUserId: PARENT }))!;
+    await f.t.mutation(internal.mcpFood.end, { memberId: f.ids.pat, turn, took: 2 * MAX_BYTES_A_DAY });
+    expect(await refusal(use(f, PARENT, "get_shopping_list"))).toMatch(NOT_TODAY);
+    vi.setSystemTime(NOW + 24 * 60 * 60_000);
+    expect(await use(f, PARENT, "get_shopping_list")).toMatchObject({ toBuy: ["Plums"] });
+  });
+
+  // Convex keeps the answer of a query until something in it changes, and that of no mutation.
+  it("writes and asks for nothing more once it is refused, whatever the reason", async () => {
+    const f = await family();
+    const asked: string[] = [];
+    const telling = <F extends (...call: never[]) => unknown>(kind: string, run: F) => new Proxy(run, { apply: (fn, self, call) => (asked.push(kind), Reflect.apply(fn, self, call) as unknown) });
+    const ctx = { runQuery: telling("query", f.t.query), runMutation: telling("mutation", f.t.mutation) } as unknown as ActionCtx;
+    const again = async () => {
+      asked.length = 0;
+      const before = await usedNow(f);
+      const said = await refusal(foodTools(ctx, PARENT)[0].run({}));
+      expect([asked, await usedNow(f)]).toEqual([["query"], before]);
+      return said;
+    };
+    await used(f, "sam", { bytes: MAX_BYTES_A_DAY });
+    expect(await again()).toMatch(NOT_TODAY);
+    await used(f, "sam", { bytes: 0 });
+    await used(f, "pat", { calls: MAX_CALLS });
+    expect(await again()).toMatch(/at most 400 times on one day \(UTC\)\. Nothing was done\. This works again after midnight UTC/);
+    await used(f, "pat", { calls: 0, minute: Math.floor(NOW / 60_000), callsInMinute: MAX_CALLS_A_MINUTE });
+    expect(await again()).toMatch(/Wait a minute/);
+    await setAgent(f, "off");
+    expect(await again()).toBe("No Access to Food");
+  });
+
+  it("is little for milk, however much the Family ever bought", async () => {
+    const f = await family();
+    await boughtBefore(f, 990);
+    const bytes = await taken(f, use(f, PARENT, "add_to_shopping_list", { items: [{ name: "thing 7" }, { name: "Plum" }] }));
+    expect(bytes).toBeLessThan(20_000);
+    // What it read counts too, although the same call counted its Items meanwhile.
+    expect(bytes).toBeGreaterThan(CALL_BYTES + 1_000);
+    expect(await list(f)).toEqual([["Plums", undefined, "Alex"], ["thing 7", undefined, "Pat's Agent"]]);
+    // The row of before is on the list again, and there is no second one.
+    const rows = async () => await f.t.run(async (ctx) => await ctx.db.query("shoppingItems").collect());
+    expect((await rows()).filter(({ words }) => words === "thing 7")).toMatchObject([{ status: "open", timesBought: 1, version: 3 }]);
+    // New things take the place of the oldest ones when there is no more room.
+    await use(f, PARENT, "add_to_shopping_list", { items: Array.from({ length: 12 }, (_, i) => ({ name: `New ${i}` })) });
+    const names = (await rows()).map(({ words }) => words);
+    expect(names).toHaveLength(1_000);
+    expect(names).toEqual(expect.arrayContaining(["thing 3", "thing 7", "new 11"]));
+    expect(names).not.toContain("thing 2");
   });
 
   it("counts a Proposal as it counts the thing itself", async () => {

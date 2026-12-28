@@ -66,11 +66,18 @@ describe("the way to the Shopping List", () => {
     const own = ["mcpFood.ts", "lib/agentUse.ts", "meals.ts", "lib/meals.ts", "lib/mealRules.ts", "shopping.ts", "recipes.ts", "recipePages.ts", "lib/pageLink.ts", "lib/readPage.ts", "lib/recipePage.ts", "lib/shopping.ts", "lib/recipes.ts", "lib/foodCaller.ts", "lib/shoppingRules.ts", "lib/recipeRules.ts", "lib/aisles.ts", "lib/aisleWords.ts"];
     for (const path of own) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
-      // Each is a text, or the name of one in this file, with nothing in it but a limit.
+      // Each is a text, or the name of one in this file, with nothing in it but a limit and
+      // when that ends.
       const texts = [...sources[path].matchAll(/^(?:export )?const ([A-Z_]+) = "[^"$]*";$/gm)].map(([, name]) => `${name})`);
       for (const [, said] of sources[path].matchAll(/new (?:Convex)?Error\((.*\))/g)) {
-        if (!texts.some((text) => said.startsWith(text))) expect([path, said.replace(/\$\{MAX_\w+\}/g, "")]).toEqual([path, expect.stringMatching(/^("[^"]*"|`[^`$]*`)\)/)]);
+        if (![...texts, ...(SAID_AGAIN[path] ?? [])].some((text) => said.startsWith(text))) expect([path, said.replace(LIMIT, "")]).toEqual([path, expect.stringMatching(/^("[^"]*"|`[^`$]*`)\)/)]);
       }
     }
+    const [, refusals] = /function refusalOf\((.*?)^}/ms.exec(sources["lib/agentUse.ts"])!;
+    for (const [, said] of refusals.matchAll(/return (`.*`);$/gm)) expect(said.replace(LIMIT, "")).toMatch(/^`[^`$]*`$/);
+    expect(refusals.match(/return `/g)).toHaveLength(3);
   });
+  const LIMIT = /\$\{(MAX_\w+|untilTomorrow\(now\))\}/g;
+  // The texts of refusalOf, and what was refused in one of these words already.
+  const SAID_AGAIN: Record<string, string[]> = { "lib/agentUse.ts": ["refusal)"], "mcpFood.ts": ["refusal)", "now.refused)", "ran.refused)"] };
 });

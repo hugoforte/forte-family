@@ -223,8 +223,7 @@ const addMany: ProposalKind<BringIn> = {
   parse: (raw) => ({ items: parseSaid(raw) }),
   summarize: ({ items }) => `Put ${allInWords(items)} on the Shopping List`,
   apply: async (ctx, { items }, caller) => {
-    const rows = await allRows(ctx);
-    await putSorted(ctx, caller, rows, sortedAll(rows, items, () => true), Date.now());
+    await putSorted(ctx, caller, sortedAll(await rowsFor(ctx, items), items, () => true), Date.now());
   },
 };
 
@@ -409,7 +408,7 @@ export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): P
   const versions = new Map(rows.flatMap(({ _id, status, version }) => (status === "open" ? [[_id as string, version] as const] : [])));
   if (!countedOn.every(({ itemId, version }) => versions.get(itemId) === version)) throw new ConvexError(LIST_CHANGED);
   const sorted = sortItems(rows, parseItems(raw, meals.length > 0 ? 0 : 1), (row) => decideItem(viewer, "change", row) === "allow");
-  const came = await putSorted(ctx, caller, rows, sorted, now);
+  const came = await putSorted(ctx, caller, sorted, now, rows);
   const count = (fate: Fate) => sorted.filter((one) => one.fate === fate).length;
   const over = count("over");
   const marked = over > 0 ? [] : await markListed(ctx, meals, now);
@@ -453,10 +452,12 @@ function sortItems(rows: readonly Row[], items: readonly ItemFields[], mayAmend:
 }
 
 // Writes that, and gives back what takeBack asks for.
-async function putSorted(ctx: MutationCtx, caller: Caller, rows: readonly Row[], sorted: readonly Sorted[], now: number): Promise<TakeOffItem[]> {
+async function putSorted(ctx: MutationCtx, caller: Caller, sorted: readonly Sorted[], now: number, all?: readonly Row[]): Promise<TakeOffItem[]> {
   // Each a moment after the one before it, which is its place in its Aisle.
   const come = sorted.filter(({ fate }) => fate === "comes").map(({ was, fields }, i) => ({ was, item: putOn(was ? withoutId(was) : null, fields, addedBy(caller), now + i / 100) }));
   const isComing = new Set(come.map(({ was }) => was?._id));
+  // A thing that has a row takes no more room, and then nobody has to look at all of them.
+  const rows = come.some(({ was }) => !was) ? (all ?? (await allRows(ctx))) : [];
   for (const { _id } of toForget(rows.filter((row) => !isComing.has(row._id)), now, come.length)) await ctx.db.delete("shoppingItems", _id);
   const came: TakeOffItem[] = [];
   for (const { was, item } of come) {
@@ -469,6 +470,20 @@ async function putSorted(ctx: MutationCtx, caller: Caller, rows: readonly Row[],
 }
 
 // --- Of one sentence to an Agent. ------------------------------------------------
+
+// The rows that a sentence can be about: what is on the list, what was Got in the last day,
+// and each thing that was on it before by the name that is said. Not all that the Family
+// ever bought, which can be five times as many.
+async function rowsFor(ctx: QueryCtx, items: readonly ItemFields[]): Promise<Row[]> {
+  const got = await ctx.db
+    .query("shoppingItems")
+    .withIndex("by_status_gotAt", (q) => q.eq("status", "got").gt("gotAt", Date.now() - GOT_SHOWN_MS))
+    .take(MAX_ITEMS);
+  const shown = [...(await openItems(ctx, MAX_ITEMS)), ...got];
+  const words = new Set(shown.map((row) => row.words));
+  const others = await Promise.all([...new Set(items.map(({ name }) => wordsOf(name)))].filter((word) => !words.has(word)).map(async (word) => await byWords(ctx, word)));
+  return [...shown, ...others.flatMap((row) => row ?? [])];
+}
 
 // An Item by the name that it has on the list, or had until it was Got: "lemons" is the
 // "Lemon" there.
@@ -508,14 +523,14 @@ export async function addItems(ctx: MutationCtx, caller: Caller, raw: unknown): 
   const said = parseSaid(raw);
   const decision = await requireAccess(ctx, caller, "food", askAs(askerOf(caller), "add"));
   const viewer = await viewerOf(ctx, caller);
-  const [now, rows] = [Date.now(), await allRows(ctx)];
-  const sorted = sortedAll(rows, said, (row) => decideItem(viewer, "change", row) === "allow");
+  const now = Date.now();
+  const sorted = sortedAll(await rowsFor(ctx, said), said, (row) => decideItem(viewer, "change", row) === "allow");
   const asked = decision === "propose" ? await askedItems(ctx, caller) : [];
   if (decision === "propose") {
     const items = sorted.filter(({ fate, fields }) => fate === "comes" && !isAsked(asked, fields)).map(({ fields }) => fields);
     if (items.length > 0) await applyOrPropose(ctx, caller, "items.add", { items });
   } else {
-    await putSorted(ctx, caller, rows, sorted, now);
+    await putSorted(ctx, caller, sorted, now);
     const did = changesInWords(sorted);
     if (caller.kind !== "member" && did !== "") await record(ctx, caller, did);
   }

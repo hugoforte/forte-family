@@ -49,7 +49,7 @@ Every tool that takes arguments describes them in its input schema. Each later s
 - **A client that was connected before may not show the tools.** Many read the list of tools once: start a new conversation, or have the client refresh its connector.
 - **Then say it:** "Put milk and two lemons on the list", "What is for dinner this week?", "Plan tacos for Thursday", "Save this as a Recipe". The Agent says what it did, and what waits for a Parent or was there already.
 - **What it put there says so**, "Sam's Agent", on the list, on the plan and in the Activity. When it put 10 Items or more there in one go, the Shopping List offers to take them all off again, for a day. That also takes those that somebody changed since, or that Meals on the plan need.
-- **It has a limit** for the Agent of each Member: 30 calls in a minute and 400 on a day, with 150 Items, 42 Meals and 20 Recipes. A day ends at midnight UTC.
+- **It has a limit** for the Agent of each Member: 30 calls in a minute and 400 on a day, with 150 Items, 42 Meals and 20 Recipes. All Agents of the Family share one more: how much they look up in Food on a day, which is far more than a day of talking takes. A day ends at midnight UTC. An Agent that meets a limit says what was not done and when it works again, and the pages work on for everybody.
 - **A Recipe from a web page can hold sentences that are meant for the AI and not for the cook.** The tools tell the Agent that they are data, but no such label is certain ([ADR-0022](../adr/0022-an-agent-puts-things-on-the-list-and-reads-words-as-data.md)). Suggest is the level where a Parent looks at each change first.
 - **Forte Family does not check for allergies.** Read the package, also when an Agent says that something is free from it.
 
