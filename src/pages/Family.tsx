@@ -1,9 +1,10 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
+import { NamesLost, useMembers } from "../design/familyNames";
 import { userMessage } from "../lib/errors";
 import { offersSignInSetup, signInSetupProblem, signInSetupProgress } from "../lib/signInSetup";
 import { inWords } from "../lib/tasks";
@@ -25,7 +26,7 @@ function removeQuestion(name: string, thatGo: ThatGo | Error | undefined): strin
 }
 
 export function Family({ viewer }: { viewer: Doc<"members"> }) {
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
   const children = (viewer.role === "parent" ? (members ?? []) : []).filter((m) => m.role === "child").map((m) => m._id);
   // Not useQuery, which throws where this Parent has no Access to Tasks.
   const ofChildren = useMemo((): RequestForQueries => Object.fromEntries(children.map((memberId) => [memberId, { query: api.tasks.thatGo, args: { memberId } }])), [children.join()]);
@@ -57,7 +58,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
       {actionError && <p role="alert" className="form-msg alert-msg">{actionError}</p>}
       <div className="columns">
         <div className="col">
-          <ul aria-label="Members" className="list">
+          {isLost ? <NamesLost what="The Members" /> : <ul aria-label="Members" className="list">
             {members?.map((m) => (
               <li key={m._id} className="member-row">
                 <div className="row-main">
@@ -112,7 +113,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
                 )}
               </li>
             ))}
-          </ul>
+          </ul>}
           {isParent && (
             <Link to="/access" className="link-row">
               <span>Access: what Members and Agents may do</span>
@@ -135,7 +136,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
 
 // How adding a Member went, and then how setting up their sign-in goes.
 function Added({ name, memberId }: { name: string; memberId: Id<"members"> }) {
-  const member = useQuery(api.members.list, {})?.find((m) => m._id === memberId);
+  const member = useMembers().members?.find((m) => m._id === memberId);
   const problem = member ? signInSetupProblem(member) : null;
   if (problem) return <p role="alert" className="form-msg alert-msg">{problem}</p>;
   const status = member?.signInSetup?.status;

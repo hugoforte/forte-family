@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { pointsText } from "../design/choresUi";
+import { NamesLost, useMembers } from "../design/familyNames";
 import { NoConnection } from "../design/healthUi";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
@@ -65,7 +66,7 @@ function ChoreForm({ now, viewer, onDone, onCancel }: Props) {
   const { typed, loads, saving, error } = form!;
   const opened = form!.opened!;
   const { title, points, due } = typed;
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
   const make = useMutation(api.tasks.makeChore);
   const clock = useNow();
   const heading = useFocus();
@@ -80,13 +81,17 @@ function ChoreForm({ now, viewer, onDone, onCancel }: Props) {
   const length = title.trim().length;
   const stays = [...(opened.notes ? ["notes"] : []), ...(opened.subtasks.length > 0 ? ["subtasks"] : []), ...(opened.project ? ["Project"] : [])];
 
+  const shown = shownOf(opened);
+  const waits = !members && !isLost;
+  const isStuck = isLost && shown.shownTo !== "everyone";
+
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving || !members) return;
+    if (saving || waits || isStuck) return;
     if (length > MAX_TITLE) return change({ error: `A Chore's title is at most ${MAX_TITLE} characters` });
     change({ error: null });
-    const shown = shownOf(opened);
-    const question = askBeforeShowing(members, "the Chore", shown, { ...shown, shownTo: "everyone" });
+    // Without the names everyone sees the Task already.
+    const question = members ? askBeforeShowing(members, "the Chore", shown, { ...shown, shownTo: "everyone" }) : null;
     if (question !== null && !window.confirm(question)) return;
     change({ saving: true });
     try {
@@ -141,13 +146,14 @@ function ChoreForm({ now, viewer, onDone, onCancel }: Props) {
         </p>
       )}
       <p className="meta">Everyone who uses Chores sees it, and so does each Agent that a Parent lets see Chores.</p>
+      {isStuck && <NamesLost stops="Others see a Chore, so this Task cannot become one now." />}
       <SaveProblem what="Task" changed={changed} pending={saving} error={error} onLoad={() => load(now)}>
         {now.isDone && <p className="row-title">{doneText(now, clock)}</p>}
         <TaskFacts task={now} viewer={viewer} withTitle />
       </SaveProblem>
       {saving && <NoConnection saving />}
       <div className="btn-row">
-        <SubmitButton saving={saving} waits={!members}>
+        <SubmitButton saving={saving} waits={waits} disabled={isStuck}>
           Make it a Chore
         </SubmitButton>
         <button type="button" disabled={saving} onClick={cancel} className="btn btn-secondary btn-lg">

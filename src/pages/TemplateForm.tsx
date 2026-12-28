@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { MAX_IN_TEMPLATE, type TaskShownTo } from "../../convex/lib/taskRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
+import { NamesLost, useMembers } from "../design/familyNames";
 import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
 import { newKey } from "../lib/newKey";
@@ -100,7 +101,7 @@ function WhoSees({ choices, value, onChange, disabled }: { choices: ReturnType<t
 export function SaveTemplateForm({ viewer, project, onDone }: { viewer: Doc<"members">; project: Project | Error | undefined; onDone: (message: string) => void }) {
   const { form, change } = useOpenTemplate();
   const { typed, saving, error } = form!;
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
   const save = useMutation(api.projectTemplates.save);
   // The one that was here, while the next answer is on its way.
   const last = useRef<Project>(undefined);
@@ -129,8 +130,8 @@ export function SaveTemplateForm({ viewer, project, onDone }: { viewer: Doc<"mem
       name="Name of the template"
       button="Save"
       isGone={isGone}
-      waits={members === undefined || (now ? kept === undefined : project === undefined)}
-      disabled={isNothing || kept instanceof Error}
+      waits={(!members && !isLost) || (now ? kept === undefined : project === undefined)}
+      disabled={isNothing || kept instanceof Error || isLost}
       onSubmit={submit}
       onDone={onDone}
     >
@@ -143,6 +144,7 @@ export function SaveTemplateForm({ viewer, project, onDone }: { viewer: Doc<"mem
               Also the {now.doneCount.toLocaleString("en-US")} done {now.doneCount === 1 ? "one" : "ones"}
             </label>
           )}
+          {isLost && <NamesLost stops="So nothing can be saved as a template now." />}
           <WhatIsKept kept={kept} project={now} />
         </>
       )}
@@ -193,7 +195,7 @@ export function ChangeTemplateForm({ viewer, live, onDone }: { viewer: Doc<"memb
   const { form, change, load } = useOpenTemplate();
   const { typed, start, saving, error, loads } = form!;
   const opened = form!.opened!;
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
   const save = useMutation(api.projectTemplates.change);
   const current = live && !(live instanceof Error) ? live : opened;
   const changed = current.version !== opened.version;
@@ -202,6 +204,7 @@ export function ChangeTemplateForm({ viewer, live, onDone }: { viewer: Doc<"memb
 
   const ofChild = opened.ownerRole === "child" && opened.ownerId !== viewer._id;
   const isShownAnew = typed.shownTo !== start.shownTo;
+  const isStuck = isLost && isShownAnew;
   const lists = [
     { key: LOOSE, legend: typed.sections.length === 0 ? "Tasks" : "Tasks in no section" },
     ...typed.sections.map(({ key, title }, i) => ({ key, legend: title.trim() === "" ? `Tasks in section ${i + 1}` : `Tasks in “${title.trim()}”` })),
@@ -240,9 +243,10 @@ export function ChangeTemplateForm({ viewer, live, onDone }: { viewer: Doc<"memb
   }
 
   return (
-    <Frame title="Change a template" name="Name" button="Save" isGone={isGone} waits={isShownAnew && members === undefined} onSubmit={submit} onDone={onDone}>
+    <Frame title="Change a template" name="Name" button="Save" isGone={isGone} waits={isShownAnew && !members && !isLost} disabled={isStuck} onSubmit={submit} onDone={onDone}>
       {loads > 0 && <LoadedCurrent key={loads} changed={changed} />}
       {opened.mayChooseWhoSees && <WhoSees choices={seenChoices(ofChild ? "child" : viewer.role, ofChild ? opened.owner?.name : undefined)} value={typed.shownTo} onChange={(shownTo) => type({ shownTo })} disabled={saving} />}
+      {isStuck && <NamesLost stops="So you cannot change who sees this template now." />}
       {/* No row says who wrote it, so nobody is asked before the Child shows it. */}
       {ofChild && opened.owner && <p className="meta">{opened.owner.name} can show this template to others, with what you write in it.</p>}
       <LineFields legend="Sections (optional)" one="section" value={typed.sections} onChange={setSections} disabled={saving} canMove />

@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { useMutation, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { MAX_TASK_NOTES, sameAudience, whoSees, type ShownTask, type TaskShownTo } from "../../convex/lib/taskRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
+import { NamesLost, UnnamedOption, useMembers } from "../design/familyNames";
 import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
 import { askBeforeShowing, dueOf, seenChoices, seenText, sendTold } from "../lib/tasks";
@@ -40,7 +41,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
   const { form: open, unsaved, change, makeNew, load, close } = useOpenTask();
   const form = open!;
   const { opened, typed, saving, error } = form;
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
   // Not useQuery, which throws: the rest of the Task can still be changed.
   const answer = useQueries(PROJECTS).projects as FunctionReturnType<typeof api.projects.list> | Error | undefined;
   const add = useMutation(api.tasks.add);
@@ -72,7 +73,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
 
   // The one that it is in is there to pick also when it is finished.
   const own = opened && current?.project;
-  const all = members && answer && !(answer instanceof Error) ? answer.projects : undefined;
+  const all = (members || !opened) && answer && !(answer instanceof Error) ? answer.projects : undefined;
   const projects = [...(own ? [own] : []), ...projectsFor(opened && current, all ?? [], members ?? []).filter(({ _id }) => _id !== own?._id)];
   const project = projects.find(({ _id }) => _id === typed.projectId);
   const isProjectGone = typed.projectId !== "" && !project;
@@ -81,7 +82,8 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
   // what is typed when others see its own Project since the form opened. The button
   // waits for all that is asked then.
   const isShownAnew = opened !== null && current !== null && (typed.projectId !== (current.project?._id ?? "") || current.project?.shownTo !== opened.project?.shownTo);
-  const waits = (isProjectGone && answer === undefined) || ((isProjectGone || isShownAnew) && !members);
+  const waits = (isProjectGone && answer === undefined) || ((isProjectGone || isShownAnew) && !members && !isLost);
+  const isStuck = isLost && isShownAnew;
 
   // Why it cannot be saved like this, and what is asked first.
   function agree(): boolean {
@@ -94,7 +96,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving || waits) return;
+    if (saving || waits || isStuck) return;
     try {
       if (!agree()) return;
       const fields = {
@@ -161,7 +163,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
                     {name}
                   </option>
                 ))}
-                {isProjectGone && <option value={typed.projectId}>{all ? "One that is gone" : "Loading…"}</option>}
+                {isProjectGone && (all ? <option value={typed.projectId}>One that is gone</option> : <UnnamedOption id={typed.projectId} isLost={isLost} />)}
               </select>
             </label>
             <SectionSelect sections={project?.sections ?? []} value={typed.sectionId} onChange={(sectionId) => type({ sectionId })} disabled={saving} />
@@ -178,6 +180,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
                   {m.name}
                 </option>
               ))}
+              {!members && isForOther && typed.assigneeId !== wasFor && <UnnamedOption id={typed.assigneeId} isLost={isLost} />}
             </select>
           </label>
           {mayChoose && !typed.projectId && (
@@ -193,6 +196,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
             </label>
           )}
         </div>
+        {isLost && <NamesLost stops={isStuck && "So you cannot change who sees this Task now."} />}
         {project && <p className="meta">Seen by: {seenText({ shownTo: project.shownTo, project }, viewer)}, as its whole Project.</p>}
         <div className="field-row">
           <label className="field">
@@ -244,7 +248,7 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
         <NoConnection saving={saving} />
         <div className="btn-row">
           {!gone && (
-            <SubmitButton saving={saving} waits={waits}>{asks ? "Send to a Parent" : opened ? "Save" : "Add"}</SubmitButton>
+            <SubmitButton saving={saving} waits={waits} disabled={isStuck}>{asks ? "Send to a Parent" : opened ? "Save" : "Add"}</SubmitButton>
           )}
           <button type="button" disabled={saving} onClick={cancel} className="btn btn-secondary btn-lg">
             Cancel

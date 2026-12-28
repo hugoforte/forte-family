@@ -1,10 +1,11 @@
 import { useId, useRef, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { whoSees, type TaskShownTo } from "../../convex/lib/taskRules";
+import { NamesLost, UnnamedOption, useMembers } from "../design/familyNames";
 import { userMessage } from "../lib/errors";
 import { seenChoices, seenText } from "../lib/tasks";
 import { fromDateInput } from "../lib/time";
@@ -27,7 +28,7 @@ type Props = {
 // whoever sees the Project.
 export function NewTaskForm({ viewer, asks, pathname, into }: Props) {
   const { typed, isSending, error, put, type, added } = useTaskPage(pathname);
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
   const add = useMutation(api.tasks.add);
   const form = useRef<HTMLFormElement>(null);
   const title = useRef<HTMLInputElement>(null);
@@ -133,6 +134,7 @@ export function NewTaskForm({ viewer, asks, pathname, into }: Props) {
                     {m.name}
                   </option>
                 ))}
+                {!members && isForOther && <UnnamedOption id={assigneeId} isLost={isLost} />}
               </select>
             </label>
             <label className="field">
@@ -140,6 +142,13 @@ export function NewTaskForm({ viewer, asks, pathname, into }: Props) {
               <input type="date" value={typed.day} onChange={(e) => type({ day: e.target.value })} readOnly={isSending} className="input" />
             </label>
           </div>
+          {/* In a box of its own: a bar with an error in it stays over the list (parts.css),
+              and this one lasts. */}
+          {isLost && (
+            <div>
+              <NamesLost />
+            </div>
+          )}
           {project && (
             <p aria-hidden="true" className="meta">
               Seen by: {seen}

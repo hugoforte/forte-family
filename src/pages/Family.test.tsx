@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../convex/_generated/dataModel";
 
 const state = vi.hoisted(() => ({
-  members: [] as unknown[],
+  members: [] as unknown[] | Error,
   calls: [] as [string, unknown][],
   failure: null as Error | null,
   // What tasks:thatGo answers, or throws, and for whom it was asked.
@@ -16,14 +16,19 @@ const state = vi.hoisted(() => ({
 
 vi.mock("convex/react", async () => {
   const { queriesFrom } = await import("../test/queriesFrom");
+  const listed = () => {
+    if (state.members instanceof Error) throw state.members;
+    return state.members;
+  };
   return {
     useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
       const name = getFunctionName(query);
-      if (name === "members:list") return state.members;
+      if (name === "members:list") return listed();
       if (name === "aiWork:status") return undefined;
       throw new Error(`Unexpected query ${name}`);
     },
     useQueries: queriesFrom((query, args) => {
+      if (getFunctionName(query) === "members:list") return listed();
       if (getFunctionName(query) !== "tasks:thatGo") throw new Error("Unexpected query");
       state.askedFor.push((args as { memberId: string }).memberId);
       if (state.thatGo instanceof Error) throw state.thatGo;
@@ -95,6 +100,32 @@ describe("removing a Member", () => {
     state.askedFor = [];
     render(<Family viewer={{ _id: "robin", name: "Robin", role: "child" } as Doc<"members">} />, { wrapper: MemoryRouter });
     expect(state.askedFor).toEqual([]);
+  });
+});
+
+describe("the Family page while the Members do not load", () => {
+  it("keeps the form with what is typed, and adds a Member", async () => {
+    state.members = [pat];
+    const { rerender } = show();
+    const again = (members: unknown[] | Error) => {
+      state.members = members;
+      rerender(<Family viewer={parent} />);
+    };
+    expect(screen.queryByRole("alert")).toBeNull();
+    const form = within(screen.getByRole("form", { name: "Add a Member" }));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: "Robin" } });
+    fireEvent.change(form.getByLabelText("Email address"), { target: { value: "robin@example.org" } });
+    again(new Error("Server Error"));
+    expect(screen.getByRole("alert")).toHaveTextContent(/^The Members could not load\.$/);
+    // An empty list would say that there are none.
+    expect(screen.queryByRole("list", { name: "Members" })).toBeNull();
+    expect(form.getByLabelText("Name")).toHaveValue("Robin");
+    fireEvent.click(form.getByRole("button", { name: "Add" }));
+    expect(await form.findByRole("status")).toHaveTextContent("Robin was added.");
+    expect(state.calls).toEqual([["members:add", { name: "Robin", email: "robin@example.org", role: "child" }]]);
+    again([pat, robin]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(rowOf("Robin")).toHaveTextContent("not signed in yet");
   });
 });
 
