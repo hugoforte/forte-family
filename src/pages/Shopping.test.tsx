@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIRST_ORDER } from "../../convex/lib/aisles";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
-import { edited, elsewhere, holdLine, item, listNow, refresh, shop, startShop } from "../test/shoppingBackend";
-import { dana, theo } from "../test/taskBackend";
+import { doneBy, edited, elsewhere, holdLine, item, listNow, refresh, shop, startShop } from "../test/shoppingBackend";
+import { dana, kim, theo } from "../test/taskBackend";
 import { SETTLES_MS } from "./hasMoved";
 import { LATE_MS } from "./shoppingChanges";
 import { UNDO_MS } from "./taskTicks";
@@ -877,6 +877,29 @@ describe("what is bought often", () => {
     await press("Leave out Eggs");
     expect(often()[0]).toBe("Eggs | 12 | Leave out | Add");
     expect(alerts()).toEqual(["“Eggs” is still offered. Something went wrong. Try again."]);
+  });
+
+  it("has no way back in its place where somebody else left it out before, but under what is left out", async () => {
+    show();
+    await later(0);
+    await press("Buy again");
+    act(() => doneBy(kim, "leaveOut", { itemId: "eggs", isLeftOut: true }));
+    const answer = holdLine();
+    button("Leave out Eggs").focus();
+    await press("Leave out Eggs");
+    // Whose it was is not known yet, so nothing is undone.
+    expect(button("Offer Eggs again")).toHaveAttribute("aria-disabled", "true");
+    await press("Offer Eggs again");
+    await answer();
+    expect(often()[0]).toBe("Eggs | Not offered any more | Left out | Add");
+    expect(button("Left out: Eggs")).toHaveFocus();
+    await press("Left out: Eggs");
+    expect(calls("leaveOut")).toEqual([{ itemId: "eggs", isLeftOut: true }]);
+    await press("Buy again");
+    await press("Buy again");
+    await press("Show what is left out");
+    await press("Offer Eggs again");
+    expect(shop.items.find(({ _id }) => _id === "eggs")).not.toHaveProperty("isLeftOut", true);
   });
 
   it("lets a Child leave out what they put on the list last, and is asked for at Suggest", async () => {

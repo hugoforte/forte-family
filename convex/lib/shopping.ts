@@ -383,11 +383,13 @@ export async function finishShopping(ctx: MutationCtx, asking: Caller, raw: unkn
 // Whether a thing is offered again: whoever may change it may say so.
 const mayLeaveOut = (viewer: Viewer, row: Row): boolean => decideItem(viewer, "change", row) === "allow";
 
-export async function leaveOut(ctx: MutationCtx, asking: Caller, { itemId, isLeftOut }: { itemId: string; isLeftOut: boolean }): Promise<{ status: "applied" | "gone" }> {
+// "already": somebody did that before, so there is nothing of the caller's to undo.
+export async function leaveOut(ctx: MutationCtx, asking: Caller, { itemId, isLeftOut }: { itemId: string; isLeftOut: boolean }): Promise<{ status: "applied" | "already" | "gone" }> {
   const caller = await requireActor(ctx, asking);
   const row = await rowOf(ctx, itemId);
   if (!row) return { status: "gone" };
   if (!mayLeaveOut(await viewerOf(ctx, caller), row)) throw new ConvexError("Only a Parent, or whoever put it on the list last, can do that");
+  if ((row.isLeftOut ?? false) === isLeftOut) return { status: "already" };
   await ctx.db.patch("shoppingItems", row._id, { isLeftOut: isLeftOut || undefined });
   return { status: "applied" };
 }

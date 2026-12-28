@@ -629,6 +629,8 @@ describe("what is offered again", () => {
     const milk = await put(f, "Milk", { status: "away", timesBought: 9 });
     const leave = async (isLeftOut: boolean) => await f.as.pat.mutation(api.shopping.leaveOut, { itemId: milk, isLeftOut });
     expect(await leave(true)).toEqual({ status: "applied" });
+    // Nobody undoes with it what somebody else did.
+    expect(await f.as.alex.mutation(api.shopping.leaveOut, { itemId: milk, isLeftOut: true })).toEqual({ status: "already" });
     expect(await offered(f)).toEqual([]);
     await add(f, "pat", "Milk");
     const version = (await rows(f)).at(-1)!.version;
@@ -642,7 +644,8 @@ describe("what is offered again", () => {
     expect((await again(f)).leftOut).toHaveLength(1);
     expect((await again(f, "sam")).leftOut).toEqual([]);
     await f.t.run(async (ctx) => await ctx.db.patch("shoppingItems", milk, { listedAt: NOW }));
-    await leave(false);
+    expect(await leave(false)).toEqual({ status: "applied" });
+    expect(await leave(false)).toEqual({ status: "already" });
     expect((await again(f)).leftOut).toEqual([]);
     expect((await offered(f)).map(({ name }) => name)).toEqual(["Milk"]);
     expect((await rows(f)).at(-1)).not.toHaveProperty("isLeftOut");

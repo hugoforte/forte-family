@@ -85,6 +85,10 @@ function OftenRow({ one: { _id: itemId, name, amount, mayLeaveOut }, wasLeftOut 
   const leaveOut = useMutation(api.shopping.leaveOut);
   const [isAsked, setIsAsked] = useState(false);
   const [isLeftOut, setIsLeftOut] = useState(wasLeftOut);
+  const [isLeaving, setIsLeaving] = useState(false);
+  // Somebody else left it out before this Member did, so it has no way back here: that is
+  // for whoever looks at what is left out.
+  const [isOfSomebody, setIsOfSomebody] = useState(false);
   const isSame = (other: { name: string }) => wordsOf(other.name) === wordsOf(name);
   const isOnIt = open.some(isSame) || added.some((other) => isSame(other) && other.error === null);
   const isDone = isOnIt || isAsked;
@@ -96,13 +100,17 @@ function OftenRow({ one: { _id: itemId, name, amount, mayLeaveOut }, wasLeftOut 
   }
 
   async function leave(next: boolean) {
+    if (isLeaving || isOfSomebody) return;
     setIsLeftOut(next);
+    setIsLeaving(true);
     try {
-      await leaveOut({ itemId, isLeftOut: next });
+      const { status } = await leaveOut({ itemId, isLeftOut: next });
+      setIsOfSomebody(next && status === "already");
     } catch (err) {
       setIsLeftOut(!next);
       say({ problem: `“${name}” is ${next ? "still" : "not"} offered. ${userMessage(err)}` });
     }
+    setIsLeaving(false);
   }
 
   return (
@@ -114,8 +122,8 @@ function OftenRow({ one: { _id: itemId, name, amount, mayLeaveOut }, wasLeftOut 
         {(isLeftOut || amount) && <span className="meta subline">{isLeftOut ? "Not offered any more" : <span dir="auto" className="amount">{amount}</span>}</span>}
       </div>
       {mayLeaveOut && (
-        <button type="button" aria-label={isLeftOut ? `Offer ${name} again` : `Leave out ${name}`} onClick={() => void leave(!isLeftOut)} className="btn btn-quiet btn-neutral">
-          {isLeftOut ? "Offer again" : "Leave out"}
+        <button type="button" aria-label={isOfSomebody ? `Left out: ${name}` : isLeftOut ? `Offer ${name} again` : `Leave out ${name}`} aria-disabled={isLeaving || isOfSomebody} onClick={() => void leave(!isLeftOut)} className="btn btn-quiet btn-neutral">
+          {isOfSomebody ? "Left out" : isLeftOut ? "Offer again" : "Leave out"}
         </button>
       )}
       <button type="button" aria-label={isDone ? `${isAsked ? "Asked for" : "On the list:"} ${name}` : `${asks ? "Ask for" : "Add"} ${name}`} aria-disabled={isDone} onClick={press} className="btn btn-quiet btn-accent">

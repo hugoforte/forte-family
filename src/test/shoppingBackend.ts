@@ -255,6 +255,7 @@ function apply(name: string, args: Asked): unknown {
     return { gone: gone.length, stays: args.came.length - gone.length, mealsStay };
   }
   if (name === "shopping:leaveOut") {
+    if ((was!.isLeftOut ?? false) === args.isLeftOut) return { status: "already" };
     put(args.itemId, { ...withoutId(was!), isLeftOut: args.isLeftOut || undefined });
     return { status: "applied" };
   }
