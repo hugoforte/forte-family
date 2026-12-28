@@ -395,7 +395,7 @@ describe("a Note", () => {
   it("is one of at most a hundred of each Owner, whatever the others have", async () => {
     const f = await everybody();
     for (let i = 0; i < MAX_NOTES; i++) await put(f, `n${i}`, "sam", "owner");
-    expect(await refusal(add(f, "sam", "One more"))).toBe("You have 100 Notes, which is the most. Delete one first");
+    expect(await refusal(add(f, "sam", "One more"))).toBe("Whoever wrote this Note has 100 already, which is the most. Delete one first");
     await add(f, "robin", "Mine");
     // One that is deleted makes room, and comes back all the same.
     const first = (await rows(f)).notes[0]._id;
@@ -552,6 +552,14 @@ describe("what a Child at Suggest asks for", () => {
     await f.as.sam.mutation(api.notes.add, { ...NEW, text: "longer" });
     await decide(f);
     expect(await refusal(decide(f))).toBe(ADDED_BEFORE);
+    expect(await waiting(f)).toHaveLength(1);
+  });
+
+  it("tells the Parent who approves whose Notes are too many", async () => {
+    const f = await asking();
+    await f.as.sam.mutation(api.notes.add, NEW);
+    for (let i = 1; i < MAX_NOTES; i++) await put(f, `n${i}`, "sam", "owner");
+    expect(await refusal(decide(f))).toBe("Whoever wrote this Note has 100 already, which is the most. Delete one first");
     expect(await waiting(f)).toHaveLength(1);
   });
 

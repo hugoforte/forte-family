@@ -187,7 +187,9 @@ async function requireRoom(ctx: QueryCtx, ownerId: Id<"members">): Promise<void>
     .query("notes")
     .withIndex("by_owner_shownTo", (q) => q.eq("ownerId", ownerId).eq("takenOffAt", undefined))
     .take(MAX_NOTES);
-  if (own.length >= MAX_NOTES) throw new ConvexError(`You have ${MAX_NOTES} Notes, which is the most. Delete one first`);
+  // A Parent who approves what a Child asked for reads this too, and Convex logs it: so it
+  // says neither "you" nor a name.
+  if (own.length >= MAX_NOTES) throw new ConvexError(`Whoever wrote this Note has ${MAX_NOTES} already, which is the most. Delete one first`);
 }
 
 // The Note that a press made whose answer got lost. When it says something else by now, or
