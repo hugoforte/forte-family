@@ -388,14 +388,14 @@ function LeadBar({ now, week }: { now: Now; week: Week["state"] }) {
   const { isTyped, isSaving, closeForm } = useTyped(now.id);
   const at = now.items.find(({ key }) => key === now.at);
   const waits = at?.isTalked === false;
-  // Whether the week ahead comes next is said from here: the server does not know if there is
-  // something in it. After an Agenda Item that is gone it does once no other one waits.
+  // Whether something is in the week ahead is said from here: the server does not know that.
+  // Of an Agenda Item that is gone, only the server knows what comes after it, but for when
+  // no other one waits.
+  const hasWeek = week === "some";
   const isLast = following(now.items, now.at ?? START, true) === WEEK;
-  const isWaiting = isLast && week === "loading";
-  const to = isLast && week === "some" ? WEEK : undefined;
-  // Of one that is gone, only the server knows which one comes after it.
-  const comes = to ?? (now.at === undefined || now.at === END || isWaiting ? undefined : following(now.items, now.at));
-  const next = comes && placeName(comes, now.items);
+  const isWaiting = week === "loading" && (isLast || now.at === undefined);
+  const isKnown = now.at === undefined ? isLast && !isWaiting : now.at !== END && !isWaiting;
+  const next = isKnown ? placeName(following(now.items, now.at ?? START, hasWeek), now.items) : undefined;
 
   function press(what: string, send: () => Promise<{ status: string }>) {
     if (isSaving) return say({ problem: { at: "bar", text: ON_ITS_WAY } });
@@ -404,7 +404,7 @@ function LeadBar({ now, week }: { now: Now; week: Week["state"] }) {
     return run({ at: what === "end" ? "end" : "bar", what }, send);
   }
   const go = (what: string, isTalked: boolean) => {
-    if (!isWaiting) void press(what, () => goOn({ meeting: now.id, step: now.step, isTalked, ...(to && { to }) }));
+    if (!isWaiting) void press(what, () => goOn({ meeting: now.id, step: now.step, isTalked, ...(hasWeek && { hasWeek }) }));
   };
   async function endIt() {
     const status = await press("end", () => end({ meeting: now.id }));

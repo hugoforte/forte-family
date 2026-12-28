@@ -33,7 +33,7 @@ type Line = Doc<"meetingLines">;
 
 // What each change is sent with. `step` is that of the Meeting as the page shows it.
 export type OfMeeting = { meeting: string };
-export type Go = OfMeeting & { step: number; to?: string; isTalked: boolean };
+export type Go = OfMeeting & { step: number; to?: string; isTalked: boolean; hasWeek?: boolean };
 export type AddLine = OfMeeting & LineFields & { place: string; key: string };
 export type OfLine = OfMeeting & { key: string; version: number };
 export type ChangeLine = OfLine & LineFields;
@@ -452,18 +452,19 @@ async function dealWith(ctx: MutationCtx, meeting: Meeting, key: string): Promis
 }
 
 // To the next place, or to `to`. `isTalked` says whether the one that it leaves was talked
-// about, or waits for the next Meeting. Nothing goes to the week ahead by itself: a page that
-// knows it says so in `to`, and one from before it goes past it.
+// about, or waits for the next Meeting. A page that knows the week ahead says with `hasWeek`
+// that something is in it, and it comes next once no Agenda Item does, also none that somebody
+// added just now. A page from before it goes past it.
 export async function goOn(ctx: MutationCtx, caller: Caller, raw: unknown, kind: MeetingKind = FAMILY_KIND): Promise<Done> {
   const meeting = await ledBy(ctx, caller, raw, kind);
-  const { step, to, isTalked } = asObject(raw);
+  const { step, to, isTalked, hasWeek: isWeekNext } = asObject(raw);
   if (typeof step !== "number" || typeof isTalked !== "boolean") throw new ConvexError("Say from where, and whether it was talked about");
   if (step !== meeting.step) return ALREADY;
   const stops = await agendaOf(ctx, meeting);
   const isPlace = (place: unknown): place is string => typeof place === "string" && (isFixedIn(meeting, place) || place === END || stops.some(({ key }) => key === place));
   if (to !== undefined && !isPlace(to)) throw new ConvexError(NO_SUCH_AGENDA_ITEM);
   if (isTalked && stops.some(({ key }) => key === meeting.current)) await dealWith(ctx, meeting, meeting.current);
-  await ctx.db.patch("meetings", meeting._id, { current: to ?? following(stops, meeting.current), step: meeting.step + 1, lastChangeAt: Date.now() });
+  await ctx.db.patch("meetings", meeting._id, { current: to ?? following(stops, meeting.current, isWeekNext === true && !isParents(meeting)), step: meeting.step + 1, lastChangeAt: Date.now() });
   return DONE;
 }
 

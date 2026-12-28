@@ -208,11 +208,11 @@ describe("the way through the Meeting", () => {
     expect(stops()).toEqual(["A later bedtimeWe are here", "The week ahead", "How we improve as a family", "The end"]);
     expect(screen.getByText("Next: The week ahead")).toBeInTheDocument();
     await press("We talked about it");
-    expect(calls("familyMeeting:goOn")).toEqual([{ meeting: "m1", step: 2, isTalked: true, to: WEEK }]);
+    expect(calls("familyMeeting:goOn")).toEqual([{ meeting: "m1", step: 2, isTalked: true, hasWeek: true }]);
     expect(at()).toBe("The week ahead");
     expect(agenda.dealt).toMatchObject([{ key: "a" }]);
     await press("Next");
-    expect(calls("familyMeeting:goOn")[1]).toEqual({ meeting: "m1", step: 3, isTalked: true });
+    expect(calls("familyMeeting:goOn")[1]).toEqual({ meeting: "m1", step: 3, isTalked: true, hasWeek: true });
     expect(at()).toBe("How we improve as a family");
   });
 
@@ -251,6 +251,15 @@ describe("the way through the Meeting", () => {
     startAgenda([], { meetings: [meeting({ current: "gone" })], week: ALL });
     show();
     expect(screen.getByText("Next: The week ahead")).toBeInTheDocument();
+    await press("Next");
+    expect(at()).toBe("The week ahead");
+  });
+
+  it("and also when one before it waits for the next Meeting, once it is known what is there", async () => {
+    startAgenda(ITEM, { meetings: [meeting({ current: "gone" })], answers: loading("coming", "late", "chores", "shopping") });
+    show();
+    expect(within(screen.getByRole("group", { name: "Lead the Meeting" })).getByRole("button")).toHaveTextContent("Loading…");
+    set({ answers: {}, week: ALL });
     await press("Next");
     expect(at()).toBe("The week ahead");
   });

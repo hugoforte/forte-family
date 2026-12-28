@@ -476,6 +476,27 @@ describe("the week ahead", () => {
     expect((await f.as.robin.query(api.familyMeeting.now, {}))?.at).toBe(IMPROVE);
   });
 
+  it("comes next for a page that says there is something in it, but after what somebody just added", async () => {
+    const f = await family();
+    await agendaItem(f);
+    const { id, step } = await begin(f);
+    const next = async (steps: number) => {
+      await f.as.pat.mutation(api.familyMeeting.goOn, { meeting: id, step: step + steps, isTalked: true, hasWeek: true });
+      return (await f.as.robin.query(api.familyMeeting.now, {}))?.at;
+    };
+    await f.t.run(async (ctx) => await ctx.db.insert("agendaItems", { key: "b", text: "y", shownTo: "everyone", status: "open", version: 1 }));
+    expect([await next(0), await next(1), await next(2)]).toEqual(["b", WEEK, IMPROVE]);
+  });
+
+  it("comes after an Agenda Item that somebody took off, also when an earlier one waits for the next Meeting", async () => {
+    const f = await family();
+    await agendaItem(f);
+    const { id, step } = await begin(f);
+    await f.t.run(async (ctx) => await ctx.db.patch("meetings", ctx.db.normalizeId("meetings", id)!, { current: "b" }));
+    await f.as.pat.mutation(api.familyMeeting.goOn, { meeting: id, step, isTalked: true, hasWeek: true });
+    expect((await f.as.robin.query(api.familyMeeting.now, {}))?.at).toBe(WEEK);
+  });
+
   it("is written under like any other place, and nothing of what it showed is kept", async () => {
     const f = await family();
     const { id } = await begin(f);
@@ -502,6 +523,10 @@ describe("the week ahead", () => {
     expect(at).toBe(IMPROVE);
     expect(await refusal(f.as.pat.mutation(api.parentsMeeting.goOn, { meeting: id, step, isTalked: false, to: WEEK }))).toBe(NO_SUCH_AGENDA_ITEM);
     expect(await refusal(f.as.pat.mutation(api.parentsMeeting.addLine, { meeting: id, place: WEEK, key: "line-key-1", kind: "minute", text: "x" }))).toBe(NO_SUCH_AGENDA_ITEM);
+    await f.as.pat.mutation(api.parentsMeeting.lead, { meeting: id });
+    await f.t.run(async (ctx) => await ctx.db.patch("meetings", ctx.db.normalizeId("meetings", id)!, { current: LOOK_BACK }));
+    await f.as.pat.mutation(api.parentsMeeting.goOn, { meeting: id, step, isTalked: false, hasWeek: true });
+    expect((await f.as.pat.query(api.parentsMeeting.now, {}))?.at).toBe(IMPROVE);
     // However one came to stand there.
     await f.t.run(async (ctx) => await ctx.db.patch("meetings", ctx.db.normalizeId("meetings", id)!, { current: WEEK }));
     expect((await f.as.pat.query(api.parentsMeeting.now, {}))?.at).toBeUndefined();

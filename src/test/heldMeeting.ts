@@ -106,7 +106,7 @@ export function answerOfHeld(held: Held, viewer: Viewer, nameOf: Names, what: st
   };
 }
 
-type Sent = { week?: unknown; meeting: string; key: string; place: string; item: string; to?: string; step: number; isTalked: boolean; version: number; keepsItems: boolean; line: string; task: string; tasks: string[]; asks: string[]; keepsTasks: boolean };
+type Sent = { week?: unknown; hasWeek?: boolean; meeting: string; key: string; place: string; item: string; to?: string; step: number; isTalked: boolean; version: number; keepsItems: boolean; line: string; task: string; tasks: string[]; asks: string[]; keepsTasks: boolean };
 let started = 0;
 let tasksMade = 0;
 
@@ -157,7 +157,7 @@ export function changeHeld(held: Held, viewer: Viewer, what: string, args: Sent)
     if (args.step !== meeting.step) return ALREADY;
     const stops = agendaOf(held, id);
     if (args.isTalked && stops.some(({ key }) => key === meeting.current)) dealWith(meeting.current);
-    change(id, { current: args.to ?? following(stops, meeting.current), step: meeting.step + 1, lastChangeAt: now });
+    change(id, { current: args.to ?? following(stops, meeting.current, args.hasWeek === true && !held.childOf), step: meeting.step + 1, lastChangeAt: now });
     return DONE;
   }
   if (what === "addLine") {
