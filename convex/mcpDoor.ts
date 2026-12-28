@@ -8,7 +8,7 @@ import { ConvexError, v } from "convex/values";
 import { internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { agentFor, requireAccess } from "./lib/access";
+import { agentFor, isOffEverywhere, NO_ACCESS_YET, requireAccess, whoIsAgent } from "./lib/access";
 import { areaValidator, type Area } from "./lib/accessRules";
 import { allUses, beginCall, bytesOf, endCall, hasTurn, isTaken, LOST_BYTES, refusalOf, type Use } from "./lib/agentUse";
 import type { AgentTool } from "./lib/mcp";
@@ -17,9 +17,10 @@ import { CHORES_AND_REWARDS_TOOLS } from "./mcpChores";
 import { FOOD_TOOLS } from "./mcpFood";
 import { TRAINING_TOOLS } from "./mcpTraining";
 
+const WHO_AM_I = "who_am_i";
 export const TOOLS: readonly AgentTool[] = [
   {
-    name: "who_am_i",
+    name: WHO_AM_I,
     description: "Whose Agent you are, and your Access in every Area of the Family (Off, See, Suggest or Act).",
     reads: internal.mcp.whoAmI,
   },
@@ -41,10 +42,10 @@ export const TOOLS: readonly AgentTool[] = [
 const caller = { workosUserId: v.string(), area: v.optional(areaValidator) };
 
 const NO_MEMBER = "This sign-in is no longer a Member of this Family";
-async function callerIn(ctx: QueryCtx | MutationCtx, workosUserId: string, area: Area | undefined): Promise<Id<"members"> | null> {
+async function callerIn(ctx: QueryCtx | MutationCtx, workosUserId: string, area: Area | undefined) {
   const agent = await agentFor(ctx, workosUserId);
   if (agent && area) await requireAccess(ctx, agent, area, "read");
-  return agent && agent.member._id;
+  return agent;
 }
 
 const refusalIn = (err: unknown): string => {
@@ -55,13 +56,19 @@ const refusalIn = (err: unknown): string => {
 // Asked before each call: null for nobody of this Family. Convex keeps the answer until a
 // row of it changes, so an Agent that calls on and on once it is refused reads nothing any
 // more. For that the clock stays out of here, and a refusal is an answer.
-export type Look = null | { refused: string } | { memberId: Id<"members">; uses: Use[] };
+//
+// Off in every Area is how a Parent stops an Agent. Such a one gets no turn and takes nothing
+// from what all share, also not with the tools that are about itself: all that it may hear is
+// in here.
+export type Look = null | { refused: string; whoIs?: Awaited<ReturnType<typeof whoIsAgent>> } | { memberId: Id<"members">; uses: Use[] };
 export const look = internalQuery({
   args: caller,
   handler: async (ctx, { workosUserId, area }): Promise<Look> => {
     try {
-      const memberId = await callerIn(ctx, workosUserId, area);
-      return memberId && { memberId, uses: await allUses(ctx) };
+      const agent = await callerIn(ctx, workosUserId, area);
+      if (!agent) return null;
+      if (!area && (await isOffEverywhere(ctx, agent))) return { refused: NO_ACCESS_YET, whoIs: await whoIsAgent(ctx, agent) };
+      return { memberId: agent.member._id, uses: await allUses(ctx) };
     } catch (err) {
       return { refused: refusalIn(err) };
     }
@@ -71,9 +78,9 @@ export const look = internalQuery({
 export const begin = internalMutation({
   args: caller,
   handler: async (ctx, { workosUserId, area }) => {
-    const memberId = await callerIn(ctx, workosUserId, area);
-    if (!memberId) throw new ConvexError(NO_MEMBER);
-    return await beginCall(ctx, memberId);
+    const agent = await callerIn(ctx, workosUserId, area);
+    if (!agent) throw new ConvexError(NO_MEMBER);
+    return await beginCall(ctx, agent.member._id);
   },
 });
 
@@ -131,9 +138,10 @@ async function takeTurn(ctx: ActionCtx, who: { workosUserId: string; area?: Area
 }
 
 // A call of a tool. `first` is what look answered for it, which whoever has the request
-// asks to know whether this is somebody of the Family. Each call counts, also one that is
-// refused then.
+// asks to know whether this is somebody of the Family. Each call that gets a turn counts, also
+// one that is refused then.
 export async function callTool(ctx: ActionCtx, workosUserId: string, first: Look, tool: AgentTool, args: Record<string, unknown>): Promise<unknown> {
+  if (tool.name === WHO_AM_I && first && "refused" in first && first.whoIs) return first.whoIs;
   // Before its turn: this breaks on arguments that are too deep, and then no call was lost.
   const json = JSON.stringify(args);
   const mine = await takeTurn(ctx, { workosUserId, area: tool.area }, first);

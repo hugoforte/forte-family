@@ -53,6 +53,9 @@ function asOfNow(row: Use | null | undefined, memberId: Id<"members">, now: numb
 // Whether a call of this Agent broke off: its turn is over, and its end never came.
 const isLost = ({ turn }: Use, now: number): boolean => turn !== 0 && turn <= now;
 
+// What all Agents took of that day by now, with those calls that broke off.
+const bytesOn = (uses: readonly Use[], day: number, now: number): number => uses.reduce((sum, row) => sum + (row.day === day ? row.bytes + (isLost(row, now) ? LOST_BYTES : 0) : 0), 0);
+
 // When a day's limit ends, so that the Agent can say it.
 function untilTomorrow(now: number): string {
   const left = DAY_MS - (now % DAY_MS);
@@ -65,17 +68,21 @@ function untilTomorrow(now: number): string {
 export function refusalOf(uses: readonly Use[], memberId: Id<"members">, now: number): string | null {
   const { callsInMinute, calls, day } = asOfNow(uses.find((row) => row.memberId === memberId), memberId, now);
   if (calls >= MAX_CALLS) return `An Agent uses these tools at most ${MAX_CALLS} times on one day (UTC). Nothing was done. ${untilTomorrow(now)}. Call no tool of this server before then: each answers the same`;
-  const bytes = uses.reduce((sum, row) => sum + (row.day === day ? row.bytes + (isLost(row, now) ? LOST_BYTES : 0) : 0), 0);
-  if (bytes >= MAX_BYTES_A_DAY) return `The Agents of the Family looked up as much as they may on one day (UTC). Nothing was done. ${untilTomorrow(now)}. Call no tool of this server before then: each answers the same`;
+  if (bytesOn(uses, day, now) >= MAX_BYTES_A_DAY) return `The Agents of the Family looked up as much as they may on one day (UTC). Nothing was done. ${untilTomorrow(now)}. Call no tool of this server before then: each answers the same`;
   if (callsInMinute >= MAX_CALLS_A_MINUTE) return `An Agent uses these tools at most ${MAX_CALLS_A_MINUTE} times in a minute. Nothing was done. Wait a minute, and send many Items in one call`;
   return null;
 }
 
 // The Members whose Agent met a limit of a day, each with that day. One that all share is
-// met by each Agent that did something on that day.
-export function limitsMetIn(uses: readonly Use[]): { memberId: Id<"members">; day: number }[] {
-  const bytesOn = (day: number) => uses.reduce((sum, row) => sum + (row.day === day ? row.bytes : 0), 0);
-  return uses.filter(({ calls, day }) => calls >= MAX_CALLS || bytesOn(day) >= MAX_BYTES_A_DAY).map(({ memberId, day }) => ({ memberId, day }));
+// met by each Agent that did something on that day. `from` is the time from which on that is
+// so: 0, or when a turn is over, if its call does not end before. Nothing is written then, so
+// whoever shows this has to look at the clock.
+export function limitsMetIn(uses: readonly Use[]): { memberId: Id<"members">; day: number; from: number }[] {
+  const times = [0, ...uses.map(({ turn }) => turn)].sort((a, b) => a - b);
+  return uses.flatMap(({ memberId, day, calls }) => {
+    const from = calls >= MAX_CALLS ? 0 : times.find((now) => bytesOn(uses, day, now) >= MAX_BYTES_A_DAY);
+    return from === undefined ? [] : [{ memberId, day, from }];
+  });
 }
 
 const useOf = async (ctx: QueryCtx, memberId: Id<"members">) =>

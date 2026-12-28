@@ -6,10 +6,10 @@ import { ConvexError } from "convex/values";
 import type { ActionCtx } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import { AREAS, type AccessLevel } from "./lib/accessRules";
-import { CALL_BYTES, MAX_BYTES_A_DAY, MAX_CALLS } from "./lib/agentUse";
+import { AREA_NAMES, AREAS, type AccessLevel } from "./lib/accessRules";
+import { CALL_BYTES, LOST_BYTES, MAX_BYTES_A_DAY, MAX_CALLS, refusalOf } from "./lib/agentUse";
 import { hasUnknown } from "./lib/mcpArgs";
-import { TOOLS } from "./mcpDoor";
+import { callTool, TOOLS } from "./mcpDoor";
 import { endpointOf, useTool } from "./test.setup";
 import { everybody, NOW, refusal, TODAY, type Family } from "./test.tasks";
 
@@ -91,13 +91,42 @@ describe("every tool of an Agent", () => {
     expect([asked, await uses(f)]).toEqual([["query"], before]);
   });
 
-  it("counts for nothing where an Agent may not see the Area, but for what tells it so", async () => {
+  it("takes nothing from the others for an Agent with Off in every Area, and says whose Agent it is", async () => {
     const f = await family("off");
-    for (const name of NAMES.filter((one) => !["who_am_i", "list_members", "my_proposals"].includes(one))) expect(await refusal(use(f, CHILD, name))).toMatch(/^No Access to (Food|Training|Chores and Rewards)$/);
+    // Another Agent has its turn, and nobody waits for it here.
+    await used(f, "pat", { bytes: MAX_BYTES_A_DAY, turn: NOW + 20_000 });
+    const before = await uses(f);
+    const asked: string[] = [];
+    const ctx = { runQuery: (...call: unknown[]) => (asked.push("query"), Reflect.apply(f.t.query, f.t, call) as unknown), runMutation: () => Promise.reject(new Error("No turn for this Agent")) } as unknown as ActionCtx;
+    for (const { name, area } of TOOLS) {
+      if (name === "who_am_i") expect(await useTool(ctx, CHILD, name)).toEqual(await f.t.query(internal.mcp.whoAmI, { workosUserId: CHILD }));
+      else expect([name, await refusal(useTool(ctx, CHILD, name))]).toEqual([name, area ? `No Access to ${AREA_NAMES[area]}` : "A Parent has not given you Access to any Area yet"]);
+    }
+    expect(asked).toHaveLength(NAMES.length);
+    expect(await uses(f)).toEqual(before);
+  });
+
+  it("counts for nothing where an Agent may not see the Area, and counts what is about itself once it sees any", async () => {
+    const f = await family("off");
+    // The last one of all, so that each of them is looked at.
+    await f.as.pat.mutation(api.access.set, { subject: { kind: "agent", memberId: f.ids.sam }, area: AREAS[AREAS.length - 1], level: "see" });
+    for (const { name } of TOOLS.filter(({ area }) => area)) expect(await refusal(use(f, CHILD, name))).toMatch(/^No Access to (Food|Training|Chores and Rewards)$/);
     expect(await uses(f)).toEqual([]);
-    expect(await use(f, CHILD, "who_am_i")).toMatchObject({ actingFor: "Sam's Agent" });
-    for (const name of ["list_members", "my_proposals"]) expect(await refusal(use(f, CHILD, name))).toBe("A Parent has not given you Access to any Area yet");
+    for (const { name } of TOOLS.filter(({ area }) => !area)) await use(f, CHILD, name);
     expect(await uses(f)).toMatchObject([{ calls: 3 }]);
+  });
+
+  it("does nothing for an Agent that a Parent sets to Off while it waits for its turn", async () => {
+    const f = await family("off");
+    const health = async (level: AccessLevel) => await f.as.pat.mutation(api.access.set, { subject: { kind: "agent", memberId: f.ids.sam }, area: "health", level });
+    await health("see");
+    await used(f, "pat", { turn: NOW + 20_000 });
+    const first = await f.t.query(internal.mcpDoor.look, { workosUserId: CHILD });
+    await health("off");
+    const waiting = refusal(callTool(endpointOf(f.t), CHILD, first, TOOLS.find(({ name }) => name === "list_members")!, {}));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await waiting).toBe("A Parent has not given you Access to any Area yet");
+    expect(await uses(f)).toMatchObject([{ memberId: f.ids.pat, calls: 0 }]);
   });
 
   it("shares the calls of a day too, whatever the Area", async () => {
@@ -238,11 +267,36 @@ describe("a Parent on the Access page", () => {
     expect(await met()).toEqual([]);
     await used(f, "sam", { calls: MAX_CALLS });
     await used(f, "pat", { bytes: MAX_BYTES_A_DAY / 2 });
-    expect(await met()).toEqual([{ memberId: f.ids.sam, day: TODAY }]);
+    expect(await met()).toEqual([{ memberId: f.ids.sam, day: TODAY, from: 0 }]);
     // What all share is met by each that did something on that day.
     await used(f, "robin", { bytes: MAX_BYTES_A_DAY / 2 });
     await used(f, "alex", { bytes: MAX_BYTES_A_DAY / 2, day: TODAY - 1 });
     expect((await met()).map(({ memberId }) => memberId)).toEqual([f.ids.sam, f.ids.pat, f.ids.robin]);
     for (const who of ["sam", "stranger", "signedOut"] as const) expect(await refusal(f.as[who].query(api.access.limitsMet, {}))).not.toBe("no refusal");
+  });
+
+  it("sees it from the same moment on that an Agent is refused, also when a call broke off", async () => {
+    const f = await family();
+    const turns = [NOW + 10_000, NOW + 20_000];
+    // Two calls broke off, and only with both of them is the day used up.
+    await used(f, "sam", { bytes: MAX_BYTES_A_DAY - 2 * LOST_BYTES, turn: turns[1] });
+    await used(f, "pat", { turn: turns[0] });
+    // One of the day before counts for nothing.
+    await used(f, "alex", { bytes: MAX_BYTES_A_DAY, day: TODAY - 1, turn: turns[0] });
+    const met = await f.as.pat.query(api.access.limitsMet, {});
+    expect(met.filter(({ day }) => day === TODAY)).toEqual([{ memberId: f.ids.sam, day: TODAY, from: turns[1] }, { memberId: f.ids.pat, day: TODAY, from: turns[1] }]);
+    const rows = await uses(f);
+    for (const now of [NOW, turns[0], turns[1] - 1]) expect([now, refusalOf(rows, f.ids.robin, now)]).toEqual([now, null]);
+    expect(refusalOf(rows, f.ids.robin, turns[1])).toMatch(NOT_TODAY);
+    vi.setSystemTime(turns[1]);
+    expect(await refusal(use(f, CHILD, "list_chores"))).toMatch(NOT_TODAY);
+    // That refusal wrote nothing, so the page still has it from the turn alone.
+    expect(await uses(f)).toEqual(rows);
+  });
+
+  it("sees nothing while a call runs that ends well", async () => {
+    const f = await family();
+    await used(f, "sam", { bytes: MAX_BYTES_A_DAY - LOST_BYTES - 1, turn: NOW + 10_000 });
+    expect(await f.as.pat.query(api.access.limitsMet, {})).toEqual([]);
   });
 });

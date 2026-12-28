@@ -4,8 +4,8 @@
 import { ConvexError, v } from "convex/values";
 import { env, httpAction, internalQuery, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { agentFor, levelFor } from "./lib/access";
-import { ACCESS_LEVEL_NAMES, AREA_NAMES, AREAS, PROPOSAL_STATUS_NAMES, type Area } from "./lib/accessRules";
+import { agentFor, levelFor, NO_ACCESS_YET, whoIsAgent } from "./lib/access";
+import { AREA_NAMES, AREAS, PROPOSAL_STATUS_NAMES, type Area } from "./lib/accessRules";
 import { AgentTokenError, AuthkitUnavailableError, authkitKeys, verifyAgentToken } from "./lib/agentToken";
 import { calledTool, DATA, handleMcpMessage } from "./lib/mcp";
 import { allSeen } from "./lib/seen";
@@ -23,16 +23,20 @@ const signIn = { workosUserId: v.string() };
 // The Agent, and the Areas it may at least see. A Member who left, or whose
 // sign-in was reset, has no Agent.
 async function agentWithAreas(ctx: QueryCtx, workosUserId: string) {
+  const agent = await agentOf(ctx, workosUserId);
+  const visible: Area[] = [];
+  for (const area of AREAS) if ((await levelFor(ctx, agent, area)) !== "off") visible.push(area);
+  return { agent, visible };
+}
+async function agentOf(ctx: QueryCtx, workosUserId: string) {
   const agent = await agentFor(ctx, workosUserId);
   if (!agent) throw new ConvexError("This sign-in is no longer a Member of this Family");
-  const levels = new Map<Area, Awaited<ReturnType<typeof levelFor>>>();
-  for (const area of AREAS) levels.set(area, await levelFor(ctx, agent, area));
-  return { agent, levels, visible: AREAS.filter((a) => levels.get(a) !== "off") };
+  return agent;
 }
 
 // An Agent with Off in every Area learns nothing about the Family.
 function requireSomeAccess(visible: Area[]) {
-  if (visible.length === 0) throw new ConvexError("A Parent has not given you Access to any Area yet");
+  if (visible.length === 0) throw new ConvexError(NO_ACCESS_YET);
 }
 
 export const isMember = internalQuery({
@@ -49,16 +53,7 @@ export const whoAmI = internalQuery({
     // By Area name: Off, See, Suggest or Act.
     access: v.record(v.string(), v.string()),
   }),
-  handler: async (ctx, { workosUserId }) => {
-    const { agent, levels } = await agentWithAreas(ctx, workosUserId);
-    const access: Record<string, string> = {};
-    for (const [area, level] of levels) access[AREA_NAMES[area]] = ACCESS_LEVEL_NAMES[level];
-    return {
-      actingFor: `${agent.member.name}'s Agent`,
-      member: { name: agent.member.name, role: agent.member.role },
-      access,
-    };
-  },
+  handler: async (ctx, { workosUserId }) => await whoIsAgent(ctx, await agentOf(ctx, workosUserId)),
 });
 
 export const members = internalQuery({

@@ -10,6 +10,7 @@ import {
   type AccessLevel,
   type Area,
 } from "../../convex/lib/accessRules";
+import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { namesText } from "../lib/sharing";
 import { clockText } from "../lib/time";
@@ -35,6 +36,7 @@ function subjectKey(subject: Subject): string {
 export function Access({ viewer }: { viewer: Doc<"members"> }) {
   const rows = useQuery(api.access.forFamily, viewer.role === "parent" ? {} : "skip");
   const limitsMet = useQuery(api.access.limitsMet, viewer.role === "parent" ? {} : "skip");
+  const now = useNow(JSON.stringify(limitsMet ?? ""));
   const set = useMutation(api.access.set);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,8 +53,8 @@ export function Access({ viewer }: { viewer: Doc<"members"> }) {
   // When the chosen subject is gone (a Member removed), the first is shown.
   const row = rows.find((r) => subjectKey(r.subject) === selected) ?? rows[0];
   // By the days of UTC, as the limits go.
-  const today = Math.floor(Date.now() / DAY_MS);
-  const metToday = new Set(limitsMet?.filter(({ day }) => day === today).map(({ memberId }) => `agent:${memberId}`));
+  const today = Math.floor(now / DAY_MS);
+  const metToday = new Set(limitsMet?.filter(({ day, from }) => day === today && from <= now).map(({ memberId }) => `agent:${memberId}`));
   const atLimit = rows.filter(({ subject }) => metToday.has(subjectKey(subject))).map(({ label }) => label);
 
   async function change(area: Area, level: AccessLevel) {

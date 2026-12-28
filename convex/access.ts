@@ -78,11 +78,12 @@ export const forFamily = query({
   },
 });
 
-// The Members whose Agent met a limit of a day, each with that day (UTC, by its number). Apart
+// The Members whose Agent met a limit of a day, each with that day (UTC, by its number) and
+// the time from which on that is so. No clock in here: the page has one that goes on. Apart
 // from forFamily, because this is read again at each call of an Agent while the page is open.
 export const limitsMet = query({
   args: {},
-  returns: v.array(v.object({ memberId: v.id("members"), day: v.number() })),
+  returns: v.array(v.object({ memberId: v.id("members"), day: v.number(), from: v.number() })),
   handler: async (ctx) => {
     await requireParent(ctx);
     return limitsMetIn(await allUses(ctx));

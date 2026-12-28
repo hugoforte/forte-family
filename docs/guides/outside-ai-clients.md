@@ -48,7 +48,7 @@ Every tool that takes arguments describes them in its input schema. Each later s
 - **All tools of an Agent share one daily budget:** 30 calls in a minute and 400 on a day, for the Agent of each Member.
 - **All Agents of the Family share one more:** how much they look up on a day, which is far more than a day of talking takes. What a call looks up counts, so a question about a year of Workouts takes more of it than one about milk.
 - A day ends at midnight UTC. An Agent that meets a limit says that nothing was done and when it works again, and the pages work on for everybody. The Access page tells a Parent whose Agent met one, until the day is over.
-- Ask that Agent what it was doing: it may have gone in circles. To stop it for longer than the day, set it to Off on the Access page.
+- Ask that Agent what it was doing: it may have gone in circles. To stop it for longer than the day, set it to Off in every Area on the Access page. It then takes nothing any more from what all Agents share.
 
 ### Food for an Agent
 
