@@ -6,17 +6,17 @@
 import { ConvexError, v } from "convex/values";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
-import { agentFor, requireAccess } from "./lib/access";
+import type { Doc, Id } from "./_generated/dataModel";
+import { agentFor, requireAccess, type Caller } from "./lib/access";
 import { customExercises, EXERCISE_TYPES, LIBRARY } from "./lib/exercises";
 import type { AgentTool } from "./lib/mcp";
 import { parseArguments, parseIsoTime } from "./lib/mcpArgs";
 import { parseVersion } from "./lib/parse";
 import { PROGRAM_IDS } from "./lib/programRules";
 import { enrollmentOf, nextWorkout, programState } from "./lib/programs";
-import { applyOrPropose } from "./lib/proposals";
+import { applyOrPropose, waitingOf } from "./lib/proposals";
 import { KG_PER_LB } from "./lib/trainingRules";
-import { MAX_EXERCISES, MAX_SETS, parseWorkoutFields, sameWorkout, SET_KINDS, workoutFor } from "./lib/workouts";
+import { isSameBout, MAX_EXERCISES, MAX_SETS, parseWorkoutFields, sameWorkout, SET_KINDS, WORKOUT_KINDS, workoutFor } from "./lib/workouts";
 import { allMembers } from "./members";
 import { PAGE, workoutsNewestFirst } from "./workouts";
 
@@ -46,13 +46,13 @@ const AT_FORMAT = "at is an ISO 8601 time with its offset, such as 2026-12-20T07
 
 const parseAt = (raw: unknown) => parseIsoTime(raw, AT_FORMAT);
 
-type AgentOutcome = { status: "done" } | { status: "proposed"; note: string } | { status: "unchanged" };
+type AgentOutcome = { status: "done" } | { status: "proposed"; note: string } | { status: "unchanged"; note?: string };
 
 function toAgent(outcome: { status: "applied" } | { status: "proposed" }): AgentOutcome {
   return outcome.status === "applied" ? { status: "done" } : { status: "proposed", note: "This waits for a Parent as a Proposal; my_proposals shows what they decide." };
 }
 
-const agentOutcome = v.union(v.object({ status: v.literal("done") }), v.object({ status: v.literal("proposed"), note: v.string() }), v.object({ status: v.literal("unchanged") }));
+const agentOutcome = v.union(v.object({ status: v.literal("done") }), v.object({ status: v.literal("proposed"), note: v.string() }), v.object({ status: v.literal("unchanged"), note: v.optional(v.string()) }));
 
 const agentSet = v.object({
   kind: v.string(),
@@ -177,6 +177,24 @@ function workoutArgs(a: Record<string, unknown>, at: number) {
   return { at, durationMin: a.durationMin, title: a.title, notes: a.notes, exercises: a.exercises, timeZone: a.timeZone, program: a.program };
 }
 
+// Of one Member with one start: far more than anybody logs.
+const MAX_IN_A_MINUTE = 20;
+
+// What an Agent asks to log and was logged or asked for already: a call may come twice,
+// also in other words, and a second Workout would move a Program on once more. A person in
+// the app may have two that are alike.
+async function loggedAlready(ctx: MutationCtx, agent: Caller, raw: Record<string, unknown>, memberId: Id<"members">): Promise<"logged" | "waits" | null> {
+  const fields = parseWorkoutFields(raw);
+  const there = await ctx.db
+    .query("workouts")
+    .withIndex("by_member_at", (q) => q.eq("memberId", memberId).eq("at", fields.at))
+    .take(MAX_IN_A_MINUTE);
+  if (there.some((workout) => isSameBout(workout, fields))) return "logged";
+  const { parse } = WORKOUT_KINDS["workout.add"];
+  const asked = (await waitingOf(ctx, agent)).filter(({ kind }) => kind === "workout.add").map(({ args }) => parse(JSON.parse(args)));
+  return asked.some((one) => one.memberId === memberId && isSameBout(one, fields)) ? "waits" : null;
+}
+
 export const logWorkout = internalMutation({
   args: toolArgs,
   returns: agentOutcome,
@@ -184,7 +202,15 @@ export const logWorkout = internalMutation({
     const a = parseArguments(json);
     const agent = await agentWithRead(ctx, workosUserId);
     const member = await memberNamed(ctx, a.member, agent.member);
-    return toAgent(await applyOrPropose(ctx, agent, "workout.add", { ...workoutArgs(a, parseAt(a.at)), memberId: member._id }));
+    const fields = workoutArgs(a, parseAt(a.at));
+    // First, so that an Agent that may not log is told that, and nothing of what is there.
+    await requireAccess(ctx, agent, "training", member._id === agent.member._id ? "doOwn" : "add");
+    const already = await loggedAlready(ctx, agent, fields, member._id);
+    if (already === "logged") {
+      return { status: "unchanged" as const, note: `A Workout of ${member.name} with this start and these Sets is there already, so nothing was logged. change_workout changes it, with its id from list_workouts.` };
+    }
+    if (already === "waits") return { status: "proposed" as const, note: "This waits for a Parent as a Proposal already, so it was not asked for again; my_proposals shows what they decide." };
+    return toAgent(await applyOrPropose(ctx, agent, "workout.add", { ...fields, memberId: member._id }));
   },
 });
 
@@ -311,7 +337,7 @@ export const TRAINING_TOOLS: readonly AgentTool[] = [
   },
   {
     name: "log_workout",
-    description: "Log a Workout for the Member you are the Agent of, or for another Member. Logging someone else's waits as a Proposal for a Child's Agent and at Suggest.",
+    description: "Log a Workout for the Member you are the Agent of, or for another Member. Logging someone else's waits as a Proposal for a Child's Agent and at Suggest. One with the same start and the same Sets as a Workout of that Member is not logged again, so it does no harm to call this twice.",
     inputSchema: {
       type: "object",
       properties: { member: str("Whose Workout, from list_members. Leave it out for your own Member's."), ...workoutProperties },

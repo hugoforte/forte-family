@@ -150,7 +150,7 @@ describe("what the tools answer", () => {
     const f = await family();
     const all = { workosUserId: CHILD };
     const having = (args: object) => ({ ...all, arguments: JSON.stringify(args) });
-    for (let i = 0; i < 32; i++) await f.t.mutation(internal.mcpTraining.logWorkout, having({ ...legDay, title: `Day ${i}` }));
+    for (let i = 0; i < 32; i++) await f.t.mutation(internal.mcpTraining.logWorkout, having({ ...legDay, at: new Date(Date.parse(legDay.at) + i * 60_000).toISOString(), title: `Day ${i}` }));
     expect(await use(f, CHILD, "who_am_i")).toEqual(await f.t.query(internal.mcp.whoAmI, all));
     expect(await use(f, CHILD, "list_members")).toEqual(await f.t.query(internal.mcp.members, all));
     expect(await use(f, CHILD, "points", { child: "Sam" })).toEqual(await f.t.query(internal.mcpChores.points, having({ child: "Sam" })));
