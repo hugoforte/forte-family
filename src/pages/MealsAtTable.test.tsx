@@ -263,6 +263,27 @@ describe("a dinner planned at the table", () => {
     expect(screen.queryByRole("button", { name: /^Waffles/ })).toBeNull();
   });
 
+  it("that somebody took meanwhile, and another Meal of that day, have no name of who eats, planned or wished on their page", async () => {
+    const people = { eaters: ["mia"], servings: 3, wishedBy: ["theo"], plannedBy: "kim" };
+    kitchen.meals = [meal("b", TUE, "Pancakes", { slot: "breakfast", ...people })];
+    show();
+    await follow(/^Plan dinner on Tuesday/);
+    planElsewhere((meals) => [...meals, meal("other", TUE, "Pea soup", people)]);
+    const facts = () => document.querySelector("main .meta")!.textContent;
+    expect(screen.getByRole("heading", { name: "Pea soup" })).toBeInTheDocument();
+    expect(text()).not.toMatch(NAMES);
+    expect(facts()).toBe("Dinner");
+    await press("Choose something else");
+    expect(screen.getByRole("button", { name: /^Sushi/ }).textContent).toBe("Sushi A Wish");
+    await follow("Breakfast");
+    expect(screen.getByRole("heading", { name: "Pancakes" })).toBeInTheDocument();
+    expect(text()).not.toMatch(NAMES);
+    // Whoever opens it from the Meal Plan reads them, as ever.
+    cleanup();
+    show(dana, `/food/plan/${TUE}/dinner`);
+    expect(facts()).toBe("Dinner · For Mia · 3 servings · Wish of Theo · Planned by Kim Marlowe");
+  });
+
   it("shows a Meal that is moved meanwhile on its new day", () => {
     show();
     mealElsewhere("a", { day: day(TUE) });
