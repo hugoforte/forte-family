@@ -405,16 +405,51 @@ test("two Members tick the same Task, which is done once for both", async ({ sig
   await child.goto("/tasks");
   await child.getByRole("button", { name: "Everyone's" }).click();
   const box = (page: Page) => page.getByRole("checkbox", { name: `Done: ${title}` });
+  const [undosOfParent, undosOfChild] = [await noteUndos(parent, title), await noteUndos(child, title)];
   // The Child's tick is on its way while the Parent's is saved.
   await tick(box(child));
   await expect.poll(() => held).toEqual(["tasks:tick"]);
   await tick(box(parent));
+  await expect(parent.getByRole("button", { name: `Undo: ${title}` })).toBeVisible();
+  letThrough();
   for (const page of [parent, child]) {
-    if (page === child) letThrough();
     await expect(page.getByRole("list", { name: "Done lately" }).getByRole("link", { name: new RegExp(`^${title} .*Done by Pat Example`) })).toBeVisible({ timeout: 20_000 });
     await expect(box(page)).toBeChecked();
     await expect(page.getByRole("alert")).toHaveCount(0);
   }
+  // Only whoever set the tick could take it back, all that time.
+  expect([await undosOfParent(), await undosOfChild()]).toEqual([true, false]);
+});
+
+test("two Members get the same Item, and only whoever got it first can undo that", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const { held, letThrough } = await holdChanges(child, "shopping");
+  const name = `Crackers ${Date.now()}`;
+  const box = (page: Page) => page.getByRole("checkbox", { name: `Got: ${name}` });
+  const row = (page: Page, list = "To buy") => page.getByRole("list", { name: list }).getByRole("listitem").filter({ hasText: name });
+  for (const page of [parent, child]) {
+    await page.goto("/food/shopping");
+    await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
+  }
+  await parent.getByRole("textbox", { name: "Add an Item" }).fill(name);
+  await parent.keyboard.press("Enter");
+  await expect(box(child)).toBeVisible();
+  const [undosOfParent, undosOfChild] = [await noteUndos(parent, name), await noteUndos(child, name)];
+  await tick(box(child));
+  await expect.poll(() => held).toEqual(["shopping:tick"]);
+  await tick(box(parent));
+  await expect(parent.getByRole("button", { name: `Undo: ${name}` })).toBeVisible();
+  letThrough();
+  for (const page of [parent, child]) {
+    // It leaves its place after a while, and nobody took it back.
+    await expect(row(page)).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await page.getByRole("button", { name: "Show what is Got" }).click();
+    await expect(box(page)).toBeChecked();
+  }
+  await expect(row(child, "Got")).toContainText("Got by Pat Example");
+  expect([await undosOfParent(), await undosOfChild()]).toEqual([true, false]);
 });
 
 test("a Task changed in another browser is not overwritten, and what was typed stays", async ({ signedIn }) => {
@@ -987,6 +1022,19 @@ test("a Child asks to share a Visit with the other Child, takes that back and as
   await child.getByRole("button", { name: new RegExp(`^Stop sharing .*${who}.* with Robin Example$`) }).click();
   await expect(child.getByText("No longer shared with Robin Example.")).toBeVisible();
 });
+
+// Notes from now on whether the page offers to undo the tick of this one, also for a
+// moment only. What it gives back says whether it did.
+async function noteUndos(page: Page, title: string): Promise<() => Promise<boolean>> {
+  await page.evaluate((label) => {
+    const seen = window as unknown as { hadUndo: boolean };
+    const look = () => (seen.hadUndo ||= document.querySelector(`button[aria-label="${label}"]`) !== null);
+    seen.hadUndo = false;
+    look();
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true, attributes: true });
+  }, `Undo: ${title}`);
+  return async () => await page.evaluate(() => (window as unknown as { hadUndo: boolean }).hadUndo);
+}
 
 // Keeps each change of one Area on its way, from now on, until `letThrough`.
 // `held` has the names of those kept since the last `hold`.

@@ -24,6 +24,8 @@ let answers: Record<string, Answer>;
 
 type Got = { path: string; closed: boolean };
 let got: Got[];
+// What the sender has read of an answer so far, by the same path.
+let read: Record<string, "its status" | "all of it">;
 let server: Server;
 // Takes a connection, and never says a word on it.
 let deaf: PlainServer;
@@ -36,9 +38,11 @@ const psk = randomBytes(16);
 const portOf = (one: PlainServer) => (one.address() as AddressInfo).port;
 const request = https.request;
 const realInterval = globalThis.setInterval;
+const realTimeout = globalThis.setTimeout;
 
 beforeEach(async () => {
   got = [];
+  read = {};
   answers = {};
   sockets = new Set();
   server = createServer({ ...shared, pskCallback: () => psk }, (req, res) => {
@@ -78,7 +82,11 @@ beforeEach(async () => {
         pskCallback: () => ({ psk, identity: "made-up" }),
         checkServerIdentity: () => undefined,
       } as RequestOptions,
-      answered,
+      (res) => {
+        read[options.path!] = "its status";
+        res.on("end", () => (read[options.path!] = "all of it"));
+        answered(res);
+      },
     )) as typeof https.request);
   const keys = webpush.generateVAPIDKeys();
   vi.stubEnv("VAPID_PUBLIC_KEY", keys.publicKey);
@@ -102,8 +110,20 @@ function device(n: number) {
 }
 const message = { title: "Chore due", body: "Dishes is due now.", url: "/chores" };
 
-// Not on the made-up clock, and long for a PC that is busy.
-const soon = <T>(what: () => T) => expect.poll(what, { timeout: 4_000 });
+// Looks until it is so. `expect.poll` would move the made-up clock on with each look,
+// so on a busy PC the 10 seconds would be over before the test says so.
+async function soon(look: () => void) {
+  for (let n = 1; ; n++) {
+    try {
+      return look();
+    } catch (err) {
+      if (n === 2_000) throw err;
+    }
+    await new Promise<void>((resolve) => void realTimeout(resolve, 10));
+  }
+}
+// For whole tests: on a busy PC it takes seconds alone to load web-push for the first.
+const LIMIT = { timeout: 120_000 };
 
 // Sends the message to a Child's devices, one for each answer.
 async function sending(...given: Answer[]) {
@@ -132,34 +152,35 @@ async function sending(...given: Answer[]) {
   };
 }
 
-describe("a push of Chores", () => {
+describe("a push of Chores", LIMIT, () => {
   it.each(["nothing", "drips", "breaks off"] as const)("ends after 10 seconds when the push service answers so: %s, and is not sent again, for the service may have it", async (answer) => {
     const push = await sending(answer);
-    await soon(() => got.length).toBe(1);
-    if (answer === "breaks off") await soon(() => got[0].closed).toBe(true);
+    await soon(() => expect(got.length).toBe(1));
+    if (answer !== "nothing") await soon(() => expect(read).toEqual({ [pathOf(1)]: "its status" }));
+    if (answer === "breaks off") await soon(() => expect(got[0].closed).toBe(true));
     await vi.advanceTimersByTimeAsync(9_900);
     expect(push.end()).toBeUndefined();
     await vi.advanceTimersByTimeAsync(100);
-    await soon(push.end).toContain("A push failed for 1 of 1 devices on try 1: no answer");
-    await soon(() => got).toEqual([{ path: pathOf(1), closed: true }]);
+    await soon(() => expect(push.end()).toContain("A push failed for 1 of 1 devices on try 1: no answer"));
+    await soon(() => expect(got).toEqual([{ path: pathOf(1), closed: true }]));
     expect(await push.again()).toEqual([]);
   });
 
   it("is sent again when the connection never came up: the service cannot have it", async () => {
     const push = await sending("no way in");
-    await soon(() => sockets.size).toBe(1);
+    await soon(() => expect(sockets.size).toBe(1));
     await vi.advanceTimersByTimeAsync(10_000);
-    await soon(push.end).toBe("done");
-    await soon(() => sockets.size).toBe(0);
+    await soon(() => expect(push.end()).toBe("done"));
+    await soon(() => expect(sockets.size).toBe(0));
     expect(await push.again()).toEqual([{ attempt: 2, devices: [1] }]);
   });
 
   it("has its next try at a busy push service, also when others never answer", async () => {
     const push = await sending("nothing", 503, 201, "drips");
-    await soon(() => got.filter(({ closed }) => closed).map(({ path }) => path).sort()).toEqual([2, 3].map(pathOf));
-    await soon(() => got.length).toBe(4);
+    await soon(() => expect(read).toEqual({ [pathOf(2)]: "all of it", [pathOf(3)]: "all of it", [pathOf(4)]: "its status" }));
+    await soon(() => expect(got.length).toBe(4));
     await vi.advanceTimersByTimeAsync(10_000);
-    await soon(push.end).toContain("A push failed for 2 of 4 devices on try 1: no answer, no answer");
+    await soon(() => expect(push.end()).toContain("A push failed for 2 of 4 devices on try 1: no answer, no answer"));
     expect(await push.again()).toEqual([{ attempt: 2, devices: [2] }]);
   });
 });

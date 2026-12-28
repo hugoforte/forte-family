@@ -44,9 +44,10 @@ export const takeOff = mutation({
 });
 
 // Got, or to buy again. A tick that comes late says so in its
-// answer, and is no error: the list says how it is.
+// answer, and is no error: the list says how it is. The answer has gotAt when this call
+// got it, and with it a take-back leaves alone what somebody else got again since.
 export const tick = mutation({
-  args: { itemId: v.string(), version: v.number(), got: v.boolean() },
+  args: { itemId: v.string(), version: v.number(), got: v.boolean(), gotAt: v.optional(v.number()) },
   handler: async (ctx, args) => await tickItem(ctx, await getCaller(ctx), args),
 });
 

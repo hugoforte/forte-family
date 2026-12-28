@@ -176,7 +176,7 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
           <div data-task={task._id} className="task-row">
             <TickBox title={task.title} isDone={isDone} onTick={() => tick(task)} />
             <span className="task-text">{isDone ? (task.isDone ? doneText(task, now) : "Done") : "Not done yet"}</span>
-            {change?.done && <UndoButton title={task.title} onUndo={() => undo(task._id)} />}
+            {change?.done && <UndoButton title={task.title} isReady={change.doneAt !== undefined} onUndo={() => undo(task._id)} />}
           </div>
         )}
         {!mayTick && task.isDone && <p className="row-title">{doneText(task, now)}</p>}

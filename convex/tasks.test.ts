@@ -270,7 +270,7 @@ describe("every function of Tasks", () => {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
       if (args.type === "any") continue;
-      const plain = ["whose", "limit", "taskId", "subtaskId", "done", "dueDay", "version", "andAllToCome", "memberId", "morningMinutes", "timeZone", "atTime", "onGiven", "showTitles", "projectId", "importId", "which", "stays", "takenId"];
+      const plain = ["whose", "limit", "taskId", "subtaskId", "done", "dueDay", "doneAt", "version", "andAllToCome", "memberId", "morningMinutes", "timeZone", "atTime", "onGiven", "showTitles", "projectId", "importId", "which", "stays", "takenId"];
       // Which Tasks a notice is about, by their ids and times.
       expect([name, Object.keys(args.value!).filter((arg) => !plain.includes(arg))]).toEqual([name, name === "taskReminders:toSend" ? ["tasks"] : []]);
     }
@@ -862,7 +862,7 @@ describe("a tick", () => {
   it("finishes a Task once, whoever ticks second or twice, and opens it again", async () => {
     const f = await everybody();
     const taskId = await add(f, "pat", { dueDay: TODAY });
-    expect(await f.as.sam.mutation(api.tasks.tick, { taskId, done: true })).toEqual({ status: "applied" });
+    expect(await f.as.sam.mutation(api.tasks.tick, { taskId, done: true })).toMatchObject({ status: "applied" });
     const done = await everything(f.t);
     vi.setSystemTime(NOW + 1000);
     for (const person of ["sam", "alex", "robin"] as const) expect(await f.as[person].mutation(api.tasks.tick, { taskId, done: true })).toEqual({ status: "applied" });
@@ -882,6 +882,26 @@ describe("a tick", () => {
     const taskId = await add(f, "pat");
     await Promise.all((["pat", "alex", "sam", "robin"] as const).map(async (person) => await f.as[person].mutation(api.tasks.tick, { taskId, done: true })));
     expect((await all(f.t)).map(({ status, version }) => [status, version])).toEqual([["done", 1]]);
+  });
+
+  it("is named only to whoever set it, and what names it takes back no tick of somebody else", async () => {
+    const f = await everybody();
+    const taskId = await add(f, "pat");
+    const tick = async (person: "sam" | "alex", args: { done: boolean; doneAt?: number }) => await f.as[person].mutation(api.tasks.tick, { taskId, ...args });
+    const sams = await tick("sam", { done: true });
+    expect(sams).toEqual({ status: "applied", doneAt: (await read(f, taskId)).doneAt });
+    expect(await tick("alex", { done: true })).toEqual({ status: "applied" });
+    // Alex opens it and does it again: Sam's own tick is no more.
+    vi.setSystemTime(NOW + 1000);
+    expect(await tick("alex", { done: false })).toEqual({ status: "applied" });
+    const alexs = await tick("alex", { done: true });
+    const done = await everything(f.t);
+    expect(await refusal(tick("sam", { done: false, doneAt: sams.doneAt }))).toBe("This Task changed since; look at it again");
+    expect(await everything(f.t)).toBe(done);
+    expect(await tick("alex", { done: false, doneAt: alexs.doneAt })).toEqual({ status: "applied" });
+    // It is open already.
+    expect(await tick("sam", { done: false, doneAt: sams.doneAt })).toEqual({ status: "applied" });
+    expect(await read(f, taskId)).toMatchObject({ isDone: false });
   });
 
   it("of a subtask is counted, and leaves the Task open", async () => {

@@ -166,7 +166,7 @@ describe("every function of the Shopping List", () => {
     for (const [name, f] of functions) {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
-      if (args.type !== "any") expect([name, Object.keys(args.value!).filter((arg) => !["itemId", "itemIds", "version", "got", "aisle", "before", "isLeftOut", "came"].includes(arg))]).toEqual([name, []]);
+      if (args.type !== "any") expect([name, Object.keys(args.value!).filter((arg) => !["itemId", "itemIds", "version", "got", "gotAt", "aisle", "before", "isLeftOut", "came"].includes(arg))]).toEqual([name, []]);
     }
   });
 
@@ -343,7 +343,7 @@ describe("adding", () => {
 describe("a tick", () => {
   it("says who got it and when, counts it, and is no change that another phone must know of", async () => {
     const f = await family();
-    expect(await tick(f, "sam", f.items.plums)).toEqual({ status: "applied" });
+    expect(await tick(f, "sam", f.items.plums)).toMatchObject({ status: "applied" });
     expect((await rows(f))[0]).toMatchObject({ status: "got", gotAt: JUST_NOW, gotBy: f.ids.sam, timesBought: 1, version: 1 });
     // Both had it in their hand: whoever was first stays.
     expect(await tick(f, "alex", f.items.plums)).toEqual({ status: "applied" });
@@ -352,6 +352,24 @@ describe("a tick", () => {
     const back = (await rows(f))[0];
     expect(back).toMatchObject({ status: "open", timesBought: 0, version: 1, listedAt: NOW - 3000 });
     expect(back).not.toHaveProperty("gotBy");
+  });
+
+  it("is named only to whoever set it, and what names it takes back no tick of somebody else", async () => {
+    const f = await family();
+    const undo = async (who: Person, gotAt: number | undefined) => await f.as[who].mutation(api.shopping.tick, { itemId: f.items.plums, version: 1, got: false, gotAt });
+    const sams = await tick(f, "sam", f.items.plums);
+    expect(sams).toEqual({ status: "applied", gotAt: (await rows(f))[0].gotAt });
+    expect(await tick(f, "alex", f.items.plums)).toEqual({ status: "applied" });
+    // Alex puts it back and gets it again: Sam's own tick is no more.
+    vi.setSystemTime(NOW + 1000);
+    expect(await tick(f, "alex", f.items.plums, 1, false)).toEqual({ status: "applied" });
+    const alexs = await tick(f, "alex", f.items.plums);
+    const before = await everything(f);
+    expect(await undo("sam", sams.gotAt)).toEqual({ status: "changed" });
+    expect(await everything(f)).toBe(before);
+    expect(await undo("alex", alexs.gotAt)).toEqual({ status: "applied" });
+    expect(await undo("sam", sams.gotAt)).toEqual({ status: "applied" });
+    expect(await names(f)).toContain("Plums-word");
   });
 
   it("that comes late leaves alone what was put on the list again since", async () => {
@@ -366,7 +384,7 @@ describe("a tick", () => {
     const f = await family();
     await f.as.pat.mutation(api.shopping.change, { itemId: f.items.plums, version: 1, name: "Plums-word", amount: "3 bags" });
     expect(await tick(f, "alex", f.items.plums)).toEqual({ status: "changed" });
-    expect(await tick(f, "alex", f.items.plums, 2)).toEqual({ status: "applied" });
+    expect(await tick(f, "alex", f.items.plums, 2)).toMatchObject({ status: "applied" });
   });
 
   it("taken back brings an Item back at its place, also after somebody was done shopping", async () => {
@@ -519,7 +537,7 @@ describe("an Aisle", () => {
     const f = await family();
     await give(f, "pat", f.items.plums, "Plums-word", "frozen");
     expect((await rows(f))[0]).toMatchObject({ version: 1, aisle: "frozen", addedBy: f.ids.pat, listedAt: NOW - 3000 });
-    expect(await tick(f, "alex", f.items.plums)).toEqual({ status: "applied" });
+    expect(await tick(f, "alex", f.items.plums)).toMatchObject({ status: "applied" });
     await tick(f, "alex", f.items.plums, 1, false);
     await f.as.pat.mutation(api.shopping.change, { itemId: f.items.plums, version: 1, name: "Plums-word", amount: "a bag", aisle: "other" });
     expect((await rows(f))[0]).toMatchObject({ version: 2, aisle: "other", amount: "a bag" });
