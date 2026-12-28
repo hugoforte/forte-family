@@ -39,7 +39,7 @@ export const change = mutation({
 });
 
 export const takeOff = mutation({
-  args: { itemId: v.string(), version: v.number() },
+  args: { itemId: v.string(), version: v.number(), listedAt: v.optional(v.number()) },
   handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "item.takeOff", args),
 });
 

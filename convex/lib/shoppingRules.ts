@@ -139,7 +139,7 @@ export function putOn(was: Item | null, { name, amount, aisle }: ItemFields & { 
 // In milliseconds: about the least that a number can add to a time until the year 2248.
 const LEAST_STEP = 1 / 1024;
 // Somebody asked for it while it is on the list, which stays as it is. It is no longer
-// that of whoever put it there alone, and takeBack knows that by when it was put there.
+// that of whoever put it there alone: takeBack and takeOff know that by when it was put there.
 // The version stays, so a tick that is on its way from the shop counts.
 export const askedAgain = ({ listedAt }: Pick<Item, "listedAt">): Pick<Item, "listedAt"> => ({ listedAt: listedAt + LEAST_STEP });
 

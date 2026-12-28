@@ -51,7 +51,8 @@ type Row = Doc<"shoppingItems">;
 export type AddItem = ItemFields;
 export type ChangeItem = ItemFields & { itemId: string; version: number; aisle?: Aisle };
 export type TakeOffItem = { itemId: string; version: number };
-// An Item as it was when it came. Without `listedAt` from a page that does not know of it yet.
+// An Item as it was when it came, or as the caller saw it. Without `listedAt` from a page
+// that does not know of it yet.
 export type CameItem = TakeOffItem & { listedAt?: number };
 export type TickItem = { itemId: string } & Tick;
 // With the Meals of the Meal Plan that need these Items, and `onList`: the Items there
@@ -67,6 +68,7 @@ export const LIST_CHANGED = "Something that these Meals need left the Shopping L
 export const HOME_CHANGED = "Somebody put other Meals on the list just now, which may need what is at home too. Look at it again, then press once more";
 export const NOT_ON_THE_LIST = "This Item is not on the Shopping List any more";
 export const CHANGED_SINCE = "This Item changed since. Look at it again";
+export const ASKED_SINCE = "Somebody asked for this Item since, so it stays on the list. Look at it again";
 export const ON_IT_ALREADY = "Another Item has that name already";
 
 // --- Reading. ----------------------------------------------------------------
@@ -304,19 +306,27 @@ async function otherOf(ctx: QueryCtx, args: ChangeItem): Promise<{ row: Row; oth
   return { row, other };
 }
 
-const takeOff: ProposalKind<TakeOffItem> = {
+// The Item to take off, which nobody asked for since the caller saw it: they read that it
+// is there, and count on it.
+async function unaskedItem(ctx: QueryCtx, args: CameItem): Promise<Row> {
+  const row = await openedItem(ctx, args);
+  if (args.listedAt !== undefined && row.listedAt !== args.listedAt) throw new ConvexError(ASKED_SINCE);
+  return row;
+}
+
+const takeOff: ProposalKind<CameItem> = {
   area: "food",
   operation: async (args, caller, ctx) => {
     await requireAccess(ctx, caller, "food", "read");
-    return askAs(askerOf(caller), "takeOff", await openedItem(ctx, args));
+    return askAs(askerOf(caller), "takeOff", await unaskedItem(ctx, args));
   },
   parse: (raw) => {
-    const { itemId, version } = asObject(raw);
-    return { itemId: parseId(itemId, "itemId"), version: parseVersion(version) };
+    const { itemId, version, listedAt } = asObject(raw);
+    return { itemId: parseId(itemId, "itemId"), version: parseVersion(version), ...(typeof listedAt === "number" && { listedAt }) };
   },
-  summarize: async (args, ctx) => `Take ${inWords(await openedItem(ctx, args))} off the Shopping List`,
+  summarize: async (args, ctx) => `Take ${inWords(await unaskedItem(ctx, args))} off the Shopping List`,
   apply: async (ctx, args, caller, proposalId) => {
-    const row = await openedItem(ctx, args);
+    const row = await unaskedItem(ctx, args);
     await leave(ctx, row);
     await record(ctx, caller, `took ${inWords(row)} off the Shopping List`, proposalId);
   },

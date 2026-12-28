@@ -9,7 +9,7 @@ import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import { applyOrPropose } from "./lib/proposals";
 import { FIRST_ORDER } from "./lib/aisles";
-import { addItem, addItems, bringIn, CHANGED_SINCE, finishShopping, hasFood, leaveOut, NOT_ON_THE_LIST, ON_IT_ALREADY, readAgain, readAisles, readList, releaseItemsOf, takeBack, tickItem } from "./lib/shopping";
+import { addItem, addItems, ASKED_SINCE, bringIn, CHANGED_SINCE, finishShopping, hasFood, leaveOut, NOT_ON_THE_LIST, ON_IT_ALREADY, readAgain, readAisles, readList, releaseItemsOf, takeBack, tickItem } from "./lib/shopping";
 import { GOT_SHOWN_MS, MAX_ITEMS, MAX_OPEN_ITEMS } from "./lib/shoppingRules";
 import { wordsOf } from "./lib/taskRules";
 import { describeActivity } from "../src/lib/activity";
@@ -166,7 +166,7 @@ describe("every function of the Shopping List", () => {
     for (const [name, f] of functions) {
       expect([name, f.exportReturns()]).toEqual([name, "null"]);
       const args = JSON.parse(f.exportArgs()) as { type: string; value?: object };
-      if (args.type !== "any") expect([name, Object.keys(args.value!).filter((arg) => !["itemId", "itemIds", "version", "got", "gotAt", "aisle", "before", "isLeftOut", "came", "meals"].includes(arg))]).toEqual([name, []]);
+      if (args.type !== "any") expect([name, Object.keys(args.value!).filter((arg) => !["itemId", "itemIds", "version", "listedAt", "got", "gotAt", "aisle", "before", "isLeftOut", "came", "meals"].includes(arg))]).toEqual([name, []]);
     }
   });
 
@@ -781,6 +781,26 @@ describe("an Item that somebody asked for again since it came", () => {
       expect(await tick(f, "sam", itemId, version, false)).toEqual({ status: "applied" });
       await ask(f);
       expect(await f.as.pat.mutation(api.shopping.change, { itemId, version, name: "Milk", amount: "3 l" })).toMatchObject({ status: "applied" });
+    });
+
+    // Whoever asked reads that it is there, and would miss it at home.
+    it(`stays when somebody who did not see that takes it off, or a Parent says yes to that: ${how}`, async () => {
+      const f = await family();
+      await setAccess(f, { kind: "member", memberId: f.ids.sam }, "suggest");
+      await add(f, "pat", "Milk", "2 l");
+      const seen = async () => {
+        const { _id: itemId, version, listedAt } = (await list(f)).open.find(({ name }) => name === "Milk")!;
+        return { itemId, version, listedAt };
+      };
+      const before = await seen();
+      expect(await f.as.sam.mutation(api.shopping.takeOff, before)).toMatchObject({ status: "proposed" });
+      const [{ _id: proposalId }] = (await f.as.pat.query(api.proposals.pending, {})).entries;
+      await ask(f);
+      expect(await refusal(f.as.pat.mutation(api.shopping.takeOff, before))).toBe(ASKED_SINCE);
+      expect(await refusal(f.as.pat.mutation(api.proposals.decide, { proposalId, approve: true }))).toBe(ASKED_SINCE);
+      expect(await names(f)).toContain("Milk");
+      expect(await f.as.pat.mutation(api.shopping.takeOff, await seen())).toEqual({ status: "applied" });
+      expect(await names(f)).not.toContain("Milk");
     });
   }
 

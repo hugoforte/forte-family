@@ -1097,7 +1097,7 @@ describe("changing an Item", () => {
     await press("Change Bread");
     const answer = holdLine();
     await press("Take it off the list");
-    expect(calls("takeOff")).toEqual([{ itemId: "bread", version: 1 }]);
+    expect(calls("takeOff")).toEqual([{ itemId: "bread", version: 1, listedAt: expect.any(Number) }]);
     // The list can have it before the answer is here: that is no news from somebody else.
     const { items } = shop;
     elsewhere((all) => all.filter((one) => one._id !== "bread"));
@@ -1106,6 +1106,19 @@ describe("changing an Item", () => {
     await answer();
     expect(rows()).toHaveLength(3);
     expect(statuses()).toContain("“Bread” is off the list.");
+  });
+
+  it("leaves it there when somebody asked for it while the form was open, until it is opened again", async () => {
+    show();
+    await press("Change Bread");
+    act(() => doneBy(kim, "add", { name: "bread" }));
+    await press("Take it off the list");
+    expect(alerts()).toEqual(["Somebody asked for this Item since, so it stays on the list. Look at it again"]);
+    await press("Cancel");
+    expect(rows()).toHaveLength(4);
+    await press("Change Bread");
+    await press("Take it off the list");
+    expect(rows()).toHaveLength(3);
   });
 
   it("holds what is typed when somebody changes the Item meanwhile, and starts again from that when asked", async () => {

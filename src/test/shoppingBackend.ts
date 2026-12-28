@@ -178,7 +178,7 @@ export function recipeElsewhere(_id: string, over: Partial<StoredRecipe> | null)
 
 type Seen = { itemId: string; version: number };
 type Came = Seen & { listedAt: number };
-type Asked = Seen & { got: boolean; gotAt?: number; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: Came[]; meals?: unknown[]; onList?: Seen[]; listedLast?: number };
+type Asked = Seen & { listedAt?: number; got: boolean; gotAt?: number; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: Came[]; meals?: unknown[]; onList?: Seen[]; listedLast?: number };
 function apply(name: string, args: Asked): unknown {
   if (name.startsWith("recipes:")) return applyToRecipe(name, args);
   if (name.startsWith("meals:")) return mealPart.apply?.(name, args);
@@ -264,6 +264,7 @@ function apply(name: string, args: Asked): unknown {
   }
   if (was?.status !== "open") throw new ConvexError("This Item is not on the Shopping List any more");
   if (was.version !== args.version) throw new ConvexError("This Item changed since. Look at it again");
+  if (name === "shopping:takeOff" && args.listedAt !== was.listedAt) throw new ConvexError("Somebody asked for this Item since, so it stays on the list. Look at it again");
   if (name === "shopping:takeOff") put(was._id, takenOff(withoutId(was)));
   else if (args.aisle && was.name === args.name && was.amount === args.amount) put(was._id, { ...withoutId(was), aisle: args.aisle });
   else put(was._id, putOn(withoutId(was), { ...parseItem(args), aisle: args.aisle }, { addedBy: was.addedBy }, was.listedAt));
