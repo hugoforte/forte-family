@@ -10,6 +10,7 @@ import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import {
   addLine,
   bringBack,
+  CAME_SINCE,
   changeLine,
   deleteLine,
   deleteMeeting,
@@ -88,9 +89,9 @@ async function family(): Promise<AtTable> {
   const pastTask = await put(f, "past", { ...everyones, ownerId: f.ids.pat, title: "past-task-word", dueDay: TODAY - 1 });
   const isPrivate = await put(f, "private", { ownerId: f.ids.sam, shownTo: "owner", title: "hidden-task-word" });
   await f.t.run(async (ctx) => {
-    await ctx.db.insert("meetingTasks", { meetingId: ids.on, line: "line-of-sam", taskId: task });
-    await ctx.db.insert("meetingTasks", { meetingId: ids.past, line: "line-past", taskId: isPrivate });
-    await ctx.db.insert("meetingTasks", { meetingId: ids.past, line: "line-gone", taskId: pastTask });
+    await ctx.db.insert("meetingTasks", { meetingId: ids.on, line: "line-of-sam", place: "m-robin-now", taskId: task });
+    await ctx.db.insert("meetingTasks", { meetingId: ids.past, line: "line-past", place: "q-pat-past", taskId: isPrivate });
+    await ctx.db.insert("meetingTasks", { meetingId: ids.past, line: "line-gone", place: "q-pat-past", taskId: pastTask });
   });
   return { ...f, on: ids.on, past: ids.past, task };
 }
@@ -179,7 +180,8 @@ const CALLS: Record<string, Call> = {
   "deleteLine, Sam's": { ...changing("deleteLine", { key: "line-of-sam", version: 1 }), ...CHANGE, sibling: no(NOT_YOUR_LINE) },
   "deleteLine, Robin's": { ...changing("deleteLine", { key: "line-of-robin", version: 1 }), ...CHANGE, leader: no(NOT_YOUR_LINE) },
   "deleteLine, a past one": { ...changing("deleteLine", { key: "line-past", version: 1 }, "past"), ...AFTER },
-  "keepNoWords": { ...changing("keepNoWords", { item: "m-robin-now" }), ...FORGETS },
+  "keepNoWords": { ...changing("keepNoWords", ({ task }) => ({ item: "m-robin-now", tasks: [task] })), ...FORGETS },
+  "keepNoWords, with no word of its Task": { ...changing("keepNoWords", { item: "m-robin-now" }), ...FORGETS, parent: no(CAME_SINCE) },
   "keepNoWords, of one that waits": { ...changing("keepNoWords", { item: "f-pat-all" }), ...FORGETS },
   "keepNoWords, of one that is hidden": { ...changing("keepNoWords", { item: "c-sam-hidden" }), ...FORGETS, parent: no(NO_SUCH_AGENDA_ITEM) },
   "keepNoWords, of a past one": { ...changing("keepNoWords", { item: "p-sam-past" }, "past"), ...FORGETS },
@@ -609,7 +611,7 @@ describe("a Meeting", () => {
     vi.advanceTimersByTime(DAY);
     await f.as.pat.mutation(api.familyMeeting.changeLine, { meeting: f.on, key: "line-of-sam", version: 1, kind: "minute", text: "better-word" });
     await write(f, "pat", f.on, IMPROVE, "later-word");
-    await f.as.pat.mutation(api.familyMeeting.keepNoWords, { meeting: f.on, item: "m-robin-now" });
+    await f.as.pat.mutation(api.familyMeeting.keepNoWords, { meeting: f.on, item: "m-robin-now", tasks: [f.task] });
     expect(await now(f, "sam")).toBeNull();
     expect(await past(f)).toEqual([f.on, f.past]);
   });
@@ -792,7 +794,7 @@ describe("what the Family keeps no words of", () => {
   it("takes no new line but a Decision, and does not come back", async () => {
     const f = await family();
     const [meeting, item] = [f.on, "m-robin-now"];
-    await f.as.pat.mutation(api.familyMeeting.keepNoWords, { meeting, item });
+    await f.as.pat.mutation(api.familyMeeting.keepNoWords, { meeting, item, tasks: [f.task] });
     expect(await refusal(write(f, "robin", meeting, item, "again-word"))).toBe(NO_WORDS_KEPT);
     expect(await refusal(f.as.robin.mutation(api.familyMeeting.changeLine, { meeting, key: "line-of-robin", version: 1, kind: "minute", text: "again-word" }))).toBe(NO_WORDS_KEPT);
     expect((await write(f, "robin", meeting, item, "we-do-word", "decision")).status).toBe("applied");

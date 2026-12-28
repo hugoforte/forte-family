@@ -9,9 +9,9 @@ import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { minutesSoFar, placeName } from "../lib/meetings";
 import { LeftOver, Lines } from "./MeetingLines";
-import { LeftTask, LookBack, MakeTask, TaskForm, TaskMark, TaskNews, titlesOf, useActionHere, WhoDoesWhat } from "./MeetingTasks";
+import { LeftTask, LookBack, MakeTask, TaskForm, TaskMark, TaskNews, useActionHere, WhoDoesWhat } from "./MeetingTasks";
 import { MEETINGS_PATH, useAgenda } from "./openAgenda";
-import { keepNoWordsAsk, ONE_FORM, pastPath, useMeeting, useMeetingForms, useOpenAction, type LookedBack, type MeetingNow as Now, type MeetingTasks } from "./openMeeting";
+import { goesWith, keepNoWordsAsk, ONE_FORM, pastPath, useMeeting, useMeetingForms, useOpenAction, type Goes, type LookedBack, type MeetingNow as Now, type MeetingTasks } from "./openMeeting";
 import { ScreenOn } from "./ScreenOn";
 
 // The Family Meeting that is under way. Whoever leads moves it on with one thumb, and every
@@ -208,7 +208,7 @@ function Place({ now, isParent, place, back }: PlaceProps) {
       <TaskNews />
       {now.mayWrite ? <AddLine meeting={now.id} place={place} isWordless={isWordless} mayMake={tasks ? tasks.add !== "refuse" : false} /> : <p className="meta">You can follow here, and not write: a Parent sets that under Access.</p>}
       {item && now.mayWrite && (
-        <Options now={now} isParent={isParent} place={place} isTalked={item.isTalked} isWordless={isWordless} hasLines={lines === undefined || lines.length > 0} titles={titlesOf(tasks, lines ?? [])} />
+        <Options now={now} isParent={isParent} place={place} isTalked={item.isTalked} isWordless={isWordless} hasLines={lines === undefined || lines.length > 0} goes={goesWith(tasks, place, lines)} />
       )}
     </div>
   );
@@ -278,11 +278,11 @@ function AddLine({ meeting, place, isWordless, mayMake }: { meeting: string; pla
   );
 }
 
-type OptionsProps = { now: Now; isParent: boolean; place: string; isTalked: boolean; isWordless: boolean; hasLines: boolean; titles: string[] };
+type OptionsProps = { now: Now; isParent: boolean; place: string; isTalked: boolean; isWordless: boolean; hasLines: boolean; goes: Goes | undefined };
 
 // For whoever leads. The words of others go by a Parent alone, who has these also once the
 // Meeting is over.
-function Options({ now, isParent, place, isTalked, isWordless, hasLines, titles }: OptionsProps) {
+function Options({ now, isParent, place, isTalked, isWordless, hasLines, goes }: OptionsProps) {
   const { run, running, problem } = useMeeting();
   const [isOpen, setIsOpen] = useState(false);
   const keepNoWords = useMutation(api.familyMeeting.keepNoWords);
@@ -299,10 +299,10 @@ function Options({ now, isParent, place, isTalked, isWordless, hasLines, titles 
         <div role="group" aria-label="Options" className="section">
           {isParent ? (
             <>
-              <button type="button" aria-disabled={running !== null} aria-describedby="no-words" onClick={() => window.confirm(keepNoWordsAsk(titles)) && press("words", () => keepNoWords(args))} className="btn btn-danger btn-inline">
-                {running?.what === "words" ? "Saving…" : "Keep no words of this"}
+              <button type="button" aria-disabled={running !== null || !goes} aria-describedby="no-words" onClick={() => goes && window.confirm(keepNoWordsAsk(goes)) && press("words", () => keepNoWords({ ...args, tasks: goes.tasks.map(({ id }) => id) }))} className="btn btn-danger btn-inline">
+                {running?.what === "words" ? "Saving…" : goes ? "Keep no words of this" : "Loading…"}
               </button>
-              <p id="no-words" className="meta">What it says and its lines are deleted. Decisions stay, and Tasks with the words in them.</p>
+              <p id="no-words" className="meta">What it says, its lines and the Tasks that came of them are deleted. Decisions stay, with theirs.</p>
             </>
           ) : (
             <p className="meta">Should no words of this stay? Ask a Parent: a Parent who leads can delete them, and any Parent once the Meeting is over.</p>

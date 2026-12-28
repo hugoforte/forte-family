@@ -32,6 +32,7 @@ import {
   type DeleteMeeting,
   type Go,
   type MakeTask,
+  type KeepNoWords,
   type OfItem,
   type OfLine,
   type OfMeeting,
@@ -103,7 +104,7 @@ export const deleteLine = mutation({
 });
 
 export const keepNoWords = mutation({
-  args: unchecked<OfItem>(),
+  args: unchecked<KeepNoWords>(),
   handler: async (ctx, args: unknown) => await keepNoWordsOf(ctx, await getCaller(ctx), args),
 });
 

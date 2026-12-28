@@ -8,9 +8,9 @@ import { ShowErrorMessage, useNow } from "../design/notices";
 import { meetingDay, placeName } from "../lib/meetings";
 import { Fold } from "./Fold";
 import { Lines } from "./MeetingLines";
-import { TaskNews, titlesOf, WhoDoesWhat } from "./MeetingTasks";
+import { TaskNews, WhoDoesWhat } from "./MeetingTasks";
 import { MEETINGS_PATH, useAgenda } from "./openAgenda";
-import { keepNoWordsAsk, MEETING_NOW_PATH, useMeeting, useMeetingForms, type MeetingRecord, type MeetingTasks } from "./openMeeting";
+import { goesWith, keepNoWordsAsk, MEETING_NOW_PATH, useMeeting, useMeetingForms, type Goes, type MeetingRecord, type MeetingTasks } from "./openMeeting";
 
 // A Family Meeting that is over: what it decided first, and what was said behind a button.
 // Every Member reads it, and a Parent alone changes it.
@@ -104,13 +104,13 @@ function Said({ record, tasks }: { record: MeetingRecord; tasks: Tasks }) {
         <h3 dir="auto" className="row-title event-text">{placeName(place, record.items)}</h3>
         {isWordless && <p className="meta">We keep no words of this.</p>}
         <Lines label="What we wrote down" meeting={record.id} place={place} lines={lines} mayAny={record.mayChange} tasks={tasks} isWordless={isWordless} />
-        {record.mayChange && item && !isWordless && <ItemOptions meeting={record.id} item={place} hasLines={lines.length > 0} titles={titlesOf(tasks, lines)} />}
+        {record.mayChange && item && !isWordless && <ItemOptions meeting={record.id} item={place} hasLines={lines.length > 0} goes={goesWith(tasks, place, lines)} />}
       </div>
     );
   });
 }
 
-function ItemOptions({ meeting, item, hasLines, titles }: { meeting: string; item: string; hasLines: boolean; titles: string[] }) {
+function ItemOptions({ meeting, item, hasLines, goes }: { meeting: string; item: string; hasLines: boolean; goes: Goes | undefined }) {
   const { run, running, problem } = useMeeting();
   const keepNoWords = useMutation(api.familyMeeting.keepNoWords);
   const bringBack = useMutation(api.familyMeeting.bringBack);
@@ -118,8 +118,8 @@ function ItemOptions({ meeting, item, hasLines, titles }: { meeting: string; ite
   const isRunning = (what: string) => running?.at === item && running.what === what;
   return (
     <div className="agenda-options">
-      <button type="button" aria-disabled={running !== null} onClick={() => window.confirm(keepNoWordsAsk(titles)) && press("words", () => keepNoWords({ meeting, item }))} className="btn btn-danger btn-inline">
-        {isRunning("words") ? "Saving…" : "Keep no words of this"}
+      <button type="button" aria-disabled={running !== null || !goes} onClick={() => goes && window.confirm(keepNoWordsAsk(goes)) && press("words", () => keepNoWords({ meeting, item, tasks: goes.tasks.map(({ id }) => id) }))} className="btn btn-danger btn-inline">
+        {isRunning("words") ? "Saving…" : goes ? "Keep no words of this" : "Loading…"}
       </button>
       {!hasLines && (
         <button type="button" aria-disabled={running !== null} onClick={() => press("back", () => bringBack({ meeting, item }))} className="btn btn-secondary btn-inline">

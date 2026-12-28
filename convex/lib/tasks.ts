@@ -16,7 +16,7 @@ import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, requireParent, type Caller } from "./access";
-import { recordChangeIn } from "./activity";
+import { changeSummariesSince, recordChangeIn } from "./activity";
 import { addChore, parseFields } from "./chores";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
 import { noteTaskOfAsk } from "./meetingTasks";
@@ -792,6 +792,48 @@ export const TASK_KINDS = {
   "task.skip": skip,
   "task.delete": remove,
 } satisfies Record<string, ProposalKind<any>>;
+
+// What the Activity says of a Task with this title, without the title and without any other
+// word that somebody wrote about it: each form that a change above is summed up in.
+function withoutWords(summary: string, title: string): string {
+  const it = `the Task ${title.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}`;
+  const forms: [string, string][] = [
+    [`^(gave .+|Finish|Delete|deleted) ${it}( and all to come)?$`, "$1 a Task$2"],
+    [`^(Add) ${it} \\(.*\\)$`, "$1 a Task"],
+    [`^(Change) ${it}: .*$`, "$1 a Task"],
+    [`^(Open) ${it} again$`, "$1 a Task again"],
+    [`^(Skip) ${it} this time \\(.*\\)$`, "$1 a Task this time"],
+    [`^(Tick|Untick) “.*” in ${it}$`, "$1 a part of a Task"],
+  ];
+  return forms.reduce((said, [form, plain]) => said.replace(new RegExp(form, "s"), plain), summary);
+}
+
+// The Family keeps no words of what these Tasks came of, in a Meeting that began `since`. So
+// each one goes, by the rule of "task.delete", and so does whatever has its title: each
+// Proposal for it or about it, and its name in the Activity.
+export async function forgetForMeeting(ctx: MutationCtx, caller: Caller, made: readonly { taskId?: Id<"tasks">; proposalId?: Id<"proposals"> }[], since: number): Promise<void> {
+  const titles: string[] = [];
+  const quietly: ProposalKind<DeleteTask> = {
+    ...remove,
+    apply: async (ctx, args, proposer) => {
+      const { task, shown } = await openToDelete(ctx, args, proposer);
+      titles.push(task.title);
+      for (const { proposal } of await asksOn(ctx, { taskId: task._id })) await ctx.db.delete("proposals", proposal._id);
+      await deleteTask(ctx, task);
+      await record(ctx, proposer, shown, undefined, "deleted a Task of which the Family keeps no words");
+    },
+  };
+  for (const { taskId, proposalId } of made) {
+    const task = taskId && (await ctx.db.get("tasks", taskId));
+    const repeat = task && task.status === "open" ? await repeatOf(ctx, task._id) : null;
+    if (task) await applyOrPropose(ctx, caller, "task.delete", { taskId, version: task.version, ...(repeat && ruleOf(repeat) && { andAllToCome: true }) }, { "task.delete": quietly });
+    const proposal = proposalId && (await ctx.db.get("proposals", proposalId));
+    if (!proposal) continue;
+    titles.push((JSON.parse(proposal.args) as AddTask).title);
+    await ctx.db.delete("proposals", proposal._id);
+  }
+  if (titles.length > 0) await changeSummariesSince(ctx, "tasks", since, (summary) => titles.reduce(withoutWords, summary));
+}
 
 // --- A move on the board. -----------------------------------------------------
 //

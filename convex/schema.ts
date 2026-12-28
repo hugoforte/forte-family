@@ -1182,9 +1182,10 @@ export default defineSchema({
   // either, and the Task knows nothing of it.
   meetingTasks: defineTable({
     meetingId: v.id("meetings"),
-    // The key of the line, which can be gone by now.
+    // The key of the line, which can be gone by now, and the place where it stood.
     line: v.string(),
-    // One of these two: the Task, or the Proposal for it that waits for a Parent.
+    place: v.string(),
+    // The Task, the Proposal for it that waits for a Parent, or both after a yes.
     taskId: v.optional(v.id("tasks")),
     proposalId: v.optional(v.id("proposals")),
   })

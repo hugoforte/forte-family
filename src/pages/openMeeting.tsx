@@ -17,12 +17,26 @@ import { openForm, type Unsaved } from "./openForm";
 export const MEETING_NOW_PATH = "/meetings/now";
 export const pastPath = (id: string): string => `/meetings/past/${id}`;
 
-// Asked before the words of an Agenda Item go. The Tasks that came of it have words of
-// their own, and are named, so that nobody thinks that those go too.
-export function keepNoWordsAsk(titles: readonly string[]): string {
-  const [those, them] = titles.length === 1 ? ["Its Task stays", "it"] : ["Its Tasks stay", "them"];
-  const tasks = titles.length === 0 ? "" : ` ${those}, with the words in ${them}: ${inWords(titles.map((title) => `“${title}”`))}. Delete ${them} under Tasks if you want.`;
-  return `Delete for good what this says, and its lines? Decisions under it stay.${tasks} The Backups of the app still have it for up to 30 nights.`;
+// What came of the lines at a place that go with its words: each Task, and whether a Parent
+// is asked for one. That of a Decision stays with it. Undefined until both answers are here.
+export type Goes = { tasks: { id: string; title: string }[]; isAsked: boolean };
+export function goesWith(tasks: MeetingTasks | null | undefined, place: string, lines: readonly Pick<ShownLine, "key" | "kind">[] | undefined): Goes | undefined {
+  if (tasks === undefined || lines === undefined) return undefined;
+  const goes = (came: { line: string; place: string }) => came.place === place && !lines.some(({ key, kind }) => key === came.line && kind === "decision");
+  return { tasks: tasks?.tasks.filter(goes) ?? [], isAsked: tasks?.asked.some(goes) === true };
+}
+
+// Asked before the words of an Agenda Item go, with the title of each Task that goes too.
+export function keepNoWordsAsk({ tasks, isAsked }: Goes): string {
+  const [those, it, one] = tasks.length === 1 ? ["The Task that came of it goes", "it", "it"] : ["The Tasks that came of it go", "them", "one"];
+  const said = [
+    "Delete for good what this says, and its lines?",
+    ...(tasks.length === 0 ? [] : [`${those} too, whatever somebody did with ${it}: ${inWords(tasks.map(({ title }) => `“${title}”`))}. A Chore that was made of ${one} stays.`]),
+    ...(isAsked ? ["The question to a Parent for a Task goes too."] : []),
+    `Decisions under it stay${tasks.length > 0 || isAsked ? ", with their Tasks" : ""}.`,
+    "The Backups of the app still have it for up to 30 nights.",
+  ];
+  return said.join(" ");
 }
 
 // Said of what was typed in a Meeting that is over by now.

@@ -514,18 +514,49 @@ describe("what the Meeting says of its Tasks", () => {
     expect(alerts()).toEqual(["This line cannot become a Task here any more. You can still add the Task under Tasks."]);
   });
 
-  it("is named before the words that it came of are deleted, with one or more", async () => {
-    set({ actions: [MADE[0]], meetings: [meeting({ leaderId: "dana" })] });
+  const OF_THE_DECISION = action("t5", "Theo starts", { meeting: "m2", line: "line-two" });
+  const OF_A_LINE_THAT_IS_GONE = action("t6", "Ask the vet", { meeting: "m2", line: "line-gone", place: "b" });
+  const ELSEWHERE = action("t7", "Something else", { meeting: "m2", line: "line-else", place: "c" });
+
+  it("goes with the words that it came of, once it was named, and that of a Decision stays", async () => {
+    set({ actions: [MADE[0], OF_THE_DECISION, ELSEWHERE], meetings: [meeting({ leaderId: "dana" })] });
     show(dana);
     await press("Options");
+    expect(button("Keep no words of this")).toHaveAccessibleDescription("What it says, its lines and the Tasks that came of them are deleted. Decisions stay, with theirs.");
     confirm.mockReturnValue(false);
     await press("Keep no words of this");
-    expect(confirm).toHaveBeenLastCalledWith("Delete for good what this says, and its lines? Decisions under it stay. Its Task stays, with the words in it: “Buy cat food”. Delete it under Tasks if you want. The Backups of the app still have it for up to 30 nights.");
-    set({ actions: [MADE[0], action("t5", "Theo starts", { meeting: "m2", line: "line-two" })] });
+    expect(confirm).toHaveBeenLastCalledWith("Delete for good what this says, and its lines? The Task that came of it goes too, whatever somebody did with it: “Buy cat food”. A Chore that was made of it stays. Decisions under it stay, with their Tasks. The Backups of the app still have it for up to 30 nights.");
+    set({ actions: [MADE[0], OF_THE_DECISION, ELSEWHERE, OF_A_LINE_THAT_IS_GONE] });
     await press("Keep no words of this");
-    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Its Tasks stay, with the words in them: “Buy cat food” and “Theo starts”. Delete them under Tasks if you want."));
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("The Tasks that came of it go too, whatever somebody did with them: “Buy cat food” and “Ask the vet”. A Chore that was made of one stays."));
     expect(calls("keepNoWords")).toEqual([]);
-    expect(button("Keep no words of this")).toHaveAccessibleDescription("What it says and its lines are deleted. Decisions stay, and Tasks with the words in them.");
+    confirm.mockReturnValue(true);
+    await press("Keep no words of this");
+    expect(calls("keepNoWords")).toEqual([{ meeting: "m2", item: "b", tasks: [MADE[0].id, "t6"] }]);
+    expect(at()).toBe("Something we talked about");
+    expect(text()).not.toMatch(/cat food|vet/);
+    expect(text()).toContain("Theo starts");
+  });
+
+  it("goes also once the Meeting is over, and so does the question to a Parent for one", async () => {
+    set({ meetings: [over()], items: [], dealt: [{ meeting: "m1", key: "b", text: "Who feeds the cat" }], lines: [line("line-one", "Buy cat food", { meeting: "m1" })], actions: [action("t1", "Ask Mia for food", { line: "line-one", isAsked: true }), { ...OF_A_LINE_THAT_IS_GONE, meeting: "m1" }] });
+    show(dana, "/meetings/past/m1");
+    await press("Show: What we talked about");
+    await press("Keep no words of this");
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/“Ask the vet”\. A Chore that was made of it stays\. The question to a Parent for a Task goes too\. Decisions under it stay, with their Tasks\./));
+    expect(confirm.mock.lastCall![0]).not.toContain("Mia");
+    expect(calls("keepNoWords")).toEqual([{ meeting: "m1", item: "b", tasks: ["t6"] }]);
+  });
+
+  it("is waited for before anybody is asked what goes with the words", async () => {
+    set({ meetings: [meeting({ leaderId: "dana" })], answers: { "familyMeeting:tasks": "loading" } });
+    show(dana);
+    await press("Options");
+    const options = screen.getByRole("group", { name: "Options" });
+    await press("Loading…", options);
+    expect(confirm).not.toHaveBeenCalled();
+    set({ answers: {} });
+    expect(button("Keep no words of this")).toHaveAttribute("aria-disabled", "false");
   });
 
   it("stays when its line is changed or deleted, and the form says so", async () => {

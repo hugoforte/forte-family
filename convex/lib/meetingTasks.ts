@@ -12,7 +12,7 @@ import { MAX_ACTION_ITEMS } from "./familyMeetingRules";
 import { taskForEveryone, type TaskForEveryone } from "./taskAccess";
 
 type Row = Doc<"meetingTasks">;
-type Came = { line: string; task: TaskForEveryone } | { line: string; task: null };
+type Came = Pick<Row, "line" | "place"> & { task: TaskForEveryone | null };
 
 // No Meeting has more, but for those of which the Task is gone.
 const rowsOf = async (ctx: QueryCtx, meetingId: Id<"meetings">): Promise<Row[]> =>
@@ -24,13 +24,13 @@ const byAge = (a: Row, b: Row) => a._creationTime - b._creationTime;
 
 // What came of a line: the Task, or nothing yet while a Parent is asked. Undefined when
 // that is no more, or not for everyone.
-async function cameOf(ctx: QueryCtx, { line, taskId, proposalId }: Row): Promise<Came | undefined> {
+async function cameOf(ctx: QueryCtx, { line, place, taskId, proposalId }: Row): Promise<Came | undefined> {
   if (taskId) {
     const task = await taskForEveryone(ctx, taskId);
-    return task ? { line, task } : undefined;
+    return task ? { line, place, task } : undefined;
   }
   const isAsked = proposalId !== undefined && (await ctx.db.get("proposals", proposalId))?.status === "pending";
-  return isAsked ? { line, task: null } : undefined;
+  return isAsked ? { line, place, task: null } : undefined;
 }
 
 // Of one Meeting, in the order in which the Family made them.
@@ -61,8 +61,8 @@ export async function requireRoomForTask(ctx: MutationCtx, meetingId: Id<"meetin
 }
 
 type Made = { taskId: Id<"tasks"> } | { proposalId: Id<"proposals"> };
-export async function noteTaskOf(ctx: MutationCtx, meetingId: Id<"meetings">, line: string, made: Made): Promise<void> {
-  await ctx.db.insert("meetingTasks", { meetingId, line, ...made });
+export async function noteTaskOf(ctx: MutationCtx, { meetingId, key, place }: { meetingId: Id<"meetings">; key: string; place: string }, made: Made): Promise<void> {
+  await ctx.db.insert("meetingTasks", { meetingId, line: key, place, ...made });
 }
 
 // A Parent said yes, and the Task is there. Most Proposals for a Task came of no Meeting,
@@ -72,7 +72,21 @@ export async function noteTaskOfAsk(ctx: MutationCtx, proposalId: Id<"proposals"
     .query("meetingTasks")
     .withIndex("by_proposal", (q) => q.eq("proposalId", proposalId))
     .unique();
-  if (row) await ctx.db.patch("meetingTasks", row._id, { taskId, proposalId: undefined });
+  if (row) await ctx.db.patch("meetingTasks", row._id, { taskId });
+}
+
+// What came of the lines at a place, but for those of the lines that stay: the Tasks that
+// everyone sees, and each Proposal for one, also one that is decided. The Meeting knows
+// nothing of any of it from then on, nor of a Task that is Private now, which stays.
+export async function takeTasksAt(ctx: MutationCtx, meetingId: Id<"meetings">, place: string, staying: ReadonlySet<string>): Promise<Pick<Row, "taskId" | "proposalId">[]> {
+  const rows = (await rowsOf(ctx, meetingId)).filter((row) => row.place === place && !staying.has(row.line));
+  return await Promise.all(
+    rows.map(async (row) => {
+      const task = (await cameOf(ctx, row))?.task;
+      await ctx.db.delete("meetingTasks", row._id);
+      return { taskId: task?._id, proposalId: row.proposalId };
+    }),
+  );
 }
 
 export async function isTaskOf(ctx: QueryCtx, meetingId: Id<"meetings">, taskId: string): Promise<boolean> {

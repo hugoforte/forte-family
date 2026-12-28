@@ -11,9 +11,9 @@ import type { Stored } from "./meetingBackend";
 export type StoredMeeting = { id: string; startedAt: number; lastChangeAt: number; endedAt?: number; leaderId?: string; current: string; step: number };
 export type StoredItem = { meeting: string; key: string; text: string; isWordless?: true; addedBy?: string };
 export type StoredLine = { meeting: string; place: string; key: string; kind: LineKind; text: string; addedBy?: string; version: number };
-// A Task that came of a line. `isAsked` while a Parent is asked for it, and `isTouched` once
-// somebody did something with it.
-export type StoredAction = { id: string; meeting: string; line: string; title: string; ownerId: string; assigneeId?: string; dueDay?: number; shownTo?: "owner"; stands?: "done" | "chore"; isAsked?: true; isTouched?: true };
+// A Task that came of a line, at `place` when that is gone. `isAsked` while a Parent is asked
+// for it, and `isTouched` once somebody did something with it.
+export type StoredAction = { id: string; meeting: string; line: string; place?: string; title: string; ownerId: string; assigneeId?: string; dueDay?: number; shownTo?: "owner"; stands?: "done" | "chore"; isAsked?: true; isTouched?: true };
 export type Held = { items: Stored[]; meetings: StoredMeeting[]; dealt: StoredItem[]; lines: StoredLine[]; actions: StoredAction[]; tasksLevel: AccessLevel; days?: MeetingDays };
 type Names = (id: string | undefined) => string | undefined;
 
@@ -21,6 +21,7 @@ const isOn = (meeting: StoredMeeting) => isUnderWay(meeting, Date.now());
 const newest = ({ meetings }: Held) => [...meetings].sort((a, b) => b.startedAt - a.startedAt)[0];
 // Those that everyone sees, and no others are spoken of.
 const actionsOf = ({ actions }: Held, id: string) => actions.filter(({ meeting, shownTo }) => meeting === id && shownTo !== "owner");
+const placeOf = (held: Held, { line, place }: StoredAction) => place ?? held.lines.find(({ key }) => key === line)?.place ?? "";
 const isEmpty = (held: Held, id: string) => ![...held.dealt, ...held.lines, ...actionsOf(held, id)].some(({ meeting }) => meeting === id);
 const lastOver = (held: Held) => [...held.meetings].sort((a, b) => b.startedAt - a.startedAt).find((one) => !isOn(one) && !isEmpty(held, one.id));
 const agreedIn = (held: Held, id: string) => actionsOf(held, id).filter(({ isAsked }) => !isAsked);
@@ -69,8 +70,8 @@ export function answerOfHeld(held: Held, viewer: Viewer, nameOf: Names, what: st
     return {
       add: mayAdd(held.tasksLevel),
       ...(held.days && { days: held.days }),
-      tasks: came.filter(({ isAsked }) => !isAsked).map(({ id, line: key, title, dueDay, assigneeId }) => ({ id, line: key, title, dueDay, ...(assigneeId && { who: nameOf(assigneeId) }) })),
-      asked: came.filter(({ isAsked }) => isAsked).map(({ line: key }) => key),
+      tasks: came.filter(({ isAsked }) => !isAsked).map((one) => ({ id: one.id, line: one.line, place: placeOf(held, one), title: one.title, dueDay: one.dueDay, ...(one.assigneeId && { who: nameOf(one.assigneeId) }) })),
+      asked: came.filter(({ isAsked }) => isAsked).map((one) => ({ line: one.line, place: placeOf(held, one) })),
     };
   }
   const meeting = meetingOf(held, args.meeting);
@@ -83,7 +84,7 @@ export function answerOfHeld(held: Held, viewer: Viewer, nameOf: Names, what: st
   };
 }
 
-type Sent = { meeting: string; key: string; place: string; item: string; to?: string; step: number; isTalked: boolean; version: number; keepsItems: boolean; line: string; task: string };
+type Sent = { meeting: string; key: string; place: string; item: string; to?: string; step: number; isTalked: boolean; version: number; keepsItems: boolean; line: string; task: string; tasks: string[] };
 let started = 0;
 
 // Changes `held` in its place, and gives back what the server would answer.
@@ -167,6 +168,10 @@ export function changeHeld(held: Held, viewer: Viewer, what: string, args: Sent)
   if (what === "keepNoWords") {
     if (!isParent) throw new ConvexError("Only a Parent deletes the words of this");
     dealWith(args.item);
+    const goes = actionsOf(held, id).filter((one) => placeOf(held, one) === args.item && !held.lines.some(({ key, kind }) => key === one.line && kind === "decision"));
+    const named = goes.filter(({ isAsked }) => !isAsked).map((one) => one.id);
+    if (JSON.stringify(named) !== JSON.stringify(args.tasks)) throw new ConvexError("The Tasks that came of this changed since. Look at it again");
+    held.actions = held.actions.filter((one) => !goes.includes(one));
     held.lines = held.lines.filter(({ place, kind }) => place !== args.item || kind === "decision");
     held.dealt = held.dealt.map((one) => (one.key === args.item ? { meeting: one.meeting, key: one.key, text: "", isWordless: true } : one));
     return DONE;

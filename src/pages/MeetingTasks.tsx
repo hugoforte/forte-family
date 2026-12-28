@@ -30,10 +30,8 @@ const byDay = (task: Due, now: number): string => {
 
 type Tasks = MeetingTasks | null | undefined;
 const taskOf = (tasks: Tasks, line: string) => tasks?.tasks.find((task) => task.line === line);
-const isAsked = (tasks: Tasks, line: string): boolean => tasks?.asked.includes(line) === true;
+const isAsked = (tasks: Tasks, line: string): boolean => tasks?.asked.some((ask) => ask.line === line) === true;
 export const cameOf = (tasks: Tasks, line: string): boolean => taskOf(tasks, line) !== undefined || isAsked(tasks, line);
-// The titles of what came of these lines.
-export const titlesOf = (tasks: Tasks, lines: readonly { key: string }[]): string[] => lines.flatMap(({ key }) => taskOf(tasks, key)?.title ?? []);
 
 export function TaskMark({ tasks, line }: { tasks: Tasks; line: string }) {
   const now = useNow();
