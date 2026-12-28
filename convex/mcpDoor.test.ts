@@ -148,6 +148,20 @@ describe("what the tools answer", () => {
   });
 });
 
+describe("an argument that no tool can use", () => {
+  // The deepest one is more than JSON.stringify can take.
+  it.each(NAMES)("counts for little at %s, however deep it is", async (name) => {
+    const f = await family();
+    const fields = Object.keys((TOOLS.find((one) => one.name === name)!.inputSchema?.properties ?? {}) as object);
+    for (const depth of [100, 3_000, 30_000]) {
+      const deep = JSON.parse(`${"[".repeat(depth)}${"]".repeat(depth)}`) as unknown;
+      await use(f, CHILD, name, Object.fromEntries(fields.map((field) => [field, deep]))).catch(() => null);
+    }
+    expect((await uses(f)).map(({ turn }) => turn)).toEqual([0]);
+    expect(await bytes(f)).toBeLessThan(3 * 20_000);
+  });
+});
+
 describe("the budget of a day", () => {
   it("is used up by one Area for all, and nobody at a page is held up", async () => {
     const f = await family();

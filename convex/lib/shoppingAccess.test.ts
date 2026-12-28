@@ -63,7 +63,7 @@ describe("the way to the Shopping List", () => {
   });
 
   it("writes nothing into a log, and no word of an Item or a Recipe into a refusal", () => {
-    const own = ["mcpDoor.ts", "mcpFood.ts","lib/agentUse.ts", "meals.ts", "lib/meals.ts", "lib/mealRules.ts", "shopping.ts", "recipes.ts", "recipePages.ts", "lib/pageLink.ts", "lib/readPage.ts", "lib/recipePage.ts", "lib/shopping.ts", "lib/recipes.ts", "lib/foodCaller.ts", "lib/shoppingRules.ts", "lib/recipeRules.ts", "lib/aisles.ts", "lib/aisleWords.ts"];
+    const own = ["mcpDoor.ts", "mcpFood.ts", "lib/agentUse.ts", "meals.ts", "lib/meals.ts", "lib/mealRules.ts", "shopping.ts", "recipes.ts", "recipePages.ts", "lib/pageLink.ts", "lib/readPage.ts", "lib/recipePage.ts", "lib/shopping.ts", "lib/recipes.ts", "lib/foodCaller.ts", "lib/shoppingRules.ts", "lib/recipeRules.ts", "lib/aisles.ts", "lib/aisleWords.ts"];
     for (const path of own) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text, or the name of one in this file, with nothing in it but a limit and

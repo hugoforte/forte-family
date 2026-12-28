@@ -10,10 +10,11 @@ export function parseArguments(json: string): Record<string, unknown> {
 }
 
 type Schema = { properties?: Record<string, unknown>; items?: unknown };
-// Whether something in the arguments has a name that the tool's input schema has not.
+// Whether something in the arguments has a name that the tool's input schema has not. It
+// looks no deeper than the schema goes: an Agent may send a list of any depth.
 export function hasUnknown(schema: unknown, value: unknown): boolean {
   const { properties, items } = (schema ?? {}) as Schema;
-  if (Array.isArray(value)) return value.some((one) => hasUnknown(items, one));
+  if (Array.isArray(value)) return items !== undefined && value.some((one) => hasUnknown(items, one));
   if (typeof value !== "object" || value === null || !properties) return false;
   return Object.entries(value).some(([name, one]) => !Object.hasOwn(properties, name) || hasUnknown(properties[name], one));
 }

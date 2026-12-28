@@ -134,10 +134,12 @@ async function takeTurn(ctx: ActionCtx, who: { workosUserId: string; area?: Area
 // asks to know whether this is somebody of the Family. Each call counts, also one that is
 // refused then.
 export async function callTool(ctx: ActionCtx, workosUserId: string, first: Look, tool: AgentTool, args: Record<string, unknown>): Promise<unknown> {
+  // Before its turn: this breaks on arguments that are too deep, and then no call was lost.
+  const json = JSON.stringify(args);
   const mine = await takeTurn(ctx, { workosUserId, area: tool.area }, first);
   let ran: Ran;
   try {
-    ran = await ctx.runMutation(internal.mcpDoor.run, { ...mine, workosUserId, tool: tool.name, arguments: JSON.stringify(args) });
+    ran = await ctx.runMutation(internal.mcpDoor.run, { ...mine, workosUserId, tool: tool.name, arguments: json });
   } catch (err) {
     await ctx.runMutation(internal.mcpDoor.lose, mine);
     throw err;
