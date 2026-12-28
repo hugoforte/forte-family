@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
   // What health:proposed answers for each Proposal: undefined while it loads,
   // an Error when it is refused.
   proposed: {} as Record<string, unknown>,
-  decide: vi.fn(async () => null),
+  decide: vi.fn(async (): Promise<string | null> => null),
   takeBack: vi.fn(async () => ({ status: "takenBack" })),
   // The file of a report, and what draws it.
   read: vi.fn(),
@@ -135,6 +135,13 @@ describe("Proposals", () => {
       });
       await decide("Approve", 2);
       expect(screen.getByText("That Proposal was already decided")).toHaveFocus();
+    });
+
+    it("says too what the yes came to, where that is not what was asked for", async () => {
+      render(<Proposals viewer={parent} />);
+      state.decide.mockImplementationOnce(async () => "The Shopping List has Lemon (1) and lemons (2) now.");
+      await decide("Approve", 0);
+      expect(screen.getByRole("status")).toHaveTextContent(/^Approved\. The Shopping List has Lemon \(1\) and lemons \(2\) now\.$/);
     });
 
     it("does the same for a Proposal about Health", async () => {

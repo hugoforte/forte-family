@@ -157,7 +157,7 @@ describe("one sentence at Suggest", () => {
     await say(f, "sam", { name: "milk", amount: "2 l" }, { name: "lemons", amount: "2" }, { name: "tea" });
     await put(f, "Milk", { addedBy: f.ids.pat });
     await put(f, "Lemon", { addedBy: f.ids.pat, amount: "1" });
-    await decide(f);
+    expect(await decide(f)).toBe("The Shopping List has Milk and Lemon (1) already, and those stay as they are.");
     expect(await open(f)).toEqual([["Milk", undefined, "Pat", false], ["Lemon", "1", "Pat", false], ["tea", undefined, "Sam", true]]);
     expect(await lines(f)).toEqual([expect.stringContaining("approved"), expect.stringContaining("proposed")]);
   });

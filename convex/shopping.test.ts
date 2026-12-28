@@ -490,6 +490,30 @@ describe("a Proposal", () => {
     expect((await rows(f)).filter((row) => row.words === "milk")).toMatchObject([{ name: "milk", amount: "2 liters", addedBy: f.ids.pat, listedAt: NOW - 4000, version: 2 }]);
   });
 
+  it("to add tells the Parent who says yes what the list holds of that thing, and nothing when it is new", async () => {
+    const f = await atSuggest();
+    await put(f, "Lemon", { amount: "1", addedBy: f.ids.pat });
+    await add(f, "sam", "lemons", "2");
+    // The words are not the same, so these are two Items (ADR-0015).
+    expect(await decide(f)).toBe("The Shopping List has Lemon (1) and lemons (2) now.");
+    expect((await list(f)).open.map(({ name }) => name).slice(-2).sort()).toEqual(["Lemon", "lemons"]);
+
+    // Somebody else was quicker with the same words.
+    await add(f, "sam", "Milk", "2 liters");
+    await add(f, "sam", "Bread", "a loaf");
+    await put(f, "milk", { amount: "3 liters", addedBy: f.ids.pat });
+    await put(f, "Bread", { addedBy: f.ids.pat });
+    expect(await decide(f)).toBe("The Shopping List has milk (3 liters) already, and that stays as it is.");
+    expect(await decide(f)).toBe("The Shopping List had Bread without an amount, and has Bread (a loaf) now.");
+
+    await add(f, "sam", "Tea");
+    expect(await decide(f)).toBeNull();
+    await add(f, "sam", "Rice");
+    expect(await decide(f, false)).toBeNull();
+    await f.as.sam.mutation(api.shopping.takeOff, { itemId: f.items.plums, version: 1 });
+    expect(await decide(f)).toBeNull();
+  });
+
   it("to change or take off names both, and waits when the Item changed since", async () => {
     const f = await atSuggest();
     await f.as.sam.mutation(api.shopping.change, { itemId: f.items.plums, version: 1, name: "Plums-word", amount: "a bag" });

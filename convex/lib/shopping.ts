@@ -207,13 +207,25 @@ async function askAgain(ctx: MutationCtx, caller: Caller, row: Row): Promise<voi
 }
 
 // Puts an Item on the list. One that is there gets the amount if it has none: a
-// Parent said yes to that.
-export async function insertItem(ctx: MutationCtx, caller: Caller, fields: AddItem): Promise<void> {
+// Parent said yes to that. The answer says what the list holds now, where that is not
+// just what was asked for.
+export async function insertItem(ctx: MutationCtx, caller: Caller, fields: AddItem): Promise<string | undefined> {
   const was = await byWords(ctx, wordsOf(fields.name));
-  if (was?.status === "open") return await (takesAmount(was, fields) ? amend(ctx, was, fields.amount) : askAgain(ctx, caller, was));
+  if (was?.status === "open") {
+    if (takesAmount(was, fields)) {
+      await amend(ctx, was, fields.amount);
+      return `The Shopping List had ${was.name} without an amount, and has ${inWords({ name: was.name, amount: fields.amount })} now.`;
+    }
+    await askAgain(ctx, caller, was);
+    return stayInWords([was]);
+  }
   await requireRoom(ctx);
+  const alike = (await openItems(ctx, MAX_OPEN_ITEMS)).filter(({ name }) => isSameThing(name, fields.name));
   await keep(ctx, was, putOn(was && withoutId(was), fields, addedBy(caller), Date.now()));
+  return alike.length === 0 ? undefined : `The Shopping List has ${allInWords([...alike, fields])} now.`;
 }
+const stayInWords = (there: readonly ItemFields[]) =>
+  there.length === 0 ? undefined : `The Shopping List has ${allInWords(there)} already, and ${there.length === 1 ? "that stays as it is" : "those stay as they are"}.`;
 
 const add: ProposalKind<AddItem> = {
   area: "food",
@@ -222,8 +234,9 @@ const add: ProposalKind<AddItem> = {
   check: requireRoom,
   summarize: (args) => `Put ${inWords(args)} on the Shopping List`,
   apply: async (ctx, args, caller, proposalId) => {
-    await insertItem(ctx, caller, args);
+    const said = await insertItem(ctx, caller, args);
     if (caller.kind !== "member") await record(ctx, caller, `put ${inWords(args)} on the Shopping List`, proposalId);
+    return said;
   },
 };
 
@@ -236,7 +249,9 @@ const addMany: ProposalKind<BringIn> = {
   parse: (raw) => ({ items: parseSaid(raw) }),
   summarize: ({ items }) => `Put ${allInWords(items)} on the Shopping List`,
   apply: async (ctx, { items }, caller) => {
-    await putSorted(ctx, caller, sortedAll(await rowsFor(ctx, items), items, () => false), Date.now());
+    const sorted = sortedAll(await rowsFor(ctx, items), items, () => false);
+    await putSorted(ctx, caller, sorted, Date.now());
+    return stayInWords(sorted.flatMap(({ fate, was }) => (fate === "there" && was ? [was] : [])));
   },
 };
 

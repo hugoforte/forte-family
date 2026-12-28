@@ -36,8 +36,8 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
     setOutcome(null);
     setDeciding(true);
     try {
-      await decide({ proposalId, approve, ...(recordSeen && { recordSeen }) });
-      setOutcome({ message: approve ? "Approved." : "Declined.", at });
+      const cameOut = await decide({ proposalId, approve, ...(recordSeen && { recordSeen }) });
+      setOutcome({ message: [approve ? "Approved." : "Declined.", cameOut].filter(Boolean).join(" "), at });
     } catch (err) {
       setOutcome({ message: { lost: userMessage(err) }, at });
     } finally {
