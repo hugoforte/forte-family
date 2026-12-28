@@ -929,6 +929,13 @@ test("a Parent makes a Child's Task a Chore, cannot open the Task until the Chor
   await expect(open).toBeFocused();
   await open.click();
   await form.getByLabel("Points").fill("5");
+  // It waits while its Parent looks something up elsewhere.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chores" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Chores" })).toBeVisible();
+  await page.goBack();
+  await expect(form.getByText("You wrote this and did not save it yet.")).toBeVisible();
+  await expect(form.getByLabel("Points")).toHaveValue("5");
+  await expectPhoneLayout(page);
   const send = form.getByRole("button", { name: "Make it a Chore" });
   await expect(send).not.toHaveAttribute("aria-disabled", "true");
   await send.click();

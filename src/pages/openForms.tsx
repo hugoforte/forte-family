@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { PLAN_LIST_PATH, PLAN_PATH } from "../lib/mealPlan";
 import { DoseChangesProvider, useDoseChanges, type Place } from "./doseChanges";
 import { AgendaProvider, MEETING_DAY_PATH, MEETINGS_PATH, OpenAgendaItemProvider, OpenDayProvider, useUnsavedAgenda, useUnsavedAgendaItem, useUnsavedDay } from "./openAgenda";
+import { OpenChoreProvider, useUnsavedChore } from "./openChore";
 import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
 import type { Unsaved } from "./openForm";
 import { OpenItemProvider, useUnsavedItem } from "./openItem";
@@ -49,8 +50,10 @@ export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolea
                                             <MeetingProvider>
                                               <OpenNoteProvider>
                                                 <NotePagesProvider>
-                                                  <Watch onUnsaved={onUnsaved} />
-                                                  {children}
+                                                  <OpenChoreProvider>
+                                                    <Watch onUnsaved={onUnsaved} />
+                                                    {children}
+                                                  </OpenChoreProvider>
                                                 </NotePagesProvider>
                                               </OpenNoteProvider>
                                             </MeetingProvider>
@@ -89,6 +92,7 @@ function Watch({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
 // what is not saved, where it waits, and how to let all of it go.
 export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const task = useUnsavedTask();
+  const chore = useUnsavedChore();
   const project = useUnsavedProject();
   const template = useUnsavedTemplate();
   const newTask = useUnsavedNewTask();
@@ -106,6 +110,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     { form: useUnsavedMedication(), what: "a Medication", pathname: "/health/medications" },
     { form: useUnsavedDocument(), what: "a report", pathname: "/health/reports" },
     { form: task, what: "a Task", pathname: `/tasks/task/${task?.form?.whose}` },
+    { form: chore, what: "a Chore", pathname: `/tasks/task/${chore?.form?.whose}` },
     { form: project, what: "a Project", pathname: pathOfProjectForm(project?.form?.whose) },
     { form: template, what: "a template", pathname: pathOfTemplateForm(template?.form?.whose ?? "") },
     { form: useUnsavedPaste(), what: "a list of Tasks", pathname: PASTE_PATH },
