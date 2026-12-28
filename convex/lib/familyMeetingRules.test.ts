@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { END, endOf, following, GO_ON_MS, goesOn, IMPROVE, isUnderWay, LOOK_BACK, MAX_LINE_TEXT, mayChangeLine, parseLine, parseLineKey, SILENT_MS, START, type LineViewer, type Stop } from "./familyMeetingRules";
+import { END, endOf, following, GO_ON_MS, goesOn, IMPROVE, isUnderWay, LOOK_BACK, lookBackSince, MAX_LINE_TEXT, mayChangeLine, parseLine, parseLineKey, SILENT_MS, START, type LineViewer, type Stop } from "./familyMeetingRules";
 
 const NOW = Date.UTC(2027, 0, 3, 23);
 
@@ -20,6 +20,18 @@ describe("a Family Meeting", () => {
     expect(goesOn({ endedAt: NOW - GO_ON_MS + 1 }, NOW)).toBe(true);
     expect(goesOn({ endedAt: NOW - GO_ON_MS }, NOW)).toBe(false);
     expect(goesOn({}, NOW)).toBe(false);
+  });
+
+  it("looks back at the one of last week also when a small one was held since, and not at the one before", () => {
+    const daysAgo = (days: number) => NOW - days * 24 * 60 * 60 * 1000;
+    const isLookedAt = (days: number, last: number) => daysAgo(days) >= lookBackSince(daysAgo(last), NOW);
+    expect([7, 8, 9].map((days) => isLookedAt(days, 6))).toEqual([true, true, true]);
+    expect(isLookedAt(14, 7)).toBe(false);
+    expect(isLookedAt(14, 0)).toBe(false);
+    // After a holiday: the last one, and a small one that came right after it.
+    expect(isLookedAt(30, 30)).toBe(true);
+    expect(isLookedAt(30, 29)).toBe(true);
+    expect(isLookedAt(37, 30)).toBe(false);
   });
 });
 

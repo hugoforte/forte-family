@@ -119,7 +119,7 @@ export const tasks = query({
   handler: async (ctx, args: unknown) => await readTasks(ctx, await getCaller(ctx), args),
 });
 
-// Those of the last Meeting that is over, and how each one stands.
+// Those of the Meetings since last week that are over, and how each one stands.
 export const lookBack = query({
   args: {},
   handler: async (ctx) => await readLookBack(ctx, await getCaller(ctx)),

@@ -181,6 +181,7 @@ const CALLS: Record<string, Call> = {
   "deleteLine, Robin's": { ...changing("deleteLine", { key: "line-of-robin", version: 1 }), ...CHANGE, leader: no(NOT_YOUR_LINE) },
   "deleteLine, a past one": { ...changing("deleteLine", { key: "line-past", version: 1 }, "past"), ...AFTER },
   "keepNoWords": { ...changing("keepNoWords", ({ task }) => ({ item: "m-robin-now", tasks: [task] })), ...FORGETS },
+  "keepNoWords, but keep its Task": { ...changing("keepNoWords", ({ task }) => ({ item: "m-robin-now", tasks: [task], keepsTasks: true })), ...FORGETS },
   "keepNoWords, with no word of its Task": { ...changing("keepNoWords", { item: "m-robin-now" }), ...FORGETS, parent: no(CAME_SINCE) },
   "keepNoWords, of one that waits": { ...changing("keepNoWords", { item: "f-pat-all" }), ...FORGETS },
   "keepNoWords, of one that is hidden": { ...changing("keepNoWords", { item: "c-sam-hidden" }), ...FORGETS, parent: no(NO_SUCH_AGENDA_ITEM) },

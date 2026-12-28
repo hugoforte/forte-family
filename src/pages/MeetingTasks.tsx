@@ -16,7 +16,7 @@ import { OnItsWay } from "./OnItsWay";
 import { keepNoWordsAsk, MEETING_NOW_PATH, ONE_FORM, useMeeting, useMeetingForms, useOpenAction, type By, type Goes, type LookedBack, type MeetingTasks } from "./openMeeting";
 
 // The Action Items of a Family Meeting: a line that becomes a Task of somebody by some day,
-// what came of the lines, and how those of the last Meeting stand. What everyone at the
+// what came of the lines, and how those of the last Meetings stand. What everyone at the
 // table reads never says of a Member that something is not done: where a name is, there is
 // no word of how it stands, and where that is, there is no name (ADR-0021).
 
