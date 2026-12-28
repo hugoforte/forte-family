@@ -934,7 +934,7 @@ describe("what an Agent put there in one go", () => {
     show();
     expect(screen.getByText(PUT)).toBeVisible();
     await press("Take these 43 off");
-    expect(confirm).toHaveBeenCalledWith(`Take 43 Items of ${AGENT} off the Shopping List, for everyone? What somebody got or changed since stays.`);
+    expect(confirm).toHaveBeenCalledWith(`Take 43 Items of ${AGENT} off the Shopping List, for everyone? Also those that somebody changed since, or that Meals on the plan need.`);
     expect(calls("takeBack")).toEqual([]);
     const go = holdLine();
     await press("Take these 43 off");

@@ -14,7 +14,7 @@ export function AgentsGo({ go: { agent, items, at }, now }: { go: Go<OpenItem>; 
   const [isTaking, setIsTaking] = useState(false);
 
   async function takeOff() {
-    if (isTaking || !window.confirm(`Take ${itemsText(items.length)} of ${inText(agent)} off the Shopping List, for everyone? What somebody got or changed since stays.`)) return;
+    if (isTaking || !window.confirm(`Take ${itemsText(items.length)} of ${inText(agent)} off the Shopping List, for everyone? Also those that somebody changed since, or that Meals on the plan need.`)) return;
     say(null);
     setIsTaking(true);
     try {
