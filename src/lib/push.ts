@@ -151,11 +151,19 @@ export async function forgetDeviceOnSignOut(memberId: string, forget: (args: { e
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`The server did not answer within ${SIGN_OUT_WAIT_MS} ms`)), SIGN_OUT_WAIT_MS);
   });
+  // Another tab may have turned notifications on meanwhile. For another Member they
+  // stay on. For the one who leaves they do not.
+  const mustStop = (wasTheirs: boolean) => {
+    const owner = deviceOwner();
+    if (owner === memberId) forgetDeviceOwner();
+    return owner === memberId || (wasTheirs && owner === null);
+  };
   try {
-    if (await Promise.race([forget({ endpoint: existing.endpoint }), timeout])) await existing.unsubscribe();
+    const isForgotten = await Promise.race([forget({ endpoint: existing.endpoint }), timeout]);
+    if (mustStop(isForgotten)) await existing.unsubscribe();
   } catch (err) {
     // Not waited for: without a connection a browser may take its time.
-    if (isTheirs) existing.unsubscribe().catch((why: unknown) => console.error("The browser may still take notifications of the Member who left", why));
+    if (mustStop(isTheirs)) existing.unsubscribe().catch((why: unknown) => console.error("The browser may still take notifications of the Member who left", why));
     throw err;
   } finally {
     clearTimeout(timer);

@@ -153,6 +153,8 @@ describe("syncDevice", () => {
 });
 
 describe("forgetDeviceOnSignOut", () => {
+  afterEach(() => localStorage.clear());
+
   it("forgets who turned notifications on here before telling the server", async () => {
     rememberDeviceOwner("member-me");
     fakeBrowser(fakeSubscription("https://push.example.org/old", keyBytes(KEY)));
@@ -198,6 +200,27 @@ describe("forgetDeviceOnSignOut", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // Another tab may turn them on while this one waits for the server.
+  it.each([
+    ["leaves the subscription to another Member who turned notifications on meanwhile", "member-theo", "fails", 0],
+    ["leaves the subscription to another Member who turned notifications on meanwhile", "member-theo", "hears of it", 0],
+    ["drops it when the Member who leaves turned them on again meanwhile", "member-me", "fails", 1],
+    ["drops it when the Member who leaves turned them on again meanwhile", "member-me", "hears of it", 1],
+  ])("%s (%s), when the server %s", async (_, next, how, times) => {
+    localStorage.clear();
+    rememberDeviceOwner("member-me");
+    const existing = fakeSubscription("https://push.example.org/old", keyBytes(KEY));
+    fakeBrowser(existing);
+    const done = forgetDeviceOnSignOut("member-me", async () => {
+      rememberDeviceOwner(next);
+      if (how === "fails") throw new Error("no answer");
+      return true;
+    });
+    await (how === "fails" ? expect(done).rejects.toThrow("no answer") : done);
+    expect(existing.unsubscribe).toHaveBeenCalledTimes(times);
+    expect(localStorage.getItem("forteFamily.pushOwner")).toBe(times ? null : next);
   });
 
   it("gives up waiting on a server that does not answer, as when offline", async () => {
