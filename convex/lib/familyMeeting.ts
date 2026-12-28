@@ -25,7 +25,7 @@ import { forgetCame, forgetTasksOfMeeting, hasTaskOf, isTaskOf, makeRoomForTask,
 import { FAMILY_KIND, newestMeeting, PARENTS_KIND, type MeetingKind } from "./meetingUnderWay";
 import { asObject, parseId, parseVersion } from "./parse";
 import { mayAddTasks, NO_SUCH_TASK, type AtTable, type TaskForEveryone } from "./taskAccess";
-import { addForMeeting, forgetForMeeting, takeBackAdded, type AddTask } from "./tasks";
+import { addForMeeting, forgetForMeeting, forgetWordsOf, takeBackAdded, type AddTask } from "./tasks";
 
 type Meeting = Doc<"meetings">;
 type Item = Doc<"meetingItems">;
@@ -341,7 +341,7 @@ export async function makeTask(ctx: MutationCtx, caller: Caller, raw: unknown, k
   if (!line) throw new ConvexError(NO_SUCH_LINE);
   // Somebody else made it one a moment before: theirs is the one.
   if (await hasTaskOf(ctx, meeting._id, key)) return ALREADY;
-  await forgetForMeeting(ctx, caller, await makeRoomForTask(ctx, meeting._id));
+  await forgetWordsOf(ctx, await makeRoomForTask(ctx, meeting._id));
   const made = await addForMeeting(ctx, caller, { title, assigneeId, dueDay, shownTo: shownToOf(meeting), subtasks: [] });
   await noteTaskOf(ctx, line, made);
   await touch(ctx, meeting);

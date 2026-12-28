@@ -209,7 +209,8 @@ export default defineSchema({
     kind: v.string(),
     // The change's arguments as JSON, checked by the kind when it is made and
     // again when it is applied. Those of Health and Meetings are emptied once it
-    // is decided, and of Health once it can no longer be applied (EMPTIED_ARGS).
+    // is decided, of Health once it can no longer be applied, and of a Task once a full
+    // Meeting drops it (EMPTIED_ARGS).
     args: v.string(),
     // What the change does, in words, written when it was proposed.
     summary: v.string(),

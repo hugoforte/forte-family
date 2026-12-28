@@ -250,6 +250,28 @@ describe("a line that becomes a Task", () => {
     expect(await areSaid()).toEqual(["Title 2.", "Title 3.", "Title 4."]);
     expect(await titles(h)).toHaveLength(MAX_ACTION_ITEMS - (MAX_GONE + 2) + 1);
   });
+
+  it("leaves whoever asked a Parent the answer when a full Meeting drops it, without a word of what it was about", async () => {
+    const h = await held();
+    // Sam asked for one, and Robin that another one is changed.
+    await make(h, "sam", { assigneeId: h.ids.robin, notes: "x" } as never);
+    await approve(h, false);
+    const changed = await made(h, "pat", { line: "line-key-2", title: "Pay the dentist" });
+    await change(h, "robin", changed, { title: "See the dentist", notes: "The dentist is kind" });
+    await approve(h);
+    await h.as.pat.mutation(api.tasks.remove, { taskId: changed, version: 2 });
+    const mine = async (who: Person) => (await h.as[who].query(api.proposals.mine, {})).map(({ summary, status, decidedByName }) => [summary, status, decidedByName]);
+    expect(await mine("sam")).toEqual([[expect.stringContaining("dentist"), "declined", "Pat"]]);
+    expect(await mine("robin")).toEqual([[expect.stringContaining("dentist"), "approved", "Pat"]]);
+    for (let i = 0; i < MAX_ACTION_ITEMS; i++) {
+      await write(h, `line-many-${i}`, "pat", IMPROVE);
+      const id = await made(h, "pat", { line: `line-many-${i}`, title: `Title ${i}.` });
+      if (i < MAX_GONE) await h.as.pat.mutation(api.tasks.remove, { taskId: id, version: 1 });
+    }
+    expect(await all(h)).not.toMatch(/dentist/i);
+    expect(await mine("sam")).toEqual([["Add a Task", "declined", "Pat"]]);
+    expect(await mine("robin")).toEqual([["Change a Task", "approved", "Pat"]]);
+  });
 });
 
 describe("the Undo of it", () => {

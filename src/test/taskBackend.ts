@@ -240,15 +240,15 @@ function oneProject({ projectId, doneLimit }: Asked) {
   const viewer = viewerNow();
   const { ownerId } = p;
   const all = inOrder(inside(p));
-  const tasks = all.filter((t) => !isDone(t)).map(rowOf);
-  const done = all.filter(isDone).reverse().slice(0, doneLimit).map(rowOf);
+  const [openOnes, doneOnes] = [all.filter((t) => !isDone(t)), all.filter(isDone).reverse().slice(0, doneLimit)];
+  const [tasks, done] = [openOnes.map(rowOf), doneOnes.map(rowOf)];
   const isShown = (id: string) => [...tasks, ...done].some(({ _id }) => _id === id);
   return {
     ...projectRow(p),
     version: p.version,
     tasks,
     done,
-    ...(viewer.role === "parent" && mayChooseWhoSees(viewer, shownAs(p)) && { words: markOfWords(all) }),
+    ...(viewer.role === "parent" && mayChooseWhoSees(viewer, shownAs(p)) && { words: markOfWords([...openOnes, ...doneOnes]) }),
     orders: (p.orders ?? []).map((order) => ({ ...order, taskIds: order.taskIds.filter(isShown) })).filter(({ taskIds }) => taskIds.length > 0),
     add: decideTask(viewer, { ask: "add" }),
     change: decideProject(viewer, { ask: "change", ownerId }),
