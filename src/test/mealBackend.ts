@@ -11,8 +11,8 @@ import { dana, kim, mia, theo } from "./taskBackend";
 type Dish = { kind: string; recipeId?: string; words?: string };
 export type StoredMeal = MealPlace & Dish & Eating & { _id: string; version: number; plannedBy?: string; byAgent?: boolean; wishedBy?: string[] };
 export type StoredWish = Dish & { _id: string; memberId: string };
-// What was put on the Shopping List for a Meal, by the id of the Meal.
-export type StoredMark = { recipeId: string; print: string; at: number };
+// What was put on the Shopping List for a Meal, by the id of the Meal, with the time before.
+export type StoredMark = { recipeId: string; print: string; at: number; listedAs?: string; was?: StoredMark };
 export const kitchen = { meals: [] as StoredMeal[], wishes: [] as StoredWish[], marks: {} as Record<string, StoredMark> };
 export const FAMILY = [dana, kim, theo, mia];
 
@@ -57,14 +57,18 @@ function list(meals: readonly ToList[], at: number): () => ListedMeal[] {
   });
   return () =>
     seen.map(({ _id, recipeId }, i) => {
-      kitchen.marks = { ...kitchen.marks, [_id]: { recipeId: recipeId!, print: meals[i].print, at } };
+      const before: StoredMark | undefined = kitchen.marks[_id];
+      kitchen.marks = { ...kitchen.marks, [_id]: { listedAs: before?.listedAs, recipeId: recipeId!, print: meals[i].print, at, was: before && { ...before, was: undefined } } };
       return { mealId: _id, at };
     });
 }
 const LOOK_AGAIN = "A Meal changed just now, or somebody else put it on the list. Look at it again, then press once more";
-function unlist(meals: readonly ListedMeal[]): void {
-  const isOf = ([id, { at }]: [string, StoredMark]) => meals.some((one) => one.mealId === id && one.at === at);
-  kitchen.marks = Object.fromEntries(Object.entries(kitchen.marks).filter((mark) => !isOf(mark)));
+// As they were before that press, but for those that a later one put there again.
+function unlist(meals: readonly ListedMeal[]): number {
+  const pressOf = ([id, { listedAs }]: [string, StoredMark]) => meals.find(({ mealId }) => mealId === id || mealId === listedAs)?.at;
+  const marks = Object.entries(kitchen.marks);
+  kitchen.marks = Object.fromEntries(marks.flatMap(([id, mark]) => (pressOf([id, mark]) !== mark.at ? [[id, mark]] : mark.was ? [[id, mark.was]] : [])));
+  return marks.filter((mark) => mark[1].at > (pressOf(mark) ?? Infinity)).length;
 }
 
 // What another Member does meanwhile, on their own phone.
@@ -148,7 +152,10 @@ function apply(name: string, raw: unknown): unknown {
     if (there) return { status: "applied" };
     const _id = `meal${++made}`;
     kitchen.meals = [...kitchen.meals, { ...place, ...dish, ...who, _id, version: 1, plannedBy: viewer.memberId, wishedBy: fulfill(dish) }];
-    if (args.was && kitchen.marks[args.was]) kitchen.marks = { ...kitchen.marks, [_id]: kitchen.marks[args.was] };
+    if (args.was && kitchen.marks[args.was] && !kitchen.meals.some((one) => one._id === args.was)) {
+      const { [args.was]: mark, ...others } = kitchen.marks;
+      kitchen.marks = { ...others, [_id]: { ...mark, listedAs: mark.listedAs ?? args.was } };
+    }
     return { status: "applied", meal: { mealId: _id, version: 1 } };
   }
   if (name === "meals:change") {

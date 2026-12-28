@@ -253,10 +253,12 @@ const markOf = async (ctx: QueryCtx, mealId: Id<"meals">): Promise<Mark | null> 
     .withIndex("by_meal", (q) => q.eq("mealId", mealId))
     .first();
 
+const idsOf = (mark: Mark | null) => (mark?.listedAs ? { listedAs: mark.listedAs } : {});
+
 // They are on the Shopping List now.
 export async function markListed(ctx: MutationCtx, seen: readonly Seen[], at: number): Promise<ListedMeal[]> {
   for (const { meal, needs, mark } of seen) {
-    const row = { mealId: meal._id, recipeId: needs.recipeId, print: needs.print, at };
+    const row = { ...idsOf(mark), mealId: meal._id, recipeId: needs.recipeId, print: needs.print, at };
     if (mark) await ctx.db.replace("mealsListed", mark._id, { ...row, was: { recipeId: mark.recipeId, print: mark.print, at: mark.at } });
     else await ctx.db.insert("mealsListed", row);
   }
@@ -268,7 +270,7 @@ export async function markListed(ctx: MutationCtx, seen: readonly Seen[], at: nu
 async function keepListed(ctx: MutationCtx, was: string, mealId: Id<"meals">): Promise<void> {
   const id = ctx.db.normalizeId("meals", was);
   const mark = id && (await markOf(ctx, id));
-  if (mark && !(await ctx.db.get("meals", id))) await ctx.db.patch("mealsListed", mark._id, { mealId });
+  if (mark && !(await ctx.db.get("meals", id))) await ctx.db.patch("mealsListed", mark._id, { mealId, listedAs: mark.listedAs ?? mark.mealId });
 }
 
 // Of Meals that are over, and of those that went from the plan and did not come back.
@@ -281,16 +283,20 @@ async function clearMarks(ctx: MutationCtx, now: number): Promise<void> {
 }
 
 // One press is taken back: its Meals are as they were before it, unless a later press put
-// them on the list again.
-export async function takeBackListed(ctx: MutationCtx, listed: readonly ListedMeal[]): Promise<void> {
+// them on the list again. How many that is, is what this gives back.
+export async function takeBackListed(ctx: MutationCtx, listed: readonly ListedMeal[]): Promise<number> {
   if (listed.length > MAX_TO_LIST) throw new ConvexError("Expected the ids of Meals");
+  if (listed.length === 0) return 0;
+  const marks = [...(await allMarks(ctx)).values()];
+  let stay = 0;
   for (const { mealId, at } of listed) {
-    const id = ctx.db.normalizeId("meals", mealId);
-    const mark = id && (await markOf(ctx, id));
+    const mark = marks.find((one) => one.mealId === mealId || one.listedAs === mealId);
+    if (mark && mark.at > at) stay++;
     if (mark?.at !== at) continue;
-    if (mark.was) await ctx.db.replace("mealsListed", mark._id, { mealId: mark.mealId, ...mark.was });
+    if (mark.was) await ctx.db.replace("mealsListed", mark._id, { ...idsOf(mark), mealId: mark.mealId, ...mark.was });
     else await ctx.db.delete("mealsListed", mark._id);
   }
+  return stay;
 }
 
 // How long ago the plan was used for Home to say that nothing is planned.

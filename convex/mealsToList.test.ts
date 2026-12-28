@@ -10,8 +10,8 @@ import type { AccessLevel } from "./lib/accessRules";
 import { MAX_SERVED, MAX_TO_LIST, SLOTS, type Eating, type Food, type ToList } from "./lib/mealRules";
 import { LOOK_AGAIN, readNeeds, readPlan } from "./lib/meals";
 import { MAX_INGREDIENTS, MAX_STEPS } from "./lib/recipeRules";
-import { bringIn } from "./lib/shopping";
-import { MAX_OPEN_ITEMS, type ItemFields } from "./lib/shoppingRules";
+import { bringIn, LIST_CHANGED } from "./lib/shopping";
+import { MAX_ITEMS, MAX_OPEN_ITEMS, type ItemFields } from "./lib/shoppingRules";
 import { everybody, NOW, refusal, TODAY, type Family, type Person } from "./test.tasks";
 
 const [MON, TUE, WED] = [TODAY, TODAY + 1, TODAY + 2];
@@ -251,6 +251,49 @@ describe("one press", () => {
     expect((await listedOf(f))[0]).toBe("new");
   });
 
+  it.each([
+    ["got it", async (f: Kitchen, itemId: string) => await f.as.alex.mutation(api.shopping.tick, { itemId, version: 1, got: true })],
+    ["took it off", async (f: Kitchen, itemId: string) => await f.as.alex.mutation(api.shopping.takeOff, { itemId, version: 1 })],
+    ["wants less of it", async (f: Kitchen, itemId: string) => await f.as.alex.mutation(api.shopping.change, { itemId, version: 1, name: "Lentils-word", amount: "1 spoon" })],
+  ])("puts nothing there when an Item that the Meals count on was there, and somebody %s by then", async (_name, elsewhere) => {
+    const f = await family();
+    await f.as.pat.mutation(api.shopping.add, { name: "Lentils-word", amount: "1 cup" });
+    const [lentils] = (await f.as.pat.query(api.shopping.list, {})).open;
+    const counted = [{ itemId: lentils._id as string, version: lentils.version }];
+    const meals = await shown(f, f.soup);
+    await elsewhere(f, lentils._id);
+    expect(await refusal(f.as.pat.mutation(api.shopping.bringIn, { items: [{ name: "Onions-word" }], meals, onList: counted }))).toBe(LIST_CHANGED);
+    expect(await onList(f)).not.toContain("Onions-word");
+    expect(await listedOf(f)).toEqual(["new", "new"]);
+  });
+
+  it("counts on an Item that is as it was, also in another Aisle", async () => {
+    const f = await family();
+    await f.as.pat.mutation(api.shopping.add, { name: "Lentils-word", amount: "1 cup" });
+    const [{ _id, version, name, amount }] = (await f.as.pat.query(api.shopping.list, {})).open;
+    await f.as.alex.mutation(api.shopping.change, { itemId: _id, version, name, amount, aisle: "bakery" });
+    const press = async (onList: unknown) => await f.as.pat.mutation(api.shopping.bringIn, { items: [], meals: await shown(f, f.soup), onList } as never);
+    for (const onList of ["Soup-word", [{ itemId: ["Soup-word"], version: 1 }], [{ itemId: "x", version: "Soup-word" }], Array.from({ length: MAX_ITEMS + 1 }, () => ({ itemId: "x", version: 1 }))])
+      expect(await refusal(press(onList))).not.toMatch(/soup|no refusal/i);
+    expect(await refusal(press([{ itemId: "no such id", version: 1 }]))).toBe(LIST_CHANGED);
+    await press([{ itemId: _id, version }]);
+    expect(await listedOf(f)).toEqual(["listed", "new"]);
+  });
+
+  it("answers which amounts the list did not take, because it has its own", async () => {
+    const f = await family();
+    await f.as.alex.mutation(api.shopping.add, { name: "Lentils-word", amount: "1 cup" });
+    await f.as.alex.mutation(api.shopping.add, { name: "Salt-word" });
+    await f.as.alex.mutation(api.shopping.add, { name: "Leeks-word", amount: "2" });
+    const said = await bring(f, await shown(f, f.soup), [{ name: "Onions-word", amount: "2" }, { name: "lentils-word", amount: "3 cups" }, { name: "Salt-word" }, { name: "Leeks-word", amount: "2" }]);
+    // The same amount is there for something else.
+    expect(said).toMatchObject({ there: 3, amended: 0, kept: [{ name: "Lentils-word", there: "1 cup", amount: "3 cups" }, { name: "Leeks-word", there: "2", amount: "2" }] });
+    // Sam may not change an Item of Alex.
+    const other = await bring(f, await shown(f, f.more), [{ name: "Salt-word", amount: "1 bag" }], "sam");
+    expect(other).toMatchObject({ there: 1, amended: 0, kept: [{ name: "Salt-word", amount: "1 bag" }] });
+    expect(await onList(f)).toContain("Salt-word");
+  });
+
   it("knows an id that is none, and one of another table", async () => {
     const f = await family();
     const [{ print }] = await shown(f, f.soup);
@@ -301,21 +344,54 @@ describe("a press that is taken back", () => {
     const { came, meals } = await bring(f, await shown(f, f.soup, f.more), [{ name: "Onions-word" }, { name: "Lentils-word" }, { name: "Leeks-word" }]);
     await f.as.alex.mutation(api.shopping.tick, { itemId: came[0].itemId, version: 1, got: true });
     await f.as.alex.mutation(api.shopping.change, { itemId: came[1].itemId, version: 1, name: "Lentils-word", amount: "2 bags" });
-    expect(await f.as.pat.mutation(api.shopping.takeBack, { came, meals })).toEqual({ gone: 1, stays: 2 });
+    expect(await f.as.pat.mutation(api.shopping.takeBack, { came, meals })).toEqual({ gone: 1, stays: 2, mealsStay: 0 });
     expect(await onList(f)).toEqual(["Lentils-word: 2 bags"]);
     expect(await listedOf(f)).toEqual(["new", "new"]);
     expect(await marks(f)).toEqual([]);
   });
 
-  it("leaves a Meal alone that a later press put on the list", async () => {
+  it("finds a Meal that went off the plan and came back meanwhile, however often", async () => {
+    const f = await family();
+    const { came, meals } = await bring(f, await shown(f, f.soup));
+    let mealId = f.soup;
+    for (const _ of [1, 2]) {
+      await f.as.alex.mutation(api.meals.takeOff, { mealId, version: 1 });
+      mealId = await plan(f, MON, { kind: "recipe", recipeId: f.recipeId }, undefined, mealId);
+    }
+    expect(await listedOf(f)).toEqual(["listed", "new"]);
+    expect(await f.as.pat.mutation(api.shopping.takeBack, { came, meals })).toEqual({ gone: 1, stays: 0, mealsStay: 0 });
+    expect(await onList(f)).toEqual([]);
+    expect(await listedOf(f)).toEqual(["new", "new"]);
+  });
+
+  it("finds it too when a later press put that one on the list, and leaves it", async () => {
     const f = await family();
     const { meals } = await bring(f, await shown(f, f.soup));
+    await f.as.alex.mutation(api.meals.takeOff, { mealId: f.soup, version: 1 });
+    const back = await plan(f, MON, { kind: "recipe", recipeId: f.recipeId }, { servings: 8 }, f.soup);
+    vi.setSystemTime(NOW + 60_000);
+    const later = await bring(f, await shown(f, back), [], "alex");
+    expect(await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals })).toMatchObject({ mealsStay: 1 });
+    expect(await listedOf(f)).toEqual(["listed", "new"]);
+    // Once that is taken back, the first one can be too.
+    await f.as.alex.mutation(api.shopping.takeBack, { came: [], meals: later.meals });
+    expect(await listedOf(f)).toEqual(["changed", "new"]);
+    await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals });
+    expect(await marks(f)).toEqual([]);
+  });
+
+  it("leaves a Meal alone that a later press put on the list", async () => {
+    const f = await family();
+    const { meals } = await bring(f, await shown(f, f.soup, f.more));
     await f.as.pat.mutation(api.meals.change, { mealId: f.soup, version: 1, who: { servings: 8 } });
     vi.setSystemTime(NOW + 60_000);
     await bring(f, await shown(f, f.soup), [{ name: "Lentils-word" }], "alex");
-    await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals });
+    // And says so.
+    expect(await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals })).toEqual({ gone: 0, stays: 0, mealsStay: 1 });
     expect(await listedOf(f)).toEqual(["listed", "new"]);
-    for (const mealId of ["no such id", f.ids.pat]) expect(await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals: [{ mealId, at: NOW }] })).toEqual({ gone: 0, stays: 0 });
+    // Pressed twice, the second time finds nothing of its own.
+    expect(await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals: [meals[1]] })).toEqual({ gone: 0, stays: 0, mealsStay: 0 });
+    for (const mealId of ["no such id", f.ids.pat]) expect(await f.as.pat.mutation(api.shopping.takeBack, { came: [], meals: [{ mealId, at: NOW }] })).toEqual({ gone: 0, stays: 0, mealsStay: 0 });
     expect(await refusal(f.as.pat.mutation(api.shopping.takeBack, { came: [], meals: Array.from({ length: MAX_TO_LIST + 1 }, () => meals[0]) }))).toBe("Expected the ids of Meals");
   });
 });
