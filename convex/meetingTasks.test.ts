@@ -456,8 +456,8 @@ describe("a Task of what the Family keeps no words of", () => {
 
     it("has to be named too: whoever presses knows what still says something of it", async () => {
       const h = await held();
-      await made(h);
-      expect(await refusal(keepIt(h, []))).toBe(CAME_SINCE);
+      const id = await made(h);
+      for (const named of [[], [id, "never"]]) expect(await refusal(keepIt(h, named))).toBe(CAME_SINCE);
       expect(await h.as.pat.query(api.familyMeeting.lines, { meeting: h.meeting, place: "a-item" })).toHaveLength(2);
       expect(await refusal(h.as.pat.mutation(api.familyMeeting.keepNoWords, { meeting: h.meeting, item: "a-item", tasks: [], keepsTasks: "yes" as never }))).toBe("Say whether its Tasks stay");
     });
@@ -625,6 +625,16 @@ describe("what the next Meeting begins with", () => {
     expect(await lookBack(h)).toBeNull();
   });
 
+  it("is of the last one after a break too, also when somebody started one since and left it", async () => {
+    const h = await held();
+    await made(h);
+    await end(h);
+    vi.setSystemTime(NOW + 3 * WEEK);
+    await start(h, "sam");
+    vi.setSystemTime(NOW + 3 * WEEK + 7 * HOUR);
+    expect((await lookBack(h))!.tasks).toHaveLength(1);
+  });
+
   // A Child plays with it, or the Family goes on after dinner: the Meeting of Sunday is not
   // the last one any more, and what was agreed there is still what everybody means.
   it.each([
@@ -660,6 +670,25 @@ describe("what the next Meeting begins with", () => {
     await end(second);
     vi.setSystemTime(NOW + WEEK);
     for (const who of PEOPLE) expect(await lookBack(h, who)).toMatchObject({ startedAt, isSeveral: true, tasks: [{ title: "Call the dentist" }, { title: "Buy flour" }] });
+  });
+
+  it("is of a few at most: of seven Meetings, or of fewer with as many Tasks as one can have", async () => {
+    const h = await everybody();
+    const hold = async (day: number, tasks: number) => {
+      vi.setSystemTime(NOW + day * 24 * HOUR);
+      const { id } = await start(h);
+      const one = { ...h, meeting: id as Id<"meetings"> };
+      for (let i = 0; i < tasks; i++) {
+        await write(one, `line-of-${day}-${i}`, "pat", IMPROVE);
+        await made(one, "pat", { line: `line-of-${day}-${i}`, title: `Day ${day}` });
+      }
+      await end(one);
+    };
+    for (let day = 0; day < 8; day++) await hold(day, 1);
+    const days = async () => [...new Set((await lookBack(h))!.tasks.map(({ title }) => title))];
+    expect(await days()).toEqual([1, 2, 3, 4, 5, 6, 7].map((day) => `Day ${day}`));
+    await hold(8, MAX_ACTION_ITEMS);
+    expect(await days()).toEqual(["Day 8"]);
   });
 
   it("is kept when a Task is all that came of a Meeting, and nothing is kept when that is Private", async () => {
