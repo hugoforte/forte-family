@@ -17,6 +17,7 @@ import { releaseChoresOf } from "./lib/chores";
 import { dropSharesOfMember } from "./lib/healthAccess";
 import { releaseMealsOf } from "./lib/meals";
 import { releaseMeetingsOf } from "./lib/familyMeeting";
+import { forgetMeetingReminderOf } from "./lib/meetingReminders";
 import { releaseAgendaOf } from "./lib/meetings";
 import { forgetDevicesOf } from "./lib/notify";
 import { dropEnrollmentOf } from "./lib/programs";
@@ -177,6 +178,7 @@ export const remove = mutation({
     await closePurchasesOf(ctx, member, parent);
     await forgetDevicesOf(ctx, member._id);
     await forgetRemindersOf(ctx, member._id);
+    await forgetMeetingReminderOf(ctx, member._id);
     await forgetImportsOf(ctx, member._id);
     await dropSharesOfMember(ctx, member._id);
     await dropCalendarsOf(ctx, member._id);

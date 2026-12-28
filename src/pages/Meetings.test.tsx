@@ -695,7 +695,7 @@ describe("the next Family Meeting", () => {
     show();
     expect(card().textContent).toMatch(/^Next Family MeetingSunday, January 10, 5:00 PM tomorrowStart the Meeting/);
     expect(within(card()).getAllByRole("button")).toHaveLength(1);
-    expect(within(card()).queryByRole("link")).toBeNull();
+    expect(within(card()).getAllByRole("link").map((link) => link.textContent)).toEqual(["Reminder before the Meeting"]);
   });
 
   it("has a word for when no day is set", () => {
@@ -815,9 +815,43 @@ describe("the page of the day", () => {
     expect(router.state.location.pathname).toBe("/more");
   });
 
-  it("promises no Reminder", () => {
+  it("says that a Reminder comes once, for whoever wants one, and not when the time changes later", () => {
     show(dana, "/meetings/day");
-    expect(screen.getByText(/The app does not remind anyone of it yet/)).toBeInTheDocument();
+    expect(screen.getByText(/^Whoever wants a Reminder turns it on for themselves/)).toHaveTextContent("It comes once, about an hour before. When you change the day or the time after that, tell them: the app may not.");
+  });
+});
+
+describe("the Reminder of the Meeting", () => {
+  it.each([["a Child", theo], ["a Parent", dana]])("is found from the next Meeting, by %s, once there is one", async (_, viewer) => {
+    show(viewer);
+    expect(screen.getByRole("link", { name: "Reminder before the Meeting" })).toHaveAttribute("href", "/notifications");
+    act(() => set({ days: undefined }));
+    expect(screen.queryByRole("link", { name: "Reminder before the Meeting" })).not.toBeInTheDocument();
+  });
+
+  const HELD = { mayStart: true, last: { id: "one", startedAt: NOW - 60_000, lastChangeAt: NOW - 60_000 } };
+  it.each([
+    ["the agenda, before it", { mayStart: true, last: null }, "/meetings"],
+    ["the Meeting, while it is under way", HELD, "/meetings/now"],
+    ["the agenda, once it is over", { ...HELD, last: { ...HELD.last, endedAt: NOW - 30_000 } }, "/meetings"],
+    // Six silent hours are over.
+    ["the agenda, when nobody ended an earlier one", { ...HELD, last: { ...HELD.last, lastChangeAt: NOW - 7 * 60 * 60_000 } }, "/meetings"],
+  ])("opens %s", (_, last, path) => {
+    agenda.answers["familyMeeting:last"] = last;
+    const router = show(theo, "/meetings/today");
+    expect(router.state.location.pathname).toBe(path);
+    expect(router.state.historyAction).toBe("REPLACE");
+  });
+
+  it("goes nowhere before it knows, and says so to one whose Access is Off", () => {
+    agenda.answers["familyMeeting:last"] = "loading";
+    const router = show(theo, "/meetings/today");
+    expect(screen.getByRole("heading", { level: 1, name: "Family Meeting" })).toBeInTheDocument();
+    expect(statuses()).toEqual(["Loading…"]);
+    delete agenda.answers["familyMeeting:last"];
+    set({ level: "off" });
+    expect(router.state.location.pathname).toBe("/meetings/today");
+    expect(alerts()).toEqual([expect.stringContaining("No Access to Meetings")]);
   });
 });
 

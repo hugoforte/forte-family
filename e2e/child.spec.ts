@@ -114,6 +114,32 @@ test("a Child settles their Reminders of Tasks, and finds them so after a reload
   await expect(time).toHaveCount(0);
 });
 
+test("a Child turns on the Reminder of the Family Meeting, and finds it so after a reload", async ({ page }) => {
+  await page.goto("/meetings");
+  await page.getByRole("link", { name: "Reminder before the Meeting" }).click();
+  const meeting = page.getByRole("region", { name: "Family Meeting" });
+  const before = meeting.getByRole("checkbox", { name: "About an hour before the Meeting" });
+  const saved = meeting.getByRole("status").filter({ hasText: "Saved." });
+  const noDevice = meeting.getByText(/^None of your devices has notifications on yet/);
+  await expect(before).not.toBeChecked();
+  await expect(noDevice).toHaveCount(0);
+  try {
+    await before.check();
+    await expect(saved).toBeVisible();
+    // No device of a preview can turn notifications on.
+    await expect(noDevice).toBeVisible();
+    await expectPhoneLayout(page);
+    await page.reload();
+    await expect(before).toBeChecked();
+  } finally {
+    await before.uncheck();
+    await expect(saved).toBeVisible();
+  }
+  // What the notice opens: the agenda, or the Meeting of another test that is under way.
+  await page.goto("/meetings/today");
+  await expect(page).toHaveURL(/\/meetings(\/now)?$/);
+});
+
 test("a Child logs a Workout, sees it in their history and deletes it", async ({ page }) => {
   const title = `Leg day ${Date.now()}`;
   await page.goto("/");

@@ -20,6 +20,10 @@ export const taskNoticeValidator = v.union(
 );
 export type TaskNotice = Infer<typeof taskNoticeValidator>;
 
+// The Family Meeting of a day, by its number (lib/meetingReminders.ts).
+export const meetingNoticeValidator = v.object({ day: v.number() });
+export type MeetingNotice = Infer<typeof meetingNoticeValidator>;
+
 export type Vapid = { publicKey: string; privateKey: string; subject: string };
 
 const MAX_ENDPOINT = 2000;
@@ -50,3 +54,8 @@ export function vapid(): Vapid | null {
   const subject = env.VAPID_SUBJECT?.trim();
   return publicKey && privateKey && subject ? { publicKey, privateKey, subject } : null;
 }
+
+// Whether the look at each quarter of an hour tells anybody anything. Not where made-up
+// data is allowed: a restore drill puts the Family's data there for a while, and none of it
+// may send a push.
+export const sendsByItself = (): boolean => env.ALLOW_DEMO_SEED !== "true" && vapid() !== null;

@@ -110,7 +110,10 @@ function DayForm({ days, isShown }: { days: Days | undefined; isShown: { current
         </div>
       )}
       {next && <p aria-live="polite" className="meta">The next one would be {next.when} ({next.far}).</p>}
-      <p className="meta">The app does not remind anyone of it yet, and does not put it in the Calendar. A week can be left out on the page of the Meetings.</p>
+      <p className="meta">
+        Whoever wants a Reminder turns it on for themselves, under More, Notifications. It comes once, about an hour before. When you change the day or the time after that, tell them: the app may not.
+      </p>
+      <p className="meta">The app does not put the Meeting in the Calendar. A week can be left out on the page of the Meetings.</p>
       <SaveProblem what="day of the Meeting" changed={changed} pending={saving} error={error} onLoad={() => (days ? load({ ...days, _id: "day" }) : makeNew())} loses={days ? undefined : "What you picked stays here, to save it anew."}>
         <p className="meta">{days ? `${weekdayName(days.weekday)}, ${minutesText(days.minutes)}, by the clock of ${zoneName(days.timeZone)}` : "No day is set."}</p>
       </SaveProblem>

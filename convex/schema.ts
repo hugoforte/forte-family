@@ -1131,6 +1131,15 @@ export default defineSchema({
     leftOut: v.array(v.number()),
     version: v.number(),
   }),
+  // Whether a Member wants the Reminder of the Family Meeting (lib/meetingReminders.ts).
+  // No row: they do not. In a table of its own, so that a version from before it can be
+  // deployed again.
+  meetingReminders: defineTable({
+    memberId: v.id("members"),
+    isOn: v.boolean(),
+    // The day, by its number, of the last Meeting of which they were told.
+    toldDay: v.optional(v.number()),
+  }).index("by_member", ["memberId"]),
   // A Family Meeting that was started (ADR-0021). Only lib/familyMeeting.ts reads and
   // writes these three.
   meetings: defineTable({

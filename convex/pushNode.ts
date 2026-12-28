@@ -8,7 +8,7 @@ import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { inTime } from "./lib/inTime";
-import { isPushEndpoint, pushMessageValidator, taskNoticeValidator, vapid } from "./lib/pushConfig";
+import { isPushEndpoint, meetingNoticeValidator, pushMessageValidator, taskNoticeValidator, vapid } from "./lib/pushConfig";
 
 // A message older than this is no longer worth showing.
 const TTL_SECONDS = 12 * 60 * 60;
@@ -50,7 +50,7 @@ async function sendInTime(...[subscription, payload, options]: Parameters<typeof
 export const send = internalAction({
   args: {
     memberIds: v.array(v.id("members")),
-    // Absent for Tasks, whose words are asked for before each try.
+    // Absent for Tasks and the Family Meeting, whose words are asked for before each try.
     message: v.optional(pushMessageValidator),
     // On a retry: only these devices, and how many tries came before.
     deviceIds: v.optional(v.array(v.id("pushSubscriptions"))),
@@ -61,20 +61,24 @@ export const send = internalAction({
     // For a Reminder of Tasks: what it is about, to the one Member. It goes out
     // only while there is something to say.
     tasks: v.optional(taskNoticeValidator),
+    // For the Reminder of the Family Meeting: of which day, to the one Member. It goes out
+    // only while that Meeting is still to come.
+    meeting: v.optional(meetingNoticeValidator),
   },
   returns: v.null(),
-  handler: async (ctx, { memberIds, message: fixed, deviceIds, attempt = 1, doses, tasks }) => {
+  handler: async (ctx, { memberIds, message: fixed, deviceIds, attempt = 1, doses, tasks, meeting }) => {
     const keys = vapid();
     if (!keys) return null;
     let message = fixed;
     let ttl = TTL_SECONDS;
-    if (tasks) {
-      const found = await ctx.runQuery(internal.taskReminders.toSend, { memberId: memberIds[0], tasks });
+    if (tasks || meeting) {
+      const [memberId] = memberIds;
+      const found = tasks ? await ctx.runQuery(internal.taskReminders.toSend, { memberId, tasks }) : await ctx.runQuery(internal.meetingReminders.toSend, { memberId, meeting: meeting! });
       ttl = found === null ? 0 : Math.floor((found.until - Date.now()) / 1000);
       if (found === null || ttl <= 0) return null;
       message = found.message;
     }
-    if (!message) throw new Error("A push needs a message, or Tasks to tell of");
+    if (!message) throw new Error("A push needs a message, or Tasks to tell of, or a Meeting");
     // At the time of a Dose or of a Task: late is as bad as never.
     const isAtItsTime = doses !== undefined || tasks?.kind === "due";
     if (doses) {
@@ -99,7 +103,7 @@ export const send = internalAction({
             vapidDetails: { subject: keys.subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
             TTL: ttl,
             // A phone that sleeps gets it now, not with its next look.
-            ...(isAtItsTime ? { urgency: "high" as const } : {}),
+            ...(isAtItsTime || meeting ? { urgency: "high" as const } : {}),
           });
         } catch (err) {
           // 404 and 410: the device dropped the subscription for good.
@@ -116,7 +120,7 @@ export const send = internalAction({
     );
     if (gone.length > 0) await ctx.runMutation(internal.push.forget, { ids: gone });
     if (again.length > 0) {
-      await ctx.scheduler.runAfter(RETRY_AFTER_MS * 2 ** (attempt - 1), internal.pushNode.send, { memberIds, message: fixed, deviceIds: again, attempt: attempt + 1, doses, tasks });
+      await ctx.scheduler.runAfter(RETRY_AFTER_MS * 2 ** (attempt - 1), internal.pushNode.send, { memberIds, message: fixed, deviceIds: again, attempt: attempt + 1, doses, tasks, meeting });
     }
     if (failures.length > 0) {
       throw new Error(`A push failed for ${failures.length} of ${devices.length} devices on try ${attempt}: ${failures.join(", ")}`);

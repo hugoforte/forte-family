@@ -457,6 +457,11 @@ function NextMeeting({ days, isKnown, maySet, held }: { days: Days | undefined; 
           </Link>
         </div>
       )}
+      {next && (
+        <Link to="/notifications" className="text-link">
+          Reminder before the Meeting
+        </Link>
+      )}
       {problem?.at === "day" && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
     </div>
   );

@@ -6,6 +6,7 @@ import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { BLOCKED, forgetDeviceOwner, PushProblem, rememberDeviceOwner, subscribeDevice, unsubscribeDevice } from "../lib/push";
 import { useThisDevice } from "../lib/thisDevice";
+import { MeetingReminder } from "./MeetingReminder";
 import { TaskReminders } from "./TaskReminders";
 
 // Push notifications are turned on per device: a Reminder, a Chore done, Points
@@ -22,6 +23,7 @@ export function Notifications({ viewer }: { viewer: Doc<"members"> }) {
         <NotificationsContent memberId={viewer._id} />
       </ShowErrorMessage>
       <TaskReminders />
+      <MeetingReminder />
     </section>
   );
 }
