@@ -6,16 +6,27 @@ import { api } from "../../convex/_generated/api";
 import { parseLine, type LineKind } from "../../convex/lib/familyMeetingRules";
 import { userMessage } from "../lib/errors";
 import { inWords } from "../lib/tasks";
+import { placeOf, ROOMS, useRoom, type MeetingPage, type Room, type RoomKind } from "./meetingRoom";
+import type { Place } from "./doseChanges";
 import { openForm, type Unsaved } from "./openForm";
 
-// What the pages of a Family Meeting share, above them: what a Member types, the lines that
-// are on their way, the change that runs, and the form that changes a line. So a look at
-// another page loses nothing, and whoever closes this one or signs out is asked first. All
-// of it is in the memory of this page alone, and never in the browser's storage (ADR-0012):
-// a phone that lies on the table may be another Member's tomorrow.
-
-export const MEETING_NOW_PATH = "/meetings/now";
-export const pastPath = (id: string): string => `/meetings/past/${id}`;
+// What the pages of a Meeting share, above them: what a Member types, the lines that are on
+// their way, the change that runs, and the form that changes a line. So a look at another
+// page loses nothing, and whoever closes this one or signs out is asked first. All of it is
+// in the memory of this page alone, and never in the browser's storage (ADR-0012): a phone
+// that lies on the table may be another Member's tomorrow.
+//
+// Each kind of Meeting has all of this for itself, so nothing that is typed in the Parents'
+// Meeting is ever on a page of the Family Meeting.
+const KINDS = Object.keys(ROOMS) as RoomKind[];
+type ProviderOf = (props: { children: ReactNode }) => ReactNode;
+const inEach = (providers: Record<RoomKind, ProviderOf>): ProviderOf =>
+  function InEachRoom({ children }) {
+    return KINDS.reduce((within, kind) => {
+      const Provider = providers[kind];
+      return <Provider>{within}</Provider>;
+    }, children);
+  };
 
 // What came of the lines at a place whose words can go: each Task, and the lines for which a
 // Parent is asked for one. That of a Decision stays with it. Undefined until both answers are
@@ -29,12 +40,13 @@ export function goesWith(tasks: MeetingTasks | null | undefined, place: string, 
 
 // Asked before the words of an Agenda Item go, with the title of each Task that came of it.
 // What else can still have them is always said, also when nothing does: that there is a Task
-// of which the Meeting is silent is told to nobody.
-export function keepNoWordsAsk({ tasks, asks }: Goes, keepsTasks: boolean): string {
+// of which the Meeting is silent is told to nobody. What `stays` is what a Child wrote for the
+// Parents: it is not the Meeting's to delete.
+export function keepNoWordsAsk({ tasks, asks }: Goes, keepsTasks: boolean, { isParents = false, stays = false } = {}): string {
   const [those, it] = tasks.length === 1 ? ["The Task that came of it", "it"] : ["The Tasks that came of it", "them"];
   const what = keepsTasks ? (tasks.length === 1 ? "stays, with its own words" : "stay, with their own words") : `${tasks.length === 1 ? "goes" : "go"} too, whatever somebody did with ${it}`;
   const said = [
-    "Delete for good what this says, and its lines?",
+    stays ? "Delete for good the lines of this, and keep no words of it in this Meeting? It stays under “For the Parents first”: take it off there." : "Delete for good what this says, and its lines?",
     ...(tasks.length === 0 ? [] : [`${those} ${what}: ${inWords(tasks.map(({ title }) => `“${title}”`))}.`]),
     ...(tasks.length > 0 && keepsTasks ? [`You can change or delete ${it} under Tasks.`] : []),
     // Not which one: that would say that it is not done, beside the name of whose it is.
@@ -42,7 +54,7 @@ export function keepNoWordsAsk({ tasks, asks }: Goes, keepsTasks: boolean): stri
     ...(asks.length === 1 ? [`The question to a Parent for a Task ${keepsTasks ? "stays" : "goes"} too.`] : []),
     ...(asks.length > 1 ? [`The ${asks.length} questions to a Parent for a Task ${keepsTasks ? "stay" : "go"} too.`] : []),
     "Decisions under it stay, with their Tasks.",
-    "Other things can still have its words: a Task that not everyone sees, or that was for somebody who left, a Chore, and the next Task of one that repeats.",
+    `Other things can still have its words: a Task that not ${isParents ? "every Parent" : "everyone"} sees, or that was for somebody who left, a Chore, and the next Task of one that repeats.`,
     "The Backups of the app still have it for up to 30 nights.",
   ];
   return said.join(" ");
@@ -60,31 +72,31 @@ export type ShownLine = FunctionReturnType<typeof api.familyMeeting.lines>[numbe
 
 // --- The form of a line. ---------------------------------------------------------------
 
-// `page` is the path of the page that it was opened on.
-export type OpenedLine = ShownLine & { _id: string; meeting: string; place: string; page: string };
-export const {
-  Provider: OpenLineProvider,
-  useOpen: useOpenLine,
-  useUnsaved: useUnsavedLine,
-} = openForm<OpenedLine, { text: string; isDecision: boolean }>({
-  typedOf: (line) => ({ text: line?.text ?? "", isDecision: line?.kind === "decision" }),
-  isSame: (a, b) => a.text.trim() === b.text.trim() && a.isDecision === b.isDecision,
-});
+// `page` is the one that it was opened on.
+export type OpenedLine = ShownLine & { _id: string; meeting: string; place: string; page: MeetingPage };
+const lineForm = () =>
+  openForm<OpenedLine, { text: string; isDecision: boolean }>({
+    typedOf: (line) => ({ text: line?.text ?? "", isDecision: line?.kind === "decision" }),
+    isSame: (a, b) => a.text.trim() === b.text.trim() && a.isDecision === b.isDecision,
+  });
+const LINE_FORMS = { family: lineForm(), parents: lineForm() };
+export const OpenLineProvider = inEach({ family: LINE_FORMS.family.Provider, parents: LINE_FORMS.parents.Provider });
+export const useOpenLine = () => LINE_FORMS[useRoom().kind].useOpen();
 
 // --- The form that makes a Task of a line. -----------------------------------------------
 
 export type By = "next" | "tomorrow" | "none" | "other";
 // By the key of its line, with what that said. `place` is where on the page it was opened.
-export type OpenedAction = { _id: string; text: string; meeting: string; place: string; page: string };
-export const {
-  Provider: OpenActionProvider,
-  useOpen: useOpenAction,
-  useUnsaved: useUnsavedAction,
-} = openForm<OpenedAction, { title: string; assigneeId: string; by: By; day: string }>({
-  typedOf: (line) => ({ title: line?.text ?? "", assigneeId: "", by: "next", day: "" }),
-  isSame: (a, b) => a.title.trim() === b.title.trim() && a.assigneeId === b.assigneeId && a.by === b.by && a.day === b.day,
-  sendsAsItIs: true,
-});
+export type OpenedAction = { _id: string; text: string; meeting: string; place: string; page: MeetingPage };
+const actionForm = () =>
+  openForm<OpenedAction, { title: string; assigneeId: string; by: By; day: string }>({
+    typedOf: (line) => ({ title: line?.text ?? "", assigneeId: "", by: "next", day: "" }),
+    isSame: (a, b) => a.title.trim() === b.title.trim() && a.assigneeId === b.assigneeId && a.by === b.by && a.day === b.day,
+    sendsAsItIs: true,
+  });
+const ACTION_FORMS = { family: actionForm(), parents: actionForm() };
+export const OpenActionProvider = inEach({ family: ACTION_FORMS.family.Provider, parents: ACTION_FORMS.parents.Provider });
+export const useOpenAction = () => ACTION_FORMS[useRoom().kind].useOpen();
 
 // Of the two, one is open at a time. A line that is being deleted holds nothing, and what is
 // wrong with that is said wherever this Member is by then.
@@ -144,19 +156,44 @@ type Ways = {
 // `hasLines` while something that was typed is not with the server.
 type Held = State & Ways & Unsaved & { hasDraft: boolean; hasLines: boolean };
 
-const Context = createContext<Held | null>(null);
+const CONTEXTS = { family: createContext<Held | null>(null), parents: createContext<Held | null>(null) };
 export function useMeeting(): Held {
-  const held = useContext(Context);
-  if (!held) throw new Error("The Family Meeting needs its provider above it");
+  const held = useContext(CONTEXTS[useRoom().kind]);
+  if (!held) throw new Error("A Meeting needs its provider above it");
   return held;
 }
-export const useUnsavedMeeting = (): Pick<Held, "unsaved" | "close" | "hasLines" | "running"> | null => useContext(Context);
 
-export function MeetingProvider({ children }: { children: ReactNode }) {
+// What of a Meeting of this kind is not saved, and where it waits, for the frame around the
+// pages (openForms.tsx). Nothing where there is no provider.
+export function useUnsavedMeeting(kind: RoomKind): { unsaved: { form: Unsaved; place: Place }[]; isChanging: boolean; close: () => void } {
+  const room = ROOMS[kind];
+  const [meeting, line, action] = [useContext(CONTEXTS[kind]), LINE_FORMS[kind].useUnsaved(), ACTION_FORMS[kind].useUnsaved()];
+  const placeOfForm = (opened: { page: MeetingPage; meeting: string } | null | undefined): Place => (opened ? placeOf(room, opened.page, opened.meeting) : room.now);
+  return {
+    unsaved: [
+      ...(meeting?.hasLines ? [{ form: meeting, place: room.now }] : []),
+      ...(line?.unsaved ? [{ form: line, place: placeOfForm(line.form?.opened) }] : []),
+      // One that is on its way holds something, also when nothing was typed in it.
+      ...(action?.unsaved ? [{ form: action, place: placeOfForm(action.form?.opened) }] : []),
+    ],
+    isChanging: meeting !== null && meeting.running !== null,
+    close: () => meeting?.close(),
+  };
+}
+
+const providerFor = ({ kind, calls }: Room): ProviderOf => {
+  const Context = CONTEXTS[kind];
+  return function OneMeetingProvider({ children }) {
+    return <Context.Provider value={useHeld(calls)}>{children}</Context.Provider>;
+  };
+};
+export const MeetingProvider = inEach({ family: providerFor(ROOMS.family), parents: providerFor(ROOMS.parents) });
+
+function useHeld(calls: Room["calls"]): Held {
   const [state, setState] = useState(NONE);
   // The state as it is this moment, also for a press before the next render.
   const now = useRef(NONE);
-  const addLine = useMutation(api.familyMeeting.addLine);
+  const addLine = useMutation(calls.addLine);
   const sendLine = useRef(addLine);
   sendLine.current = addLine;
 
@@ -167,7 +204,7 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
     };
     // Convex says in the log which function failed, and nothing here says a word of it.
     const say = (err: unknown): string => {
-      if (!(err instanceof ConvexError)) console.error("A change in a Family Meeting could not be made");
+      if (!(err instanceof ConvexError)) console.error("A change in a Meeting could not be made");
       return userMessage(err);
     };
     const refuse = (key: string, error: string) => put({ unsent: now.current.unsent.map((line) => (line.key === key ? { ...line, error } : line)) });
@@ -220,8 +257,8 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
         }
       },
       say: (said) => put({ problem: null, news: null, ...said }),
-      // That the Meeting is over is for everyone.
-      leave: () => put({ problem: null, news: now.current.news?.at === "end" ? now.current.news : null }),
+      // That the Meeting is over is for everyone. That one is deleted is said on the next page.
+      leave: () => put({ problem: null, news: ["end", "delete"].includes(now.current.news?.at ?? "") ? now.current.news : null }),
       saw: (last) => now.current.last !== last && put({ last }),
       close: () => put({ ...NONE, last: now.current.last }),
     };
@@ -250,5 +287,5 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
     window.addEventListener("beforeunload", onUnload);
     return () => window.removeEventListener("beforeunload", onUnload);
   }, [unsaved]);
-  return <Context.Provider value={value}>{children}</Context.Provider>;
+  return value;
 }

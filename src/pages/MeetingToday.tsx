@@ -1,8 +1,8 @@
 import { Navigate } from "react-router-dom";
 import { ShowErrorMessage } from "../design/notices";
 import { useNewestMeeting } from "./HoldMeeting";
+import { MEETING_NOW_PATH } from "./meetingRoom";
 import { MEETINGS_PATH } from "./openAgenda";
-import { MEETING_NOW_PATH } from "./openMeeting";
 
 // What the Reminder of the Family Meeting opens (convex/lib/meetingReminders.ts): the
 // Meeting when it is under way by the time that somebody presses it, and the agenda before

@@ -401,6 +401,40 @@ describe("the way back", () => {
     expect(screen.getByRole("link", { name: `Back to ${label}` })).toHaveAttribute("href", to);
   });
 
+  // The state says which of the pages of the Parents' Meeting it is.
+  it.each([
+    ["/meetings/parents", null, "/meetings", null],
+    ["/meetings/parents", { at: "now" }, "/meetings/parents", null],
+    ["/meetings/parents", { at: "p1" }, "/meetings/parents", null],
+    ["/tasks/task/t1", { meeting: "/meetings/parents" }, "/meetings/parents", null],
+    ["/tasks/task/t1", { meeting: "/meetings/parents", at: "p1" }, "/meetings/parents", { at: "p1" }],
+  ])("for a Parent, from %s with %j, is to %s with %j, and says “Meetings”", (from, carried, to, state) => {
+    const Where = () => <output>{JSON.stringify(useLocation())}</output>;
+    render(
+      <MemoryRouter initialEntries={[{ pathname: from, state: carried }]}>
+        <AppShell viewer={dana}>
+          <Where />
+        </AppShell>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Back to Meetings" }));
+    expect(JSON.parse(screen.getByRole("status").textContent!)).toMatchObject({ pathname: to, state });
+  });
+
+  it("for a Child says nothing of a Parents' Meeting", () => {
+    showAt("/meetings/parents");
+    expect(screen.queryByRole("link", { name: /^Back to/ })).toBeNull();
+    cleanup();
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/tasks/task/t1", state: { meeting: "/meetings/parents", at: "p1" } }]}>
+        <AppShell viewer={sam}>
+          <p>Page</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Back to Tasks" })).toHaveAttribute("href", "/tasks");
+  });
+
   it("from a page of Health is to the same Member's, and hands on nothing elsewhere", () => {
     const at = (pathname: string) => (
       <MemoryRouter initialEntries={[{ pathname, state: { whose: "theo" } }]}>

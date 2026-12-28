@@ -6,13 +6,15 @@ import { deviceTimeZone, formatWhen, minutesText, sameClock, zoneName } from "./
 // When the Family Meeting is, and what it is at, in words.
 
 export const WORDLESS = "Something we talked about";
+// It was only on the agenda, and its words went with it.
+export const GONE = "Something that is off the agenda";
 // The name of a place of a Meeting. Undefined for an Agenda Item that is not there.
-export function placeName(place: string, items: readonly { key: string; text: string; isWordless?: true }[]): string | undefined {
+export function placeName(place: string, items: readonly { key: string; text: string; isWordless?: true; isGone?: true }[]): string | undefined {
   if (place === LOOK_BACK) return "What we said we would do";
   if (place === IMPROVE) return "How we improve as a family";
   if (place === END) return "The end";
   const item = items.find(({ key }) => key === place);
-  return item?.isWordless ? WORDLESS : item?.text;
+  return item?.isWordless ? WORDLESS : item?.isGone ? GONE : item?.text;
 }
 
 // "24 minutes", of whole minutes.

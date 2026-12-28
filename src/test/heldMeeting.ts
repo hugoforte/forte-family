@@ -5,8 +5,9 @@ import { isForEveryone, type MeetingDays, type Viewer } from "../../convex/lib/m
 import { parseTask } from "../../convex/lib/taskRules";
 import type { Stored } from "./meetingBackend";
 
-// The Family Meetings of a made-up Family in memory, for the tests of their pages. What is
-// over, what comes next and who changes a line comes from the same rules as in the backend.
+// The Meetings of a made-up Family in memory, for the tests of their pages, and those of its
+// Parents. What is over, what comes next and who changes a line comes from the same rules as in
+// the backend.
 
 export type StoredMeeting = { id: string; startedAt: number; lastChangeAt: number; endedAt?: number; leaderId?: string; current: string; step: number };
 export type StoredItem = { meeting: string; key: string; text: string; isWordless?: true; addedBy?: string };
@@ -14,7 +15,9 @@ export type StoredLine = { meeting: string; place: string; key: string; kind: Li
 // A Task that came of a line, at `place` when that is gone. `isAsked` while a Parent is asked
 // for it, and `isTouched` once somebody did something with it.
 export type StoredAction = { id: string; meeting: string; line: string; place?: string; title: string; ownerId: string; assigneeId?: string; dueDay?: number; shownTo?: "owner"; stands?: "done" | "chore"; isAsked?: true; isTouched?: true };
-export type Held = { items: Stored[]; meetings: StoredMeeting[]; dealt: StoredItem[]; lines: StoredLine[]; actions: StoredAction[]; tasksLevel: AccessLevel; days?: MeetingDays };
+export type OfMeetings = { meetings: StoredMeeting[]; dealt: StoredItem[]; lines: StoredLine[]; actions: StoredAction[] };
+// `childOf` is there for those of the Parents, and gives the name of a Child.
+export type Held = OfMeetings & { items: Stored[]; tasksLevel: AccessLevel; days?: MeetingDays; childOf?: Names };
 type Names = (id: string | undefined) => string | undefined;
 
 const isOn = (meeting: StoredMeeting) => isUnderWay(meeting, Date.now());
@@ -36,11 +39,23 @@ function meetingOf(held: Held, id: unknown): StoredMeeting {
   if (!meeting) throw new ConvexError("There is no such Meeting");
   return meeting;
 }
-const agendaOf = (held: Held, id: string) =>
-  [
-    ...held.items.filter((item) => isForEveryone(item) && item.status === "open").map(({ key, text }) => ({ key, text, isTalked: false })),
-    ...held.dealt.filter(({ meeting }) => meeting === id).map(({ key, text, isWordless }) => ({ key, text, isTalked: true, ...(isWordless && { isWordless }) })),
-  ].sort((a, b) => (a.key < b.key ? -1 : 1));
+const isOfMeeting = ({ childOf }: Held, item: Stored) => (childOf ? !isForEveryone(item) : isForEveryone(item) && item.status === "open");
+// What a Parents' Meeting only has the key of, because it stays where it is.
+const isOnAgenda = ({ text, isWordless }: StoredItem) => text === "" && !isWordless;
+function wordsOf({ childOf }: Held, { key, text, addedBy, status }: Stored) {
+  const from = status === "open" ? childOf?.(addedBy) : undefined;
+  return { key, text, ...(from && { from }) };
+}
+function dealtWith(held: Held, item: StoredItem) {
+  const { key, text, isWordless } = item;
+  const there = isOnAgenda(item) ? held.items.find((one) => one.key === key) : undefined;
+  return { key, text, isTalked: true, ...(isWordless && { isWordless }), ...(isOnAgenda(item) && (there ? { ...wordsOf(held, there), stays: true as const } : { isGone: true as const })) };
+}
+const agendaOf = (held: Held, id: string) => {
+  const talked = held.dealt.filter(({ meeting }) => meeting === id).map((item) => dealtWith(held, item));
+  const waits = held.items.filter((item) => isOfMeeting(held, item) && !talked.some(({ key }) => key === item.key));
+  return [...waits.map((item) => ({ ...wordsOf(held, item), isTalked: false })), ...talked].sort((a, b) => (a.key < b.key ? -1 : 1));
+};
 
 export function answerOfHeld(held: Held, viewer: Viewer, nameOf: Names, what: string, args: Record<string, unknown>): unknown {
   const mayWrite = viewer.level === "act";
@@ -112,12 +127,16 @@ export function changeHeld(held: Held, viewer: Viewer, what: string, args: Sent)
   const isLeading = isOn(meeting) && meeting.leaderId === viewer.memberId;
   const dealWith = (key: string) => {
     if (held.dealt.some((one) => one.meeting === id && one.key === key)) return;
-    const item = held.items.find((one) => one.key === key && isForEveryone(one) && one.status === "open");
+    const item = held.items.find((one) => one.key === key && isOfMeeting(held, one));
     if (!item) throw new ConvexError("This is not on the agenda any more");
+    if (item.status === "apart" || held.childOf?.(item.addedBy)) return void (held.dealt = [...held.dealt, { meeting: id, key, text: "" }]);
     held.items = held.items.filter((one) => one !== item);
     held.dealt = [...held.dealt, { meeting: id, key, text: item.text, addedBy: item.addedBy }];
   };
-  const putBack = ({ key, text, addedBy }: StoredItem) => (held.items = [...held.items, { key, text, addedBy, shownTo: "everyone", status: "open", version: 1 }]);
+  const putBack = (item: StoredItem) => {
+    const { key, text, addedBy } = item;
+    if (!isOnAgenda(item)) held.items = [...held.items, { key, text, addedBy, shownTo: held.childOf ? "parents" : "everyone", status: "open", version: 1 }];
+  };
   if (what === "lead") {
     change(id, { leaderId: viewer.memberId });
     return DONE;

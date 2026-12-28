@@ -3,7 +3,7 @@ import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useRail } from "../lib/wide";
-import { MEETING_NOW_PATH } from "../pages/openMeeting";
+import { MEETING_NOW_PATH } from "../pages/meetingRoom";
 import { areaOf } from "./area";
 import { AREA_WAYS, useAreas } from "./areas";
 import { Icon, type IconName } from "./Icon";

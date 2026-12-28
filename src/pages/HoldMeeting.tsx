@@ -6,16 +6,17 @@ import { goesOn, isUnderWay } from "../../convex/lib/familyMeetingRules";
 import { Empty } from "../design/Empty";
 import { useNow } from "../design/notices";
 import { meetingDay } from "../lib/meetings";
-import { MEETING_NOW_PATH, pastPath, useMeeting } from "./openMeeting";
+import { linkTo, useCalls, useRoom } from "./meetingRoom";
+import { useMeeting } from "./openMeeting";
 
-// On the page of the agenda: the way to the Meeting that is under way, the button that
-// starts one, and those that are over.
+// On the page of the agenda, and on the first page of the Parents' Meeting: the way to the
+// Meeting that is under way, the button that starts one, and those that are over.
 
 type Newest = FunctionReturnType<typeof api.familyMeeting.last>;
 export type Held = Newest & { state: "on" | "justEnded" | "none" };
 
 export function useNewestMeeting(): Held | undefined {
-  const newest = useQuery(api.familyMeeting.last, {});
+  const newest = useQuery(useCalls().last, {});
   const now = useNow(`${newest?.last?.lastChangeAt}-${newest?.last?.endedAt}`);
   if (!newest) return undefined;
   const { last } = newest;
@@ -23,13 +24,14 @@ export function useNewestMeeting(): Held | undefined {
 }
 
 export function UnderWay({ held }: { held: Held | undefined }) {
+  const { now } = useRoom();
   if (held?.state !== "on") return null;
   const { leader } = held.last!;
   return (
     <div className="card">
       <h2>The Meeting is under way</h2>
       <p className="meta">{leader ? `${leader} leads.` : "Nobody leads now."} This phone follows by itself.</p>
-      <Link to={MEETING_NOW_PATH} className="btn btn-primary btn-block">
+      <Link {...linkTo(now)} className="btn btn-primary btn-block">
         Go to the Meeting
       </Link>
     </div>
@@ -38,14 +40,15 @@ export function UnderWay({ held }: { held: Held | undefined }) {
 
 export function StartMeeting({ held }: { held: Held | undefined }) {
   const { run, running, problem } = useMeeting();
-  const start = useMutation(api.familyMeeting.start);
+  const { calls, now } = useRoom();
+  const start = useMutation(calls.start);
   const navigate = useNavigate();
   if (held?.state === "on") return null;
   if (held && !held.mayStart) return <p className="meta">Once somebody starts the Meeting, you can follow it here.</p>;
   const goesOnWithIt = held?.state === "justEnded";
   async function press() {
     // Somebody else may have started it a moment before: it is the same Meeting then.
-    if (held && (await run({ at: "start", what: "start" }, () => start({})))) void navigate(MEETING_NOW_PATH);
+    if (held && (await run({ at: "start", what: "start" }, () => start({})))) void navigate(now.pathname, { state: now.state });
   }
   return (
     <>
@@ -61,7 +64,8 @@ export function StartMeeting({ held }: { held: Held | undefined }) {
 }
 
 export function PastMeetings() {
-  const past = useQuery(api.familyMeeting.past, {});
+  const room = useRoom();
+  const past = useQuery(room.calls.past, {});
   const now = useNow();
   if (!past) return <p role="status" className="meta">Loading…</p>;
   if (past.meetings.length === 0) return <Empty icon="meetings">None yet.</Empty>;
@@ -70,7 +74,7 @@ export function PastMeetings() {
       <ul aria-label="Past Meetings" className="list">
         {past.meetings.map(({ id, startedAt }) => (
           <li key={id}>
-            <Link to={pastPath(id)} className="row">
+            <Link {...linkTo(room.past(id))} className="row">
               <span className="row-main">{meetingDay(startedAt, now)}</span>
               <span aria-hidden="true" className="chev">›</span>
             </Link>

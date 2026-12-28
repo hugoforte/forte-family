@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useMutation } from "convex/react";
-import { api } from "../../convex/_generated/api";
 import { parseLine } from "../../convex/lib/familyMeetingRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { userMessage } from "../lib/errors";
 import { cameOf, MakeTask, TaskForm, TaskMark, useActionHere } from "./MeetingTasks";
+import { linkTo, useCalls, useMeetingPage, useRoom } from "./meetingRoom";
 import { OnItsWay } from "./OnItsWay";
-import { MEETING_NOW_PATH, NOT_ADDED, ONE_FORM, pastPath, useMeeting, useMeetingForms, useOpenLine, type MeetingTasks, type ShownLine, type Unsent } from "./openMeeting";
+import { NOT_ADDED, ONE_FORM, useMeeting, useMeetingForms, useOpenLine, type MeetingItem, type MeetingTasks, type ShownLine, type Unsent } from "./openMeeting";
 
-// The lines of a Family Meeting, Minutes and Decisions, as somebody wrote them. No name is
+// The lines of a Meeting, Minutes and Decisions, as somebody wrote them. No name is
 // with them. Whoever may change one has a button for it, which makes a form of its row.
 
 const Line = ({ kind, text }: Pick<ShownLine, "kind" | "text">) => (
@@ -18,6 +18,17 @@ const Line = ({ kind, text }: Pick<ShownLine, "kind" | "text">) => (
     <span dir="auto">{text}</span>
   </>
 );
+
+// In a Parents' Meeting, of what a Child wrote for the Parents, and of what was taken out of
+// the Family Meeting.
+export function StaysThere({ item }: { item: MeetingItem | undefined }) {
+  if (!item?.from && !item?.stays) return null;
+  return (
+    <p className="meta">
+      {item.from && <>From <span dir="auto">{item.from}</span>. </>}It stays under “For the Parents first”, so whoever wrote it does not see that you talked about it. Take it off there once you told them.
+    </p>
+  );
+}
 
 // `mayAny` for whoever may change some lines, whether or not one of these is among them, and
 // `mayMake` for whoever may make a Task of each. `tasks` is what came of the lines of this
@@ -29,7 +40,7 @@ export function Lines({ label, meeting, place, lines, mayAny, mayMake, tasks, un
   const { isUnsaved, close } = useMeetingForms();
   const { say, problem } = useMeeting();
   const makes = useActionHere(meeting, place);
-  const { pathname: page } = useLocation();
+  const page = useMeetingPage();
   const opens = useRef<HTMLButtonElement>(null);
   // Which lines this Member may change is a sign of who wrote them, and a phone lies on the
   // table for all to see: so that shows after a press, and until one is picked.
@@ -118,8 +129,8 @@ function useFocusAfterForm(opens: { current: HTMLElement | null }, isFormHere: b
 function LineForm({ now, isWordless, hasTask }: { now: ShownLine | undefined; isWordless: boolean; hasTask: boolean }) {
   const { form, change, settle, load, close } = useOpenLine();
   const { say } = useMeeting();
-  const send = useMutation(api.familyMeeting.changeLine);
-  const remove = useMutation(api.familyMeeting.deleteLine);
+  const send = useMutation(useCalls().changeLine);
+  const remove = useMutation(useCalls().deleteLine);
   const { opened, typed, saving, error, loads } = form!;
   const { key, version, meeting } = opened!;
   const field = useRef<HTMLTextAreaElement>(null);
@@ -214,9 +225,10 @@ function LineForm({ now, isWordless, hasTask }: { now: ShownLine | undefined; is
 export function LeftOver({ now }: { now: string | undefined }) {
   const { draft, hasDraft, unsent, tryAgain, letGo, add } = useMeeting();
   const { form, unsaved, close } = useOpenLine();
+  const { past } = useRoom();
   const lines = unsent.filter(({ meeting, error }) => error !== null || meeting !== now);
   const isDraftLeft = hasDraft && draft?.meeting !== now;
-  const changing = unsaved && form?.opened?.page === MEETING_NOW_PATH && form.opened.meeting !== now ? form : null;
+  const changing = unsaved && form?.opened?.page === "now" && form.opened.meeting !== now ? form : null;
   if (lines.length === 0 && !isDraftLeft && !changing) return null;
   return (
     <div className="card warn">
@@ -238,7 +250,7 @@ export function LeftOver({ now }: { now: string | undefined }) {
             <span dir="auto" id="left-change" className="event-text">{changing.typed.text}</span>
             <span className="meta">You were changing a line to this, and did not save it.</span>
             <div className="btn-row">
-              <Link to={pastPath(changing.opened!.meeting)} aria-describedby="left-change" className="btn btn-secondary">Go to the line</Link>
+              <Link {...linkTo(past(changing.opened!.meeting))} aria-describedby="left-change" className="btn btn-secondary">Go to the line</Link>
               <button type="button" aria-describedby="left-change" onClick={close} className="btn btn-secondary">Let go of it</button>
             </div>
           </li>

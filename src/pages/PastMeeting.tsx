@@ -1,46 +1,52 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
-import { api } from "../../convex/_generated/api";
 import { IMPROVE, isFixedPlace, LOOK_BACK } from "../../convex/lib/familyMeetingRules";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { meetingDay, placeName } from "../lib/meetings";
 import { Fold } from "./Fold";
-import { Lines } from "./MeetingLines";
+import { Lines, StaysThere } from "./MeetingLines";
+import { linkTo, useCalls, useRoom } from "./meetingRoom";
 import { NoWords, TaskNews, WhoDoesWhat } from "./MeetingTasks";
-import { MEETINGS_PATH, useAgenda } from "./openAgenda";
-import { goesWith, MEETING_NOW_PATH, useMeeting, useMeetingForms, type Goes, type MeetingRecord, type MeetingTasks } from "./openMeeting";
+import { useAgenda } from "./openAgenda";
+import { goesWith, useMeeting, useMeetingForms, type Goes, type MeetingItem, type MeetingRecord, type MeetingTasks } from "./openMeeting";
 
-// A Family Meeting that is over: what it decided first, and what was said behind a button.
-// Every Member reads it, and a Parent alone changes it.
+// A Family Meeting that is over, by the address of this page. Every Member reads it, and a
+// Parent alone changes it.
 export function PastMeeting() {
-  const { id } = useParams();
+  return <MeetingRecordPage id={useParams().id!} />;
+}
+
+// What was decided first, and what was said behind a button. Also for a Parents' Meeting,
+// which ParentsMeeting.tsx opens for a Parent.
+export function MeetingRecordPage({ id }: { id: string }) {
   return (
     <section className="page">
       {/* Another Meeting is another page. */}
       <ShowErrorMessage key={id}>
-        <Content id={id!} />
+        <Content id={id} />
       </ShowErrorMessage>
     </section>
   );
 }
 
 function Content({ id }: { id: string }) {
+  const { name, now: underWay, isParents } = useRoom();
   const { running, news, leave } = useMeeting();
   useEffect(() => leave, [leave]);
   const { opened, isSaving } = useMeetingForms();
   // Once it is deleted this page is about to go, and asks for it no more.
   const [isDeleted, setIsDeleted] = useState(false);
   const isDeleting = isDeleted || running?.what === "deleteAll" || running?.what === "undo";
-  const record = useQuery(api.familyMeeting.record, isDeleting ? "skip" : { meeting: id });
-  const tasks = useQuery(api.familyMeeting.tasks, isDeleting ? "skip" : { meeting: id });
+  const record = useQuery(useCalls().record, isDeleting ? "skip" : { meeting: id });
+  const tasks = useQuery(useCalls().tasks, isDeleting ? "skip" : { meeting: id });
   const now = useNow();
   const [isOpen, setIsOpen] = useState(opened?.meeting === id);
   if (record === undefined) {
     return (
       <>
-        <h1 tabIndex={-1}>Family Meeting</h1>
+        <h1 tabIndex={-1}>{name}</h1>
         <p role="status" className="meta">{isDeleting ? "Deleting…" : "Loading…"}</p>
       </>
     );
@@ -49,12 +55,12 @@ function Content({ id }: { id: string }) {
   return (
     <>
       <div className="page-head">
-        <h1 tabIndex={-1}>Family Meeting</h1>
+        <h1 tabIndex={-1}>{name}</h1>
         <p className="lede">{meetingDay(record.startedAt, now)}</p>
       </div>
       <NoConnection saving={(running !== null || isSaving) && "Not sent yet: there is no connection. It is sent as soon as there is one: keep this page open."} />
       {record.isOn && (
-        <Link to={MEETING_NOW_PATH} className="btn btn-primary btn-block">
+        <Link {...linkTo(underWay)} className="btn btn-primary btn-block">
           It is under way: go to the Meeting
         </Link>
       )}
@@ -83,7 +89,7 @@ function Content({ id }: { id: string }) {
         <TaskNews />
         {news?.at === "line" && <p role="status" className="form-msg status-msg">{news.text}</p>}
       </Fold>
-      <p className="meta">No line says who wrote it. {record.mayChange ? "Only a Parent can change what is here." : record.isOn ? "" : "If something should not stay here, tell a Parent: a Parent can change or delete it."}</p>
+      <p className="meta">No line says who wrote it. {isParents ? "Every Parent can read and change what is here, also who becomes one later. No Child can." : record.mayChange ? "Only a Parent can change what is here." : record.isOn ? "" : "If something should not stay here, tell a Parent: a Parent can change or delete it."}</p>
       {record.mayChange && <Delete id={id} hasTasks={Boolean(tasks?.tasks.length)} onDeleted={() => setIsDeleted(true)} />}
     </>
   );
@@ -109,25 +115,26 @@ function Said({ record, tasks }: { record: MeetingRecord; tasks: Tasks }) {
     return (
       <div key={place} data-at={place} className="card">
         <h3 dir="auto" className="row-title event-text">{placeName(place, record.items) ?? "What you were writing"}</h3>
+        <StaysThere item={item} />
         {isWordless && <p className="meta">We keep no words of this.</p>}
         <Lines label="What we wrote down" meeting={record.id} place={place} lines={lines} mayAny={record.mayChange} mayMake={mayMake} tasks={tasks} isWordless={isWordless} />
-        {record.mayChange && item && !isWordless && <ItemOptions meeting={record.id} item={place} hasLines={lines.length > 0} goes={goesWith(tasks, place, lines)} />}
+        {record.mayChange && item && !isWordless && <ItemOptions meeting={record.id} item={item} hasLines={lines.length > 0} goes={goesWith(tasks, place, lines)} />}
       </div>
     );
   });
 }
 
-function ItemOptions({ meeting, item, hasLines, goes }: { meeting: string; item: string; hasLines: boolean; goes: Goes | undefined }) {
+function ItemOptions({ meeting, item: { key: item, stays, isGone }, hasLines, goes }: { meeting: string; item: MeetingItem; hasLines: boolean; goes: Goes | undefined }) {
   const { run, running, problem } = useMeeting();
-  const bringBack = useMutation(api.familyMeeting.bringBack);
+  const bringBack = useMutation(useCalls().bringBack);
   return (
     <div className="agenda-options">
       {!hasLines && (
         <button type="button" aria-disabled={running !== null} onClick={() => void run({ at: item, what: "back" }, () => bringBack({ meeting, item }))} className="btn btn-secondary btn-inline">
-          {running?.at === item && running.what === "back" ? "Saving…" : "Put it back on the agenda"}
+          {running?.at === item && running.what === "back" ? "Saving…" : stays || isGone ? "Take it out of this Meeting" : "Put it back on the agenda"}
         </button>
       )}
-      <NoWords at={item} meeting={meeting} item={item} goes={goes} />
+      <NoWords at={item} meeting={meeting} item={item} goes={goes} stays={stays} />
       {problem?.at === item && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
     </div>
   );
@@ -141,19 +148,23 @@ function Delete({ id, hasTasks, onDeleted }: { id: string; hasTasks: boolean; on
   const { run, running, problem } = useMeeting();
   const { closeOf } = useMeetingForms();
   const { say } = useAgenda();
-  const remove = useMutation(api.familyMeeting.remove);
+  const remove = useMutation(useCalls().remove);
+  const { home, isParents } = useRoom();
   const navigate = useNavigate();
   async function press(what: "undo" | "deleteAll") {
     if (running || !window.confirm(`${what === "undo" ? UNDO : DELETE}${hasTasks ? TASKS_STAY : ""}`)) return;
-    await run({ at: "delete", what }, async () => {
+    const text = what === "undo" ? "The Meeting is deleted, and what it was about is on the agenda again." : "The Meeting is deleted.";
+    const send = async () => {
       const done = await remove({ meeting: id, keepsItems: what === "undo" });
       // A line of it that was being changed, or made a Task, is gone too.
       closeOf(id);
-      say({ news: { at: "meeting", text: what === "undo" ? "The Meeting is deleted, and what it was about is on the agenda again." : "The Meeting is deleted." } });
+      // Of a Parents' Meeting the page of the agenda says nothing: `run` says it, in its room.
+      if (!isParents) say({ news: { at: "meeting", text } });
       onDeleted();
-      void navigate(MEETINGS_PATH, { replace: true });
+      void navigate(home.pathname, { replace: true, state: home.state });
       return done;
-    });
+    };
+    await run({ at: "delete", what }, send, isParents ? text : undefined);
   }
   return (
     <div className="section">
