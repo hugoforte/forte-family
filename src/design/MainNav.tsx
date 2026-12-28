@@ -18,7 +18,7 @@ const TABS: Tab[] = [
   { to: "/chores", label: "Chores", icon: "chores" },
   { to: "/training", label: "Training", icon: "training" },
   { to: "/proposals", label: "Proposals", icon: "proposals" },
-  { to: "/more", label: "More", icon: "more", also: ["/family", "/access", "/activity", "/notifications", "/theme"] },
+  { to: "/more", label: "More", icon: "more", also: ["/family", "/access", "/activity", "/notifications", "/theme", "/agent"] },
 ];
 
 const isUnder = (page: string, path: string) => matchPath({ path: page, end: page === "/" }, path) !== null;

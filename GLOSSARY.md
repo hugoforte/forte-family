@@ -56,7 +56,7 @@ _Avoid_: dump
 
 **Agent**:
 An AI that acts for one Member and sees only what that Member may see. It runs in ForteFamily, or it is an outside AI client the Member signed in with their own sign-in.
-_Avoid_: Bot, assistant
+_Avoid_: Bot, assistant. Only the page "Your Agent" says "AI assistant", for an outside AI client such as Claude, because many people know that word and not "client".
 
 **Family Agent**:
 The Agent that acts for the Family as a whole, for example preparing and recording the Family Meeting. It sees only what is Shared with every Member, its Access is set by the Parents, and its Proposals go to the Parents.

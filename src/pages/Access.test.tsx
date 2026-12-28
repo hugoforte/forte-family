@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { AREAS } from "../../convex/lib/accessRules";
+import { toAccessOf } from "../lib/agentLink";
 
 const all = (level: string) => Object.fromEntries(AREAS.map((a) => [a, level]));
 const row = (label: string, subject: object, editable = true, extra: object = {}) => ({
@@ -25,7 +27,13 @@ vi.mock("convex/react", () => ({
   useMutation: () => state.set,
 }));
 
-import { Access } from "./Access";
+import { Access as Page } from "./Access";
+
+const Access = ({ viewer, from = null }: { viewer: Doc<"members">; from?: unknown }) => (
+  <MemoryRouter initialEntries={[{ pathname: "/access", state: from }]}>
+    <Page viewer={viewer} />
+  </MemoryRouter>
+);
 
 const parent = { _id: "p" as Id<"members">, role: "parent" } as Doc<"members">;
 const sam = { kind: "agent", memberId: "sam" };
@@ -51,6 +59,18 @@ describe("Access", () => {
     rerender(<Access viewer={parent} />);
     fireEvent.change(screen.getByLabelText("Health"), { target: { value: "see" } });
     expect(state.set).toHaveBeenCalledWith({ subject: sam, area: "health", level: "see" });
+  });
+
+  it("leads to the page of the Parent's own Agent, and shows that Agent to whoever comes from there", () => {
+    state.rows = [row("Pat", { kind: "member", memberId: "pat" }, false), row("Pat's Agent", { kind: "agent", memberId: "pat" }), row("Sam's Agent", sam)];
+    render(<Access viewer={parent} />);
+    expect(screen.getByRole("link", { name: "Your Agent: what it can do, and how to connect it" })).toHaveAttribute("href", "/agent");
+    expect(screen.getByLabelText("Whose Access")).toHaveValue("member:pat");
+    cleanup();
+    render(<Access viewer={parent} from={toAccessOf("pat").state} />);
+    expect(screen.getByLabelText("Whose Access")).toHaveValue("agent:pat");
+    fireEvent.change(screen.getByLabelText("Whose Access"), { target: { value: "agent:sam" } });
+    expect(screen.getByLabelText("Whose Access")).toHaveValue("agent:sam");
   });
 
   it("says what an Agent acts as when its Member has less", () => {

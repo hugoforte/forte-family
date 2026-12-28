@@ -153,6 +153,8 @@ async function main(given) {
     VAPID_PUBLIC_KEY: publicKey,
     VAPID_PRIVATE_KEY: privateKey,
     VAPID_SUBJECT: "https://family.example.org",
+    // No such AuthKit is there. With it the page "Your Agent" has an address to copy.
+    WORKOS_AUTHKIT_DOMAIN: "authkit.example.org",
   };
   const input = Object.entries(variables).map(([key, value]) => `${key}=${value}\n`).join("");
   if (data && isKept) {
