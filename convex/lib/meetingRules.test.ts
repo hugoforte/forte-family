@@ -3,15 +3,21 @@ import { ACCESS_LEVELS, type AccessLevel } from "./accessRules";
 import {
   daysAhead,
   DEEDS,
+  isAsSent,
+  isOfAgent,
   LEFT_OUT_WEEKS,
   MAX_AGENDA_TEXT,
+  mayClear,
   mayDo,
   maySee,
   movedBy,
+  newKey,
   nextMeeting,
   parseAgendaItem,
   parseMeetingTime,
   parseMove,
+  takesPlaceOfAgent,
+  versionAfter,
   type AgendaItem,
   type Viewer,
 } from "./meetingRules";
@@ -92,6 +98,39 @@ describe("what somebody does with an Agenda Item", () => {
   it("never lets a Parent delete what a Child brought for everyone", () => {
     expect(mayDo(pat, FOR_ALL)).not.toContain("takeOff");
     expect(mayDo(pat, FOR_ALL)).not.toContain("settle");
+  });
+});
+
+describe("what an Agent put on the agenda", () => {
+  it("is known by its key, which says nothing else and which no Member's has by chance", () => {
+    for (let i = 0; i < 200; i++) expect([newKey(), newKey(true)].map((key) => isOfAgent({ key }))).toEqual([false, true]);
+    expect(newKey(true)).toMatch(/^[0-9a-z]{1,10}-agent$/);
+    // As the database and the app have made them until now.
+    for (const key of ["k3j9x0q2ab", "made-up-item-1", "agent", ""]) expect(isOfAgent({ key })).toBe(false);
+  });
+
+  it("is taken off with all others by a Parent and by its Member, as long as it is open to everyone", () => {
+    const clears = (who: Viewer, item: AgendaItem) => mayClear({ key: "a-agent", version: 1 }, mayDo(who, item));
+    expect([pat, sam, robin].map((who) => clears(who, FOR_ALL))).toEqual([true, true, false]);
+    for (const item of [FOR_PARENTS, APART, TALKED]) for (const who of [pat, sam, robin]) expect(clears(who, item)).toBe(false);
+    for (const level of ["suggest", "see", "off"] as const) expect(clears({ ...sam, level }, FOR_ALL)).toBe(false);
+    // What a person wrote is never among them, also over the words of an Agent.
+    const over = versionAfter({ key: "a-agent", version: 1 }, true);
+    for (const who of [pat, sam]) for (const item of [{ key: "a", version: 1 }, { key: "a-agent", version: over }, { key: "a-agent" }]) expect(mayClear(item, mayDo(who, FOR_ALL))).toBe(false);
+  });
+
+  it("is as the Agent sent it until its Member writes over it, whatever else is done with it before and after", () => {
+    let item = { key: "a-agent", version: 1 };
+    const next = (areOtherWords?: boolean) => {
+      const version = versionAfter(item, areOtherWords);
+      expect(version).toBeGreaterThan(item.version);
+      item = { ...item, version };
+      return [isAsSent(item), takesPlaceOfAgent({ ...item, shownTo: "everyone" }), takesPlaceOfAgent({ ...item, shownTo: "parents" })];
+    };
+    for (let i = 0; i < 50; i++) expect(next()).toEqual([true, true, false]);
+    for (const areOtherWords of [true, false, true]) expect(next(areOtherWords)).toEqual([false, false, false]);
+    // What a person wrote goes up by one, as ever.
+    expect([versionAfter({ key: "a", version: 4 }), versionAfter({ key: "a", version: 4 }, true), isAsSent({ key: "a", version: 1 })]).toEqual([5, 5, false]);
   });
 });
 

@@ -259,22 +259,24 @@ test("a Parent sets an Agent's Access and sees it in Activity", async ({ page })
 });
 
 // A level that is older than the tools of its Area counts as Off, and the page says so.
-test("a Parent lets an Agent into Food, and that level counts", async ({ page }) => {
-  await page.goto("/access");
-  await page.getByLabel("Whose Access").selectOption({ label: "Robin Example's Agent" });
-  const row = page.getByRole("list", { name: "Access of Robin Example's Agent" }).getByRole("listitem").filter({ has: page.getByLabel("Food") });
-  const food = row.getByLabel("Food");
-  for (const level of ["act", "off"]) {
-    await food.selectOption(level);
-    await expect(food).toBeEnabled();
-    await expect(food).toHaveValue(level);
-    await expect(row.getByText("counts as Off")).toHaveCount(0);
-    await expect(row.getByRole("button")).toHaveCount(0);
-  }
-  await expectPhoneLayout(page);
-  await openFromMore(page, "Activity");
-  await expect(page.getByRole("list", { name: "Activity" }).getByText("Pat Example set the Access of Robin Example's Agent in Food to Act").first()).toBeVisible();
-});
+for (const area of ["Food", "Meetings"]) {
+  test(`a Parent lets an Agent into ${area}, and that level counts`, async ({ page }) => {
+    await page.goto("/access");
+    await page.getByLabel("Whose Access").selectOption({ label: "Robin Example's Agent" });
+    const row = page.getByRole("list", { name: "Access of Robin Example's Agent" }).getByRole("listitem").filter({ has: page.getByLabel(area) });
+    const access = row.getByLabel(area);
+    for (const level of ["act", "off"]) {
+      await access.selectOption(level);
+      await expect(access).toBeEnabled();
+      await expect(access).toHaveValue(level);
+      await expect(row.getByText("counts as Off")).toHaveCount(0);
+      await expect(row.getByRole("button")).toHaveCount(0);
+    }
+    await expectPhoneLayout(page);
+    await openFromMore(page, "Activity");
+    await expect(page.getByRole("list", { name: "Activity" }).getByText(`Pat Example set the Access of Robin Example's Agent in ${area} to Act`).first()).toBeVisible();
+  });
+}
 
 test("a Parent adds an Observation of their own, changes it and deletes it, and sees a Child's", async ({ page }) => {
   // Each part of the page that still loads is a status too.

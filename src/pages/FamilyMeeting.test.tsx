@@ -394,6 +394,29 @@ describe("the phone on the table", () => {
     }
   });
 
+  it("says what an Agent put on the agenda, and not whose Agent, to its Member neither, now and afterwards", async () => {
+    const MARK = "An Agent put this on the agenda";
+    startAgenda([stored("b-agent", "Pick a movie", { addedBy: "mia" }), stored("c", "By hand", { addedBy: "mia" })], {
+      meetings: [meeting({ id: "m0", current: END, startedAt: NOW - 7 * 24 * 60 * MINUTE, endedAt: NOW - 7 * 24 * 60 * MINUTE + MINUTE }), meeting({ current: "b-agent" })],
+      dealt: [
+        { meeting: "m0", key: "x-agent", text: "Pick a game", addedBy: "mia" },
+        { meeting: "m0", key: "y-agent", text: "", isWordless: true },
+      ],
+    });
+    for (const viewer of [dana, mia]) {
+      show(viewer);
+      expect(document.querySelector('[data-at="b-agent"]')!.textContent).toMatch(new RegExp(`^Pick a movie${MARK}\\.`));
+      expect([...screen.getByRole("list", { name: "The agenda" }).children].map((li) => li.textContent).slice(0, 2)).toEqual([`Pick a movie${MARK} · We are here`, "By hand"]);
+      expect(text()).not.toMatch(/Mia\b|Yours|your Agent/);
+      cleanup();
+      show(viewer, "/meetings/past/m0");
+      await press("Show: What we talked about");
+      expect(text()).toContain("Pick a game");
+      expect([...document.querySelectorAll("[data-at]")].map((one) => one.textContent!.includes(MARK))).toEqual([true, false]);
+      cleanup();
+    }
+  });
+
   // What it asks the server is what a Parent's phone would have on it.
   it("asks for nothing else, for a Parent who leads too, and shows no number of what waits", async () => {
     set({ meetings: [meeting({ leaderId: "dana" })], answers: { "proposals:pending": { entries: [{}, {}], more: false } } });

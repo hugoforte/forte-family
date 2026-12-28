@@ -12,6 +12,7 @@ import type { MoveItem } from "./lib/meetingRules";
 import {
   addAgendaItem,
   changeAgendaItem,
+  clearAgents as clearAllOfAgents,
   clearDay as clearTheDay,
   hasMeetings,
   leaveOut as leaveOneOut,
@@ -25,6 +26,7 @@ import {
   takeOffAgendaItem,
   type AddAgendaItem,
   type ChangeAgendaItem,
+  type ClearAgents,
   type LeaveOut,
   type SetDay,
   type TakeOffAgendaItem,
@@ -69,6 +71,12 @@ export const takeOff = mutation({
 export const move = mutation({
   args: unchecked<MoveItem>(),
   handler: async (ctx, args: unknown) => await moveAgendaItem(ctx, await getCaller(ctx), args),
+});
+
+// Takes off what Agents put there, of what the caller saw.
+export const clearAgents = mutation({
+  args: unchecked<ClearAgents>(),
+  handler: async (ctx, args: unknown) => await clearAllOfAgents(ctx, await getCaller(ctx), args),
 });
 
 // Somebody read that a Parent deleted something of theirs.

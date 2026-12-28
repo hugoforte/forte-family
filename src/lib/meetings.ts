@@ -1,5 +1,5 @@
 import { END, IMPROVE, LOOK_BACK, WEEK, type Part } from "../../convex/lib/familyMeetingRules";
-import { nextMeeting, type MeetingDays } from "../../convex/lib/meetingRules";
+import { isOfAgent, nextMeeting, type MeetingDays } from "../../convex/lib/meetingRules";
 import { dayOf } from "../../convex/lib/repeat";
 import { deviceTimeZone, formatWhen, minutesText, sameClock, zoneName } from "./time";
 
@@ -19,6 +19,12 @@ export function placeName(place: string, items: readonly { key: string; text: st
   const item = items.find(({ key }) => key === place);
   return item?.isWordless ? WORDLESS : item?.isGone ? GONE : item?.text;
 }
+
+// Beside the words of an Agenda Item that an Agent put there (ADR-0024): they may come from
+// anywhere, so everybody reads that. Nobody reads here whose Agent it was. Of one without
+// its words there is nothing to say.
+export const byAgentText = (item: { key: string; isWordless?: true; isGone?: true } | undefined): string | undefined =>
+  item && isOfAgent(item) && !item.isWordless && !item.isGone ? "An Agent put this on the agenda" : undefined;
 
 // "24 minutes", of whole minutes.
 export function minutesSoFar(startedAt: number, now: number): string {

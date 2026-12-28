@@ -19,18 +19,26 @@ import { PROPOSAL_ANSWERED, type Change, type Decision } from "./accessRules";
 import { recordChangeIn } from "./activity";
 import {
   daysAhead,
+  isAsSent,
   isForEveryone,
+  isOfAgent,
   isTheirs,
+  MAX_OF_AGENT,
   MAX_OPEN_OF_ONE,
   MAX_TALKED,
+  mayClear,
   mayDo,
   maySee,
   movedBy,
+  newKey,
+  OF_AGENT_MS,
   parseAgendaItem,
   parseKeyAndVersion,
   parseMeetingTime,
   parseMove,
   SAY_TAKEN_OFF_MS,
+  takesPlaceOfAgent,
+  versionAfter,
   type AgendaFields,
   type AgendaMove,
   type Deed,
@@ -42,7 +50,7 @@ import {
 import { isFamilyAtTheTable } from "./meetingUnderWay";
 import { parentIds, sendTo } from "./notify";
 import { asObject } from "./parse";
-import { applyOrPropose, MAX_WAITING_PER_PROPOSER, type ProposalKind } from "./proposals";
+import { applyOrPropose, isAskedAlready, waitingOf, type ProposalKind } from "./proposals";
 
 type Row = Doc<"agendaItems">;
 type Member = Doc<"members">;
@@ -53,7 +61,8 @@ export type TakeOffAgendaItem = { key: string; version: number };
 export type ChangeAgendaItem = AgendaFields & TakeOffAgendaItem;
 export type SetDay = MeetingTime & { version: number };
 
-export const NO_AGENT = "An Agent has no part in Meetings";
+export const NO_AGENT = "An Agent does nothing in Meetings but put something on the agenda";
+export const ONLY_AN_AGENT = "Only the Agent of a Member brings something this way";
 export const NO_SUCH_AGENDA_ITEM = "This is not on the agenda any more";
 export const AGENDA_ITEM_CHANGED = "This changed since. Look at it again";
 export const NOT_YOURS = "Only whoever brought this changes it or takes it off";
@@ -70,6 +79,12 @@ const NOT_ASKED = "This Proposal is not about the agenda, or was decided already
 // No Agent, whatever its Access: what an Agent reads leaves the Family.
 function memberOf(caller: Caller): Member {
   if (caller.kind !== "member") throw new ConvexError(NO_AGENT);
+  return caller.member;
+}
+
+// For the one thing that the Agent of a Member does, which reads nothing (addForAgent).
+function agentsMember(caller: Caller): Member {
+  if (caller.kind !== "agent") throw new ConvexError(ONLY_AN_AGENT);
   return caller.member;
 }
 
@@ -117,23 +132,28 @@ function shown(viewer: Viewer, row: Row, nameOf?: ReadonlyMap<Id<"members">, str
 // The key of an Item is made by chance, so this order says nothing of who came first.
 const byKey = (a: Row, b: Row) => (a.key < b.key ? -1 : 1);
 
+// All that may wait: the places of each Member and of the Agent of each. Were it less, the
+// newest would not be shown, and that may be what a person wrote. Worked out when asked:
+// members.ts imports this file too, so while it loads there may be no MAX_MEMBERS yet.
+const mostOnAgenda = () => 2 * MAX_MEMBERS * MAX_OPEN_OF_ONE;
 export const openForEveryone = async (ctx: QueryCtx): Promise<Row[]> =>
   await ctx.db
     .query("agendaItems")
     .withIndex("by_shownTo_status", (q) => q.eq("shownTo", "everyone").eq("status", "open"))
-    .take(MAX_MEMBERS * MAX_OPEN_OF_ONE);
+    .take(mostOnAgenda());
 
 const ofMember = async (ctx: QueryCtx, memberId: Id<"members">, status: string): Promise<Row[]> =>
   await ctx.db
     .query("agendaItems")
     .withIndex("by_addedBy_status", (q) => q.eq("addedBy", memberId).eq("status", status))
-    .take(MAX_OPEN_OF_ONE * 4);
+    // Theirs and those of their Agent, and more than both may have.
+    .take(1000);
 
 const allOfParents = async (ctx: QueryCtx): Promise<Row[]> =>
   await ctx.db
     .query("agendaItems")
     .withIndex("by_shownTo_status", (q) => q.eq("shownTo", "parents"))
-    .take(MAX_MEMBERS * MAX_OPEN_OF_ONE);
+    .take(mostOnAgenda());
 
 // What is for the Parents first: all of it for a Parent, and for a Child what they brought.
 async function ofParents(ctx: QueryCtx, viewer: Viewer & { memberId: Id<"members"> }): Promise<Row[]> {
@@ -212,22 +232,21 @@ export async function readTalked(ctx: QueryCtx, caller: Caller) {
 
 // What was asked, with the words that the summary of the Proposal leaves out. `was` is
 // what it says now, when that would become something else.
-export type Asked = { kind: "add" | "change" | "takeOff"; text: string; shownTo: string; was?: string };
+export type Asked = { kind: "add" | "change" | "takeOff"; text: string; shownTo: string; was?: string; byAgent?: true };
 
 async function askedIn(ctx: QueryCtx, { kind, args }: Doc<"proposals">): Promise<Asked | null> {
   const sent: unknown = JSON.parse(args);
   if (kind === "agenda.add") return { kind: "add", ...parseAgendaItem(sent) };
+  if (kind === BY_AGENT) return { kind: "add", ...agentAdd.parse(sent), shownTo: "everyone", byAgent: true };
   const row = await rowOf(ctx, parseKeyAndVersion(sent).key);
   if (kind === "agenda.change") return { kind: "change", ...parseAgendaItem(sent), ...(row && { was: row.text }) };
   if (kind === "agenda.takeOff") return row && { kind: "takeOff", text: row.text, shownTo: row.shownTo };
   return null;
 }
 
-async function asksOf(ctx: QueryCtx, { memberId }: { memberId: Id<"members"> }): Promise<(Asked & { proposalId: Id<"proposals"> })[]> {
-  const waiting = await ctx.db
-    .query("proposals")
-    .withIndex("by_proposer_status", (q) => q.eq("proposerKind", "member").eq("proposerId", memberId).eq("status", "pending"))
-    .take(MAX_WAITING_PER_PROPOSER);
+// Of a Member, and of their Agent: what it asked for in their name is theirs to take back.
+async function asksOf(ctx: QueryCtx, { member }: { member: Member }): Promise<(Asked & { proposalId: Id<"proposals"> })[]> {
+  const waiting = [...(await waitingOf(ctx, { kind: "member", member })), ...(await waitingOf(ctx, { kind: "agent", member }))];
   const asks = await Promise.all(
     waiting
       .filter(({ area }) => area === "meetings")
@@ -255,11 +274,11 @@ export async function takeBackAsk(ctx: MutationCtx, caller: Caller, proposalId: 
   const { memberId } = await viewerWith(ctx, caller, "read");
   const id = ctx.db.normalizeId("proposals", proposalId);
   const proposal = id && (await ctx.db.get("proposals", id));
-  if (proposal?.area !== "meetings" || proposal.proposerKind !== "member" || proposal.proposerId !== memberId) throw new ConvexError(NOT_ASKED);
+  if (proposal?.area !== "meetings" || proposal.proposerId !== memberId) throw new ConvexError(NOT_ASKED);
   if (proposal.status !== "pending") throw new ConvexError(PROPOSAL_ANSWERED);
   await ctx.db.delete("proposals", proposal._id);
   // The Activity says that they asked, so it says this too.
-  await recordChangeIn(ctx, "meetings", "meeting.changed", caller, undefined, "took back what they asked for in Meetings");
+  await recordChangeIn(ctx, "meetings", "meeting.changed", caller, undefined, `took back what ${proposal.proposerKind === "agent" ? "their Agent" : "they"} asked for in Meetings`);
   return { status: "takenBack" };
 }
 
@@ -286,13 +305,17 @@ async function openedItem(ctx: QueryCtx, caller: Caller, { key, version }: TakeO
   throw new ConvexError(viewer.level === "suggest" ? ASK_A_PARENT : NOT_NOW);
 }
 
-export const hasRoom = async (ctx: QueryCtx, memberId: Id<"members">): Promise<boolean> => (await ofMember(ctx, memberId, "open")).length < MAX_OPEN_OF_ONE;
+// Whether a Member may bring one more. What their Agent put there takes no place of theirs.
+export const hasRoom = async (ctx: QueryCtx, memberId: Id<"members">): Promise<boolean> => (await ofMember(ctx, memberId, "open")).filter((row) => !takesPlaceOfAgent(row)).length < MAX_OPEN_OF_ONE;
 
 async function requireRoom(ctx: QueryCtx, _args: unknown, caller: Caller): Promise<void> {
   if (!(await hasRoom(ctx, memberOf(caller)._id))) {
     throw new ConvexError(`${MAX_OPEN_OF_ONE} things of yours wait to be talked about, which is the most. Take one off first`);
   }
 }
+
+const insertItem = async (ctx: MutationCtx, { _id: addedBy }: Member, fields: AgendaFields, isAgent: boolean): Promise<void> =>
+  void (await ctx.db.insert("agendaItems", { key: newKey(isAgent), ...fields, status: "open", addedBy, version: 1 }));
 
 // While the Family sits at the table a Parent's phone may lie on it, for all to see. So a
 // notice waits for so long.
@@ -308,8 +331,7 @@ async function tellParents(ctx: MutationCtx, from: Id<"members">): Promise<void>
 
 export async function insertAgendaItem(ctx: MutationCtx, caller: Caller, fields: AgendaFields): Promise<void> {
   await requireRoom(ctx, fields, caller);
-  const key = Math.random().toString(36).slice(2, 12);
-  await ctx.db.insert("agendaItems", { key, ...fields, status: "open", addedBy: memberOf(caller)._id, version: 1 });
+  await insertItem(ctx, memberOf(caller), fields, false);
 }
 
 // Every Parent sees the summary of a Proposal, and the Activity keeps it for good: so it
@@ -337,15 +359,24 @@ const ownPart =
     return "doOwn";
   };
 
+// What was in a place of the Agent's needs one of the Member's own, once it is theirs.
+async function requireRoomToChange(ctx: QueryCtx, { key, text, shownTo }: ChangeAgendaItem, caller: Caller): Promise<void> {
+  const row = await rowOf(ctx, key);
+  if (row && takesPlaceOfAgent(row) && !takesPlaceOfAgent({ key, shownTo, version: versionAfter(row, row.text !== text) })) await requireRoom(ctx, null, caller);
+}
+
 const change: ProposalKind<ChangeAgendaItem> = {
   area: "meetings",
   operation: ownPart("change"),
   parse: (raw) => ({ ...parseKeyAndVersion(raw), ...parseAgendaItem(raw) }),
+  check: requireRoomToChange,
   summarize: () => "Change something that they put on the agenda of the Family Meeting",
-  apply: async (ctx, { text, shownTo, ...args }, caller, proposalId) => {
+  apply: async (ctx, args, caller, proposalId) => {
     const row = await openedItem(ctx, caller, args, "change");
+    const { text, shownTo } = args;
     if (row.text === text && row.shownTo === shownTo) return;
-    await ctx.db.patch("agendaItems", row._id, { text, shownTo, version: row.version + 1 });
+    await requireRoomToChange(ctx, args, caller);
+    await ctx.db.patch("agendaItems", row._id, { text, shownTo, version: versionAfter(row, row.text !== text) });
     const isNewToParents = isForEveryone(row) && shownTo === "parents";
     if (isNewToParents && proposalId === undefined) await tellParents(ctx, memberOf(caller)._id);
   },
@@ -361,10 +392,38 @@ const takeOff: ProposalKind<TakeOffAgendaItem> = {
   },
 };
 
+// The one thing that an Agent does (ADR-0024). It has no choice of who sees it, so there is
+// none in what a Parent decides. Whether the same words of this Agent are there already, it
+// is not told: they are there once, and the answer is as true as for new ones.
+type AgentAdd = Pick<AgendaFields, "text">;
+const BY_AGENT = "agenda.agentAdd";
+const agentAdd: ProposalKind<AgentAdd> = {
+  area: "meetings",
+  operation: (_args, caller) => {
+    agentsMember(caller);
+    return "doOwn";
+  },
+  parse: (raw) => ({ text: parseAgendaItem({ text: asObject(raw).text, shownTo: "everyone" }).text }),
+  summarize: () => "Put something on the agenda of the Family Meeting",
+  apply: async (ctx, { text }, caller) => {
+    const member = agentsMember(caller);
+    const there = (await ofMember(ctx, member._id, "open")).filter((row) => isOfAgent(row) && isForEveryone(row));
+    if (there.some((row) => row.text === text)) return;
+    // An agenda that nobody clears would fill up with what Agents put there, and a page shows only
+    // so much. So the oldest make room, which the Agent is not told, and none that a person changed.
+    const asSent = there.filter(isAsSent);
+    for (const { _id } of asSent.slice(0, Math.max(0, asSent.length + 1 - MAX_OPEN_OF_ONE))) await ctx.db.delete("agendaItems", _id);
+    await insertItem(ctx, member, { text, shownTo: "everyone" }, true);
+  },
+  // At Suggest too it is not told how many are left.
+  makesRoom: true,
+};
+
 export const AGENDA_KINDS = {
   "agenda.add": add,
   "agenda.change": change,
   "agenda.takeOff": takeOff,
+  [BY_AGENT]: agentAdd,
 } satisfies Record<string, ProposalKind<any>>;
 
 const statusOf = async (run: ReturnType<typeof applyOrPropose>): Promise<{ status: "applied" | "proposed" }> => ({ status: (await run).status });
@@ -372,6 +431,54 @@ const statusOf = async (run: ReturnType<typeof applyOrPropose>): Promise<{ statu
 export const addAgendaItem = async (ctx: MutationCtx, caller: Caller, raw: unknown) => await statusOf(applyOrPropose(ctx, caller, "agenda.add", raw));
 export const changeAgendaItem = async (ctx: MutationCtx, caller: Caller, raw: unknown) => await statusOf(applyOrPropose(ctx, caller, "agenda.change", raw));
 export const takeOffAgendaItem = async (ctx: MutationCtx, caller: Caller, raw: unknown) => await statusOf(applyOrPropose(ctx, caller, "agenda.takeOff", raw));
+
+// What an Agent brings. All that this answers or refuses comes from what the same Agent sent,
+// and from its Access: never from what is on the agenda, from a Meeting, or from what became
+// of what it brought. So every call that would do something counts, also one with words that
+// it sent before: else the refusal would say whether those are still there.
+export async function addForAgent(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<"added" | "proposed"> {
+  const { _id: memberId } = agentsMember(caller);
+  const args = agentAdd.parse(raw);
+  const decision = await requireAccess(ctx, caller, "meetings", "doOwn");
+  await countForAgent(ctx, memberId);
+  if (decision === "propose" && (await isAskedAlready(ctx, caller, BY_AGENT, args))) return "proposed";
+  return (await applyOrPropose(ctx, caller, BY_AGENT, args)).status === "applied" ? "added" : "proposed";
+}
+
+const countOf = async (ctx: QueryCtx, memberId: Id<"members">): Promise<Doc<"agendaByAgents"> | null> =>
+  await ctx.db
+    .query("agendaByAgents")
+    .withIndex("by_member", (q) => q.eq("memberId", memberId))
+    .unique();
+
+async function countForAgent(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const now = Date.now();
+  const row = await countOf(ctx, memberId);
+  const times = (row?.times ?? []).filter((at) => at > now - OF_AGENT_MS);
+  if (times.length >= MAX_OF_AGENT) throw new ConvexError(`An Agent puts at most ${MAX_OF_AGENT} things on the agenda in 7 days, and what waits for a Parent and what was sent twice count too. Nothing was put there. A person can do it in the app`);
+  if (row) await ctx.db.patch("agendaByAgents", row._id, { times: [...times, now] });
+  else await ctx.db.insert("agendaByAgents", { memberId, times: [now] });
+}
+
+// What Agents put on the agenda goes in one go, once one ran wild: all of it for a Parent, and
+// for anybody else what their own Agent put there. Whoever presses sent what they saw. What
+// changed since stays, and so does what is no longer open to everyone, and what the Member
+// wrote over the words of the Agent.
+export type ClearAgents = { items: TakeOffAgendaItem[] };
+export async function clearAgents(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied" }> {
+  const viewer = await viewerWith(ctx, caller, "doOwn");
+  if (viewer.level !== "act") throw new ConvexError(ASK_A_PARENT);
+  const { items } = asObject(raw);
+  if (!Array.isArray(items) || items.length > mostOnAgenda()) throw new ConvexError("Expected a list of Agenda Items");
+  const seen = new Map(items.map(parseKeyAndVersion).map(({ key, version }) => [key, version]));
+  const gone = (await openForEveryone(ctx)).filter((row) => seen.get(row.key) === row.version && mayClear(row, mayDo(viewer, row)));
+  for (const { _id } of gone) await ctx.db.delete("agendaItems", _id);
+  const others = [...new Set(gone.flatMap((row) => (row.addedBy && !isTheirs(viewer, row) ? [row.addedBy] : [])))];
+  for (const memberId of others) await tellTakenOff(ctx, memberId);
+  // As ever, what somebody takes off of their own is in no line.
+  if (gone.some((row) => !isTheirs(viewer, row))) await recordChangeIn(ctx, "meetings", "meeting.changed", caller, undefined, "took what Agents had put there off the agenda of the Family Meeting");
+  return { status: "applied" };
+}
 
 // What the Activity says of a Parent's part. It never has a word of an Item, and has
 // nothing at all of one that was written for the Parents.
@@ -387,8 +494,8 @@ export async function moveAgendaItem(ctx: MutationCtx, caller: Caller, raw: unkn
   const row = await openedItem(ctx, caller, args, deed);
   const next = movedBy(row, deed);
   // Only for their own: to a Parent it would say how many of what is open are of one Member.
-  if (next?.status === "open" && row.addedBy === memberOf(caller)._id) await requireRoom(ctx, args, caller);
-  if (next) await ctx.db.patch("agendaItems", row._id, { shownTo: next.shownTo, status: next.status, talkedAt: next.status === "talked" ? Date.now() : undefined, version: row.version + 1 });
+  if (next?.status === "open" && row.addedBy === memberOf(caller)._id && !takesPlaceOfAgent({ ...row, shownTo: next.shownTo })) await requireRoom(ctx, args, caller);
+  if (next) await ctx.db.patch("agendaItems", row._id, { shownTo: next.shownTo, status: next.status, talkedAt: next.status === "talked" ? Date.now() : undefined, version: versionAfter(row) });
   else {
     await ctx.db.delete("agendaItems", row._id);
     if (row.addedBy) await tellTakenOff(ctx, row.addedBy);
@@ -522,6 +629,8 @@ export async function forgetAsksAbout(ctx: MutationCtx, key: string): Promise<vo
 // stays and is nobody's: were it to go with them, everyone would know that it was theirs.
 export async function releaseAgendaOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
   await forgetTakenOff(ctx, memberId);
+  const count = await countOf(ctx, memberId);
+  if (count) await ctx.db.delete("agendaByAgents", count._id);
   const rows = await ctx.db
     .query("agendaItems")
     .withIndex("by_addedBy_status", (q) => q.eq("addedBy", memberId))

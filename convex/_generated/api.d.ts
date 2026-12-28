@@ -123,6 +123,7 @@ import type * as mcp from "../mcp.js";
 import type * as mcpChores from "../mcpChores.js";
 import type * as mcpDoor from "../mcpDoor.js";
 import type * as mcpFood from "../mcpFood.js";
+import type * as mcpMeetings from "../mcpMeetings.js";
 import type * as mcpTraining from "../mcpTraining.js";
 import type * as meals from "../meals.js";
 import type * as meetingParts from "../meetingParts.js";
@@ -272,6 +273,7 @@ declare const fullApi: ApiFromModules<{
   mcpChores: typeof mcpChores;
   mcpDoor: typeof mcpDoor;
   mcpFood: typeof mcpFood;
+  mcpMeetings: typeof mcpMeetings;
   mcpTraining: typeof mcpTraining;
   meals: typeof meals;
   meetingParts: typeof meetingParts;

@@ -40,8 +40,9 @@ How an AI client outside ForteFamily (a chat app or a coding agent that speaks M
 | `find_recipes` | Recipes with all words of a query in the name or the Ingredients, by name, at most 20 |
 | `get_recipe` | One Recipe with its Ingredients and steps |
 | `add_recipe` | Saves a Recipe from text. It takes no link. It waits as a Proposal at Suggest only |
+| `add_agenda_item` | Puts one thing to talk about on the agenda of the Family Meeting, for everyone to read. It waits as a Proposal at Suggest only, and says nothing of what is there |
 
-Every tool that takes arguments describes them in its input schema. Each later slice adds the tools of its Area, behind the same Access checks. No tool reaches Health, and the backend refuses an Agent there even at Act ([ADR-0012](../adr/0012-health-is-checked-by-record.md)). No tool reaches the Family Meeting or its agenda either.
+Every tool that takes arguments describes them in its input schema. Each later slice adds the tools of its Area, behind the same Access checks. No tool reaches Health, and the backend refuses an Agent there even at Act ([ADR-0012](../adr/0012-health-is-checked-by-record.md)). The one tool for Meetings writes and reads nothing: no tool tells an Agent what is on the agenda, that there is a Meeting, or what was said in one ([ADR-0024](../adr/0024-an-agent-writes-on-the-agenda-and-learns-nothing-from-it.md)).
 
 ### How much an Agent may do
 
@@ -59,6 +60,16 @@ Every tool that takes arguments describes them in its input schema. Each later s
 - **It puts at most** 150 Items, 42 Meals and 20 Recipes there on one day (UTC), for the Agent of each Member. The limits of all tools come on top.
 - **A Recipe from a web page can hold sentences that are meant for the AI and not for the cook.** The tools tell the Agent that they are data, but no such label is certain ([ADR-0022](../adr/0022-an-agent-puts-things-on-the-list-and-reads-words-as-data.md)). Suggest is the level where a Parent looks at each change first.
 - **Forte Family does not check for allergies.** Read the package, also when an Agent says that something is free from it.
+
+### The agenda of the Family Meeting for an Agent
+
+- **A Parent turns it on:** on the Access page, set the Agent of a Member to Suggest or Act in Meetings. At See it does nothing there. A level from before there was this tool counts as Off, as in Food, with the same button. The Family Agent has no tool, whatever its level.
+- **Then say it:** "Put the summer holiday on the agenda for the Family Meeting." The Agent should first show you the text, and say that everyone will read it. It may forget that: with Suggest a Parent reads the text first.
+- **Everyone in the Family reads what it puts there**, Children too. The app says "An Agent put this on the agenda", and not whose. If you are the only one with an Agent, the others know. What the Parents should read first, write in the app.
+- **It tells you nothing of the agenda or of a Meeting.** Ask it what is on the agenda, when the Meeting is or what you decided: it does not know. It cannot change what it put there, or take it off. You can, in the app.
+- **It puts at most 20 things there in 7 days**, for the Agent of each Member. What waits for a Parent and what it sent twice count too. At most 30 of them wait there, and at Suggest at most 30 wait for a Parent: one more takes the place of the oldest. One that you change or give to the Parents is yours from then on, and takes one of your own 30 places.
+- **When an Agent put too much there:** from 5 on, the page of the agenda takes all of them off in one go. A Parent takes off those of every Agent, and a Member those of their own. One whose words the Member changed stays, and goes one by one.
+- **When an Agent put something bad there:** a Parent takes that one out of the Meeting, and can delete it then. The app does not say whose Agent it was, also not to a Parent. To stop it, set every Agent to Off in Meetings on the Access page, or to Suggest: then a Parent reads each thing first, and whose Agent sent it.
 
 ## Set it up for a deployment
 

@@ -57,11 +57,12 @@ const trained = async (f: Family, count: number) =>
 describe("every tool of an Agent", () => {
   it("runs through one door only", () => {
     expect(new Set(NAMES).size).toBe(NAMES.length);
-    expect(NAMES).toHaveLength(25);
+    expect(NAMES).toHaveLength(26);
     const files = (what: RegExp) => Object.keys(sources).filter((path) => what.test(sources[path])).sort();
     // What does a tool is named by the list of tools and by nothing else.
-    expect(files(/\binternal\s*\.\s*(mcpChores|mcpTraining|mcpFood)\b/)).toEqual(["mcpChores.ts", "mcpFood.ts", "mcpTraining.ts"]);
-    for (const path of ["mcpChores.ts", "mcpFood.ts", "mcpTraining.ts"]) expect([path, sources[path].match(/^(?!    (reads|changes): internal\.\w+\.\w+,$).*\binternal\s*\..*$/gm)]).toEqual([path, null]);
+    const own = ["mcpChores.ts", "mcpFood.ts", "mcpMeetings.ts", "mcpTraining.ts"];
+    expect(files(/\binternal\s*\.\s*(mcpChores|mcpTraining|mcpFood|mcpMeetings)\b/)).toEqual(own);
+    for (const path of own) expect([path, sources[path].match(/^(?!    (reads|changes): internal\.\w+\.\w+,$).*\binternal\s*\..*$/gm)]).toEqual([path, null]);
     // The endpoint asks who that is, and else only the door.
     expect([...new Set(sources["mcp.ts"].match(/\binternal\.\w+\.\w+/g))]).toEqual(["internal.mcpDoor.look", "internal.mcp.isMember"]);
     expect(sources["mcp.ts"].match(/\bctx\.run(Query|Mutation|Action)\b/g)).toHaveLength(2);
@@ -73,7 +74,7 @@ describe("every tool of an Agent", () => {
     const [file, does] = getFunctionName("reads" in tool ? tool.reads : tool.changes).split(":");
     const named = (words: string) => words.replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase());
     expect([named(name), named(name.replace(/^[a-z]+_/, ""))]).toContain(does);
-    expect(tool.area).toBe({ "mcp": undefined, "mcpChores": "choresAndRewards", "mcpFood": "food", "mcpTraining": "training" }[file]);
+    expect(tool.area).toBe({ "mcp": undefined, "mcpChores": "choresAndRewards", "mcpFood": "food", "mcpMeetings": "meetings", "mcpTraining": "training" }[file]);
   });
 
   it.each(NAMES)("%s counts in the one budget, and does nothing once that is used up", async (name) => {
@@ -110,7 +111,7 @@ describe("every tool of an Agent", () => {
     const f = await family("off");
     // The last one of all, so that each of them is looked at.
     await f.as.pat.mutation(api.access.set, { subject: { kind: "agent", memberId: f.ids.sam }, area: AREAS[AREAS.length - 1], level: "see" });
-    for (const { name } of TOOLS.filter(({ area }) => area)) expect(await refusal(use(f, CHILD, name))).toMatch(/^No Access to (Food|Training|Chores and Rewards)$/);
+    for (const { name } of TOOLS.filter(({ area }) => area)) expect(await refusal(use(f, CHILD, name))).toMatch(/^No Access to (Food|Training|Chores and Rewards|Meetings)$/);
     expect(await uses(f)).toEqual([]);
     for (const { name } of TOOLS.filter(({ area }) => !area)) await use(f, CHILD, name);
     expect(await uses(f)).toMatchObject([{ calls: 3 }]);

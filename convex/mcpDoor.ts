@@ -15,6 +15,7 @@ import type { AgentTool } from "./lib/mcp";
 import { hasUnknown, parseArguments } from "./lib/mcpArgs";
 import { CHORES_AND_REWARDS_TOOLS } from "./mcpChores";
 import { FOOD_TOOLS } from "./mcpFood";
+import { MEETING_TOOLS } from "./mcpMeetings";
 import { TRAINING_TOOLS } from "./mcpTraining";
 
 const WHO_AM_I = "who_am_i";
@@ -37,6 +38,7 @@ export const TOOLS: readonly AgentTool[] = [
   ...FOOD_TOOLS,
   ...CHORES_AND_REWARDS_TOOLS,
   ...TRAINING_TOOLS,
+  ...MEETING_TOOLS,
 ];
 
 const caller = { workosUserId: v.string(), area: v.optional(areaValidator) };
@@ -96,7 +98,7 @@ export const run = internalMutation({
     const tool = TOOLS.find((one) => one.name === name);
     if (!tool) throw new Error("No such tool");
     let ran: Ran;
-    if (tool.isStrict && hasUnknown(tool.inputSchema, parseArguments(json))) ran = { refused: NOT_KNOWN };
+    if (tool.isStrict && hasUnknown(tool.inputSchema, parseArguments(json))) ran = { refused: tool.notKnown ?? NOT_KNOWN };
     else {
       const args = tool.inputSchema ? { workosUserId, arguments: json } : { workosUserId };
       try {
@@ -106,7 +108,8 @@ export const run = internalMutation({
       }
     }
     // A change counts twice, because an open page reads about the same rows again then.
-    await endCall(ctx, memberId, turn, (await bytesOf(ctx)) * ("reads" in tool ? 1 : 2));
+    const took = (await bytesOf(ctx)) * ("reads" in tool ? 1 : 2);
+    await endCall(ctx, memberId, turn, "answer" in ran ? (tool.countsFor ?? took) : took);
     return ran;
   },
 });

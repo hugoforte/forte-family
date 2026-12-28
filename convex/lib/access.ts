@@ -85,7 +85,7 @@ const accessRow = async (ctx: Ctx, subjectKind: CallerKind, memberId: Id<"member
 // not know. So one in `access` is from before the tools, or from older code that ran again
 // after a revert, whose page says nothing of tools: it lets no Agent in until a Parent sets
 // it here.
-const SET_BEFORE_TOOLS: readonly Area[] = ["food"];
+const SET_BEFORE_TOOLS: readonly Area[] = ["food", "meetings"];
 const agentAreaRow = async (ctx: Ctx, memberId: Id<"members">, area: Area) =>
   await ctx.db
     .query("agentAreas")

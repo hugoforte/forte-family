@@ -4,6 +4,7 @@ import { useMutation } from "convex/react";
 import { parseLine } from "../../convex/lib/familyMeetingRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { userMessage } from "../lib/errors";
+import { byAgentText } from "../lib/meetings";
 import { cameOf, MakeTask, TaskForm, TaskMark, useActionHere } from "./MeetingTasks";
 import { linkTo, useCalls, useMeetingPage, useRoom } from "./meetingRoom";
 import { OnItsWay } from "./OnItsWay";
@@ -18,6 +19,11 @@ const Line = ({ kind, text }: Pick<ShownLine, "kind" | "text">) => (
     <span dir="auto">{text}</span>
   </>
 );
+
+export function ByAgent({ item }: { item: Pick<MeetingItem, "key" | "isWordless" | "isGone"> | undefined }) {
+  const text = byAgentText(item);
+  return text ? <p className="meta">{text}.</p> : null;
+}
 
 // In a Parents' Meeting, of what a Child wrote for the Parents, and of what was taken out of
 // the Family Meeting.

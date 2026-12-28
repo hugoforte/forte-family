@@ -71,7 +71,7 @@ What an Agent or Member may do in one Area: Off (nothing), See (read only), Sugg
 _Avoid_: Permission, right, scope
 
 **Proposal**:
-A change an Agent or Child asked for that waits until a Parent approves or declines it. In Health and in Meetings a Child can take back what they asked for while it waits. Either Parent may decide it, but one about a Parent's own Private Health record is seen and decided by that Parent alone.
+A change an Agent or Child asked for that waits until a Parent approves or declines it. In Health and in Meetings a Child can take back what they asked for while it waits, and in Meetings also what their Agent asked for. A Parent decides what their own Agent asked for, as any other. Either Parent may decide it, but one about a Parent's own Private Health record is seen and decided by that Parent alone.
 _Avoid_: Suggestion, request, pending change
 
 **Earlier Version**:
@@ -303,7 +303,7 @@ A time the Family, or the Parents, sit down together, with an agenda, a Transcri
 _Avoid_: Check-in, sync
 
 **Family Meeting**:
-The weekly Meeting of every Member. A Parent sets its day of the week and its time, by the clock of the Family, and can leave a week out. Any Member with Access to Meetings writes on its agenda. In Meetings, Access is checked together with who wrote an Agenda Item and who sees it, a Child changes only their own, and no Agent opens any. While it is under way one Member **leads**: whoever started it, until somebody else takes over. That Member says what comes next and ends it, and has no say over what others wrote. Every Member sees the same of it, and nobody that something is for the Parents first. A past Meeting stays for every Member with Access, and only a Parent changes or deletes it.
+The weekly Meeting of every Member. A Parent sets its day of the week and its time, by the clock of the Family, and can leave a week out. Any Member with Access to Meetings writes on its agenda. In Meetings, Access is checked together with who wrote an Agenda Item and who sees it, a Child changes only their own, and no Agent opens any: the Agent of a Member puts something there and learns nothing from it. While it is under way one Member **leads**: whoever started it, until somebody else takes over. That Member says what comes next and ends it, and has no say over what others wrote. Every Member sees the same of it, and nobody that something is for the Parents first. A past Meeting stays for every Member with Access, and only a Parent changes or deletes it.
 _Avoid_: Family council, chair, host
 
 **Parents' Meeting**:
@@ -311,7 +311,7 @@ A Meeting of the Parents only, about what is for the Parents first. It goes as a
 _Avoid_: Adults' meeting
 
 **Agenda Item**:
-One thing a Meeting means to discuss, including "how we improve as a family". A Member writes it in one line, and says who sees it. One **for everyone** has no name for anybody. One for **the Parents first** is seen by the Parents, with who wrote it, and by that Member, and nobody else sees that it is there. It is open until it was **talked about**. A Parent can **take it out** to talk about it first: then only the Parents and whoever wrote it see it, and the Parents see no name.
+One thing a Meeting means to discuss, including "how we improve as a family". A Member writes it in one line, and says who sees it. One **for everyone** has no name for anybody. What a Member's Agent puts there is always for everyone, and says that an Agent did it and not whose. One for **the Parents first** is seen by the Parents, with who wrote it, and by that Member, and nobody else sees that it is there. It is open until it was **talked about**. A Parent can **take it out** to talk about it first: then only the Parents and whoever wrote it see it, and the Parents see no name.
 _Avoid_: Topic, point, issue, conflict, complaint
 
 **Standing Item**:

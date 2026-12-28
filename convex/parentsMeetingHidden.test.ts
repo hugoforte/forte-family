@@ -124,6 +124,7 @@ const SENDS: Record<string, (w: World) => Args[]> = {
   "meetings.change": () => [{ key: "c-sam-first", version: 1, text: "new-word", shownTo: "parents" }, { key: "c-sam-first", version: 1, text: "new-word", shownTo: "everyone" }, { key: "g-pat-secret", version: 1, text: "x", shownTo: "everyone" }, { key: "h-pat-moved", version: 1, text: "x", shownTo: "everyone" }],
   "meetings.takeOff": () => [{ key: "c-sam-first", version: 1 }, { key: "g-pat-secret", version: 1 }, { key: "h-pat-moved", version: 1 }],
   "meetings.move": () => [{ key: "c-sam-first", version: 1, deed: "settle" }, { key: "g-pat-secret", version: 1, deed: "settle" }, { key: "h-pat-moved", version: 1, deed: "talked" }],
+  "meetings.clearAgents": () => [{ items: ["a-sam-all", "c-sam-first", "d-sam-apart", "g-pat-secret", "h-pat-moved"].map((key) => ({ key, version: 1 })) }],
   "meetings.setDay": () => [{ weekday: 0, minutes: 60, timeZone: "UTC", version: 0 }],
   "meetings.clearDay": () => [{ version: 1 }],
   "meetings.leaveOut": () => [{ day: TODAY, isLeftOut: true }],
