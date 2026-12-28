@@ -415,6 +415,9 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
     await page.getByRole("button", { name: how, exact: true }).click();
   };
 
+  // A run that broke off may have left a part of the week ahead off.
+  await parent.goto("/meetings/parts");
+  await parent.getByRole("checkbox", { name: "The next 7 days" }).setChecked(true);
   for (const page of [parent, child]) await page.goto("/meetings");
   await putOnAgenda(child, one, "for everyone");
   await putOnAgenda(parent, two, "for everyone");
@@ -461,6 +464,7 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await written(child, fromParent).getByRole("button", { name: "Make a Task" }).click();
   const makes = child.getByRole("form", { name: "Make a Task" });
   await makes.getByRole("button", { name: /^Sam( Example)?$/ }).click();
+  await makes.getByRole("button", { name: "Tomorrow" }).click();
   await expectPhoneLayout(child);
   await makes.getByRole("button", { name: "Add the Task" }).click();
   await expect(child.getByText(/^It is a Task for Sam Example, by /)).toBeVisible();
@@ -487,6 +491,40 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await expect(child.getByText("You are looking at something else.")).toBeVisible();
   await expect(written(child, late)).toHaveCount(1);
   await expect(at(parent)).toHaveText(two);
+
+  // The week ahead: the Parent's phone shows what the Child's does, and nothing sent for it
+  // says whose a Task is.
+  await go(parent, "The week ahead");
+  await child.getByRole("button", { name: "Back to where we are" }).click();
+  const coming = (page: Page) => page.getByRole("list", { name: "The next 7 days" });
+  for (const page of [parent, child]) {
+    await expect(at(page)).toHaveText("The week ahead");
+    await expect(coming(page).getByRole("listitem").filter({ hasText: fromParent })).toHaveText(`${fromParent}For tomorrow`);
+    await expect(page.locator("[data-part]").filter({ hasText: "Is something missing?" })).toBeVisible();
+    await expectPhoneLayout(page);
+  }
+  // Other tests change the Tasks and the list meanwhile.
+  await expect(async () => {
+    const [ofParent, ofChild] = await Promise.all([parent, child].map((page) => page.locator("[data-part]").allInnerTexts()));
+    expect(ofParent).toEqual(ofChild);
+  }).toPass();
+  for (const frames of [toParent, toChild]) expect(sentOf(frames, fromParent, "title").map((task) => Object.keys(task).sort().join())).toContain("dueDay,id,title");
+  // Its links lead back to the Meeting.
+  await child.getByRole("link", { name: "Go to the Shopping List" }).click();
+  await expect(child.getByRole("heading", { level: 1, name: "Shopping List" })).toBeVisible();
+  await child.getByRole("link", { name: "Back to Family Meeting" }).click();
+  // A Parent turns a part off, and it goes from the other phone.
+  await parent.goto("/meetings/parts");
+  const part = parent.getByRole("checkbox", { name: "The next 7 days" });
+  await part.setChecked(false);
+  await expect(parent.getByText("Saved.")).toBeVisible();
+  await expect(child.locator("[data-part]").filter({ hasText: "Is something missing?" })).toBeVisible();
+  await expect(coming(child)).toHaveCount(0);
+  await part.setChecked(true);
+  await expect(coming(child)).toContainText(fromParent);
+  await parent.goto("/meetings/now");
+  await go(parent, two);
+  await expect(at(child)).toHaveText(two);
 
   // The Child takes the lead, and ends it.
   await child.getByRole("button", { name: "I lead now" }).click();

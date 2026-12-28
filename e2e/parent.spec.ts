@@ -126,12 +126,13 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
   // It loads the app once for each page.
   test.slow();
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/food/paste", "/food/recipes", "/food/plan", "/food/plan/week", "/meetings", "/meetings/day", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/food/paste", "/food/recipes", "/food/plan", "/food/plan/week", "/meetings", "/meetings/day", "/meetings/parts", "/proposals", "/family", "/access", "/theme"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
-    // Access, the Projects, what is to buy, the Recipes and the forms to add an
-    // Observation, to paste a list and for the day of the Family Meeting.
-    const form = page.getByRole("form", { name: /^(Add an Observation|Bring in a list|Paste a list|Day of the Meeting)$/ });
+    // Access, the Projects, what is to buy, the Recipes, the forms to add an
+    // Observation, to paste a list and for the day of the Family Meeting, and what
+    // that shows.
+    const form = page.getByRole("form", { name: /^(Add an Observation|Bring in a list|Paste a list|Day of the Meeting)$/ }).or(page.getByRole("group", { name: "What it shows" }));
     const list = page.getByRole("list", { name: /^(Projects|To buy|Recipes)$/ });
     if (path === "/meetings") await expect(page.getByRole("heading", { level: 2, name: "On the agenda" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2 }).or(page.getByLabel("Whose Access")).or(list).or(form).first()).toBeVisible();
