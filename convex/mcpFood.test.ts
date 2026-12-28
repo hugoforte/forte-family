@@ -319,7 +319,7 @@ describe("the Meal Plan to an Agent", () => {
     expect(await plan(f)).toEqual([expect.stringMatching(/^0 dinner Tacos/)]);
   });
 
-  it("takes the same food for other people for a change, and nobody named for nothing said", async () => {
+  it("takes the same food for other people for a change, and so an empty list, which is everyone", async () => {
     const f = await family();
     const stew = { date: MON, food: "Stew", for: ["Sam"], servings: 1 };
     expect(await use(f, PARENT, "plan_meal", stew)).toMatchObject({ status: "not planned", there: "Stew" });
@@ -327,7 +327,18 @@ describe("the Meal Plan to an Agent", () => {
     await decideAll(f);
     const { meals } = await f.as.pat.query(api.meals.days, { first: TODAY });
     expect(meals).toMatchObject([{ name: "Stew", eaters: [{ name: "Sam" }], servings: 1 }]);
-    for (const names of [undefined, []]) expect(await use(f, PARENT, "plan_meal", { date: MON, food: "Stew", for: names })).toMatchObject({ status: "unchanged" });
+    for (const names of [undefined, null]) expect(await use(f, PARENT, "plan_meal", { date: MON, food: "Stew", for: names })).toMatchObject({ status: "unchanged" });
+    // For how many, and still for whom it was.
+    await use(f, PARENT, "plan_meal", { date: MON, food: "Stew", servings: 5, insteadOf: "Stew" });
+    await decideAll(f);
+    expect((await f.as.pat.query(api.meals.days, { first: TODAY })).meals).toMatchObject([{ name: "Stew", eaters: [{ name: "Sam" }], servings: 5 }]);
+    const everyone = { date: MON, food: "Stew", for: [] };
+    expect(await use(f, PARENT, "plan_meal", everyone)).toMatchObject({ status: "not planned" });
+    expect(await use(f, PARENT, "plan_meal", { ...everyone, insteadOf: "Stew" })).toMatchObject({ status: "proposed" });
+    expect(await waiting(f)).toEqual([expect.stringMatching(/for everyone/)]);
+    await decideAll(f);
+    expect((await f.as.pat.query(api.meals.days, { first: TODAY })).meals).toMatchObject([{ name: "Stew", eaters: [] }]);
+    expect(await use(f, PARENT, "plan_meal", everyone)).toMatchObject({ status: "unchanged" });
   });
 
   it("asks for a Child once, however often the call comes, and again after a no", async () => {
@@ -382,7 +393,12 @@ describe("the Recipes to an Agent", () => {
 
   it("never say that one is safe, and tell an Agent not to", async () => {
     const f = await family();
-    const answers = [await use(f, PARENT, "find_recipes"), await use(f, PARENT, "get_recipe", { recipeId: f.recipeId }), await use(f, PARENT, "add_recipe", { name: "Soup", ingredients: ["1 leek"] })];
+    const soup = { name: "Soup", ingredients: ["1 leek"] };
+    const answers = [await use(f, PARENT, "find_recipes"), await use(f, PARENT, "get_recipe", { recipeId: f.recipeId }), await use(f, PARENT, "add_recipe", soup), await use(f, PARENT, "add_recipe", soup)];
+    // One that waits, and that is asked for again.
+    await setAgent(f, "suggest");
+    for (let i = 0; i < 2; i++) answers.push(await use(f, PARENT, "add_recipe", { ...soup, name: "Pie" }));
+    expect(answers.map(({ status }) => status)).toEqual([undefined, undefined, "done", "unchanged", "proposed", "proposed"]);
     for (const { allergies } of answers) expect(allergies).toMatch(/^Forte Family does not check for allergies\. Never say that a Recipe is safe .*read the package\.$/);
     for (const name of ["find_recipes", "get_recipe"]) expect(toolsOf(f, PARENT).find((tool) => tool.name === name)!.description).toContain("does not check for allergies");
   });

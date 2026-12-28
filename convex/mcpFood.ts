@@ -225,18 +225,18 @@ export const mealPlan = internalQuery({
 const FIXED = new Map<unknown, Food>([["leftovers", { kind: "leftovers" }], ["eating out", { kind: "eatingOut" }]]);
 const NOT_A_NAME = "Each name in for is that of one Member: list_members has them";
 
-async function eatingOf(ctx: QueryCtx, names: unknown, servings: unknown): Promise<Eating | undefined> {
-  if (names === undefined && servings === undefined) return undefined;
-  const asked = names ?? [];
-  if (!Array.isArray(asked)) throw new ConvexError(NOT_A_NAME);
+// Who eats and for how many, or undefined when nothing of it is said. No names are
+// everyone. For how many alone says nothing of who, so that stays as it is there.
+async function eatingOf(ctx: QueryCtx, names: unknown, servings: unknown, there: Eating = {}): Promise<Eating | undefined> {
+  if (names === undefined || names === null) return servings === undefined || servings === null ? undefined : parseEating({ eaters: there.eaters, servings });
+  if (!Array.isArray(names)) throw new ConvexError(NOT_A_NAME);
   const members = await allMembers(ctx);
-  const eaters = asked.map((name) => {
+  const eaters = names.map((name: unknown) => {
     const called = members.filter((member) => typeof name === "string" && wordsOf(member.name.trim()) === wordsOf(name.trim()));
     if (called.length !== 1) throw new ConvexError(NOT_A_NAME);
     return called[0]._id;
   });
-  const eating = parseEating({ eaters, servings });
-  return isSameEating(eating, {}) ? undefined : eating;
+  return parseEating({ eaters, servings });
 }
 
 export const planMeal = internalMutation({
@@ -247,11 +247,11 @@ export const planMeal = internalMutation({
     const decision = await requireAccess(ctx, agent, "food", askAsMeal(agent, "plan"));
     const place = parsePlace({ day: parseDay(date, DATE_FORMAT), slot: meal });
     const food = parseFood((typeof words === "string" && FIXED.get(wordsOf(words.trim()))) || { kind: "words", words });
-    const who = await eatingOf(ctx, names, servings);
     const recipe = food.kind === "words" ? await recipeCalled(ctx, food.words) : null;
     const planned = { meal: placeInWords(place), food: words };
 
     const there = await readMeal(ctx, agent, place);
+    const who = await eatingOf(ctx, names, servings, there?.who);
     if (there && isSameFood(there.food, recipe ? { kind: "recipe", recipeId: recipe._id } : food) && (who === undefined || isSameEating(there.who, who))) {
       return { status: "unchanged", ...planned, note: "This was planned there already. Nothing changed." };
     }
@@ -312,12 +312,13 @@ export const addRecipe = internalMutation({
     const agent = await agentWithRead(ctx, workosUserId);
     const decision = await requireAccess(ctx, agent, "food", askAsRecipe(askerOf(agent), "add"));
     const args = { name, servings: typeof servings === "number" ? String(servings) : servings, time, ingredients: linesOf(ingredients), steps: linesOf(steps) };
-    if (decision === "propose" && (await isAskedAlready(ctx, agent, "recipe.add", args))) return { status: "proposed", note: WAITED };
+    const allergies = NO_ALLERGIES;
+    if (decision === "propose" && (await isAskedAlready(ctx, agent, "recipe.add", args))) return { status: "proposed", note: WAITED, allergies };
     const wasThere = typeof name === "string" && (await recipeCalled(ctx, name)) !== null;
     const { status, recipeId } = await addOne(ctx, agent, args);
-    if (wasThere) return { status: "unchanged", recipeId, note: "This Recipe was saved already, just as it is here." };
+    if (wasThere) return { status: "unchanged", recipeId, note: "This Recipe was saved already, just as it is here.", allergies };
     await countUse(ctx, agent.member._id, { recipesAdded: 1 });
-    return status === "proposed" ? { status, note: WAITS } : { status: "done", recipeId, allergies: NO_ALLERGIES };
+    return status === "proposed" ? { status, note: WAITS, allergies } : { status: "done", recipeId, allergies };
   },
 });
 
@@ -376,7 +377,7 @@ export function foodTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
           date: date("The day."),
           meal: { type: "string", enum: [...SLOTS], description: "dinner when left out." },
           food: str("What there is to eat: the name of a Recipe as find_recipes has it, other words, or leftovers or eating out."),
-          for: { type: "array", items: { type: "string" }, description: "Who eats, by their names from list_members, if not everyone." },
+          for: { type: "array", items: { type: "string" }, description: "Who eats, by their names from list_members, if not everyone. An empty list is everyone." },
           servings: { type: "integer", minimum: 1, maximum: MAX_SERVED, description: "For how many it is cooked, if the person said so." },
           insteadOf: str("Only when the person wants to replace what is planned there: its name, as the answer had it."),
         },
