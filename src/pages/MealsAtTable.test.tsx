@@ -9,7 +9,7 @@ import { decideMeal } from "../../convex/lib/mealRules";
 import { mayTick } from "../../convex/lib/shoppingRules";
 import { day, kitchen, meal, mealElsewhere, planElsewhere, recipeMeal, startKitchen } from "../test/mealBackend";
 import * as meetings from "../test/meetingBackend";
-import { agenda, set, startAgenda } from "../test/meetingBackend";
+import { agenda, set, startAgenda, stored } from "../test/meetingBackend";
 import * as food from "../test/shoppingBackend";
 import { recipe, shop, viewerNow } from "../test/shoppingBackend";
 import { dana, mia, theo } from "../test/taskBackend";
@@ -382,6 +382,17 @@ describe("without a connection, on the page of the agenda", () => {
     await plan(/^Plan dinner on Tuesday/, "Waffles");
     expect([...document.querySelectorAll(".lost-msg")].map((one) => one.textContent)).toEqual(["Not sent yet: there is no connection. It is sent as soon as there is one: keep this page open."]);
     await go();
+  });
+});
+
+describe("the way through the Meeting", () => {
+  it("comes to the days also when the Meals are all there is of the week ahead", async () => {
+    startAgenda([stored("a", "A later bedtime", { addedBy: "mia" })], { meetings: [{ ...MEETING, current: "a" }], week: WEEK_NOW });
+    show(theo);
+    expect(screen.getByText("Next: The week ahead")).toBeInTheDocument();
+    expect(part()).toBeNull();
+    await press("We talked about it");
+    expect(rows()).toHaveLength(8);
   });
 });
 
