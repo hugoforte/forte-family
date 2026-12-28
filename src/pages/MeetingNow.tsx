@@ -258,7 +258,7 @@ function AddLine({ meeting, place, isWordless, mayMake }: { meeting: string; pla
         />
       </label>
       {problem?.at === "line" && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
-      <div className="btn-row">
+      <div className="btn-row by-words">
         {!isWordless && (
           <button type="button" onClick={() => add("minute")} className="btn btn-secondary">
             Add it

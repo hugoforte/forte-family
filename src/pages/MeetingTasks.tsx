@@ -159,7 +159,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
         <span>{TITLE}</span>
         {/* No longest length here, which would cut off without a word what the line says. */}
         <textarea
-          rows={2}
+          rows={3}
           dir="auto"
           value={typed.title}
           onChange={(e) => type({ title: e.target.value })}
@@ -183,7 +183,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
         </p>
       )}
       {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
-      <div className="btn-row">
+      <div className="btn-row by-words">
         {!isOver && (
           <button type="submit" aria-disabled={saving || !isKnown} className="btn btn-primary">
             {saving ? "Saving…" : !isKnown ? "Loading…" : asks ? "Ask for the Task" : "Add the Task"}

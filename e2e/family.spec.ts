@@ -520,12 +520,13 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await expect(child.getByText("Done by Sam Example")).toBeVisible();
   await child.goto("/meetings");
   await expect(done).toContainText(fromParent);
-  // Who reads for whom a Task is does not read how it stands.
-  const [forWhom, stands] = [sentOf(toParent, fromParent, "title"), sentOf(toChild, fromParent, "title").filter((task) => "stands" in task)];
-  expect(forWhom.length).toBeGreaterThan(0);
-  expect(stands.length).toBeGreaterThan(0);
-  for (const task of forWhom) expect(Object.keys(task)).not.toContain("stands");
-  for (const task of stands) expect(Object.keys(task)).not.toContain("who");
+  // What says for whom a Task is does not say how it stands, on no phone.
+  for (const frames of [toParent, toChild]) {
+    const sent = sentOf(frames, fromParent, "title");
+    expect(sent.filter((task) => "who" in task).length).toBeGreaterThan(0);
+    expect(sent.filter((task) => "who" in task && "stands" in task)).toEqual([]);
+  }
+  expect(sentOf(toChild, fromParent, "title").filter((task) => "stands" in task).length).toBeGreaterThan(0);
 
   // What is kept of it, and a Parent who puts all of it back.
   await parent.getByRole("link", { name: "What we wrote down" }).click();
