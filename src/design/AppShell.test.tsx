@@ -12,8 +12,8 @@ const state = vi.hoisted(() => ({
   // What proposals:pending answers, or throws.
   pending: undefined as { entries: unknown[]; more: boolean } | Error | undefined,
   asked: [] as string[],
-  // What family:get answers.
-  family: undefined as { name: string; theme?: string } | undefined,
+  // What family:get answers, or throws.
+  family: undefined as { name: string; theme?: string } | Error | undefined,
   // What health:people answers: nobody for a Member with Health Off.
   people: undefined as unknown[] | undefined,
   // What calendar:isShown answers, or throws.
@@ -31,9 +31,8 @@ vi.mock("convex/react", async () => {
   const useQuery = (query: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(query);
     state.asked.push(name);
-    if (name === "family:get") return state.family;
     if (name === "health:people") return state.people;
-    const answer = { "proposals:pending": state.pending, "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks, "shopping:isShown": state.hasFood, "meetings:isShown": state.hasMeetings, "notes:isShown": state.hasNotes }[name];
+    const answer = { "family:get": state.family, "proposals:pending": state.pending, "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks, "shopping:isShown": state.hasFood, "meetings:isShown": state.hasMeetings, "notes:isShown": state.hasNotes }[name];
     if (answer instanceof Error) throw answer;
     return answer;
   };
@@ -531,6 +530,39 @@ describe("the theme", () => {
     showAt("/", { ...sam, theme: "rooms" });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(kept()).toBe("rooms");
+    await waitFor(() => expect(state.order).toContain("signOut"));
+    expect(kept()).toBe("sticker-chart");
+  });
+
+  it("is the Family's as it last came, and never the Member's, when it fails before the sign-out", async () => {
+    state.forget.mockResolvedValue(true);
+    const at = (viewer: typeof sam) => (
+      <MemoryRouter>
+        <AppShell viewer={viewer}>
+          <p>Page</p>
+        </AppShell>
+      </MemoryRouter>
+    );
+    const own = { ...sam, theme: "rooms" };
+    state.family = { name: "Marlowe Family", theme: "fridge-door" };
+    const { rerender } = render(at(own));
+    state.family = { name: "The Marlowes", theme: "family-binder" };
+    rerender(at({ ...own }));
+    state.family = new Error("Server Error");
+    rerender(at({ ...own }));
+    expect(screen.getByText("The Marlowes")).toBeInTheDocument();
+    expect(kept()).toBe("rooms");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(state.order).toContain("signOut"));
+    expect(kept()).toBe("family-binder");
+  });
+
+  it("is the first one after a sign-out when the Family's never came", async () => {
+    state.forget.mockResolvedValue(true);
+    state.family = new Error("Server Error");
+    showAt("/", { ...sam, theme: "rooms" });
+    expect(kept()).toBe("rooms");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(state.order).toContain("signOut"));
     expect(kept()).toBe("sticker-chart");
   });

@@ -106,11 +106,15 @@ function backFrom(pathname: string, state: unknown, isParent: boolean): Back | u
 }
 const toParents = (at?: string): Back => ({ to: PARENTS_PATH, label: "Meetings", ...(at && { state: { at } }) });
 
+// The Family as it last came, which stays when it fails later: a sign-out needs its theme.
 // Not useQuery, which throws: the menu, the page and what is typed would go for want of a name.
 const FAMILY: RequestForQueries = { family: { query: api.family.get, args: {} } };
-function useFamily() {
-  const family = useQueries(FAMILY).family as FunctionReturnType<typeof api.family.get> | Error | undefined;
-  return family instanceof Error ? undefined : family;
+type Family = FunctionReturnType<typeof api.family.get>;
+function useFamily(): Family | undefined {
+  const family = useQueries(FAMILY).family as Family | Error | undefined;
+  const last = useRef<Family>(undefined);
+  if (family !== undefined && !(family instanceof Error)) last.current = family;
+  return last.current;
 }
 
 // Phone first: one column, with the navigation as a tab bar at the bottom.
