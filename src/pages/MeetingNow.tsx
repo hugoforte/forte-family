@@ -9,9 +9,9 @@ import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { minutesSoFar, placeName } from "../lib/meetings";
 import { LeftOver, Lines } from "./MeetingLines";
-import { LeftTask, LookBack, MakeTask, TaskForm, TaskMark, TaskNews, useActionHere, WhoDoesWhat } from "./MeetingTasks";
+import { LeftTask, LookBack, MakeTask, NoWords, TaskForm, TaskMark, TaskNews, useActionHere, WhoDoesWhat } from "./MeetingTasks";
 import { MEETINGS_PATH, useAgenda } from "./openAgenda";
-import { goesWith, keepNoWordsAsk, ONE_FORM, pastPath, useMeeting, useMeetingForms, useOpenAction, type Goes, type LookedBack, type MeetingNow as Now, type MeetingTasks } from "./openMeeting";
+import { goesWith, ONE_FORM, pastPath, useMeeting, useMeetingForms, useOpenAction, type Goes, type LookedBack, type MeetingNow as Now, type MeetingTasks } from "./openMeeting";
 import { ScreenOn } from "./ScreenOn";
 
 // The Family Meeting that is under way. Whoever leads moves it on with one thumb, and every
@@ -285,11 +285,8 @@ type OptionsProps = { now: Now; isParent: boolean; place: string; isTalked: bool
 function Options({ now, isParent, place, isTalked, isWordless, hasLines, goes }: OptionsProps) {
   const { run, running, problem } = useMeeting();
   const [isOpen, setIsOpen] = useState(false);
-  const keepNoWords = useMutation(api.familyMeeting.keepNoWords);
   const bringBack = useMutation(api.familyMeeting.bringBack);
-  const args = { meeting: now.id, item: place };
   if (!now.youLead || isWordless) return null;
-  const press = (what: string, send: () => Promise<{ status: string }>) => void run({ at: "item", what }, send);
   return (
     <>
       <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)} className="btn btn-quiet btn-accent btn-inline">
@@ -299,16 +296,14 @@ function Options({ now, isParent, place, isTalked, isWordless, hasLines, goes }:
         <div role="group" aria-label="Options" className="section">
           {isParent ? (
             <>
-              <button type="button" aria-disabled={running !== null || !goes} aria-describedby="no-words" onClick={() => goes && window.confirm(keepNoWordsAsk(goes)) && press("words", () => keepNoWords({ ...args, tasks: goes.tasks.map(({ id }) => id) }))} className="btn btn-danger btn-inline">
-                {running?.what === "words" ? "Saving…" : goes ? "Keep no words of this" : "Loading…"}
-              </button>
-              <p id="no-words" className="meta">What it says, its lines and the Tasks that came of them are deleted. Decisions stay, with theirs.</p>
+              <NoWords at="item" meeting={now.id} item={place} goes={goes} help="no-words" />
+              <p id="no-words" className="meta">What it says and its lines are deleted. Decisions stay, with their Tasks.</p>
             </>
           ) : (
             <p className="meta">Should no words of this stay? Ask a Parent: a Parent who leads can delete them, and any Parent once the Meeting is over.</p>
           )}
           {isTalked && !hasLines && (
-            <button type="button" aria-disabled={running !== null} onClick={() => press("back", () => bringBack(args))} className="btn btn-secondary btn-inline">
+            <button type="button" aria-disabled={running !== null} onClick={() => void run({ at: "item", what: "back" }, () => bringBack({ meeting: now.id, item: place }))} className="btn btn-secondary btn-inline">
               {running?.what === "back" ? "Saving…" : "We did not talk about it"}
             </button>
           )}

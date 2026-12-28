@@ -229,7 +229,7 @@ describe("whoever leads", () => {
     confirm.mockReturnValue(false);
     await press("Keep no words of this");
     expect(calls("keepNoWords")).toEqual([]);
-    expect(confirm).toHaveBeenLastCalledWith("Delete for good what this says, and its lines? Decisions under it stay. The Backups of the app still have it for up to 30 nights.");
+    expect(confirm).toHaveBeenLastCalledWith("Delete for good what this says, and its lines? Decisions under it stay, with their Tasks. Other things can still have its words: a Task that not everyone sees, a Chore, the next Task of one that repeats, and an old title in the Activity. The Backups of the app still have it for up to 30 nights.");
     confirm.mockReturnValue(true);
     await press("Keep no words of this");
     expect(at()).toBe("Something we talked about");

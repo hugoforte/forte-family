@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import type { AccessLevel, Decision } from "../../convex/lib/accessRules";
-import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, mayChangeLine, parseLine, START, type LineKind } from "../../convex/lib/familyMeetingRules";
+import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, lookBackSince, mayChangeLine, parseLine, START, type LineKind } from "../../convex/lib/familyMeetingRules";
 import { isForEveryone, type MeetingDays, type Viewer } from "../../convex/lib/meetingRules";
 import { parseTask } from "../../convex/lib/taskRules";
 import type { Stored } from "./meetingBackend";
@@ -23,8 +23,12 @@ const newest = ({ meetings }: Held) => [...meetings].sort((a, b) => b.startedAt 
 const actionsOf = ({ actions }: Held, id: string) => actions.filter(({ meeting, shownTo }) => meeting === id && shownTo !== "owner");
 const placeOf = (held: Held, { line, place }: StoredAction) => place ?? held.lines.find(({ key }) => key === line)?.place ?? "";
 const isEmpty = (held: Held, id: string) => ![...held.dealt, ...held.lines, ...actionsOf(held, id)].some(({ meeting }) => meeting === id);
-const lastOver = (held: Held) => [...held.meetings].sort((a, b) => b.startedAt - a.startedAt).find((one) => !isOn(one) && !isEmpty(held, one.id));
 const agreedIn = (held: Held, id: string) => actionsOf(held, id).filter(({ isAsked }) => !isAsked);
+function lookedBackAt(held: Held) {
+  const over = held.meetings.filter((one) => !isOn(one) && !isEmpty(held, one.id)).sort((a, b) => a.startedAt - b.startedAt);
+  const last = over.at(-1);
+  return over.filter(({ startedAt, id }) => startedAt >= lookBackSince(last!.startedAt, Date.now()) && agreedIn(held, id).length > 0);
+}
 const mayAdd = (level: AccessLevel): Decision => (level === "act" ? "allow" : level === "suggest" ? "propose" : "refuse");
 
 function meetingOf(held: Held, id: unknown): StoredMeeting {
@@ -59,10 +63,10 @@ export function answerOfHeld(held: Held, viewer: Viewer, nameOf: Names, what: st
     return { id, startedAt, lastChangeAt, step, ...(leader && { leader }), youLead: last.leaderId === viewer.memberId, mayWrite, ...(isThere && { at: last.current }), items };
   }
   if (what === "lookBack") {
-    const over = lastOver(held);
-    const agreed = over ? agreedIn(held, over.id) : [];
-    if (!over || agreed.length === 0 || held.tasksLevel === "off") return null;
-    return { startedAt: over.startedAt, tasks: agreed.map(({ id, title, stands = "open", dueDay }) => ({ id, title, stands, ...(stands === "open" && { dueDay }) })) };
+    const over = lookedBackAt(held);
+    const agreed = over.flatMap(({ id }) => agreedIn(held, id));
+    if (agreed.length === 0 || held.tasksLevel === "off") return null;
+    return { startedAt: over[0].startedAt, ...(over.length > 1 && { isSeveral: true }), tasks: agreed.map(({ id, title, stands = "open", dueDay }) => ({ id, title, stands, ...(stands === "open" && { dueDay }) })) };
   }
   if (what === "tasks") {
     if (held.tasksLevel === "off" || !held.meetings.some(({ id }) => id === args.meeting)) return null;
@@ -84,7 +88,7 @@ export function answerOfHeld(held: Held, viewer: Viewer, nameOf: Names, what: st
   };
 }
 
-type Sent = { meeting: string; key: string; place: string; item: string; to?: string; step: number; isTalked: boolean; version: number; keepsItems: boolean; line: string; task: string; tasks: string[] };
+type Sent = { meeting: string; key: string; place: string; item: string; to?: string; step: number; isTalked: boolean; version: number; keepsItems: boolean; line: string; task: string; tasks: string[]; keepsTasks: boolean };
 let started = 0;
 
 // Changes `held` in its place, and gives back what the server would answer.
@@ -97,7 +101,7 @@ export function changeHeld(held: Held, viewer: Viewer, what: string, args: Sent)
     const last = newest(held);
     if (last && isOn(last)) return ALREADY;
     if (last && goesOn(last, now)) change(last.id, { endedAt: undefined, leaderId: viewer.memberId, lastChangeAt: now, step: last.step + 1 });
-    else held.meetings = [...held.meetings, { id: `meeting${++started}`, startedAt: now, lastChangeAt: now, leaderId: viewer.memberId, current: agreedIn(held, lastOver(held)?.id ?? "").length > 0 ? LOOK_BACK : following(agendaOf(held, ""), START), step: 1 }];
+    else held.meetings = [...held.meetings, { id: `meeting${++started}`, startedAt: now, lastChangeAt: now, leaderId: viewer.memberId, current: lookedBackAt(held).length > 0 ? LOOK_BACK : following(agendaOf(held, ""), START), step: 1 }];
     return DONE;
   }
   const meeting = meetingOf(held, args.meeting);
@@ -171,7 +175,9 @@ export function changeHeld(held: Held, viewer: Viewer, what: string, args: Sent)
     const goes = actionsOf(held, id).filter((one) => placeOf(held, one) === args.item && !held.lines.some(({ key, kind }) => key === one.line && kind === "decision"));
     const named = goes.filter(({ isAsked }) => !isAsked).map((one) => one.id);
     if (JSON.stringify(named) !== JSON.stringify(args.tasks)) throw new ConvexError("The Tasks that came of this changed since. Look at it again");
-    held.actions = held.actions.filter((one) => !goes.includes(one));
+    if (!args.keepsTasks) held.actions = held.actions.filter((one) => !goes.includes(one));
+    // Where it stood, once its line is gone.
+    else held.actions = held.actions.map((one) => (goes.includes(one) ? { ...one, place: args.item } : one));
     held.lines = held.lines.filter(({ place, kind }) => place !== args.item || kind === "decision");
     held.dealt = held.dealt.map((one) => (one.key === args.item ? { meeting: one.meeting, key: one.key, text: "", isWordless: true } : one));
     return DONE;

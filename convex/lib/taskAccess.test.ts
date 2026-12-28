@@ -44,7 +44,7 @@ describe("the way to a table of Tasks", () => {
     // The Family Meeting asks for what everyone sees, and adds by the rules of Tasks.
     expect(importers("meetingTasks").sort()).toEqual(["lib/familyMeeting.ts", "lib/tasks.ts"]);
     expect(sources["lib/meetingTasks.ts"].match(/import \{([^}]*)\} from "\.\/taskAccess"/)?.[1].trim()).toBe("taskForEveryone, type TaskForEveryone");
-    expect(sources["lib/familyMeeting.ts"].match(/import \{([^}]*)\} from "\.\/taskAccess"/)?.[1].trim()).toBe("mayAddTasks, NO_SUCH_TASK");
+    expect(sources["lib/familyMeeting.ts"].match(/import \{([^}]*)\} from "\.\/taskAccess"/)?.[1].trim()).toBe("mayAddTasks, NO_SUCH_TASK, type TaskForEveryone");
     expect(importers("taskAccess").sort()).toEqual(["lib/familyMeeting.ts", "lib/meetingTasks.ts", "lib/projectTemplates.ts", "lib/projects.ts", "lib/taskImports.ts", "lib/taskReminders.ts", "lib/tasks.ts", "projectTemplates.ts", "projects.ts", "tasks.ts"]);
     expect(importers("projectTemplates").sort()).toEqual(["lib/proposals.ts", "members.ts", "projectTemplates.ts"]);
     expect(importers("taskReminders").sort()).toEqual(["lib/projects.ts", "lib/tasks.ts", "members.ts", "push.ts", "taskReminders.ts"]);

@@ -13,7 +13,7 @@ import { longDay, meetingDay, nextTime } from "../lib/meetings";
 import { dueInSentence, isLate, type Due } from "../lib/tasks";
 import { deviceTimeZone, fromDateInput } from "../lib/time";
 import { OnItsWay } from "./OnItsWay";
-import { MEETING_NOW_PATH, ONE_FORM, useMeeting, useMeetingForms, useOpenAction, type By, type LookedBack, type MeetingTasks } from "./openMeeting";
+import { keepNoWordsAsk, MEETING_NOW_PATH, ONE_FORM, useMeeting, useMeetingForms, useOpenAction, type By, type Goes, type LookedBack, type MeetingTasks } from "./openMeeting";
 
 // The Action Items of a Family Meeting: a line that becomes a Task of somebody by some day,
 // what came of the lines, and how those of the last Meeting stand. What everyone at the
@@ -234,6 +234,33 @@ export function TaskNews() {
   );
 }
 
+// --- When its words go. ----------------------------------------------------------------------
+
+// For a Parent, in the Meeting and later. The Tasks that came of it go only when this Parent
+// says so, because somebody may need one.
+export function NoWords({ at, meeting, item, goes, help }: { at: string; meeting: string; item: string; goes: Goes | undefined; help?: string }) {
+  const { run, running } = useMeeting();
+  const keepNoWords = useMutation(api.familyMeeting.keepNoWords);
+  const came = goes !== undefined && (goes.tasks.length > 0 || goes.isAsked);
+  const button = (what: string, text: string, keepsTasks: boolean) => (
+    <button
+      type="button"
+      aria-disabled={running !== null || !goes}
+      aria-describedby={help}
+      onClick={() => goes && window.confirm(keepNoWordsAsk(goes, keepsTasks)) && void run({ at, what }, () => keepNoWords({ meeting, item, tasks: goes.tasks.map(({ id }) => id), keepsTasks }))}
+      className="btn btn-danger btn-inline"
+    >
+      {running?.at === at && running.what === what ? "Saving…" : goes ? text : "Loading…"}
+    </button>
+  );
+  return (
+    <>
+      {button("words", came ? "Keep no words, but keep its Tasks" : "Keep no words of this", true)}
+      {came && button("wordsAndTasks", "Keep no words, and delete its Tasks", false)}
+    </>
+  );
+}
+
 // --- What came of the whole Meeting. ----------------------------------------------------------
 
 // In the order in which it was said, and not by whom it is: nobody has a list here.
@@ -293,7 +320,7 @@ export function LookBack({ back }: { back: LookedBack }) {
     );
   return (
     <>
-      <p className="meta">From the Meeting on {meetingDay(back.startedAt, now)}.</p>
+      <p className="meta">From the {back.isSeveral ? "Meetings since" : "Meeting on"} {meetingDay(back.startedAt, now)}.</p>
       {part("Done", done)}
       {part("Still open", open, when)}
       {part("A Chore now", chores)}

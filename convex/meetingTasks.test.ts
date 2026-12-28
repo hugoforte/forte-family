@@ -418,6 +418,51 @@ describe("a Task of what the Family keeps no words of", () => {
     await made(h, "pat", { line: "line-key-5", title: "Another" });
   });
 
+  describe("that a Parent keeps", () => {
+    const keepIt = async (h: Held, tasks: string[]) => await h.as.pat.mutation(api.familyMeeting.keepNoWords, { meeting: h.meeting, item: "a-item", tasks, keepsTasks: true });
+
+    it("stays as it is, in the Meeting and in what the next one begins with, and the words go", async () => {
+      const h = await held();
+      const id = await made(h, "pat", { assigneeId: h.ids.sam });
+      const before = await rows(h, "tasks");
+      expect(await keepIt(h, [id])).toEqual({ status: "applied" });
+      expect(await rows(h, "tasks")).toEqual(before);
+      expect(await activity(h)).toEqual(["Pat gave Sam the Task Call the dentist"]);
+      expect((await agreed(h))!.tasks).toMatchObject([{ id, line: LINE, who: "Sam" }]);
+      expect(await h.as.pat.query(api.familyMeeting.lines, { meeting: h.meeting, place: "a-item" })).toEqual([]);
+      expect(await all(h)).not.toMatch(/-word/);
+      await end(h);
+      expect((await lookBack(h))!.tasks).toEqual([{ id, title: "Call the dentist", stands: "open" }]);
+    });
+
+    it("stays also when it is not one yet: a Parent can still say yes", async () => {
+      const h = await held();
+      await make(h, "sam", { assigneeId: h.ids.robin });
+      await keepIt(h, []);
+      expect((await agreed(h))!.asked).toEqual([{ line: LINE, place: "a-item" }]);
+      await approve(h);
+      expect(await titles(h)).toEqual(["Call the dentist"]);
+    });
+
+    it("leaves nothing of what a Parent said no to, which is no Task", async () => {
+      const h = await held();
+      const id = await made(h, "pat", { line: "line-key-2", title: "Kept" });
+      await make(h, "sam", { assigneeId: h.ids.robin });
+      await approve(h, false);
+      await keepIt(h, [id]);
+      expect(await all(h)).not.toMatch(/dentist/);
+      expect(await titles(h)).toEqual(["Kept"]);
+    });
+
+    it("has to be named too: whoever presses knows what still says something of it", async () => {
+      const h = await held();
+      await made(h);
+      expect(await refusal(keepIt(h, []))).toBe(CAME_SINCE);
+      expect(await h.as.pat.query(api.familyMeeting.lines, { meeting: h.meeting, place: "a-item" })).toHaveLength(2);
+      expect(await refusal(h.as.pat.mutation(api.familyMeeting.keepNoWords, { meeting: h.meeting, item: "a-item", tasks: [], keepsTasks: "yes" as never }))).toBe("Say whether its Tasks stay");
+    });
+  });
+
   it("goes only when whoever presses was told of it by its name: nothing goes when another one is there by now", async () => {
     const h = await held();
     const id = await made(h);
@@ -562,7 +607,7 @@ describe("what the next Meeting begins with", () => {
     expect((await start(h)).at).toBe(IMPROVE);
   });
 
-  it("is of the last Meeting alone, and one that somebody started and left is none", async () => {
+  it("is not of one that somebody started and left, nor of the Meeting of the week before the last", async () => {
     const h = await held();
     await made(h);
     await end(h);
@@ -576,7 +621,45 @@ describe("what the next Meeting begins with", () => {
     expect(second.at).toBe(LOOK_BACK);
     await write({ ...h, meeting: second.id as Id<"meetings"> }, "line-other-1", "pat", IMPROVE);
     await h.as.pat.mutation(api.familyMeeting.end, { meeting: second.id });
+    vi.setSystemTime(NOW + 2 * WEEK);
     expect(await lookBack(h)).toBeNull();
+  });
+
+  // A Child plays with it, or the Family goes on after dinner: the Meeting of Sunday is not
+  // the last one any more, and what was agreed there is still what everybody means.
+  it.each([
+    ["on the day after", 24 * HOUR, WEEK],
+    ["on the same day", 2 * HOUR, WEEK],
+    ["on the day before the next one", 6 * 24 * HOUR, WEEK],
+    ["on the day after, and the Family skips a week", 24 * HOUR, 2 * WEEK],
+  ])("is of the Meeting of the Family too when somebody held a small one %s", async (_, small, next) => {
+    const h = await held();
+    const id = await made(h);
+    await end(h);
+    const [{ startedAt }] = await rows(h, "meetings");
+    vi.setSystemTime(NOW + small);
+    const { id: second } = await start(h, "sam");
+    const play = { ...h, meeting: second as Id<"meetings"> };
+    await write(play, "line-play-1", "sam", IMPROVE);
+    vi.setSystemTime(NOW + next);
+    expect(await lookBack(h)).toEqual({ startedAt, tasks: [{ id, title: "Call the dentist", stands: "open" }] });
+    expect((await start(h)).at).toBe(LOOK_BACK);
+    expect((await lookBack(h))!.tasks).toHaveLength(1);
+  });
+
+  it("is of all that were since, in the order in which it was said, and says that there are several", async () => {
+    const h = await held();
+    await made(h);
+    await end(h);
+    const [{ startedAt }] = await rows(h, "meetings");
+    vi.setSystemTime(NOW + 2 * 24 * HOUR);
+    const { id } = await start(h);
+    const second = { ...h, meeting: id as Id<"meetings"> };
+    await write(second, "line-later-1", "sam", IMPROVE);
+    await made(second, "sam", { line: "line-later-1", title: "Buy flour" });
+    await end(second);
+    vi.setSystemTime(NOW + WEEK);
+    for (const who of PEOPLE) expect(await lookBack(h, who)).toMatchObject({ startedAt, isSeveral: true, tasks: [{ title: "Call the dentist" }, { title: "Buy flour" }] });
   });
 
   it("is kept when a Task is all that came of a Meeting, and nothing is kept when that is Private", async () => {

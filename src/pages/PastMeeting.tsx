@@ -8,9 +8,9 @@ import { ShowErrorMessage, useNow } from "../design/notices";
 import { meetingDay, placeName } from "../lib/meetings";
 import { Fold } from "./Fold";
 import { Lines } from "./MeetingLines";
-import { TaskNews, WhoDoesWhat } from "./MeetingTasks";
+import { NoWords, TaskNews, WhoDoesWhat } from "./MeetingTasks";
 import { MEETINGS_PATH, useAgenda } from "./openAgenda";
-import { goesWith, keepNoWordsAsk, MEETING_NOW_PATH, useMeeting, useMeetingForms, type Goes, type MeetingRecord, type MeetingTasks } from "./openMeeting";
+import { goesWith, MEETING_NOW_PATH, useMeeting, useMeetingForms, type Goes, type MeetingRecord, type MeetingTasks } from "./openMeeting";
 
 // A Family Meeting that is over: what it decided first, and what was said behind a button.
 // Every Member reads it, and a Parent alone changes it.
@@ -112,20 +112,15 @@ function Said({ record, tasks }: { record: MeetingRecord; tasks: Tasks }) {
 
 function ItemOptions({ meeting, item, hasLines, goes }: { meeting: string; item: string; hasLines: boolean; goes: Goes | undefined }) {
   const { run, running, problem } = useMeeting();
-  const keepNoWords = useMutation(api.familyMeeting.keepNoWords);
   const bringBack = useMutation(api.familyMeeting.bringBack);
-  const press = (what: string, send: () => Promise<{ status: string }>) => void run({ at: item, what }, send);
-  const isRunning = (what: string) => running?.at === item && running.what === what;
   return (
     <div className="agenda-options">
-      <button type="button" aria-disabled={running !== null || !goes} onClick={() => goes && window.confirm(keepNoWordsAsk(goes)) && press("words", () => keepNoWords({ meeting, item, tasks: goes.tasks.map(({ id }) => id) }))} className="btn btn-danger btn-inline">
-        {isRunning("words") ? "Saving…" : goes ? "Keep no words of this" : "Loading…"}
-      </button>
       {!hasLines && (
-        <button type="button" aria-disabled={running !== null} onClick={() => press("back", () => bringBack({ meeting, item }))} className="btn btn-secondary btn-inline">
-          {isRunning("back") ? "Saving…" : "Put it back on the agenda"}
+        <button type="button" aria-disabled={running !== null} onClick={() => void run({ at: item, what: "back" }, () => bringBack({ meeting, item }))} className="btn btn-secondary btn-inline">
+          {running?.at === item && running.what === "back" ? "Saving…" : "Put it back on the agenda"}
         </button>
       )}
+      <NoWords at={item} meeting={meeting} item={item} goes={goes} />
       {problem?.at === item && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
     </div>
   );

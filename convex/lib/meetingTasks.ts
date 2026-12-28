@@ -76,17 +76,21 @@ export async function noteTaskOfAsk(ctx: MutationCtx, proposalId: Id<"proposals"
 }
 
 // What came of the lines at a place, but for those of the lines that stay: the Tasks that
-// everyone sees, and each Proposal for one, also one that is decided. The Meeting knows
-// nothing of any of it from then on, nor of a Task that is Private now, which stays.
-export async function takeTasksAt(ctx: MutationCtx, meetingId: Id<"meetings">, place: string, staying: ReadonlySet<string>): Promise<Pick<Row, "taskId" | "proposalId">[]> {
+// everyone sees, and each Proposal for one, also one that is decided. Without a Task that is
+// Private now, of which nobody is told. `isThere` while the Meeting says something of it.
+export type CameAt = Pick<Row, "_id" | "taskId" | "proposalId"> & { isThere: boolean };
+export async function tasksAt(ctx: QueryCtx, meetingId: Id<"meetings">, place: string, staying: ReadonlySet<string>): Promise<CameAt[]> {
   const rows = (await rowsOf(ctx, meetingId)).filter((row) => row.place === place && !staying.has(row.line));
   return await Promise.all(
     rows.map(async (row) => {
-      const task = (await cameOf(ctx, row))?.task;
-      await ctx.db.delete("meetingTasks", row._id);
-      return { taskId: task?._id, proposalId: row.proposalId };
+      const came = await cameOf(ctx, row);
+      return { _id: row._id, taskId: came?.task?._id, proposalId: row.proposalId, isThere: came !== undefined };
     }),
   );
+}
+// The Meeting knows nothing of these from then on.
+export async function forgetCame(ctx: MutationCtx, came: readonly CameAt[]): Promise<void> {
+  for (const { _id } of came) await ctx.db.delete("meetingTasks", _id);
 }
 
 export async function isTaskOf(ctx: QueryCtx, meetingId: Id<"meetings">, taskId: string): Promise<boolean> {

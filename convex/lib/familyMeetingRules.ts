@@ -56,6 +56,14 @@ export function following(stops: readonly Stop[], from: string): string {
 // No key is before this one.
 export const START = "";
 
+const DAY = 24 * HOUR;
+// A Meeting begins with the Tasks of the last one, and of each that began since this time.
+// The last one alone would not do: a Child plays with it on a Monday, or the Family goes on
+// after dinner, and what was agreed on Sunday would be gone. Nine days hold the Meeting of
+// last week and not the one before it. After a longer break it is the last one with what was
+// a day or two before it.
+export const lookBackSince = (lastStartedAt: number, now: number): number => Math.min(now - 9 * DAY, lastStartedAt - 2 * DAY);
+
 // --- What somebody writes. ---------------------------------------------------------------
 
 export type LineKind = "minute" | "decision";
