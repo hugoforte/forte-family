@@ -518,7 +518,7 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await child.getByRole("list", { name: "Still open" }).getByRole("link", { name: fromParent }).click();
   await tick(child.getByRole("checkbox", { name: `Done: ${fromParent}` }));
   await expect(child.getByText("Done by Sam Example")).toBeVisible();
-  await child.goto("/meetings");
+  await child.getByRole("link", { name: "Back to Meetings" }).click();
   await expect(done).toContainText(fromParent);
   // What says for whom a Task is does not say how it stands, on no phone.
   for (const frames of [toParent, toChild]) {
@@ -535,13 +535,14 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await expect(written(parent, late)).toHaveCount(1);
   await expect(parent.getByText(two)).toHaveCount(0);
   await expectPhoneLayout(parent);
-  // No words of the first thing: its Task goes too, on every phone, and the question names it.
+  // No words of the first thing, and none of its Task: it goes too, on every phone, and the
+  // question names it.
   let question = "";
   parent.once("dialog", (dialog) => {
     question = dialog.message();
     void dialog.accept();
   });
-  await parent.locator(".card").filter({ hasText: one }).getByRole("button", { name: "Keep no words of this" }).click();
+  await parent.locator(".card").filter({ hasText: one }).getByRole("button", { name: "Keep no words, and delete its Tasks" }).click();
   await expect(parent.getByRole("heading", { name: "Something we talked about" })).toBeVisible();
   expect(question).toContain(`“${fromParent}”`);
   for (const text of [one, fromParent, late]) await expect(parent.getByText(text)).toHaveCount(0);
