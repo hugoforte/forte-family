@@ -97,7 +97,7 @@ describe("Access", () => {
   it("says that an Agent reads nothing in Meetings, and who reads what it puts there", () => {
     state.rows = [row("Sam's Agent", sam)];
     render(<Access viewer={parent} />);
-    expect(document.body.textContent).toContain("In Meetings an Agent reads nothing, whatever you set here: a Member's Agent at Act puts something on the agenda for everyone to read, and at Suggest it asks a Parent first. The Family Agent does nothing there yet.");
+    expect(document.body.textContent).toContain("In Meetings an Agent reads nothing, whatever you set here: a Member's Agent at Act puts something on the agenda for everyone to read, and at Suggest it asks a Parent first. The agenda says that an Agent did it and not whose, also to you, but where few of you have an Agent the others can tell. The Family Agent does nothing there yet.");
   });
 
   it("asks a Parent again for a level from before an Agent had tools in the Area", () => {

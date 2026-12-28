@@ -286,6 +286,11 @@ function OfAgents({ items, isParent }: { items: AgendaItem[]; isParent: boolean 
   return (
     <div className="card">
       <p>{isParent ? "Agents" : "Your Agent"} put {count} of these on the agenda.</p>
+      {isParent && (
+        <p className="meta">
+          Nobody reads whose Agent it was. To stop it, set every Agent to Off in Meetings, or to Suggest: then you read each thing first, and which Agent sent it. <Link to="/access" className="text-link">Go to Access</Link>
+        </p>
+      )}
       <div className="btn-row">
         <button type="button" aria-disabled={running !== null} onClick={press} className="btn btn-secondary">
           {running?.what === "clear" ? "Taking them off…" : `Take these ${count} off`}

@@ -565,7 +565,9 @@ describe("what Agents put on the agenda", () => {
     confirm.mockReturnValueOnce(false);
     await press("Take these 7 off");
     expect([confirm.mock.lastCall![0], calls("clearAgents")]).toEqual(["Take all 7 that Agents put here off for good? They cannot be put back. Whoever they are from reads that a Parent took something off.", []]);
-    expect(document.querySelector(".card p")!.closest(".columns")!.textContent).toContain("Agents put 7 of these on the agenda.");
+    // Nobody reads whose it is, so a Parent reads how to stop it all the same.
+    expect(document.querySelector(".card p")!.closest(".columns")!.textContent).toContain("Agents put 7 of these on the agenda.Nobody reads whose Agent it was. To stop it, set every Agent to Off in Meetings, or to Suggest: then you read each thing first, and which Agent sent it. Go to Access");
+    expect(screen.getByRole("link", { name: "Go to Access" })).toHaveAttribute("href", "/access");
     await press("Take these 7 off");
     expect(calls("clearAgents")).toEqual([{ items: many(7, "x").map(({ key }) => ({ key, version: 1 })) }]);
     expect([rows(), statuses()]).toEqual([["By hand"], ["What Agents put here is off the agenda. What changed meanwhile is still there."]]);
@@ -579,6 +581,7 @@ describe("what Agents put on the agenda", () => {
     cleanup();
     show(theo);
     expect(document.body.textContent).toContain("Your Agent put 5 of these on the agenda.");
+    expect(screen.queryByRole("link", { name: "Go to Access" })).toBeNull();
     await press("Take these 5 off");
     expect(confirm.mock.lastCall![0]).toBe("Take all 5 that your Agent put here off for good? They cannot be put back.");
     expect(rows()).toEqual([5, 6, 7].map((n) => `Thing ${n}: ${MARK}`));
