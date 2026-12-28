@@ -200,12 +200,32 @@ describe("a Meal on the Shopping List", () => {
     await f.as.pat.mutation(api.meals.takeOff, { mealId: last, version: 1 });
     const third = await plan(f, MON + 13, { kind: "recipe", recipeId: f.recipeId });
     await bring(f, await shown(f, third));
-    // It can come back: it was put on the list long ago, and is still ahead.
-    expect((await marks(f)).map(({ mealId }) => mealId)).toEqual([last, third]);
+    // It can come back: it was put on the list long ago, and is still ahead. The other one is
+    // over, and of the press before this one.
+    expect((await marks(f)).map(({ mealId }) => mealId)).toEqual([f.soup, last, third]);
     vi.setSystemTime(NOW + 17 * DAY);
     const fourth = await plan(f, MON + 18, { kind: "recipe", recipeId: f.recipeId });
     await bring(f, (await f.as.pat.query(api.meals.needs, { first: MON + 17 })).meals.map(({ _id, needs }) => ({ mealId: _id, print: needs!.print })));
-    expect((await marks(f)).map(({ mealId }) => mealId)).toEqual([fourth]);
+    expect((await marks(f)).map(({ mealId }) => mealId)).toEqual([third, fourth]);
+  });
+
+  // Else a tick for "at home" from before that press counted again, for what it used up.
+  it("is still the last press after a later one that cleared it away was taken back", async () => {
+    const f = await family();
+    await bring(f, await shown(f, f.soup));
+    const { lastListed: first } = await needsOf(f);
+    vi.setSystemTime(NOW + 3 * DAY);
+    const later = await plan(f, MON + 5, { kind: "recipe", recipeId: f.recipeId });
+    const { came, meals } = await bring(f, await shown(f, later));
+    await f.as.pat.mutation(api.shopping.takeBack, { came, meals });
+    expect((await needsOf(f)).lastListed).toBe(first);
+    const again = await shown(f, later);
+    expect(await refusal(f.as.pat.mutation(api.shopping.bringIn, { items: [], meals: again, listedLast: 0 }))).toBe(HOME_CHANGED);
+    // Two presses later nobody needs it.
+    await bring(f, again);
+    const more = await plan(f, MON + 6, { kind: "recipe", recipeId: f.recipeId });
+    await bring(f, await shown(f, more));
+    expect((await marks(f)).map(({ mealId }) => mealId)).toEqual([later, more]);
   });
 
   it("says nothing of who put it there", async () => {

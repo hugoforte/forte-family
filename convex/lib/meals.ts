@@ -200,7 +200,7 @@ const isOfNow = (mark: Pick<Mark, "recipeId"> | undefined, { recipeId }: Pick<Me
 // When Meals went on the list last. What was at home before is used up by them, until that
 // is taken back: only that makes this an earlier one. So it goes by each mark there is,
 // also of a Meal that is over, off the plan or another one by now, and a mark is cleared
-// away only when there is a later one.
+// away only when there are two later presses.
 const lastOf = (marks: Iterable<Mark>): number | undefined => [...marks].reduce<number | undefined>((last, { at }) => Math.max(last ?? at, at), undefined);
 export const lastListed = async (ctx: QueryCtx) => lastOf((await allMarks(ctx)).values());
 
@@ -275,13 +275,14 @@ const idsOf = (mark: Mark | null) => (mark?.listedAs ? { listedAs: mark.listedAs
 // They are on the Shopping List now. No two presses have the same time, which tells them
 // apart.
 export async function markListed(ctx: MutationCtx, seen: readonly Seen[], now: number): Promise<ListedMeal[]> {
-  const at = Math.max(now, ((await lastListed(ctx)) ?? 0) + 1);
+  const before = (await lastListed(ctx)) ?? 0;
+  const at = Math.max(now, before + 1);
   for (const { meal, needs, mark } of seen) {
     const row = { ...idsOf(mark), mealId: meal._id, recipeId: needs.recipeId, print: needs.print, at };
     if (mark) await ctx.db.replace("mealsListed", mark._id, { ...row, was: { recipeId: mark.recipeId, print: mark.print, at: mark.at } });
     else await ctx.db.insert("mealsListed", row);
   }
-  await clearMarks(ctx, now);
+  await clearMarks(ctx, now, before);
   return seen.map(({ meal }) => ({ mealId: meal._id, at }));
 }
 
@@ -295,8 +296,11 @@ async function keepListed(ctx: MutationCtx, was: string, mealId: Id<"meals">): P
 // Of Meals that are over, and of those off the plan that would be: until then somebody can
 // bring one back. The page puts Meals of the next PLAN_DAYS on the list.
 const COMES_BACK_MS = (PLAN_DAYS + 2) * 24 * 60 * 60_000;
-async function clearMarks(ctx: MutationCtx, now: number): Promise<void> {
+// Those of the press before this one stay (`before`): it is the last one again when this one
+// is taken back.
+async function clearMarks(ctx: MutationCtx, now: number, before: number): Promise<void> {
   for (const { _id, mealId, at } of (await allMarks(ctx)).values()) {
+    if (at >= before) continue;
     const meal = await ctx.db.get("meals", mealId);
     if (meal ? isOver(meal.day, now) : at < now - COMES_BACK_MS) await ctx.db.delete("mealsListed", _id);
   }
