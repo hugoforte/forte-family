@@ -920,6 +920,18 @@ describe("a Project that starts from a template", () => {
     await f.as.pat.mutation(api.projectTemplates.remove, { templateId: other, version: 1 });
     expect(await waiting(f)).toEqual([]);
   });
+
+  it("can still be approved when the Owner of the template left: it says what it said, and is another Parent's", async () => {
+    const f = await everybody();
+    const templateId = await packing(f);
+    await f.t.run(async (ctx) => await ctx.db.patch("projectTemplates", templateId as Id<"projectTemplates">, { ownerId: f.ids.alex }));
+    await setAccess(f, "sam", "suggest");
+    await f.as.sam.mutation(api.projectTemplates.start, startArgs(templateId));
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.alex });
+    await approve(f);
+    expect(await waiting(f)).toEqual([]);
+    expect((await table(f, "projects")).filter(({ name }) => name === "Trip to the lake")).toEqual([expect.objectContaining({ ownerId: f.ids.sam, openCount: 4 })]);
+  });
 });
 
 describe("a press that is sent again", () => {
@@ -1041,7 +1053,7 @@ describe("the end of a template", () => {
     ]);
     const left = await table(f, "projectTemplates");
     expect(left).toHaveLength(8);
-    expect(left.find(({ _id }) => _id === f.made.samsForEveryone)).toMatchObject({ ownerId: f.ids.alex, version: 2 });
+    expect(left.find(({ _id }) => _id === f.made.samsForEveryone)).toMatchObject({ ownerId: f.ids.alex, version: 1 });
     expect(await table(f, "projectTemplateTasks")).toHaveLength(8);
     expect(await table(f, "projectTemplateUses")).toEqual([]);
   });
