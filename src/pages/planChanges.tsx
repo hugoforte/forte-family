@@ -75,6 +75,9 @@ const whoOf = ({ eaters, servings }: ShownMeal): Eating => ({ ...(eaters.length 
 const atText = ({ day, slot }: MealPlace) => `${slot} on ${fullDayName(day)}`;
 const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
 const ASKED = "waits for a Parent's yes, as a Proposal.";
+// Nothing takes that off the list by itself: another Meal can need it too. Whether it is
+// there still, bought by now, or was at home all the time, this does not know.
+const listText = ({ isListed }: ShownMeal) => (isListed ? " This changes nothing on the Shopping List: look whether that still fits." : "");
 
 export function PlanChangesProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(NONE);
@@ -144,10 +147,10 @@ export function PlanChangesProvider({ children }: { children: ReactNode }) {
       changeFood: (meal, dish, may) => {
         const asks = may === "propose";
         const { food, name } = dish;
-        const was = { kind: meal.kind, name: meal.name, recipeId: meal.recipeId };
+        const was = { kind: meal.kind, name: meal.name, recipeId: meal.recipeId, isListed: meal.isListed };
         void run({
-          change: asks ? { kind: "other" } : { kind: "change", seen: meal, to: shownFood(dish) },
-          text: asks ? null : `${capital(atText(placeOf(meal)))}: ${name}, and not ${meal.name}.`,
+          change: asks ? { kind: "other" } : { kind: "change", seen: meal, to: { ...shownFood(dish), isListed: false } },
+          text: asks ? null : `${capital(atText(placeOf(meal)))}: ${name}, and not ${meal.name}.${listText(meal)}`,
           lost: `${capital(atText(placeOf(meal)))} is still ${meal.name}.`,
           call: () => send.current.change({ ...seen(meal), food }),
           done: ({ status, meal: saved }) => {
@@ -162,7 +165,7 @@ export function PlanChangesProvider({ children }: { children: ReactNode }) {
         const was = { eaters: meal.eaters, servings: meal.servings };
         void run({
           change: asks ? { kind: "other" } : { kind: "change", seen: meal, to: { eaters, servings: who.servings } },
-          text: asks ? null : `Who eats ${meal.name} is saved.`,
+          text: asks ? null : `Who eats ${meal.name} is saved.${listText(meal)}`,
           lost: `Who eats ${meal.name} is not saved.`,
           call: () => send.current.change({ ...seen(meal), who }),
           done: ({ status, meal: saved }) => {
@@ -193,14 +196,14 @@ export function PlanChangesProvider({ children }: { children: ReactNode }) {
         const place = placeOf(meal);
         void run({
           change: asks ? { kind: "other" } : { kind: "takeOff", seen: meal },
-          text: asks ? null : `${meal.name} is off the plan: ${atText(place)}.`,
+          text: asks ? null : `${meal.name} is off the plan: ${atText(place)}.${listText(meal)}`,
           lost: `${meal.name} is still on the plan: ${atText(place)}.`,
           call: () => send.current.takeOff(seen(meal)),
           done: ({ status }) => {
             if (status === "proposed") return { text: `To take ${meal.name} off the plan ${ASKED}` };
             if (!isAhead(place)) return {};
             const again: ShownMeal = { ...meal, _id: undefined, version: 0 };
-            return { undo: { change: { kind: "plan", meal: again }, run: () => send.current.plan({ ...place, food: foodOf(meal), who: whoOf(meal) }) } };
+            return { undo: { change: { kind: "plan", meal: again }, run: () => send.current.plan({ ...place, food: foodOf(meal), who: whoOf(meal), was: meal._id }) } };
           },
         });
       },

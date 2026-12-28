@@ -5,7 +5,7 @@ import { SHOPPING_PATH, useShoppingChanges } from "./shoppingChanges";
 // until this page of the browser closes.
 export function Arrived({ from }: { from: string }) {
   const { arrived, takeBack, isBringing } = useShoppingChanges();
-  if (arrived?.from !== from || arrived.came.length === 0) return null;
+  if (arrived?.from !== from || arrived.came.length + arrived.meals.length === 0) return null;
   return (
     <div className="card">
       <div className="btn-row">
@@ -13,7 +13,7 @@ export function Arrived({ from }: { from: string }) {
           Go to the Shopping List
         </Link>
         <button type="button" aria-disabled={isBringing} onClick={takeBack} className="btn btn-secondary">
-          {isBringing ? "One moment…" : `Take ${arrived.came.length === 1 ? "it" : "them"} back`}
+          {isBringing ? "One moment…" : arrived.meals.length > 0 ? "Take that back" : `Take ${arrived.came.length === 1 ? "it" : "them"} back`}
         </button>
       </div>
     </div>

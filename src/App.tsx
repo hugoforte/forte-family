@@ -40,6 +40,7 @@ import { Notifications } from "./pages/Notifications";
 import { More } from "./pages/More";
 import { Activity } from "./pages/Activity";
 import { Access } from "./pages/Access";
+import { PlanToList } from "./pages/PlanToList";
 import { PlanWeek } from "./pages/PlanWeek";
 import { Proposals } from "./pages/Proposals";
 import { ProjectPage } from "./pages/Project";
@@ -154,6 +155,7 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/food/paste" element={<ShoppingPaste />} />
           <Route path="/food/plan" element={<MealPlan viewer={viewer} />} />
           <Route path="/food/plan/week" element={<PlanWeek />} />
+          <Route path="/food/plan/list" element={<PlanToList />} />
           <Route path="/food/plan/:day/:slot" element={<MealPage viewer={viewer} />} />
           <Route path="/food/recipes" element={<Recipes />} />
           <Route path="/food/recipe/:id" element={<RecipePage viewer={viewer} />} />

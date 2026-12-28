@@ -39,11 +39,11 @@ describe("the way to a page of the open web", () => {
 
 describe("the way to the Meal Plan", () => {
   it("is lib/meals.ts: no other file names its tables", () => {
-    expect(files(/["'`]meals["'`]|mealWishes/)).toEqual(["lib/meals.ts", "schema.ts"]);
+    expect(files(/["'`]meals["'`]|mealWishes|mealsListed/)).toEqual(["lib/meals.ts", "schema.ts"]);
   });
 
   it("is asked for by these files only", () => {
-    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?meals"/)).toEqual(["lib/proposals.ts", "lib/recipes.ts", "meals.ts", "members.ts", "seed.ts"]);
+    expect(files(/from "(\.\/|\.\.\/)*(lib\/)?meals"/)).toEqual(["lib/proposals.ts", "lib/recipes.ts", "lib/shopping.ts", "meals.ts", "members.ts", "seed.ts"]);
     expect(files(/\b(api|internal)\s*\.\s*meals\b/)).toEqual([]);
   });
 });

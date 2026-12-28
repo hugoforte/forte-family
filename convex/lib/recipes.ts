@@ -113,6 +113,14 @@ export async function recipeNames(ctx: QueryCtx, recipeIds: readonly Id<"recipes
   const rows = await Promise.all([...new Set(recipeIds)].map(async (id) => await ctx.db.get("recipes", id)));
   return new Map(rows.flatMap((row) => (row ? [[row._id, row.name] as const] : [])));
 }
+// What each of these needs. The text of a Recipe holds its steps too, so this is not for
+// a page that is open all day.
+export type RecipeNeeds = Pick<RecipeFields, "servings" | "ingredients">;
+export async function recipeNeeds(ctx: QueryCtx, recipeIds: readonly Id<"recipes">[]): Promise<Map<Id<"recipes">, RecipeNeeds>> {
+  const rows = await Promise.all([...new Set(recipeIds)].map(async (id) => await ctx.db.get("recipes", id)));
+  const needs = await Promise.all(rows.flatMap((row) => (row ? [textOf(ctx, row._id).then(({ ingredients }) => [row._id, { ...(row.servings !== undefined && { servings: row.servings }), ingredients }] as const)] : [])));
+  return new Map(needs);
+}
 type NamedRecipe = Pick<Row, "_id" | "name">;
 export async function requireRecipe(ctx: QueryCtx, recipeId: string): Promise<NamedRecipe> {
   const row = await rowOf(ctx, recipeId);

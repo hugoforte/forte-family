@@ -42,6 +42,7 @@ const BACK = [
   { from: "/food/paste", to: "/food/shopping", label: "Shopping List" },
   { from: "/food/plan", to: "/more", label: "More" },
   { from: "/food/plan/week", to: "/food/plan", label: "Meal Plan" },
+  { from: "/food/plan/list", to: "/food/plan", label: "Meal Plan" },
   { from: "/food/plan/:day/:slot", to: "/food/plan", label: "Meal Plan" },
   { from: "/food/recipes", to: "/more", label: "More" },
   { from: "/food/recipe/:id", to: "/food/recipes", label: "Recipes" },

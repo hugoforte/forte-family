@@ -139,6 +139,8 @@ function Planned({ meal, place, plan, today, viewer, onDone }: PlannedProps) {
     servings !== undefined && `${servings} ${servings === 1 ? "serving" : "servings"}`,
     wishedBy.length > 0 && `Wish of ${firstNames(wishedBy)}`,
     plannedText(meal, viewer),
+    // Whether it needs more since, or all of it was bought, this page does not know.
+    !isPast && meal.isListed && "It was put on the Shopping List",
   ].filter(Boolean);
   const isOpen = isSaved(meal) && plan.change !== "refuse";
   return (

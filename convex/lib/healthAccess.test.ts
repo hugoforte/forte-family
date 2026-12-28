@@ -28,6 +28,7 @@ const OTHER_TABLES = [
   "family",
   "foodSettings",
   "mealWishes",
+  "mealsListed",
   "meals",
   "meetingItems",
   "meetingLines",

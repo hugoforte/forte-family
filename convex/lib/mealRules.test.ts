@@ -1,7 +1,7 @@
 // What a Meal may say, and for which days. All of it is made up.
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
-import { isForgotten, isOver, isSameEating, isSameFood, KEPT_DAYS, MAX_DAYS_AHEAD, MAX_MEAL_WORDS, MAX_SERVED, mayPlanOn, parseEating, parseFood, parsePlace, placeInWords, requirePlanDay } from "./mealRules";
+import { isForgotten, isOver, isSameEating, isSameFood, KEPT_DAYS, MAX_DAYS_AHEAD, MAX_MEAL_WORDS, MAX_SERVED, MAX_TO_LIST, mayPlanOn, parseEating, parseFood, parsePlace, parseToList, placeInWords, requirePlanDay, scaleOf, servesOf } from "./mealRules";
 
 const refused = (run: () => unknown): unknown => {
   try {
@@ -60,6 +60,70 @@ describe("who eats", () => {
   it("is the same in another order", () => {
     expect(isSameEating({ eaters: ["a", "b"], servings: 2 }, { eaters: ["b", "a"], servings: 2 })).toBe(true);
     for (const other of [{ eaters: ["a"], servings: 2 }, { eaters: ["a", "b"] }, { servings: 2 }]) expect(isSameEating({ eaters: ["a", "b"], servings: 2 }, other)).toBe(false);
+  });
+});
+
+describe("for how many a Recipe is", () => {
+  it.each([
+    ["4", 4, 4],
+    ["4 people", 4, 4],
+    ["For 4", 4, 4],
+    ["Serves 4", 4, 4],
+    ["serves about 6 people.", 6, 6],
+    ["1 person", 1, 1],
+    ["4 to 6", 4, 6],
+    ["4-6 servings", 4, 6],
+    ["4 – 6", 4, 6],
+    ["2 or 3 portions", 2, 3],
+    ["Makes 8 servings", 8, 8],
+    ["Yield: 12 servings", 12, 12],
+  ])("%s", (text, from, to) => expect(servesOf(text)).toEqual({ from, to }));
+
+  // How many people eat 12 muffins, nobody knows.
+  it.each([undefined, "", "a crowd", "12 muffins", "makes 12", "Makes 12 muffins", "1 loaf", "four", "0", "6 to 4", "4 (2 each)", "4 or more, if hungry", "1.5 l", "400"])("%s does not say", (text) => expect(servesOf(text)).toBeNull());
+});
+
+describe("how many times a Recipe is cooked", () => {
+  const [four, some] = [{ from: 4, to: 4 }, { from: 4, to: 6 }];
+  it("is as many times as whoever eats needs, once somebody chose that", () => {
+    expect(scaleOf(four, { servings: 6 }, 4)).toEqual({ people: 6, times: 1.5 });
+    expect(scaleOf(four, { servings: 2 }, 4)).toEqual({ people: 2, times: 0.5 });
+    expect(scaleOf(four, { eaters: ["a", "b", "c"] }, 4)).toEqual({ people: 3, times: 0.75 });
+    // The number says more than the names: Sam brings a friend.
+    expect(scaleOf(four, { eaters: ["a", "b", "c"], servings: 4 }, 9)).toEqual({ people: 4, times: 1 });
+  });
+
+  it("is never less than the Recipe where nobody chose, and more for a big Family", () => {
+    expect(scaleOf(four, {}, 4)).toEqual({ people: 4, times: 1 });
+    expect(scaleOf(four, {}, 3)).toEqual({ people: 3, times: 1 });
+    expect(scaleOf(four, { eaters: [] }, 5)).toEqual({ people: 5, times: 1.25 });
+  });
+
+  it("goes by the smallest number of “4 to 6”, so that it is enough", () => {
+    for (const servings of [4, 5, 6]) expect(scaleOf(some, { servings }, 4)).toEqual({ people: servings, times: 1 });
+    expect(scaleOf(some, { servings: 8 }, 4)).toEqual({ people: 8, times: 2 });
+    expect(scaleOf(some, { servings: 3 }, 4)).toEqual({ people: 3, times: 0.75 });
+    expect(scaleOf(some, {}, 3)).toEqual({ people: 3, times: 1 });
+  });
+
+  it("is not known where the Recipe does not say", () => {
+    expect(scaleOf(null, { servings: 6 }, 4)).toEqual({ people: 6, times: null });
+    expect(scaleOf(null, {}, 4)).toEqual({ people: 4, times: null });
+  });
+});
+
+describe("the Meals that go on the Shopping List", () => {
+  it("are what a page showed, and no more of what was sent", () => {
+    expect(parseToList([{ mealId: "a", print: "p", listedAt: 7, name: "Soup" }, { mealId: "b", print: "q" }])).toEqual([{ mealId: "a", print: "p", listedAt: 7 }, { mealId: "b", print: "q" }]);
+    expect(parseToList([])).toEqual([]);
+    for (const [raw, said] of [
+      ["Soup", "Expected at most 42 Meals"],
+      [Array.from({ length: MAX_TO_LIST + 1 }, () => ({ mealId: "a", print: "p" })), "Expected at most 42 Meals"],
+      [["Soup"], "Expected an object"],
+      [[{ print: "Soup" }], "mealId must be an id"],
+      [[{ mealId: "a", print: ["Soup"] }], "Expected what a Meal needs"],
+      [[{ mealId: "a", print: "p", listedAt: "Soup" }], "Expected when a Meal was listed"],
+    ] as const) expect(refused(() => parseToList(raw))).toBe(said);
   });
 });
 

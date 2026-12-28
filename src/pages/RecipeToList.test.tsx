@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_OPEN_ITEMS } from "../../convex/lib/shoppingRules";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
-import { edited, holdLine, item, recipe, refresh, shop, startShop } from "../test/shoppingBackend";
+import { edited, elsewhere, holdLine, item, recipe, refresh, shop, startShop } from "../test/shoppingBackend";
 import { dana, theo } from "../test/taskBackend";
 
 const signOut = vi.hoisted(() => vi.fn());
@@ -80,7 +80,17 @@ describe("the Ingredients of a Recipe", () => {
       },
     ]);
     expect(onIt().sort()).toEqual(["Lemons: 1", "Milk: 2 l", "onions: 2", "red lentils: 200 g"]);
-    expect(statuses()).toContain("2 Items came on the list. 1 that was there got its amount.");
+    expect(statuses()).toContain("2 Items came on the list. 1 that was there got its amount. Not added to what the list has already: Milk (2 l there, 1 l here). Change it there if that is too little.");
+  });
+
+  it("say what the list did not take of an amount that came there while they were on their way", async () => {
+    show();
+    const answer = holdLine();
+    await send();
+    await act(async () => elsewhere((items) => [...items, item("onions", "Onions", { amount: "1" }), item("lentils", "Red lentils", { amount: "200 g" })]));
+    await answer();
+    // Not of the lentils, which have as much as this Recipe needs.
+    expect(statuses().join()).toContain("2 were there already. Not added to what the list has already: Milk (2 l there, 1 l here), Onions (1 there, 2 here). Change it there if that is too little.");
   });
 
   it("pressed once more add nothing, and are taken back by one press", async () => {

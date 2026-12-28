@@ -1068,6 +1068,21 @@ export default defineSchema({
   })
     .index("by_day_slot", ["day", "slot"])
     .index("by_recipe", ["recipeId"]),
+  // A Meal whose Ingredients are on the Shopping List. Apart from the Meal, so that older
+  // code finds each Meal as it knows it.
+  mealsListed: defineTable({
+    // Gone when somebody took it off the plan, until they take that back.
+    mealId: v.id("meals"),
+    // The ids it had before, each time that it came back as another row: a press is taken
+    // back by the id of then.
+    listedAs: v.optional(v.array(v.id("meals"))),
+    // The Recipe it was then, and what it needed of it (needsOf in lib/meals.ts).
+    recipeId: v.id("recipes"),
+    print: v.string(),
+    at: v.number(),
+    // The time before, when this was not the first one.
+    was: v.optional(v.object({ recipeId: v.id("recipes"), print: v.string(), at: v.number() })),
+  }).index("by_meal", ["mealId"]),
   // What a Member would like to eat, on no day yet.
   mealWishes: defineTable({
     memberId: v.id("members"),

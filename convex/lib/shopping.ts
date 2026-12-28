@@ -13,6 +13,8 @@ import { levelFor, requireAccess, type Caller } from "./access";
 import { aisleName, moved, orderFrom, parseAisle, parseMove, type Aisle, type AisleInOrder, type AisleMove } from "./aisles";
 import { aisleOf } from "./aisleWords";
 import { addedBy, askerOf, membersByName, record, viewerOf } from "./foodCaller";
+import { parseToList, type ListedMeal, type ToList } from "./mealRules";
+import { lastListed, markListed, seenMeals, takeBackListed } from "./meals";
 import { asObject, parseId, parseVersion } from "./parse";
 import { applyOrPropose, type ProposalKind } from "./proposals";
 import {
@@ -47,8 +49,17 @@ export type AddItem = ItemFields;
 export type ChangeItem = ItemFields & { itemId: string; version: number; aisle?: Aisle };
 export type TakeOffItem = { itemId: string; version: number };
 export type TickItem = { itemId: string } & Tick;
-export type BringIn = { items: ItemFields[] };
+// With the Meals of the Meal Plan that need these Items, and `onList`: the Items there
+// that the caller counted on, as they saw them. Whoever left something out because it is
+// at home says with `listedLast` which Meals they knew of by then, as readNeeds has it, or
+// 0 where there were none.
+export type BringIn = { items: ItemFields[]; meals?: ToList[]; onList?: TakeOffItem[]; listedLast?: number };
+// An amount that an Item did not take, because it has its own (`there`), or because the
+// caller may not change it.
+export type Kept = { name: string; there?: string; amount: string };
 
+export const LIST_CHANGED = "Something that these Meals need left the Shopping List or changed there just now. Look at it again, then press once more";
+export const HOME_CHANGED = "Somebody put other Meals on the list just now, which may need what is at home too. Look at it again, then press once more";
 export const NOT_ON_THE_LIST = "This Item is not on the Shopping List any more";
 export const CHANGED_SINCE = "This Item changed since. Look at it again";
 export const ON_IT_ALREADY = "Another Item has that name already";
@@ -348,26 +359,56 @@ export async function leaveOut(ctx: MutationCtx, asking: Caller, { itemId, isLef
   return { status: "applied" };
 }
 
+function parseSeen(raw: unknown): TakeOffItem[] {
+  if (!Array.isArray(raw) || raw.length > MAX_ITEMS) throw new ConvexError("Expected the ids of Items");
+  return raw.map((one) => {
+    const { itemId, version } = asObject(one);
+    return { itemId: parseId(itemId, "itemId"), version: parseVersion(version) };
+  });
+}
+
 // A pasted list, all of it at once or nothing. What is on the list already stays there,
 // so a list that is sent twice makes no second line. It gets the amount where addItem
 // would give it, and `amended` is how many did. `came` is what takeBack asks for, and
 // `over` how many there was no room for.
-export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<{ came: TakeOffItem[]; there: number; amended: number; over: number }> {
+//
+// With Meals, their Ingredients: the Meals are on the list from then on, all of them or
+// none, and none of them where one Item had no room. Nothing may be left to buy. Nor do
+// they go there when an Item that they count on left the list or is another one by now:
+// nobody would buy it then. An Item that they count on from here on is no longer that of an
+// earlier press alone, so it has another version, and takeBack of that one leaves it. And
+// what somebody said is at home is refused once other Meals went on the list since, which
+// use it up.
+export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<{ came: TakeOffItem[]; there: number; amended: number; over: number; kept: Kept[]; meals: ListedMeal[] }> {
   const caller = await requireActor(ctx, asking);
+  const meals = await seenMeals(ctx, parseToList(asObject(raw).meals ?? []));
+  const countedOn = parseSeen(asObject(raw).onList ?? []);
+  const { listedLast } = asObject(raw);
+  if (listedLast !== undefined && typeof listedLast !== "number") throw new ConvexError("Expected when Meals were listed last");
+  if (listedLast !== undefined && ((await lastListed(ctx)) ?? 0) > listedLast) throw new ConvexError(HOME_CHANGED);
   const viewer = await viewerOf(ctx, caller);
   const now = Date.now();
   const rows = await ctx.db.query("shoppingItems").take(MAX_ITEMS + 1);
+  const versions = new Map(rows.flatMap(({ _id, status, version }) => (status === "open" ? [[_id as string, version] as const] : [])));
+  if (!countedOn.every(({ itemId, version }) => versions.get(itemId) === version)) throw new ConvexError(LIST_CHANGED);
   const byWord = new Map(rows.map((row) => [row.words, row]));
   const onIt = new Set(rows.filter(({ status }) => status === "open").map(({ words }) => words));
   const come: { was: Row | undefined; item: Item }[] = [];
   const amounts = new Map<Row, string | undefined>();
+  const kept: Kept[] = [];
+  const needed = new Set(countedOn.map(({ itemId }) => itemId));
   let [there, over] = [0, 0];
-  for (const fields of parseItems(raw)) {
+  for (const fields of parseItems(raw, meals.length > 0 ? 0 : 1)) {
     const words = wordsOf(fields.name);
     if (onIt.has(words)) {
       const row = byWord.get(words);
       if (row?.status === "open" && !amounts.has(row) && takesAmount(row, fields) && decideItem(viewer, "change", row) === "allow") amounts.set(row, fields.amount);
-      else there++;
+      else {
+        there++;
+        if (row?.status === "open") needed.add(row._id);
+        const has = row && (amounts.get(row) ?? row.amount);
+        if (row?.status === "open" && fields.amount !== undefined) kept.push({ name: row.name, amount: fields.amount, ...(has !== undefined && { there: has }) });
+      }
     } else if (onIt.size >= MAX_OPEN_ITEMS) over++;
     else {
       onIt.add(words);
@@ -385,14 +426,18 @@ export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): P
     came.push({ itemId, version: item.version });
   }
   for (const [row, amount] of amounts) await amend(ctx, row, amount);
-  return { came, there, amended: amounts.size, over };
+  const marked = over > 0 ? [] : await markListed(ctx, meals, now);
+  if (marked.length > 0) for (const { _id, version } of rows) if (needed.has(_id)) await ctx.db.patch("shoppingItems", _id, { version: version + 1 });
+  return { came, there, amended: amounts.size, over, kept, meals: marked };
 }
 
 // What the caller brought in leaves the list again, but for what somebody got, changed
-// or took off since.
-export async function takeBack(ctx: MutationCtx, asking: Caller, came: readonly TakeOffItem[]): Promise<{ gone: number; stays: number }> {
+// or took off since. The Meals that it was for are to be put on the list again, but for
+// `mealsStay`, which somebody did since.
+export async function takeBack(ctx: MutationCtx, asking: Caller, came: readonly TakeOffItem[], meals: readonly ListedMeal[] = []): Promise<{ gone: number; stays: number; mealsStay: number }> {
   const caller = await requireActor(ctx, asking);
   if (came.length > MAX_OPEN_ITEMS) throw new ConvexError("Expected the ids of Items");
+  const mealsStay = await takeBackListed(ctx, meals);
   let gone = 0;
   for (const { itemId, version } of came) {
     const row = await rowOf(ctx, itemId);
@@ -401,7 +446,7 @@ export async function takeBack(ctx: MutationCtx, asking: Caller, came: readonly 
     gone++;
   }
   if (gone > 0) await record(ctx, caller, `took ${gone === 1 ? "1 Item" : `${gone} Items`} of a list off the Shopping List`);
-  return { gone, stays: came.length - gone };
+  return { gone, stays: came.length - gone, mealsStay };
 }
 
 // --- The rest. -----------------------------------------------------------------

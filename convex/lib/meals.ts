@@ -12,6 +12,7 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
 import type { Decision } from "./accessRules";
 import { isDay } from "./calendarRules";
@@ -25,6 +26,7 @@ import {
   isSameFood,
   KEPT_DAYS,
   MAX_DAYS_AHEAD,
+  MAX_TO_LIST,
   MAX_WISHES,
   parseEating,
   parseFood,
@@ -32,23 +34,30 @@ import {
   PLAN_DAYS,
   placeInWords,
   requirePlanDay,
+  scaleOf,
+  servesOf,
   SLOTS,
   type Eating,
   type Food,
   type FoodKind,
+  type ListedMeal,
   type MealPlace,
+  type Scale,
+  type ToList,
 } from "./mealRules";
 import { asObject, parseId, parseVersion } from "./parse";
 import { applyOrPropose, type ProposalKind } from "./proposals";
-import { recipeCalled, recipeNames, requireRecipe } from "./recipes";
-import { askAs, decideItem } from "./shoppingRules";
+import { recipeCalled, recipeNames, recipeNeeds, requireRecipe, type RecipeNeeds } from "./recipes";
+import { sha256Hex } from "./sha256";
+import { askAs, decideItem, mayTick } from "./shoppingRules";
 
 type Meal = Doc<"meals">;
 type Wish = Doc<"mealWishes">;
 
 // The caller's part of each change. `version` is that of the Meal they saw.
 type SeenMeal = { mealId: string; version: number };
-export type PlanMeal = MealPlace & { food: Food; who?: Eating };
+// `was` is the Meal that somebody took off, when this brings it back.
+export type PlanMeal = MealPlace & { food: Food; who?: Eating; was?: string };
 // What is left out stays as it is.
 export type ChangeMeal = SeenMeal & { food?: Food; who?: Eating };
 // `other` is the Meal that the caller saw there, which takes the place of this one.
@@ -129,15 +138,19 @@ const mealAt = async (ctx: QueryCtx, { day, slot }: MealPlace): Promise<Meal | n
     .first();
 export const isPlanned = async (ctx: QueryCtx, place: MealPlace): Promise<boolean> => (await mealAt(ctx, place)) !== null;
 
+const mealsFrom = async (ctx: QueryCtx, first: number): Promise<Meal[]> =>
+  await ctx.db
+    .query("meals")
+    .withIndex("by_day_slot", (q) => q.gte("day", first).lt("day", first + PLAN_DAYS))
+    .take(PLAN_DAYS * SLOTS.length);
+
 // Two weeks from this day on, and what the caller may do with a Meal: do, ask for, or
 // neither.
 export async function readPlan(ctx: QueryCtx, caller: Caller, first: number) {
   await requireAccess(ctx, caller, "food", "read");
   if (!isDay(first)) throw new ConvexError("A plan starts on a day, by its number");
-  const rows = await ctx.db
-    .query("meals")
-    .withIndex("by_day_slot", (q) => q.gte("day", first).lt("day", first + PLAN_DAYS))
-    .take(PLAN_DAYS * SLOTS.length);
+  const rows = await mealsFrom(ctx, first);
+  const marks = await allMarks(ctx);
   const viewer = await viewerOf(ctx, caller);
   const who = await membersByName(ctx);
   // Whoever left the Family is no one here.
@@ -157,11 +170,145 @@ export async function readPlan(ctx: QueryCtx, caller: Caller, first: number) {
       wishedBy: members(meal.wishedBy),
       plannedBy: who(meal.plannedBy),
       byAgent: meal.byAgent ?? false,
+      isListed: isOfNow(marks.get(meal._id), meal),
     })),
     plan: decideMeal(viewer, "plan"),
     change: decideMeal(viewer, "change"),
     takeOff: decideMeal(viewer, "takeOff"),
+    mayList: mayTick(viewer),
   } satisfies { plan: Decision; change: Decision; takeOff: Decision } & Record<string, unknown>;
+}
+
+// --- What the Meals need, and which of them are on the Shopping List. ------------
+
+type Mark = Doc<"mealsListed">;
+// More than there are: each press clears away what no one needs any more.
+const MAX_MARKS = 500;
+const allMarks = async (ctx: QueryCtx) => new Map((await ctx.db.query("mealsListed").take(MAX_MARKS)).map((mark) => [mark.mealId, mark]));
+// Of a Meal that has other food since, what was put on the list was for something else.
+const isOfNow = (mark: Pick<Mark, "recipeId"> | undefined, { recipeId }: Pick<Meal, "recipeId">) => mark !== undefined && mark.recipeId === recipeId;
+// When Meals went on the list last. What was at home before is used up by them, until that
+// is taken back: only that makes this an earlier one. So it goes by each mark there is,
+// also of a Meal that is over, off the plan or another one by now, and a mark is cleared
+// away only when there is a later one.
+const lastOf = (marks: Iterable<Mark>): number | undefined => [...marks].reduce<number | undefined>((last, { at }) => Math.max(last ?? at, at), undefined);
+export const lastListed = async (ctx: QueryCtx) => lastOf((await allMarks(ctx)).values());
+
+type MealNeeds = Scale & RecipeNeeds & { recipeId: Mark["recipeId"]; print: string };
+
+// What each of these Meals needs of its Recipe: the Ingredients, and how many times of
+// each. Another `print` says that this is not what it was. A Meal without a Recipe is not
+// here.
+async function needsOf(ctx: QueryCtx, rows: readonly Meal[]): Promise<Map<Id<"meals">, MealNeeds>> {
+  const recipes = await recipeNeeds(ctx, rows.flatMap(({ recipeId }) => recipeId ?? []));
+  const who = await membersByName(ctx);
+  const everyone = (await allMembers(ctx)).length;
+  const needs = new Map<Id<"meals">, MealNeeds>();
+  for (const { _id, recipeId, eaters, servings } of rows) {
+    const recipe = recipeId && recipes.get(recipeId);
+    if (!recipe) continue;
+    const scale = scaleOf(servesOf(recipe.servings), { eaters: eaters?.filter((id) => who(id) !== undefined), servings }, everyone);
+    needs.set(_id, { ...scale, ...recipe, recipeId, print: await sha256Hex(JSON.stringify([scale.times ?? 1, recipe.ingredients])) });
+  }
+  return needs;
+}
+
+// Two weeks from this day on, for whoever makes the Shopping List: what each Meal needs,
+// and whether that is on the list. Leftovers and eating out need nothing.
+export async function readNeeds(ctx: QueryCtx, caller: Caller, first: number) {
+  await requireAccess(ctx, caller, "food", "read");
+  if (!isDay(first)) throw new ConvexError("A plan starts on a day, by its number");
+  const rows = (await mealsFrom(ctx, first)).filter(({ kind }) => !isFixed(kind));
+  const [needs, marks] = [await needsOf(ctx, rows), await allMarks(ctx)];
+  return {
+    meals: (await named(ctx, rows)).map(({ _id, day, slot, name }, i) => {
+      const [need, mark] = [needs.get(_id), marks.get(_id)];
+      const listed = mark && isOfNow(mark, rows[i]) ? { at: mark.at, isSame: mark.print === need?.print } : undefined;
+      return { _id, day, slot, name, needs: need, listed };
+    }),
+    lastListed: lastOf(marks.values()),
+    mayList: mayTick(await viewerOf(ctx, caller)),
+  };
+}
+
+export const LOOK_AGAIN = "A Meal changed just now, or somebody else put it on the list. Look at it again, then press once more";
+type Seen = { meal: Meal; needs: MealNeeds; mark: Mark | null };
+
+// The Meals as the caller saw them, each once, or none of them: what they put on the list
+// was worked out from that.
+export async function seenMeals(ctx: QueryCtx, meals: readonly ToList[]): Promise<Seen[]> {
+  const asked = new Map(meals.map((one) => [one.mealId, one]));
+  const rows = await Promise.all(
+    [...asked.keys()].map(async (mealId) => {
+      const id = ctx.db.normalizeId("meals", mealId);
+      return id && (await ctx.db.get("meals", id));
+    }),
+  );
+  const there = rows.filter((row) => row !== null);
+  const [needsNow, marks] = [await needsOf(ctx, there), await allMarks(ctx)];
+  const seen = there.map((meal) => ({ meal, needs: needsNow.get(meal._id), mark: marks.get(meal._id) ?? null }));
+  const isAsSeen = ({ meal, needs, mark }: (typeof seen)[number]): boolean => {
+    const { print, listedAt } = asked.get(meal._id)!;
+    return needs?.print === print && (mark && isOfNow(mark, meal) ? mark.at : undefined) === listedAt;
+  };
+  if (seen.length !== asked.size || !seen.every(isAsSeen)) throw new ConvexError(LOOK_AGAIN);
+  return seen.map((one) => ({ ...one, needs: one.needs! }));
+}
+const markOf = async (ctx: QueryCtx, mealId: Id<"meals">): Promise<Mark | null> =>
+  await ctx.db
+    .query("mealsListed")
+    .withIndex("by_meal", (q) => q.eq("mealId", mealId))
+    .first();
+
+const idsOf = (mark: Mark | null) => (mark?.listedAs ? { listedAs: mark.listedAs } : {});
+
+// They are on the Shopping List now. No two presses have the same time, which tells them
+// apart.
+export async function markListed(ctx: MutationCtx, seen: readonly Seen[], now: number): Promise<ListedMeal[]> {
+  const at = Math.max(now, ((await lastListed(ctx)) ?? 0) + 1);
+  for (const { meal, needs, mark } of seen) {
+    const row = { ...idsOf(mark), mealId: meal._id, recipeId: needs.recipeId, print: needs.print, at };
+    if (mark) await ctx.db.replace("mealsListed", mark._id, { ...row, was: { recipeId: mark.recipeId, print: mark.print, at: mark.at } });
+    else await ctx.db.insert("mealsListed", row);
+  }
+  await clearMarks(ctx, now);
+  return seen.map(({ meal }) => ({ mealId: meal._id, at }));
+}
+
+// A Meal comes back to the plan as another row. What it needed is on the list still.
+async function keepListed(ctx: MutationCtx, was: string, mealId: Id<"meals">): Promise<void> {
+  const id = ctx.db.normalizeId("meals", was);
+  const mark = id && (await markOf(ctx, id));
+  if (mark && !(await ctx.db.get("meals", id))) await ctx.db.patch("mealsListed", mark._id, { mealId, listedAs: [...(mark.listedAs ?? []), mark.mealId] });
+}
+
+// Of Meals that are over, and of those off the plan that would be: until then somebody can
+// bring one back. The page puts Meals of the next PLAN_DAYS on the list.
+const COMES_BACK_MS = (PLAN_DAYS + 2) * 24 * 60 * 60_000;
+async function clearMarks(ctx: MutationCtx, now: number): Promise<void> {
+  for (const { _id, mealId, at } of (await allMarks(ctx)).values()) {
+    const meal = await ctx.db.get("meals", mealId);
+    if (meal ? isOver(meal.day, now) : at < now - COMES_BACK_MS) await ctx.db.delete("mealsListed", _id);
+  }
+}
+
+// One press is taken back: its Meals are as they were before it, unless a later press put
+// them on the list again. How many that is, is what this gives back. Once that one is taken
+// back too, such a Meal is new: the Items of both are off the list.
+export async function takeBackListed(ctx: MutationCtx, listed: readonly ListedMeal[]): Promise<number> {
+  if (listed.length > MAX_TO_LIST) throw new ConvexError("Expected the ids of Meals");
+  if (listed.length === 0) return 0;
+  const marks = [...(await allMarks(ctx)).values()];
+  let stay = 0;
+  for (const { mealId, at } of listed) {
+    const mark = marks.find((one) => one.mealId === mealId || one.listedAs?.some((id) => id === mealId));
+    if (mark && mark.at > at) stay++;
+    if (mark?.was?.at === at) await ctx.db.patch("mealsListed", mark._id, { was: undefined });
+    if (mark?.at !== at) continue;
+    if (mark.was) await ctx.db.replace("mealsListed", mark._id, { ...idsOf(mark), mealId: mark.mealId, ...mark.was });
+    else await ctx.db.delete("mealsListed", mark._id);
+  }
+  return stay;
 }
 
 // How long ago the plan was used for Home to say that nothing is planned.
@@ -269,8 +416,8 @@ const plan: ProposalKind<PlanMeal> = {
   area: "food",
   operation: (_args, caller) => askAsMeal(caller, "plan"),
   parse: (raw) => {
-    const { food, who } = asObject(raw);
-    return { ...parsePlace(raw), food: parseFood(food), who: parseEating(who) };
+    const { food, who, was } = asObject(raw);
+    return { ...parsePlace(raw), food: parseFood(food), who: parseEating(who), ...(was !== undefined && { was: parseId(was, "was") }) };
   },
   check: async (ctx, args) => void (await fitted(ctx, args)),
   summarize: async (args, ctx) => `Plan ${await planInWords(ctx, await fitted(ctx, args), args)}`,
@@ -279,7 +426,8 @@ const plan: ProposalKind<PlanMeal> = {
     if (there) return;
     await forgetSome(ctx);
     const wished = await fulfill(ctx, dish);
-    await ctx.db.insert("meals", { day: args.day, slot: args.slot, ...kept(dish), ...eaters, ...wishers(wished), ...plannedBy(caller), version: 1 });
+    const mealId = await ctx.db.insert("meals", { day: args.day, slot: args.slot, ...kept(dish), ...eaters, ...wishers(wished), ...plannedBy(caller), version: 1 });
+    if (args.was !== undefined) await keepListed(ctx, args.was, mealId);
     if (caller.kind !== "member") await record(ctx, caller, `planned ${await planInWords(ctx, { dish, eaters }, args)}`, proposalId);
   },
 };

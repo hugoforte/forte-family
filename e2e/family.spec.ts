@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { TEST_ACCOUNTS } from "../convex/seedData";
 import { demoPdf } from "../convex/seedFiles";
 import { signInAs } from "./auth";
+import { chooseOnly, inDays, planRecipe, takeOffAndDelete } from "./meals";
 import { expect, test } from "./test";
 import { expectPhoneLayout } from "./phone-layout";
 import { tick } from "./tick";
@@ -758,6 +759,38 @@ test("a Child's Wish is the first thing a Parent can plan, and two who plan the 
   await child.goto("/food/plan");
   await child.getByRole("button", { name: `Take back the Wish for ${ramen}` }).click();
   await expect(child.getByRole("status").filter({ hasText: `The Wish for “${ramen}” is gone.` })).toBeVisible();
+});
+
+test("two Parents who put the same Meal on the Shopping List put it there once", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const other = await signedIn("parent");
+  const run = Date.now();
+  const name = `Bean stew ${run}`;
+  const dates = [inDays(12)];
+  await planRecipe(parent, { name, servings: "4", ingredients: `1 lb beans ${run}` }, dates);
+  const { held, letThrough } = await holdChanges(other, "shopping");
+  for (const page of [parent, other]) {
+    await page.goto("/food/plan/list");
+    await chooseOnly(page, name, 1);
+  }
+  // One is on its way while the other one is saved.
+  const put = (page: Page) => page.getByRole("button", { name: "Put 1 Item on the list" });
+  await put(other).click();
+  await expect.poll(() => held).toEqual(["shopping:bringIn"]);
+  await put(parent).click();
+  await expect(parent.getByRole("status").filter({ hasText: "That Meal is done. 1 Item came on the list." })).toBeVisible();
+  letThrough();
+  await expect(other.getByRole("alert").filter({ hasText: "somebody else put it on the list" })).toBeVisible();
+  await expect(other.getByText(/^On the list already: /)).toContainText(name);
+  await expect(other.getByRole("button", { name: "Take that back" })).toHaveCount(0);
+
+  // The Meal says so too, until the press is taken back.
+  await other.goto(`/food/plan/${dates[0]}/dinner`);
+  await expect(other.getByText("It was put on the Shopping List")).toBeVisible();
+  await parent.getByRole("button", { name: "Take that back" }).click();
+  await expect(parent.getByRole("status").filter({ hasText: "1 Item of that Meal is off the Shopping List again." })).toBeVisible();
+  await expect(other.getByText("It was put on the Shopping List")).toHaveCount(0);
+  await takeOffAndDelete(parent, name, dates);
 });
 
 test("a sign-out asks about a mark of a Dose on its way, and the next Member on the device sees nothing of it", async ({ page }) => {

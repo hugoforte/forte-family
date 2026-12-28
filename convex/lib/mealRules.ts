@@ -72,6 +72,54 @@ type Kept = { kind: string; recipeId?: string; words?: string };
 export const isSameFood = (a: Kept, b: Kept): boolean => a.kind === b.kind && a.recipeId === b.recipeId && wordsOf(a.words ?? "") === wordsOf(b.words ?? "");
 export const isSameEating = (a: Eating, b: Eating): boolean => a.servings === b.servings && [...(a.eaters ?? [])].sort().join() === [...(b.eaters ?? [])].sort().join();
 
+// --- For how many it is cooked. ------------------------------------------------
+
+export type Serves = { from: number; to: number };
+const SERVES = /^(?:(?:for|serves|feeds)\s+)?(?:about\s+)?(\d{1,2})(?:\s*(?:-|–|to|or)\s*(\d{1,2}))?(?:\s*(?:people|persons?|servings?|portions?|adults?|eaters?))?\.?$/i;
+const MAKES = /^(?:makes|yields?):?\s+(?=.*(?:people|persons?|servings?|portions?|adults?|eaters?)\.?$)/i;
+
+// For how many people a Recipe is, out of what somebody typed there: "4", "4 to 6" and
+// "Serves 4". "12 muffins" does not say how many eat them.
+export function servesOf(text: string | undefined): Serves | null {
+  const [, from, to = from] = SERVES.exec((text ?? "").trim().replace(MAKES, "")) ?? [];
+  return Number(from) >= 1 && Number(to) >= Number(from) ? { from: Number(from), to: Number(to) } : null;
+}
+
+// How many eat this Meal, and how many times its Recipe that is: null where the Recipe
+// does not say for how many it is.
+export type Scale = { people: number; times: number | null };
+
+// Whoever chose who eats, or for how many, gets that, more or less. Where nobody did,
+// everyone eats, and a Recipe for more people than the Family has is cooked as it is: the
+// rest are leftovers.
+export function scaleOf(serves: Serves | null, { eaters = [], servings }: { eaters?: readonly string[]; servings?: number }, everyone: number): Scale {
+  const isChosen = servings !== undefined || eaters.length > 0;
+  const people = servings ?? (eaters.length || everyone);
+  if (serves === null) return { people, times: null };
+  if (people <= serves.to && (people >= serves.from || !isChosen)) return { people, times: 1 };
+  // "4 to 6" is enough for four at the least.
+  return { people, times: people / serves.from };
+}
+
+// --- On the way to the Shopping List. ------------------------------------------
+
+// A Meal as a page showed it, on its way to the Shopping List: `print` is what it needed
+// then, and `listedAt` when it was put there before, if it was.
+export type ToList = { mealId: string; print: string; listedAt?: number };
+// One that a press put there, by which that is taken back.
+export type ListedMeal = { mealId: string; at: number };
+export const MAX_TO_LIST = PLAN_DAYS * SLOTS.length;
+
+export function parseToList(raw: unknown): ToList[] {
+  if (!Array.isArray(raw) || raw.length > MAX_TO_LIST) throw new ConvexError(`Expected at most ${MAX_TO_LIST} Meals`);
+  return raw.map((one) => {
+    const { mealId, print, listedAt } = asObject(one);
+    if (typeof print !== "string") throw new ConvexError("Expected what a Meal needs");
+    if (listedAt !== undefined && typeof listedAt !== "number") throw new ConvexError("Expected when a Meal was listed");
+    return { mealId: parseId(mealId, "mealId"), print, ...(listedAt !== undefined && { listedAt }) };
+  });
+}
+
 // --- Its days. -----------------------------------------------------------------
 
 const DAY_MS = 24 * 60 * 60_000;

@@ -4,7 +4,8 @@
 import { aisleOf, isKnownThing, thingsByName } from "../../convex/lib/aisleWords";
 import { MAX_ITEM_AMOUNT, MAX_ITEM_NAME, type ItemFields } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
-import { NUMBER, PACKS, SHORT, splitAmount } from "./itemLines";
+import { KITCHEN, sumOf, timesInWords, type Needed } from "./amounts";
+import { NUMBER, SHORT, splitAmount } from "./itemLines";
 import { readLines } from "./pastedLines";
 
 // --- To read. --------------------------------------------------------------------
@@ -31,18 +32,16 @@ export function partsOf(text: string, keepMarks = false): Part[] {
 
 // --- To buy. ---------------------------------------------------------------------
 
-// In a Recipe a number in front is an amount, and so are the measures of a kitchen,
-// which a list of shopping seldom has.
-const KITCHEN: Record<string, string> = {
-  clove: "cloves", cup: "cups", dash: "dashes", drop: "drops", ear: "ears", envelope: "envelopes", gram: "grams", handful: "handfuls", kilo: "kilos", kilogram: "kilograms", knob: "knobs", pinch: "pinches", splash: "splashes", sprig: "sprigs", stalk: "stalks", tablespoon: "tablespoons", teaspoon: "teaspoons", ...PACKS,
-};
+// In a Recipe a number in front is an amount, and so are the measures of a kitchen.
 const anyOf = (words: readonly string[]) => `(?:${[...words].sort((a, b) => b.length - a.length).join("|")})`;
 const PACK = anyOf([...Object.values(KITCHEN), ...Object.keys(KITCHEN)]);
 const SIZE = "(?:extra[- ]large|large|medium[- ]sized|medium|small|big|ripe|heaped|heaping|level|scant|good|generous|few)";
 const MANY = `(?:${NUMBER}(?: (?:to|or) ${NUMBER})?)`;
 // "1 t salt", "2 T. butter" and "1 c flour" are how a card writes spoons and cups.
 const SHORTS = String.raw`(?:${SHORT}|fl\.? oz|tbsps?|tsps?|tbs|gr|mls|pkgs?|pts|qts|[ct])\.?`;
-const UNIT = String.raw`(?:(?:[1-9]\d? ?[x×] ?)?${MANY} ?${SHORTS}|(?:[1-9]\d? )?${NUMBER}-(?:${SHORTS}|ounce|pound|inch))`;
+// "1 lb 4 oz" is one amount.
+const TWO_UNITS = String.raw`(?:${NUMBER} ?(?:lbs?\.?|pounds?) ${NUMBER} ?(?:oz\.?|ounces?)|${NUMBER} ?(?:kg|kilos?) ${NUMBER} ?(?:gr?|grams?))`;
+const UNIT = String.raw`(?:${TWO_UNITS}|(?:[1-9]\d? ?[x×] ?)?${MANY} ?${SHORTS}|(?:[1-9]\d? )?${NUMBER}-(?:${SHORTS}|ounce|pound|inch))`;
 // "1 cup (240 ml)", "1 (14 oz) can" and "1 14-oz can" are one amount each.
 const NOTE = String.raw`(?: \([^()]*\))?`;
 const AMOUNT = `(?:${UNIT}(?: ${PACK})?|${MANY}(?: ${SIZE})? ${PACK}|${MANY} ${String.raw`\([^()]*\)`} ${PACK})${NOTE}`;
@@ -141,25 +140,56 @@ export function toBuy(line: string): ToBuy {
   return { name: cut(name, MAX_ITEM_NAME), ...(amount !== undefined && { amount: cut(amount, MAX_ITEM_AMOUNT) }), work: done };
 }
 
-// All that the Ingredients name, each thing once: with both amounts, side by side, when
-// two lines have the same. One that is on the Shopping List goes by its name there.
-export function thingsToBuy(ingredients: string, onList: readonly string[]): (ToBuy & { number: number })[] {
-  const things: (ToBuy & { number: number })[] = [];
-  const [there, before] = [thingsByName<string>(), thingsByName<ToBuy>()];
+// The Ingredients of one Recipe, and how many times that is cooked: 1.5 for a Recipe for
+// four when six eat.
+export type Source = { ingredients: string; times: number };
+// What a line of one of them wants, as it is written there.
+export type Want = Needed & { source: number };
+// `isCut` when an Item does not hold all of its amount.
+export type Thing = ToBuy & { number: number; wants: Want[]; isCut?: boolean };
+
+// All that these Recipes need, each thing once and with all that its lines need together
+// (amounts.ts). One that is on the Shopping List goes by its name there.
+export function thingsOf(sources: readonly Source[], onList: readonly string[]): Thing[] {
+  const things: Thing[] = [];
+  const [there, before] = [thingsByName<string>(), thingsByName<Thing>()];
   for (const name of onList) there.add(name, name);
-  for (const { number, text } of partsOf(ingredients).flatMap(({ lines }) => lines)) {
-    const one = toBuy(text);
-    const name = there.find(one.name) ?? one.name;
-    const was = before.find(name);
-    if (!was) {
-      const thing = { ...one, name, number };
-      things.push(thing);
-      before.add(name, thing);
-      continue;
+  for (const [source, { ingredients, times }] of sources.entries()) {
+    for (const { text } of partsOf(ingredients).flatMap(({ lines }) => lines)) {
+      const { name, amount, work } = toBuy(text);
+      const want = { source, times, ...(amount !== undefined && { amount }) };
+      const listed = there.find(name);
+      const was = before.find(listed ?? name);
+      if (!was) {
+        const thing: Thing = { name: listed ?? name, work, number: things.length + 1, wants: [want] };
+        things.push(thing);
+        before.add(thing.name, thing);
+        continue;
+      }
+      was.wants.push(want);
+      // "Onions" says both, one and many.
+      if (listed === undefined && name.length > was.name.length) was.name = name;
+      const more = withoutComma(work);
+      if (more !== "" && !was.work.includes(more)) was.work = was.work === "" ? more : `${was.work}; ${more}`;
     }
-    if (one.amount !== undefined) was.amount = was.amount === undefined ? one.amount : `${was.amount} + ${one.amount}`;
-    const work = withoutComma(one.work);
-    if (work !== "" && !was.work.includes(work)) was.work = was.work === "" ? work : `${was.work}; ${work}`;
   }
-  return things.map(({ amount, ...one }) => ({ ...one, ...(amount !== undefined && { amount: cut(amount, MAX_ITEM_AMOUNT) }) }));
+  return things.map((thing) => {
+    const amount = sumOf(thing.wants) ?? timesOf(thing);
+    if (amount === undefined) return thing;
+    return { ...thing, amount: cut(amount, MAX_ITEM_AMOUNT), ...(amount.length > MAX_ITEM_AMOUNT && { isCut: true }) };
+  });
 }
+
+// "2 eggs + 1 yolk", "⅛ tsp salt" and "a dozen eggs" are names that say how much, so
+// nothing is worked out of them. Needed twice, they say so. "2% milk" and "5-spice powder"
+// say no such thing.
+const HOW_MANY = "half(?! (?:and|&) half)(?<!half (?:and|&) half)|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozens?|couple|few|several";
+const HOLDS_NUMBER = new RegExp(String.raw`\p{N}(?!\p{N}*(?:%|-\p{L}))|\b(?:${HOW_MANY})\b|\p{N}-(?:${SHORTS}|${PACK})\b|^(?:an? )?(?:${SIZE} )?${PACK} `, "iu");
+function timesOf({ name, wants }: Thing): string | undefined {
+  const times = wants.reduce((all, one) => all + one.times, 0);
+  return times !== 1 && HOLDS_NUMBER.test(name) ? `× ${timesInWords(times)}` : undefined;
+}
+
+export const needsSomething = (ingredients: string): boolean => partsOf(ingredients).some(({ lines }) => lines.length > 0);
+// What one Recipe needs, as it is written.
+export const thingsToBuy = (ingredients: string, onList: readonly string[]): Thing[] => thingsOf([{ ingredients, times: 1 }], onList);

@@ -88,6 +88,6 @@ export const bringIn = mutation({
 });
 
 export const takeBack = mutation({
-  args: { came: v.array(v.object({ itemId: v.string(), version: v.number() })) },
-  handler: async (ctx, { came }) => await takeBackItems(ctx, await getCaller(ctx), came),
+  args: { came: v.array(v.object({ itemId: v.string(), version: v.number() })), meals: v.optional(v.array(v.object({ mealId: v.string(), at: v.number() }))) },
+  handler: async (ctx, { came, meals }) => await takeBackItems(ctx, await getCaller(ctx), came, meals),
 });
