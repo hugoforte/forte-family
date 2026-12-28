@@ -588,6 +588,17 @@ describe("the form", () => {
     expect(calls("change")).toEqual([]);
   });
 
+  it("does not show a Note to everyone again that was kept back since the form began", async () => {
+    show("/notes/bus");
+    await press("Change");
+    type("Text", "Line 113");
+    elsewhere("bus", { shownTo: "owner", changedBy: "dana" });
+    await press("Load the current version");
+    expect([field("Text").value, seenBy().value]).toEqual(["Line 113", "owner"]);
+    await save();
+    expect(calls("change")).toEqual([expect.objectContaining({ version: 2, text: "Line 113", shownTo: "owner" })]);
+  });
+
   it("keeps what is typed when the Note is gone, and makes a new one of it", async () => {
     show("/notes/bus");
     await press("Change");
@@ -610,5 +621,17 @@ describe("the form", () => {
     await press("Send to a Parent");
     expect(heading()).toBe("Notes");
     expect(statuses()).toContain("Sent to a Parent as a Proposal.");
+  });
+
+  it("is that question for a change too", async () => {
+    kept.level = "suggest";
+    show("/notes/books", theo);
+    await press("Change");
+    type("Text", "The one with the owl");
+    expect(page()).toMatch(/A Parent reads it first\. .* after a no what you wrote here is deleted\./);
+    await press("Send to a Parent");
+    expect(statuses()).toContain("Sent to a Parent as a Proposal.");
+    // Nothing changed yet.
+    expect(page()).toMatch(/The one with the fox/);
   });
 });

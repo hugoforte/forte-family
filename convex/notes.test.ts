@@ -378,6 +378,12 @@ describe("a Note", () => {
     const sent = { noteId, version: 1, title: "Sizes", text: "6", shownTo: "owner" } as const;
     for (let i = 0; i < 2; i++) expect(await f.as.sam.mutation(api.notes.change, sent)).toEqual({ status: "applied" });
     expect((await read(f, noteId)).version).toBe(2);
+    // Whoever may not change it does not hear that they did.
+    const { title, text, shownTo } = sent;
+    const pats = await add(f, "pat", title, { text });
+    expect(await refusal(f.as.sam.mutation(api.notes.change, { noteId: pats, version: 1, title, text, shownTo: "everyone" }))).toBe(NOT_YOURS);
+    await setAccess(f, { kind: "member", memberId: f.ids.sam }, "see");
+    expect(await refusal(f.as.sam.mutation(api.notes.change, { noteId, version: 2, title, text, shownTo }))).toBe("Access to Notes is See: no changes");
   });
 
   it("stays the Owner's when a Parent changes it, who chooses for a Child who sees it", async () => {
