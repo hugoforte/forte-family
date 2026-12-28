@@ -8,7 +8,7 @@ import { aisleOf } from "../../convex/lib/aisleWords";
 import type { ListedMeal, ToList } from "../../convex/lib/mealRules";
 import { findsOf, isSameRecipe, parseRecipe, type RecipeFields } from "../../convex/lib/recipeRules";
 import type { Kept } from "../../convex/lib/shopping";
-import { again, decideItem, isGotLately, MAX_OPEN_ITEMS, mayTick, parseItem, parseItems, putOn, takenOff, takesAmount, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
+import { again, askedAgain, decideItem, isGotLately, MAX_OPEN_ITEMS, mayTick, parseItem, parseItems, putOn, takenOff, takesAmount, ticked, type Item, type Viewer } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import type { PageAnswer } from "../../convex/recipePages";
 import type { ShoppingList } from "../pages/shoppingChanges";
@@ -177,7 +177,8 @@ export function recipeElsewhere(_id: string, over: Partial<StoredRecipe> | null)
 }
 
 type Seen = { itemId: string; version: number };
-type Asked = Seen & { got: boolean; gotAt?: number; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: Seen[]; meals?: unknown[]; onList?: Seen[]; listedLast?: number };
+type Came = Seen & { listedAt: number };
+type Asked = Seen & { got: boolean; gotAt?: number; itemIds: string[]; name: string; amount?: string; aisle?: string; isLeftOut: boolean; came: Came[]; meals?: unknown[]; onList?: Seen[]; listedLast?: number };
 function apply(name: string, args: Asked): unknown {
   if (name.startsWith("recipes:")) return applyToRecipe(name, args);
   if (name.startsWith("meals:")) return mealPart.apply?.(name, args);
@@ -203,8 +204,7 @@ function apply(name: string, args: Asked): unknown {
     const there = shop.items.find((one) => one.words === wordsOf(fields.name));
     if (there?.status === "open") {
       if (!takesAmount(there, fields) || decideItem(viewerNow(), "change", there) !== "allow") {
-        // Asked for again, as in the backend, so nobody takes it back alone.
-        if (decideItem(viewerNow(), "add") === "allow") put(there._id, { ...withoutId(there), version: there.version + 1 });
+        if (decideItem(viewerNow(), "add") === "allow") put(there._id, { ...withoutId(there), ...askedAgain(there) });
         return { status: "already" };
       }
       put(there._id, putOn(withoutId(there), { ...fields, name: there.name }, { addedBy: there.addedBy }, there.listedAt));
@@ -216,7 +216,7 @@ function apply(name: string, args: Asked): unknown {
     return { status: "applied", aisle: aisleOf(item) };
   }
   if (name === "shopping:bringIn") {
-    const came: { itemId: string; version: number }[] = [];
+    const came: Came[] = [];
     const kept: Kept[] = [];
     let [there, amended, over] = [0, 0, 0];
     const mark = args.meals && mealPart.list!(args.meals as ToList[], Date.now());
@@ -238,18 +238,17 @@ function apply(name: string, args: Asked): unknown {
       else {
         const item = putOn(same ? withoutId(same) : null, fields, { addedBy: by }, Date.now() + came.length / 100);
         put(same?._id, item);
-        came.push({ itemId: shop.items.at(-1)!._id, version: item.version });
+        came.push({ itemId: shop.items.at(-1)!._id, version: item.version, listedAt: item.listedAt });
       }
     }
     const meals = over > 0 ? [] : (mark?.() ?? []);
-    // As in the backend: what is asked for again, or what these Meals count on, is one version
-    // on, so an earlier press does not take it back.
+    // What these Meals count on is asked for too, and one that got its amount has another version.
     if (meals.length > 0) for (const { itemId } of args.onList ?? []) asked.add(itemId);
-    shop.items = shop.items.map((one) => (asked.has(one._id) && were.includes(one) ? { ...one, version: one.version + 1 } : one));
+    shop.items = shop.items.map((one) => (asked.has(one._id) && were.includes(one) ? { ...one, ...askedAgain(one) } : one));
     return { came, there, amended, over, kept, meals };
   }
   if (name === "shopping:takeBack") {
-    const gone = args.came.flatMap(({ itemId, version }) => shop.items.filter((one) => one._id === itemId && one.version === version && one.status === "open" && (one.addedBy === by || (one.byAgent && decideItem(viewerNow(), "takeOff", one) === "allow"))));
+    const gone = args.came.flatMap(({ itemId, version, listedAt }) => shop.items.filter((one) => one._id === itemId && one.version === version && one.listedAt === listedAt && one.status === "open" && (one.addedBy === by || (one.byAgent && decideItem(viewerNow(), "takeOff", one) === "allow"))));
     for (const one of gone) put(one._id, takenOff(withoutId(one)));
     const mealsStay = args.meals ? mealPart.unlist!(args.meals as ListedMeal[]) : 0;
     return { gone: gone.length, stays: args.came.length - gone.length, mealsStay };

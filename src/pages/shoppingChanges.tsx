@@ -377,7 +377,7 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
       takeOff: ({ key, items }, whose) => {
         if (now.current.taking !== null) return;
         put({ taking: key, news: null, problem: null });
-        send.current.takeBack({ came: items.map(({ _id, version }) => ({ itemId: _id, version })) }).then(
+        send.current.takeBack({ came: items.map(({ _id, version, listedAt }) => ({ itemId: _id, version, listedAt })) }).then(
           ({ gone, stays }) => put({ taking: null, news: `${itemsText(gone)} of ${whose} left the list.${itemsStayText(stays)}` }),
           (err: unknown) => put({ taking: null, problem: `The Items of ${whose} are still on the list. ${userMessage(err)}` }),
         );

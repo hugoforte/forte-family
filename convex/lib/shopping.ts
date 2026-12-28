@@ -20,6 +20,7 @@ import { applyOrPropose, waitingOf, type ProposalKind } from "./proposals";
 import {
   again,
   askAs,
+  askedAgain,
   decideItem,
   GOT_SHOWN_MS,
   isGotLately,
@@ -50,6 +51,8 @@ type Row = Doc<"shoppingItems">;
 export type AddItem = ItemFields;
 export type ChangeItem = ItemFields & { itemId: string; version: number; aisle?: Aisle };
 export type TakeOffItem = { itemId: string; version: number };
+// An Item as it was when it came. Without `listedAt` from a page that does not know of it yet.
+export type CameItem = TakeOffItem & { listedAt?: number };
 export type TickItem = { itemId: string } & Tick;
 // With the Meals of the Meal Plan that need these Items, and `onList`: the Items there
 // that the caller counted on, as they saw them. Whoever left something out because it is
@@ -198,12 +201,11 @@ const adderOf = ({ addedBy, byAgent }: Row): Pick<Item, "addedBy" | "byAgent"> =
 // An Item that is on the list gets this amount, and is as it was otherwise.
 const amend = async (ctx: MutationCtx, was: Row, amount: string | undefined) => await keep(ctx, was, putOn(withoutId(was), { name: was.name, amount }, adderOf(was), was.listedAt));
 
-// Somebody asked for an Item that is on the list, which stays as it is. It is no longer
-// that of whoever put it there alone, so it has another version, and takeBack leaves it.
-// An Agent that says again what it put there itself changes nothing: a call may come twice.
+// Somebody asked for an Item that is on the list, so takeBack leaves it (askedAgain). An
+// Agent that says again what it put there itself changes nothing: a call may come twice.
 async function askAgain(ctx: MutationCtx, caller: Caller, row: Row): Promise<void> {
   if (caller.kind !== "member" && row.byAgent && row.addedBy === addedBy(caller).addedBy) return;
-  await ctx.db.patch("shoppingItems", row._id, { version: row.version + 1 });
+  await ctx.db.patch("shoppingItems", row._id, askedAgain(row));
 }
 
 // Puts an Item on the list. One that is there gets the amount if it has none: a
@@ -347,7 +349,7 @@ export const FOOD_KINDS = {
 // "already": it was on the list, and stays there as it was, so there is nothing
 // to ask a Parent for either. "amended": it was, without an amount, and has the
 // typed one now, because the caller may change it. One that came says in which Aisle
-// it is. Whoever may only suggest changes nothing, not even the version.
+// it is. Whoever may only suggest does not ask for it by this.
 export async function addItem(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied" | "proposed" | "already" | "amended"; aisle?: Aisle }> {
   const { name, amount } = parseItem(raw);
   await requireAccess(ctx, caller, "food", "doOwn");
@@ -428,7 +430,7 @@ function parseSeen(raw: unknown): TakeOffItem[] {
 // nobody would buy it then. An Item that they count on from here on was asked for again,
 // as one that is in the list itself. And what somebody said is at home is refused once
 // other Meals went on the list since, which use it up.
-export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<{ came: TakeOffItem[]; there: number; amended: number; over: number; kept: Kept[]; meals: ListedMeal[] }> {
+export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): Promise<{ came: CameItem[]; there: number; amended: number; over: number; kept: Kept[]; meals: ListedMeal[] }> {
   const caller = await requireActor(ctx, asking);
   const meals = await seenMeals(ctx, parseToList(asObject(raw).meals ?? []));
   const countedOn = parseSeen(asObject(raw).onList ?? []);
@@ -446,7 +448,7 @@ export async function bringIn(ctx: MutationCtx, asking: Caller, raw: unknown): P
   const over = count("over");
   const marked = over > 0 ? [] : await markListed(ctx, meals, now);
   const needed = new Set(countedOn.map(({ itemId }) => itemId));
-  // One that putSorted wrote gets the same version again.
+  // One that putSorted wrote gets the same time again.
   if (marked.length > 0) for (const row of rows) if (needed.has(row._id)) await askAgain(ctx, caller, row);
   return { came, there: count("there"), amended: count("amended"), over, kept: keptOf(sorted), meals: marked };
 }
@@ -486,21 +488,20 @@ function sortItems(rows: readonly Row[], items: readonly ItemFields[], mayAmend:
 }
 
 // Writes that, and gives back what takeBack asks for.
-async function putSorted(ctx: MutationCtx, caller: Caller, sorted: readonly Sorted[], now: number, all?: readonly Row[]): Promise<TakeOffItem[]> {
+async function putSorted(ctx: MutationCtx, caller: Caller, sorted: readonly Sorted[], now: number, all?: readonly Row[]): Promise<CameItem[]> {
   // Each a moment after the one before it, which is its place in its Aisle.
   const come = sorted.filter(({ fate }) => fate === "comes").map(({ was, fields }, i) => ({ was, item: putOn(was ? withoutId(was) : null, fields, addedBy(caller), now + i / 100) }));
   const isComing = new Set(come.map(({ was }) => was?._id));
   // A thing that has a row takes no more room, and then nobody has to look at all of them.
   const rows = come.some(({ was }) => !was) ? (all ?? (await allRows(ctx))) : [];
   for (const { _id } of toForget(rows.filter((row) => !isComing.has(row._id)), now, come.length)) await ctx.db.delete("shoppingItems", _id);
-  const came: TakeOffItem[] = [];
+  const came: CameItem[] = [];
   for (const { was, item } of come) {
     if (was) await ctx.db.replace("shoppingItems", was._id, asFields(item));
     const itemId = was?._id ?? (await ctx.db.insert("shoppingItems", asFields(item)));
-    came.push({ itemId, version: item.version });
+    came.push({ itemId, version: item.version, listedAt: item.listedAt });
   }
   for (const { was, fields, fate } of sorted) if (fate === "amended") await amend(ctx, was!, fields.amount);
-  // One that got its amount and is said once more gets the same version again.
   const there = new Set(sorted.flatMap(({ was, fate }) => (fate === "there" && was?.status === "open" ? [was] : [])));
   for (const was of there) await askAgain(ctx, caller, was);
   return came;
@@ -594,16 +595,16 @@ const isAsked = (asked: readonly ItemFields[], { name, amount }: ItemFields) => 
 // took off or asked for since. The Meals that it was for are to be put on the list again, but for
 // `mealsStay`, which somebody did since. What an Agent put there leaves it this way too,
 // for whoever may take each Item off.
-export async function takeBack(ctx: MutationCtx, asking: Caller, came: readonly TakeOffItem[], meals: readonly ListedMeal[] = []): Promise<{ gone: number; stays: number; mealsStay: number }> {
+export async function takeBack(ctx: MutationCtx, asking: Caller, came: readonly CameItem[], meals: readonly ListedMeal[] = []): Promise<{ gone: number; stays: number; mealsStay: number }> {
   const caller = await requireActor(ctx, asking);
   if (came.length > MAX_OPEN_ITEMS) throw new ConvexError("Expected the ids of Items");
   const mealsStay = await takeBackListed(ctx, meals);
   const [viewer, who] = [await viewerOf(ctx, caller), await membersByName(ctx)];
   const whose = new Set<string>();
   let gone = 0;
-  for (const { itemId, version } of came) {
+  for (const { itemId, version, listedAt } of came) {
     const row = await rowOf(ctx, itemId);
-    if (row?.status !== "open" || row.version !== version) continue;
+    if (row?.status !== "open" || row.version !== version || (listedAt !== undefined && row.listedAt !== listedAt)) continue;
     if (row.addedBy !== caller.member._id && !(row.byAgent && decideItem(viewer, "takeOff", row) === "allow")) continue;
     await leave(ctx, row);
     whose.add(!row.byAgent ? "a list" : row.addedBy ? `${who(row.addedBy)?.name}'s Agent` : "the Family Agent");

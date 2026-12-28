@@ -25,7 +25,8 @@ export type Item = {
   words: string;
   amount?: string;
   status: string;
-  // When it was put on the list, which is its place there.
+  // When it was put on the list, which is its place there. The least bit later each time
+  // that somebody asks for it while it is there (askedAgain).
   listedAt: number;
   addedBy?: string;
   byAgent?: boolean;
@@ -134,6 +135,13 @@ export function putOn(was: Item | null, { name, amount, aisle }: ItemFields & { 
     ...(was?.isLeftOut && { isLeftOut: true }),
   };
 }
+
+// In milliseconds: about the least that a number can add to a time until the year 2248.
+const LEAST_STEP = 1 / 1024;
+// Somebody asked for it while it is on the list, which stays as it is. It is no longer
+// that of whoever put it there alone, and takeBack knows that by when it was put there.
+// The version stays, so a tick that is on its way from the shop counts.
+export const askedAgain = ({ listedAt }: Pick<Item, "listedAt">): Pick<Item, "listedAt"> => ({ listedAt: listedAt + LEAST_STEP });
 
 // Bought this often, a thing is worth to be offered: twice may be chance.
 export const OFTEN = 3;

@@ -872,6 +872,37 @@ test("two Members put the same thing on the Shopping List, which has it once, an
   for (const page of [parent, child]) await expect(row(page)).toHaveCount(0, { timeout: 20_000 });
 });
 
+test("a Child ticks an Item in the shop on a bad line while a Parent asks for it again, and one press got it", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const { held, hold, letThrough } = await holdChanges(child, "shopping");
+  letThrough();
+  const name = `Cashews ${Date.now()}`;
+  const box = (page: Page) => page.getByRole("checkbox", { name: `Got: ${name}` });
+  const row = (page: Page) => page.getByRole("list", { name: "To buy" }).getByRole("listitem").filter({ hasText: name });
+  const ask = async () => {
+    await parent.getByRole("textbox", { name: "Add an Item" }).fill(name);
+    await parent.keyboard.press("Enter");
+  };
+  for (const page of [parent, child]) {
+    await page.goto("/food/shopping");
+    await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
+  }
+  await ask();
+  await expect(box(child)).toBeVisible();
+
+  hold();
+  await tick(box(child));
+  await expect(row(child)).toContainText("not sent yet");
+  expect(held).toEqual(["shopping:tick"]);
+  await ask();
+  await expect(parent.getByRole("status").filter({ hasText: `“${name}” is on the list already.` })).toBeVisible();
+  letThrough();
+  await expect(row(parent)).toContainText("Got by Sam Example");
+  await expect(child.getByRole("alert")).toHaveCount(0);
+  for (const page of [parent, child]) await expect(row(page)).toHaveCount(0, { timeout: 20_000 });
+});
+
 test("a Parent takes a pasted list back, and what a Child asked for since stays on the Shopping List", async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const child = await signedIn("child");

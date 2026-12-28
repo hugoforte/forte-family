@@ -988,6 +988,7 @@ export default defineSchema({
     amount: v.optional(v.string()),
     // "open", "got" or "away" (Item in shoppingRules.ts).
     status: v.string(),
+    // Also says whether somebody asked for it since (askedAgain in shoppingRules.ts).
     listedAt: v.number(),
     // Absent once that Member was removed, and for the Family Agent.
     addedBy: v.optional(v.id("members")),

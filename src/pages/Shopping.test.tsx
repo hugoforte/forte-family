@@ -329,6 +329,17 @@ describe("a tick", () => {
     expect(shop.items.find((one) => one._id === "milk")).toMatchObject({ status: "open" });
   });
 
+  it("that comes late counts all the same when somebody only asked for the thing again", async () => {
+    show();
+    const connect = holdLine(true);
+    await tick("Milk");
+    act(() => doneBy(kim, "add", { name: "milk" }));
+    await connect();
+    expect(alerts()).toEqual([]);
+    expect(has(/^Undo/)).toBe(true);
+    expect(shop.items.find((one) => one._id === "milk")).toMatchObject({ status: "got", gotBy: "dana" });
+  });
+
   it("of what somebody took off the list says so", async () => {
     show();
     const connect = holdLine(true);

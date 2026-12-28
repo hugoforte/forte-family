@@ -681,6 +681,7 @@ describe("how much one Agent does", () => {
   it("is little for milk, however much the Family ever bought", async () => {
     const f = await family();
     await boughtBefore(f, 990);
+    vi.setSystemTime(NOW + 1000);
     const bytes = await taken(f, use(f, PARENT, "add_to_shopping_list", { items: [{ name: "thing 7" }, { name: "Plum" }] }));
     expect(bytes).toBeLessThan(20_000);
     // What it read counts too, although the same call counted its Items meanwhile.

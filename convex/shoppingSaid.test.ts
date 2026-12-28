@@ -57,7 +57,7 @@ describe("one sentence", () => {
 
   it("knows a thing by the name that it has on the list, and says which amount is there", async () => {
     const f = await family();
-    await put(f, "Lemon", { amount: "1", addedBy: f.ids.sam });
+    await put(f, "Lemon", { amount: "1", addedBy: f.ids.sam, listedAt: NOW - 2000 });
     await put(f, "Eggs", { addedBy: f.ids.sam });
     await put(f, "Peppers", { addedBy: f.ids.sam });
     expect(await say(f, "pat", { name: "lemons", amount: "2" }, { name: "EGG", amount: "12" }, { name: "pepper" })).toEqual([

@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import { ACCESS_LEVELS } from "./accessRules";
-import { again, AGAIN_MS, askAs, decideItem, GOT_SHOWN_MS, isGotLately, mayTick, MAX_AGAIN, MAX_ITEM_AMOUNT, MAX_ITEM_NAME, MAX_ITEMS, MAX_SAID_ITEMS, OFTEN, parseGotIds, parseItem, parseItems, parseSaid, putOn, SAID_TWICE, takenOff, ticked, toForget, type Asker, type Item } from "./shoppingRules";
+import { again, AGAIN_MS, askAs, askedAgain, decideItem, GOT_SHOWN_MS, isGotLately, mayTick, MAX_AGAIN, MAX_ITEM_AMOUNT, MAX_ITEM_NAME, MAX_ITEMS, MAX_SAID_ITEMS, OFTEN, parseGotIds, parseItem, parseItems, parseSaid, putOn, SAID_TWICE, takenOff, ticked, toForget, type Asker, type Item } from "./shoppingRules";
 
 const NOW = Date.UTC(2027, 0, 4, 12);
 const DAY = 24 * 60 * 60_000;
@@ -138,6 +138,16 @@ describe("an Item that is put on the list", () => {
 
   it.each([["got", got], ["away", away]] as const)("is the same row again after it was %s, as it is typed now, and nothing of the last time stays but how often it was bought", (_, was) => {
     expect(putOn(was, { name: "MILK" }, { addedBy: "theo" }, NOW)).toEqual({ name: "MILK", words: "milk", status: "open", listedAt: NOW, addedBy: "theo", timesBought: 1, version: 2 });
+  });
+
+  it("says another time each time that it is asked for again, and keeps its place in a list that came at once", () => {
+    // The Items of one list are a hundredth of a millisecond apart. A number is coarser in the year 2200.
+    for (const at of [NOW, Date.UTC(2200, 0, 1)]) {
+      const times = [at + 0.01];
+      for (let i = 0; i < 9; i++) times.push(askedAgain({ listedAt: times.at(-1)! }).listedAt);
+      expect(new Set(times).size).toBe(10);
+      expect(times.at(-1)).toBeLessThan(at + 0.02);
+    }
   });
 });
 

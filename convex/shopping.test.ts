@@ -207,7 +207,7 @@ describe("every function of the Shopping List", () => {
             const isOff = level === "none" || level === "off";
             const expected = isOff ? (name === "isShown" ? "false" : "refused: No Access to Food") : level === "act" ? fn[kind] : fn[level];
             expect([kind, level, await said(asked)]).toEqual([kind, level, expected]);
-            // At Act it asks for the Item again, which is its next version.
+            // At Act it asks for the Item again, which its row keeps (askedAgain in shoppingRules.ts).
             if (READS.includes(name) || (expected === "already" && level !== "act") || expected.startsWith("refused")) expect(await everything(f)).toBe(before);
           }
         }
@@ -275,7 +275,7 @@ describe("adding", () => {
     const f = await everybody();
     expect(await add(f, "pat", " Oat   milk ", "2 liters")).toEqual({ status: "applied", aisle: "dairy" });
     expect(await add(f, "sam", "OAT MILK", "one")).toEqual({ status: "already" });
-    expect(await rows(f)).toMatchObject([{ name: "Oat milk", amount: "2 liters", addedBy: f.ids.pat, version: 2, listedAt: JUST_NOW }]);
+    expect(await rows(f)).toMatchObject([{ name: "Oat milk", amount: "2 liters", addedBy: f.ids.pat, version: 1, listedAt: JUST_NOW }]);
   });
 
   it("gives the typed amount to an Item that has none, from whoever may change it, and else says that it did not", async () => {
@@ -688,7 +688,7 @@ describe("a pasted list", () => {
     const tea = await put(f, "Tea", { status: "away", timesBought: 5, version: 4, aisle: "drinks" });
     const said = await paste(f, "sam", { name: "Milk", amount: "2 l" }, { name: "plums-WORD", amount: "9" }, { name: "TEA" }, { name: "milk", amount: "4 l" }, { name: "Bread" });
     expect(said).toMatchObject({ there: 2, over: 0 });
-    expect(said.came).toEqual([{ itemId: expect.any(String), version: 1 }, { itemId: tea, version: 5 }, { itemId: expect.any(String), version: 1 }]);
+    expect(said.came).toEqual([{ itemId: expect.any(String), version: 1 }, { itemId: tea, version: 5 }, { itemId: expect.any(String), version: 1 }].map((one) => ({ ...one, listedAt: JUST_NOW })));
     expect((await list(f)).open.map(({ name, amount, aisle }) => [name, amount, aisle])).toEqual([["Plums-word", undefined, "other"], ["Sultanas-word", undefined, "other"], ["Milk", "2 l", "dairy"], ["TEA", undefined, "drinks"], ["Bread", undefined, "bakery"]]);
     expect((await rows(f)).filter(({ addedBy }) => addedBy === f.ids.sam)).toHaveLength(4);
     // Sent twice, it adds nothing.
@@ -702,11 +702,11 @@ describe("a pasted list", () => {
     const mine = [{ name: "sultanas-WORD", amount: "2 bags" }, { name: "Sultanas-word", amount: "9" }, { name: "Milk", amount: "9" }, { name: "Plums-word", amount: "9" }];
     const kept = [{ name: "Sultanas-word", there: "2 bags", amount: "9" }, { name: "Milk", there: "2 liters", amount: "9" }, { name: "Plums-word", amount: "9" }];
     expect(await paste(f, "sam", ...mine)).toEqual({ came: [], there: 3, amended: 1, over: 0, kept, meals: [] });
-    // As it was typed first, in its place, of whoever put it there; and one new version, also for what was only asked for again.
+    // As it was typed first, in its place, of whoever put it there; and a new version for the new amount alone.
     expect((await rows(f)).filter(({ status }) => status === "open").map(({ name, amount, version, listedAt }) => [name, amount, version, listedAt])).toEqual([
-      ["Plums-word", undefined, 2, NOW - 3000],
+      ["Plums-word", undefined, 1, expect.closeTo(NOW - 3000)],
       ["Sultanas-word", "2 bags", 2, expect.any(Number)],
-      ["Milk", "2 liters", 2, expect.any(Number)],
+      ["Milk", "2 liters", 1, expect.any(Number)],
     ]);
     expect(await paste(f, "sam", ...mine)).toMatchObject({ came: [], there: 4, amended: 0, over: 0 });
     expect(await paste(f, "alex", { name: "Plums-word", amount: "a bag" })).toMatchObject({ amended: 1 });
@@ -748,7 +748,7 @@ describe("a pasted list", () => {
 
 // Whoever asks for a thing that is on the list reads that it is there, and counts on it.
 describe("an Item that somebody asked for again since it came", () => {
-  const back = async (f: Family, who: Person, came: { itemId: string; version: number }[]) => await f.as[who].mutation(api.shopping.takeBack, { came });
+  const back = async (f: Family, who: Person, came: { itemId: string; version: number; listedAt?: number }[]) => await f.as[who].mutation(api.shopping.takeBack, { came });
   const AGAIN: Record<string, (f: Food) => Promise<unknown>> = {
     "with the field to add": async (f) => expect(await add(f, "alex", "milk")).toEqual({ status: "already" }),
     "with an amount that it did not take": async (f) => expect(await add(f, "alex", "Milk", "9 l")).toEqual({ status: "already" }),
@@ -763,14 +763,37 @@ describe("an Item that somebody asked for again since it came", () => {
     it(`stays when the list that brought it is taken back: ${how}`, async () => {
       const f = await family();
       const { came } = await f.as.sam.mutation(api.shopping.bringIn, { items: [{ name: "Milk", amount: "2 l" }, { name: "Bread" }] });
+      const shown = (await list(f)).open.map(({ listedAt: _, ...item }) => item);
       await ask(f);
-      // One version on, and as it was otherwise: a waiting tick is not for it any more.
-      expect((await rows(f)).find(({ name }) => name === "Milk")).toMatchObject({ amount: "2 l", addedBy: f.ids.sam, version: 2 });
-      expect(await tick(f, "sam", came[0].itemId, 1)).toEqual({ status: "changed" });
+      // Nobody reads another list.
+      expect((await list(f)).open.map(({ listedAt: _, ...item }) => item)).toEqual(shown);
       expect(await back(f, "sam", came)).toMatchObject({ gone: 1, stays: 1 });
       expect(await names(f)).toEqual(["Plums-word", "Sultanas-word", "Milk"]);
     });
+
+    // In the shop somebody ticks what they see, often on a bad line.
+    it(`is got with the tick that was on its way, and changed with the form that was open: ${how}`, async () => {
+      const f = await family();
+      const { came } = await f.as.sam.mutation(api.shopping.bringIn, { items: [{ name: "Milk", amount: "2 l" }] });
+      const { itemId, version } = came[0];
+      await ask(f);
+      expect(await tick(f, "sam", itemId, version)).toMatchObject({ status: "applied", gotAt: expect.any(Number) });
+      expect(await tick(f, "sam", itemId, version, false)).toEqual({ status: "applied" });
+      await ask(f);
+      expect(await f.as.pat.mutation(api.shopping.change, { itemId, version, name: "Milk", amount: "3 l" })).toMatchObject({ status: "applied" });
+    });
   }
+
+  it("goes from an Agent's go only when nobody asked for it since the page showed it", async () => {
+    const f = await family();
+    for (const name of ["Milk", "Bread"]) await put(f, name, { addedBy: f.ids.sam, byAgent: true });
+    const shown = (await list(f)).open.filter(({ byAgent }) => byAgent).map(({ _id, version, listedAt }) => ({ itemId: _id as string, version, listedAt }));
+    await add(f, "alex", "milk");
+    // A page from before knows nothing of when, and takes off what has its version.
+    expect(await back(f, "pat", shown)).toMatchObject({ gone: 1, stays: 1 });
+    expect(await names(f)).toEqual(["Plums-word", "Sultanas-word", "Milk"]);
+    expect(await back(f, "pat", shown.map(({ itemId, version }) => ({ itemId, version })))).toMatchObject({ gone: 1, stays: 1 });
+  });
 
   it("stays too when a Parent said yes to the one that was asked for", async () => {
     const f = await family();
