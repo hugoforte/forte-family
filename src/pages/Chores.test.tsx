@@ -148,7 +148,7 @@ describe("Chores", () => {
       expect(button).toHaveFocus();
       expect(button).toHaveAttribute("aria-disabled", "false");
       expect(rows("Waiting for a Parent")[2]).toHaveTextContent("The Chore Laundry is already confirmed");
-      expect(screen.getByRole("status")).toHaveClass("lost-msg");
+      expect(screen.getByRole("alert")).toHaveClass("lost-msg");
     });
 
     it("asks and opens nothing while a press is on its way", async () => {
@@ -327,7 +327,7 @@ describe("Chores", () => {
     const { rerender } = show(parent);
     state.mutation.mockRejectedValueOnce(new ConvexError("The Chore Feed the cat is already confirmed"));
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("already confirmed");
+    expect(await screen.findByRole("alert")).toHaveTextContent("already confirmed");
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     // Sam marks it done, so it waits for a Parent.
     state.list = { chores: [chore({ assigneeId: "sam", assigneeName: "Sam", status: "done", doneByName: "Sam" })], confirmed: [], points: [] };

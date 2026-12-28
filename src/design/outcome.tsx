@@ -6,23 +6,24 @@ import { PageMessage, type Message } from "./changedSince";
 // there, and has the focus when the row went with it: so the next row is one key away, and
 // a long page does not jump.
 export type Place = { list: string; at: number };
-export type Outcome = Place & { message: Message };
+export type Outcome = Place & { message: Message; role: "status" | "alert"; nth: number };
 
 // One press at a time: `press` answers with what to say. Buttons are aria-disabled
-// meanwhile, because a disabled one would lose the focus.
+// meanwhile, because a disabled one would lose the focus. The last words stay until the
+// next ones come, so that no row moves under a thumb while the answer is on its way. A
+// refused press leaves its row and the focus there, so it is an alert.
 export function useOutcome() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [isBusy, setBusy] = useState(false);
-  const say = (place: Place, message: Message) => setOutcome({ ...place, message });
+  const say = (place: Place, message: Message, role: Outcome["role"] = "status") => setOutcome((last) => ({ ...place, message, role, nth: (last?.nth ?? 0) + 1 }));
 
   async function run(place: Place, press: () => Promise<Message>): Promise<void> {
     if (isBusy) return;
-    setOutcome(null);
     setBusy(true);
     try {
       say(place, await press());
     } catch (err) {
-      say(place, { lost: userMessage(err) });
+      say(place, { lost: userMessage(err) }, "alert");
     } finally {
       setBusy(false);
     }
@@ -31,12 +32,13 @@ export function useOutcome() {
 }
 
 // The rows of a list with it among them. All are one array with their keys: a row that
-// went to another one would lose what is open in it.
+// went to another one would lose what is open in it. Each outcome has a key of its own: the
+// same words again are read out, and take the focus, again.
 export function withOutcome(list: string, rows: readonly ReactElement[], outcome: Outcome | null): ReactElement[] {
   if (outcome?.list !== list) return [...rows];
   const said = (
-    <li key="outcome">
-      <PageMessage message={outcome.message} takesFocus />
+    <li key={`outcome ${outcome.nth}`}>
+      <PageMessage message={outcome.message} role={outcome.role} takesFocus />
     </li>
   );
   return [...rows.slice(0, outcome.at), said, ...rows.slice(outcome.at)];

@@ -125,6 +125,34 @@ describe("Proposals", () => {
       expect(waiting().getAllByRole("button", { name: "Approve" })[2]).toHaveFocus();
       expect(waiting().getAllByRole("listitem")[2]).toHaveTextContent("The Shopping List is full");
       expect(waiting().getAllByRole("button", { name: "Approve" })).toHaveLength(3);
+      // The focus is elsewhere, so only an alert is read out.
+      expect(screen.getByRole("alert")).toHaveTextContent("The Shopping List is full");
+    });
+
+    it("leaves the last words in their place until the next answer, so that no row moves under a thumb", async () => {
+      render(<Proposals viewer={parent} />);
+      decides("a");
+      await decide("Approve", 0);
+      let answer: () => void = () => {};
+      state.decide.mockImplementationOnce(() => new Promise((_, reject) => (answer = () => reject(new ConvexError("The Shopping List is full")))));
+      await decide("Decline", 0);
+      expect(waiting().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Approved.", expect.stringMatching(/^Change b/), expect.stringMatching(/^Change c/)]);
+      await act(async () => answer());
+      expect(waiting().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["The Shopping List is full", expect.stringMatching(/^Change b/), expect.stringMatching(/^Change c/)]);
+      expect(screen.queryByText("Approved.")).not.toBeInTheDocument();
+    });
+
+    it("has the focus on the next words, also when they are the same and it was on the last ones", async () => {
+      render(<Proposals viewer={parent} />);
+      decides("a");
+      await decide("Approve", 0);
+      const last = screen.getByText("Approved.");
+      expect(last).toHaveFocus();
+      // A tap on a phone leaves the focus where it was.
+      decides("b");
+      await act(async () => void fireEvent.click(waiting().getAllByRole("button", { name: "Approve" })[0]));
+      expect(last).not.toBeInTheDocument();
+      expect(screen.getByText("Approved.")).toHaveFocus();
     });
 
     it("has the focus on why, when somebody else decided it meanwhile", async () => {

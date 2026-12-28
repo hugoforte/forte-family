@@ -311,7 +311,7 @@ describe("Rewards", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     state.mutation.mockRejectedValueOnce(new ConvexError("The Reward Ice cream changed since; look at it again"));
     fireEvent.click(within(screen.getByText("Ice cream").closest("li")!).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Ice cream changed since");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ice cream changed since");
     fireEvent.click(within(screen.getByText("Movie night").closest("li")!).getByRole("button", { name: "Edit" }));
     state.rewards = { rewards: [reward({ _id: "r2", title: "Ice cream" })], waiting: [], recent: [] };
     rerender(

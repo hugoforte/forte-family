@@ -25,7 +25,7 @@ export type Notify = (message: Message) => void;
 // takes the focus, which brings it into view, unless the Member is in another
 // field. With takesFocus every message does, for a page on which what was
 // pressed may go with any of them.
-export function PageMessage({ message, takesFocus = false }: { message: Message | null; takesFocus?: boolean }) {
+export function PageMessage({ message, role = "status", takesFocus = false }: { message: Message | null; role?: "status" | "alert"; takesFocus?: boolean }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const lost = typeof message === "object" && message !== null;
   useEffect(() => {
@@ -33,7 +33,7 @@ export function PageMessage({ message, takesFocus = false }: { message: Message 
   }, [message, lost, takesFocus]);
   if (!message) return null;
   return (
-    <p ref={ref} role="status" tabIndex={-1} className={`form-msg status-msg ${lost ? "lost-msg" : ""}`}>
+    <p ref={ref} role={role} tabIndex={-1} className={`form-msg status-msg ${lost ? "lost-msg" : ""}`}>
       {typeof message === "string" ? message : message.lost}
     </p>
   );
