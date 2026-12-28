@@ -18,6 +18,7 @@ import { DeviceSync } from "./DeviceSync";
 import { Icon } from "./Icon";
 import { Loading } from "./Loading";
 import { MainNav } from "./MainNav";
+import { KeepMenu } from "./notices";
 import { SignInSetupWarning } from "./SignInSetupWarning";
 import { ThemeSync } from "./ThemeSync";
 import { WorkerWarning } from "./WorkerWarning";
@@ -217,7 +218,7 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
         <DeviceSync memberId={viewer._id} />
         <ThemeSync own={viewer.theme} family={family} />
         <main ref={main} id="content" tabIndex={-1}>
-          {children}
+          <KeepMenu>{children}</KeepMenu>
         </main>
       </div>
     </div>
