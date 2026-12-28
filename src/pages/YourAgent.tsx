@@ -29,7 +29,7 @@ export function YourAgent({ viewer }: { viewer: Viewer }) {
     <section className="page page-columns">
       <div className="page-head">
         <h1>Your Agent</h1>
-        <p className="lede">An Agent is an AI assistant, such as ChatGPT or Claude, that is connected to ForteFamily. Yours acts here in your name, and only as far as a Parent lets it.</p>
+        <p className="lede">An Agent is an AI assistant, such as ChatGPT or Claude, that is connected to ForteFamily. Yours acts here for you, and only as far as a Parent lets it.</p>
         {viewer.role === "child" && <p>The app of an assistant has a lowest age, and some are for adults only. Ask a Parent about it.</p>}
         <ShowNothingOnError what="last use of the Agent">
           <LastUse />
@@ -90,13 +90,13 @@ function WhatToSay({ mine, hasAccess, viewer }: { mine: Mine; hasAccess: boolean
       <div className="section">
         <h2>What you can say to it</h2>
         {!hasAccess ? (
-          <p>Your Agent can do nothing yet: it is Off in every Area.</p>
+          <p>Your Agent can do nothing: it is Off in every Area.</p>
         ) : (
           <>
             <p>These work with the Access that it has now. Say them to the assistant, in your own words.</p>
             {open.some(({ say }) => say.some(({ asks }) => asks)) && (
               <p>
-                Where “{ASKED}” stands, it waits under Proposals until {isParent ? "you or another Parent say yes" : "a Parent says yes"}.
+                Where “{ASKED}” stands, it waits under Proposals until {isParent ? "you or another Parent" : "a Parent"} says yes.
               </p>
             )}
           </>
@@ -215,11 +215,11 @@ function HowToConnect() {
     <>
       <div className="section">
         <h2>{CONNECT}</h2>
+        <p>Do this on a computer: open this page there, and the assistant in the browser. Many assistants cannot add a connection on a phone.</p>
         <Address address={address} />
         <ol className="flex list-decimal flex-col gap-2 pl-6">
           <li>Set under Access what it may do.</li>
-          <li>Open the assistant in the browser of a computer. Many cannot add a connection on a phone.</li>
-          <li>In its settings, look for connectors, plugins or apps, and add one of your own there. It is often called “custom”.</li>
+          <li>In the settings of the assistant, look for connectors, plugins or apps, and add one of your own there. It is often called “custom”.</li>
           <li>Give it the name ForteFamily and the address from above.</li>
           <li>The sign-in page of ForteFamily opens. Sign in there the way you sign in here.</li>
           <li>Start a new conversation and ask: “{WHO_ARE_YOU.words}”</li>
@@ -268,11 +268,13 @@ function Address({ address }: { address: string | undefined }) {
   );
 }
 
-function StepsFor({ assistant: { name, maker, isTried, steps, remove, help } }: { assistant: Assistant }) {
+function StepsFor({ assistant: { name, maker, isTried, needs, steps, remove, help } }: { assistant: Assistant }) {
   return (
     <>
+      <p>{needs}</p>
       <p>
-        {isTried ? `Somebody has tried ${name} with ForteFamily, and it works.` : `Nobody has tried ${name} with ForteFamily yet.`} The names of the menus are from the help page of {maker} in {READ_IN}. If yours have other names, go by the steps above.
+        {isTried ? `Somebody has connected ${name} to ForteFamily, and it works.` : `Nobody has tried ${name} with ForteFamily yet.`} These steps are from the help page of {maker} in {READ_IN}
+        {isTried && ", and nobody has gone through them as they stand here"}. If your menus have other names, go by the steps above.
       </p>
       <ol className="flex list-decimal flex-col gap-2 pl-6">
         {steps.map((step) => (
@@ -337,10 +339,10 @@ function Stop({ viewer }: { viewer: Viewer }) {
       <h2>How to stop it</h2>
       <ul className="bullets">
         <li>
-          {isParent ? "Set your Agent to Off in every Area under Access." : "A Parent can set your Agent to Off in every Area."} From then on it can do nothing here, whichever assistant you use.
+          {isParent ? "Set your Agent to Off in every Area under Access." : "A Parent can set your Agent to Off in every Area."} From then on it changes nothing here, and reads no more than your name, whether you are a Parent or a Child, and that it is Off. That holds for each assistant you use.
         </li>
-        <li>To stop one assistant only, remove ForteFamily in the settings of that assistant. It can do nothing here some minutes later.</li>
-        <li>ForteFamily cannot sign an assistant out. When you sign out here, the assistant can still go on.</li>
+        <li>To stop one assistant only, remove ForteFamily in the settings of that assistant. ForteFamily cannot tell how long its sign-in holds after that. To be sure, your Agent has to be Off.</li>
+        <li>When you sign out here, an assistant can still go on: ForteFamily cannot sign it out.</li>
       </ul>
       {isParent && <ToAccess viewer={viewer}>Go to Access</ToAccess>}
     </div>

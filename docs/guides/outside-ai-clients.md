@@ -104,8 +104,8 @@ The page "Your Agent", under More, has the steps for a Parent, with the address 
 | Client | Read for the page | Tried with ForteFamily |
 |---|---|---|
 | Claude | [Its help page](https://support.claude.com/en/articles/11175166), December 2026 | Yes. The first tries failed after the sign-in page. To remove it and add it again worked, and nobody found out why |
-| ChatGPT | [Its help page](https://help.openai.com/en/articles/12584461), December 2026 | No. That page does not say which personal plans may add a server of their own |
-| Gemini | [Its help page](https://support.google.com/gemini/answer/17209137), December 2026 | No. Google offers it only to some accounts in some countries |
+| ChatGPT | [Its help page](https://help.openai.com/en/articles/12584461), December 2026 | No. That page names only the plans Business, Enterprise and Edu, and only ChatGPT on the web |
+| Gemini | [Its help page](https://support.google.com/gemini/answer/17209137), December 2026 | No. Google offers it only in the US and in English, from 18 years on, with a personal account and with History on |
 
 For any other client: sign in to the Family's app once as the Member the client should act for, if that has not happened yet. Then add a custom connector, or remote MCP server, with the MCP URL. The client opens the Family's sign-in page; sign in as that Member. A Parent then sets that Member's Agent's Access on the Access page; until then `who_am_i` shows Off everywhere.
 

@@ -309,7 +309,7 @@ test("a Parent reads what to say to their Agent once it has Access, and copies t
   }
 
   await setFood("off");
-  await expect(page.getByText("Your Agent can do nothing yet")).toBeVisible();
+  await expect(page.getByText("Your Agent can do nothing: it is Off in every Area.")).toBeVisible();
   await expect(say).toHaveCount(0);
 });
 

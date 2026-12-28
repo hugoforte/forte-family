@@ -17,6 +17,7 @@ vi.mock("convex/react", () => ({
   },
 }));
 
+import { ASSISTANTS, READ_IN } from "../lib/assistants";
 import { YourAgent } from "./YourAgent";
 
 const dana = { _id: "dana" as Id<"members">, name: "Dana Marlowe", role: "parent" } as Doc<"members">;
@@ -72,7 +73,7 @@ describe("what to say", () => {
     expect(headings(3)).toEqual(["Chores and Rewards (See)", "Food (Suggest)", "Always"]);
     expect(sentences("Chores and Rewards")).toEqual(["“Which Chores are there to do?”", "“How many Points does each of the children have?”", "“Which Rewards are there, and what do they cost?”"]);
     expect(sentences("Food")).toEqual(["“What is on the Shopping List?”", "“Put milk and two lemons on the Shopping List.”A Parent is asked first", "“What is for dinner this week?”", "“Plan tacos for the next evening that has no dinner yet.”A Parent is asked first"]);
-    expect(said()).toContain("Where “A Parent is asked first” stands, it waits under Proposals until you or another Parent say yes.");
+    expect(said()).toContain("Where “A Parent is asked first” stands, it waits under Proposals until you or another Parent says yes.");
   });
 
   it("shows the rest of an Area on request, and moves on to the first that came", async () => {
@@ -122,7 +123,7 @@ describe("what to say", () => {
   it("follows the Access while the page is open", () => {
     state.mine = mine("parent", {});
     const { rerender } = show(dana);
-    expect(said()).toContain("Your Agent can do nothing yet: it is Off in every Area.");
+    expect(said()).toContain("Your Agent can do nothing: it is Off in every Area.");
     expect(screen.queryAllByRole("list", { name: /^What to say/ })).toEqual([]);
     state.mine = mine("parent", { food: "see" });
     rerender(page({ ...dana }));
@@ -220,21 +221,43 @@ describe("how to connect one", () => {
       fireEvent.click(screen.getByRole("button", { name: `Show: Steps for ${name}` }));
       return screen.getByRole("heading", { name: `Steps for ${name}` }).closest(".fold")!.textContent!;
     };
-    expect(opened("Claude")).toContain("Somebody has tried Claude with ForteFamily, and it works. The names of the menus are from the help page of Anthropic in December 2026. If yours have other names, go by the steps above.");
-    for (const [name, maker] of [["ChatGPT", "OpenAI"], ["Gemini", "Google"]]) expect(opened(name)).toContain(`Nobody has tried ${name} with ForteFamily yet. The names of the menus are from the help page of ${maker} in December 2026.`);
+    expect(opened("Claude")).toContain(`Somebody has connected Claude to ForteFamily, and it works. These steps are from the help page of Anthropic in ${READ_IN}, and nobody has gone through them as they stand here. If your menus have other names, go by the steps above.`);
+    for (const [name, maker] of [["ChatGPT", "OpenAI"], ["Gemini", "Google"]]) expect(opened(name)).toContain(`Nobody has tried ${name} with ForteFamily yet. These steps are from the help page of ${maker} in ${READ_IN}. If your menus`);
     const help = screen.getByRole("link", { name: "Help page of Google for Gemini" });
     expect(help).toHaveAttribute("rel", "noopener noreferrer");
     // One at a time, so the page of a phone stays short.
     expect(screen.queryByRole("link", { name: /Help page of OpenAI/ })).toBeNull();
   });
 
-  it("says what to do when it does not work, and when a limit of the day is over", () => {
+  // Else somebody copies the address on a phone, where it is of no use.
+  it("sends to a computer first, with this page, before the address", () => {
     show(dana);
-    fireEvent.click(screen.getByRole("button", { name: "Show: When it does not work" }));
+    const part = screen.getByRole("heading", { name: "Connect an assistant" }).parentElement!;
+    const first = within(part).getByText("Do this on a computer: open this page there, and the assistant in the browser. Many assistants cannot add a connection on a phone.");
+    expect(first.compareDocumentPosition(address())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("says before the steps of each assistant who can use them", () => {
+    show(dana);
+    for (const { name, needs, steps } of ASSISTANTS) {
+      fireEvent.click(screen.getByRole("button", { name: `Show: Steps for ${name}` }));
+      const text = said();
+      expect([name, text.indexOf(needs) > 0, text.indexOf(needs) < text.indexOf(steps[0])]).toEqual([name, true, true]);
+    }
+  });
+
+  it("says what to do when it does not work, and when a limit of the day is over", () => {
+    vi.useFakeTimers({ now: Date.UTC(2027, 0, 4, 18) });
+    try {
+      show(dana);
+      fireEvent.click(screen.getByRole("button", { name: "Show: When it does not work" }));
+    } finally {
+      vi.useRealTimers();
+    }
     const list = screen.getByRole("list", { name: "What the assistant says, and what to do" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(5);
     expect(list).toHaveTextContent("Remove ForteFamily in the assistant and add it again.");
-    const midnight = new Date((Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    const midnight = new Date(Date.UTC(2027, 0, 5)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     expect(list.textContent).toContain(`it goes on at ${midnight}.`);
   });
 
@@ -274,8 +297,10 @@ describe("what leaves the Family, and how it stops", () => {
   it("promises no more than the app can do", () => {
     state.mine = mine("parent", { food: "see" });
     show(dana);
-    expect(said()).toContain("Set your Agent to Off in every Area under Access. From then on it can do nothing here, whichever assistant you use.");
-    expect(said()).toContain("ForteFamily cannot sign an assistant out. When you sign out here, the assistant can still go on.");
+    // convex/mcpDoor.test.ts has what an Agent that is Off hears.
+    expect(said()).toContain("Set your Agent to Off in every Area under Access. From then on it changes nothing here, and reads no more than your name, whether you are a Parent or a Child, and that it is Off. That holds for each assistant you use.");
+    expect(said()).toContain("To stop one assistant only, remove ForteFamily in the settings of that assistant. ForteFamily cannot tell how long its sign-in holds after that. To be sure, your Agent has to be Off.");
+    expect(said()).toContain("When you sign out here, an assistant can still go on: ForteFamily cannot sign it out.");
   });
 });
 
@@ -285,7 +310,7 @@ describe("for a Child", () => {
     show(theo);
     expect(headings(2)).toEqual(["What you can say to it"]);
     expect(said()).toBe(
-      "Your AgentAn Agent is an AI assistant, such as ChatGPT or Claude, that is connected to ForteFamily. Yours acts here in your name, and only as far as a Parent lets it.The app of an assistant has a lowest age, and some are for adults only. Ask a Parent about it.What you can say to itYour Agent can do nothing yet: it is Off in every Area.",
+      "Your AgentAn Agent is an AI assistant, such as ChatGPT or Claude, that is connected to ForteFamily. Yours acts here for you, and only as far as a Parent lets it.The app of an assistant has a lowest age, and some are for adults only. Ask a Parent about it.What you can say to itYour Agent can do nothing: it is Off in every Area.",
     );
     expect(screen.queryAllByRole("link")).toEqual([]);
     expect(state.asked).not.toContain("yourAgent:address");
