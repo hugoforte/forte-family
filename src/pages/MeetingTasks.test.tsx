@@ -442,6 +442,51 @@ describe("while others go on", () => {
     expect(has("Take it back")).toBe(true);
   });
 
+  it("says what is wrong with it also when the Meeting ended meanwhile, and nothing was typed", async () => {
+    const router = show(mia);
+    await press("Make a Task", row("Buy cat food"));
+    const answer = holdLine();
+    await press("Add the Task");
+    set({ meetings: [meeting({ endedAt: NOW, leaderId: undefined })], failure: new ConvexError("At most 50 Tasks") });
+    await answer();
+    expect(alerts()).toEqual(["At most 50 Tasks"]);
+    expect(field("What is to do?").value).toBe("Buy cat food");
+    // A look at another page does not take it away.
+    await act(async () => void (await router.navigate("/more")));
+    await act(async () => void (await router.navigate("/meetings/now")));
+    expect(alerts()).toEqual(["At most 50 Tasks"]);
+    await press("Cancel");
+    expect(hasForm()).toBe(false);
+  });
+
+  it("stays at the end when the Access changes, as it does under what it is about", async () => {
+    set({ meetings: [meeting({ current: END })] });
+    show(mia);
+    await press("Make a Task");
+    await press("Kim");
+    set({ level: "suggest" });
+    expect(picked("Who does it?")).toEqual(["Kim"]);
+    await press("Cancel");
+    expect(has("Make a Task")).toBe(false);
+  });
+
+  it("the browser asks before it closes on a Task that is on its way or was refused, also when nothing was typed", async () => {
+    const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    show(mia);
+    await press("Make a Task", row("Buy cat food"));
+    expect(leaves()).toBe(true);
+    const answer = holdLine();
+    await press("Add the Task");
+    expect(leaves()).toBe(false);
+    set({ failure: new ConvexError("At most 50 Tasks") });
+    await answer();
+    expect(alerts()).toEqual(["At most 50 Tasks"]);
+    expect(leaves()).toBe(false);
+    set({ failure: null });
+    await press("Add the Task");
+    expect(leaves()).toBe(true);
+  });
+
   it("is not lost without a word when the Meeting is no more", async () => {
     show(mia);
     await press("Make a Task", row("Buy cat food"));
@@ -589,10 +634,10 @@ describe("what the Meeting says of its Tasks", () => {
     for (const name of [KEEP, DELETE]) expect(button(name)).toHaveAccessibleDescription("What it says and its lines are deleted. Decisions stay, with their Tasks.");
     confirm.mockReturnValue(false);
     await press(DELETE);
-    expect(confirm).toHaveBeenLastCalledWith(`Delete for good what this says, and its lines? The Task that came of it goes too, whatever somebody did with it: “Buy cat food”. ${ALWAYS}`);
+    expect(confirm).toHaveBeenLastCalledWith(`Delete for good what this says, and its lines? The Task that came of it goes too, whatever somebody did with it: “Buy cat food”. If it repeats and is still open, it does not come again. ${ALWAYS}`);
     set({ actions: [MADE[0], OF_THE_DECISION, ELSEWHERE, OF_A_LINE_THAT_IS_GONE] });
     await press(DELETE);
-    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("The Tasks that came of it go too, whatever somebody did with them: “Buy cat food” and “Ask the vet”."));
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("The Tasks that came of it go too, whatever somebody did with them: “Buy cat food” and “Ask the vet”. If one of them repeats and is still open, it does not come again."));
     expect(calls("keepNoWords")).toEqual([]);
     confirm.mockReturnValue(true);
     await press(DELETE);
@@ -633,7 +678,7 @@ describe("what the Meeting says of its Tasks", () => {
     show(dana, "/meetings/past/m1");
     await press("Show: What we talked about");
     await press(DELETE);
-    expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/“Ask the vet”\. The question to a Parent for a Task goes too\. Decisions under it stay, with their Tasks\./));
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/“Ask the vet”\. If it repeats and is still open, it does not come again\. The question to a Parent for a Task goes too\. Decisions under it stay, with their Tasks\./));
     expect(confirm.mock.lastCall![0]).not.toContain("Mia");
     expect(calls("keepNoWords")).toEqual([{ meeting: "m1", item: "b", tasks: ["t6"], asks: ["line-one"], keepsTasks: false }]);
   });

@@ -37,6 +37,8 @@ export function keepNoWordsAsk({ tasks, asks }: Goes, keepsTasks: boolean): stri
     "Delete for good what this says, and its lines?",
     ...(tasks.length === 0 ? [] : [`${those} ${what}: ${inWords(tasks.map(({ title }) => `“${title}”`))}.`]),
     ...(tasks.length > 0 && keepsTasks ? [`You can change or delete ${it} under Tasks.`] : []),
+    // Not which one: that would say that it is not done, beside the name of whose it is.
+    ...(tasks.length > 0 && !keepsTasks ? [`If ${tasks.length === 1 ? "it" : "one of them"} repeats and is still open, it does not come again.`] : []),
     ...(asks.length === 1 ? [`The question to a Parent for a Task ${keepsTasks ? "stays" : "goes"} too.`] : []),
     ...(asks.length > 1 ? [`The ${asks.length} questions to a Parent for a Task ${keepsTasks ? "stay" : "go"} too.`] : []),
     "Decisions under it stay, with their Tasks.",
@@ -81,17 +83,17 @@ export const {
 } = openForm<OpenedAction, { title: string; assigneeId: string; by: By; day: string }>({
   typedOf: (line) => ({ title: line?.text ?? "", assigneeId: "", by: "next", day: "" }),
   isSame: (a, b) => a.title.trim() === b.title.trim() && a.assigneeId === b.assigneeId && a.by === b.by && a.day === b.day,
+  sendsAsItIs: true,
 });
 
-// Of the two, one is open at a time. A Task that is on its way holds something, whatever was
-// typed in it: its answer is said where it stands. A line that is being deleted holds
-// nothing, and what is wrong with that is said wherever this Member is by then.
+// Of the two, one is open at a time. A line that is being deleted holds nothing, and what is
+// wrong with that is said wherever this Member is by then.
 export function useMeetingForms() {
   const [line, action] = [useOpenLine(), useOpenAction()];
   return {
     opened: line.form?.opened ?? action.form?.opened ?? null,
     isSaving: line.form?.saving === true || action.form?.saving === true,
-    isUnsaved: line.unsaved || action.unsaved || action.form?.saving === true,
+    isUnsaved: line.unsaved || action.unsaved,
     close: () => {
       line.close();
       action.close();

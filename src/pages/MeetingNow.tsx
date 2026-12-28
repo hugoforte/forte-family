@@ -337,7 +337,7 @@ function TheEnd({ now, tasks }: { now: Now; tasks: MeetingTasks | null | undefin
                 <span dir="auto" className="meta subline">{placeName(place, record.items)}</span>
                 <TaskMark tasks={tasks} line={key} />
               </span>
-              {now.mayWrite && <MakeTask tasks={tasks} meeting={now.id} place={END} line={{ key, text }} />}
+              {(makes === key || now.mayWrite) && <MakeTask tasks={tasks} meeting={now.id} place={END} line={{ key, text }} />}
               {problem?.at === key && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
             </li>
           ))}

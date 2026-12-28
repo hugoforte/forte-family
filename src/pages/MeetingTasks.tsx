@@ -209,7 +209,7 @@ export function LeftTask({ now }: { now: string | undefined }) {
   const { form, unsaved } = useOpenAction();
   const { news } = useMeeting();
   const opened = form?.opened;
-  const isLeft = opened != null && opened.page === MEETING_NOW_PATH && opened.meeting !== now && (unsaved || form!.saving);
+  const isLeft = opened != null && opened.page === MEETING_NOW_PATH && opened.meeting !== now && unsaved;
   const tasks = useQuery(api.familyMeeting.tasks, isLeft ? { meeting: opened.meeting } : "skip");
   if (isLeft) {
     return (

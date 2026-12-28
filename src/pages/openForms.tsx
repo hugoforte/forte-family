@@ -117,8 +117,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     { form: useUnsavedDay(), what: "the day of the Family Meeting", pathname: MEETING_DAY_PATH },
     { form: meeting?.hasLines ? meeting : null, what: "the Family Meeting", pathname: MEETING_NOW_PATH },
     { form: line, what: "the Family Meeting", pathname: line?.form?.opened?.page ?? MEETING_NOW_PATH },
-    // One that is on its way holds something, also when nothing was typed in it.
-    { form: action && { ...action, unsaved: action.unsaved || action.form?.saving === true }, what: "the Family Meeting", pathname: action?.form?.opened?.page ?? MEETING_NOW_PATH },
+    { form: action, what: "the Family Meeting", pathname: action?.form?.opened?.page ?? MEETING_NOW_PATH },
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
   const ticks = useUnsavedTicks();
