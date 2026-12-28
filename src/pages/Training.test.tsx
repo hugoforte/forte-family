@@ -33,6 +33,8 @@ const state = vi.hoisted(() => ({
   calls: [] as [string, unknown][],
   result: { status: "applied" } as unknown,
   failure: null as Error | null,
+  // An answer waits for this, when a test sets it.
+  answer: null as Promise<unknown> | null,
   extra: [] as unknown[],
   program: null as unknown,
   members: undefined as unknown,
@@ -66,6 +68,7 @@ vi.mock("convex/react", () => ({
   },
   useMutation: (mutation: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
     state.calls.push([getFunctionName(mutation), args]);
+    await state.answer;
     if (state.failure) throw state.failure;
     return state.result;
   },
@@ -125,6 +128,7 @@ afterEach(() => {
   state.loaded = 1;
   state.loading = false;
   state.failure = null;
+  state.answer = null;
   state.extra = [];
   state.program = null;
   state.listArgs = [];
@@ -601,6 +605,108 @@ describe("Training", () => {
     fireEvent.click(within(screen.getByRole("form", { name: "Change Leg day" })).getByRole("button", { name: "Save" }));
     await screen.findByText("Leg day was saved.");
     expect(state.calls[0][1]).toMatchObject({ program: { id: "stronglifts", workoutKey: "A" } });
+  });
+});
+
+describe("a row of the Workouts that is decided", () => {
+  const three = ["Leg day", "Long run", "Swim"].map((title, i) => workout({ _id: `w${i}`, title }));
+  const rows = () => within(screen.getByRole("list", { name: "Workouts" })).queryAllByRole("listitem").filter((li) => li.parentElement!.getAttribute("aria-label") === "Workouts");
+  const texts = () => rows().map((li) => li.querySelector(".row-title")?.textContent ?? li.textContent);
+  const statuses = () => screen.queryAllByRole("status").map((one) => one.textContent);
+  const pressAt = async (at: number, name: string) => {
+    const button = within(rows()[at]).getByRole("button", { name });
+    button.focus();
+    await act(async () => void fireEvent.click(button));
+    return button;
+  };
+  function show(titles: string[]) {
+    state.loaded = 3;
+    state.workouts.set("sam", three.filter(({ title }) => titles.includes(title)));
+    const page = () => <Training viewer={sam} />;
+    const { rerender } = render(page(), { wrapper: MemoryRouter });
+    return () => rerender(page());
+  }
+  // As the backend does it: the row leaves the list, and then the answer is there.
+  const removes = async (at: number, title: string) => {
+    state.workouts.set("sam", (state.workouts.get("sam") as { title: string }[]).filter((one) => one.title !== title));
+    await pressAt(at, "Delete");
+  };
+
+  it("says so in its place after “Delete”, with the focus there", async () => {
+    show(["Leg day", "Long run", "Swim"]);
+    await removes(1, "Long run");
+    expect(texts()).toEqual(["Leg day", "Long run was deleted.", "Swim"]);
+    expect(screen.getByText("Long run was deleted.")).toHaveFocus();
+    // The next one says it in its own place, and once.
+    await removes(0, "Leg day");
+    expect(texts()).toEqual(["Leg day was deleted.", "Swim"]);
+    expect(screen.getByText("Leg day was deleted.")).toHaveFocus();
+  });
+
+  it("says so also when it was the last one", async () => {
+    show(["Swim"]);
+    await removes(0, "Swim");
+    expect(texts()).toEqual(["Swim was deleted."]);
+    expect(screen.getByText("Swim was deleted.")).toHaveFocus();
+    expect(screen.getByText("No Workouts yet.")).toBeInTheDocument();
+  });
+
+  it("keeps the focus on its button, says why beside it and takes one press at a time, when it is refused", async () => {
+    show(["Leg day", "Swim"]);
+    let refuse: () => void = () => {};
+    state.answer = new Promise((_, reject) => (refuse = () => reject(new ConvexError("The Workout Swim changed since; look at it again"))));
+    const button = await pressAt(1, "Delete");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveFocus();
+    await pressAt(0, "Delete");
+    await pressAt(0, "Edit");
+    expect(state.calls).toHaveLength(1);
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    button.focus();
+    await act(async () => refuse());
+    expect(texts()).toEqual(["Leg day", "The Workout Swim changed since; look at it again", "Swim"]);
+    expect(screen.getByRole("alert")).toHaveTextContent("changed since");
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("says what was saved at the row, with the focus there", async () => {
+    show(["Leg day", "Swim"]);
+    await pressAt(1, "Edit");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save" })));
+    expect(texts()).toEqual(["Leg day", "Swim was saved.", "Swim"]);
+    expect(screen.getByText("Swim was saved.")).toHaveFocus();
+  });
+
+  it("says one thing at a time, at the top for a new Workout, with the focus there", async () => {
+    show(["Leg day", "Swim"]);
+    await removes(1, "Swim");
+    fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
+    expect(statuses()).toEqual([]);
+    fireEvent.change(screen.getByLabelText("Workout"), { target: { value: "Hike" } });
+    const log = screen.getByRole("button", { name: "Log" });
+    log.focus();
+    await act(async () => void fireEvent.click(log));
+    expect(statuses()).toEqual(["Hike was saved."]);
+    expect(texts()).toEqual(["Leg day"]);
+    expect(screen.getByText("Hike was saved.")).toHaveFocus();
+  });
+
+  it("is said at the top once the Workouts of somebody else are shown, whatever came of it", async () => {
+    show(["Leg day"]);
+    for (const isRefused of [false, true]) {
+      let settle: () => void = () => {};
+      state.answer = new Promise((resolve, reject) => (settle = () => (isRefused ? reject(new ConvexError("Not now")) : resolve(undefined))));
+      await pressAt(0, "Delete");
+      fireEvent.change(screen.getByLabelText("Whose Workouts"), { target: { value: "pat" } });
+      await act(async () => settle());
+      expect(screen.getByText(isRefused ? "Not now" : "Leg day was deleted.")).toBeInTheDocument();
+      expect(texts()).toEqual([]);
+      fireEvent.change(screen.getByLabelText("Whose Workouts"), { target: { value: "sam" } });
+      expect(texts()).toEqual(["Leg day"]);
+      expect(statuses()).toEqual([]);
+    }
   });
 });
 

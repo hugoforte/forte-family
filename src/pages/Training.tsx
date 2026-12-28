@@ -21,6 +21,7 @@ import { LoadedCurrent, PageMessage, SaveProblem, useEditing, useNotifyWhileShow
 import { Empty } from "../design/Empty";
 import { NamesLost, UnnamedOption, useMembers } from "../design/familyNames";
 import { ShowErrorMessage } from "../design/notices";
+import { useOutcome, withOutcome } from "../design/outcome";
 import { TrainingNav } from "../design/trainingUi";
 import { userMessage } from "../lib/errors";
 import { typedNumber } from "../lib/numbers";
@@ -64,7 +65,11 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
   // Home hands over with its link (state.log).
   const carried = useLocation().state as { log?: Prefill } | null;
   const [logging, setLogging] = useState<false | { prefill?: Prefill }>(carried?.log ? { prefill: carried.log } : false);
-  const [message, setMessage] = useState<Message | null>(null);
+  // One at a time: at its row, or at the top when it is of no row that is shown.
+  const { outcome, isBusy, say, clear, run } = useOutcome();
+  const atTop: Notify = (message) => say({ list: "the page", at: 0 }, message);
+  const listed = `Workouts ${whose}`;
+  const top = outcome && outcome.list !== listed ? outcome : null;
   const unit: WeightUnit = viewer.weightUnit ?? "kg";
 
   // Taken over once: the browser keeps it for a reload or a step back, which
@@ -79,7 +84,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
 
   return (
     <>
-      <PageMessage message={message} />
+      <PageMessage key={top?.nth} message={top?.message ?? null} role={top?.role} takesFocus />
       <div className="columns">
         <div className="col">
           {logging ? (
@@ -94,7 +99,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
                 onCancel={() => setLogging(false)}
                 onSaved={(text) => {
                   setLogging(false);
-                  setMessage(text);
+                  atTop(text);
                 }}
               />
             </div>
@@ -103,7 +108,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
               type="button"
               className="btn btn-primary btn-block"
               onClick={() => {
-                setMessage(null);
+                clear();
                 setLogging({});
               }}
             >
@@ -117,9 +122,9 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
               memberId={memberId ?? viewer._id}
               own={(memberId ?? viewer._id) === viewer._id}
               unit={unit}
-              notify={setMessage}
+              notify={atTop}
               onLog={(prefill) => {
-                setMessage(null);
+                clear();
                 setLogging({ prefill });
               }}
             />
@@ -130,7 +135,14 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
           <div className="field-row items-end">
             <label className="field">
               <span>Whose Workouts</span>
-              <select value={whose} onChange={(e) => setWhose(e.target.value)} className="select">
+              <select
+                value={whose}
+                onChange={(e) => {
+                  clear();
+                  setWhose(e.target.value);
+                }}
+                className="select"
+              >
                 <option value="">Everyone's</option>
                 <MemberOptions viewer={viewer} chosen={whose} members={members} isLost={isLost} />
               </select>
@@ -140,8 +152,8 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
               <select
                 value={unit}
                 onChange={(e) => {
-                  setMessage(null);
-                  setUnit({ unit: e.target.value as WeightUnit }).catch((err: unknown) => setMessage({ lost: userMessage(err) }));
+                  clear();
+                  setUnit({ unit: e.target.value as WeightUnit }).catch((err: unknown) => atTop({ lost: userMessage(err) }));
                 }}
                 className="select"
               >
@@ -155,7 +167,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
 
           <div className="section gap-3">
             <h2>History</h2>
-            <History key={whose} memberId={memberId} viewer={viewer} catalog={catalog.exercises} unit={unit} notify={setMessage} />
+            <History key={whose} listed={listed} memberId={memberId} viewer={viewer} catalog={catalog.exercises} unit={unit} outcome={outcome} isBusy={isBusy} say={say} run={run} />
           </div>
         </div>
       </div>
@@ -181,32 +193,38 @@ function MemberOptions({ viewer, chosen, members, isLost }: { viewer: Doc<"membe
   );
 }
 
-// The Workouts, newest first, a page more each time the Member asks.
+// The Workouts, newest first, a page more each time the Member asks, with what came of the
+// last press at its row. `listed` says whose these are.
 function History({
+  listed,
   memberId,
   viewer,
   catalog,
   unit,
-  notify,
+  outcome,
+  isBusy,
+  say,
+  run,
 }: {
+  listed: string;
   memberId: Id<"members"> | undefined;
   viewer: Doc<"members">;
   catalog: Exercise[];
   unit: WeightUnit;
-  notify: Notify;
-}) {
+} & Pick<ReturnType<typeof useOutcome>, "outcome" | "isBusy" | "say" | "run">) {
   const { results, status, loadMore } = usePaginatedQuery(api.workouts.list, { memberId }, { initialNumItems: WORKOUTS_PAGE });
-  const notifyWhileShown = useNotifyWhileShown(notify, status !== "LoadingFirstPage");
+  const sayWhileShown = useNotifyWhileShown((message, at: number) => say({ list: listed, at }, message), status !== "LoadingFirstPage");
   if (status === "LoadingFirstPage") return null;
-  if (results.length === 0) return <Empty icon="training">No Workouts yet.</Empty>;
+  const rows = results.map((w, at) => (
+    <li key={w._id} className="card">
+      <WorkoutItem w={w} viewer={viewer} catalog={catalog} unit={unit} isBusy={isBusy} run={(press) => void run({ list: listed, at }, press)} notify={(message) => sayWhileShown(message, at)} />
+    </li>
+  ));
   return (
     <>
+      {rows.length === 0 && <Empty icon="training">No Workouts yet.</Empty>}
       <ul aria-label="Workouts" className="cards">
-        {results.map((w) => (
-          <li key={w._id} className="card">
-            <WorkoutItem w={w} viewer={viewer} catalog={catalog} unit={unit} notify={notifyWhileShown} />
-          </li>
-        ))}
+        {withOutcome(listed, rows, outcome)}
       </ul>
       {status === "CanLoadMore" && (
         <button type="button" className="btn btn-secondary btn-block" onClick={() => loadMore(WORKOUTS_PAGE)}>
@@ -243,18 +261,20 @@ function WorkoutItem({
   viewer,
   catalog,
   unit,
+  isBusy,
+  run,
   notify,
 }: {
   w: Workout;
   viewer: Doc<"members">;
   catalog: Exercise[];
   unit: WeightUnit;
+  isBusy: boolean;
+  run: (press: () => Promise<Message>) => void;
   notify: Notify;
 }) {
   const remove = useMutation(api.workouts.remove);
   const { editing, edit, stop } = useEditing("Workout", w, notify);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   if (editing) {
     return (
@@ -275,23 +295,20 @@ function WorkoutItem({
   return (
     <>
       <WorkoutText w={w} unit={unit} />
-      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       <div className="btn-row">
-        <button type="button" disabled={busy} className="btn btn-secondary" onClick={edit}>
+        <button type="button" aria-disabled={isBusy} className="btn btn-secondary" onClick={() => !isBusy && edit()}>
           Edit
         </button>
         <button
           type="button"
-          disabled={busy}
+          aria-disabled={isBusy}
           className="btn btn-secondary"
           onClick={() => {
-            if (!window.confirm(`Delete the Workout ${w.title}?`)) return;
-            setBusy(true);
-            setError(null);
-            remove({ memberId: w.memberId, workoutId: w._id, version: w.version })
-              .then((result) => notify(result.status === "proposed" ? PROPOSED : `${w.title} was deleted.`))
-              .catch((err: unknown) => setError(userMessage(err)))
-              .finally(() => setBusy(false));
+            if (isBusy || !window.confirm(`Delete the Workout ${w.title}?`)) return;
+            run(async () => {
+              const { status } = await remove({ memberId: w.memberId, workoutId: w._id, version: w.version });
+              return status === "proposed" ? PROPOSED : `${w.title} was deleted.`;
+            });
           }}
         >
           Delete
