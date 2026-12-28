@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { NO_ACCESS_YET } from "./lib/access";
 import { ACCESS_LEVELS, AREAS, type AccessLevel } from "./lib/accessRules";
 import { isOfAgent, MAX_AGENDA_TEXT, MAX_OF_AGENT, MAX_OPEN_OF_ONE, OF_AGENT_MS } from "./lib/meetingRules";
 import { describeActivity } from "../src/lib/activity";
@@ -103,7 +104,10 @@ describe("the tool for Meetings", () => {
     for (const who of [PARENT, CHILD]) {
       expect(await said(use(f, who))).toBe(NO_ACCESS);
       expect(await use(f, who, {}, "who_am_i")).toMatchObject({ access: { Meetings: "Off" } });
+      // That is Off in every Area: no tool gives it more, and it takes nothing from the others.
+      expect(await said(use(f, who, {}, "my_proposals"))).toBe(`refused: ${NO_ACCESS_YET}`);
     }
+    expect(await f.t.run(async (ctx) => await ctx.db.query("agentUse").collect())).toEqual([]);
     await setAgent(f, "act");
     for (const who of [PARENT, CHILD]) expect(await use(f, who)).toEqual(ADDED);
   });
