@@ -30,6 +30,7 @@ This is not left to the page. The server answers a Parent as it answers a Child,
 - **To lead, or to have written the line, gives no say over a Task.** It belongs to whoever made it, who can take it back as long as nobody did anything with it. From then on the rules of Tasks hold: whoever made it changes and deletes it, a Parent does so with each one, and another Child asks a Parent. This is the rule for lines, held for what came of them.
 - **When a Member is removed**, what they said in a Meeting stays, without a trace of them.
 - **Only whoever leads sees how long it takes**, in minutes, and nothing on the page asks anybody to hurry.
+- **The Parents' Meeting is the other way round**, in the same tables and behind the same door ([ADR-0023](0023-a-parents-meeting-is-not-there-for-a-child.md)). All of the above is about the Family Meeting, which is what each function of it is about unless it is told otherwise.
 - **A notice waits.** One that says that something is waiting in Meetings comes 2 hours after it was written, if the Family sits at the table: it would come up on the phone that all look at.
 - **No Agent, whatever its Access.** The Family Agent gets its part later, by a decision of its own.
 
