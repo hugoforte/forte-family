@@ -346,6 +346,20 @@ describe("a Child who asks", () => {
     expect(scrolled).toEqual([within(part()!).getByRole("alert").textContent, { block: "start" }]);
     expect(scrolled[0]).toContain("“Waffles” is not planned for dinner on Tuesday, January 12.");
   });
+
+  it("is not taken away from what they are writing by then", async () => {
+    show(mia);
+    const go = food.holdLine();
+    await plan(/^Ask for a dinner on Tuesday/, "Waffles");
+    screen.getByRole("textbox", { name: "Write it down" }).focus();
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    planElsewhere((meals) => [...meals, meal("other", TUE, "Pea soup")]);
+    await go();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+    expect(within(part()!).getByRole("alert").textContent).toContain("“Waffles” is not planned");
+    expect(scrolled).not.toHaveBeenCalled();
+  });
 });
 
 describe("the way through the Meal Plan", () => {
@@ -372,6 +386,18 @@ describe("the way through the Meal Plan", () => {
     expect(back().textContent).toBe("‹Back to Family Meeting");
     await act(async () => void fireEvent.click(back()));
     expect(router.state.location.pathname).toBe("/meetings/now");
+  });
+
+  it("leads back to it after the whole week is planned, too", async () => {
+    show();
+    await follow("Open the Meal Plan");
+    await follow("Plan the week");
+    while (screen.queryByRole("button", { name: "Skip this day" })) {
+      await press("Skip this day");
+      await wait(1000);
+    }
+    await follow("See the Meal Plan");
+    expect(back().textContent).toBe("‹Back to Family Meeting");
   });
 
   it("leads to More for whoever did not come from a Meeting", async () => {
@@ -422,6 +448,14 @@ describe("what one of them planned", () => {
     await press("Leftovers");
     expect(text()).toContain("The Meeting is over.");
     expect(said()).toContain("Dinner on Wednesday, January 13: Leftovers.");
+  });
+
+  it("is said above when the Meals could not be shown", async () => {
+    show();
+    await plan(/^Plan dinner on Tuesday/, "Waffles");
+    set({ answers: { "meetingParts:meals": new Error("The server did not answer") } });
+    expect(part()!.textContent).toContain("This could not be shown just now.");
+    expect(said()).toContain("Dinner on Tuesday, January 12: Waffles.");
   });
 
   it("is gone when they leave the page of the Meeting", async () => {
