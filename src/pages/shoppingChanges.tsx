@@ -38,9 +38,11 @@ const DOUBLE_TAP_MS = 700;
 export const LATE_MS = 1_500;
 
 // `item` is the Item as it was when it was ticked, and `stoodIn` the part of the
-// page it was in. `gotBy` when it was somebody else. `isOver` once its time to undo
-// is up but it is not saved yet.
-export type Held = { item: AnyItem; stoodIn: "open" | "got"; got: boolean; gotBy?: string; isRunning: boolean; isLate: boolean; at: number; isOver: boolean };
+// page it was in. `gotBy` when it was somebody else. `isOver` once shopping is done but
+// it is not saved yet. `gotAt` names the tick once it is saved, and only with it there
+// is an Undo: without it somebody else got the Item first, and to take that back would
+// undo what they did.
+export type Held = { item: AnyItem; stoodIn: "open" | "got"; got: boolean; gotAt?: number; gotBy?: string; isRunning: boolean; isLate: boolean; at: number; isOver: boolean };
 // `asks` when a Parent has to say yes. `error` once it could not be added.
 export type NewItem = { key: string; name: string; amount?: string; asks: boolean; isTyped: boolean; isLate: boolean; error: string | null };
 type Typed = { name: string; amount: string };
@@ -176,7 +178,8 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
       else next.delete(itemId);
       put({ held: next });
     };
-    // Nothing leaves while anyone goes on ticking.
+    // Nothing leaves while anyone goes on ticking. The last tap, or the last tick that
+    // was saved: its time for Undo begins when there is one, however slow the line is.
     let lastTick = 0;
     // The one of this change, unless a later tap on the same Item took its place.
     const still = (itemId: string, { at }: { at: number }) => {
@@ -186,13 +189,14 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
     // Two changes of one Item never have the same time, which tells them apart.
     const timeAfter = (was: { at: number } | undefined) => Math.max(Date.now(), (was?.at ?? 0) + 1);
 
+    // What is not saved yet stays, and comes here again once it is.
     function lapse(itemId: string, change: Held) {
       const held = still(itemId, change);
       if (!held) return;
       const rest = lastTick + (change.got ? UNDO_MS : DOUBLE_TAP_MS) - Date.now();
       if (rest > 0) setTimeout(() => lapse(itemId, change), rest);
       else if (isInUse(itemId)) setTimeout(() => lapse(itemId, change), 1000);
-      else hold(itemId, held.isRunning ? { ...held, isOver: true } : null);
+      else if (!held.isRunning) hold(itemId, null);
     }
     // One that is to buy again stays for a moment too: the row that took its place
     // would get the second tap.
@@ -202,7 +206,8 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
       setTimeout(() => lapse(change.item._id, change), change.got ? UNDO_MS : DOUBLE_TAP_MS);
     };
 
-    async function set(change: Held) {
+    // `takesBack` names the tick that an Undo is for.
+    async function set(change: Held, takesBack?: number) {
       const { _id: itemId, name, version } = change.item;
       holdFor(change);
       put({ news: null, problem: null, said: `${name}: ${change.got ? "Got" : "to buy again"}.` });
@@ -211,13 +216,18 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         if (held?.isRunning) hold(itemId, { ...held, isLate: true });
       }, LATE_MS);
       try {
-        const { status } = await send.current.tick({ itemId, version, got: change.got });
+        const { status, gotAt } = await send.current.tick({ itemId, version, got: change.got, ...(takesBack !== undefined && { gotAt: takesBack }) });
         // What came of a change whose place a later one took is no news.
         const held = still(itemId, change);
         if (!held) return;
-        if (status === "applied") return hold(itemId, held.isOver ? null : { ...held, isRunning: false, isLate: false });
+        if (status === "applied") {
+          hold(itemId, held.isOver ? null : { ...held, isRunning: false, isLate: false, gotAt });
+          if (gotAt !== undefined) lastTick = Date.now();
+          return lapse(itemId, change);
+        }
         hold(itemId, null);
-        if (status === "changed") put({ said: "", problem: `“${name}” is still to buy: somebody changed it or put it on the list again since. Look at it, then tick it.` });
+        if (status === "changed" && !change.got) put({ said: "", problem: `“${name}” stays Got: somebody else got it since.` });
+        else if (status === "changed") put({ said: "", problem: `“${name}” is still to buy: somebody changed it or put it on the list again since. Look at it, then tick it.` });
         else put({ said: "", problem: `“${name}” is not on the list any more: somebody took it off${change.got ? "" : " or put it on again since"}.` });
       } catch (err) {
         if (!still(itemId, change)) return;
@@ -265,7 +275,7 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
       },
       undo: (itemId) => {
         const was = now.current.held.get(itemId);
-        if (was?.got) void set({ item: was.item, stoodIn: was.stoodIn, got: false, isRunning: true, isLate: false, at: timeAfter(was), isOver: false });
+        if (was?.gotAt !== undefined) void set({ item: was.item, stoodIn: was.stoodIn, got: false, isRunning: true, isLate: false, at: timeAfter(was), isOver: false }, was.gotAt);
       },
       sawGot: (item, gotBy) => {
         if (!now.current.held.has(item._id)) holdFor({ item, stoodIn: "open", got: true, gotBy, isRunning: false, isLate: false, at: Date.now(), isOver: false });

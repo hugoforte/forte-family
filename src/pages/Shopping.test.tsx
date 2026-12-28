@@ -169,8 +169,13 @@ describe("a tick", () => {
     await tick("Bread");
     expect(rows()).toEqual(["Milk: 2 liters · Kim Marlowe", "✓ Bread", "Pears: Theo Marlowe", "Rice: Your Agent"]);
     expect(screen.getByText("3 to buy")).toBeInTheDocument();
-    expect(has("Undo: Bread")).toBe(true);
+    // Whose tick it is, is known once it is saved. Until then its place is kept free.
+    const place = () => box("Bread").closest("li")!.querySelector(".btn")!.className.replace(" invisible", "");
+    const free = place();
+    expect(has("Undo: Bread")).toBe(false);
     await answer();
+    expect(has("Undo: Bread")).toBe(true);
+    expect(place()).toBe(free);
     await later(UNDO_MS - 1);
     expect(rows()).toHaveLength(4);
     await later(1);
@@ -209,6 +214,44 @@ describe("a tick", () => {
     expect(calls("tick").at(-1)).toMatchObject({ got: false });
   });
 
+  it("that somebody else set at the same moment shows as Got, with no Undo of theirs and no word about it", async () => {
+    show();
+    const answer = holdLine();
+    await tick("Bread");
+    edited("bread", { status: "got", gotAt: NOW, gotBy: "kim", timesBought: 1 });
+    await answer();
+    expect(rows()[1]).toBe("✓ Bread");
+    expect(has("Undo: Bread")).toBe(false);
+    expect(alerts()).toEqual([]);
+    await later(UNDO_MS);
+    await press("Show what is Got");
+    expect(rows("Got")[0]).toBe("✓ Bread: Got by Kim Marlowe, just now");
+    expect(calls("tick")).toHaveLength(1);
+  });
+
+  it("is named by its Undo, which leaves alone what somebody else got again since, and says so", async () => {
+    show();
+    await tick("Bread");
+    await later(1000);
+    edited("bread", { gotAt: NOW + 900, gotBy: "kim" });
+    await press("Undo: Bread");
+    expect(calls("tick")[1]).toEqual({ itemId: "bread", version: 1, got: false, gotAt: NOW });
+    expect(alerts()).toEqual(["“Bread” stays Got: somebody else got it since."]);
+    expect(shop.items.find((one) => one._id === "bread")).toMatchObject({ status: "got", gotBy: "kim" });
+  });
+
+  it("of a backend from before has no Undo, and a tap on its row still takes it back", async () => {
+    shop.isBefore = true;
+    show();
+    await tick("Bread");
+    expect(rows()[1]).toBe("✓ Bread");
+    expect(has("Undo: Bread")).toBe(false);
+    await later(1000);
+    await tick("Bread");
+    expect(calls("tick")[1]).toEqual({ itemId: "bread", version: 1, got: false });
+    expect(rows()[1]).toBe("Bread");
+  });
+
   it("brings what is Got back to the list", async () => {
     show();
     await press("Show what is Got");
@@ -230,8 +273,10 @@ describe("a tick", () => {
     // Its time is up, but it is not saved: it stays in sight.
     expect(rows()[0]).toBe("✓ Milk: 2 liters · not sent yet");
     await answer();
-    expect(rows()).toEqual(["Bread", "Pears: Theo Marlowe", "Rice: Your Agent"]);
+    expect(rows()[0]).toBe("✓ Milk: 2 liters");
     expect(calls("tick")).toHaveLength(1);
+    await later(UNDO_MS);
+    expect(rows()).toEqual(["Bread", "Pears: Theo Marlowe", "Rice: Your Agent"]);
     const connect = holdLine(true);
     await tick("Bread");
     expect(rows()[0]).toBe("✓ Bread: not sent yet");
@@ -239,6 +284,37 @@ describe("a tick", () => {
     await connect();
     expect(rows()[0]).toBe("✓ Bread");
     expect(document.body.textContent).not.toMatch(/No connection/);
+  });
+
+  it.each([["just before the six seconds are up", UNDO_MS - 100], ["long after them", UNDO_MS * 3]])("that is saved %s has its six seconds for Undo from then on", async (_, wait) => {
+    show();
+    const connect = holdLine(true);
+    await tick("Bread");
+    await later(wait);
+    expect(has("Undo: Bread")).toBe(false);
+    await connect();
+    await later(UNDO_MS - 1);
+    expect(has("Undo: Bread")).toBe(true);
+    await later(1);
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("that is saved after its time leaves at once when somebody else set it, or once shopping is done", async () => {
+    show();
+    const connect = holdLine(true);
+    await tick("Bread");
+    edited("bread", { status: "got", gotAt: NOW, gotBy: "kim", timesBought: 1 });
+    await later(UNDO_MS * 3);
+    expect(rows()[1]).toBe("✓ Bread: not sent yet");
+    await connect();
+    expect(rows()).toHaveLength(3);
+    const answer = holdLine();
+    await tick("Milk");
+    await press("Show what is Got");
+    await press("Done shopping");
+    await answer();
+    expect(rows()).toEqual(["Pears: Theo Marlowe", "Rice: Your Agent"]);
+    expect(has(/Undo/)).toBe(false);
   });
 
   it("that comes late leaves what somebody wants again on the list, and says so", async () => {
@@ -286,7 +362,7 @@ describe("a tick", () => {
     await tick("Milk");
     await later(1000);
     const answerUndo = holdLine();
-    await press("Undo: Milk");
+    await tick("Milk");
     await answerTick();
     expect(shop.items.find((one) => one._id === "milk")).toMatchObject({ status: "got" });
     await later(LATE_MS);

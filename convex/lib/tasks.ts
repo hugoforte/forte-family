@@ -19,8 +19,8 @@ import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { addChore, parseFields } from "./chores";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
-import { markDecided, type ProposalKind } from "./proposals";
-import { detailsOf, openProject, openTask, openWhereItGoes, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, whyNotAChore } from "./taskAccess";
+import { applyOrPropose, markDecided, type ProposalKind } from "./proposals";
+import { detailsOf, openProject, openTask, openWhereItGoes, readNext, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, whyNotAChore } from "./taskAccess";
 import { forgetMade, isChoreNow, noteMade } from "./taskChores";
 import { noteWanted } from "./taskImports";
 import { followInPlace, giveOrder, leavePlace } from "./taskOrders";
@@ -60,7 +60,8 @@ export type AddTask = TaskFields & { shownTo: TaskShownTo; projectId?: string; s
 export type ChangeTask = TaskFields & { taskId: string; version: number; shownTo?: TaskShownTo; projectId?: string | null; sectionId?: string; repeats?: TaskRepeats | null };
 // With a subtaskId, the tick of that one. dueDay is the day on which the caller
 // saw the Task due: once somebody skipped one that repeats, it is the next one.
-export type TickTask = { taskId: string; subtaskId?: string; done: boolean; dueDay?: number };
+// doneAt names the tick to take back, and no other one is taken back then.
+export type TickTask = { taskId: string; subtaskId?: string; done: boolean; dueDay?: number; doneAt?: number };
 export type SkipTask = { taskId: string; version: number };
 // Of one that repeats, the caller says that they know that none comes after it.
 export type DeleteTask = { taskId: string; version: number; andAllToCome?: boolean };
@@ -621,7 +622,7 @@ const tick: ProposalKind<TickTask> = {
     const o = asObject(raw);
     const subtaskId = optionalId(o.subtaskId, "subtaskId");
     if (typeof o.done !== "boolean") throw new ConvexError("done is yes or no");
-    return { taskId: parseId(o.taskId, "taskId"), ...(subtaskId && { subtaskId }), done: o.done, ...(typeof o.dueDay === "number" && { dueDay: o.dueDay }) };
+    return { taskId: parseId(o.taskId, "taskId"), ...(subtaskId && { subtaskId }), done: o.done, ...(typeof o.dueDay === "number" && { dueDay: o.dueDay }), ...(typeof o.doneAt === "number" && { doneAt: o.doneAt }) };
   },
   check: async (ctx, args, caller) => void (await openSubtask(ctx, args, caller)),
   summarize: async (args, ctx, caller) => {
@@ -651,6 +652,16 @@ const tick: ProposalKind<TickTask> = {
   },
 };
 
+// With the next one of a Task that repeats, and with doneAt of the tick that this
+// set, by which the page takes it back. Without it nothing changed: the tick is
+// somebody else's.
+export async function tickTask(ctx: MutationCtx, caller: Caller, raw: TickTask) {
+  const { task: was } = await openTask(ctx, caller, raw.taskId);
+  const { status } = await applyOrPropose(ctx, caller, "task.tick", raw);
+  const { doneAt } = (await openTask(ctx, caller, raw.taskId)).task;
+  return { status, next: await readNext(ctx, caller, raw.taskId), ...(doneAt !== undefined && doneAt !== was.doneAt && { doneAt }) };
+}
+
 async function finish(ctx: MutationCtx, task: Doc<"tasks">, by: Doc<"members">): Promise<void> {
   const doneAt = Date.now();
   await ctx.db.patch("tasks", task._id, { status: "done", doneAt, doneById: by._id, sortAt: sortAtOf({ ...task, doneAt }) });
@@ -664,6 +675,7 @@ async function openSubtask(ctx: MutationCtx, args: TickTask, caller: Caller) {
   // One that does not repeat, or is done, is the same one on any day.
   if (isAnotherDay && (await repeatOf(ctx, task._id))) throw new ConvexError(CHANGED);
   if (args.subtaskId === undefined) {
+    if (!args.done && args.doneAt !== undefined && task.status === "done" && args.doneAt !== task.doneAt) throw new ConvexError(CHANGED);
     if (!args.done && (await isChoreNow(ctx, task))) throw new ConvexError("This Task is a Chore now. To have the Task back, a Parent deletes the Chore first");
     return { task };
   }

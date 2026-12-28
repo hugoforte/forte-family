@@ -36,6 +36,7 @@ import {
   toForget,
   type Item,
   type ItemFields,
+  type Tick,
   type Ticked,
   type Viewer,
 } from "./shoppingRules";
@@ -47,7 +48,7 @@ type Row = Doc<"shoppingItems">;
 export type AddItem = ItemFields;
 export type ChangeItem = ItemFields & { itemId: string; version: number; aisle?: Aisle };
 export type TakeOffItem = { itemId: string; version: number };
-export type TickItem = { itemId: string; version: number; got: boolean };
+export type TickItem = { itemId: string } & Tick;
 // With the Meals of the Meal Plan that need these Items, and `onList`: the Items there
 // that the caller counted on, as they saw them.
 export type BringIn = { items: ItemFields[]; meals?: ToList[]; onList?: TakeOffItem[] };
@@ -321,12 +322,12 @@ async function requireActor(ctx: QueryCtx, caller: Caller): Promise<Extract<Call
   return caller;
 }
 
-export async function tickItem(ctx: MutationCtx, asking: Caller, { itemId, version, got }: TickItem): Promise<Ticked> {
+export async function tickItem(ctx: MutationCtx, asking: Caller, { itemId, ...tick }: TickItem): Promise<Ticked> {
   const caller = await requireActor(ctx, asking);
   const was = await rowOf(ctx, itemId);
-  const { status, row } = ticked(was && withoutId(was), { version, got }, caller.member._id, Date.now());
+  const { row, ...answer } = ticked(was && withoutId(was), tick, caller.member._id, Date.now());
   if (was && row) await keep(ctx, was, row);
-  return { status };
+  return answer;
 }
 
 // "Done shopping": what the caller saw as Got leaves the list. What somebody took

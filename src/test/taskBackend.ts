@@ -73,7 +73,7 @@ export type StoredProject = { _id: string; name: string; ownerId: string; shownT
 export type StoredImport = { _id: string; key: string; ownerId: string; at: number; total: number; read: number; came: number; takenBack?: number; projectId?: string; taskIds: string[] };
 export type StoredTemplate = Pick<StoredProject, "_id" | "name" | "ownerId" | "shownTo" | "sections" | "version"> & { tasks: { _id: string; sectionId?: string; title: string; notes?: string; subtasks: string[] }[] };
 export type StoredChore = { taskId: string; title: string; points: number; dueAt?: number; assigneeId?: string };
-type Asked = Record<string, unknown> & { taskId: string; projectId?: string | null; subtaskId?: string; done: boolean; finished: boolean; tasks: number; version: number; whose: string; limit: number; doneLimit: number };
+type Asked = Record<string, unknown> & { taskId: string; projectId?: string | null; subtaskId?: string; done: boolean; doneAt?: number; finished: boolean; tasks: number; version: number; whose: string; limit: number; doneLimit: number };
 
 const START = {
   signedIn: true,
@@ -103,6 +103,8 @@ const START = {
   failsAfter: 0,
   // A change is made, and nobody hears of it.
   losesAnswer: false,
+  // It is of the version before, whose answer does not name a tick.
+  isBefore: false,
   // A change waits for this, when a test sets it.
   answer: null as Promise<void> | null,
   connection: { isWebSocketConnected: true, connectionRetries: 0 },
@@ -555,13 +557,15 @@ function apply(name: string, args: Asked): unknown {
       return APPLIED;
     }
     if (!args.done && isChore(t)) throw new ConvexError("This Task is a Chore now. To have the Task back, a Parent deletes the Chore first");
+    if (!args.done && isDone(t) && args.doneAt !== undefined && args.doneAt !== t.doneAt) throw new ConvexError("This Task changed since; look at it again");
     // Whoever did it first stays the one who did.
-    if (args.done !== isDone(t)) {
+    const isNew = args.done !== isDone(t);
+    if (isNew) {
       put(args.done ? { doneAt: Date.now(), doneById: me } : { doneAt: undefined, doneById: undefined });
       if (args.done) addNext(t);
       else takeNextBack(t);
     }
-    return { status: "applied", next: nextOf(t._id) };
+    return { status: "applied", next: nextOf(t._id), ...(args.done && isNew && !backend.isBefore && { doneAt: Date.now() }) };
   }
   if (name === "tasks:makeChore") {
     if (viewer.role !== "parent") throw new ConvexError("Only a Parent can do this");
