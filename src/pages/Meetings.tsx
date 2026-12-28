@@ -311,7 +311,7 @@ function Row({ item, shownTo, isParent, asks, isOpen, onToggle }: RowProps) {
   const { key, text, isYours, isApart, from, may } = item;
   const isWithParents = shownTo === "parents" && !isApart;
   const isByYourAgent = isYours && isOfAgent(item);
-  const about = [isYours && (isWithParents ? "Yours: the Parents see that it is from you" : isByYourAgent ? "Yours: your Agent put it here. The others see that an Agent did, and no name" : "Yours: the others see no name"), !isYours && byAgentText(item), from && `From ${from}`, isApart && (isYours ? "A Parent wants to talk with you about it first" : "Taken out of the Meeting, to talk about it first")].filter(Boolean).join(" · ");
+  const about = [isYours && (isWithParents ? "Yours: the Parents see that it is from you" : isByYourAgent ? "Yours: your Agent put it here. The others see that an Agent did, and no name, but they may guess" : "Yours: the others see no name"), !isYours && byAgentText(item), from && `From ${from}`, isApart && (isYours ? "A Parent wants to talk with you about it first" : "Taken out of the Meeting, to talk about it first")].filter(Boolean).join(" · ");
   return (
     <li data-item={key} className="item-row">
       <div className="item-text">

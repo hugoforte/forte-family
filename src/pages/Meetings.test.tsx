@@ -543,7 +543,7 @@ describe("what Agents put on the agenda", () => {
       cleanup();
     }
     show(theo);
-    expect(rows()).toEqual(["Pick a movie: Yours: your Agent put it here. The others see that an Agent did, and no name", "By hand: Yours: the others see no name"]);
+    expect(rows()).toEqual(["Pick a movie: Yours: your Agent put it here. The others see that an Agent did, and no name, but they may guess", "By hand: Yours: the others see no name"]);
   });
 
   it("is plain words, with no link to press", () => {
