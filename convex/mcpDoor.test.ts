@@ -1,12 +1,14 @@
 // The one budget that all tools of an Agent share. What it counts, and how calls take turns,
 // is in mcpFood.test.ts, for the tools that first had it. All of it is made up.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { ActionCtx } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { AREAS, type AccessLevel } from "./lib/accessRules";
 import { CALL_BYTES, MAX_BYTES_A_DAY, MAX_CALLS } from "./lib/agentUse";
+import { hasUnknown } from "./lib/mcpArgs";
 import { TOOLS } from "./mcpDoor";
 import { endpointOf, useTool } from "./test.setup";
 import { everybody, NOW, refusal, TODAY, type Family } from "./test.tasks";
@@ -64,6 +66,14 @@ describe("every tool of an Agent", () => {
     expect([...new Set(sources["mcp.ts"].match(/\binternal\.\w+\.\w+/g))]).toEqual(["internal.mcpDoor.look", "internal.mcp.isMember"]);
     expect(sources["mcp.ts"].match(/\bctx\.run(Query|Mutation|Action)\b/g)).toHaveLength(2);
     expect(files(/\bbeginCall\(/)).toEqual(["lib/agentUse.ts", "mcpDoor.ts"]);
+  });
+
+  // list_chores is done by listChores or chores, in the file of its Area.
+  it.each(TOOLS.map((tool) => [tool.name, tool] as const))("%s is done by the function of its name, in its own Area", (name, tool) => {
+    const [file, does] = getFunctionName("reads" in tool ? tool.reads : tool.changes).split(":");
+    const named = (words: string) => words.replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase());
+    expect([named(name), named(name.replace(/^[a-z]+_/, ""))]).toContain(does);
+    expect(tool.area).toBe({ "mcp": undefined, "mcpChores": "choresAndRewards", "mcpFood": "food", "mcpTraining": "training" }[file]);
   });
 
   it.each(NAMES)("%s counts in the one budget, and does nothing once that is used up", async (name) => {
@@ -159,6 +169,13 @@ describe("an argument that no tool can use", () => {
     }
     expect((await uses(f)).map(({ turn }) => turn)).toEqual([0]);
     expect(await bytes(f)).toBeLessThan(3 * 20_000);
+  });
+
+  it("is looked into no deeper than the input schema goes", () => {
+    const deep = JSON.parse(`{"steps":${"[".repeat(100_000)}${"]".repeat(100_000)}}`) as unknown;
+    const { inputSchema } = TOOLS.find(({ name }) => name === "add_recipe")!;
+    expect(hasUnknown(inputSchema, deep)).toBe(false);
+    expect(hasUnknown(inputSchema, { ...(deep as object), link: "x" })).toBe(true);
   });
 });
 

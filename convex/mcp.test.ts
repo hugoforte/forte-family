@@ -125,6 +125,8 @@ describe("the MCP endpoint", () => {
     const res = await rpc(t, await tokenFor("user_stranger"), ping);
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual(notLinked);
+    const asked = await rpc(t, await tokenFor("user_stranger"), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "who_am_i" } });
+    expect([asked.status, await asked.json()]).toEqual([403, notLinked]);
     await asParent.mutation(api.members.remove, { memberId: childId });
     expect(await (await rpc(t, await tokenFor("user_child"), ping)).json()).toEqual(notLinked);
   });
