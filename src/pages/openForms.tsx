@@ -127,6 +127,8 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   if (doses.unsaved) what.push("A change to a Dose is not saved.");
   if (ticks?.unsaved) what.push("A tick of a Task is not saved.");
   if (shopping?.hasTicks) what.push("A tick on the Shopping List is not saved.");
+  const isTaking = shopping !== null && shopping.taking !== null;
+  if (isTaking) what.push("What an Agent put on the Shopping List is not off it yet.");
   const isAgendaChanging = agenda !== null && agenda.running !== null && !agenda.hasNew;
   const isMeetingChanging = isAgendaChanging || (meeting !== null && meeting.running !== null);
   if (isMeetingChanging) what.push("A change in Meetings is not saved.");
@@ -139,7 +141,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
       ...forms.map(({ pathname }) => ({ pathname })),
       ...[...doses.changes.values()].map(({ place }) => place),
       ...(ticks?.pathnames ?? []).map((pathname) => ({ pathname })),
-      ...(shopping?.hasTicks ? [{ pathname: SHOPPING_PATH }] : []),
+      ...(shopping?.hasTicks || isTaking ? [{ pathname: SHOPPING_PATH }] : []),
       ...(isMeetingChanging ? [{ pathname: isAgendaChanging ? MEETINGS_PATH : MEETING_NOW_PATH }] : []),
       ...(fromRecipe ? [{ pathname: fromRecipe }] : []),
       ...(isPlanning ? [{ pathname: PLAN_PATH }] : []),

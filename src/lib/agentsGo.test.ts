@@ -12,6 +12,12 @@ describe("what an Agent put on the list in one go", () => {
     expect(goes(some(40, NOW - 2 * GO_GAP_MS), some(40, NOW - GO_GAP_MS), some(12, NOW - 5, { addedBy: kim }), some(10, NOW - 9, { addedBy: undefined }))).toEqual([["Your Agent", 12], ["The Family Agent", 10], ["Theo's Agent", 80]]);
   });
 
+  it("has a key of its own for each Agent, also of two with one name", () => {
+    const found = lastGoes([...some(10, NOW), ...some(10, NOW, { addedBy: { _id: "theo-2", name: "Theo" } }), ...some(10, NOW, { addedBy: undefined })], "kim", NOW);
+    expect(found.map(({ agent }) => agent)).toEqual(["Theo's Agent", "Theo's Agent", "The Family Agent"]);
+    expect(new Set(found.map(({ key }) => key)).size).toBe(3);
+  });
+
   it("is only the last one, and the one before it once that is off the list", () => {
     const before = some(30, NOW - 3 * GO_GAP_MS);
     expect(goes(before, some(20, NOW - GO_GAP_MS))).toEqual([["Theo's Agent", 20]]);

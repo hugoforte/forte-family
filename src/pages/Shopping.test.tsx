@@ -958,6 +958,28 @@ describe("what an Agent put there in one go", () => {
     expect(rows()).toHaveLength(12);
   });
 
+  it("is still on its way on another page and back, and is asked about at a sign-out and by the browser", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    shop.items = byTheosAgent(12);
+    const router = show();
+    expect(leaves()).toBe(true);
+    const go = holdLine();
+    await press("Take these 12 off");
+    expect(leaves()).toBe(false);
+    await act(async () => void router.navigate("/more"));
+    await press("Sign out");
+    expect(screen.getByRole("main")).toHaveTextContent("What an Agent put on the Shopping List is not off it yet.");
+    expect(signOut).not.toHaveBeenCalled();
+    await press("Go back to it");
+    expect(router.state.location.pathname).toBe("/food/shopping");
+    expect(button("Taking them off…")).toHaveAttribute("aria-disabled", "true");
+    await press("Taking them off…");
+    await go();
+    expect(calls("takeBack")).toHaveLength(1);
+    expect(statuses()).toContain(`12 Items of ${AGENT} left the list.`);
+    expect(leaves()).toBe(true);
+  });
+
   it("is said to nobody who may not take it off, and not for a few", () => {
     shop.items = byTheosAgent(43).map((one) => ({ ...one, addedBy: "kim" }));
     show("/food/shopping", theo);

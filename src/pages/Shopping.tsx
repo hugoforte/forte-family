@@ -193,7 +193,7 @@ function Lists({ viewer, list, aisles }: { viewer: Doc<"members">; list: Shoppin
           {list.mayTick && <Link to={SHOPPING_PASTE_PATH} onClick={() => say(null)}>Paste a list</Link>}
         </BoughtOften>
       )}
-      {goes.current.map((go) => <AgentsGo key={go.agent} go={go} now={now} />)}
+      {goes.current.map((go) => <AgentsGo key={go.key} go={go} now={now} />)}
       {isEmpty ? (
         <Empty icon="food">Nothing to buy.</Empty>
       ) : (

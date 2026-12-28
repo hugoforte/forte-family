@@ -2,7 +2,8 @@
 // reads a message wrong adds a line, and an Agent forty.
 
 export type OfAgent = { addedBy?: { _id: string; name: string }; byAgent: boolean; listedAt: number; mayChange: boolean };
-export type Go<T> = { agent: string; items: T[]; at: number };
+// `key` tells the Agents apart, which two Members of one name do not.
+export type Go<T> = { key: string; agent: string; items: T[]; at: number };
 
 // Fewer than this are taken off one by one.
 export const LEAST_IN_A_GO = 10;
@@ -24,5 +25,5 @@ export function lastGoes<T extends OfAgent>(open: readonly T[], viewerId: string
     if (go.length === 0 || go.at(-1)!.listedAt - item.listedAt <= GO_GAP_MS) go.push(item);
   }
   const nameOf = ({ addedBy }: T) => (!addedBy ? "The Family Agent" : addedBy._id === viewerId ? "Your Agent" : `${addedBy.name}'s Agent`);
-  return [...byAgent.values()].filter((items) => items.length >= LEAST_IN_A_GO).map((items) => ({ agent: nameOf(items[0]), items, at: items[0].listedAt }));
+  return [...byAgent].filter(([, items]) => items.length >= LEAST_IN_A_GO).map(([key, items]) => ({ key, agent: nameOf(items[0]), items, at: items[0].listedAt }));
 }
