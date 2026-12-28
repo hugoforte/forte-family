@@ -403,6 +403,13 @@ async function openedMeal(ctx: QueryCtx, seen: SeenMeal): Promise<Meal> {
   if (row.version !== seen.version) throw new ConvexError(MEAL_CHANGED);
   return row;
 }
+// To change what there is to eat, or who eats, while that is still ahead. A Proposal can be
+// older than the day.
+async function mealAhead(ctx: QueryCtx, seen: SeenMeal): Promise<Meal> {
+  const row = await openedMeal(ctx, seen);
+  requirePlanDay(row.day, Date.now());
+  return row;
+}
 const asPlace = ({ day, slot }: Meal): MealPlace => ({ day, slot: slot as MealPlace["slot"] });
 const parseSeen = (raw: unknown): SeenMeal => {
   const { mealId, version } = asObject(raw);
@@ -465,10 +472,11 @@ const change: ProposalKind<ChangeMeal> = {
     if (food === undefined && who === undefined) throw new ConvexError("Say what changes: the food, or who eats");
     return { ...parseSeen(raw), ...(food !== undefined && { food: parseFood(food) }), ...(who !== undefined && { who: parseEating(who) }) };
   },
+  check: async (ctx, args) => void (await mealAhead(ctx, args)),
   summarize: async (args, ctx) => await changeInWords(ctx, args, "Change"),
   // No line in the Activity: that of an Agent always has the one of its Proposal.
   apply: async (ctx, args, caller) => {
-    const row = await openedMeal(ctx, args);
+    const row = await mealAhead(ctx, args);
     const eaters = args.who === undefined ? { eaters: row.eaters, servings: row.servings } : await eatersOf(ctx, args.who);
     const dish = args.food && (await dishOf(ctx, args.food));
     const isOther = dish !== undefined && !isSameFood(row, dish);

@@ -9,7 +9,7 @@ A Family plans its dinners at the table, two people at a time, and changes its m
 ## Consequences
 
 - **The later of two people hears it.** A new Meal goes into an empty slot only. A change, a move and a delete say which version of the Meal they are for. Onto a day that has a Meal, a move makes the two change places, so nothing is lost by it.
-- **What today is, the device says**, as for Tasks and the Calendar's week. The app knows no time zone of the Family. Friday's dinner is Friday's wherever a Member is, but on a journey their phone can already show the next day. The backend takes a day that is today somewhere on earth.
+- **What today is, the device says**, as for Tasks and the Calendar's week. The app knows no time zone of the Family. Friday's dinner is Friday's wherever a Member is, but on a journey their phone can already show the next day. The backend takes a day that is today somewhere on earth. Once that is over, nobody changes what there was to eat or who ate, also not by a Proposal from before.
 - **The page shows two weeks from a Monday.** A Family plans on Sunday, for the days that come, and moves what it did not cook from Sunday to Monday. Neither should need another page.
 - **A Meal says which Recipe it is by its ID, and shows the name that the Recipe has now.** Words that are the name of a Recipe become that Recipe. A Recipe that is deleted leaves its name as words.
 - **A Wish has no tie to a Meal.** It is fulfilled when its food is on the plan, whoever put it there and from whatever page, and the Meal then says whose Wish it was. When that Meal leaves the plan before its day is over, the Wish is there again, also for a Member who has as many as they may by then. In words or for the Recipe of that name, it is one Wish.
