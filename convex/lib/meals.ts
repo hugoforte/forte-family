@@ -68,7 +68,7 @@ export type TakeBackWish = { wishId: string };
 
 export const PLANNED_SINCE = "Somebody planned something else there meanwhile. Look at it, then choose again";
 export const NO_SUCH_MEAL = "This Meal is not on the plan any more";
-export const MEAL_CHANGED = "This Meal changed since. Look at it again";
+export const MEAL_CHANGED = "This Meal changed since, or somebody else wants it too. Look at it again";
 export const NO_SUCH_WISH = "This Wish is not there any more";
 const NOT_A_MEMBER = "Choose Members of the Family";
 const ONLY_A_MEMBER = "Only a Member has Wishes";
@@ -460,6 +460,14 @@ async function fitted(ctx: QueryCtx, { day, slot, food, who = {} }: PlanMeal) {
   return { dish, eaters, there };
 }
 
+// Somebody wants a Meal as it is planned already. Nobody reads another plan by that, but
+// the way back of whoever planned it is over, because it is for a version of the Meal.
+// Whoever planned it says nothing new by it.
+async function wantToo(ctx: MutationCtx, caller: Caller, row: Meal): Promise<void> {
+  const by = plannedBy(caller);
+  if (row.plannedBy !== by.plannedBy || row.byAgent !== by.byAgent) await ctx.db.patch("meals", row._id, { version: row.version + 1 });
+}
+
 const FORGET_AT_ONCE = 20;
 async function forgetSome(ctx: MutationCtx): Promise<void> {
   const oldest = await ctx.db.query("meals").withIndex("by_day_slot").take(FORGET_AT_ONCE);
@@ -479,7 +487,7 @@ const plan: ProposalKind<PlanMeal> = {
   summarize: async (args, ctx) => `Plan ${await planInWords(ctx, await fitted(ctx, args), args)}`,
   apply: async (ctx, args, caller, proposalId) => {
     const { dish, eaters, there } = await fitted(ctx, args);
-    if (there) return;
+    if (there) return await wantToo(ctx, caller, there);
     await forgetSome(ctx);
     const wished = await fulfill(ctx, dish);
     const mealId = await ctx.db.insert("meals", { day: args.day, slot: args.slot, ...kept(dish), ...eaters, ...wishers(wished), ...plannedBy(caller), version: 1 });
@@ -515,7 +523,7 @@ const change: ProposalKind<ChangeMeal> = {
     const eaters = args.who === undefined ? { eaters: row.eaters, servings: row.servings } : await eatersOf(ctx, args.who);
     const dish = args.food && (await dishOf(ctx, args.food));
     const isOther = dish !== undefined && !isSameFood(row, dish);
-    if (!isOther && isSameEating(row, eaters)) return;
+    if (!isOther && isSameEating(row, eaters)) return dish && (await wantToo(ctx, caller, row));
     if (!isOther) return await ctx.db.patch("meals", row._id, { eaters: eaters.eaters, servings: eaters.servings, version: row.version + 1 });
     await wishAgain(ctx, row);
     const wished = await fulfill(ctx, dish);
@@ -650,14 +658,15 @@ export async function planMeal(ctx: MutationCtx, caller: Caller, raw: unknown): 
 }
 
 // With each Meal that this changed, by which the page takes it back. Without one, nothing
-// changed: the next version of that Meal is somebody else's.
+// changed: the next version of that Meal is somebody else's, or of who wants it too.
 type Changed = { status: "applied" | "proposed"; meal?: SeenMeal; other?: SeenMeal };
 async function changeMeals(ctx: MutationCtx, caller: Caller, kind: "meal.change" | "meal.move", raw: unknown, meal: SeenMeal, other?: SeenMeal): Promise<Changed> {
   const before = [await mealOf(ctx, meal), other && (await mealOf(ctx, other))];
   const { status } = await applyOrPropose(ctx, caller, kind, raw);
   const now = async (row: Meal | null | undefined): Promise<SeenMeal | undefined> => {
     const next = row && (await ctx.db.get("meals", row._id));
-    return next && next.version !== row.version ? { mealId: next._id, version: next.version } : undefined;
+    const isAsItWas = !next || (next.day === row.day && next.slot === row.slot && isSameFood(next, row) && isSameEating(next, row));
+    return isAsItWas ? undefined : { mealId: next._id, version: next.version };
   };
   const [changed, swapped] = [await now(before[0]), await now(before[1])];
   return { status, ...(changed && { meal: changed }), ...(swapped && { other: swapped }) };

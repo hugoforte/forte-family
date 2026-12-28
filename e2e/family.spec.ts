@@ -1121,6 +1121,42 @@ test("a Child reads who can read their Note before they write it, and what a Chi
   await expect(parent.getByRole("status").filter({ hasText: "Deleted. You can undo it here for 10 minutes." })).toBeVisible();
 });
 
+test("a dinner that a Child asked for too stays when the Parent who planned it takes that back", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const other = await signedIn("parent");
+  const child = await signedIn("child");
+  const stew = `Barley stew ${Date.now()}`;
+  // A day that no other test plans.
+  const address = `/food/plan/${inDays(45)}/dinner`;
+  const field = (page: Page) => page.getByRole("textbox", { name: "A Recipe, or your own words" });
+  cleanUps.push(async () => {
+    await other.goto(address);
+    const takeOff = other.getByRole("button", { name: "Take it off the plan" });
+    await expect(field(other).or(takeOff)).toBeVisible();
+    if (!(await takeOff.isVisible())) return;
+    await takeOff.click();
+    await expect(other.getByRole("status").filter({ hasText: "is off the plan" })).toBeVisible();
+  });
+  await child.goto(address);
+  await field(child).fill(stew);
+  await child.keyboard.press("Enter");
+  await expect(child.getByRole("status").filter({ hasText: "waits for a Parent's yes, as a Proposal." })).toBeVisible();
+
+  await parent.goto(address);
+  await field(parent).fill(stew);
+  await parent.keyboard.press("Enter");
+  await expect(parent.getByRole("button", { name: "Undo" })).toBeVisible();
+  // The yes comes on another device, and the first one still offers its Undo.
+  await other.goto("/proposals");
+  await other.getByRole("listitem").filter({ hasText: `Plan ${stew} for dinner` }).getByRole("button", { name: "Approve" }).click();
+  await expect(other.getByRole("status").filter({ hasText: "Approved." })).toBeVisible();
+
+  await parent.getByRole("button", { name: "Undo" }).click();
+  await expect(parent.getByRole("alert").filter({ hasText: "That is not taken back. This Meal changed since, or somebody else wants it too." })).toBeVisible();
+  await child.goto(address);
+  await expect(child.getByRole("heading", { level: 2, name: stew })).toBeVisible();
+});
+
 test("a Child's Wish is the first thing a Parent can plan, and two who plan the same dinner overwrite nothing", async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const other = await signedIn("parent");

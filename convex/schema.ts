@@ -1069,7 +1069,7 @@ export default defineSchema({
     // As of an Item: absent once that Member was removed, and for the Family Agent.
     plannedBy: v.optional(v.id("members")),
     byAgent: v.optional(v.boolean()),
-    // One more each time that it is changed or moved.
+    // One more each time that it is changed or moved, or that somebody else wants it too.
     version: v.number(),
   })
     .index("by_day_slot", ["day", "slot"])

@@ -163,6 +163,8 @@ export const planMeal = internalMutation({
     const there = await readMeal(ctx, agent, place);
     const who = await eatingOf(ctx, names, servings, there?.who);
     if (there && isSameFood(there.food, recipe ? { kind: "recipe", recipeId: recipe._id } : food) && (who === undefined || isSameEating(there.who, who))) {
+      // Whoever planned it does not take it back alone any more (wantToo in lib/meals.ts).
+      if (decision === "allow") await planOne(ctx, agent, { ...place, food });
       return { status: "unchanged", ...planned, note: "This was planned there already. Nothing changed." };
     }
     if (there && !(typeof insteadOf === "string" && wordsOf(seen(there.name)) === wordsOf(insteadOf.trim()))) {
