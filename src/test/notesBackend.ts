@@ -85,6 +85,7 @@ const named = (id: string) => FAMILY.filter((m) => m._id === id).map(({ _id, nam
 const shown = ({ ownerId, shownTo }: StoredNote): ShownTask => ({ ownerId, ownerRole: named(ownerId)?.role, shownTo });
 const seen = () => kept.notes.filter((one) => one.takenOffBy === undefined && maySeeNote(viewerNow(), shown(one)));
 const NO_NOTE = "There is no such Note, or you may not open it";
+const NO_CHANGES = "Access to Notes is See: no changes";
 
 function answerOf(name: string, args: Record<string, unknown> = {}): unknown {
   if (name in kept.answers) return kept.answers[name] === "loading" ? undefined : kept.answers[name];
@@ -114,8 +115,9 @@ function apply(name: string, args: Record<string, unknown>): unknown {
   const by = kept.viewer._id;
   if (name === "notes:add") {
     const { key, ...fields } = parseAddNote(args);
+    if (decideNote(viewerNow()) === "refuse") throw new ConvexError(NO_CHANGES);
     const there = kept.notes.find((one) => one.ownerId === by && one.key === key);
-    if (there && isSameNote(there, fields)) return { status: "applied", noteId: there._id };
+    if (there && there.takenOffBy === undefined && isSameNote(there, fields)) return { status: "applied", noteId: there._id };
     if (there) throw new ConvexError("This Note was added before, and was changed or deleted since. Look at your Notes before you add it again");
     if (decideNote(viewerNow()) === "propose") return { status: "proposed" };
     const noteId = `note${++made}`;
@@ -123,14 +125,18 @@ function apply(name: string, args: Record<string, unknown>): unknown {
     return { status: "applied", noteId };
   }
   if (name === "notes:bringBack") {
+    if (decideNote(viewerNow()) === "refuse") throw new ConvexError(NO_CHANGES);
     if (!kept.notes.some((one) => one._id === args.noteId && one.takenOffBy === by)) throw new ConvexError("This can no longer be brought back");
     kept.notes = kept.notes.map((one) => (one._id === args.noteId ? { ...one, takenOffBy: undefined } : one));
     return null;
   }
   const was = seen().find(({ _id }) => _id === args.noteId);
   if (!was) throw new ConvexError(NO_NOTE);
+  const decision = decideNote(viewerNow(), shown(was));
+  if (name === "notes:change" && decision !== "refuse" && isSameNote(was, parseChangeNote(args))) return { status: "applied" };
   if (was.version !== args.version) throw new ConvexError("This Note changed since. Look at it again");
-  if (decideNote(viewerNow(), shown(was)) === "propose") return { status: "proposed" };
+  if (decision === "refuse") throw new ConvexError(NO_CHANGES);
+  if (decision === "propose") return { status: "proposed" };
   const put = (next: StoredNote) => void (kept.notes = kept.notes.map((one) => (one === was ? next : one)));
   if (name === "notes:remove") put({ ...was, takenOffBy: by });
   else {

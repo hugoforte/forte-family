@@ -65,9 +65,12 @@ export function useOtherNote(whose: string): string | null {
 
 // --- What the pages remember. ----------------------------------------------------
 
+// `searches` is what this Member looks for in all Notes, and in the closed part alone: what
+// is typed there may be the title of a Note that nobody beside them should read.
 // `news` is what came of a change, and `at` the address of the page that says it.
-type State = { search: string; news: { at: string; message: Message } | null };
-type Pages = State & { look: (search: string) => void; say: (at: string, message: Message | null) => void };
+type State = { searches: Record<Searched, string>; news: { at: string; message: Message } | null };
+export type Searched = "all" | "closed";
+type Pages = State & { look: (where: Searched, search: string) => void; say: (at: string, message: Message | null) => void };
 const Context = createContext<Pages | null>(null);
 
 export function useNotePages(): Pages {
@@ -77,10 +80,10 @@ export function useNotePages(): Pages {
 }
 
 export function NotePagesProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<State>({ search: "", news: null });
+  const [state, setState] = useState<State>({ searches: { all: "", closed: "" }, news: null });
   const ways = useMemo(
     () => ({
-      look: (search: string) => setState((now) => ({ ...now, search })),
+      look: (where: Searched, search: string) => setState((now) => ({ ...now, searches: { ...now.searches, [where]: search } })),
       say: (at: string, message: Message | null) => setState((now) => (message === null && now.news?.at !== at ? now : { ...now, news: message === null ? null : { at, message } })),
     }),
     [],

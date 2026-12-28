@@ -172,6 +172,25 @@ describe("the list", () => {
     expect(page()).toBe(without);
   });
 
+  it("keeps to the closed part what somebody looks for in it, also when another field comes", async () => {
+    startNotes([...forAll(7), ...Array.from({ length: 8 }, (_, i) => note(`own${i}`, `Gift ${i}`, { shownTo: "owner" }))]);
+    show();
+    await press(PRIVATE);
+    find("Gift 3");
+    await press("Hide: Not for everyone");
+    kept.notes = [...kept.notes, note("eighth", "Eighth", { ownerId: "kim" })];
+    refresh();
+    expect((screen.getByRole("searchbox", { name: "Find a Note" }) as HTMLInputElement).value).toBe("");
+    expect(rows("For everyone")).toHaveLength(8);
+    // Nor does what is looked for in both go into the closed part alone.
+    find("Eighth");
+    kept.notes = kept.notes.filter(({ _id }) => _id !== "eighth");
+    refresh();
+    await press(PRIVATE);
+    expect((screen.getByRole("searchbox", { name: "Find a Note" }) as HTMLInputElement).value).toBe("Gift 3");
+    expect(rows("Only you")).toEqual(["Gift 3"]);
+  });
+
   it("does not say that no Note has a word which it does not look for", () => {
     startNotes([...forAll(8), note("heater", "Heater", { text: "Model 4711" })]);
     show();
@@ -546,6 +565,63 @@ describe("the form", () => {
     choose("parents");
     await save();
     expect(asked.at(-1)).toBe("Theo Marlowe and Mia Marlowe will no longer see this Note. Go on?");
+  });
+
+  it.each([["/notes", "New Note"], ["/notes/gifts", "Change"]])("keeps what is typed when the names of who can read it fail: %s", async (at, opener) => {
+    const router = show(at);
+    await press(opener);
+    type("Title", "A kite for Mia");
+    type("Text", "The red one");
+    kept.answers["members:list"] = new Error("Server Error");
+    refresh();
+    expect([field("Title").value, field("Text").value]).toEqual(["A kite for Mia", "The red one"]);
+    expect(alerts()).toEqual(["Who can read it could not load."]);
+    // The words themselves can be saved, as whom it is shown to is not another choice.
+    await save();
+    expect(calls(opener === "Change" ? "change" : "add")).toEqual([expect.objectContaining({ title: "A kite for Mia", text: "The red one" })]);
+    expect(router.state.location.pathname).toMatch(/^\/notes\/(note1|gifts)$/);
+  });
+
+  it("shows a Note to nobody new while the names fail, and says so", async () => {
+    kept.answers["members:list"] = new Error("Server Error");
+    show("/notes/gifts");
+    await press("Change");
+    type("Text", "The red one");
+    choose("everyone");
+    await save();
+    expect([calls("change"), asked]).toEqual([[], []]);
+    expect(alerts().join()).toMatch(/So you cannot change who sees this Note now\. What you wrote is still here\. Try again in a moment\./);
+    kept.answers = {};
+    refresh();
+    await save();
+    expect(asked).toEqual(["Kim Marlowe, Theo Marlowe, and Mia Marlowe will see this Note. Go on?"]);
+    expect(calls("change")).toEqual([expect.objectContaining({ text: "The red one", shownTo: "everyone" })]);
+  });
+
+  it("is saved by the second press when the answer to the first got lost", async () => {
+    show("/notes/bus");
+    await press("Change");
+    type("Text", "Line 113");
+    kept.losesAnswer = true;
+    await save();
+    expect(field("Text").value).toBe("Line 113");
+    await save();
+    expect(heading()).toBe("Bus to town");
+    expect(statuses()).toContain("Saved.");
+    expect(kept.notes.find(({ _id }) => _id === "bus")).toMatchObject({ text: "Line 113", version: 2 });
+  });
+
+  it.each([["/notes", "New Note"], ["/notes/books", "Change"]])("keeps the words when a Parent lowers the Access while it is on its way: %s", async (at, opener) => {
+    show(at, theo);
+    await press(opener);
+    type("Title", "Lighthouse");
+    const go = holdLine();
+    await save();
+    kept.level = "see";
+    await go();
+    expect(alerts()).toEqual(["Access to Notes is See: no changes"]);
+    expect(field("Title").value).toBe("Lighthouse");
+    expect(kept.notes.some(({ title }) => title === "Lighthouse")).toBe(false);
   });
 
   it("asks before a Parent shows a Child's Note to others, and the Child stays its reader", async () => {

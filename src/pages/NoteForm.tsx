@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -31,6 +31,9 @@ type Props = {
 // How full the text is, said once it is nearly full.
 const COUNTS_FROM = MAX_NOTE_TEXT - 1_000;
 
+type Members = readonly Pick<Doc<"members">, "_id" | "name" | "role">[];
+const QUERIES: RequestForQueries = { members: { query: api.members.list, args: {} } };
+
 // As high as the text needs, within what a screen shows, on a phone's width.
 const rowsFor = (text: string): number => Math.min(24, Math.max(8, 1 + text.split("\n").reduce((rows, line) => rows + Math.max(1, Math.ceil(line.length / 40)), 0)));
 
@@ -39,7 +42,10 @@ export function NoteForm({ viewer, live, add: mayAdd, onDone }: Props) {
   const { form: open, unsaved, change, makeNew, load, close } = useOpenNote();
   const form = open!;
   const { opened, typed, saving, error } = form;
-  const members = useQuery(api.members.list, {});
+  // Not useQuery, which throws: what is typed stays in sight when it fails.
+  const listed = useQueries(QUERIES).members as Members | Error | undefined;
+  const isUnnamed = listed instanceof Error;
+  const members = isUnnamed ? undefined : listed;
   const add = useMutation(api.notes.add);
   const edit = useMutation(api.notes.change);
   const [advice, count, readers] = [useId(), useId(), useId()];
@@ -57,9 +63,9 @@ export function NoteForm({ viewer, live, add: mayAdd, onDone }: Props) {
   const mayChoose = opened === null || opened.mayChooseWhoSees;
 
   // It asks by name before others see the Note, or see what is typed since the form began,
-  // and the button waits for the names.
+  // and the button waits for the names. Without them it does not ask, and does not save.
   const isShownAnew = opened !== null && (typed.shownTo !== shownToOf(opened) || opened.shownTo !== typed.shownAtFirst);
-  const waits = isShownAnew && !members;
+  const waits = isShownAnew && !members && !isUnnamed;
 
   // Opened a moment ago, or shown again to a Member who had left it.
   const [kept] = useState(unsaved);
@@ -178,7 +184,14 @@ export function NoteForm({ viewer, live, add: mayAdd, onDone }: Props) {
             </select>
           </label>
         )}
-        <p id={readers} className="meta">{readersText(members, viewer, audience)}</p>
+        {isUnnamed ? (
+          <p id={readers} role="alert" className="form-msg alert-msg">
+            Who can read it could not load.
+            {isShownAnew && " So you cannot change who sees this Note now. What you wrote is still here. Try again in a moment."}
+          </p>
+        ) : (
+          <p id={readers} className="meta">{readersText(members, viewer, audience)}</p>
+        )}
         {gone ? (
           <div className="card warn">
             <p role="alert" className="meta">
@@ -214,7 +227,7 @@ export function NoteForm({ viewer, live, add: mayAdd, onDone }: Props) {
 }
 
 // "Kim, Theo and Mia can read it": whoever chooses sees who that is, before they write.
-function readersText(members: readonly Pick<Doc<"members">, "_id" | "name" | "role">[] | undefined, viewer: Doc<"members">, audience: ShownTask): string {
+function readersText(members: Members | undefined, viewer: Doc<"members">, audience: ShownTask): string {
   if (!members) return "Loading who can read it…";
   const others = whoSees(members, audience).filter(({ _id }) => _id !== viewer._id);
   const names = others.length === 0 ? "Nobody but you can read it." : `${inWords(others.map(({ name }) => name))} can read it${audience.shownTo === "everyone" ? "" : ", and nobody else"}.`;

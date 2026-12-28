@@ -14,7 +14,7 @@ import { seenText } from "../lib/tasks";
 import { Fold } from "./Fold";
 import { NoteForm, OtherNote } from "./NoteForm";
 import { useFormOnPage } from "./openForm";
-import { newNote, NOTES_PATH, pathOfNote, shownToOf, useNotePages, useOpenNote, useOtherNote, type NoteList, type NoteRow } from "./openNote";
+import { newNote, NOTES_PATH, pathOfNote, shownToOf, useNotePages, useOpenNote, useOtherNote, type NoteList, type NoteRow, type Searched } from "./openNote";
 
 // The Family's Notes by title, one of them by its words, and a new one. The phone lies on
 // the table: what is not for everyone stands in a part that is closed at each visit, and
@@ -81,12 +81,12 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
   );
 }
 
-function SearchField() {
-  const { search, look } = useNotePages();
+function SearchField({ where }: { where: Searched }) {
+  const { searches, look } = useNotePages();
   return (
     <label className="field">
       <span>Find a Note</span>
-      <input type="search" autoComplete="off" enterKeyHint="search" placeholder="A word in it" value={search} onChange={(e) => look(e.target.value)} className="input" />
+      <input type="search" autoComplete="off" enterKeyHint="search" placeholder="A word in it" value={searches[where]} onChange={(e) => look(where, e.target.value)} className="input" />
     </label>
   );
 }
@@ -97,25 +97,27 @@ type FoundNote = { note: NoteRow; inTitle: boolean };
 const byTitle = (a: FoundNote, b: FoundNote) => a.note.title.localeCompare(b.note.title);
 
 function Found({ notes, viewer, onBegin }: { notes: NoteRow[]; viewer: Doc<"members">; onBegin?: (title: string) => void }) {
-  const { search } = useNotePages();
+  const { searches } = useNotePages();
   // The field goes first, and the rows follow.
-  const wanted = useDeferredValue(search);
+  const wanted = useDeferredValue(searches);
   const [everyones, rest] = useMemo(() => {
     const sorted = [...notes].sort((a, b) => a.title.localeCompare(b.title));
     return [sorted.filter(({ shownTo }) => shownTo === "everyone"), sorted.filter(({ shownTo }) => shownTo !== "everyone")];
   }, [notes]);
   // Only the Notes for everyone say whether there is a field for both parts: the closed one
-  // would tell by it that it has many. It has a field of its own inside then.
+  // would tell by it that it has many. It has a field of its own inside then, and what is
+  // typed in one of the two never shows in the other.
   const isForBoth = everyones.length >= SEARCH_FROM;
   const isForRest = !isForBoth && rest.length >= SEARCH_FROM;
-  const [wantedOfAll, wantedOfRest] = [isForBoth ? wanted : "", isForBoth || isForRest ? wanted : ""];
+  const wantedOfAll = isForBoth ? wanted.all : "";
+  const wantedOfRest = isForRest ? wanted.closed : wantedOfAll;
   const forAll = useMemo(() => findNotes(everyones, wantedOfAll), [everyones, wantedOfAll]);
   const others = useMemo(() => findNotes(rest, wantedOfRest), [rest, wantedOfRest]);
   const isSearch = wantedOfAll.trim() !== "";
   const isEmpty = everyones.length === 0;
   return (
     <>
-      {isForBoth && <SearchField />}
+      {isForBoth && <SearchField where="all" />}
       <div className="columns">
         <div className="col">
           <div className="section">
@@ -158,7 +160,7 @@ function Private({ found, viewer, isSearch, hasField }: { found: FoundNote[]; vi
   const names = [...new Set(found.map(({ note }) => seenNow(note, viewer)))].sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
   return (
     <Fold name={PRIVATE} isOpen={isOpen} onToggle={setIsOpen}>
-      {hasField && <SearchField />}
+      {hasField && <SearchField where="closed" />}
       {names.length === 0 && <p className="meta">{isSearch ? `No Note here found. ${NOT_FOUND}` : "None yet. Whoever writes a Note chooses who sees it."}</p>}
       {names.map((name) => (
         <div key={name} className="section">
