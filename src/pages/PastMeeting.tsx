@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
-import { IMPROVE, isFixedPlace, LOOK_BACK } from "../../convex/lib/familyMeetingRules";
+import { IMPROVE, isFixedPlace, LOOK_BACK, WEEK } from "../../convex/lib/familyMeetingRules";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { meetingDay, placeName } from "../lib/meetings";
@@ -106,7 +106,7 @@ function Said({ record, tasks }: { record: MeetingRecord; tasks: Tasks }) {
   const written = (at: string) => (formAt === at || record.lines.some(({ place }) => place === at) ? [at] : []);
   const items = record.items.map(({ key }) => key);
   const isGone = formAt !== undefined && !isFixedPlace(formAt) && !items.includes(formAt);
-  const places = [...written(LOOK_BACK), ...items, ...(isGone ? [formAt] : []), ...written(IMPROVE)];
+  const places = [...written(LOOK_BACK), ...items, ...(isGone ? [formAt] : []), ...written(WEEK), ...written(IMPROVE)];
   if (places.length === 0) return <p className="meta">Nothing.</p>;
   return places.map((place) => {
     const item = record.items.find(({ key }) => key === place);

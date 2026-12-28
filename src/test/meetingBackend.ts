@@ -3,6 +3,7 @@ import { act } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
+import { PARTS, type Part } from "../../convex/lib/familyMeetingRules";
 import { isForEveryone, isTheirs, mayDo, maySee, movedBy, parseAgendaItem, parseMeetingTime, type AgendaMove, type Deed, type MeetingTime, type ShownTo, type Viewer } from "../../convex/lib/meetingRules";
 import type { Agenda, Ask, Days } from "../pages/openAgenda";
 import { answerOfHeld, changeHeld, type Held, type OfMeetings, type StoredAction, type StoredItem, type StoredLine, type StoredMeeting } from "./heldMeeting";
@@ -35,6 +36,9 @@ const START = {
   // The same of the Parents' Meetings.
   parents: { meetings: [], dealt: [], lines: [], actions: [] } as OfMeetings,
   tasksLevel: "act" as AccessLevel,
+  // What the Standing Items answer, and those that a Parent turned off.
+  week: {} as Partial<Record<Part, unknown>>,
+  off: [] as Part[],
   calls: [] as [string, unknown][],
   // The queries that a page asked, by their names.
   asked: [] as string[],
@@ -133,9 +137,11 @@ function answerOf(name: string, args: Record<string, unknown> = {}): unknown {
   if (name === "members:viewer") return agenda.viewer;
   if (name === "members:list") return FAMILY;
   if (name === "meetings:isShown") return viewerNow().level !== "off";
-  if (!/^(meetings|familyMeeting|parentsMeeting):/.test(name)) return undefined;
+  if (!/^(meetings|familyMeeting|parentsMeeting|meetingParts):/.test(name)) return undefined;
   if (viewerNow().level === "off") return new ConvexError("No Access to Meetings");
   const [module, what] = name.split(":");
+  if (name === "meetingParts:settings") return agenda.viewer.role === "parent" ? { off: agenda.off } : new ConvexError(ONLY_A_PARENT);
+  if (module === "meetingParts") return agenda.off.includes(what as Part) ? null : (agenda.week[what as Part] ?? null);
   if (module !== "meetings") {
     try {
       return answerOfHeld(module === "parentsMeeting" ? ofParents() : agenda, viewerNow(), (id) => FAMILY.find(({ _id }) => _id === id)?.name, what, args);
@@ -198,6 +204,17 @@ function apply(name: string, args: Sent): unknown {
   return { status: "applied" };
 }
 
+const ONLY_A_PARENT = "Only a Parent chooses what the Family Meeting shows";
+function changePart({ part, isOn }: { part: Part; isOn: boolean }): unknown {
+  if (agenda.viewer.role !== "parent") throw new ConvexError(ONLY_A_PARENT);
+  agenda.off = [...agenda.off.filter((one) => one !== part), ...(isOn ? [] : [part])];
+  return { status: "applied" };
+}
+function changeOfFamily(what: string, args: Sent): unknown {
+  const held: Held = Object.assign(agenda, { hasWeek: PARTS.some((part) => agenda.week[part] && !agenda.off.includes(part)) });
+  return changeHeld(held, viewerNow(), what, args as never);
+}
+
 type Query = Parameters<typeof getFunctionName>[0];
 function send(mutation: Query, args: Sent): Promise<unknown> {
   const name = getFunctionName(mutation);
@@ -207,7 +224,7 @@ function send(mutation: Query, args: Sent): Promise<unknown> {
     agenda.failure = null;
     if (failure) throw failure;
     const [module, what] = name.split(":");
-    const answer = module === "meetings" ? apply(name, args) : module === "familyMeeting" ? changeHeld(agenda, viewerNow(), what, args as never) : module === "parentsMeeting" ? changeOfParents(what, args) : null;
+    const answer = module === "meetings" ? apply(name, args) : module === "familyMeeting" ? changeOfFamily(what, args) : module === "parentsMeeting" ? changeOfParents(what, args) : module === "meetingParts" ? changePart(args as never) : null;
     // The page has what changed before the change is answered.
     refresh();
     return answer;
@@ -234,7 +251,12 @@ export const convexReact = {
   },
   useQueries: (queries: Record<string, { query: Query; args: Record<string, unknown> }>) => {
     useLive();
-    return Object.fromEntries(Object.entries(queries).map(([key, { query, args }]) => [key, answerOf(getFunctionName(query), args)]));
+    return Object.fromEntries(
+      Object.entries(queries).map(([key, { query, args }]) => {
+        agenda.asked.push(getFunctionName(query));
+        return [key, answerOf(getFunctionName(query), args)];
+      }),
+    );
   },
   useMutation: (mutation: Query) => (args: Sent) => send(mutation, args),
   usePaginatedQuery: () => ({ results: [], status: "LoadingFirstPage", loadMore: () => {} }),

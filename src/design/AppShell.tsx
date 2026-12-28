@@ -49,6 +49,7 @@ const BACK = [
   { from: "/food/recipe/:id", to: "/food/recipes", label: "Recipes" },
   { from: "/meetings", to: "/more", label: "More" },
   { from: "/meetings/day", to: "/meetings", label: "Meetings" },
+  { from: "/meetings/parts", to: "/meetings", label: "Meetings" },
   { from: "/meetings/now", to: "/meetings", label: "Meetings" },
   { from: "/meetings/past/:id", to: "/meetings", label: "Meetings" },
   { from: "/health/add", to: "/health", label: "Health" },
@@ -71,6 +72,9 @@ const whoseOf = (state: unknown): unknown => (state as { whose?: string } | null
 // The pages that show a week: back to the one that an Event or a Meal was opened from.
 const OF_WEEKS = ["/calendar", PLAN_PATH];
 
+// What a Family Meeting leads to, and back from: a Task, and where its Standing Items are.
+const FROM_A_MEETING = ["/tasks/task/:id", "/tasks", "/chores", "/chores/rewards", "/food/shopping"];
+
 // A Task that was opened from the page of its Project or of a Meeting goes back to that
 // one. The state has its id alone, and no name. The Ingredients on their way to the
 // Shopping List go back to their Recipe.
@@ -85,6 +89,9 @@ function backFrom(pathname: string, state: unknown, isParent: boolean): Back | u
     const { project, meeting } = (state ?? {}) as { project?: unknown; meeting?: unknown };
     if (typeof project === "string" && /^\w+$/.test(project)) return { to: `/tasks/project/${project}`, label: "Project" };
     if (isParent && meeting === PARENTS_PATH) return toParents(parentsPageOf(state));
+  }
+  if (FROM_A_MEETING.some((page) => matchPath(page, pathname))) {
+    const meeting = (state as { meeting?: unknown } | null | undefined)?.meeting;
     if (typeof meeting === "string" && /^\/meetings(\/now|\/past\/\w+)?$/.test(meeting)) return { to: meeting, label: meeting === "/meetings" ? "Meetings" : "Family Meeting" };
   }
   if (isParent && matchPath(PARENTS_PATH, pathname)) return parentsPageOf(state) ? toParents() : { to: "/meetings", label: "Meetings" };

@@ -295,7 +295,7 @@ export function WhoDoesWhat({ tasks, level }: { tasks: Tasks; level: "h2" | "h3"
 }
 
 // The way back from there is to this page (AppShell.tsx): the Meeting goes on meanwhile.
-function TaskLink({ id, title }: { id: string; title: string }) {
+export function TaskLink({ id, title }: { id: string; title: string }) {
   const back = useWayBack();
   return (
     <Link to={pathOf(id)} state={back} dir="auto" className="action-link">

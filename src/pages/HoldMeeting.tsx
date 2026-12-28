@@ -3,9 +3,11 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import { goesOn, isUnderWay } from "../../convex/lib/familyMeetingRules";
+import { dayOf } from "../../convex/lib/repeat";
 import { Empty } from "../design/Empty";
 import { useNow } from "../design/notices";
 import { meetingDay } from "../lib/meetings";
+import { deviceTimeZone } from "../lib/time";
 import { linkTo, useCalls, useRoom } from "./meetingRoom";
 import { useMeeting } from "./openMeeting";
 
@@ -40,15 +42,20 @@ export function UnderWay({ held }: { held: Held | undefined }) {
 
 export function StartMeeting({ held }: { held: Held | undefined }) {
   const { run, running, problem } = useMeeting();
-  const { calls, now } = useRoom();
+  const { calls, now, isParents } = useRoom();
   const start = useMutation(calls.start);
+  const time = useNow();
   const navigate = useNavigate();
   if (held?.state === "on") return null;
   if (held && !held.mayStart) return <p className="meta">Once somebody starts the Meeting, you can follow it here.</p>;
   const goesOnWithIt = held?.state === "justEnded";
   async function press() {
+    const timeZone = deviceTimeZone();
+    // With nothing to look back at and no Agenda Item it begins at the week ahead, and what
+    // is in that goes by the clock of this phone.
+    const args = isParents ? {} : { week: { day: dayOf(time, timeZone), timeZone } };
     // Somebody else may have started it a moment before: it is the same Meeting then.
-    if (held && (await run({ at: "start", what: "start" }, () => start({})))) void navigate(now.pathname, { state: now.state });
+    if (held && (await run({ at: "start", what: "start" }, () => start(args)))) void navigate(now.pathname, { state: now.state });
   }
   return (
     <>
