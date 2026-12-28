@@ -28,7 +28,8 @@ const type = (value: string, into: HTMLElement = field()) => fireEvent.change(in
 const enter = (into: HTMLElement = field()) => act(async () => void fireEvent.keyDown(into, { key: "Enter" }));
 const at = () => document.querySelector(".meeting-item")?.textContent;
 const list = (name: string) => screen.queryAllByRole("list", { name }).flatMap((ul) => [...ul.children].map((li) => li.textContent));
-const written = () => list("What we wrote down");
+// The button for a Task is on each (MeetingTasks.test.tsx).
+const written = () => list("What we wrote down").map((said) => said!.replace(/Make a Task$/, ""));
 const stops = () => list("The agenda");
 const calls = (name: string) => agenda.calls.filter(([called]) => called === `familyMeeting:${name}`).map(([, args]) => args);
 const alerts = () => screen.queryAllByRole("alert").map((alert) => alert.textContent);
@@ -228,7 +229,7 @@ describe("whoever leads", () => {
     confirm.mockReturnValue(false);
     await press("Keep no words of this");
     expect(calls("keepNoWords")).toEqual([]);
-    expect(confirm).toHaveBeenLastCalledWith("Delete for good what this says, and its lines? Decisions under it stay. The Backups of the app still have it for up to 30 nights.");
+    expect(confirm).toHaveBeenLastCalledWith("Delete for good what this says, and its lines? Decisions under it stay, with their Tasks. Other things can still have its words: a Task that not everyone sees, or that was for somebody who left, a Chore, and the next Task of one that repeats. The Backups of the app still have it for up to 30 nights.");
     confirm.mockReturnValue(true);
     await press("Keep no words of this");
     expect(at()).toBe("Something we talked about");
@@ -400,7 +401,7 @@ describe("the phone on the table", () => {
     await press("Options");
     await press("The end");
     const asked = [...new Set(agenda.asked)].filter((name) => /^(meetings|familyMeeting|proposals|activity)/.test(name)).sort();
-    expect(asked.filter((name) => name !== "meetings:isShown")).toEqual(["familyMeeting:lines", "familyMeeting:now", "familyMeeting:record"]);
+    expect(asked.filter((name) => name !== "meetings:isShown")).toEqual(["familyMeeting:lines", "familyMeeting:lookBack", "familyMeeting:now", "familyMeeting:record", "familyMeeting:tasks"]);
     expect(document.querySelector("nav")!.textContent).not.toMatch(/2/);
     await act(async () => void (await router.navigate("/meetings")));
     expect(document.querySelector("nav")!.textContent).toMatch(/2 waiting/);
@@ -536,7 +537,7 @@ describe("a line", () => {
     expect(list("What we decided")).toEqual([]);
     expect(text()).toContain("Something that you wrote is still on its way.");
     await back();
-    expect(list("What we decided")).toEqual(["Theo startsWho feeds the cat"]);
+    expect(list("What we decided")).toEqual(["Theo startsWho feeds the catMake a Task"]);
     expect(text()).not.toContain("on its way");
   });
 
@@ -715,7 +716,7 @@ describe("a line", () => {
     expect(text()).toContain("No connection. What you see here may be out of date.");
     await press("Add it as a Decision", screen.getByRole("list", { name: "Not added yet" }));
     expect(calls("addLine").at(-1)).toEqual(expect.objectContaining({ kind: "decision", text: "We talk to Grandma" }));
-    expect(list("What we decided")).toEqual(["We talk to GrandmaWho feeds the cat"]);
+    expect(list("What we decided")).toEqual(["We talk to GrandmaWho feeds the catMake a Task"]);
   });
 
   it("that was typed in a Meeting before is not lost when somebody types in the next one", async () => {

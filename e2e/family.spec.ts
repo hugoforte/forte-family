@@ -293,12 +293,12 @@ function heard(page: Page): string[] {
   page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => void frames.push(String(payload))));
   return frames;
 }
-// Each Agenda Item with these words in what was sent.
-const sentOf = (frames: string[], text: string): Record<string, unknown>[] => {
+// Each thing with these words in what was sent.
+const sentOf = (frames: string[], text: string, field: "text" | "title" = "text"): Record<string, unknown>[] => {
   const found: Record<string, unknown>[] = [];
   for (const frame of frames.filter((one) => one.includes(text))) {
     JSON.parse(frame, (_, value: unknown) => {
-      if (typeof value === "object" && value !== null && (value as { text?: unknown }).text === text) found.push(value as Record<string, unknown>);
+      if (typeof value === "object" && value !== null && (value as Record<string, unknown>)[field] === text) found.push(value as Record<string, unknown>);
       return value;
     });
   }
@@ -398,7 +398,7 @@ test("what a Child changes on the agenda is not saved over a Parent who took it 
 // The Family has one Meeting at a time, so all of it is in this one test. Others put
 // something on the agenda meanwhile: whoever leads leaves only what is of this test with
 // "We talked about it".
-test("a Family holds a Meeting on two phones: one leads, the other follows, both write, also without a line, and a Parent undoes it", async ({ signedIn }) => {
+test("a Family holds a Meeting on two phones: one leads, the other follows, both write, also without a line, a line becomes a Task, the agenda begins with it, and a Parent undoes the Meeting", async ({ signedIn }) => {
   test.slow();
   const [parent, child] = [await signedIn("parent"), await signedIn("child")];
   const [toParent, toChild] = [heard(parent), heard(child)];
@@ -457,6 +457,19 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await expect(written(parent, after)).toHaveCount(1);
   expect(toParent.filter((frame) => frame.includes(hidden))).toEqual([]);
 
+  // A line becomes a Task in three presses, and the other phone shows for whom it is.
+  await written(child, fromParent).getByRole("button", { name: "Make a Task" }).click();
+  const makes = child.getByRole("form", { name: "Make a Task" });
+  await makes.getByRole("button", { name: /^Sam( Example)?$/ }).click();
+  await expectPhoneLayout(child);
+  await makes.getByRole("button", { name: "Add the Task" }).click();
+  await expect(child.getByText(/^It is a Task for Sam Example, by /)).toBeVisible();
+  for (const page of [parent, child]) {
+    await expect(written(page, fromParent)).toContainText("Task for Sam Example, by ");
+    await expect(written(page, fromParent).getByRole("button", { name: "Make a Task" })).toHaveCount(0);
+    await expectPhoneLayout(page);
+  }
+
   // Without a line: what is written waits and says so, and is there once.
   const late = `On Sundays all together ${run}`;
   await child.context().setOffline(true);
@@ -482,8 +495,38 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await go(child, "The end");
   for (const page of [parent, child]) await expect(page.getByRole("list", { name: "What we decided" })).toContainText(fromChild);
   await expect(parent.getByRole("list", { name: "Waits for the next Meeting" })).toContainText(two);
+  // A Decision becomes a Task there too, which can be taken back.
+  const decision = parent.getByRole("list", { name: "What we decided" }).getByRole("listitem").filter({ hasText: fromChild });
+  await decision.getByRole("button", { name: "Make a Task" }).click();
+  await parent.getByRole("form", { name: "Make a Task" }).getByRole("button", { name: "Add the Task" }).click();
+  const whoDoesWhat = (page: Page) => page.getByRole("list", { name: "Who does what" });
+  for (const page of [parent, child]) await expect(whoDoesWhat(page)).toContainText(fromChild);
+  await parent.getByRole("button", { name: "Take it back" }).click();
+  for (const page of [parent, child]) {
+    await expect(whoDoesWhat(page)).not.toContainText(fromChild);
+    await expect(whoDoesWhat(page)).toContainText(fromParent);
+    await expectPhoneLayout(page);
+  }
   await child.getByRole("button", { name: "End the Meeting" }).click();
   for (const page of [parent, child]) await expect(page.getByText("The Meeting is over.")).toBeVisible();
+
+  // What the next one begins with: how each Task stands, and nobody's name with it.
+  await child.goto("/meetings");
+  const done = child.getByRole("list", { name: "Done", exact: true });
+  await expect(child.getByRole("list", { name: "Still open" }).getByRole("listitem").filter({ hasText: fromParent })).not.toContainText("Sam");
+  await expectPhoneLayout(child);
+  await child.getByRole("list", { name: "Still open" }).getByRole("link", { name: fromParent }).click();
+  await tick(child.getByRole("checkbox", { name: `Done: ${fromParent}` }));
+  await expect(child.getByText("Done by Sam Example")).toBeVisible();
+  await child.getByRole("link", { name: "Back to Meetings" }).click();
+  await expect(done).toContainText(fromParent);
+  // What says for whom a Task is does not say how it stands, on no phone.
+  for (const frames of [toParent, toChild]) {
+    const sent = sentOf(frames, fromParent, "title");
+    expect(sent.filter((task) => "who" in task).length).toBeGreaterThan(0);
+    expect(sent.filter((task) => "who" in task && "stands" in task)).toEqual([]);
+  }
+  expect(sentOf(toChild, fromParent, "title").filter((task) => "stands" in task).length).toBeGreaterThan(0);
 
   // What is kept of it, and a Parent who puts all of it back.
   await parent.getByRole("link", { name: "What we wrote down" }).click();
@@ -492,12 +535,25 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await expect(written(parent, late)).toHaveCount(1);
   await expect(parent.getByText(two)).toHaveCount(0);
   await expectPhoneLayout(parent);
+  // No words of the first thing, and none of its Task: it goes too, on every phone, and the
+  // question names it.
+  let question = "";
+  parent.once("dialog", (dialog) => {
+    question = dialog.message();
+    void dialog.accept();
+  });
+  await parent.locator(".card").filter({ hasText: one }).getByRole("button", { name: "Keep no words, and delete its Tasks" }).click();
+  await expect(parent.getByRole("heading", { name: "Something we talked about" })).toBeVisible();
+  expect(question).toContain(`“${fromParent}”`);
+  for (const text of [one, fromParent, late]) await expect(parent.getByText(text)).toHaveCount(0);
+  await expect(parent.getByRole("list", { name: "What we decided" })).toContainText(fromChild);
+  await expect(child.getByText(fromParent)).toHaveCount(0);
+  // All that has words is on the agenda again.
   parent.once("dialog", (dialog) => void dialog.accept());
   await parent.getByRole("button", { name: "Put everything back on the agenda" }).click();
   await expect(parent.getByRole("status").filter({ hasText: "The Meeting is deleted" })).toBeVisible();
+  await expect(parent.getByText(one)).toHaveCount(0);
   await takeOffAgenda(parent, two);
-  await child.getByRole("link", { name: "To the agenda" }).click();
-  await takeOffAgenda(child, one);
   await child.getByRole("button", { name: "Show: Between you and the Parents" }).click();
   await takeOffAgenda(child, hidden, "The Parents first");
 });

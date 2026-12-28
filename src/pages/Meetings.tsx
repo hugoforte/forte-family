@@ -14,6 +14,7 @@ import { longDay, nextMeetingText } from "../lib/meetings";
 import { AgendaForm } from "./AgendaForm";
 import { Fold } from "./Fold";
 import { PastMeetings, StartMeeting, UnderWay, useNewestMeeting, type Held } from "./HoldMeeting";
+import { LookBack } from "./MeetingTasks";
 import { askedText, MEETING_DAY_PATH, useAgenda, useOpenAgendaItem, type Agenda, type AgendaItem, type Ask, type Days, type ListedItem } from "./openAgenda";
 
 // The agenda of the Family Meeting: when the next one is, a field to write what one wants
@@ -36,6 +37,7 @@ export function Meetings({ viewer }: { viewer: Doc<"members"> }) {
 
 function Content({ isParent }: { isParent: boolean }) {
   const agenda = useQuery(api.meetings.agenda, {});
+  const back = useQuery(api.familyMeeting.lookBack, {});
   const { running } = useAgenda();
   const { form } = useOpenAgendaItem();
   const lists = useRef<HTMLDivElement>(null);
@@ -77,10 +79,17 @@ function Content({ isParent }: { isParent: boolean }) {
           <NextMeeting days={agenda?.days} isKnown={agenda !== undefined} maySet={agenda?.maySetDay === true} held={held} />
           {agenda?.add === "refuse" ? <OnlyRead /> : <Write may={agenda?.add} isParent={isParent} items={all} />}
         </div>
-        {!agenda ? (
+        {/* All at once, so that no row goes away from under a thumb. */}
+        {!agenda || back === undefined ? (
           <p role="status" className="meta">Loading…</p>
         ) : (
           <div ref={lists} className="col">
+            {back && (
+              <div className="section">
+                <h2>What we said we would do</h2>
+                <LookBack back={back} />
+              </div>
+            )}
             <div className="section">
               <h2>On the agenda</h2>
               {isFormAlone && <div className="card">{agendaForm}</div>}

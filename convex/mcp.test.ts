@@ -381,6 +381,12 @@ describe("the Family Meeting over MCP", () => {
       await ctx.db.insert("meetingSettings", { weekday: 0, minutes: 1080, timeZone: "Secret/Zone", leftOut: [], version: 1 });
       return id;
     });
+    // A line that is a Task now, and one of which a Parent is asked.
+    const setChild = async (level: "act" | "suggest") => await asParent.mutation(api.access.set, { subject: { kind: "member", memberId: childId }, area: "meetings", level });
+    await setChild("act");
+    await asChild.mutation(api.familyMeeting.makeTask, { meeting: meetingId, line: "secret-minute", title: "Secret Task", assigneeId: parentId });
+    await asParent.mutation(api.familyMeeting.makeTask, { meeting: meetingId, line: "secret-decision", title: "Secret Task", assigneeId: childId });
+    await setChild("suggest");
     const kept = () =>
       t.run(async (ctx) => [
         await ctx.db.query("agendaItems").collect(),
@@ -390,10 +396,13 @@ describe("the Family Meeting over MCP", () => {
         await ctx.db.query("meetingItems").collect(),
         await ctx.db.query("meetingLines").collect(),
         await ctx.db.query("proposals").collect(),
+        await ctx.db.query("meetingTasks").collect(),
+        await ctx.db.query("tasks").collect(),
       ]);
     const start = await kept();
     // What the Child asked a Parent for is among the Proposals, and their Agent does not get it.
-    expect(start[6]).toEqual([expect.objectContaining({ kind: "agenda.add" }), expect.objectContaining({ kind: "agenda.add" })]);
+    expect(start[6]).toEqual(["agenda.add", "agenda.add", "task.add"].map((kind) => expect.objectContaining({ kind })));
+    expect(start.slice(7).map((rows) => rows.length)).toEqual([2, 1]);
 
     for (const sub of ["user_parent", "user_child"]) {
       const token = await tokenFor(sub);

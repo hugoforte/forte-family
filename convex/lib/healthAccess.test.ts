@@ -35,6 +35,7 @@ const OTHER_TABLES = [
   "meetingItems",
   "meetingLines",
   "meetingSettings",
+  "meetingTasks",
   "meetings",
   "members",
   "pointEntries",

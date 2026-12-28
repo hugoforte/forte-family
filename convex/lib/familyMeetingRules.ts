@@ -10,6 +10,8 @@ export const MAX_LINE_TEXT = 500;
 export const MAX_LINES = 200;
 // Agenda Items that one Meeting deals with.
 export const MAX_ITEMS = 200;
+// Action Items: the Tasks that came of one Meeting.
+export const MAX_ACTION_ITEMS = 50;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -32,9 +34,13 @@ export const goesOn = ({ endedAt }: Pick<Times, "endedAt">, now: number): boolea
 
 // --- Where it is. ------------------------------------------------------------------------
 
-// A Meeting is at an Agenda Item, by its key, or at one of these two. No key has a "=".
+// A Meeting is at an Agenda Item, by its key, or at one of these three. No key has a "=".
+// It begins with the Tasks that came of the Meeting before it, when there are any.
+export const LOOK_BACK = "=back";
 export const IMPROVE = "=improve";
 export const END = "=end";
+// Something can be written under these, as under an Agenda Item.
+export const isFixedPlace = (place: string): boolean => place === LOOK_BACK || place === IMPROVE;
 
 // `isTalked` once this Meeting has dealt with it.
 export type Stop = { key: string; isTalked: boolean };
@@ -43,11 +49,20 @@ export type Stop = { key: string; isTalked: boolean };
 // keys, then how to improve, then the end. `from` itself can be gone by now.
 export function following(stops: readonly Stop[], from: string): string {
   if (from === IMPROVE || from === END) return END;
-  const waits = stops.filter(({ key, isTalked }) => !isTalked && key > from).map(({ key }) => key);
+  const after = from === LOOK_BACK ? START : from;
+  const waits = stops.filter(({ key, isTalked }) => !isTalked && key > after).map(({ key }) => key);
   return waits.sort()[0] ?? IMPROVE;
 }
 // No key is before this one.
 export const START = "";
+
+const DAY = 24 * HOUR;
+// A Meeting begins with the Tasks of the last one, and of each that began since this time.
+// The last one alone would not do: a Child plays with it on a Monday, or the Family goes on
+// after dinner, and what was agreed on Sunday would be gone. Nine days hold the Meeting of
+// last week and not the one before it. After a longer break it is the last one with what was
+// a day or two before it.
+export const lookBackSince = (lastStartedAt: number, now: number): number => Math.min(now - 9 * DAY, lastStartedAt - 2 * DAY);
 
 // --- What somebody writes. ---------------------------------------------------------------
 

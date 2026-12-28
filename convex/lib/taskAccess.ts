@@ -3,10 +3,11 @@
 // Member may see this Task. lib/tasks.ts, lib/projects.ts and
 // lib/projectTemplates.ts write them, and open each through here first.
 // taskAccess.test.ts fails when any other file names one of the tables, but for the
-// five that hold no word of a Task: the settings of a Member's Reminders, the lists
-// that came in, the order in a section, which done ones were one that repeated, and
-// which became a Chore, each in a file of its own (lib/taskReminders.ts,
-// lib/taskImports.ts, lib/taskOrders.ts, lib/taskSeries.ts, lib/taskChores.ts).
+// six that hold no word of a Task: the settings of a Member's Reminders, the lists
+// that came in, the order in a section, which done ones were one that repeated, which
+// became a Chore, and which came of a Meeting, each in a file of its own
+// (lib/taskReminders.ts, lib/taskImports.ts, lib/taskOrders.ts, lib/taskSeries.ts,
+// lib/taskChores.ts, lib/meetingTasks.ts).
 //
 // A Task in a Project is seen by whoever sees the Project, and says nothing of
 // its own about it.
@@ -20,6 +21,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
+import type { Decision } from "./accessRules";
 import { atMinutes, dayOf, isTimeZone, minutesOfDay } from "./repeat";
 import { isChoreNow } from "./taskChores";
 import { ordersOf } from "./taskOrders";
@@ -47,7 +49,7 @@ import {
 } from "./taskRules";
 
 // The tables of Tasks. A new one is added here, or its test fails.
-export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskTaken", "taskImports", "taskImportKeys", "taskOrders", "taskSeries", "taskChores", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
+export const TASK_TABLES = ["tasks", "taskDetails", "taskRepeats", "taskReminders", "taskTaken", "taskImports", "taskImportKeys", "taskOrders", "taskSeries", "taskChores", "meetingTasks", "projects", "projectTemplates", "projectTemplateTasks", "projectTemplateUses"] as const;
 
 export const NO_SUCH_TASK = "There is no such Task, or you may not open it";
 export const NO_SUCH_PROJECT = "There is no such Project, or you may not open it";
@@ -117,6 +119,32 @@ async function findTask(ctx: QueryCtx, viewer: Viewer, id: Doc<"tasks">["_id"]) 
     ? { ownerId: project.ownerId, ownerRole: await roleOf(ctx, project.ownerId), shownTo: project.shownTo }
     : { ownerId: task.ownerId, ownerRole, shownTo: task.shownTo };
   return maySeeTask(viewer, shown) ? { task, project, shown, ownerRole } : null;
+}
+
+// --- What everyone sees. --------------------------------------------------------
+
+// Sees what a Child sees who has nothing to do with a Task.
+const ANYBODY: Viewer = { kind: "member", memberId: "anybody", role: "child", level: "see" };
+
+// A Task that every Member with Access may see, for the Family Meeting, which shows each
+// of them the same (ADR-0021), and null for any other one. Whether the caller has Tasks at
+// all is asked there (mayAddTasks). Without the name of who added it.
+export type TaskForEveryone = Pick<Doc<"tasks">, "_id" | "title" | "assigneeId" | "dueDay" | "dueMinutes" | "timeZone"> & { who?: string; stands: "open" | "done" | "chore" };
+export async function taskForEveryone(ctx: QueryCtx, id: Doc<"tasks">["_id"]): Promise<TaskForEveryone | null> {
+  const found = await findTask(ctx, ANYBODY, id);
+  if (!found) return null;
+  const { _id, title, assigneeId, dueDay, dueMinutes, timeZone, status } = found.task;
+  const who = assigneeId && (await ctx.db.get("members", assigneeId))?.name;
+  // Of somebody who left. Until it is Anyone's (releaseTasksOf in tasks.ts) nobody is told.
+  if (assigneeId && who === undefined) return null;
+  const stands = status !== "done" ? "open" : (await isChoreNow(ctx, found.task)) ? "chore" : "done";
+  return { _id, title, assigneeId, dueDay, dueMinutes, timeZone, ...(who && { who }), stands };
+}
+
+// What Access says to a Task that the caller adds, and null while their Access is Off.
+export async function mayAddTasks(ctx: QueryCtx, asking: Caller): Promise<Decision | null> {
+  const viewer = await viewerOf(ctx, asking);
+  return viewer.level === "off" ? null : decideTask(viewer, { ask: "add" });
 }
 
 // --- One that repeats. --------------------------------------------------------

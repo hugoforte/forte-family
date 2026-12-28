@@ -384,8 +384,13 @@ describe("the way back", () => {
     [{ project: "p1" }, "Project", "/tasks/project/p1"],
     [{ project: "../family" }, "Tasks", "/tasks"],
     [{ project: 11 }, "Tasks", "/tasks"],
+    [{ meeting: "/meetings/now" }, "Family Meeting", "/meetings/now"],
+    [{ meeting: "/meetings/past/m1" }, "Family Meeting", "/meetings/past/m1"],
+    [{ meeting: "/meetings" }, "Meetings", "/meetings"],
+    [{ meeting: "/meetings/../family" }, "Tasks", "/tasks"],
+    [{ meeting: 11 }, "Tasks", "/tasks"],
     [null, "Tasks", "/tasks"],
-  ])("from a Task is to the Project it was opened from: %j", (carried, label, to) => {
+  ])("from a Task is to the Project or the Meeting it was opened from: %j", (carried, label, to) => {
     render(
       <MemoryRouter initialEntries={[{ pathname: "/tasks/task/t1", state: carried }]}>
         <AppShell viewer={dana}>

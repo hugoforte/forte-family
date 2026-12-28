@@ -59,6 +59,8 @@ const EMPTIED_AREAS: readonly Area[] = ["health", "meetings"];
 //   Proposal was made: an edit checks that its record has not changed since,
 //   and throws a ConvexError if it has, which leaves the Proposal waiting. It
 //   gets the Proposal that it applies, if it is one.
+// - noted hears of each line in the Activity about a Proposal of its kind: that it was
+//   made, and what a Parent decided.
 export type ProposalKind<Args = never> = {
   area: Area;
   operation: Change | ((args: Args, caller: Caller, ctx: MutationCtx) => Change | Promise<Change>);
@@ -66,6 +68,7 @@ export type ProposalKind<Args = never> = {
   check?: (ctx: MutationCtx, args: Args, caller: Caller) => Promise<void>;
   summarize: (args: Args, ctx: MutationCtx, caller: Caller) => string | Promise<string>;
   apply: (ctx: MutationCtx, args: Args, proposer: Caller, proposalId?: Id<"proposals">) => Promise<void>;
+  noted?: (ctx: MutationCtx, proposal: Pick<Doc<"proposals">, "_id" | "args">, activityId: Id<"activity">) => Promise<void>;
 };
 
 // Who made a Proposal, in words: "Sam", "Sam's Agent" or "The Family Agent".
@@ -141,17 +144,19 @@ export async function applyOrPropose(
     );
   }
   const summary = await k.summarize(parsed, ctx, caller);
+  const stored = JSON.stringify(parsed);
   const proposalId = await ctx.db.insert("proposals", {
     area: k.area,
     kind,
-    args: JSON.stringify(parsed),
+    args: stored,
     summary,
     ...proposer,
     status: "pending",
   });
   const actorId = caller.kind === "member" ? caller.member._id : undefined;
   const subject = caller.kind === "familyAgent" ? null : caller.member;
-  await recordActivity(ctx, "proposal.made", actorId, subject, { proposer: caller.kind, area: k.area, summary });
+  const activityId = await recordActivity(ctx, "proposal.made", actorId, subject, { proposer: caller.kind, area: k.area, summary });
+  await k.noted?.(ctx, { _id: proposalId, args: stored }, activityId);
   return { status: "proposed", proposalId };
 }
 
@@ -172,11 +177,12 @@ export async function markDecided(
     ...(EMPTIED_AREAS.includes(proposal.area) ? { args: EMPTIED_ARGS } : {}),
   });
   const subject = proposal.proposerId ? await ctx.db.get("members", proposal.proposerId) : null;
-  await recordActivity(ctx, approve ? "proposal.approved" : "proposal.declined", parent._id, subject, {
+  const activityId = await recordActivity(ctx, approve ? "proposal.approved" : "proposal.declined", parent._id, subject, {
     proposer: proposal.proposerKind,
     area: proposal.area,
     summary: proposal.summary,
   });
+  await proposalKinds()[proposal.kind]?.noted?.(ctx, proposal, activityId);
 }
 
 // A Parent approves (applying the change) or declines a waiting Proposal. A

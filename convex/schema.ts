@@ -1178,6 +1178,26 @@ export default defineSchema({
     .index("by_meeting_place", ["meetingId", "place"])
     .index("by_meeting_key", ["meetingId", "key"])
     .index("by_addedBy", ["addedBy"]),
+  // Which Task came of which line of a Meeting (lib/meetingTasks.ts). It holds no word of
+  // either, and the Task knows nothing of it.
+  meetingTasks: defineTable({
+    meetingId: v.id("meetings"),
+    // The key of the line, which can be gone by now, and the place where it stood.
+    line: v.string(),
+    place: v.string(),
+    // The Task, the Proposal for it that waits for a Parent, or both after a yes.
+    taskId: v.optional(v.id("tasks")),
+    proposalId: v.optional(v.id("proposals")),
+    // What else has its title: the lines of the Activity and the Proposals about it. By their
+    // ids, because another Task can have the same.
+    said: v.optional(v.array(v.id("activity"))),
+    asks: v.optional(v.array(v.id("proposals"))),
+    // Somebody wanted it since, which its version does not say (lib/taskImports.ts).
+    isWanted: v.optional(v.literal(true)),
+  })
+    .index("by_meeting_line", ["meetingId", "line"])
+    .index("by_proposal", ["proposalId"])
+    .index("by_task", ["taskId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

@@ -1,4 +1,4 @@
-import { END, IMPROVE } from "../../convex/lib/familyMeetingRules";
+import { END, IMPROVE, LOOK_BACK } from "../../convex/lib/familyMeetingRules";
 import { nextMeeting, type MeetingDays } from "../../convex/lib/meetingRules";
 import { dayOf } from "../../convex/lib/repeat";
 import { deviceTimeZone, formatWhen, minutesText, sameClock, zoneName } from "./time";
@@ -8,6 +8,7 @@ import { deviceTimeZone, formatWhen, minutesText, sameClock, zoneName } from "./
 export const WORDLESS = "Something we talked about";
 // The name of a place of a Meeting. Undefined for an Agenda Item that is not there.
 export function placeName(place: string, items: readonly { key: string; text: string; isWordless?: true }[]): string | undefined {
+  if (place === LOOK_BACK) return "What we said we would do";
   if (place === IMPROVE) return "How we improve as a family";
   if (place === END) return "The end";
   const item = items.find(({ key }) => key === place);
@@ -38,6 +39,13 @@ export const toTimeInput = (minutes: number): string => `${String(Math.floor(min
 export function fromTimeInput(value: string): number | undefined {
   const [, hours, minutes] = /^(\d\d):(\d\d)/.exec(value) ?? [];
   return hours === undefined ? undefined : Number(hours) * 60 + Number(minutes);
+}
+
+// The day by which a Task of a Meeting is usually done: that of the next one after today,
+// and a week from today while no day is set for it, or every week ahead is left out.
+export function nextTime(days: MeetingDays | undefined, now: number): { day: number; isMeeting: boolean } {
+  const next = days && nextMeeting({ ...days, leftOut: [...days.leftOut, dayOf(now, days.timeZone)] }, now).next;
+  return next ? { day: next.day, isMeeting: true } : { day: dayOf(now, deviceTimeZone()) + 7, isMeeting: false };
 }
 
 const farText = (days: number) => (days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`);

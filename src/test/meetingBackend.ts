@@ -5,7 +5,7 @@ import { ConvexError } from "convex/values";
 import type { AccessLevel } from "../../convex/lib/accessRules";
 import { isForEveryone, isTheirs, mayDo, maySee, movedBy, parseAgendaItem, parseMeetingTime, type AgendaMove, type Deed, type MeetingTime, type ShownTo, type Viewer } from "../../convex/lib/meetingRules";
 import type { Agenda, Ask, Days } from "../pages/openAgenda";
-import { answerOfHeld, changeHeld, type StoredItem, type StoredLine, type StoredMeeting } from "./heldMeeting";
+import { answerOfHeld, changeHeld, type StoredAction, type StoredItem, type StoredLine, type StoredMeeting } from "./heldMeeting";
 import { dana, kim, mia, theo } from "./taskBackend";
 
 // The agenda of a made-up Family in memory, for the tests of its pages: who sees what and
@@ -30,6 +30,9 @@ const START = {
   meetings: [] as StoredMeeting[],
   dealt: [] as StoredItem[],
   lines: [] as StoredLine[],
+  // The Tasks that came of them, and the Access of the viewer to Tasks.
+  actions: [] as StoredAction[],
+  tasksLevel: "act" as AccessLevel,
   calls: [] as [string, unknown][],
   // The queries that a page asked, by their names.
   asked: [] as string[],
@@ -113,6 +116,7 @@ function agendaNow(): Agenda {
 function answerOf(name: string, args: Record<string, unknown> = {}): unknown {
   if (name in agenda.answers) return agenda.answers[name] === "loading" ? undefined : agenda.answers[name];
   if (name === "members:viewer") return agenda.viewer;
+  if (name === "members:list") return FAMILY;
   if (name === "meetings:isShown") return viewerNow().level !== "off";
   if (!/^(meetings|familyMeeting):/.test(name)) return undefined;
   if (viewerNow().level === "off") return new ConvexError("No Access to Meetings");
