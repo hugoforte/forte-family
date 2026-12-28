@@ -59,7 +59,8 @@ type Ways = {
   type: (draft: Draft) => void;
   // Any number of lines can be on their way at once: each is a row of its own.
   add: (kind: LineKind) => void;
-  tryAgain: (key: string) => void;
+  // As a Decision too, where the Family keeps no Minutes.
+  tryAgain: (key: string, kind?: LineKind) => void;
   letGo: (key: string) => void;
   // One change of the Meeting at a time: another press meanwhile does nothing. Gives back
   // the answer, and null when there is none.
@@ -99,12 +100,12 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
       if (!(err instanceof ConvexError)) console.error("A change in a Family Meeting could not be made");
       return userMessage(err);
     };
-    const change = (key: string, error: string | null) => put({ unsent: now.current.unsent.map((line) => (line.key === key ? { ...line, error } : line)) });
+    const refuse = (key: string, error: string) => put({ unsent: now.current.unsent.map((line) => (line.key === key ? { ...line, error } : line)) });
     const drop = (key: string) => put({ unsent: now.current.unsent.filter((line) => line.key !== key) });
     const send = ({ key, meeting, place, kind, text }: Unsent) =>
       void sendLine.current({ key, meeting, place, kind, text }).then(
         () => drop(key),
-        (err: unknown) => change(key, say(err)),
+        (err: unknown) => refuse(key, say(err)),
       );
 
     return {
@@ -126,10 +127,11 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
         put({ draft: null, problem: null, news: null, unsent: [...now.current.unsent, line] });
         send(line);
       },
-      tryAgain: (key) => {
-        const line = now.current.unsent.find((one) => one.key === key && one.error !== null);
-        if (!line) return;
-        change(key, null);
+      tryAgain: (key, kind) => {
+        const refused = now.current.unsent.find((one) => one.key === key && one.error !== null);
+        if (!refused) return;
+        const line = { ...refused, kind: kind ?? refused.kind, error: null };
+        put({ unsent: now.current.unsent.map((one) => (one === refused ? line : one)) });
         send(line);
       },
       letGo: (key) => (key === "draft" ? put({ draft: null }) : drop(key)),

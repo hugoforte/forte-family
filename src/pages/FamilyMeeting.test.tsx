@@ -654,6 +654,70 @@ describe("a line", () => {
     expect(field("The line").value).toBe("Mornings");
   });
 
+  it("whose change is still on its way takes nothing from another one that is being changed by then", async () => {
+    set({ lines: [line("line-one", "Every second day"), line("line-two", "By train", { place: "c" })] });
+    for (const failure of [null, new ConvexError("This line changed since. Look at it again")]) {
+      show(mia);
+      const answer = holdLine();
+      await press("Change a line");
+      await press("Change");
+      await press("Delete this line");
+      await press("The trip in June");
+      await press("Change a line");
+      await press("Change");
+      type("By train, and back by bus", field("The line"));
+      set({ failure });
+      await answer();
+      expect(field("The line").value).toBe("By train, and back by bus");
+      expect(document.activeElement).toBe(field("The line"));
+      // Whoever wanted it gone learns that it is still there.
+      expect(alerts()).toEqual(failure ? ["The line is not deleted: This line changed since. Look at it again"] : []);
+      await press("Save");
+      expect(written()).toEqual(["By train, and back by bus"]);
+      cleanup();
+      set({ lines: [line("line-one", "Every second day"), line("line-two", "By train", { place: "c" })] });
+    }
+  });
+
+  it("that is not saved when the Meeting ends can still be read, and is let go of only on purpose", async () => {
+    set({ dealt: [{ meeting: "m1", key: "b", text: "Who feeds the cat", addedBy: "theo" }], items: ITEMS.filter(({ key }) => key !== "b"), lines: [line("line-one", "Every second day")] });
+    const router = show(mia);
+    await press("Change a line");
+    await press("Change");
+    type("Every other day", field("The line"));
+    set({ meetings: [meeting({ endedAt: NOW, leaderId: undefined })] });
+    expect(list("Not added yet")[0]).toContain("Every other day");
+    fireEvent.click(screen.getByRole("link", { name: "Go to the line" }));
+    expect(router.state.location.pathname).toBe("/meetings/past/m1");
+    expect(field("The line").value).toBe("Every other day");
+    await act(async () => void (await router.navigate("/meetings/now")));
+    await press("Let go of it");
+    expect(screen.queryByRole("list", { name: "Not added yet" })).toBeNull();
+  });
+
+  it("that was typed as a Decision when the Meeting ended can still go in as one", async () => {
+    set({ dealt: [{ meeting: "m1", key: "b", text: "", isWordless: true }], items: ITEMS.filter(({ key }) => key !== "b") });
+    show(mia);
+    type("We talk to Grandma", field("What did we decide?"));
+    set({ meetings: [meeting({ endedAt: NOW, leaderId: undefined })] });
+    await press("Add it as a Decision");
+    expect(calls("addLine")).toEqual([expect.objectContaining({ place: "b", kind: "decision", text: "We talk to Grandma" })]);
+    expect(agenda.lines).toHaveLength(1);
+  });
+
+  it("that is refused as a Minute can go in as a Decision, and is not called on its way", async () => {
+    show(mia);
+    set({ failure: new ConvexError("The Family keeps no words of this, so nothing is written under it but a Decision") });
+    type("We talk to Grandma");
+    await enter();
+    set({ meetings: [meeting({ current: END, step: 3 })], connection: { isWebSocketConnected: false, connectionRetries: 2 } });
+    expect(text()).not.toMatch(/on its way|is sent as soon as/);
+    expect(text()).toContain("No connection. What you see here may be out of date.");
+    await press("Add it as a Decision", screen.getByRole("list", { name: "Not added yet" }));
+    expect(calls("addLine").at(-1)).toEqual(expect.objectContaining({ kind: "decision", text: "We talk to Grandma" }));
+    expect(list("What we decided")).toEqual(["We talk to GrandmaWho feeds the cat"]);
+  });
+
   it("that was typed in a Meeting before is not lost when somebody types in the next one", async () => {
     show(mia);
     type("One more thing");
@@ -756,6 +820,35 @@ describe("a past Meeting", () => {
     expect(calls("remove")).toEqual([{ meeting: "m1", keepsItems: false }]);
     expect(router.state.location.pathname).toBe("/meetings");
     expect(text()).not.toMatch(/Screens at dinner/);
+  });
+
+  it("takes only its own line that is being changed along when it is deleted, and that one only once it is gone", async () => {
+    const other = { ...past.meetings[0], id: "m0", startedAt: past.meetings[0].startedAt - 7 * 24 * 60 * MINUTE };
+    set({ meetings: [...past.meetings, other], lines: [...past.lines, line("line-old", "We sing more", { meeting: "m0", place: IMPROVE })] });
+    const change = async (id: string, said: string, to: string) => {
+      const router = show(dana, `/meetings/past/${id}`);
+      await press("Show: What we talked about");
+      await press("Change a line");
+      await press("Change", screen.getByText(said).closest("li")!);
+      type(to, field("The line"));
+      return router;
+    };
+    // Its own, and it could not be deleted.
+    const own = await change("m1", "Mornings are hard", "Mornings");
+    set({ failure: new ConvexError("This Meeting is under way. End it first") });
+    await press("Delete it for good");
+    expect(field("The line").value).toBe("Mornings");
+    await press("Delete it for good");
+    expect(own.state.location.pathname).toBe("/meetings");
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+    cleanup();
+    // That of another one.
+    set({ meetings: [...past.meetings, other], dealt: past.dealt, lines: [...past.lines, line("line-old", "We sing more", { meeting: "m0", place: IMPROVE })] });
+    const router = await change("m0", "We sing more", "We sing much more");
+    await act(async () => void (await router.navigate("/meetings/past/m1")));
+    await press("Delete it for good");
+    await act(async () => void (await router.navigate("/meetings/past/m0")));
+    expect(field("The line").value).toBe("We sing much more");
   });
 
   it("is asked for no more while it is being deleted, so that no error shows in between", async () => {

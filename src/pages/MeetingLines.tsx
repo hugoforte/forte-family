@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { parseLine } from "../../convex/lib/familyMeetingRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { useIsLost } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
-import { NOT_ADDED, useMeeting, useOpenLine, type ShownLine, type Unsent } from "./openMeeting";
+import { MEETING_NOW_PATH, NOT_ADDED, pastPath, useMeeting, useOpenLine, type ShownLine, type Unsent } from "./openMeeting";
 import { LATE_MS } from "./shoppingChanges";
 
 // The lines of a Family Meeting, Minutes and Decisions, as somebody wrote them. No name is
@@ -118,7 +118,7 @@ function useFocusAfterForm(opens: { current: HTMLElement | null }, isFormHere: b
 // Changes a line in the place of its row. `now` is the line as it is now, and absent once
 // this Member cannot change it any more.
 function LineForm({ now, isWordless }: { now: ShownLine | undefined; isWordless: boolean }) {
-  const { form, change, load, close } = useOpenLine();
+  const { form, change, settle, load, close } = useOpenLine();
   const { say } = useMeeting();
   const send = useMutation(api.familyMeeting.changeLine);
   const remove = useMutation(api.familyMeeting.deleteLine);
@@ -127,23 +127,32 @@ function LineForm({ now, isWordless }: { now: ShownLine | undefined; isWordless:
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), [loads]);
 
-  async function run(sendIt: () => Promise<unknown>, news: string) {
+  // Whoever goes on elsewhere before the answer may type something else by then: that stays
+  // as it is, and only a refusal is said there.
+  const isShown = useRef(false);
+  useEffect(() => {
+    isShown.current = true;
+    return () => void (isShown.current = false);
+  }, []);
+
+  async function run(sendIt: () => Promise<unknown>, what: "changed" | "deleted") {
     if (saving) return;
     try {
       change({ saving: true, error: null });
       await sendIt();
-      close();
-      say({ news: { at: "line", text: news } });
+      settle(opened!, null);
+      if (isShown.current) say({ news: { at: "line", text: `The line is ${what}.` } });
     } catch (err) {
-      change({ saving: false, error: userMessage(err) });
+      settle(opened!, userMessage(err));
+      if (!isShown.current) say({ problem: { at: "line", text: `The line is not ${what}: ${userMessage(err)}` } });
     }
   }
   function save(e: FormEvent) {
     e.preventDefault();
-    void run(async () => await send({ meeting, key, version: version!, ...parseLine({ kind: typed.isDecision ? "decision" : "minute", text: typed.text }) }), "The line is changed.");
+    void run(async () => await send({ meeting, key, version: version!, ...parseLine({ kind: typed.isDecision ? "decision" : "minute", text: typed.text }) }), "changed");
   }
   function deleteIt() {
-    if (!saving && window.confirm("Delete this line for good?")) void run(async () => await remove({ meeting, key, version: version! }), "The line is deleted.");
+    if (!saving && window.confirm("Delete this line for good?")) void run(async () => await remove({ meeting, key, version: version! }), "deleted");
   }
 
   const isGone = now === undefined && !saving;
@@ -201,12 +210,15 @@ function LineForm({ now, isWordless }: { now: ShownLine | undefined; isWordless:
 }
 
 // What the server refused, and what was typed or sent for a Meeting that is not the one
-// under way: it is not lost, and whoever wrote it decides.
+// under way: it is not lost, and whoever wrote it decides. So does whoever was changing a
+// line on this page when that Meeting ended.
 export function LeftOver({ now }: { now: string | undefined }) {
   const { draft, hasDraft, unsent, tryAgain, letGo, add } = useMeeting();
+  const { form, unsaved, close } = useOpenLine();
   const lines = unsent.filter(({ meeting, error }) => error !== null || meeting !== now);
   const isDraftLeft = hasDraft && draft?.meeting !== now;
-  if (lines.length === 0 && !isDraftLeft) return null;
+  const changing = unsaved && form?.opened?.page === MEETING_NOW_PATH && form.opened.meeting !== now ? form : null;
+  if (lines.length === 0 && !isDraftLeft && !changing) return null;
   return (
     <div className="card warn">
       <p role="status" className="row-title">{now === undefined ? "This is not in the Meeting yet." : "This is not in what the Meeting wrote down."}</p>
@@ -217,7 +229,18 @@ export function LeftOver({ now }: { now: string | undefined }) {
             <span className="meta">{NOT_ADDED}</span>
             <div className="btn-row">
               <button type="button" aria-describedby="left-draft" onClick={() => add("minute")} className="btn btn-secondary">Add it</button>
+              <button type="button" aria-describedby="left-draft" onClick={() => add("decision")} className="btn btn-secondary">Add it as a Decision</button>
               <button type="button" aria-describedby="left-draft" onClick={() => letGo("draft")} className="btn btn-secondary">Let go of it</button>
+            </div>
+          </li>
+        )}
+        {changing && (
+          <li className="stack">
+            <span dir="auto" id="left-change" className="event-text">{changing.typed.text}</span>
+            <span className="meta">You were changing a line to this, and did not save it.</span>
+            <div className="btn-row">
+              <Link to={pastPath(changing.opened!.meeting)} aria-describedby="left-change" className="btn btn-secondary">Go to the line</Link>
+              <button type="button" aria-describedby="left-change" onClick={close} className="btn btn-secondary">Let go of it</button>
             </div>
           </li>
         )}
@@ -233,6 +256,9 @@ export function LeftOver({ now }: { now: string | undefined }) {
                 <span role="alert" className="form-msg alert-msg">{error}</span>
                 <div className="btn-row">
                   <button type="button" aria-describedby={`left-${key}`} onClick={() => tryAgain(key)} className="btn btn-secondary">Try again</button>
+                  {kind === "minute" && (
+                    <button type="button" aria-describedby={`left-${key}`} onClick={() => tryAgain(key, "decision")} className="btn btn-secondary">Add it as a Decision</button>
+                  )}
                   <button type="button" aria-describedby={`left-${key}`} onClick={() => letGo(key)} className="btn btn-secondary">Let go of it</button>
                 </div>
               </>

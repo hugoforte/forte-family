@@ -126,15 +126,16 @@ const DELETE = "Delete this Meeting for good, with its Decisions and all that it
 
 function Delete({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const { run, running, problem } = useMeeting();
-  const { close } = useOpenLine();
+  const { form, settle } = useOpenLine();
   const { say } = useAgenda();
   const remove = useMutation(api.familyMeeting.remove);
   const navigate = useNavigate();
   async function press(what: "undo" | "deleteAll") {
     if (running || !window.confirm(what === "undo" ? UNDO : DELETE)) return;
-    close();
     await run({ at: "delete", what }, async () => {
       const done = await remove({ meeting: id, keepsItems: what === "undo" });
+      // A line of it that was being changed is gone too.
+      if (form?.opened?.meeting === id) settle(form.opened, null);
       say({ news: { at: "meeting", text: what === "undo" ? "The Meeting is deleted, and what it was about is on the agenda again." : "The Meeting is deleted." } });
       onDeleted();
       void navigate(MEETINGS_PATH, { replace: true });

@@ -45,7 +45,7 @@ function Content({ isParent }: { isParent: boolean }) {
   }, [id, saw]);
   return (
     <>
-      <NoConnection saving={unsent.length > 0 && "There is no connection. What you wrote is sent as soon as there is one: keep this page open."} />
+      <NoConnection saving={unsent.some(({ error }) => error === null) && "There is no connection. What you wrote is sent as soon as there is one: keep this page open."} />
       <LeftOver now={id} />
       {now === undefined ? <p role="status" className="meta">Loading…</p> : now === null ? <Over /> : <UnderWay now={now} isParent={isParent} time={time} />}
     </>
@@ -299,7 +299,7 @@ function TheEnd({ now }: { now: Now }) {
           ))}
         </ul>
       )}
-      {unsent.length > 0 && <p className="meta">Something that you wrote is still on its way.</p>}
+      {unsent.some(({ meeting, error }) => meeting === now.id && error === null) && <p className="meta">Something that you wrote is still on its way.</p>}
       {waits.length > 0 && (
         <>
           <h3 className="row-title">Waits for the next Meeting</h3>
